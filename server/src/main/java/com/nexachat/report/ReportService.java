@@ -16,6 +16,7 @@ import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
@@ -88,7 +89,7 @@ public class ReportService {
     private final Clock clock;
     private final FeedReportTargets feedTargets;
     private final NotesService notes;
-    private final TransactionTemplate noteTransaction;
+    private final ObjectProvider<PlatformTransactionManager> transactionManagers;
 
     public ReportService(ReportRepository reportRepository,
                          UserRepository userRepository,
@@ -110,7 +111,7 @@ public class ReportService {
                          RateLimitService rateLimitService,
                          Clock clock,
                          FeedReportTargets feedTargets, NotesService notes,
-                         PlatformTransactionManager transactionManager) {
+                         ObjectProvider<PlatformTransactionManager> transactionManagers) {
         this.reportRepository = reportRepository;
         this.userRepository = userRepository;
         this.messageRepository = messageRepository;
@@ -120,7 +121,7 @@ public class ReportService {
         this.clock = clock;
         this.feedTargets = feedTargets;
         this.notes = notes;
-        this.noteTransaction = transactionManager == null ? null : new TransactionTemplate(transactionManager);
+        this.transactionManagers = transactionManagers;
     }
 
     /**
@@ -140,7 +141,7 @@ public class ReportService {
             if (request.expectedNoteVersion() == null) {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "expectedNoteVersion is required for Note reports");
             }
-            return noteTransaction.execute(status -> {
+            return new TransactionTemplate(transactionManagers.getObject()).execute(status -> {
                 NotesService.ReportTarget target = notes.reportTarget(userId, request.targetId(), request.expectedNoteVersion());
                 return saveOnce(userId, request, new Snapshot(target.text(), false,
                         target.authorId(), target.revision()));
