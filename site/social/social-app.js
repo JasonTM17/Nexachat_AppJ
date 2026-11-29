@@ -299,6 +299,8 @@ let editingPosts = new Map();
 let editingComments = new Map();
 let openReactionPickers = new Set();
 let imageCache = new Map();
+const pendingImages = new Map();
+let imageObserver = null;
 let videoCache = new Map();
 let avatarCache = new Map();
 let selectedFile = null;
@@ -684,6 +686,7 @@ async function loadAvatarIntoNode(filePath, container) {
 }
 
 function revokeAllObjectUrls() {
+  resetImageObserver();
   for (const cache of [imageCache, videoCache, avatarCache]) {
     for (const entry of cache.values()) {
       if (entry.objectUrl) {
@@ -749,9 +752,46 @@ function pruneMedia() {
   }
 }
 
+function resetImageObserver() {
+  imageObserver?.disconnect();
+  imageObserver = null;
+  pendingImages.clear();
+}
+
+function cancelPendingImage(container) {
+  if (pendingImages.delete(container)) {
+    imageObserver.unobserve(container);
+  }
+}
+
+function queueImage(post, container) {
+  const Observer = env.window?.IntersectionObserver;
+  if (typeof Observer !== 'function') {
+    void loadImage(post, container);
+    return;
+  }
+  // Native image lazy loading starts after the authenticated blob request.
+  if (!imageObserver) {
+    imageObserver = new Observer((entries, observer) => {
+      if (observer !== imageObserver) return;
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const pending = pendingImages.get(entry.target);
+        cancelPendingImage(entry.target);
+        if (pending && entry.target.isConnected) {
+          void loadImage(pending, entry.target);
+        }
+      }
+    }, { rootMargin: '320px 0px' });
+  }
+  pendingImages.set(container, post);
+  imageObserver.observe(container);
+}
+
 async function loadImage(post, container) {
   const epoch = uiEpoch;
-  const id = imageUuid(post.image && post.image.url);
+  const mediaUrl = post.image && post.image.url;
+  const id = imageUuid(mediaUrl);
   if (!id) {
     container.dataset.imageError = '1';
     container.textContent = t('imageUnavailable');
@@ -767,7 +807,7 @@ async function loadImage(post, container) {
         objectUrl = await promise;
       } else {
         const entry = { promise: null, objectUrl: null };
-        entry.promise = client.request(canonicalImageRequestPath(post.image.url), { asBlob: true })
+        entry.promise = client.request(canonicalImageRequestPath(mediaUrl), { asBlob: true })
           .then((blob) => {
             if (!ALLOWED_IMAGE_MIME_TYPES.has(blob.type)) {
               throw new Error('unsupported image type');
@@ -788,7 +828,8 @@ async function loadImage(post, container) {
         objectUrl = await entry.promise;
       }
     }
-    if (!posts.some((item) => item.id === post.id) || imageCache.get(id)?.objectUrl !== objectUrl || !container.isConnected) {
+    if (epoch !== uiEpoch || !container.isConnected || container.dataset.mediaUrl !== mediaUrl
+        || !posts.some((item) => item.id === post.id) || imageCache.get(id)?.objectUrl !== objectUrl) {
       return;
     }
     container.dataset.imageError = '';
@@ -811,7 +852,7 @@ async function loadImage(post, container) {
       }
       return;
     }
-    if (epoch === uiEpoch && container.isConnected) {
+    if (epoch === uiEpoch && container.isConnected && container.dataset.mediaUrl === mediaUrl) {
       container.dataset.imageError = '1';
       container.textContent = t('imageUnavailable');
     }
@@ -1171,6 +1212,7 @@ function heartSummary(post) {
 
 function reconcileFeed() {
   if (!account) {
+    resetImageObserver();
     els.feedList.replaceChildren();
     els.loadMoreButton.hidden = true;
     return;
@@ -1185,6 +1227,7 @@ function reconcileFeed() {
   const wantedIds = new Set(posts.map((post) => post.id));
   for (const [id, node] of existingById) {
     if (!wantedIds.has(id)) {
+      cancelPendingImage(node.querySelector('.post-image-wrap'));
       node.remove();
       existingById.delete(id);
     }
@@ -1333,10 +1376,14 @@ function syncPostCard(article, post) {
   if (nextImgUrl) {
     imageWrap.hidden = false;
     if (imageWrap.dataset.mediaUrl !== nextImgUrl) {
+      cancelPendingImage(imageWrap);
       imageWrap.dataset.mediaUrl = nextImgUrl;
       imageWrap.dataset.imageError = '';
+      const { width, height } = post.image;
+      imageWrap.style.aspectRatio = Number.isInteger(width) && width > 0
+        && Number.isInteger(height) && height > 0 ? `${width} / ${height}` : '';
       imageWrap.textContent = t('loading');
-      void loadImage(post, imageWrap);
+      queueImage(post, imageWrap);
     } else {
       const imgEl = imageWrap.querySelector('img.post-image');
       if (imgEl) {
@@ -1348,9 +1395,11 @@ function syncPostCard(article, post) {
       }
     }
   } else {
+    cancelPendingImage(imageWrap);
     imageWrap.hidden = true;
     imageWrap.dataset.mediaUrl = '';
     imageWrap.dataset.imageError = '';
+    imageWrap.style.aspectRatio = '';
     imageWrap.replaceChildren();
   }
 
@@ -2872,6 +2921,7 @@ export function initSocialApp(overrides = {}) {
   editingPosts = new Map();
   editingComments = new Map();
   openReactionPickers = new Set();
+  resetImageObserver();
   imageCache = new Map();
   videoCache = new Map();
   avatarCache = new Map();
