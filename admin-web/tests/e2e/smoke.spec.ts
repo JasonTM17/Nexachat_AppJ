@@ -41,6 +41,50 @@ test('clears the tokens when staff sign-in is denied', async ({ page }) => {
   ])).toEqual([false, false]);
 });
 
+for (const width of [320, 1366]) {
+  test(`login language is a direct, keyboard-accessible choice at ${width}px`, async ({ page }) => {
+    const dark = width === 320;
+    await page.setViewportSize({ width, height: 740 });
+    await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
+    await page.goto('/login');
+
+    const languages = page.getByRole('group', { name: 'Language', exact: true });
+    const english = page.getByRole('radio', { name: 'English' });
+    const vietnamese = page.getByRole('radio', { name: 'Tiếng Việt' });
+    await expect(languages).toBeVisible();
+    await expect(english).toBeChecked();
+    await expect(vietnamese).toBeVisible();
+
+    const identifier = page.getByLabel('Email or phone');
+    await expect(identifier).toBeFocused();
+    await identifier.fill('admin-fixture@example.test');
+    await page.getByLabel('Password').fill('fixture-password');
+    await identifier.press('Shift+Tab');
+    await expect(page.getByRole('button', { name: 'Toggle theme' })).toBeFocused();
+    await page.keyboard.press('Shift+Tab');
+    await expect(english).toBeFocused();
+    await page.keyboard.press('ArrowLeft');
+
+    await expect(vietnamese).toBeChecked();
+    await expect(vietnamese).toBeFocused();
+    await expect(page.locator('html')).toHaveAttribute('lang', 'vi');
+    await expect(page.getByRole('heading', { name: 'Chào mừng trở lại' })).toBeVisible();
+    await expect(page.locator('#identifier')).toHaveValue('admin-fixture@example.test');
+    await expect(page.locator('#password')).toHaveValue('fixture-password');
+    await expect(page).toHaveURL(/\/login$/);
+
+    await english.click();
+    await expect(english).toBeChecked();
+    await page.getByRole('button', { name: 'Toggle theme' }).click();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', dark ? 'light' : 'dark');
+    await vietnamese.click();
+    await page.reload();
+    await expect(vietnamese).toBeChecked();
+    await expect(page.locator('html')).toHaveAttribute('data-theme', dark ? 'light' : 'dark');
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(width);
+  });
+}
+
 test('theme persists a dark background before paint', async ({ page }) => {
   await page.goto('/login');
   const bg = await page.evaluate(() =>

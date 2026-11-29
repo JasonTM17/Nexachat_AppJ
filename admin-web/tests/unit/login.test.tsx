@@ -59,7 +59,7 @@ describe('LoginPage', () => {
   it('renders the login copy in Vietnamese', async () => {
     const user = userEvent.setup();
     renderLogin();
-    await user.selectOptions(screen.getByLabelText('Language'), 'vi');
+    await user.click(screen.getByRole('radio', { name: 'Tiếng Việt' }));
     expect(
       screen.getByRole('heading', { level: 1, name: 'Chào mừng trở lại' }),
     ).toBeInTheDocument();
@@ -84,6 +84,11 @@ describe('LoginPage', () => {
     expect(await screen.findByRole('alert')).toHaveTextContent(
       'This account has no admin access',
     );
+
+    await user.click(screen.getByRole('radio', { name: 'Tiếng Việt' }));
+    expect(screen.getByRole('alert')).toHaveTextContent('Tài khoản không có quyền quản trị');
+    expect(screen.getByRole('textbox')).toHaveValue('+841234');
+    expect(screen.getByLabelText('Mật khẩu')).toHaveValue('secret');
   });
 
   it('shows a session-expired notice once when api.ts flagged it', () => {

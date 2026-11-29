@@ -402,7 +402,7 @@ test.describe('social settings', () => {
     await expect(page.getByRole('button', { name: 'Retry' })).toHaveCount(0);
     expect(mock.getSettingsCount).toBe(0);
 
-    await page.getByLabel('Language').selectOption('vi');
+    await page.getByRole('radio', { name: 'Tiếng Việt' }).click();
     await expect(page.getByText('Cần quyền quản trị viên')).toBeVisible();
     await expect(
       page.getByText('Chỉ quản trị viên mới có thể xem hoặc quản lý cài đặt và thông báo Mạng xã hội web.'),
