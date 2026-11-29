@@ -23,7 +23,8 @@ public record ReportResponse(
     public static ReportResponse from(Report report) {
         return new ReportResponse(
                 report.getId(), report.getTargetType(), report.getTargetId(),
-                report.getReason(), report.getDetails(), report.getMessageSnapshot(),
+                report.getReason(), report.getDetails(),
+                report.getTargetType() == Report.TargetType.NOTE ? null : report.getMessageSnapshot(),
                 report.getStatus(), report.getCreatedAt());
     }
 }

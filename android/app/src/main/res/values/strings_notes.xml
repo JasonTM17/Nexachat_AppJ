@@ -25,6 +25,9 @@
     <string name="notes_invalid_text">Enter one line of up to 80 characters.</string>
     <string name="notes_invalid_reply">Enter a private message to reply.</string>
     <string name="notes_unavailable">This note is no longer available.</string>
+    <string name="notes_report">Report note</string>
+    <string name="notes_report_changed">This note changed. Close this report and reopen the note before reporting.</string>
+    <string name="notes_moderation_hidden">Your note is hidden after moderation. You can remove it.</string>
     <string name="notes_conflict">Your note changed. Close this editor and reopen it.</string>
     <string name="notes_encryption_required">This chat requires an encrypted message.</string>
 </resources>

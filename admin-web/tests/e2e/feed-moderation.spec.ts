@@ -18,7 +18,7 @@ type Status = 'OPEN' | 'REVIEWED' | 'DISMISSED';
 
 interface Report {
   id: string;
-  targetType: 'POST' | 'COMMENT';
+  targetType: 'POST' | 'COMMENT' | 'NOTE';
   targetId: string;
   reason: string;
   details: string | null;
@@ -35,6 +35,11 @@ interface Report {
   targetCreatedAt: string | null;
   targetHasVideo?: boolean;
   videoFails?: boolean;
+  shortVideo?: boolean;
+  targetChanged?: boolean;
+  assigneeId?: string | null;
+  assigneeName?: string | null;
+  assignmentRevision?: number;
 }
 
 interface Call {
@@ -113,9 +118,10 @@ interface Mock {
 
 async function mockAdmin(
   page: Page,
-  options: { reports?: Report[]; displayName?: string } = {},
+  options: { reports?: Report[]; displayName?: string; role?: 'ADMIN' | 'MODERATOR' } = {},
 ): Promise<Mock> {
   const mock: Mock = { calls: [], reports: options.reports ?? fixture() };
+  const role = options.role ?? 'ADMIN';
 
   await page.addInitScript(() => {
     sessionStorage.setItem('admin.accessToken', 'test-access');
@@ -136,12 +142,23 @@ async function mockAdmin(
     const path = url.pathname;
 
     if (path === '/api/v1/admin/me') {
-      return json(route, 200, { userId: 'staff-1', role: 'ADMIN', displayName: options.displayName ?? 'Staff' });
+      return json(route, 200, { userId: 'staff-1', role, displayName: options.displayName ?? 'Staff' });
+    }
+
+    if (method === 'GET' && path === '/api/v1/admin/feed/assignees') {
+      return json(route, 200, [
+        { userId: 'staff-1', role, displayName: 'Staff' },
+        { userId: 'staff-2', role: 'MODERATOR', displayName: 'Linh QA' },
+      ]);
     }
 
     if (method === 'GET' && path === '/api/v1/admin/feed/reports') {
       const status = url.searchParams.get('status');
-      const items = mock.reports.filter((r) => !status || r.status === status);
+      const content = url.searchParams.get('content');
+      const assignee = url.searchParams.get('assignee');
+      const items = mock.reports.filter((r) => (!status || r.status === status)
+        && (content === 'ALL' || (content === 'SHORT_VIDEO' ? r.shortVideo : r.targetType === content))
+        && (!assignee || (assignee === 'UNASSIGNED' ? !r.assigneeId : r.assigneeId === (assignee === 'ME' ? 'staff-1' : assignee))));
       return json(route, 200, {
         items,
         page: 0,
@@ -153,6 +170,31 @@ async function mockAdmin(
 
     const body = request.postData() ? JSON.parse(request.postData() as string) : undefined;
     mock.calls.push({ method, path, body });
+
+    const assignment = path.match(/^\/api\/v1\/admin\/feed\/reports\/([^/]+)\/assignment$/);
+    if (method === 'PATCH' && assignment) {
+      const found = mock.reports.find((r) => r.id === assignment[1]);
+      if (!found || found.status !== 'OPEN' || found.assignmentRevision === undefined
+          || found.assignmentRevision !== body.expectedRevision) {
+        return json(route, 409, { error: { code: 'REPORT_ASSIGNMENT_CONFLICT' } });
+      }
+      if (role === 'MODERATOR' && !(body.assigneeId === 'staff-1'
+          ? !found.assigneeId || found.assigneeId === 'staff-1'
+          : body.assigneeId === null && found.assigneeId === 'staff-1')) {
+        return json(route, 403, { error: { code: 'FORBIDDEN' } });
+      }
+      found.assigneeId = body.assigneeId;
+      found.assigneeName = body.assigneeId === 'staff-2' ? 'Linh QA' : null;
+      found.assignmentRevision += 1;
+      return json(route, 204);
+    }
+
+    const note = path.match(/^\/api\/v1\/admin\/feed\/reports\/([^/]+)\/note\/(hide|unhide)$/);
+    if (method === 'POST' && note) {
+      const found = mock.reports.find((r) => r.id === note[1] && r.targetType === 'NOTE');
+      if (found && body.reason) found.targetHidden = note[2] === 'hide';
+      return json(route, found && body.reason ? 204 : 400);
+    }
 
     const target = path.match(/^\/api\/v1\/admin\/feed\/(posts|comments)\/([^/]+)\/(hide|unhide)$/);
     if (method === 'POST' && target) {
@@ -193,6 +235,74 @@ async function mockAdmin(
 }
 
 const row = (page: Page, text: string) => page.getByRole('row').filter({ hasText: text });
+
+test('filters clips and updates a report assignment without overwriting a newer one', async ({ page }) => {
+  const clip = report({ id: 'clip', targetId: 'p1', messageSnapshot: 'QA clip', shortVideo: true, assignmentRevision: 0 });
+  const mock = await mockAdmin(page, { reports: [...fixture(), clip] });
+  await page.setViewportSize({ width: 1366, height: 850 });
+  await page.goto('/feed');
+  await page.getByLabel('Content type').selectOption('SHORT_VIDEO');
+  await page.getByRole('combobox', { name: 'Assignee' }).selectOption('UNASSIGNED');
+  await expect(page.getByRole('row')).toHaveCount(2);
+  await row(page, 'QA clip').getByRole('button', { name: 'Assign report' }).click();
+  let dialog = page.getByRole('alertdialog', { name: 'Assign report' });
+  await expect(dialog.getByRole('button', { name: 'Confirm' })).toBeDisabled();
+  await dialog.getByLabel('Assignee').selectOption('staff-2');
+  await dialog.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByText('QA clip')).toHaveCount(0);
+  expect(mock.calls).toContainEqual({
+    method: 'PATCH', path: '/api/v1/admin/feed/reports/clip/assignment',
+    body: { assigneeId: 'staff-2', expectedRevision: 0 },
+  });
+  await page.getByRole('combobox', { name: 'Assignee' }).selectOption('staff-2');
+  await expect(row(page, 'QA clip')).toContainText('Linh QA');
+  await row(page, 'QA clip').getByRole('button', { name: 'Assign report' }).click();
+  dialog = page.getByRole('alertdialog', { name: 'Assign report' });
+  await dialog.getByLabel('Assignee').selectOption('');
+  clip.assignmentRevision = 2;
+  await dialog.getByRole('button', { name: 'Confirm' }).click();
+  await expect(page.getByRole('alert')).toContainText('This assignment changed');
+  await expect(row(page, 'QA clip')).toContainText('Linh QA');
+});
+
+test('a moderator can claim and release a clip, with no reassignment control', async ({ page }) => {
+  const assigned = report({ id: 'assigned', targetId: 'p2', messageSnapshot: 'Other clip', shortVideo: true, assigneeId: 'staff-2', assignmentRevision: 1 });
+  const free = report({ id: 'free', targetId: 'p1', messageSnapshot: 'Free clip', shortVideo: true, assignmentRevision: 0 });
+  const mock = await mockAdmin(page, { reports: [assigned, free], role: 'MODERATOR' });
+  await page.goto('/feed');
+  await expect(row(page, 'Other clip')).toBeVisible();
+  await expect(row(page, 'Other clip').getByRole('button', { name: /report$/ })).toHaveCount(0);
+  await row(page, 'Free clip').getByRole('button', { name: 'Claim report' }).click();
+  await page.getByRole('combobox', { name: 'Assignee' }).selectOption('ME');
+  await row(page, 'Free clip').getByRole('button', { name: 'Release report' }).click();
+  await expect(page.getByText('Free clip')).toHaveCount(0);
+  expect(mock.calls.map(({ body }) => body)).toEqual([
+    { assigneeId: 'staff-1', expectedRevision: 0 }, { assigneeId: null, expectedRevision: 1 },
+  ]);
+});
+
+test('hides only the reported note revision and asks for an audit reason at 320 px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 780 });
+  const mock = await mockAdmin(page, { reports: [
+    report({ id: 'note', targetId: 'n1', targetType: 'NOTE', messageSnapshot: 'Reported note', assignmentRevision: 0 }),
+    report({ id: 'old', targetId: 'n2', targetType: 'NOTE', messageSnapshot: 'Old snapshot', targetChanged: true }),
+  ] });
+  await page.goto('/feed');
+  await page.getByLabel('Content type').selectOption('NOTE');
+  await expect(row(page, 'Old snapshot')).toContainText('This note changed');
+  await expect(row(page, 'Old snapshot').getByRole('button', { name: 'Hide', exact: true })).toHaveCount(0);
+  await row(page, 'Reported note').getByRole('button', { name: 'Hide', exact: true }).click();
+  const dialog = page.getByRole('alertdialog', { name: 'Hide note' });
+  await dialog.getByRole('button', { name: 'Confirm' }).click();
+  await expect(dialog.getByRole('alert')).toBeVisible();
+  await dialog.getByRole('textbox', { name: /reason/i }).fill('Verified policy violation');
+  await dialog.getByRole('button', { name: 'Confirm' }).click();
+  await expect(row(page, 'Reported note').getByRole('button', { name: 'Unhide' })).toBeVisible();
+  expect(mock.calls).toContainEqual({
+    method: 'POST', path: '/api/v1/admin/feed/reports/note/note/hide', body: { reason: 'Verified policy violation' },
+  });
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+});
 
 test.describe('mobile feed', () => {
   test.use({ hasTouch: true, colorScheme: 'dark' });

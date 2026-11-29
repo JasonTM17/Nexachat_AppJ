@@ -10,6 +10,12 @@ All notable changes to NexaChat are documented here. The format follows
 
 See [the release notes](docs/release-notes/v1.2.38.md).
 
+### Added
+
+- Report a visible 24-hour Note from Android Inbox, Android Social or Web Social.
+- Web Admin can filter and assign short-video reports, moderate reported Notes,
+  and pause short-video visibility independently of video uploads.
+
 ### Changed
 
 - Editing an Android chat draft updates the affected Inbox preview.

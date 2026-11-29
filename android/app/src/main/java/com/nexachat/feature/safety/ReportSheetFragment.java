@@ -4,6 +4,7 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.core.view.ViewCompat;
@@ -11,6 +12,7 @@ import androidx.fragment.app.Fragment;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.databinding.SheetReportBinding;
+import com.nexachat.feature.notes.NotesRepository;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -33,6 +35,8 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
     private static final String ARG_TARGET_TYPE = "targetType";
     private static final String ARG_TARGET_ID = "targetId";
     private static final String ARG_SNAPSHOT = "snapshot";
+    private static final String ARG_NOTE_EPOCH = "noteEpoch";
+    private static final String ARG_NOTE_VERSION = "noteVersion";
 
     /** Notified after the report is accepted so the host can acknowledge it. */
     public interface Host {
@@ -40,10 +44,12 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
     }
 
     @Inject SafetyRepository safetyRepository;
+    @Inject NotesRepository notesRepository;
 
     private final CompositeDisposable disposables = new CompositeDisposable();
     private SheetReportBinding binding;
     private Map<Integer, ReportReason> reasonByChipId;
+    private boolean noteReportStale;
 
     @NonNull
     public static ReportSheetFragment forMessage(@NonNull String messageId, @Nullable String snapshot) {
@@ -74,6 +80,14 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
     }
 
     @NonNull
+    public static ReportSheetFragment forNote(@NonNull String noteId, @NonNull String version, long epoch) {
+        ReportSheetFragment sheet = newInstance("NOTE", noteId, null);
+        sheet.requireArguments().putLong(ARG_NOTE_EPOCH, epoch);
+        sheet.requireArguments().putString(ARG_NOTE_VERSION, version);
+        return sheet;
+    }
+
+    @NonNull
     private static ReportSheetFragment newInstance(
             @NonNull String targetType, @NonNull String targetId, @Nullable String snapshot) {
         ReportSheetFragment sheet = new ReportSheetFragment();
@@ -100,6 +114,9 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+        if (isNote()) {
+            binding.reportTitle.setText(R.string.notes_report);
+        }
         ViewCompat.setAccessibilityHeading(binding.reportTitle, true);
         reasonByChipId = new LinkedHashMap<>();
         reasonByChipId.put(R.id.reasonSpam, ReportReason.SPAM);
@@ -109,7 +126,7 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
         reasonByChipId.put(R.id.reasonScam, ReportReason.SCAM);
         reasonByChipId.put(R.id.reasonOther, ReportReason.OTHER);
         binding.reportReasons.setOnCheckedStateChangeListener(
-                (group, checkedIds) -> binding.reportSubmit.setEnabled(!checkedIds.isEmpty()));
+                (group, checkedIds) -> binding.reportSubmit.setEnabled(!noteReportStale && !checkedIds.isEmpty()));
         binding.reportSubmit.setOnClickListener(ignored -> submit());
     }
 
@@ -117,24 +134,29 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
         int checkedId = binding.reportReasons.getCheckedChipId();
         ReportReason reason = reasonByChipId.get(checkedId);
         Bundle args = getArguments();
-        if (reason == null || args == null) {
+        if (reason == null || args == null || noteReportStale) {
             return;
         }
         binding.reportSubmit.setEnabled(false);
         CharSequence raw = binding.reportDetailsInput.getText();
         String details = raw == null ? null : raw.toString();
-        disposables.add(safetyRepository
-                .report(
-                        args.getString(ARG_TARGET_TYPE, ""),
-                        args.getString(ARG_TARGET_ID, ""),
-                        reason,
-                        details,
-                        args.getString(ARG_SNAPSHOT))
+        String targetId = args.getString(ARG_TARGET_ID, "");
+        boolean note = isNote();
+        var submission = note
+                ? notesRepository.report(args.getLong(ARG_NOTE_EPOCH, -1), targetId,
+                        args.getString(ARG_NOTE_VERSION, ""), reason, details)
+                : safetyRepository.report(args.getString(ARG_TARGET_TYPE, ""), targetId, reason, details,
+                        args.getString(ARG_SNAPSHOT));
+        disposables.add(submission
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
                         () -> {
-                            notifySent();
+                            if (note && getContext() != null) {
+                                Toast.makeText(getContext(), R.string.report_sent_snackbar, Toast.LENGTH_SHORT).show();
+                            } else if (!note) {
+                                notifySent();
+                            }
                             dismissAllowingStateLoss();
                         },
                         error -> {
@@ -142,12 +164,26 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
                                 return;
                             }
                             binding.reportSubmit.setEnabled(true);
-                            int message = error instanceof SafetyApiException api
-                                            && api.isRateLimited()
-                                    ? R.string.report_rate_limited
-                                    : R.string.report_error_snackbar;
+                            int message = R.string.report_error_snackbar;
+                            if (error instanceof SafetyApiException api) {
+                                if (api.isRateLimited()) {
+                                    message = R.string.report_rate_limited;
+                                } else if (note && api.getStatus() == 404) {
+                                    message = R.string.notes_unavailable;
+                                    noteReportStale = true;
+                                    binding.reportSubmit.setEnabled(false);
+                                } else if (note && "NOTE_CONFLICT".equals(api.getCode())) {
+                                    message = R.string.notes_report_changed;
+                                    noteReportStale = true;
+                                    binding.reportSubmit.setEnabled(false);
+                                }
+                            }
                             Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_SHORT).show();
                         }));
+    }
+
+    private boolean isNote() {
+        return getArguments() != null && "NOTE".equals(getArguments().getString(ARG_TARGET_TYPE));
     }
 
     private void notifySent() {

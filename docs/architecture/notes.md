@@ -18,6 +18,9 @@ current rail and reply draft in memory and clear them on session exit.
 - A list response includes `serverNow`, the author's own active note as
   `own`, and recent visible `notes`. Only `own` includes the audience and revision.
   A visible note reports `canReply` to tell mutual contacts when they can reply.
+  It provides an opaque `reportVersion` to identify the version seen by the reader.
+  A hidden note remains in `own` with `moderationHidden: true` so the author
+  can remove it. It is absent from peers' rails and cannot receive replies.
 - Publishing sends `{text, audience}`. An edit also passes the current
   `noteId` and `expectedRevision`. An outdated draft returns `NOTE_CONFLICT`
   and leaves the newer text and audience intact.
@@ -28,6 +31,13 @@ current rail and reply draft in memory and clear them on session exit.
   mutual contact, permission and expiry again, and writes to the normal direct chat. Retries
   of an unchanged draft use the same client message ID. A conversation that
   requires E2EE rejects this plaintext reply with `E2EE_REQUIRED`.
+- A reader can report a live note through the existing report endpoint with
+  `targetType: NOTE` and `expectedNoteVersion`, even when their relationship
+  does not allow a private reply. The server checks current visibility and
+  rejects outdated versions. It captures the exact text and revision for staff
+  only. A reader's open reports are deduplicated per revision. Staff can hide
+  or restore that revision with an audit reason.
+  An expired, deleted or newly edited version is not changed by an older report.
 
 The backend checks permissions for reads and replies on both aliases in the
 [REST API catalog](api-contract.md). The Web Social alias also honors the
@@ -36,7 +46,8 @@ existing [Social feature flag](social-api.md).
 ## Rollout and rollback
 
 Flyway V52 adds the note and directional close-friend tables. V53 accepts
-Everyone without modifying existing audiences. The server
+Everyone without modifying existing audiences. V55 adds moderation state.
+The server
 filters expired notes at read and send time and purges them in batches.
 Deploy the backend and confirm V53 and readiness before promoting the site.
 Set `NEXACHAT_NOTES_ENABLED=false` to disable Notes on both API aliases.

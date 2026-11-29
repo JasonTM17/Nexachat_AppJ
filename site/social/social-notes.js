@@ -37,6 +37,8 @@ const labels = {
     tooMany: 'Vui lòng đợi một chút rồi thử lại.',
     saveError: 'Chưa xác nhận được thay đổi. Hãy thử lại.',
     replyError: 'Chưa xác nhận được tin nhắn. Hãy thử lại.',
+    report: 'Báo cáo ghi chú', reported: 'Đã gửi báo cáo.',
+    moderated: 'Ghi chú của bạn đã bị ẩn sau khi kiểm duyệt. Bạn có thể gỡ ghi chú này.',
   },
   en: {
     heading: '24-hour notes', write: 'Write a note', edit: 'Edit note',
@@ -63,6 +65,8 @@ const labels = {
     tooMany: 'Wait a moment and try again.',
     saveError: 'Could not confirm the change. Try again.',
     replyError: 'Could not confirm delivery. Try again.',
+    report: 'Report note', reported: 'Report sent.',
+    moderated: 'Your note is hidden after moderation. You can remove it.',
   },
 };
 
@@ -83,12 +87,15 @@ export function readNotesSnapshot(payload, requestStartedAt, now) {
     // Use request-start time so a slow response never extends access.
     const deadline = requestStartedAt + (Date.parse(note.expiresAt) - serverNow);
     if (!Number.isFinite(deadline) || deadline <= now) return null;
+    if (!own && note.moderationHidden === true) return null;
     const audience = own ? note.audience : undefined;
     if (own && !['EVERYONE', 'FRIENDS', 'CLOSE_FRIENDS'].includes(audience)) return null;
     const revision = own ? note.revision : undefined;
     if (own && (!Number.isSafeInteger(revision) || revision < 1)) return null;
     return { id: note.id, text: note.text, displayName: note.displayName, deadline, audience, revision,
-      canReply: !own && note.canReply === true };
+      canReply: !own && note.canReply === true, moderationHidden: own && note.moderationHidden === true,
+      reportVersion: !own && typeof note.reportVersion === 'string' && uuid.test(note.reportVersion)
+        ? note.reportVersion : null };
   };
   return {
     own: readNote(payload.own, true),
@@ -102,7 +109,8 @@ function errorCode(error) {
 
 // The only source of peers' note content is the current session's last
 // authorized snapshot and its expiry on the browser's monotonic clock.
-export function initSocialNotes({ document, window, client, makeAvatar, makeId, sessionExpired, socialDisabled }) {
+export function initSocialNotes({ document, window, client, makeAvatar, makeId, sessionExpired,
+  socialDisabled, reportNote }) {
   const byId = (id) => document.getElementById(id);
   const panel = byId('notes-panel');
   const list = byId('notes-list');
@@ -117,6 +125,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
   const audience = byId('note-audience');
   const cancel = byId('note-cancel');
   const remove = byId('note-remove');
+  const report = byId('note-report');
   const submit = byId('note-submit');
   const now = () => performance.now();
   let lang = 'vi';
@@ -301,6 +310,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     const inaccessible = mode !== 'edit' && (draft.denied || (state === 'ready' && foreground && !viewed));
     const staleEdit = mode === 'edit' && (draft.denied
       || (state === 'ready' && noteId !== (live(own) ? own.id : null)));
+    const hiddenOwn = mode === 'edit' && noteId === own?.id && own.moderationHidden;
     const writable = enabled && foreground && state === 'ready' && !inaccessible && !staleEdit;
     let validation = '';
     if (mode === 'edit') {
@@ -324,27 +334,30 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
       ? (count === null ? t('noteLimit') : count + ' / ' + noteLimit) : '';
     input.setAttribute('aria-invalid', String(Boolean(validation)));
     input.maxLength = isReply ? replyLimit : noteCodeUnitLimit;
-    input.disabled = busy;
-    audience.disabled = busy;
+    input.disabled = busy || hiddenOwn;
+    audience.disabled = busy || hiddenOwn;
     quote.hidden = !viewed;
     quote.textContent = viewed?.text || '';
-    byId('note-text-fields').hidden = isView;
-    byId('note-audience-fields').hidden = mode !== 'edit';
-    submit.hidden = isView;
+    byId('note-text-fields').hidden = isView || hiddenOwn;
+    byId('note-audience-fields').hidden = mode !== 'edit' || hiddenOwn;
+    submit.hidden = isView || hiddenOwn;
     submit.textContent = t(isReply ? 'send' : 'save');
-    submit.disabled = isView || !writable || busy || draft.encrypted || (mode === 'edit' && !audience.value)
+    submit.disabled = isView || hiddenOwn || !writable || busy || draft.encrypted || (mode === 'edit' && !audience.value)
       || !input.value.trim() || Boolean(validation);
     remove.hidden = mode !== 'edit' || !noteId;
     remove.textContent = t('remove');
     remove.disabled = !writable || busy;
+    report.hidden = mode === 'edit' || !viewed?.reportVersion;
+    report.disabled = !writable || busy || !viewed?.reportVersion;
+    report.textContent = t('report');
     cancel.textContent = t(isView ? 'close' : 'cancel');
     cancel.disabled = busy;
     reload.textContent = t('retry');
     reload.hidden = state !== 'error' || !foreground;
     reload.disabled = busy || pendingRead !== null;
     const fallback = inaccessible ? 'unavailable' : staleEdit ? 'conflict'
-      : !writable ? 'retryLoad' : '';
-    message(dialogStatus, validation || draft.message || fallback);
+      : hiddenOwn ? 'moderated' : !writable ? 'retryLoad' : '';
+    message(dialogStatus, validation || draft.message || fallback, draft.message === 'reported' && !fallback);
   }
 
   function open(mode, note = null) {
@@ -360,7 +373,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     audience.value = note?.audience === 'CLOSE_FRIENDS' ? '' : note?.audience || 'FRIENDS';
     renderDialog();
     dialog.showModal();
-    if (mode === 'view') {
+    if (mode === 'view' || note?.moderationHidden) {
       cancel.focus();
     } else {
       input.focus();
@@ -477,6 +490,18 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
       }, (error) => rejectNote(current, error, 'saveError'));
   }
 
+  function reportCurrentNote() {
+    const current = draft;
+    const note = currentNote();
+    if (!current || !note || report.disabled) return;
+    reportNote(note.id, note.reportVersion, () => {
+      if (draft === current) {
+        current.message = 'reported';
+        renderDialog();
+      }
+    });
+  }
+
   function clear() {
     cancelReads();
     dismiss(false);
@@ -517,6 +542,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
   input.addEventListener('input', renderDialog);
   audience.addEventListener('change', renderDialog);
   remove.addEventListener('click', removeNote);
+  report.addEventListener('click', reportCurrentNote);
   cancel.addEventListener('click', () => dismiss(true));
   dialog.addEventListener('cancel', (event) => {
     event.preventDefault();

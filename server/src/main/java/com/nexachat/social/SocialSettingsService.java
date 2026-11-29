@@ -23,8 +23,8 @@ import java.util.UUID;
  * only the {@code /api/social/v1} alias through {@link SocialFeatureInterceptor};
  * the legacy {@code /api/v1/feed} routes used by Android never consult it.
  * {@code video_uploads_enabled} gates new video uploads and new video binds
- * on both aliases; existing videos stay readable under the normal feed
- * visibility rules.</p>
+ * on both aliases. The independent short-video visibility setting applies to
+ * reads of published clips without removing files or changing upload admission.</p>
  *
  * <p>Every mutation is a conditional {@code UPDATE ... WHERE revision = ?} so
  * concurrent editors cannot overwrite each other, and writes one audit row in
@@ -43,12 +43,12 @@ public class SocialSettingsService {
     }
 
     /** The anonymous bootstrap projection: no revisions, drafts, or identities. */
-    public record PublicConfig(boolean webEnabled, boolean videoUploadsEnabled,
+    public record PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
                                Announcement announcement) {
     }
 
     /** The full admin view: concurrency token, effective flags, draft and live copy. */
-    public record AdminState(long revision, boolean webEnabled, boolean videoUploadsEnabled,
+    public record AdminState(long revision, boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
                              Announcement draft, Announcement published, Instant publishedAt) {
     }
 
@@ -66,6 +66,7 @@ public class SocialSettingsService {
         SettingsRow row = requireRow();
         return new PublicConfig(row.webEnabled(),
                 row.webEnabled() && row.videoUploadsEnabled(),
+                row.webEnabled() && row.shortVideosVisible(),
                 row.published());
     }
 
@@ -88,23 +89,25 @@ public class SocialSettingsService {
     }
 
     /**
-     * Flips both runtime switches atomically. Both values are always written
-     * together so the row never carries a half-applied operator intent.
+     * Writes the runtime switches atomically. An older form without the clip
+     * visibility field preserves the saved value.
      */
     @Transactional
     public AdminState updateFlags(long expectedRevision, boolean webEnabled, boolean videoUploadsEnabled,
-                                  UUID actorId, User.Role actorRole, String ip) {
+                                  Boolean shortVideosVisible, UUID actorId, User.Role actorRole, String ip) {
         int updated = jdbcTemplate.update("""
                 UPDATE social_settings
-                SET web_enabled = ?, video_uploads_enabled = ?, revision = revision + 1, updated_at = now()
+                SET web_enabled = ?, video_uploads_enabled = ?,
+                    short_videos_visible = COALESCE(?, short_videos_visible),
+                    revision = revision + 1, updated_at = now()
                 WHERE id = 1 AND revision = ?
-                """, webEnabled, videoUploadsEnabled, expectedRevision);
+                """, webEnabled, videoUploadsEnabled, shortVideosVisible, expectedRevision);
         requireUpdated(updated);
-        long newRevision = expectedRevision + 1;
+        AdminState state = requireRow().toAdminState();
         auditService.record(actorId, actorRole, "SOCIAL_FLAGS_UPDATE", "social_settings", "1",
                 null, Map.of("webEnabled", webEnabled, "videoUploadsEnabled", videoUploadsEnabled,
-                        "revision", newRevision), ip);
-        return requireRow().toAdminState();
+                        "shortVideosVisible", state.shortVideosVisible(), "revision", state.revision()), ip);
+        return state;
     }
 
     /** Saves the editable draft; the live announcement is untouched. */
@@ -203,7 +206,7 @@ public class SocialSettingsService {
 
     private SettingsRow requireRow() {
         return jdbcTemplate.queryForObject("""
-                SELECT revision, web_enabled, video_uploads_enabled,
+                SELECT revision, web_enabled, video_uploads_enabled, short_videos_visible,
                        draft_title_vi, draft_body_vi, draft_title_en, draft_body_en,
                        published_title_vi, published_body_vi, published_title_en, published_body_en,
                        published_at
@@ -216,6 +219,7 @@ public class SocialSettingsService {
                 rs.getLong("revision"),
                 rs.getBoolean("web_enabled"),
                 rs.getBoolean("video_uploads_enabled"),
+                rs.getBoolean("short_videos_visible"),
                 announcementOrNull(rs, "draft"),
                 announcementOrNull(rs, "published"),
                 rs.getTimestamp("published_at") == null ? null
@@ -231,10 +235,10 @@ public class SocialSettingsService {
                 rs.getString(prefix + "_title_en"), rs.getString(prefix + "_body_en"));
     }
 
-    private record SettingsRow(long revision, boolean webEnabled, boolean videoUploadsEnabled,
+    private record SettingsRow(long revision, boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
                                Announcement draft, Announcement published, Instant publishedAt) {
         private AdminState toAdminState() {
-            return new AdminState(revision, webEnabled, videoUploadsEnabled, draft, published, publishedAt);
+            return new AdminState(revision, webEnabled, videoUploadsEnabled, shortVideosVisible, draft, published, publishedAt);
         }
     }
 }

@@ -31,6 +31,7 @@ test('fetchSocialConfig reads the anonymous same-origin config with no credentia
   assert.deepEqual(config, {
     webEnabled: true,
     videoUploadsEnabled: false,
+    shortVideosVisible: true,
     announcement,
   });
   assert.equal(calls.length, 1);
@@ -47,11 +48,13 @@ test('fetchSocialConfig accepts a valid payload without an announcement', async 
   const config = await fetchSocialConfig(async () => jsonResponse(200, {
     webEnabled: false,
     videoUploadsEnabled: false,
+    shortVideosVisible: false,
     announcement: null,
   }));
   assert.deepEqual(config, {
     webEnabled: false,
     videoUploadsEnabled: false,
+    shortVideosVisible: false,
     announcement: null,
   });
 });
@@ -65,6 +68,7 @@ test('fetchSocialConfig fails closed for malformed JSON and missing or non-boole
     JSON.stringify({ videoUploadsEnabled: false }),
     JSON.stringify({ webEnabled: 'true', videoUploadsEnabled: false }),
     JSON.stringify({ webEnabled: true, videoUploadsEnabled: 0 }),
+    JSON.stringify({ webEnabled: true, videoUploadsEnabled: true, shortVideosVisible: 'false' }),
   ];
 
   for (const body of malformedBodies) {

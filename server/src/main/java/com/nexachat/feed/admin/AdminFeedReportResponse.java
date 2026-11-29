@@ -28,6 +28,11 @@ public record AdminFeedReportResponse(
         boolean targetDeleted,
         boolean targetHidden,
         Instant targetCreatedAt,
-        boolean targetHasVideo
+        boolean targetHasVideo,
+        boolean shortVideo,
+        boolean targetChanged,
+        UUID assigneeId,
+        String assigneeName,
+        long assignmentRevision
 ) {
 }

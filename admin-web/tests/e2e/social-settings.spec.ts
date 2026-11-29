@@ -15,6 +15,7 @@ interface SocialAdminState {
   revision: number;
   webEnabled: boolean;
   videoUploadsEnabled: boolean;
+  shortVideosVisible?: boolean;
   draft: SocialAnnouncement | null;
   published: SocialAnnouncement | null;
   publishedAt: string | null;
@@ -68,10 +69,10 @@ function validAnnouncement(value: unknown): value is SocialAnnouncement {
 
 async function mockSocialAdmin(
   page: Page,
-  options: { conflictFlags?: boolean; role?: 'ADMIN' | 'MODERATOR' } = {},
+  options: { conflictFlags?: boolean; role?: 'ADMIN' | 'MODERATOR'; state?: SocialAdminState } = {},
 ): Promise<Mock> {
   const role = options.role ?? 'ADMIN';
-  const mock: Mock = { calls: [], getSettingsCount: 0, settingsLoadFailures: 0, state: initialState() };
+  const mock: Mock = { calls: [], getSettingsCount: 0, settingsLoadFailures: 0, state: options.state ?? initialState() };
 
   await page.addInitScript(() => {
     sessionStorage.setItem('admin.accessToken', 'test-access');
@@ -127,6 +128,7 @@ async function mockSocialAdmin(
         revision: mock.state.revision + 1,
         webEnabled: body.webEnabled,
         videoUploadsEnabled: body.videoUploadsEnabled,
+        ...(typeof body.shortVideosVisible === 'boolean' && { shortVideosVisible: body.shortVideosVisible }),
       };
       return json(route, 200, snapshot(mock.state));
     }
@@ -188,6 +190,32 @@ async function expectFlagChip(page: Page, label: string, value: 'on' | 'off') {
 }
 
 test.describe('social settings', () => {
+  test('pauses and restores short videos separately from uploads at 320 px', async ({ page }) => {
+    await page.setViewportSize({ width: 320, height: 780 });
+    const mock = await mockSocialAdmin(page, {
+      state: { ...initialState(), webEnabled: true, videoUploadsEnabled: true, shortVideosVisible: true },
+    });
+    await page.goto('/social');
+    const clipSwitch = page.getByRole('checkbox', { name: 'Show short videos' });
+    await expect(clipSwitch).toBeChecked();
+    await clipSwitch.uncheck();
+    await page.getByRole('button', { name: 'Save switches' }).click();
+    const dialog = page.getByRole('alertdialog', { name: 'Apply these switches?' });
+    await expect(dialog).toContainText('Paused');
+    await dialog.getByRole('button', { name: 'Confirm' }).click();
+    await expect(flagRow(page, 'Show short videos').locator('.chip')).toHaveText('Paused');
+    await expectFlagChip(page, 'Video uploads', 'on');
+    await clipSwitch.check();
+    await page.getByRole('button', { name: 'Save switches' }).click();
+    await dialog.getByRole('button', { name: 'Confirm' }).click();
+    await expectFlagChip(page, 'Show short videos', 'on');
+    expect(mock.calls.map(({ body }) => body)).toEqual([
+      { expectedRevision: 1, webEnabled: true, videoUploadsEnabled: true, shortVideosVisible: false },
+      { expectedRevision: 2, webEnabled: true, videoUploadsEnabled: true, shortVideosVisible: true },
+    ]);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
+
   test('saves both switches, then drafts, publishes and takes down the live announcement', async ({
     page,
   }) => {

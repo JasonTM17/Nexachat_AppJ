@@ -39,6 +39,25 @@ test('note character limit counts Vietnamese combining marks and emoji as graphe
   assert.equal(countNoteCharacters('👩🏽‍🚀'.repeat(81)), 81);
 });
 
+test('only the author sees the moderated state and a suppressed note is never rendered as a peer note', () => {
+  const suppressed = { ...peer, moderationHidden: true, canReply: false };
+  const data = readNotesSnapshot({ serverNow, own: suppressed, notes: [suppressed] }, 0, 0);
+  assert.equal(data.own.moderationHidden, true);
+  assert.equal(data.own.canReply, false);
+  assert.deepEqual(data.notes, []);
+});
+
+test('Notes expose the opaque report version to eligible readers without exposing an edit revision', () => {
+  const reportVersion = 'c1b21033-0942-4509-aded-231123db8adb';
+  const note = { ...peer, reportVersion };
+  const data = readNotesSnapshot({ serverNow, own: note, notes: [note] }, 0, 0);
+  assert.equal(data.own.reportVersion, null);
+  assert.equal(data.notes[0].reportVersion, reportVersion);
+  assert.equal(data.notes[0].revision, undefined);
+  const malformed = readNotesSnapshot({ serverNow, own: null, notes: [{ ...note, reportVersion: '7' }] }, 0, 0);
+  assert.equal(malformed.notes[0].reportVersion, null);
+});
+
 test('Notes requests require the current Social session and omit browser credentials and caches', async () => {
   const requests = [];
   const social = createSocialClient(async (path, init) => {

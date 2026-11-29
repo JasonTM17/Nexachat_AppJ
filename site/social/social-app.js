@@ -1,6 +1,6 @@
 import { createSocialClient, fetchSocialConfig, SocialApiError, SocialSessionError } from './social-client.js';
 import { initSocialNotes } from './social-notes.js';
-import { initShortVideos } from './social-short-videos.js';
+import { initShortVideos, shortVideo } from './social-short-videos.js';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   ALLOWED_VIDEO_MIME_TYPES,
@@ -129,6 +129,8 @@ const TEXT = {
     reporting: 'Đang gửi báo cáo…',
     reportSent: 'Đã gửi báo cáo.',
     reportFailed: 'Không gửi được báo cáo.',
+    reportUnavailable: 'Ghi chú đã hết hạn hoặc bạn không còn quyền xem.',
+    reportNoteChanged: 'Ghi chú đã thay đổi. Hãy đóng báo cáo và mở lại ghi chú trước khi gửi.',
     reasonSpam: 'Spam',
     reasonHarassment: 'Quấy rối',
     reasonViolence: 'Bạo lực',
@@ -261,6 +263,8 @@ const TEXT = {
     reporting: 'Sending report…',
     reportSent: 'Report sent.',
     reportFailed: 'Could not send the report.',
+    reportUnavailable: 'This note expired or is no longer available to you.',
+    reportNoteChanged: 'This note changed. Close this report and reopen the note before reporting.',
     reasonSpam: 'Spam',
     reasonHarassment: 'Harassment',
     reasonViolence: 'Violence',
@@ -356,7 +360,7 @@ function setStatus(element, key, info = false) {
 function applySurfaceState() {
   const enabled = surfaceState === 'enabled';
   notesPanel.setEnabled(enabled && Boolean(account));
-  shortVideos.setEnabled(enabled && Boolean(account));
+  shortVideos.setEnabled(enabled && Boolean(account) && featureConfig?.shortVideosVisible !== false);
   // 'loading' keeps every panel hidden too: the unavailable card only
   // appears once the config resolves to a terminal off state, so the
   // boot window never flashes a misleading empty notice.
@@ -474,6 +478,7 @@ async function bootstrapConfig() {
   if (request !== configRequest) {
     return;
   }
+  const wasPaused = featureConfig?.shortVideosVisible === false;
   featureConfig = config;
   if (config) {
     surfaceState = config.webEnabled ? 'enabled' : 'disabled';
@@ -481,6 +486,13 @@ async function bootstrapConfig() {
     surfaceState = 'unavailable';
   }
   applySurfaceState();
+  if (account && config?.shortVideosVisible === false && !wasPaused) {
+    posts = posts.filter((post) => !shortVideo(post));
+    pruneMedia();
+    reconcileFeed();
+  } else if (account && config?.shortVideosVisible === true && wasPaused) {
+    void loadFeed(true);
+  }
   applyLanguage();
 }
 
@@ -1211,7 +1223,8 @@ async function loadFeed(reset) {
     if (selected && page.items[0]?.id !== selected) {
       throw new SocialApiError(404, null);
     }
-    const items = Array.isArray(page.items) ? page.items : [];
+    const items = Array.isArray(page.items) ? page.items.filter((post) =>
+      featureConfig?.shortVideosVisible !== false || !shortVideo(post)) : [];
     posts = reset ? items : posts.concat(items.filter((item) => !posts.some((post) => post.id === item.id)));
     nextCursor = page.nextCursor || null;
     pruneMedia();
@@ -2416,12 +2429,12 @@ async function deleteComment(post, comment, button) {
   }
 }
 
-function openReport(targetType, targetId) {
-  reportTarget = { targetType, targetId };
+function openReport(targetType, targetId, expectedNoteVersion, onSent) {
+  reportTarget = { targetType, targetId, expectedNoteVersion, onSent };
   reportReturnFocus = env.document.activeElement && typeof env.document.activeElement.focus === 'function'
     ? env.document.activeElement
     : null;
-  els.reportStatus.textContent = '';
+  setStatus(els.reportStatus, '');
   els.reportSubmit.disabled = false;
   els.reportReason.value = 'SPAM';
   if (els.reportDetails) {
@@ -2459,15 +2472,17 @@ async function submitReport() {
   if (!reportTarget) {
     return;
   }
+  const target = reportTarget;
   const epoch = uiEpoch;
   els.reportSubmit.disabled = true;
   setStatus(els.reportStatus, 'reporting', true);
   const detailsText = els.reportDetails ? els.reportDetails.value.trim() : '';
   const body = {
-    targetType: reportTarget.targetType,
-    targetId: reportTarget.targetId,
+    targetType: target.targetType,
+    targetId: target.targetId,
     reason: els.reportReason.value,
   };
+  if (target.expectedNoteVersion) body.expectedNoteVersion = target.expectedNoteVersion;
   if (detailsText) {
     body.details = detailsText;
   }
@@ -2476,18 +2491,25 @@ async function submitReport() {
       method: 'POST',
       body,
     });
+    if (epoch !== uiEpoch || !account || reportTarget !== target) return;
     closeReport();
-    if (epoch === uiEpoch && account) {
+    if (target.onSent) {
+      target.onSent();
+    } else {
       setStatus(els.feedStatus, 'reportSent', true);
     }
   } catch (error) {
-    if (epoch !== uiEpoch) {
+    if (epoch !== uiEpoch || reportTarget !== target) {
       return;
     }
     els.reportSubmit.disabled = false;
     if (error instanceof SocialSessionError) {
       closeReport();
       expireSession();
+    } else if (target.targetType === 'NOTE' && (error.status === 404 || error.payload?.error?.code === 'NOTE_CONFLICT')) {
+      els.reportSubmit.disabled = true;
+      setStatus(els.reportStatus, error.status === 404 ? 'reportUnavailable' : 'reportNoteChanged');
+      void notesPanel.refresh();
     } else {
       setStatus(els.reportStatus, 'reportFailed');
     }
@@ -2898,6 +2920,7 @@ export function initSocialApp(overrides = {}) {
     makeId: () => env.crypto.randomUUID(),
     sessionExpired: expireSession,
     socialDisabled: (error) => void handleError(error),
+    reportNote: (id, version, onSent) => openReport('NOTE', id, version, onSent),
   });
   shortVideos = initShortVideos({
     document: env.document,

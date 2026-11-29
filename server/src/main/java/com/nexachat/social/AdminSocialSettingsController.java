@@ -29,7 +29,8 @@ public class AdminSocialSettingsController {
 
     public record FlagsRequest(@NotNull Long expectedRevision,
                                @NotNull Boolean webEnabled,
-                               @NotNull Boolean videoUploadsEnabled) {
+                               @NotNull Boolean videoUploadsEnabled,
+                               Boolean shortVideosVisible) {
     }
 
     public record DraftRequest(@NotNull Long expectedRevision,
@@ -62,7 +63,7 @@ public class AdminSocialSettingsController {
                                                         HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireAdmin();
         return settings.updateFlags(body.expectedRevision(), body.webEnabled(), body.videoUploadsEnabled(),
-                actor.userId(), AdminGuard.role(), clientIp(request));
+                body.shortVideosVisible(), actor.userId(), AdminGuard.role(), clientIp(request));
     }
 
     @PutMapping("/announcement/draft")

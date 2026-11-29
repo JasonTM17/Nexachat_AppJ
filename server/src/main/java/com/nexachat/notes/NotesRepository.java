@@ -41,7 +41,7 @@ public class NotesRepository {
     private static final String VISIBLE_NOTES = """
             SELECT note.id, note.author_id, friend.display_name, friend.avatar_url,
                    note.body, note.expires_at, NULL AS audience, NULL::integer AS revision,
-                   %s AS can_reply
+                   %s AS can_reply, NULL::boolean AS moderation_hidden, note.report_version
             FROM account_notes note
             JOIN users friend ON friend.id = note.author_id
             JOIN users viewer_account ON viewer_account.id = :viewer
@@ -50,7 +50,7 @@ public class NotesRepository {
             LEFT JOIN contacts incoming ON incoming.owner_id = friend.id AND incoming.contact_user_id = :viewer
             %s
             WHERE %s
-              AND note.author_id <> :viewer AND note.expires_at > :now
+              AND note.author_id <> :viewer AND note.expires_at > :now AND note.hidden_at IS NULL
               AND (note.audience = 'EVERYONE'
                    OR (%s AND (note.audience = 'FRIENDS'
                        OR (note.audience = 'CLOSE_FRIENDS'
@@ -71,7 +71,8 @@ public class NotesRepository {
     public Optional<Note> own(UUID viewer, Instant now) {
         return jdbc().sql("""
                 SELECT note.id, note.author_id, author.display_name, author.avatar_url,
-                       note.body, note.expires_at, note.audience, note.revision, FALSE AS can_reply
+                       note.body, note.expires_at, note.audience, note.revision, FALSE AS can_reply,
+                       note.hidden_at IS NOT NULL AS moderation_hidden, NULL::uuid AS report_version
                 FROM account_notes note JOIN users author ON author.id = note.author_id
                 WHERE note.author_id = :viewer AND note.expires_at > :now
                   AND author.deleted_at IS NULL AND author.suspended_at IS NULL
@@ -90,6 +91,11 @@ public class NotesRepository {
         return jdbc().sql(VISIBLE_NOTES + " AND note.id = :noteId" + (lock ? " FOR SHARE OF note" : ""))
                 .param("viewer", viewer).param("noteId", noteId).param("now", now.atOffset(ZoneOffset.UTC))
                 .query(NotesRepository::mapNote).optional();
+    }
+
+    public int revision(UUID noteId) {
+        return jdbc().sql("SELECT revision FROM account_notes WHERE id = :noteId")
+                .param("noteId", noteId).query(Integer.class).single();
     }
 
     public int lockActiveUsers(UUID first, UUID second) {
@@ -116,7 +122,7 @@ public class NotesRepository {
                 INSERT INTO account_notes (author_id, id, body, audience, created_at, expires_at)
                 VALUES (:viewer, :id, :body, :audience, :now, :expires)
                 ON CONFLICT (author_id) DO UPDATE SET id = EXCLUDED.id, body = EXCLUDED.body,
-                    audience = EXCLUDED.audience, revision = 1,
+                    audience = EXCLUDED.audience, revision = 1, hidden_at = NULL,
                     created_at = EXCLUDED.created_at, expires_at = EXCLUDED.expires_at
                 WHERE account_notes.expires_at <= EXCLUDED.created_at
                 """)
@@ -127,7 +133,8 @@ public class NotesRepository {
     public int edit(UUID viewer, UUID id, int expectedRevision, String text, Audience audience, Instant now) {
         return jdbc().sql("""
                 UPDATE account_notes SET body = :body, audience = :audience, revision = revision + 1
-                WHERE author_id = :viewer AND id = :id AND revision = :revision AND expires_at > :now
+                WHERE author_id = :viewer AND id = :id AND revision = :revision
+                  AND expires_at > :now AND hidden_at IS NULL
                 """)
                 .param("viewer", viewer).param("id", id).param("body", text).param("audience", audience.name())
                 .param("revision", expectedRevision)
@@ -193,6 +200,7 @@ public class NotesRepository {
         return new Note(rs.getObject("id", UUID.class), rs.getObject("author_id", UUID.class),
                 rs.getString("display_name"), rs.getString("avatar_url"), rs.getString("body"),
                 rs.getTimestamp("expires_at").toInstant(), audience == null ? null : Audience.valueOf(audience),
-                rs.getObject("revision", Integer.class), rs.getBoolean("can_reply"));
+                rs.getObject("revision", Integer.class), rs.getBoolean("can_reply"),
+                rs.getObject("moderation_hidden", Boolean.class), rs.getObject("report_version", UUID.class));
     }
 }
