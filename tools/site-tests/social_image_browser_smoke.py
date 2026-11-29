@@ -2,14 +2,20 @@
 
 import argparse
 from contextlib import closing
+import json
 from pathlib import Path
 from urllib.parse import urlsplit
 from uuid import UUID
-import json
 
 from playwright.sync_api import expect, sync_playwright
 
 from social_notes_browser_smoke import API, IDENTITY, ORIGIN, SITE, NotesFixture
+
+
+def social_csp():
+    config = json.loads((SITE / "vercel.json").read_text(encoding="utf-8"))
+    social_headers = next(rule["headers"] for rule in config["headers"] if rule["source"] == "/social(.*)")
+    return {entry["key"]: entry["value"] for entry in social_headers}
 
 
 class ImageFeedFixture(NotesFixture):
@@ -39,6 +45,9 @@ class ImageFeedFixture(NotesFixture):
     def route(self, route):
         request = route.request
         url = urlsplit(request.url)
+        if url.netloc == urlsplit(ORIGIN).netloc and url.path == "/social/":
+            route.fulfill(path=str(SITE / "social/index.html"), content_type="text/html", headers=social_csp())
+            return
         if (url.netloc == urlsplit(ORIGIN).netloc
                 and request.method == "GET"
                 and request.headers.get("authorization") == "Bearer owner"):
@@ -80,10 +89,13 @@ def check_feed(browser, width):
         expect(cards).to_have_count(len(fixture.posts))
         expect(cards.first.locator("img.post-image")).to_be_visible()
 
+        last_image_area = cards.last.locator(".post-image-wrap")
+        pending_height = last_image_area.evaluate("area => area.getBoundingClientRect().height")
         cards.last.scroll_into_view_if_needed()
         last_image = cards.last.locator("img.post-image")
         expect(last_image).to_be_visible()
         assert last_image.evaluate("image => image.decode().then(() => image.naturalWidth > 0)")
+        loaded_height = last_image_area.evaluate("area => area.getBoundingClientRect().height")
         final_requests = list(fixture.requests)
         page.locator("#logout-button").click()
         expect(cards).to_have_count(0)
@@ -98,6 +110,8 @@ def check_feed(browser, width):
         "last_image_requested_before_scroll": last_id in before_scroll,
         "last_image_requests_after_scroll": final_requests.count(last_id),
         "removed_offscreen_image_requests": final_requests.count(removed_id),
+        "last_image_pending_height": pending_height,
+        "last_image_loaded_height": loaded_height,
     }
 
 
@@ -120,6 +134,8 @@ def main():
         assert not case["last_image_requested_before_scroll"]
         assert case["last_image_requests_after_scroll"] == 1
         assert case["removed_offscreen_image_requests"] == 0
+        assert case["last_image_pending_height"] > 0
+        assert abs(case["last_image_pending_height"] - case["last_image_loaded_height"]) < 1
 
 
 if __name__ == "__main__":

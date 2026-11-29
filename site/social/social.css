@@ -752,8 +752,8 @@ h3 { margin: 0; font-size: 16px; }
 :root[data-theme="dark"] .avatar-tone-7 { background: #581c87; color: #f3e8ff; }
 
 .post-body { margin: 12px 0; white-space: pre-wrap; }
-.post-image-wrap { margin: 12px 0; overflow: hidden; border-radius: var(--input-radius); background: var(--surface-container); }
-.post-image { display: block; width: 100%; max-height: 520px; object-fit: contain; }
+.post-image-wrap { margin: 12px 0; max-height: 520px; overflow: hidden; border-radius: var(--input-radius); background: var(--surface-container); }
+.post-image { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; }
 .post-video-wrap { margin: 12px 0; }
 .post-video { display: block; width: 100%; max-height: 520px; border-radius: var(--input-radius); background: var(--surface-container); }
 .video-load-button { width: 100%; min-height: 96px; justify-content: center; border: 1px dashed var(--outline); border-radius: var(--input-radius); background: var(--surface-container); }

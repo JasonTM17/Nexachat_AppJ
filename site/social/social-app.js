@@ -1379,6 +1379,9 @@ function syncPostCard(article, post) {
       cancelPendingImage(imageWrap);
       imageWrap.dataset.mediaUrl = nextImgUrl;
       imageWrap.dataset.imageError = '';
+      const { width, height } = post.image;
+      imageWrap.style.aspectRatio = Number.isInteger(width) && width > 0
+        && Number.isInteger(height) && height > 0 ? `${width} / ${height}` : '';
       imageWrap.textContent = t('loading');
       queueImage(post, imageWrap);
     } else {
@@ -1396,6 +1399,7 @@ function syncPostCard(article, post) {
     imageWrap.hidden = true;
     imageWrap.dataset.mediaUrl = '';
     imageWrap.dataset.imageError = '';
+    imageWrap.style.aspectRatio = '';
     imageWrap.replaceChildren();
   }
 
