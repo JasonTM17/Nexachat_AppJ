@@ -6,6 +6,18 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.38] - 2026-11-29
+
+See [the release notes](docs/release-notes/v1.2.38.md).
+
+### Changed
+
+- Editing an Android chat draft updates the affected Inbox preview.
+- Web Social fetches images near the visible area and reserves space for
+  images with known dimensions.
+- Sync v2 skips the message read for an up-to-date cursor and still checks
+  for reaction updates.
+
 ## [1.2.37] - 2026-11-29
 
 See [the release notes](docs/release-notes/v1.2.37.md).
@@ -1594,7 +1606,8 @@ First tagged release (`v1.0.0`).
 - Architecture diagrams, REST/STOMP contracts, security notes, operations
   guide and UI design documentation.
 
-[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.32...HEAD
+[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.38...HEAD
+[1.2.38]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.37...v1.2.38
 [1.2.32]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.31...v1.2.32
 [1.2.31]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.30...v1.2.31
 [1.2.30]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.29...v1.2.30
