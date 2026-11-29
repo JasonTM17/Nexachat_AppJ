@@ -34,6 +34,7 @@ class NotesFixture:
     def __init__(self):
         self.note = None
         self.selected = set()
+        self.mutual = set(MUTUAL_FRIENDS)
         self.messages = {}
         self.reply_ids = []
         self.reads = []
@@ -48,8 +49,9 @@ class NotesFixture:
         return (
             self.note is not None
             and self.note["deadline"] > now
-            and (actor in MUTUAL_FRIENDS)
-            and (self.note["audience"] == "FRIENDS" or actor in self.selected)
+            and actor != "owner"
+            and (self.note["audience"] == "EVERYONE" or (actor in self.mutual
+                and (self.note["audience"] == "FRIENDS" or actor in self.selected)))
         )
 
     def snapshot(self, actor):
@@ -64,6 +66,8 @@ class NotesFixture:
                 own = row
             if self.visible(actor, now):
                 row.pop("audience")
+                row.pop("revision")
+                row["canReply"] = actor in self.mutual
                 if actor == "close" and self.close_short_expiry:
                     row["expiresAt"] = instant(now + timedelta(seconds=4))
                 peers.append(row)
@@ -145,22 +149,10 @@ class NotesFixture:
             self.note.update(text=draft["text"], audience=draft["audience"])
             self.fulfill(route, self.snapshot(actor)["own"])
             return
-        if suffix == "/notes/close-friends":
-            self.fulfill(route, [{
-                "userId": IDENTITY[role], "displayName": NAME[role], "selected": role in self.selected,
-            } for role in sorted(MUTUAL_FRIENDS)])
-            return
-        if suffix.startswith("/notes/close-friends/"):
-            role = next(role for role in MUTUAL_FRIENDS if suffix.endswith(IDENTITY[role]))
-            if request.method == "PUT":
-                self.selected.add(role)
-            else:
-                self.selected.discard(role)
-            route.fulfill(status=204)
-            return
         if suffix.endswith("/reply"):
             draft = request.post_data_json
-            if not self.visible(actor, datetime.now(timezone.utc)) or suffix != "/notes/" + self.note["id"] + "/reply":
+            if (actor not in self.mutual or not self.visible(actor, datetime.now(timezone.utc))
+                    or suffix != "/notes/" + self.note["id"] + "/reply"):
                 self.fulfill(route, {"error": {"code": "NOTE_UNAVAILABLE"}}, 404)
                 return
             message_id = draft["clientMessageId"]
@@ -234,6 +226,7 @@ def main():
         note_input = editor.get_by_label("Nội dung ghi chú")
         expect(note_input).to_be_focused()
         expect(editor.locator("#note-audience")).to_have_value("FRIENDS")
+        expect(editor.locator("#note-audience option")).to_have_text(["Mọi người", "Bạn bè"])
         expect(editor.locator("#note-audience-hint")).to_contain_text("danh bạ")
         note_input.fill("một\ndòng")
         expect(editor.locator("#note-submit")).to_be_disabled()
@@ -261,13 +254,9 @@ def main():
 
         friend.get_by_role("button", name="Reply privately to An", exact=False).click()
         friend.locator("#note-input").fill("Keep this rejected draft")
-        owner.get_by_role("button", name="Quản lý Bạn thân").click()
-        owner.get_by_role("checkbox", name="Chi").check()
-        expect(owner.locator("#note-dialog-status")).to_have_text("Đã cập nhật danh sách Bạn thân.")
-        owner.locator("#note-cancel").click()
         owner.locator("#notes-compose").click()
-        owner.locator("#note-audience").select_option("CLOSE_FRIENDS")
-        expect(owner.locator("#note-audience-hint")).to_contain_text("danh sách Bạn thân")
+        owner.locator("#note-audience").select_option("EVERYONE")
+        expect(owner.locator("#note-audience-hint")).to_contain_text("đã đăng nhập")
         owner.locator("#note-input").fill(PRIVATE_NOTE)
         owner.locator("#note-submit").click()
         expect(owner.locator("#notes-list")).to_contain_text(PRIVATE_NOTE)
@@ -275,12 +264,27 @@ def main():
             owner.locator("#notes-panel").screenshot(path=str(args.evidence_dir / "notes-desktop-vi-light.png"))
         assert fixture.note["deadline"] == first_expiry
         assert fixture.note["id"] == first_id
+        stranger.locator("#refresh-button").click()
+        stranger.get_by_role("button", name="Xem ghi chú của An", exact=False).click()
+        expect(stranger.locator("#note-quote")).to_have_text(PRIVATE_NOTE)
+        expect(stranger.locator("#note-submit")).to_be_hidden()
+        expect(stranger.locator("#note-input")).to_be_hidden()
+        fixture.mutual.remove("friend")
         friend.get_by_role("button", name="Send privately").click()
         expect(friend.locator("#note-dialog-status")).to_contain_text("no longer available")
         expect(friend.locator("#note-input")).to_have_value("Keep this rejected draft")
         expect(friend.locator("#note-quote")).to_be_empty()
         expect(friend.locator("#note-submit")).to_be_disabled()
         friend.keyboard.press("Escape")
+        owner.locator("#notes-compose").click()
+        owner.locator("#note-audience").select_option("FRIENDS")
+        owner.locator("#note-submit").click()
+        expect(owner.locator("#notes-status")).to_contain_text("đã được lưu")
+        foreground(stranger, False)
+        foreground(stranger, True)
+        expect(stranger.locator("#note-quote")).to_be_empty()
+        stranger.keyboard.press("Escape")
+        friend.locator("#refresh-button").click()
         expect(friend.locator("#notes-list button")).to_have_count(0)
         assert fixture.messages == {}
 
@@ -343,17 +347,20 @@ def main():
         )
         owner.locator("#logout-button").click()
         login(owner, "owner")
+        fixture.note["audience"] = "CLOSE_FRIENDS"
+        fixture.selected.add("close")
+        with owner.expect_response(lambda reply: urlsplit(reply.url).path == API + "/notes"):
+            owner.locator("#refresh-button").click()
+        expect(owner.locator(".note-meta")).to_contain_text("Bạn thân")
         owner.locator("#notes-compose").click()
+        expect(owner.locator("#note-audience")).to_have_value("")
+        expect(owner.locator("#note-submit")).to_be_disabled()
+        expect(owner.locator("#note-audience-hint")).to_contain_text("vẫn dành cho Bạn thân")
         owner.once("dialog", lambda dialog: dialog.accept())
         owner.locator("#note-remove").click()
         expect(owner.locator("#notes-list button")).to_have_count(0)
         assert fixture.note is None
 
-        owner.get_by_role("button", name="Quản lý Bạn thân").click()
-        owner.get_by_role("checkbox", name="Chi").uncheck()
-        expect(owner.locator("#note-dialog-status")).to_contain_text("Đã cập nhật")
-        assert fixture.selected == set()
-        owner.keyboard.press("Escape")
         fixture.notes_enabled = False
         owner.locator("#refresh-button").click()
         expect(owner.locator("#notes-panel")).to_be_hidden()
@@ -364,7 +371,7 @@ def main():
         "status": "PASS", "engine": "Chromium", "channel": args.channel, "widths": [320, 1366],
         "themes": ["light", "dark"], "locales": ["vi", "en"], "actors": list(NAME),
         "asserted": ["same-origin authenticated load and retry", "80 graphemes and one line",
-                     "friends and close friends", "preserved edit expiry", "stale reply denial",
+                     "everyone and friends", "legacy audience requires an explicit edit", "preserved edit expiry", "stale reply denial",
                      "keyboard and focus restoration", "same UUID retry", "timer expiry",
                      "foreground refresh", "session teardown", "remove and disabled gate"],
     }

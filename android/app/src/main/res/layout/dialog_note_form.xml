@@ -1,6 +1,5 @@
 <?xml version="1.0" encoding="utf-8"?>
 <ScrollView xmlns:android="http://schemas.android.com/apk/res/android"
-    xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:clipToPadding="false"
@@ -26,8 +25,7 @@
             style="@style/Widget.NexaChat.TextInputLayout.Dialog"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:hint="@string/notes_input_hint"
-            app:errorEnabled="true">
+            android:hint="@string/notes_input_hint">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/noteInput"
@@ -53,7 +51,6 @@
             <TextView
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_sm"
                 android:accessibilityHeading="true"
                 android:text="@string/notes_audience"
                 android:textAppearance="?attr/textAppearanceTitleSmall"
@@ -66,27 +63,29 @@
                 android:orientation="vertical">
 
                 <com.google.android.material.radiobutton.MaterialRadioButton
+                    android:id="@+id/noteAudienceEveryone"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/notes_audience_everyone"
+                    android:textAppearance="?attr/textAppearanceBodyMedium" />
+
+                <com.google.android.material.radiobutton.MaterialRadioButton
                     android:id="@+id/noteAudienceFriends"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
                     android:minHeight="@dimen/min_touch_target"
-                    android:text="@string/notes_audience_friends" />
-
-                <com.google.android.material.radiobutton.MaterialRadioButton
-                    android:id="@+id/noteAudienceClose"
-                    android:layout_width="match_parent"
-                    android:layout_height="wrap_content"
-                    android:minHeight="@dimen/min_touch_target"
-                    android:text="@string/notes_audience_close" />
+                    android:text="@string/notes_audience_friends"
+                    android:textAppearance="?attr/textAppearanceBodyMedium" />
             </RadioGroup>
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/noteManageFriends"
-                style="?attr/borderlessButtonStyle"
-                android:layout_width="wrap_content"
+            <TextView
+                android:id="@+id/noteAudienceHint"
+                android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:minHeight="@dimen/min_touch_target"
-                android:text="@string/notes_manage_close" />
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
         </LinearLayout>
     </LinearLayout>
 </ScrollView>

@@ -23,31 +23,40 @@ public class NotesRepository {
                                   AND incoming.contact_user_id = outgoing.owner_id
             JOIN users friend ON friend.id = outgoing.contact_user_id
             """;
-    private static final String ELIGIBLE_FRIEND = """
-            outgoing.owner_id = :viewer
-            AND friend.deleted_at IS NULL AND friend.suspended_at IS NULL
+    private static final String VISIBLE_AUTHOR = """
+            friend.deleted_at IS NULL AND friend.suspended_at IS NULL
             AND NOT EXISTS (
                 SELECT 1 FROM user_blocks block
                 WHERE (block.blocker_id = :viewer AND block.blocked_id = friend.id)
                    OR (block.blocker_id = friend.id AND block.blocked_id = :viewer)
             )
             """;
+    private static final String ELIGIBLE_FRIEND = "outgoing.owner_id = :viewer AND " + VISIBLE_AUTHOR;
     private static final String CLOSE_PAIR_JOIN = """
             LEFT JOIN notes_close_friends close_pair
                    ON close_pair.first_id = LEAST(:viewer, friend.id)
                   AND close_pair.second_id = GREATEST(:viewer, friend.id)
             """;
+    private static final String MUTUAL_CONTACT = "(outgoing.owner_id IS NOT NULL AND incoming.owner_id IS NOT NULL)";
     private static final String VISIBLE_NOTES = """
             SELECT note.id, note.author_id, friend.display_name, friend.avatar_url,
-                   note.body, note.expires_at, NULL AS audience, NULL::integer AS revision
-            """ + FRIEND_JOINS + """
-            JOIN account_notes note ON note.author_id = friend.id
-            """ + CLOSE_PAIR_JOIN + "WHERE " + ELIGIBLE_FRIEND + """
-            AND note.expires_at > :now
-            AND (note.audience = 'FRIENDS'
-                 OR CASE WHEN close_pair.first_id = friend.id THEN close_pair.first_selected
-                         ELSE close_pair.second_selected END)
-            """;
+                   note.body, note.expires_at, NULL AS audience, NULL::integer AS revision,
+                   %s AS can_reply
+            FROM account_notes note
+            JOIN users friend ON friend.id = note.author_id
+            JOIN users viewer_account ON viewer_account.id = :viewer
+                                   AND viewer_account.deleted_at IS NULL AND viewer_account.suspended_at IS NULL
+            LEFT JOIN contacts outgoing ON outgoing.owner_id = :viewer AND outgoing.contact_user_id = friend.id
+            LEFT JOIN contacts incoming ON incoming.owner_id = friend.id AND incoming.contact_user_id = :viewer
+            %s
+            WHERE %s
+              AND note.author_id <> :viewer AND note.expires_at > :now
+              AND (note.audience = 'EVERYONE'
+                   OR (%s AND (note.audience = 'FRIENDS'
+                       OR (note.audience = 'CLOSE_FRIENDS'
+                           AND CASE WHEN close_pair.first_id = friend.id THEN close_pair.first_selected
+                                    ELSE close_pair.second_selected END))))
+            """.formatted(MUTUAL_CONTACT, CLOSE_PAIR_JOIN, VISIBLE_AUTHOR, MUTUAL_CONTACT);
 
     private final ObjectProvider<JdbcClient> jdbcProvider;
 
@@ -62,7 +71,7 @@ public class NotesRepository {
     public Optional<Note> own(UUID viewer, Instant now) {
         return jdbc().sql("""
                 SELECT note.id, note.author_id, author.display_name, author.avatar_url,
-                       note.body, note.expires_at, note.audience, note.revision
+                       note.body, note.expires_at, note.audience, note.revision, FALSE AS can_reply
                 FROM account_notes note JOIN users author ON author.id = note.author_id
                 WHERE note.author_id = :viewer AND note.expires_at > :now
                   AND author.deleted_at IS NULL AND author.suspended_at IS NULL
@@ -184,6 +193,6 @@ public class NotesRepository {
         return new Note(rs.getObject("id", UUID.class), rs.getObject("author_id", UUID.class),
                 rs.getString("display_name"), rs.getString("avatar_url"), rs.getString("body"),
                 rs.getTimestamp("expires_at").toInstant(), audience == null ? null : Audience.valueOf(audience),
-                rs.getObject("revision", Integer.class));
+                rs.getObject("revision", Integer.class), rs.getBoolean("can_reply"));
     }
 }

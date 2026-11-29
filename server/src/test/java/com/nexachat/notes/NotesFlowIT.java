@@ -23,6 +23,7 @@ import java.util.stream.StreamSupport;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.hamcrest.Matchers.containsString;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -34,6 +35,7 @@ class NotesFlowIT extends FeatureItSupport {
     private static final String SOCIAL_NOTES = "/api/social/v1/notes";
     private static final String CONTACTS = "/api/v1/contacts/";
     private static final String FRIENDS = "FRIENDS";
+    private static final String EVERYONE = "EVERYONE";
     private static final String CLOSE_FRIENDS = "CLOSE_FRIENDS";
     private static final String SOURCE_TEXT = "Hẹn nhau ở phòng đọc";
     private static final String REPLY_TEXT = "Mình sẽ đến sau giờ học.";
@@ -85,6 +87,45 @@ class NotesFlowIT extends FeatureItSupport {
         assertHidden(close, noteId);
         assertThat(countRows("SELECT count(*) FROM conversations")).isZero();
         assertThat(countRows("SELECT count(*) FROM messages")).isZero();
+    }
+
+    @Test
+    void everyoneOnlyWidensViewingAndFriendsStillControlsPrivateReplies() throws Exception {
+        Actor author = actor("Everyone author");
+        Actor friend = actor("Everyone mutual");
+        Actor guest = actor("Everyone viewer");
+        becomeFriends(author, friend);
+        String noteId = publish(author, SOCIAL_NOTES, SOURCE_TEXT, EVERYONE);
+        JsonNode own = read(author, NOTES).path("own");
+        assertThat(own.path("audience").asText()).isEqualTo(EVERYONE);
+        for (String alias : List.of(NOTES, SOCIAL_NOTES)) {
+            JsonNode friendsCard = read(friend, alias).path("notes").get(0);
+            JsonNode guestCard = read(guest, alias).path("notes").get(0);
+            assertThat(friendsCard.path("id").asText()).isEqualTo(noteId);
+            assertThat(guestCard.path("id").asText()).isEqualTo(noteId);
+            assertThat(friendsCard.path("canReply").booleanValue()).isTrue();
+            assertThat(guestCard.path("canReply").isBoolean()).isTrue();
+            assertThat(guestCard.path("canReply").booleanValue()).isFalse();
+            assertThat(guestCard.has("audience")).isFalse();
+            assertThat(guestCard.has("revision")).isFalse();
+            mockMvc.perform(get(alias)).andExpect(status().isUnauthorized());
+            reply(guest, alias, noteId, UUID.randomUUID()).andExpect(status().isNotFound());
+        }
+        assertThat(countRows("SELECT count(*) FROM conversations")).isZero();
+
+        postAs(guest, blockPath(author), null).andExpect(status().isNoContent());
+        assertHidden(guest, noteId);
+        deleteAs(guest, blockPath(author)).andExpect(status().isNoContent());
+        postAs(author, blockPath(guest), null).andExpect(status().isNoContent());
+        assertHidden(guest, noteId);
+        deleteAs(author, blockPath(guest)).andExpect(status().isNoContent());
+
+        reply(friend, SOCIAL_NOTES, noteId, UUID.randomUUID()).andExpect(status().is2xxSuccessful());
+        assertThat(countRows("SELECT count(*) FROM messages")).isEqualTo(1);
+        save(author, NOTES, noteId, SOURCE_TEXT, FRIENDS).andExpect(status().is2xxSuccessful());
+        assertHidden(guest, noteId);
+        assertThat(read(author, NOTES).path("own").path("expiresAt")).isEqualTo(own.path("expiresAt"));
+        assertThat(read(friend, SOCIAL_NOTES).path("notes").get(0).path("canReply").asBoolean()).isTrue();
     }
 
     @Test

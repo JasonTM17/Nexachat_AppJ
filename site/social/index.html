@@ -101,7 +101,6 @@
         <div class="notes-heading-row">
           <h2 id="notes-heading">Ghi chú 24 giờ</h2>
           <div class="notes-tools">
-            <button class="button button-secondary" id="notes-friends" type="button">Quản lý Bạn thân</button>
             <button class="button button-primary" id="notes-compose" type="button">Viết ghi chú</button>
           </div>
         </div>
@@ -194,8 +193,8 @@
   <dialog class="report-dialog" id="note-dialog" aria-labelledby="note-dialog-title">
     <form class="card report-card notes-dialog-card" id="note-form" method="dialog">
       <h2 id="note-dialog-title"></h2>
+      <blockquote class="note-quote" id="note-quote" hidden></blockquote>
       <div id="note-text-fields" hidden>
-        <blockquote class="note-quote" id="note-quote" hidden></blockquote>
         <label class="field-label" id="note-input-label" for="note-input">Nội dung ghi chú</label>
         <textarea class="text-input note-input" id="note-input" rows="3" aria-describedby="note-counter note-hint" autocomplete="off"></textarea>
         <span class="muted note-counter" id="note-counter"></span>
@@ -203,12 +202,11 @@
       <div id="note-audience-fields" hidden>
         <label class="field-label" id="note-audience-label" for="note-audience">Ai có thể xem?</label>
         <select class="text-input" id="note-audience" aria-describedby="note-audience-hint">
+          <option value="EVERYONE" id="note-everyone-option">Mọi người</option>
           <option value="FRIENDS" id="note-friends-option">Bạn bè</option>
-          <option value="CLOSE_FRIENDS" id="note-close-option">Bạn thân</option>
         </select>
         <p class="muted note-hint" id="note-audience-hint"></p>
       </div>
-      <div class="note-friend-list" id="note-friend-list" hidden></div>
       <p class="muted note-hint" id="note-hint"></p>
       <p class="status-message" id="note-dialog-status" role="status"></p>
       <button class="button button-secondary" id="note-reload" type="button" hidden>Thử lại</button>
