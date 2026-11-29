@@ -8,7 +8,7 @@
     <string name="notes_remove">Gỡ ghi chú</string>
     <string name="notes_cancel">Hủy</string>
     <string name="notes_close">Đóng</string>
-    <string name="notes_input_hint">Ghi chú của bạn</string>
+    <string name="notes_input_hint">Nội dung</string>
     <string name="notes_reply_title">Trả lời %1$s</string>
     <string name="notes_reply_hint">Tin nhắn riêng</string>
     <string name="notes_send_reply">Gửi riêng</string>
