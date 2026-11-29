@@ -48,12 +48,14 @@ shortcuts; these are proxy mappings, not extra Spring controller prefixes:
 | `/api/social/v1/reports` | `/api/v1/reports` |
 | `/api/social/v1/config` | `/api/social/v1/config` |
 | `/api/social/v1/authors/:path*` | `/api/social/v1/authors/:path*` |
+| `/api/social/v1/notes` | `/api/social/v1/notes` |
+| `/api/social/v1/notes/:path*` | `/api/social/v1/notes/:path*` |
 | `/api/v1/files/:path*` | `/api/v1/files/:path*` |
 
 The proxy deliberately does **not** expose a catch-all
 `/api/social/v1/:path*` or `/api/v1/:path*` rewrite. It is limited to the public
 config route, those auth/report/file routes, and the posts, comments, authors,
-images, and videos subtrees. Browser requests use
+images, videos and [Notes](notes.md) subtrees. Browser requests use
 `credentials: 'omit'`, `cache: 'no-store'`, `redirect: 'error'`, relative
 same-origin URLs, and an explicit bearer only on authenticated calls. The
 proxy adds `Cache-Control: private, no-store` plus CDN no-store headers to both

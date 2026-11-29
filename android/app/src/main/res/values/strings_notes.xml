@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notes_title">Notes</string>
+    <string name="notes_yours">Your note</string>
+    <string name="notes_write">Write a note</string>
+    <string name="notes_edit">Edit note</string>
+    <string name="notes_save">Save</string>
+    <string name="notes_remove">Remove</string>
+    <string name="notes_cancel">Cancel</string>
+    <string name="notes_done">Done</string>
+    <string name="notes_input_hint">Your note</string>
+    <string name="notes_reply_title">Reply to %1$s</string>
+    <string name="notes_reply_hint">Private message</string>
+    <string name="notes_send_reply">Send privately</string>
+    <string name="notes_audience">Who can see this?</string>
+    <string name="notes_audience_friends">Friends</string>
+    <string name="notes_audience_close">Close friends</string>
+    <string name="notes_manage_close">Manage close friends</string>
+    <string name="notes_manage_empty">Add each other to Contacts to select close friends.</string>
+    <string name="notes_character_count">%1$d/80 characters</string>
+    <string name="notes_card_description">%1$s. Note: %2$s</string>
+    <string name="notes_reload">Retry loading notes</string>
+    <string name="notes_network_error">Couldn’t complete this action. Try again.</string>
+    <string name="notes_invalid_text">Enter one line of up to 80 characters.</string>
+    <string name="notes_invalid_reply">Enter a private message to reply.</string>
+    <string name="notes_unavailable">This note is no longer available.</string>
+    <string name="notes_conflict">Your note changed. Close this editor and reopen it.</string>
+    <string name="notes_encryption_required">This chat requires an encrypted message.</string>
+</resources>

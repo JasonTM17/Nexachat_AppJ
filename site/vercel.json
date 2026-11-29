@@ -62,6 +62,14 @@
       "destination": "https://api.nexachat.io.vn/api/social/v1/authors/:path*"
     },
     {
+      "source": "/api/social/v1/notes",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/notes"
+    },
+    {
+      "source": "/api/social/v1/notes/:path*",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/notes/:path*"
+    },
+    {
       "source": "/api/v1/files/:path*",
       "destination": "https://api.nexachat.io.vn/api/v1/files/:path*"
     },

@@ -6,6 +6,15 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.36] - 2026-11-29
+
+See [the release notes](docs/release-notes/v1.2.36.md).
+
+### Added
+
+- Write one 24-hour Note for Friends or Close friends in Android Inbox,
+  Android Social and Web Social. Eligible viewers can reply in private chat.
+
 ## [1.2.35] - 2026-11-29
 
 See [the release notes](docs/release-notes/v1.2.35.md).
