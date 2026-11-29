@@ -121,12 +121,20 @@ public class FeedService {
     @Transactional(readOnly = true)
     public PostPageResponse list(UUID viewerId, Integer limit, String cursorToken,
                                  UUID authorId, String rawQuery) {
+        return list(viewerId, limit, cursorToken, authorId, rawQuery, false);
+    }
+
+    /** Uses the same visibility and keyset rules for the short-video surface. */
+    @Transactional(readOnly = true)
+    public PostPageResponse list(UUID viewerId, Integer limit, String cursorToken,
+                                 UUID authorId, String rawQuery, boolean shortVideosOnly) {
         int pageSize = normalizeLimit(limit, DEFAULT_PAGE, MAX_PAGE);
         String query = normalizeSearchQuery(rawQuery);
         FeedCursor.Position cursor = cursorToken == null ? null : FeedCursor.decode(cursorToken);
         String likePattern = query == null ? null : "%" + escapeLike(query) + "%";
-        List<FeedStore.PostRow> rows = store.listPosts(
-                viewerId, authorId, likePattern, cursor, pageSize + 1);
+        List<FeedStore.PostRow> rows = shortVideosOnly
+                ? store.listShortVideos(viewerId, authorId, likePattern, cursor, pageSize + 1)
+                : store.listPosts(viewerId, authorId, likePattern, cursor, pageSize + 1);
         boolean hasMore = rows.size() > pageSize;
         List<FeedStore.PostRow> page = hasMore ? rows.subList(0, pageSize) : rows;
         Map<UUID, List<FeedStore.ReactionRow>> reactions = store.reactionsFor(
@@ -486,7 +494,7 @@ public class FeedService {
                 : new ImageResponse(IMAGE_PATH + row.imageId(), row.imageWidth(),
                         row.imageHeight(), row.imageMime());
         VideoResponse videoDto = !video ? null
-                : new VideoResponse(VIDEO_PATH + row.imageId(), FeedImageService.VIDEO_MIME);
+                : new VideoResponse(VIDEO_PATH + row.imageId(), FeedImageService.VIDEO_MIME, row.videoDurationMs());
         List<ReactionSummary> summaries = new ArrayList<>(reactions.size());
         for (FeedStore.ReactionRow reaction : reactions) {
             summaries.add(new ReactionSummary(reaction.emoji(), reaction.count(), reaction.mine()));

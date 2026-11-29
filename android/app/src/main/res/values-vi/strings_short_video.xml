@@ -1,0 +1,19 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="short_video_title">Video ngắn</string>
+    <string name="short_video_previous">Trước đó</string>
+    <string name="short_video_next">Tiếp theo</string>
+    <string name="short_video_send_chat">Gửi vào chat</string>
+    <string name="short_video_original">Bài đăng gốc</string>
+    <string name="short_video_loading">Đang tải video ngắn…</string>
+    <string name="short_video_empty">Chưa có video ngắn.</string>
+    <string name="short_video_unavailable">Video này không còn khả dụng.</string>
+    <string name="short_video_sign_in">Đăng nhập để xem video này.</string>
+    <string name="short_video_select_chat">Chọn cuộc trò chuyện</string>
+    <string name="short_video_no_chats">Chưa có cuộc trò chuyện. Bạn có thể sao chép liên kết để chia sẻ sau.</string>
+    <string name="short_video_copy_link">Sao chép liên kết</string>
+    <string name="short_video_link_copied">Đã sao chép liên kết video.</string>
+    <string name="short_video_keep_draft">Bản nháp chat vẫn ở đây. Bạn có thể sao chép và tự dán liên kết.</string>
+    <string name="short_video_open_from_chat">Mở video ngắn trong NexaChat</string>
+    <string name="short_video_discovery_hint">Video dài tối đa 90 giây có thể xuất hiện trong mục Video ngắn.</string>
+</resources>

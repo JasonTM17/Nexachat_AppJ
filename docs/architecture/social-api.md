@@ -335,8 +335,24 @@ retried and the unbound duplicate is swept by retention. Feed rendering never
 auto-downloads video bytes: the video is fetched as an authenticated blob only
 after the reader clicks 'Load video', is validated as `video/mp4`, and plays
 in a controls-enabled, playsInline, non-autoplaying `<video>` whose object URL
-is revoked on sign-out, refresh, or post removal. Native Android posting and
-playback are not part of this slice; older builds see the caption only.
+is revoked on sign-out, refresh, or post removal. Android uses the same media
+admission rules and authenticated byte ranges for playback.
+
+### Short videos
+
+`GET /posts?media=SHORT_VIDEO` works on the native and Web Social feed
+prefixes with the existing cursor. It filters to visible, published MP4
+posts with a known server-read duration of at most 90 seconds before applying
+the page limit. The additive `video.durationMs` value uses the longest
+non-fragmented MP4 movie and video sample timeline. If timing or sample counts
+cannot be verified structurally, the post stays in the ordinary feed.
+
+The viewer rechecks the selected post and uses its existing media route.
+**Original post** opens the same post and its interactions. A share into chat
+stages a draft containing `https://nexachat.io.vn/social/clip/{postId}`.
+Opening the link requires an active session and applies the same block and
+moderation rules. The viewer starts muted and releases its player or object URL
+when the selected clip changes or the viewer closes.
 
 Before opening video to production, the rollout still needs exact-SHA CI,
 the deployment/proxy smoke above, device validation, and capacity

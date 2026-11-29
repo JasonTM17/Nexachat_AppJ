@@ -268,7 +268,7 @@ class FeedServiceTest {
 
     private static FeedStore.PostRow postRow(UUID id, UUID authorId, String body, Instant editedAt) {
         return new FeedStore.PostRow(id, authorId, "Author", null, body,
-                null, null, null, null, null, 0, NOW.minusSeconds(10), editedAt);
+                null, null, null, null, null, null, 0, NOW.minusSeconds(10), editedAt);
     }
 
     private static FeedStore.CommentRow commentRow(UUID id, UUID postId, UUID authorId,

@@ -146,7 +146,7 @@
           </div>
           <button class="button button-primary composer-submit" id="post-submit" type="button" data-i18n="postButton">Đăng bài</button>
         </div>
-        <p class="muted media-help" id="media-help" data-i18n="mediaHelp">JPEG, PNG, WebP hoặc MP4 tối đa 4 MiB. Ảnh có thể đăng một mình; video cần kèm nội dung chú thích.</p>
+        <p class="muted media-help" id="media-help" data-i18n="mediaHelp">JPEG, PNG, WebP hoặc MP4 tối đa 4 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.</p>
         <p class="disclosure" data-i18n="disclosure">Bài viết hiển thị với mọi tài khoản NexaChat và không được mã hóa.</p>
         <p class="status-message" id="composer-status" role="alert"></p>
       </section>
@@ -154,6 +154,7 @@
       <section class="feed-panel" id="feed-panel" aria-labelledby="feed-title" hidden>
         <div class="feed-heading-row">
           <h2 id="feed-title" data-i18n="feedTitle">Bảng tin</h2>
+          <button class="button button-secondary" id="shorts-button" type="button" hidden>Video ngắn</button>
           <button class="icon-text-button" id="refresh-button" type="button" data-i18n="refresh" hidden>Làm mới</button>
         </div>
 
@@ -189,6 +190,31 @@
       </section>
     </aside>
   </main>
+
+  <dialog class="shorts-dialog" id="shorts-dialog" aria-labelledby="shorts-title">
+    <section class="shorts-viewer">
+      <header class="shorts-toolbar">
+        <h2 id="shorts-title">Video ngắn</h2>
+        <button class="button button-secondary" id="shorts-close" type="button">Đóng</button>
+      </header>
+      <div class="shorts-stage" id="shorts-stage">
+        <video id="shorts-player" controls muted playsinline loop preload="none" hidden></video>
+      </div>
+      <div class="shorts-details">
+        <strong id="shorts-author"></strong>
+        <p id="shorts-caption"></p>
+        <p id="shorts-status" class="status-message" role="status"></p>
+      </div>
+      <input class="text-input" id="shorts-link" type="url" readonly hidden>
+      <div class="shorts-actions">
+        <button class="button button-secondary" id="shorts-previous" type="button" disabled>Trước đó</button>
+        <button class="button button-secondary" id="shorts-next" type="button" disabled>Tiếp theo</button>
+        <button class="button button-secondary" id="shorts-retry" type="button" hidden>Thử lại</button>
+        <button class="button button-secondary" id="shorts-share" type="button" disabled>Chia sẻ</button>
+        <button class="button button-primary" id="shorts-original" type="button" disabled>Bài đăng gốc</button>
+      </div>
+    </section>
+  </dialog>
 
   <dialog class="report-dialog" id="note-dialog" aria-labelledby="note-dialog-title">
     <form class="card report-card notes-dialog-card" id="note-form" method="dialog">

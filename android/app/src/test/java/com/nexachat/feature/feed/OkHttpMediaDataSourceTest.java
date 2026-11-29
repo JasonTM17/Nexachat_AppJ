@@ -94,6 +94,21 @@ public final class OkHttpMediaDataSourceTest {
     }
 
     @Test
+    public void revokedVideoIsReportedAsAccessDeniedRatherThanTransientFailure() throws Exception {
+        server.enqueue(new MockResponse().setResponseCode(404));
+        DataSource source = new OkHttpMediaDataSource.Factory(client, baseUrl).createDataSource();
+        DataSpec spec = new DataSpec.Builder().setUri(mockUri(baseUrl + "api/v1/feed/videos/v1")).build();
+        try {
+            source.open(spec);
+            fail("Revoked video unexpectedly opened");
+        } catch (OkHttpMediaDataSource.MediaAccessDenied expected) {
+            assertEquals(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS, expected.reason);
+        } finally {
+            source.close();
+        }
+    }
+
+    @Test
     public void http200WithNonZeroPositionSkipsPrefixBytesAndReadsRemaining() throws Exception {
         byte[] fullPayload = "0123456789ABCDEF".getBytes(StandardCharsets.US_ASCII);
         server.enqueue(new MockResponse()

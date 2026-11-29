@@ -110,6 +110,17 @@
                 app:closeIconVisible="true"
                 android:textColor="?attr/colorOnPrimaryContainer" />
         </LinearLayout>
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/feedShortVideos"
+            style="@style/Widget.NexaChat.Button.Tonal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_md"
+            android:layout_marginEnd="@dimen/space_md"
+            android:text="@string/short_video_title"
+            app:icon="@drawable/ic_play_arrow"
+            app:layout_scrollFlags="scroll|enterAlways|snap" />
+
         <FrameLayout
             android:id="@+id/feedNotes"
             android:layout_width="match_parent"

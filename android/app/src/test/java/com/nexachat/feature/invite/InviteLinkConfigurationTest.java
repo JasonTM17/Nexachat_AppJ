@@ -125,7 +125,7 @@ public final class InviteLinkConfigurationTest {
     }
 
     @Test
-    public void deepLinkUrisResolveNonEmptyForDebugLocalSmokeAndRelease() throws IOException {
+    public void deepLinkUrisResolveNonEmptyForDebugLocalSmokeAndRelease() throws Exception {
         Map<String, String> expected = new LinkedHashMap<>();
         expected.put("debug", "nexachat://join/{token}");
         expected.put("localSmoke", "nexachat://join/{token}");
@@ -170,34 +170,36 @@ public final class InviteLinkConfigurationTest {
                 releaseMainActivity.getAttributeNS(ANDROID_NS, "exported"));
 
         List<Element> releaseIntentFilters = childElementsByTag(releaseMainActivity, "intent-filter");
-        assertEquals("MainActivity in release must have exactly 3 intent filters", 3, releaseIntentFilters.size());
+        assertEquals("MainActivity in release must have exactly 4 intent filters", 4, releaseIntentFilters.size());
 
-        // Exactly one filter on MainActivity has autoVerify="true" and scheme="https"
         List<Element> httpsFilters = releaseIntentFilters.stream()
                 .filter(filter -> "true".equals(filter.getAttributeNS(ANDROID_NS, "autoVerify")))
                 .toList();
-        assertEquals("release MainActivity must have exactly 1 autoVerify intent filter", 1, httpsFilters.size());
-        Element httpsFilter = httpsFilters.get(0);
+        assertEquals("release MainActivity must have invite and clip App Links", 2, httpsFilters.size());
+        var paths = new java.util.HashSet<String>();
+        for (Element httpsFilter : httpsFilters) {
+            List<Element> httpsData = childElementsByTag(httpsFilter, "data");
+            assertEquals("each HTTPS filter must have exactly one data element", 1, httpsData.size());
+            Element data = httpsData.get(0);
+            assertEquals("https", data.getAttributeNS(ANDROID_NS, "scheme"));
+            String path = data.getAttributeNS(ANDROID_NS, "pathPrefix");
+            assertEquals("/join/".equals(path) ? OWNED_RELEASE_HOST : "nexachat.io.vn",
+                    data.getAttributeNS(ANDROID_NS, "host"));
+            paths.add(path);
+        }
+        assertEquals(java.util.Set.of("/join/", "/social/clip/"), paths);
 
-        List<Element> httpsData = childElementsByTag(httpsFilter, "data");
-        assertEquals("https intent filter must have exactly 1 data element", 1, httpsData.size());
-        Element data = httpsData.get(0);
-        assertEquals("https", data.getAttributeNS(ANDROID_NS, "scheme"));
-        assertEquals(OWNED_RELEASE_HOST, data.getAttributeNS(ANDROID_NS, "host"));
-        assertEquals("/join/", data.getAttributeNS(ANDROID_NS, "pathPrefix"));
-
-        // Verify across the entire release manifest, there is exactly one https intent filter
+        // No other activity or undeclared path can accept HTTPS in this APK.
         NodeList allReleaseData = releaseDoc.getElementsByTagName("data");
         int totalHttpsDataCount = 0;
         for (int i = 0; i < allReleaseData.getLength(); i++) {
             Element d = (Element) allReleaseData.item(i);
             if ("https".equals(d.getAttributeNS(ANDROID_NS, "scheme"))) {
                 totalHttpsDataCount++;
-                assertEquals(OWNED_RELEASE_HOST, d.getAttributeNS(ANDROID_NS, "host"));
-                assertEquals("/join/", d.getAttributeNS(ANDROID_NS, "pathPrefix"));
+                assertTrue(paths.contains(d.getAttributeNS(ANDROID_NS, "pathPrefix")));
             }
         }
-        assertEquals("release manifest must have exactly one https data element", 1, totalHttpsDataCount);
+        assertEquals("release manifest must have exactly two https data elements", 2, totalHttpsDataCount);
 
         // Verify release generated deep link resValue
         File releaseValues = new File(appRoot(),
@@ -304,12 +306,26 @@ public final class InviteLinkConfigurationTest {
         return uris;
     }
 
-    private static String resolveDeepLinkUri(String raw, String generatedPattern) {
+    private static String resolveDeepLinkUri(String raw, String generatedPattern) throws Exception {
         if ("@string/invite_https_deep_link_pattern".equals(raw)) {
             return generatedPattern;
         }
+        if ("@string/clip_https_deep_link_pattern".equals(raw)) {
+            File values = new File(appRoot(), "src/main/res/values/strings_short_video.xml");
+            NodeList patterns = parseXml(values).getElementsByTagName("string");
+            for (int i = 0; i < patterns.getLength(); i++) {
+                Element item = (Element) patterns.item(i);
+                if ("clip_https_deep_link_pattern".equals(item.getAttribute("name"))) {
+                    assertEquals("false", item.getAttribute("translatable"));
+                    String pattern = item.getTextContent().trim();
+                    assertEquals("https://nexachat.io.vn/social/clip/{clipPostId}", pattern);
+                    return pattern;
+                }
+            }
+            throw new AssertionError("The canonical clip deep link resource is missing");
+        }
         if (raw.startsWith("@string/")) {
-            throw new AssertionError("Deep link resource is not a generated invite pattern: " + raw);
+            throw new AssertionError("Unrecognized deep link resource: " + raw);
         }
         return raw;
     }

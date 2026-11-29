@@ -63,6 +63,8 @@ public class FeedImageService {
     /** Videos are capped well below the storage ceiling so one upload stays cheap. */
     public static final int MAX_VIDEO_BYTES = 4 * 1024 * 1024;
 
+    static final int MAX_SHORT_VIDEO_DURATION_MS = 90_000;
+
     static final int IMAGES_PER_MINUTE = 10;
     static final int IMAGES_PER_DAY = 100;
     static final int MAX_UNBOUND_IMAGES = 20;
@@ -183,6 +185,9 @@ public class FeedImageService {
                     throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
                 }
             }
+            long measuredDuration = video ? MagicBytes.mp4VideoDurationMs(bytes).orElse(0) : 0;
+            Integer videoDuration = measuredDuration > 0 && measuredDuration <= Integer.MAX_VALUE
+                    ? (int) measuredDuration : null;
             // Quota is consumed only once the file passed validation, matching
             // the post/comment ordering: a rejected upload must not burn a token.
             // Images and videos share the same minute/day/unbound buckets, so
@@ -214,7 +219,7 @@ public class FeedImageService {
                     bindTransaction(), () -> {
                         UUID imageId = UUID.randomUUID();
                         store.insertImage(imageId, ownerId, stored.storageKey(), stored.mimeType(),
-                                stored.sizeBytes(), width, height, clock.instant());
+                                stored.sizeBytes(), width, height, videoDuration, clock.instant());
                         log.info("Feed {} {} stored for {}", video ? "video" : "image",
                                 imageId, ownerId);
                         return new FeedImageResponse(imageId,
