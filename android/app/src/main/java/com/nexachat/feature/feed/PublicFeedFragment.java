@@ -87,6 +87,8 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 ignored -> NavHostFragment.findNavController(this).navigateUp());
         binding.feedCompose.setOnClickListener(ignored ->
                 NavHostFragment.findNavController(this).navigate(R.id.postComposeFragment));
+        binding.feedShortVideos.setOnClickListener(ignored ->
+                NavHostFragment.findNavController(this).navigate(R.id.shortVideoFragment));
 
         setupSearchAndFilter();
 

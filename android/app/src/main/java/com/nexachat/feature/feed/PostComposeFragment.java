@@ -121,6 +121,7 @@ public final class PostComposeFragment extends Fragment {
             binding.composeVideoFrame.setVisibility(View.GONE);
             binding.composeVideoDisabledNote.setVisibility(View.GONE);
             binding.composeVideoCaptionNote.setVisibility(View.GONE);
+            binding.composeVideoDiscoveryNote.setVisibility(View.GONE);
             return;
         }
 
@@ -141,6 +142,7 @@ public final class PostComposeFragment extends Fragment {
 
         Uri video = state.getVideo();
         binding.composeVideoFrame.setVisibility(video == null ? View.GONE : View.VISIBLE);
+        binding.composeVideoDiscoveryNote.setVisibility(video == null ? View.GONE : View.VISIBLE);
         if (video == null) {
             Glide.with(binding.composeVideoThumb).clear(binding.composeVideoThumb);
             binding.composeVideoCaptionNote.setVisibility(View.GONE);

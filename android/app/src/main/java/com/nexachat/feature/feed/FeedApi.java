@@ -28,6 +28,9 @@ public interface FeedApi {
             @Query("authorId") @Nullable String authorId,
             @Query("q") @Nullable String q);
 
+    @GET("api/v1/feed/posts?media=SHORT_VIDEO")
+    Call<FeedPostPageDto> listShortVideos(@Query("limit") int limit, @Query("cursor") @Nullable String cursor);
+
     @GET("api/v1/feed/authors/{id}")
     Call<FeedAuthorProfileDto> getAuthorProfile(@Path("id") String authorId);
 

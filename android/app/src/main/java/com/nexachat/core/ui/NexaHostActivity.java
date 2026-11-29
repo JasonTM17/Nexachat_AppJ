@@ -196,6 +196,11 @@ public class NexaHostActivity extends AppCompatActivity {
                 if (loginArgs == null) {
                     loginArgs = new Bundle();
                 }
+                if (current != null && current.getDestination().getId() == R.id.shortVideoFragment
+                        && current.getArguments() != null) {
+                    loginArgs.putString(com.nexachat.feature.feed.ShortVideoLinks.ARG_RETURN_POST_ID,
+                            current.getArguments().getString(com.nexachat.feature.feed.ShortVideoLinks.ARG_POST_ID));
+                }
                 loginArgs.putBoolean("showSessionExpired", true);
             }
             nav.navigate(R.id.action_global_login, loginArgs);

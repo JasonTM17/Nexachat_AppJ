@@ -33,6 +33,60 @@
   color-scheme: light;
 }
 
+.shorts-dialog {
+  inline-size: min(100% - 20px, 36rem);
+  max-block-size: calc(100dvh - 20px);
+  border: 1px solid var(--hairline);
+  border-radius: var(--card-radius);
+  padding: 0;
+  background: var(--surface);
+  color: var(--ink);
+}
+
+.shorts-dialog::backdrop {
+  background: rgb(20 15 20 / 75%);
+}
+
+.shorts-viewer {
+  display: grid;
+  gap: 12px;
+  padding: 12px;
+}
+
+.shorts-toolbar,
+.shorts-actions {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+}
+
+.shorts-toolbar {
+  justify-content: space-between;
+}
+
+.shorts-toolbar h2,
+.shorts-details p {
+  margin: 0;
+  overflow-wrap: anywhere;
+}
+
+.shorts-stage {
+  display: grid;
+  place-items: center;
+  block-size: min(55dvh, 34rem);
+  background: #161217;
+  border-radius: 12px;
+  overflow: hidden;
+  touch-action: pan-x;
+}
+
+.shorts-stage video {
+  inline-size: 100%;
+  block-size: 100%;
+  object-fit: contain;
+}
+
 @media (prefers-color-scheme: dark) {
   :root:not([data-theme="light"]) {
     --canvas: #151316;

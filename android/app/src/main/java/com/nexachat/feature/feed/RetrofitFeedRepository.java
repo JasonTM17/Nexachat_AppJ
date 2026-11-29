@@ -63,15 +63,23 @@ public final class RetrofitFeedRepository implements FeedRepository {
             @Nullable String q) {
         String normalizedQ = FeedRules.normalizeSearchQuery(q);
         return operationTracker.track(
-                requiredBody(api.listPosts(limit, cursor, authorId, normalizedQ)).map(page -> {
-                    List<Post> items = new ArrayList<>(page.getItems().size());
-                    for (FeedPostDto row : page.getItems()) {
-                        if (row.getId() != null) {
-                            items.add(toPost(row));
-                        }
-                    }
-                    return new PostPage(List.copyOf(items), page.getNextCursor());
-                }));
+                requiredBody(api.listPosts(limit, cursor, authorId, normalizedQ)).map(RetrofitFeedRepository::toPostPage));
+    }
+
+    @Override
+    public Single<PostPage> listShortVideos(int limit, @Nullable String cursor) {
+        return operationTracker.track(requiredBody(api.listShortVideos(limit, cursor))
+                .map(RetrofitFeedRepository::toPostPage));
+    }
+
+    private static PostPage toPostPage(FeedPostPageDto page) {
+        List<Post> items = new ArrayList<>(page.getItems().size());
+        for (FeedPostDto row : page.getItems()) {
+            if (row.getId() != null) {
+                items.add(toPost(row));
+            }
+        }
+        return new PostPage(List.copyOf(items), page.getNextCursor());
     }
 
     @Override
@@ -316,7 +324,7 @@ public final class RetrofitFeedRepository implements FeedRepository {
         if (dto == null || dto.getUrl() == null) {
             return null;
         }
-        return new Video(dto.getUrl(), dto.getMimeType());
+        return new Video(dto.getUrl(), dto.getMimeType(), dto.getDurationMs());
     }
 
     private static List<Reaction> toReactions(List<FeedReactionDto> rows) {

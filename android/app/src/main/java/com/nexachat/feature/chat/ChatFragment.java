@@ -3,6 +3,8 @@ package com.nexachat.feature.chat;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
+import android.content.ClipData;
+import android.content.ClipboardManager;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -82,6 +84,7 @@ import com.nexachat.feature.chat.adapter.MessageListItem;
 import com.nexachat.feature.chat.adapter.MessageListMapper;
 import com.nexachat.feature.ask.AskBottomSheetFragment;
 import com.nexachat.feature.ask.AskCitationJump;
+import com.nexachat.feature.feed.ShortVideoLinks;
 import com.nexachat.feature.inbox.InboxUiState;
 import com.nexachat.feature.inbox.InboxViewModel;
 import com.nexachat.feature.inbox.ConversationPreferenceMenu;
@@ -311,6 +314,17 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         configureToolbar();
         configureComposer();
         composerMentionDraft = viewModel.getMentionDraft();
+        viewModel.getClipLinkToCopy().observe(getViewLifecycleOwner(), link -> {
+            if (link == null) return;
+            viewModel.onClipCopyPromptShown();
+            anchoredSnackbar(binding.getRoot(), R.string.short_video_keep_draft, Snackbar.LENGTH_LONG)
+                    .setAction(R.string.short_video_copy_link, ignored -> {
+                        ClipboardManager clipboard = requireContext().getSystemService(ClipboardManager.class);
+                        if (clipboard != null) clipboard.setPrimaryClip(
+                                ClipData.newPlainText(getString(R.string.short_video_title), link));
+                    })
+                    .show();
+        });
         scheduledViewModel.getUiState().observe(
                 getViewLifecycleOwner(), this::renderScheduledResult);
         observeViewModel();
@@ -2910,7 +2924,18 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 current == null ? null : current.getMessages(), state.getMessages(), id);
     }
 
-    @Override public void onMessageTap(@NonNull String messageId) { if (searchOpen) { setSearchOpen(false); viewModel.jumpToMessage(messageId); } }
+    @Override public void onMessageTap(@NonNull String messageId) {
+        if (searchOpen) {
+            setSearchOpen(false);
+            viewModel.jumpToMessage(messageId);
+            return;
+        }
+        String clip = ShortVideoLinks.messagePostId(resolveOriginal(messageId));
+        if (clip == null) return;
+        Bundle args = new Bundle();
+        args.putString(ShortVideoLinks.ARG_POST_ID, clip);
+        NavHostFragment.findNavController(this).navigate(R.id.shortVideoFragment, args);
+    }
     @Override public void onMessageLongPress(@NonNull String messageId) {
         ChatMessage message = resolveOriginal(messageId); if (message == null) return;
         boolean groupAdmin = state.isGroup() && state.getCanPin();

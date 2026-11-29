@@ -12,6 +12,7 @@ import android.text.Spanned;
 import android.text.style.BackgroundColorSpan;
 import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
+import android.text.style.UnderlineSpan;
 import android.text.TextUtils;
 import android.view.View;
 import android.widget.ImageButton;
@@ -58,6 +59,7 @@ import com.nexachat.data.ReactionChip;
 import com.nexachat.feature.chat.ChatBubbleColors;
 import com.nexachat.feature.chat.ChatBubbleRules;
 import com.nexachat.feature.chat.ui.MessageActionListener;
+import com.nexachat.feature.feed.ShortVideoLinks;
 import java.text.DateFormat;
 import java.util.ArrayList;
 import java.util.Date;
@@ -307,6 +309,15 @@ public final class MessageBubbleBinder {
         bindTranslation(root, message);
         applyMessageTextColors(root, message, item.isPulsing());
         applyMentionHighlights(root, message, mentionedMe);
+        if (ShortVideoLinks.messagePostId(message) != null) {
+            TextView body = root.findViewById(R.id.messageBody);
+            if (body != null && body.getVisibility() == View.VISIBLE) {
+                SpannableString link = new SpannableString(body.getText());
+                link.setSpan(new UnderlineSpan(), 0, link.length(), Spanned.SPAN_EXCLUSIVE_EXCLUSIVE);
+                body.setText(link);
+                body.setContentDescription(root.getContext().getString(R.string.short_video_open_from_chat));
+            }
+        }
         bindMetaRow(root, message, item.isSeenReceipt(), item.isDeliveredReceipt(), item.isPulsing(),
                 item.isStarred());
         bindReactions(root, message);

@@ -27,7 +27,6 @@ public final class LoginFragment extends Fragment {
     private boolean rendering;
     private boolean sessionExpired;
     private boolean serverStarting;
-    @Nullable private String returnInviteToken;
     @Nullable private Integer persistedNoticeResId;
     private static final String STATE_NOTICE_RES_ID = "loginNoticeResId";
 
@@ -38,7 +37,6 @@ public final class LoginFragment extends Fragment {
 
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         viewModel = new ViewModelProvider(this).get(AuthViewModel.class);
-        returnInviteToken = AuthNav.returnInviteToken(getArguments());
         sessionExpired = getArguments() != null
                 && getArguments().getBoolean("showSessionExpired", false);
         binding.phoneInput.addTextChangedListener(watcher(viewModel::onPhoneChange));
@@ -54,7 +52,7 @@ public final class LoginFragment extends Fragment {
             viewModel.prefetchGoogleSignInNonce();
         }
         View.OnClickListener openRegister = v -> {
-            Bundle args = AuthNav.inviteReturnArgs(returnInviteToken);
+            Bundle args = AuthNav.returnArgs(getArguments());
             NavHostFragment.findNavController(this).navigate(
                     R.id.registerFragment,
                     args,
@@ -109,7 +107,7 @@ public final class LoginFragment extends Fragment {
             return;
         }
         if (event == AuthViewModel.Event.LoggedIn) {
-            AuthNav.openSignedIn(NavHostFragment.findNavController(this), returnInviteToken);
+            AuthNav.openSignedIn(NavHostFragment.findNavController(this), getArguments());
         }
     }
 
@@ -118,7 +116,7 @@ public final class LoginFragment extends Fragment {
             return;
         }
         NavHostFragment.findNavController(this).navigate(
-                R.id.completeProfileFragment, AuthNav.inviteReturnArgs(returnInviteToken),
+                R.id.completeProfileFragment, AuthNav.returnArgs(getArguments()),
                 AuthNav.signedInOptions());
     }
 

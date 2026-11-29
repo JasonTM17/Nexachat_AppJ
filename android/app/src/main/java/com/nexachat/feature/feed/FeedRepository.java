@@ -26,7 +26,11 @@ public interface FeedRepository {
 
     record Image(@Nullable String url, int width, int height, @Nullable String mimeType) { }
 
-    record Video(@Nullable String url, @Nullable String mimeType) { }
+    record Video(@Nullable String url, @Nullable String mimeType, @Nullable Integer durationMs) {
+        public Video(@Nullable String url, @Nullable String mimeType) {
+            this(url, mimeType, null);
+        }
+    }
 
     record Reaction(@NonNull String emoji, int count, boolean mine) { }
 
@@ -102,6 +106,8 @@ public interface FeedRepository {
             @Nullable String cursor,
             @Nullable String authorId,
             @Nullable String q);
+
+    Single<PostPage> listShortVideos(int limit, @Nullable String cursor);
 
     Single<AuthorProfile> getAuthorProfile(@NonNull String authorId);
 

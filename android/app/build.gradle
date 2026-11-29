@@ -130,6 +130,7 @@ def generatedReleaseManifest = layout.buildDirectory
     .file('generated/invite-link/release/AndroidManifest.xml').get().asFile
 def generateReleaseInviteManifest = tasks.register('generateReleaseInviteManifest') {
     inputs.property('releaseInviteLinkHttpsHost', releaseInviteLinkHttpsHost)
+    inputs.property('clipAppLinkPath', '/social/clip/')
     outputs.file(generatedReleaseManifest)
     doLast {
         generatedReleaseManifest.parentFile.mkdirs()
@@ -146,6 +147,15 @@ def generateReleaseInviteManifest = tasks.register('generateReleaseInviteManifes
                     android:scheme="https"
                     android:host="\${inviteLinkHttpsHost}"
                     android:pathPrefix="/join/" />
+            </intent-filter>
+            <intent-filter android:autoVerify="true">
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="nexachat.io.vn"
+                    android:pathPrefix="/social/clip/" />
             </intent-filter>
         </activity>
     </application>

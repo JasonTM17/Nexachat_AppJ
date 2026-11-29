@@ -858,6 +858,7 @@ class FeedFlowIT extends FeatureItSupport {
         assertThat(created.get("video").get("url").asText())
                 .isEqualTo("/api/v1/feed/videos/" + videoId);
         assertThat(created.get("video").get("mimeType").asText()).isEqualTo("video/mp4");
+        assertThat(created.path("video").path("durationMs").asInt()).isEqualTo(1000);
         assertThat(created.get("image").isNull()).isTrue();
         assertThat(created.get("body").asText()).isEqualTo("watch this");
 
@@ -909,6 +910,43 @@ class FeedFlowIT extends FeatureItSupport {
         getAs(secondReader, "/api/social/v1/videos/" + videoId).andExpect(status().isOk());
         deleteAs(author, "/api/v1/feed/posts/" + postId).andExpect(status().isNoContent());
         getAs(secondReader, "/api/social/v1/videos/" + videoId).andExpect(status().isNotFound());
+    }
+
+    @Test
+    void shortVideosFilterBeforePagingAndUseTheSameVisibilityOnBothRoutes() throws Exception {
+        Actor author = newUser("Short Video Author");
+        Actor other = newUser("Other Video Author");
+        Actor reader = newUser("Short Video Reader");
+
+        String first = videoPost(author, uploadVideoId(author), "Older clip");
+        createPost(author, "Text between clips");
+        UUID longVideo = uploadVideoId(other);
+        jdbcTemplate.update("UPDATE public_images SET video_duration_ms = 90001 WHERE id = ?", longVideo);
+        String longPost = videoPost(other, longVideo, "Long video");
+        String second = videoPost(author, uploadVideoId(author), "Newer clip");
+        String hidden = videoPost(other, uploadVideoId(other), "Hidden clip");
+        jdbcTemplate.update("UPDATE public_posts SET hidden_at = now() WHERE id = ?", UUID.fromString(hidden));
+
+        mockMvc.perform(get("/api/social/v1/posts?media=SHORT_VIDEO")).andExpect(status().isUnauthorized());
+        JsonNode firstPage = feed(reader, "?media=SHORT_VIDEO&limit=1");
+        assertThat(ids(firstPage)).containsExactly(second);
+        String cursor = firstPage.path("nextCursor").asText();
+        assertThat(cursor).isNotBlank();
+        JsonNode secondPage = json(mockMvc.perform(get("/api/social/v1/posts")
+                        .param("media", "SHORT_VIDEO").param("limit", "1").param("cursor", cursor)
+                        .header("Authorization", bearer(reader))).andExpect(status().isOk()));
+        assertThat(ids(secondPage)).containsExactly(first);
+        assertThat(secondPage.path("nextCursor").isNull()).isTrue();
+        assertThat(ids(feed(reader, "?limit=20"))).contains(longPost, first, second).doesNotContain(hidden);
+
+        postAs(author, "/api/v1/users/" + reader.id() + "/block", null).andExpect(status().isNoContent());
+        assertThat(ids(feed(reader, "?media=SHORT_VIDEO"))).isEmpty();
+        getAs(reader, "/api/social/v1/posts/" + second).andExpect(status().isNotFound());
+    }
+
+    private String videoPost(Actor owner, UUID videoId, String caption) throws Exception {
+        return json(postAs(owner, "/api/social/v1/posts", Map.of("body", caption, "videoId", videoId.toString(),
+                "clientPostId", UUID.randomUUID().toString())).andExpect(status().isCreated())).path("id").asText();
     }
 
     @Test
