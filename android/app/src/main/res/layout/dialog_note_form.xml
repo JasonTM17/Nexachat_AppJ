@@ -23,7 +23,7 @@
 
         <com.google.android.material.textfield.TextInputLayout
             android:id="@+id/noteInputLayout"
-            style="@style/Widget.Material3.TextInputLayout.OutlinedBox"
+            style="@style/Widget.NexaChat.TextInputLayout.Dialog"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:hint="@string/notes_input_hint"
