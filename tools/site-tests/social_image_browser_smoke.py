@@ -45,6 +45,9 @@ class ImageFeedFixture(NotesFixture):
     def route(self, route):
         request = route.request
         url = urlsplit(request.url)
+        if request.url.startswith("blob:" + ORIGIN + "/"):
+            route.continue_()
+            return
         if url.netloc == urlsplit(ORIGIN).netloc and url.path == "/social/":
             route.fulfill(path=str(SITE / "social/index.html"), content_type="text/html", headers=social_csp())
             return
@@ -65,7 +68,8 @@ class ImageFeedFixture(NotesFixture):
 def check_feed(browser, width):
     fixture = ImageFeedFixture()
     with closing(browser.new_context(
-        viewport={"width": width, "height": 800}, reduced_motion="reduce"
+        viewport={"width": width, "height": 800}, reduced_motion="reduce",
+        is_mobile=width < 768, has_touch=width < 768,
     )) as context:
         context.route("**/*", fixture.route)
         page = context.new_page()
@@ -118,14 +122,18 @@ def check_feed(browser, width):
 def main():
     parser = argparse.ArgumentParser()
     parser.add_argument("--chrome", type=Path)
+    parser.add_argument("--engine", choices=("chromium", "webkit"), default="chromium")
     parser.add_argument("--report", type=Path, required=True)
     args = parser.parse_args()
+    if args.chrome and args.engine != "chromium":
+        parser.error("--chrome is only supported with Chromium")
     with sync_playwright() as pw:
         launch_options = {"executable_path": str(args.chrome)} if args.chrome else {}
-        with closing(pw.chromium.launch(**launch_options)) as browser:
+        browser_type = pw.webkit if args.engine == "webkit" else pw.chromium
+        with closing(browser_type.launch(**launch_options)) as browser:
             report = {
-                "browser": browser.version,
-                "cases": [check_feed(browser, width) for width in (320, 1366)],
+                "browser": f"{args.engine} {browser.version}",
+                "cases": [check_feed(browser, width) for width in (320, 390, 768, 1366)],
             }
     args.report.write_text(json.dumps(report, indent=2) + "\n", encoding="utf-8")
     for case in report["cases"]:
