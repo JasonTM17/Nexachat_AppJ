@@ -12,7 +12,6 @@ import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
-import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
@@ -32,7 +31,6 @@ import com.nexachat.databinding.ViewNotesRailBinding;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.SerialDisposable;
-import java.util.List;
 import java.util.Locale;
 import java.util.UUID;
 import java.util.function.Consumer;
@@ -59,9 +57,9 @@ public final class NotesRail implements DefaultLifecycleObserver {
     private long requestStart;
     @Nullable private NotesApi.Feed feed;
     @Nullable private AlertDialog dialog;
-    @Nullable private AlertDialog friendsDialog;
     @Nullable private DialogNoteFormBinding replyForm;
     @Nullable private String replyNoteId;
+    @Nullable private String previewNoteId;
 
     public NotesRail(Fragment host, ViewGroup container, NotesRepository repository, int hostDestination) {
         this.host = host;
@@ -145,20 +143,28 @@ public final class NotesRail implements DefaultLifecycleObserver {
             next = ownDeadline;
         }
         boolean draftVisible = replyNoteId == null;
+        boolean previewVisible = previewNoteId == null;
         for (NotesApi.Note note : feed.notes) {
             long until = deadline(note);
             if (until <= now || note.id == null || note.displayName == null || note.text == null) {
                 continue;
             }
             next = Math.min(next, until);
-            addCard(note.displayName, note, () -> reply(note));
-            if (note.id.equals(replyNoteId) && replyForm != null) {
+            addCard(note.displayName, note, () -> openNote(note));
+            if (note.id.equals(previewNoteId)) {
+                previewVisible = true;
+                if (dialog != null) dialog.setMessage(previewText(note));
+            }
+            if (note.id.equals(replyNoteId) && replyForm != null && note.canReply) {
                 draftVisible = true;
                 replyForm.noteContext.setText(note.text);
             }
         }
         if (!draftVisible) {
             invalidateReply();
+        }
+        if (!previewVisible && dialog != null) {
+            dialog.dismiss();
         }
         if (next != Long.MAX_VALUE) {
             handler.postDelayed(expire, Math.max(1, next - now));
@@ -195,8 +201,11 @@ public final class NotesRail implements DefaultLifecycleObserver {
         DialogNoteFormBinding form = newForm(R.string.notes_input_hint, true);
         form.noteInput.setText(note == null ? "" : note.text);
         form.noteInput.setSelection(form.noteInput.length());
-        form.noteAudienceOptions.check(note != null && "CLOSE_FRIENDS".equals(note.audience)
-                ? R.id.noteAudienceClose : R.id.noteAudienceFriends);
+        if (note == null || "FRIENDS".equals(note.audience)) {
+            form.noteAudienceOptions.check(R.id.noteAudienceFriends);
+        } else if ("EVERYONE".equals(note.audience)) {
+            form.noteAudienceOptions.check(R.id.noteAudienceEveryone);
+        }
         updateCount(form);
         form.noteInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
@@ -212,7 +221,8 @@ public final class NotesRail implements DefaultLifecycleObserver {
             builder.setNeutralButton(R.string.notes_remove, null);
         }
         AlertDialog editor = track(builder.show());
-        form.noteManageFriends.setOnClickListener(ignored -> manageFriends(form));
+        updateAudienceHint(form, editor);
+        form.noteAudienceOptions.setOnCheckedChangeListener((group, checkedId) -> updateAudienceHint(form, editor));
         editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(ignored -> {
             String text = textOf(form);
             if (text.isEmpty() || graphemes(text) > NOTE_LIMIT || text.codePoints().anyMatch(
@@ -220,8 +230,11 @@ public final class NotesRail implements DefaultLifecycleObserver {
                 setError(form, R.string.notes_invalid_text);
                 return;
             }
-            String audience = form.noteAudienceOptions.getCheckedRadioButtonId() == R.id.noteAudienceClose
-                    ? "CLOSE_FRIENDS" : "FRIENDS";
+            int checked = form.noteAudienceOptions.getCheckedRadioButtonId();
+            if (checked == View.NO_ID) {
+                return;
+            }
+            String audience = checked == R.id.noteAudienceEveryone ? "EVERYONE" : "FRIENDS";
             NotesApi.Save body = new NotesApi.Save(note == null ? null : note.id, text, audience,
                     note == null ? null : note.revision);
             changeEditor(editor, form, session -> repository.api.save(body, session));
@@ -232,6 +245,18 @@ public final class NotesRail implements DefaultLifecycleObserver {
         }
     }
 
+    private void updateAudienceHint(DialogNoteFormBinding form, AlertDialog editor) {
+        int selected = form.noteAudienceOptions.getCheckedRadioButtonId();
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(selected != View.NO_ID);
+        if (selected == R.id.noteAudienceFriends) {
+            form.noteAudienceHint.setVisibility(View.GONE);
+            return;
+        }
+        form.noteAudienceHint.setText(selected == R.id.noteAudienceEveryone
+                ? R.string.notes_everyone_hint : R.string.notes_legacy_audience);
+        form.noteAudienceHint.setVisibility(View.VISIBLE);
+    }
+
     private <T> void changeEditor(AlertDialog editor, DialogNoteFormBinding form,
                                   Function<SessionBoundRequest, Call<T>> action) {
         editor.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
@@ -239,11 +264,17 @@ public final class NotesRail implements DefaultLifecycleObserver {
             editor.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
         }
         form.noteInputLayout.setError(null);
+        form.noteAudienceEveryone.setEnabled(false);
+        form.noteAudienceFriends.setEnabled(false);
         request(action, ignored -> {
             editor.dismiss();
             refresh();
         }, message -> {
-            editor.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(true);
+            boolean canRetry = message != R.string.notes_conflict;
+            form.noteAudienceEveryone.setEnabled(canRetry);
+            form.noteAudienceFriends.setEnabled(canRetry);
+            editor.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(canRetry
+                    && form.noteAudienceOptions.getCheckedRadioButtonId() != View.NO_ID);
             if (editor.getButton(AlertDialog.BUTTON_NEUTRAL) != null) {
                 editor.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
             }
@@ -255,56 +286,28 @@ public final class NotesRail implements DefaultLifecycleObserver {
         });
     }
 
-    private void manageFriends(DialogNoteFormBinding form) {
-        form.noteManageFriends.setEnabled(false);
-        request(repository.api::closeFriends, friends -> {
-            form.noteManageFriends.setEnabled(true);
-            if (dialog != null && friendsDialog == null) {
-                showFriends(friends == null ? List.of() : friends);
-            }
-        }, message -> {
-            form.noteManageFriends.setEnabled(true);
-            setError(form, message);
-        });
-    }
-
-    private void showFriends(List<NotesApi.Friend> friends) {
-        MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(host.requireContext())
-                .setTitle(R.string.notes_manage_close)
-                .setPositiveButton(R.string.notes_done, null);
-        if (friends.isEmpty()) {
-            builder.setMessage(R.string.notes_manage_empty);
-        } else {
-            String[] names = new String[friends.size()];
-            boolean[] checked = new boolean[friends.size()];
-            for (int i = 0; i < friends.size(); i++) {
-                names[i] = friends.get(i).displayName;
-                checked[i] = friends.get(i).selected;
-            }
-            builder.setMultiChoiceItems(names, checked, (window, index, selected) -> {
-                AlertDialog picker = (AlertDialog) window;
-                picker.getListView().setEnabled(false);
-                String userId = friends.get(index).userId;
-                request(session -> selected ? repository.api.selectFriend(userId, session)
-                                             : repository.api.deselectFriend(userId, session), ignored -> {
-                    picker.getListView().setEnabled(true);
-                    refresh();
-                }, message -> {
-                    picker.getListView().setItemChecked(index, !selected);
-                    picker.getListView().setEnabled(true);
-                    Toast.makeText(host.requireContext(), message, Toast.LENGTH_SHORT).show();
-                });
-            });
-        }
-        friendsDialog = builder.show();
-        friendsDialog.setOnDismissListener(ignored -> friendsDialog = null);
-    }
-
-    private void reply(NotesApi.Note note) {
+    private void openNote(NotesApi.Note note) {
         if (dialog != null || deadline(note) <= SystemClock.elapsedRealtime()) {
             render();
             return;
         }
+        if (!note.canReply) {
+            previewNoteId = note.id;
+            track(new MaterialAlertDialogBuilder(host.requireContext())
+                    .setTitle(note.displayName)
+                    .setMessage(previewText(note))
+                    .setPositiveButton(R.string.notes_close, null)
+                    .show());
+            return;
+        }
+        reply(note);
+    }
+
+    private String previewText(NotesApi.Note note) {
+        return note.text + "\n\n" + host.getString(R.string.notes_reply_friends_only);
+    }
+
+    private void reply(NotesApi.Note note) {
         DialogNoteFormBinding form = newForm(R.string.notes_reply_hint, false);
         form.noteContext.setVisibility(View.VISIBLE);
         form.noteContext.setText(note.text);
@@ -381,6 +384,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
                 dialog = null;
                 replyForm = null;
                 replyNoteId = null;
+                previewNoteId = null;
             }
         });
         return opened;
@@ -422,9 +426,6 @@ public final class NotesRail implements DefaultLifecycleObserver {
     private void hideNotes() {
         feed = null;
         handler.removeCallbacks(expire);
-        if (friendsDialog != null) {
-            friendsDialog.dismiss();
-        }
         if (dialog != null) {
             dialog.dismiss();
         }
@@ -438,6 +439,9 @@ public final class NotesRail implements DefaultLifecycleObserver {
         }
         feed = null;
         invalidateReply();
+        if (previewNoteId != null && dialog != null) {
+            dialog.dismiss();
+        }
         view.noteCards.removeAllViews();
         view.getRoot().setVisibility(View.VISIBLE);
         view.notesScroll.setVisibility(View.GONE);

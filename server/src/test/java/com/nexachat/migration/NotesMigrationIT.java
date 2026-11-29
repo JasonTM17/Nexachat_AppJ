@@ -33,7 +33,7 @@ class NotesMigrationIT {
             jdbc.update(addContact, first, second);
             jdbc.update(addContact, second, first);
 
-            Flyway current = Flyway.configure().dataSource(database.dataSource()).load();
+            Flyway current = Flyway.configure().dataSource(database.dataSource()).target("52").load();
             assertThat(current.migrate().migrationsExecuted).isEqualTo(1);
             current.validate();
             assertThat(current.info().current().getVersion().getVersion()).isEqualTo("52");
@@ -49,6 +49,30 @@ class NotesMigrationIT {
             jdbc.update("DELETE FROM contacts WHERE owner_id = ? AND contact_user_id = ?", second, first);
             assertThat(jdbc.queryForObject("SELECT COUNT(*) FROM notes_close_friends", Integer.class)).isZero();
             assertThatThrownBy(() -> jdbc.update(selectBoth, first, second))
+                    .isInstanceOf(DataIntegrityViolationException.class);
+        }
+    }
+
+    @Test
+    void addsEveryoneWithoutRewritingExistingCloseFriendsNotes() {
+        try (PostgresTestDatabase database = PostgresTestDatabase.create("notes-v53-audience")) {
+            Flyway.configure().dataSource(database.dataSource()).target("52").load().migrate();
+            JdbcTemplate jdbc = new JdbcTemplate(database.dataSource());
+            UUID author = UUID.randomUUID();
+            UUID noteId = UUID.randomUUID();
+            jdbc.update("INSERT INTO users (id, phone, password_hash, display_name) VALUES (?, ?, repeat('x', 60), ?)",
+                    author, ItPhoneRanges.nextPhone(NotesMigrationIT.class), "Audience QA user");
+            jdbc.update("""
+                    INSERT INTO account_notes(author_id, id, body, audience, created_at, expires_at)
+                    VALUES (?, ?, 'Legacy note', 'CLOSE_FRIENDS', now(), now() + interval '24 hours')
+                    """, author, noteId);
+            Flyway migration = Flyway.configure().dataSource(database.dataSource()).target("53").load();
+            assertThat(migration.migrate().migrationsExecuted).isEqualTo(1);
+            migration.validate();
+            assertThat(jdbc.queryForObject("SELECT audience FROM account_notes WHERE id = ?", String.class, noteId))
+                    .isEqualTo("CLOSE_FRIENDS");
+            assertThat(jdbc.update("UPDATE account_notes SET audience = 'EVERYONE' WHERE id = ?", noteId)).isEqualTo(1);
+            assertThatThrownBy(() -> jdbc.update("UPDATE account_notes SET audience = 'UNRECOGNIZED' WHERE id = ?", noteId))
                     .isInstanceOf(DataIntegrityViolationException.class);
         }
     }

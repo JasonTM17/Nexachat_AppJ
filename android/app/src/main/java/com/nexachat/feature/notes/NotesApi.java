@@ -23,15 +23,6 @@ interface NotesApi {
     @DELETE("api/v1/notes/{id}")
     Call<Void> delete(@Path("id") String id, @Tag SessionBoundRequest session);
 
-    @GET("api/v1/notes/close-friends")
-    Call<List<Friend>> closeFriends(@Tag SessionBoundRequest session);
-
-    @PUT("api/v1/notes/close-friends/{id}")
-    Call<Void> selectFriend(@Path("id") String id, @Tag SessionBoundRequest session);
-
-    @DELETE("api/v1/notes/close-friends/{id}")
-    Call<Void> deselectFriend(@Path("id") String id, @Tag SessionBoundRequest session);
-
     @POST("api/v1/notes/{id}/reply")
     Call<Reply> reply(@Path("id") String id, @Body Draft body, @Tag SessionBoundRequest session);
 
@@ -51,13 +42,7 @@ interface NotesApi {
         @Nullable String audience;
         @Nullable Integer revision;
         @Nullable String avatarUrl;
-    }
-
-    @Keep
-    final class Friend {
-        String userId;
-        String displayName;
-        boolean selected;
+        boolean canReply;
     }
 
     @Keep

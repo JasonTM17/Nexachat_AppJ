@@ -14,12 +14,12 @@ public final class NotesModels {
     private NotesModels() {}
 
     public enum Audience {
-        FRIENDS, CLOSE_FRIENDS
+        EVERYONE, FRIENDS, CLOSE_FRIENDS
     }
 
     public record Note(UUID id, UUID authorId, String displayName, String avatarUrl, String text,
                        Instant expiresAt, @JsonInclude(JsonInclude.Include.NON_NULL) Audience audience,
-                       @JsonInclude(JsonInclude.Include.NON_NULL) Integer revision) {}
+                       @JsonInclude(JsonInclude.Include.NON_NULL) Integer revision, boolean canReply) {}
 
     public record Feed(Instant serverNow, Note own, List<Note> notes) {}
 
