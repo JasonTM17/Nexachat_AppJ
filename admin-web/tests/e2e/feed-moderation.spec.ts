@@ -206,7 +206,7 @@ test.describe('mobile feed', () => {
         reports: [report({ id: 'short-report', targetId: 'short-post', messageSnapshot: text })],
       });
       await page.goto('/feed');
-      await page.getByLabel('Language').selectOption('vi');
+      await page.getByRole('radio', { name: 'Tiếng Việt' }).click();
 
       const message = row(page, text).getByText(text, { exact: true });
       await expect(message).toBeVisible();
@@ -635,7 +635,7 @@ test.describe('feed moderation', () => {
     await page.goto('/feed');
     await expect(row(page, SPAM_TEXT)).toBeVisible();
 
-    await page.getByLabel('Language').selectOption('vi');
+    await page.getByRole('radio', { name: 'Tiếng Việt' }).click();
 
     await expect(page.getByRole('heading', { name: 'Bản tin', level: 1 })).toBeVisible();
     await expect(page.getByLabel('Tình trạng')).toHaveValue('OPEN');

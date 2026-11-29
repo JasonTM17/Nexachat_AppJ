@@ -96,6 +96,19 @@ describe('Layout', () => {
     expect(localStorage.getItem(THEME_KEY)).toBe('light');
   });
 
+  it('switches language in the signed-in header without changing the current page', async () => {
+    const user = userEvent.setup();
+    renderLayout('/users');
+
+    await screen.findByText('users-page');
+    await user.click(screen.getByRole('radio', { name: 'Tiếng Việt' }));
+
+    expect(screen.getByRole('radio', { name: 'Tiếng Việt' })).toBeChecked();
+    expect(document.documentElement.lang).toBe('vi');
+    expect(screen.getByText('users-page')).toBeInTheDocument();
+    expect(screen.getByRole('button', { name: 'Đổi giao diện' })).toBeInTheDocument();
+  });
+
   it('shows Social nav link for ADMIN and hides it for MODERATOR', async () => {
     const adminRender = renderLayout('/overview', 'ADMIN');
     await screen.findByText('Root');

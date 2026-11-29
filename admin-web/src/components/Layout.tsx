@@ -4,7 +4,7 @@ import { useSession } from '../auth';
 import { useI18n, type StringKey } from '../i18n';
 import { tokenStore } from '../api';
 import { NavIcon, type NavIconName } from './NavIcon';
-import { ThemeToggle } from './ThemeToggle';
+import { AdminPreferences } from './AdminPreferences';
 
 const NAV: { to: string; key: StringKey; icon: NavIconName; adminOnly?: boolean }[] = [
   { to: '/overview', key: 'nav.overview', icon: 'overview' },
@@ -40,7 +40,7 @@ const BLURBS: Record<string, StringKey> = {
 };
 
 export default function Layout() {
-  const { t, lang, setLang } = useI18n();
+  const { t } = useI18n();
   const { signOut, me, isAdmin } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
@@ -100,16 +100,7 @@ export default function Layout() {
                 <span className="chip">{me.role}</span>
               </span>
             )}
-            <select
-              className="select lang-select"
-              aria-label={t('lang.label')}
-              value={lang}
-              onChange={(e) => setLang(e.target.value as 'en' | 'vi')}
-            >
-              <option value="en">EN</option>
-              <option value="vi">VI</option>
-            </select>
-            <ThemeToggle />
+            <AdminPreferences />
           </div>
         </header>
         {!tokenStore.access ? null : <Outlet />}
