@@ -41,6 +41,7 @@ export function useApiErrorMessage() {
     (error: unknown) => {
       if (!(error instanceof ApiException)) return t('common.error.network');
       if (error.code === 'TIMEOUT') return t('common.error.timeout');
+      if (error.code === 'REPORT_ASSIGNMENT_CONFLICT') return t('feed.assignment.conflict');
       const detail = error.code && error.code !== 'UNKNOWN' ? ` (${error.code})` : '';
       if (error.status === 0) return t('common.error.network');
       if (error.status === 400) return t('common.error.badRequest', { detail });
@@ -242,6 +243,7 @@ export function ConfirmDialog({
   confirmDanger,
   maxReasonLength,
   busy,
+  confirmDisabled,
   children,
 }: {
   title: string;
@@ -254,6 +256,7 @@ export function ConfirmDialog({
   onCancel: () => void;
   confirmDanger?: boolean;
   busy?: boolean;
+  confirmDisabled?: boolean;
   children?: ReactNode;
 }) {
   const { t } = useI18n();
@@ -263,7 +266,7 @@ export function ConfirmDialog({
   const busyRef = useRef(busy);
   busyRef.current = busy;
   const submit = () => {
-    if (busyRef.current) return;
+    if (busyRef.current || confirmDisabled) return;
     const reason = reasonRef.current?.value.trim() ?? '';
     if (requireReason && !reason) {
       setReasonError(true);
@@ -323,7 +326,7 @@ export function ConfirmDialog({
           <button
             className={`btn ${confirmDanger ? 'danger' : 'primary'}`}
             onClick={submit}
-            disabled={busy}
+            disabled={busy || confirmDisabled}
           >
             {t('common.confirm')}
           </button>

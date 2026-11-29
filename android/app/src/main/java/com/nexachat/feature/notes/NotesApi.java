@@ -3,6 +3,7 @@ package com.nexachat.feature.notes;
 import androidx.annotation.Keep;
 import androidx.annotation.Nullable;
 import com.nexachat.core.network.SessionBoundRequest;
+import com.nexachat.feature.safety.ReportDto;
 import java.util.List;
 import retrofit2.Call;
 import retrofit2.http.Body;
@@ -26,6 +27,9 @@ interface NotesApi {
     @POST("api/v1/notes/{id}/reply")
     Call<Reply> reply(@Path("id") String id, @Body Draft body, @Tag SessionBoundRequest session);
 
+    @POST("api/v1/reports")
+    Call<ReportDto> report(@Body Report body, @Tag SessionBoundRequest session);
+
     @Keep
     final class Feed {
         String serverNow;
@@ -42,7 +46,25 @@ interface NotesApi {
         @Nullable String audience;
         @Nullable Integer revision;
         @Nullable String avatarUrl;
+        @Nullable String reportVersion;
         boolean canReply;
+        boolean moderationHidden;
+    }
+
+    @Keep
+    final class Report {
+        final String targetType = "NOTE";
+        final String targetId;
+        final String expectedNoteVersion;
+        final String reason;
+        @Nullable final String details;
+
+        Report(String noteId, String version, String reason, @Nullable String details) {
+            this.targetId = noteId;
+            this.expectedNoteVersion = version;
+            this.reason = reason;
+            this.details = details;
+        }
     }
 
     @Keep

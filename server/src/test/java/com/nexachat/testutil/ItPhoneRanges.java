@@ -122,6 +122,8 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.notes.NotesFlowIT", "+84714"),
             Map.entry("com.nexachat.migration.NotesMigrationIT", "+84715"),
             Map.entry("com.nexachat.migration.FeedVideoMigrationIT", "+84716"),
+            Map.entry("com.nexachat.feed.SocialModerationIT", "+84717"),
+            Map.entry("com.nexachat.migration.SocialModerationMigrationIT", "+84718"),
             Map.entry("com.nexachat.scheduled.ScheduledMessageFlowIT", "+84766"),
             Map.entry("com.nexachat.scheduled.ScheduledMessageDispatchIT", "+84767"),
             Map.entry("com.nexachat.translate.TranslationSuppressionIT", "+84892"),

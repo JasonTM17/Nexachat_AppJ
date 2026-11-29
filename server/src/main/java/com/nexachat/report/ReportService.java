@@ -8,6 +8,7 @@ import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.feed.FeedReportTargets;
 import com.nexachat.message.Message;
 import com.nexachat.message.MessageRepository;
+import com.nexachat.notes.NotesService;
 import com.nexachat.report.dto.CreateReportRequest;
 import com.nexachat.report.dto.ReportPageResponse;
 import com.nexachat.report.dto.ReportResponse;
@@ -19,7 +20,9 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
@@ -62,7 +65,12 @@ public class ReportService {
     }
 
     /** Evidence copy for the report row; {@code body} null when there is none. */
-    private record Snapshot(String body, boolean reporterProvided) {
+    private record Snapshot(String body, boolean reporterProvided, UUID noteAuthorId,
+                            Integer noteRevision) {
+
+        private Snapshot(String body, boolean reporterProvided) {
+            this(body, reporterProvided, null, null);
+        }
 
         static final Snapshot NONE = new Snapshot(null, false);
     }
@@ -79,6 +87,8 @@ public class ReportService {
     private final RateLimitService rateLimitService;
     private final Clock clock;
     private final FeedReportTargets feedTargets;
+    private final NotesService notes;
+    private final TransactionTemplate noteTransaction;
 
     public ReportService(ReportRepository reportRepository,
                          UserRepository userRepository,
@@ -88,7 +98,7 @@ public class ReportService {
                          RateLimitService rateLimitService,
                          Clock clock) {
         this(reportRepository, userRepository, messageRepository, conversationRepository,
-                memberRepository, rateLimitService, clock, null);
+                memberRepository, rateLimitService, clock, null, null, null);
     }
 
     @Autowired
@@ -99,7 +109,8 @@ public class ReportService {
                          ConversationMemberRepository memberRepository,
                          RateLimitService rateLimitService,
                          Clock clock,
-                         FeedReportTargets feedTargets) {
+                         FeedReportTargets feedTargets, NotesService notes,
+                         PlatformTransactionManager transactionManager) {
         this.reportRepository = reportRepository;
         this.userRepository = userRepository;
         this.messageRepository = messageRepository;
@@ -108,12 +119,14 @@ public class ReportService {
         this.rateLimitService = rateLimitService;
         this.clock = clock;
         this.feedTargets = feedTargets;
+        this.notes = notes;
+        this.noteTransaction = transactionManager == null ? null : new TransactionTemplate(transactionManager);
     }
 
     /**
-     * Files a report or returns the existing OPEN one. Deliberately not one
-     * transaction: the insert's own repository transaction must roll back
-     * before the dedupe re-read on a concurrent duplicate.
+     * Note submissions hold the visibility locks through the write. For
+     * existing target types the insert's transaction rolls back before the
+     * dedupe re-read on a concurrent duplicate.
      */
     public Result submit(UUID userId, CreateReportRequest request) {
         RateLimitService.Consumption consumption = rateLimitService.tryConsume(
@@ -121,6 +134,17 @@ public class ReportService {
         if (!consumption.allowed()) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many reports",
                     Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
+        }
+
+        if (request.targetType() == Report.TargetType.NOTE) {
+            if (request.expectedNoteVersion() == null) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "expectedNoteVersion is required for Note reports");
+            }
+            return noteTransaction.execute(status -> {
+                NotesService.ReportTarget target = notes.reportTarget(userId, request.targetId(), request.expectedNoteVersion());
+                return saveOnce(userId, request, new Snapshot(target.text(), false,
+                        target.authorId(), target.revision()));
+            });
         }
 
         Snapshot snapshot = switch (request.targetType()) {
@@ -152,31 +176,35 @@ public class ReportService {
             case COMMENT -> feedSnapshot(feedTargets == null ? Optional.empty()
                     : feedTargets.visibleCommentBody(userId, request.targetId()),
                     ApiErrorCode.COMMENT_NOT_FOUND);
+            case NOTE -> throw new IllegalStateException("Note reports require their visibility transaction");
         };
 
-        Optional<Report> open = reportRepository.findOpen(
-                userId, request.targetType(), request.targetId());
-        if (open.isPresent()) {
-            return new Result(ReportResponse.from(open.get()), false);
-        }
-
-        String details = normalizeOptional(request.details());
-
         try {
-            Report report = reportRepository.saveAndFlush(Report.create(
-                    userRepository.getReferenceById(userId), request.targetType(),
-                    request.targetId(), request.reason(), details, snapshot.body(),
-                    snapshot.reporterProvided(), clock.instant()));
-            log.info("Report {} filed by {} on {} {}", report.getId(), userId,
-                    request.targetType(), request.targetId());
-            return new Result(ReportResponse.from(report), true);
+            return saveOnce(userId, request, snapshot);
         } catch (DataIntegrityViolationException concurrentDuplicate) {
-            // Lost the race with a same-target submit: the partial unique
-            // index refused the row — return the winner, same as a retry.
+            // The partial unique index refused the row; the winning report is a valid retry result.
             return reportRepository.findOpen(userId, request.targetType(), request.targetId())
                     .map(report -> new Result(ReportResponse.from(report), false))
                     .orElseThrow(() -> concurrentDuplicate);
         }
+    }
+
+    private Result saveOnce(UUID userId, CreateReportRequest request, Snapshot snapshot) {
+        Optional<Report> open = snapshot.noteRevision() == null
+                ? reportRepository.findOpen(userId, request.targetType(), request.targetId())
+                : reportRepository.findOpenNote(userId, request.targetId(), snapshot.noteRevision());
+        if (open.isPresent()) {
+            return new Result(ReportResponse.from(open.get()), false);
+        }
+
+        Report report = reportRepository.saveAndFlush(Report.create(
+                userRepository.getReferenceById(userId), request.targetType(),
+                request.targetId(), request.reason(), normalizeOptional(request.details()), snapshot.body(),
+                snapshot.reporterProvided(), clock.instant(), snapshot.noteAuthorId(),
+                snapshot.noteRevision()));
+        log.info("Report {} filed by {} on {} {}", report.getId(), userId,
+                request.targetType(), request.targetId());
+        return new Result(ReportResponse.from(report), true);
     }
 
     /** The reporter must have been able to read the message when it arrived. */
@@ -219,14 +247,8 @@ public class ReportService {
         return new Snapshot(truncate(body.orElseThrow(() -> ApiException.of(notFound))), false);
     }
 
-    /**
-     * Evidence copy for a feed post. Visibility is proven by the row, not by
-     * text: an image-only post snapshots as null because the column is
-     * nullable.
-     */
     private static Snapshot feedPostSnapshot(Optional<FeedReportTargets.PostBody> post) {
-        FeedReportTargets.PostBody body = post.orElseThrow(
-                () -> ApiException.of(ApiErrorCode.POST_NOT_FOUND));
+        FeedReportTargets.PostBody body = post.orElseThrow(() -> ApiException.of(ApiErrorCode.POST_NOT_FOUND));
         return new Snapshot(truncate(body.value()), false);
     }
 

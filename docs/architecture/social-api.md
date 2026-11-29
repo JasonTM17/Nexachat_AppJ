@@ -73,11 +73,11 @@ V50 adds one singleton settings row with two independent runtime switches.
 Both switches ship **disabled**: `webEnabled` controls the browser-facing
 canonical surface, and `videoUploadsEnabled` controls only new video upload and
 bind mutations. `GET /api/social/v1/config` is the anonymous bootstrap read;
-it answers `{webEnabled, videoUploadsEnabled, announcement}` where
+it answers `{webEnabled, videoUploadsEnabled, shortVideosVisible, announcement}` where
 `announcement` is `null` or the published bilingual plain-text copy. It never
 carries credentials, draft copy, revisions, staff identity, or audit detail,
 and is `no-store` end to end. When `webEnabled` is false the public projection
-also reports `videoUploadsEnabled: false`. The browser treats a malformed or
+also reports `videoUploadsEnabled: false` and `shortVideosVisible: false`. The browser treats a malformed or
 unreachable config as unavailable — fail closed, with the sign-in form and
 feed hidden — and rechecks when the page becomes visible again.
 
@@ -92,6 +92,12 @@ Enforcement is server-side on new requests:
   legacy aliases. Existing bound videos remain readable under the normal feed
   visibility rules; the switch is admission control for new videos, not a
   deletion or read gate.
+- `shortVideosVisible` starts enabled in V55 and gates short clip reads on both
+  aliases. While paused, new requests cannot list clips or open the clip post,
+  comments, bound video bytes, or a byte range. Text posts, videos outside the
+  short-clip definition and any stream already admitted can continue. The web
+  viewer closes when it receives the paused config. Upload permission and
+  audited staff preview of a reported video are independent of this setting.
 - Staff moderation is unchanged in either state, including the hidden/unhidden
   queue states and the audited click-to-load preview of a reported video.
   Work already admitted before a flag flip may finish; new requests use the
@@ -429,6 +435,9 @@ resolve.
   and anonymous, and `Cache-Control`, `CDN-Cache-Control`, and
   `Vercel-CDN-Cache-Control` are no-store. The local fixture cannot prove those
   deployment properties.
+- For V55, confirm Flyway and readiness before promoting the Admin and Social
+  bundle. Restore the prior web bundle if necessary. A backend recovery build
+  must retain the applied V55 migration for Flyway validation.
 - If a client depends on direct Spring canonical image caching, note that only
   the same-origin proxy currently adds CDN/browser no-store headers. Direct
   backend image behavior remains the legacy private-cache contract.

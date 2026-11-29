@@ -106,7 +106,7 @@ public abstract class FeatureItSupport {
                             // opts in explicitly through enableSocialFeatures().
                             statement.execute("""
                                     UPDATE social_settings SET web_enabled = false,
-                                        video_uploads_enabled = false, revision = 1,
+                                        video_uploads_enabled = false, short_videos_visible = true, revision = 1,
                                         draft_title_vi = NULL, draft_body_vi = NULL,
                                         draft_title_en = NULL, draft_body_en = NULL,
                                         published_title_vi = NULL, published_body_vi = NULL,

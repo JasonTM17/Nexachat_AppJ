@@ -82,7 +82,7 @@ describe('FeedPage', () => {
     apiMock.mockResolvedValue(page([report()]));
     renderPage();
     expect(await screen.findByText('Mai')).toBeInTheDocument();
-    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports?status=OPEN&page=0&size=25');
+    expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports?status=OPEN&page=0&size=25&content=ALL');
     // The reason shows in its column and repeats in the mobile-only meta
     // block (CSS keeps one visible per viewport).
     expect(screen.getAllByText('SPAM')).toHaveLength(2);
@@ -303,7 +303,7 @@ describe('FeedPage', () => {
     // the emptied page=1 response clamps the pager to page 0 and refetches
     await waitFor(() => {
       const page0Calls = apiMock.mock.calls.filter(
-        ([p]) => p === '/api/v1/admin/feed/reports?status=OPEN&page=0&size=25',
+        ([p]) => p === '/api/v1/admin/feed/reports?status=OPEN&page=0&size=25&content=ALL',
       );
       expect(page0Calls.length).toBe(2);
     });
@@ -342,7 +342,7 @@ describe('FeedPage', () => {
     await user.selectOptions(screen.getByLabelText('Status'), 'DISMISSED');
     await waitFor(() =>
       expect(apiMock).toHaveBeenLastCalledWith(
-        '/api/v1/admin/feed/reports?status=DISMISSED&page=0&size=25',
+        '/api/v1/admin/feed/reports?status=DISMISSED&page=0&size=25&content=ALL',
       ),
     );
   });
@@ -470,7 +470,7 @@ describe('FeedPage', () => {
     // the pager on an empty "Nothing here" screen.
     await waitFor(() =>
       expect(apiMock).toHaveBeenLastCalledWith(
-        '/api/v1/admin/feed/reports?status=OPEN&page=0&size=25',
+        '/api/v1/admin/feed/reports?status=OPEN&page=0&size=25&content=ALL',
       ),
     );
     expect(await screen.findByText('Mai')).toBeInTheDocument();

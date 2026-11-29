@@ -25,6 +25,9 @@
     <string name="notes_invalid_text">Nhập một dòng tối đa 80 ký tự.</string>
     <string name="notes_invalid_reply">Nhập tin nhắn riêng để trả lời.</string>
     <string name="notes_unavailable">Ghi chú này đã hết hạn hoặc không còn mở được.</string>
+    <string name="notes_report">Báo cáo ghi chú</string>
+    <string name="notes_report_changed">Ghi chú đã thay đổi. Hãy đóng báo cáo và mở lại ghi chú trước khi gửi.</string>
+    <string name="notes_moderation_hidden">Ghi chú của bạn đã bị ẩn sau khi kiểm duyệt. Bạn có thể gỡ ghi chú này.</string>
     <string name="notes_conflict">Ghi chú của bạn đã thay đổi. Hãy đóng và mở lại màn sửa.</string>
     <string name="notes_encryption_required">Cuộc trò chuyện này yêu cầu tin nhắn mã hóa.</string>
 </resources>

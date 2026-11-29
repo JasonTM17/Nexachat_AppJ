@@ -14,6 +14,7 @@ import com.nexachat.notes.NotesModels.SaveRequest;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.annotation.Propagation;
 
 import java.time.Duration;
 import java.time.Instant;
@@ -119,6 +120,28 @@ public class NotesService {
                     }
                 });
         return new Reply(conversationId, sent.message().id());
+    }
+
+    public record ReportTarget(UUID authorId, String text, int revision) {}
+
+    /** Locks visibility with the caller's report transaction through the evidence write. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public ReportTarget reportTarget(UUID viewer, UUID noteId, UUID expectedVersion) {
+        requireEnabled();
+        UUID author = repository.visible(viewer, noteId, Instant.now(), false)
+                .orElseThrow(NotesService::unavailable).authorId();
+        if (repository.lockActiveUsers(viewer, author) != 2) {
+            throw unavailable();
+        }
+        // Everyone can report without a contact edge. Lock the existing edges
+        // so a Friends or Close friends report cannot race a contact removal.
+        repository.lockReciprocalContacts(viewer, author);
+        Note note = repository.visible(viewer, noteId, Instant.now(), true)
+                .orElseThrow(NotesService::unavailable);
+        if (!note.reportVersion().equals(expectedVersion)) {
+            throw ApiException.of(ApiErrorCode.NOTE_CONFLICT, "The note was edited. Reopen it before reporting");
+        }
+        return new ReportTarget(note.authorId(), note.text(), repository.revision(note.id()));
     }
 
     private void lockActiveFriends(UUID viewer, UUID author) {

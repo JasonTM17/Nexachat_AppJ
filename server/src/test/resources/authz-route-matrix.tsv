@@ -227,3 +227,7 @@ GET	/api/social/v1/notes/close-friends	AUTHENTICATED	authenticated_private_notes
 PUT	/api/social/v1/notes/close-friends/{userId}	AUTHENTICATED	authenticated_private_notes	rest-226
 DELETE	/api/social/v1/notes/close-friends/{userId}	AUTHENTICATED	authenticated_private_notes	rest-227
 POST	/api/social/v1/notes/{noteId}/reply	AUTHENTICATED	authenticated_private_notes	rest-228
+GET	/api/v1/admin/feed/assignees	ADMIN_STAFF	admin_staff	rest-229
+PATCH	/api/v1/admin/feed/reports/{reportId}/assignment	ADMIN_STAFF	admin_staff	rest-230
+POST	/api/v1/admin/feed/reports/{reportId}/note/hide	ADMIN_STAFF	admin_staff	rest-231
+POST	/api/v1/admin/feed/reports/{reportId}/note/unhide	ADMIN_STAFF	admin_staff	rest-232

@@ -30,7 +30,7 @@
 | [Conversation Ask (RAG)](#conversation-ask-api-rag) | `/api/v1/conversations/{id}/ask` | Hybrid retrieval-augmented chat QA with citation validation and local lexical fallback |
 | [Streaks](#streaks--apiv1streaks-and-apiv1conversationsidstreak) | `/api/v1/streaks`, `/api/v1/conversations/{id}/streak` | Direct-chat streaks, per-user check-in streak, opt-in daily reminder push |
 | [Public feed](#public-feed--apiv1feed) | `/api/v1/feed` | Plaintext public posts, image upload, comments, emoji reactions, feed reporting |
-| [Admin feed moderation](#admin-feed-moderation--apiv1adminfeed) | `/api/v1/admin/feed` | Report queue and hide/unhide/resolve actions for feed posts and comments |
+| [Admin feed moderation](#admin-feed-moderation--apiv1adminfeed) | `/api/v1/admin/feed` | Report queue, assignments and moderation for posts, comments and 24-hour Notes |
 | [Firebase realtime bridge](#firebase-realtime-bridge-opt-in) | `/api/v1/realtime` | Opt-in Firebase custom token, bridge lease renewal and revocation |
 | [WebSocket / STOMP](#websocket--stomp) | `/ws` | Realtime messaging, delivery/read receipts, typing, and presence |
 
@@ -1286,7 +1286,7 @@ to all five mutating endpoints (see [Idempotency and retries](#idempotency-and-r
 | `DELETE /users/{id}/block` | Bearer | — | `204` empty — idempotent | `UNAUTHORIZED` 401 |
 | `GET /users/{id}/block` | Bearer | — | `200` `{"blocked": bool}` — per-peer probe for the chat composer | `UNAUTHORIZED` 401 |
 | `GET /users/blocked` | Bearer | `?limit=` (≤100, default 50), `?cursor=` | `200` `BlockedPageResponse {items: BlockedUserView[], nextCursor}` newest first | `VALIDATION_FAILED` 400 (bad cursor) · `UNAUTHORIZED` 401 |
-| `POST /reports` | Bearer | `{targetType: USER\|MESSAGE\|CONVERSATION\|POST\|COMMENT, targetId, reason: SPAM\|HARASSMENT\|VIOLENCE\|SEXUAL\|SCAM\|OTHER, details? ≤500, messageSnapshot? ≤500}` | `201` `ReportResponse` on a new filing; `200` with the existing row when an OPEN report on the same target already exists | `VALIDATION_FAILED` 400 (also self-report) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 · `MESSAGE_NOT_FOUND` 404 · `CONVERSATION_NOT_FOUND` 404 · `POST_NOT_FOUND` 404 · `COMMENT_NOT_FOUND` 404 · `NOT_MEMBER` 403 · `RATE_LIMITED` 429 (20/hour per user, `Retry-After` set) |
+| `POST /reports` | Bearer | `{targetType: USER\|MESSAGE\|CONVERSATION\|POST\|COMMENT\|NOTE, targetId, reason: SPAM\|HARASSMENT\|VIOLENCE\|SEXUAL\|SCAM\|OTHER, details? ≤500, messageSnapshot? ≤500, expectedNoteVersion?}` | `201` `ReportResponse` on a new filing or `200` for a duplicate OPEN report | `VALIDATION_FAILED` 400 (also user self-report) · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 · `MESSAGE_NOT_FOUND` 404 · `CONVERSATION_NOT_FOUND` 404 · `POST_NOT_FOUND` 404 · `COMMENT_NOT_FOUND` 404 · `NOTE_UNAVAILABLE` 404 · `NOTE_CONFLICT` 409 · `NOT_MEMBER` 403 · `RATE_LIMITED` 429 (20/hour per user, `Retry-After` set) |
 | `GET /reports/mine` | Bearer | `?limit=` (≤100, default 50), `?cursor=` | `200` `ReportPageResponse {items: ReportResponse[], nextCursor}` newest first | `VALIDATION_FAILED` 400 (bad cursor) · `UNAUTHORIZED` 401 |
 | `PUT /messages/{id}/star` | Bearer member | — | `204` empty — idempotent | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 (not a member, or message predates admission) · `MESSAGE_NOT_FOUND` 404 |
 | `DELETE /messages/{id}/star` | Bearer | — | `204` empty — idempotent | `UNAUTHORIZED` 401 |
@@ -1294,6 +1294,12 @@ to all five mutating endpoints (see [Idempotency and retries](#idempotency-and-r
 
 `BlockedUserView` = `{userId, displayName, phone, avatarUrl, blockedAt}`.
 `ReportResponse` = `{id, targetType, targetId, reason, details, messageSnapshot, status, createdAt}`; `status` ∈ `OPEN | REVIEWED | DISMISSED`.
+A `NOTE` report requires a live Note the reporter can currently see and belongs
+to another account. Send the `reportVersion` UUID from that visible Note as
+`expectedNoteVersion`. A changed version returns `NOTE_CONFLICT`. The server
+captures its text, author and revision for staff and deduplicates per revision.
+`messageSnapshot` is null in the reporter response, including duplicates and the
+reporter's own report history. See [24-hour Notes](notes.md).
 `StarredMessageView` = `{starredAt, message: MessageResponse}`.
 
 Blocking is directed and invisible to the blocked side: nothing notifies them, and enforcement reads the `user_blocks` edges at each fan-out point — direct sends from a blocked user are accepted but stored `peer_suppressed` (the row never reaches the peer, never advances the shared inbox pointer, and unblocking does not retro-deliver it), calls refuse either direction, group creation/member adds/invite joins skip or refuse silently, presence and typing hide in both directions, push fan-out drops members who blocked the sender, and avatars are nulled on contact/inbox/member surfaces. A `MESSAGE` report on a peer-suppressed row is `MESSAGE_NOT_FOUND` to anyone but its sender. For a plaintext message the server copies ≤500 chars of content as the evidence snapshot and ignores `messageSnapshot`; for an E2EE message the reporter's `messageSnapshot` is stored and flagged reporter-provided. Stars are per-user (unlike pins) and re-check membership at both write and read time — leaving a conversation hides its starred rows without deleting the stars.
@@ -1699,27 +1705,32 @@ messages and AI-opted-out conversations are never scanned or shown.
 | `DELETE /api/v1/admin/rules/{ruleId}` | ADMIN | optional `{"reason"}` (≤500 chars, JSON; kept with no body or `"reason": null`). The reason is audited into both the `RULE_DELETE` record and the implicit `RULE_UPDATE` record of a built-in toggle | `204`; built-ins disable instead | 401/403 · 404 · `VALIDATION_FAILED` 400 (over-long reason) · malformed JSON 400 · body present with non-JSON content type `UNSUPPORTED_MEDIA_TYPE` 415 |
 | `POST /api/v1/admin/rules/test` | staff | `{patternType, pattern, sampleText}` | `200` `{matched, matches[]}` | 401/403 · 400 |
 | `GET /api/v1/admin/audit` | staff | `?actor=&action=&target=&from=&to=&page=` | `200` audit page | 401/403 |
-| `GET /api/v1/admin/feed/reports` | staff | `?status=&page=&size=` | `200` page of `AdminFeedReportResponse` | 401/403 |
+| `GET /api/v1/admin/feed/reports` | staff | `?status=&content=&assignee=&page=&size=` | `200` page of `AdminFeedReportResponse` | 400 · 401/403 |
+| `GET /api/v1/admin/feed/assignees` | staff | — | `200` `[{userId, displayName, role}]`, active staff | 401/403 |
+| `PATCH /api/v1/admin/feed/reports/{reportId}/assignment` | staff | `{assigneeId, expectedRevision}`, explicit `null` releases | `204` empty | 400 · 401/403 · 404 · `REPORT_ASSIGNMENT_CONFLICT` 409 |
 | `POST /api/v1/admin/feed/posts/{id}/hide` | staff | `{reason}` ≤500 | `204` empty | 401/403 · 404 |
 | `POST /api/v1/admin/feed/posts/{id}/unhide` | staff | optional `{reason}` | `204` empty | 401/403 · 404 |
 | `POST /api/v1/admin/feed/comments/{id}/hide` | staff | `{reason}` ≤500 | `204` empty | 401/403 · 404 |
 | `POST /api/v1/admin/feed/comments/{id}/unhide` | staff | optional `{reason}` | `204` empty | 401/403 · 404 |
-| `POST /api/v1/admin/feed/reports/{id}/resolve` | staff | `{status: REVIEWED\|DISMISSED}` | `204` empty | 401/403 · 404 · `VALIDATION_FAILED` 400 |
+| `POST /api/v1/admin/feed/reports/{reportId}/note/hide` | staff | `{reason}` ≤500 | `204` empty | 400 · 401/403 · 404 · `NOTE_CONFLICT` 409 |
+| `POST /api/v1/admin/feed/reports/{reportId}/note/unhide` | staff | `{reason}` ≤500 | `204` empty | 400 · 401/403 · 404 · `NOTE_CONFLICT` 409 |
+| `POST /api/v1/admin/feed/reports/{id}/resolve` | staff | `{status: REVIEWED\|DISMISSED, reason?}`, reason required for a Note report | `204` empty | 401/403 · 404 · `VALIDATION_FAILED` 400 |
 | `POST /api/v1/admin/feed/reports/{id}/video` | staff | — | `200` `video/mp4` bytes, `no-store` private, audited `FEED_REPORT_VIDEO_VIEW` | 401/403 · `FILE_NOT_FOUND` 404 (no eligible video, or post deleted) · `RATE_LIMITED` 429 (20/min) |
 | `GET /api/v1/admin/social/settings` | ADMIN | — | `200` `SocialAdminState` | 401/403 |
-| `PATCH /api/v1/admin/social/settings/flags` | ADMIN | `{expectedRevision, webEnabled, videoUploadsEnabled}` | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_FLAGS_UPDATE` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 |
+| `PATCH /api/v1/admin/social/settings/flags` | ADMIN | `{expectedRevision, webEnabled, videoUploadsEnabled, shortVideosVisible?}` | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_FLAGS_UPDATE` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 |
 | `PUT /api/v1/admin/social/settings/announcement/draft` | ADMIN | `{expectedRevision, titleVi, bodyVi, titleEn, bodyEn}` — title ≤100 chars, body ≤500 chars, both languages required | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_CMS_DRAFT_SAVE` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 |
 | `POST /api/v1/admin/social/settings/announcement/publish` | ADMIN | `{expectedRevision}` | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_CMS_PUBLISH` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 (no saved draft) |
 | `POST /api/v1/admin/social/settings/announcement/unpublish` | ADMIN | `{expectedRevision}` | `200` `SocialAdminState`, revision incremented, audited `SOCIAL_CMS_UNPUBLISH` | 401/403 · `SOCIAL_SETTINGS_CONFLICT` 409 · `VALIDATION_FAILED` 400 |
 
 `SocialAdminState` =
-`{revision, webEnabled, videoUploadsEnabled, draft, published, publishedAt}`;
+`{revision, webEnabled, videoUploadsEnabled, shortVideosVisible, draft, published, publishedAt}`;
 `draft` and `published` are either `null` or
 `{titleVi, bodyVi, titleEn, bodyEn}`. Unlike the moderator-shared feed
 moderation routes, every social settings route — including the read — requires
 `ADMIN`. A stale `expectedRevision` returns `409 SOCIAL_SETTINGS_CONFLICT`
 without overwriting state, publishing content, or writing a success audit row;
 the successful mutation and its audit write commit or roll back together.
+Omitting `shortVideosVisible` preserves the existing value.
 
 Alert detection runs asynchronously: a bounded in-memory queue drains matched
 text messages into `alerts` rows storing a redacted snippet and matched rule
@@ -1854,11 +1865,19 @@ The staff moderation queue for feed reports, used by `admin-web/`'s `/feed`
 page. All routes require `ADMIN` or `MODERATOR` like every `/api/v1/admin`
 route (see [Admin console](#admin-console--apiv1admin) for the role model); the
 routes are listed in that table. `AdminFeedReportResponse` =
-`{id, targetType: POST|COMMENT, targetId, reason, details, messageSnapshot, status, createdAt, reporterId, reporterName, authorId, authorName, targetBody, targetDeleted, targetHidden, targetCreatedAt, targetHasVideo}`
-paged as `{items, page, size, total, hasMore}`. `POST …/hide` requires a
-`reason` (≤500 chars) and hides the target; `POST …/unhide` restores it;
-`POST …/reports/{id}/resolve` sets the report `status` to `REVIEWED` or
-`DISMISSED`. All mutations return `204` and are audit-logged.
+`{id, targetType: POST|COMMENT|NOTE, targetId, reason, details, messageSnapshot, status, createdAt, reporterId, reporterName, authorId, authorName, targetBody, targetDeleted, targetHidden, targetCreatedAt, targetHasVideo, shortVideo, targetChanged, assigneeId, assigneeName, assignmentRevision}`
+paged as `{items, page, size, total, hasMore}`. `content` accepts `ALL`,
+`POST`, `COMMENT`, `NOTE`, or `SHORT_VIDEO`. Omitting it returns posts and
+comments for compatibility with older consoles. `SHORT_VIDEO` includes reports
+on clip posts and their comments. `assignee` accepts `ME`, `UNASSIGNED`, or
+an account UUID. On open reports an admin may assign any active staff member
+or release the assignment. Moderators may claim an unassigned report and
+release their own. Every change checks `assignmentRevision` and is audited.
+
+Note hide and restore operate on the reported revision of a still-active Note.
+`targetChanged` means the current text was edited and the snapshot can only be
+reviewed and resolved. Hide, restore and resolution of Note reports require an
+audit reason. Resolution can set `REVIEWED` or `DISMISSED`.
 
 ## Firebase realtime bridge (opt-in)
 

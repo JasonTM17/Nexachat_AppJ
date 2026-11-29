@@ -21,6 +21,7 @@ import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.core.network.SessionBoundRequest;
@@ -28,6 +29,7 @@ import com.nexachat.core.ui.components.A11yContainerRules;
 import com.nexachat.databinding.DialogNoteFormBinding;
 import com.nexachat.databinding.ItemNoteCardBinding;
 import com.nexachat.databinding.ViewNotesRailBinding;
+import com.nexachat.feature.safety.ReportSheetFragment;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.SerialDisposable;
@@ -198,6 +200,10 @@ public final class NotesRail implements DefaultLifecycleObserver {
             showLoadError();
             return;
         }
+        if (note != null && note.moderationHidden) {
+            showHiddenNote(note);
+            return;
+        }
         DialogNoteFormBinding form = newForm(R.string.notes_input_hint, true);
         form.noteInput.setText(note == null ? "" : note.text);
         form.noteInput.setSelection(form.noteInput.length());
@@ -243,6 +249,26 @@ public final class NotesRail implements DefaultLifecycleObserver {
             editor.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(ignored ->
                     changeEditor(editor, form, session -> repository.api.delete(note.id, session)));
         }
+    }
+
+    private void showHiddenNote(NotesApi.Note note) {
+        AlertDialog notice = track(new MaterialAlertDialogBuilder(host.requireContext())
+                .setTitle(R.string.notes_yours)
+                .setMessage(R.string.notes_moderation_hidden)
+                .setPositiveButton(R.string.notes_close, null)
+                .setNeutralButton(R.string.notes_remove, null)
+                .show());
+        View remove = notice.getButton(AlertDialog.BUTTON_NEUTRAL);
+        remove.setOnClickListener(ignored -> {
+            remove.setEnabled(false);
+            request(session -> repository.api.delete(note.id, session), success -> {
+                notice.dismiss();
+                refresh();
+            }, message -> {
+                remove.setEnabled(true);
+                notice.setMessage(host.getString(message));
+            });
+        });
     }
 
     private void updateAudienceHint(DialogNoteFormBinding form, AlertDialog editor) {
@@ -293,11 +319,14 @@ public final class NotesRail implements DefaultLifecycleObserver {
         }
         if (!note.canReply) {
             previewNoteId = note.id;
-            track(new MaterialAlertDialogBuilder(host.requireContext())
+            AlertDialog preview = track(new MaterialAlertDialogBuilder(host.requireContext())
                     .setTitle(note.displayName)
                     .setMessage(previewText(note))
                     .setPositiveButton(R.string.notes_close, null)
+                    .setNeutralButton(R.string.notes_report, null)
                     .show());
+            preview.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(ignored -> reportNote(note));
+            preview.getButton(AlertDialog.BUTTON_NEUTRAL).setVisibility(note.reportVersion == null ? View.GONE : View.VISIBLE);
             return;
         }
         reply(note);
@@ -315,8 +344,11 @@ public final class NotesRail implements DefaultLifecycleObserver {
                 .setTitle(host.getString(R.string.notes_reply_title, note.displayName))
                 .setView(form.getRoot())
                 .setNegativeButton(R.string.notes_cancel, null)
+                .setNeutralButton(R.string.notes_report, null)
                 .setPositiveButton(R.string.notes_send_reply, null)
                 .show());
+        composer.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(ignored -> reportNote(note));
+        composer.getButton(AlertDialog.BUTTON_NEUTRAL).setVisibility(note.reportVersion == null ? View.GONE : View.VISIBLE);
         replyForm = form;
         replyNoteId = note.id;
         ReplyDraft draft = new ReplyDraft();
@@ -345,6 +377,21 @@ public final class NotesRail implements DefaultLifecycleObserver {
                 }
             });
         });
+    }
+
+    private void reportNote(NotesApi.Note note) {
+        NotesApi.Note visible = feed == null ? null : feed.notes.stream()
+                .filter(current -> note.id.equals(current.id)).findFirst().orElse(null);
+        if (!started || epoch < 0 || visible == null || visible.reportVersion == null
+                || deadline(visible) <= SystemClock.elapsedRealtime()) {
+            Snackbar.make(view.getRoot(), R.string.notes_unavailable, Snackbar.LENGTH_SHORT).show();
+            return;
+        }
+        var children = host.getChildFragmentManager();
+        if (!children.isStateSaved() && children.findFragmentByTag(ReportSheetFragment.TAG) == null) {
+            ReportSheetFragment.forNote(visible.id, visible.reportVersion, epoch)
+                    .showNow(children, ReportSheetFragment.TAG);
+        }
     }
 
     private void openPrivateChat(String conversationId) {

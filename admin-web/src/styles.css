@@ -856,6 +856,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   flex-wrap: wrap;
   gap: 8px;
 }
+.check-row .social-flag-hint { flex-basis: 100%; font-weight: 400; }
 
 .social-live {
   margin: 16px 0;

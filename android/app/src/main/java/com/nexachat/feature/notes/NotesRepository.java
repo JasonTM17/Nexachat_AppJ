@@ -4,6 +4,9 @@ import com.nexachat.core.network.ApiResult;
 import com.nexachat.core.network.SessionBoundRequest;
 import com.nexachat.core.storage.SessionSnapshot;
 import com.nexachat.core.storage.TokenStore;
+import com.nexachat.feature.safety.ReportReason;
+import com.nexachat.feature.safety.SafetyApiException;
+import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Single;
 import java.util.function.Function;
 import javax.inject.Inject;
@@ -22,6 +25,20 @@ public final class NotesRepository {
 
     Single<SessionSnapshot> session() {
         return tokens.readSessionSnapshot();
+    }
+
+    public Completable report(long epoch, String noteId, String version, ReportReason reason, String details) {
+        String context = details == null || details.isBlank() ? null : details.strip();
+        NotesApi.Report body = new NotesApi.Report(noteId, version, reason.name(), context);
+        return request(epoch, tag -> api.report(body, tag)).flatMapCompletable(result -> {
+            if (result instanceof ApiResult.HttpError<?> failure) {
+                return Completable.error(new SafetyApiException(failure.getStatus(), failure.getErrorCode()));
+            }
+            if (result instanceof ApiResult.NetworkError<?> failure) {
+                return Completable.error(failure.getCause());
+            }
+            return Completable.complete();
+        });
     }
 
     // A refresh of credentials keeps the epoch. Sign-out or another account

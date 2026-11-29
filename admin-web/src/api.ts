@@ -379,8 +379,15 @@ export interface MeResponse {
 }
 
 export type FeedReportStatus = 'OPEN' | 'REVIEWED' | 'DISMISSED';
-export type FeedTargetType = 'POST' | 'COMMENT';
+export type FeedTargetType = 'POST' | 'COMMENT' | 'NOTE';
 export type FeedTargetState = 'VISIBLE' | 'HIDDEN' | 'DELETED';
+export type FeedContentFilter = 'ALL' | FeedTargetType | 'SHORT_VIDEO';
+
+export interface FeedAssignee {
+  userId: string;
+  displayName: string | null;
+  role: 'ADMIN' | 'MODERATOR';
+}
 
 export interface FeedReport {
   id: string;
@@ -401,6 +408,11 @@ export interface FeedReport {
   targetCreatedAt: string | null;
   // Optional for older API responses that predate the flag.
   targetHasVideo?: boolean;
+  shortVideo?: boolean;
+  targetChanged?: boolean;
+  assigneeId?: string | null;
+  assigneeName?: string | null;
+  assignmentRevision?: number;
 }
 
 export interface SocialAnnouncement {
@@ -414,18 +426,27 @@ export interface SocialAdminState {
   revision: number;
   webEnabled: boolean;
   videoUploadsEnabled: boolean;
+  shortVideosVisible?: boolean;
   draft: SocialAnnouncement | null;
   published: SocialAnnouncement | null;
   publishedAt: string | null;
 }
 
-export function feedReportsPath(status: FeedReportStatus, page: number, size: number): string {
+export function feedReportsPath(
+  status: FeedReportStatus,
+  page: number,
+  size: number,
+  content?: FeedContentFilter,
+  assignee?: string,
+): string {
   const q = new URLSearchParams({ status, page: String(page), size: String(size) });
+  if (content) q.set('content', content);
+  if (assignee) q.set('assignee', assignee);
   return `/api/v1/admin/feed/reports?${q.toString()}`;
 }
 
 export function feedTargetPath(
-  type: FeedTargetType,
+  type: Exclude<FeedTargetType, 'NOTE'>,
   id: string,
   action: 'hide' | 'unhide',
 ): string {
@@ -435,4 +456,14 @@ export function feedTargetPath(
 
 export function feedResolvePath(reportId: string): string {
   return `/api/v1/admin/feed/reports/${encodeURIComponent(reportId)}/resolve`;
+}
+
+export function feedAssignmentPath(reportId: string): string {
+  return `/api/v1/admin/feed/reports/${encodeURIComponent(reportId)}/assignment`;
+}
+
+export function feedModerationPath(report: FeedReport, action: 'hide' | 'unhide'): string {
+  return report.targetType === 'NOTE'
+    ? `/api/v1/admin/feed/reports/${encodeURIComponent(report.id)}/note/${action}`
+    : feedTargetPath(report.targetType, report.targetId, action);
 }
