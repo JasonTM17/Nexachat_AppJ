@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="clip_https_deep_link_pattern" translatable="false">https://nexachat.io.vn/social/clip/{clipPostId}</string>
     <string name="short_video_title">Video ngắn</string>
     <string name="short_video_previous">Trước đó</string>
     <string name="short_video_next">Tiếp theo</string>
