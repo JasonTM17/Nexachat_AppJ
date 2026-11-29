@@ -8,7 +8,7 @@
     <string name="notes_remove">Remove</string>
     <string name="notes_cancel">Cancel</string>
     <string name="notes_close">Close</string>
-    <string name="notes_input_hint">Your note</string>
+    <string name="notes_input_hint">Note text</string>
     <string name="notes_reply_title">Reply to %1$s</string>
     <string name="notes_reply_hint">Private message</string>
     <string name="notes_send_reply">Send privately</string>
