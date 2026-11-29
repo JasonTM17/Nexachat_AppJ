@@ -68,6 +68,7 @@ class DomNode {
     this._children = [];
     this._listeners = new Map();
     this._text = '';
+    this.style = {};
     this.value = '';
     this.files = [];
     this.open = false;
