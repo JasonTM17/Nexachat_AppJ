@@ -97,6 +97,19 @@
         <p class="status-message" id="login-status" role="alert"></p>
       </section>
 
+      <section class="card notes-panel" id="notes-panel" aria-labelledby="notes-heading" hidden>
+        <div class="notes-heading-row">
+          <h2 id="notes-heading">Ghi chú 24 giờ</h2>
+          <div class="notes-tools">
+            <button class="button button-secondary" id="notes-friends" type="button">Quản lý Bạn thân</button>
+            <button class="button button-primary" id="notes-compose" type="button">Viết ghi chú</button>
+          </div>
+        </div>
+        <div class="notes-list" id="notes-list"></div>
+        <p class="status-message" id="notes-status" role="status"></p>
+        <button class="button button-secondary" id="notes-retry" type="button" hidden>Thử lại</button>
+      </section>
+
       <section class="card composer-card" id="composer-panel" aria-labelledby="composer-title" hidden>
         <div class="composer-head">
           <div class="composer-identity">
@@ -168,15 +181,44 @@
     <aside class="context-panel" aria-labelledby="context-title">
       <section class="card context-card">
         <h2 id="context-title" data-i18n="contextTitle">Ai xem được bảng tin?</h2>
-        <p data-i18n="contextBody">Mọi tài khoản NexaChat đều có thể đọc bài viết công khai. Nội dung ở đây không phải tin nhắn riêng tư và không được mã hóa đầu cuối.</p>
+        <p data-i18n="contextBody">Mọi tài khoản NexaChat đều có thể đọc bài viết công khai trong bảng tin.</p>
       </section>
       <section class="card context-card">
         <h2 data-i18n="chatTitle">Trò chuyện riêng</h2>
-        <p data-i18n="chatBody">Nhắn tin riêng vẫn nằm trong ứng dụng Android NexaChat. Trang này không cung cấp trò chuyện trên trình duyệt.</p>
+        <p data-i18n="chatBody">Mở ứng dụng Android NexaChat để xem và tiếp tục cuộc trò chuyện riêng.</p>
         <a class="button button-secondary link-button" id="open-chat-link" href="/download.html#lang-vi" data-i18n="openChat">Tải NexaChat cho Android</a>
       </section>
     </aside>
   </main>
+
+  <dialog class="report-dialog" id="note-dialog" aria-labelledby="note-dialog-title">
+    <form class="card report-card notes-dialog-card" id="note-form" method="dialog">
+      <h2 id="note-dialog-title"></h2>
+      <div id="note-text-fields" hidden>
+        <blockquote class="note-quote" id="note-quote" hidden></blockquote>
+        <label class="field-label" id="note-input-label" for="note-input">Nội dung ghi chú</label>
+        <textarea class="text-input note-input" id="note-input" rows="3" aria-describedby="note-counter note-hint" autocomplete="off"></textarea>
+        <span class="muted note-counter" id="note-counter"></span>
+      </div>
+      <div id="note-audience-fields" hidden>
+        <label class="field-label" id="note-audience-label" for="note-audience">Ai có thể xem?</label>
+        <select class="text-input" id="note-audience" aria-describedby="note-audience-hint">
+          <option value="FRIENDS" id="note-friends-option">Bạn bè</option>
+          <option value="CLOSE_FRIENDS" id="note-close-option">Bạn thân</option>
+        </select>
+        <p class="muted note-hint" id="note-audience-hint"></p>
+      </div>
+      <div class="note-friend-list" id="note-friend-list" hidden></div>
+      <p class="muted note-hint" id="note-hint"></p>
+      <p class="status-message" id="note-dialog-status" role="status"></p>
+      <button class="button button-secondary" id="note-reload" type="button" hidden>Thử lại</button>
+      <div class="dialog-actions">
+        <button class="button button-secondary note-remove" id="note-remove" type="button" hidden>Gỡ ghi chú</button>
+        <button class="button button-secondary" id="note-cancel" type="button">Hủy</button>
+        <button class="button button-primary" id="note-submit" type="submit" hidden>Lưu ghi chú</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog class="report-dialog" id="report-dialog" aria-labelledby="report-title">
     <section class="card report-card">

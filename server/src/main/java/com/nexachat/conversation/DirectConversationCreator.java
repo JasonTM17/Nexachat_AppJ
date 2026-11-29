@@ -47,6 +47,11 @@ public class DirectConversationCreator {
 
     @Transactional(propagation = Propagation.REQUIRES_NEW)
     public Conversation createDirect(UUID callerId, UUID otherId, String directKey) {
+        return createDirectInTransaction(callerId, otherId, directKey);
+    }
+
+    @Transactional(propagation = Propagation.MANDATORY)
+    public Conversation createDirectInTransaction(UUID callerId, UUID otherId, String directKey) {
         List<UUID> userIds = List.of(callerId, otherId).stream().distinct().sorted().toList();
         Map<UUID, User> users = userRepository.findActiveUsersByIdsForUpdate(userIds).stream()
                 .collect(Collectors.toMap(User::getId, user -> user));

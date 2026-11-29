@@ -1,5 +1,8 @@
 package com.nexachat.feature.inbox;
 
+import com.nexachat.feature.notes.NotesRail;
+import com.nexachat.feature.notes.NotesRepository;
+
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
@@ -75,6 +78,7 @@ public final class InboxFragment extends Fragment {
     private ProfileViewModel profileViewModel;
     private StreakViewModel streakViewModel;
     @Inject StreakCheckInCoordinator streakCheckIn;
+    @Inject NotesRepository notesRepository;
     private ConversationListAdapter adapter;
     private LinearLayoutManager layoutManager;
     @Nullable private RecyclerView.OnScrollListener paginationScrollListener;
@@ -144,7 +148,11 @@ public final class InboxFragment extends Fragment {
             }
         };
         binding.conversationList.addOnScrollListener(paginationScrollListener);
-        binding.swipeRefresh.setOnRefreshListener(viewModel::refresh);
+        NotesRail notes = new NotesRail(this, binding.inboxNotes, notesRepository, R.id.inboxFragment);
+        binding.swipeRefresh.setOnRefreshListener(() -> {
+            viewModel.refresh();
+            notes.refresh();
+        });
         binding.inboxSearchPill.setOnClickListener(
                 v -> NavHostFragment.findNavController(this).navigate(R.id.searchFragment));
 

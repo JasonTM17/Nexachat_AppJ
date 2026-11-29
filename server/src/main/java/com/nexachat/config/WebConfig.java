@@ -51,7 +51,7 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(contactAddRateLimitInterceptor)
                 .addPathPatterns("/api/v1/contacts");
         registry.addInterceptor(messageRateLimitInterceptor)
-                .addPathPatterns("/api/v1/conversations/**");
+                .addPathPatterns("/api/v1/conversations/**", "/api/v1/notes/*/reply", "/api/social/v1/notes/*/reply");
         registry.addInterceptor(sensitiveCredentialRateLimitInterceptor)
                 .addPathPatterns("/api/v1/auth/password", "/api/v1/users/me");
         // The web alias kill switch covers every Social feed route; the

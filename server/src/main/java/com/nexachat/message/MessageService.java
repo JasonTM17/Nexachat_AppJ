@@ -292,6 +292,18 @@ public class MessageService {
      */
     @Transactional
     public SendResult send(UUID senderId, UUID conversationId, SendMessageRequest request) {
+        return sendInTransaction(senderId, conversationId, request, null);
+    }
+
+    /** Rechecks a caller's time-sensitive admission at the message write boundary. */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public SendResult sendWithAdmission(UUID senderId, UUID conversationId, SendMessageRequest request,
+                                        Runnable checkAdmission) {
+        return sendInTransaction(senderId, conversationId, request, checkAdmission);
+    }
+
+    private SendResult sendInTransaction(UUID senderId, UUID conversationId, SendMessageRequest request,
+                                         Runnable checkAdmission) {
         requireMember(conversationId, senderId);
         // Belt-and-braces: the JWT filter and the STOMP fence already reject a
         // suspended account, but send is a state-changing path and must not
@@ -345,6 +357,9 @@ public class MessageService {
         // off the user/idempotency/conversation locks and preserves the
         // NOT_MEMBER-before-CONVERSATION_NOT_FOUND error contract.
         requireMember(conversationId, senderId);
+        if (checkAdmission != null) {
+            checkAdmission.run();
+        }
         var retryAfterConversationLock = messageRepository.findRowBySenderAndClientMessageId(
                 senderId, request.clientMessageId());
         if (retryAfterConversationLock.isPresent()) {

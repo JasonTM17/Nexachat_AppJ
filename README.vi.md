@@ -47,6 +47,7 @@ Firebase và nhà cung cấp AI tùy chọn, mặc định đều tắt.
 
 - Chuỗi ngày trò chuyện cho chat 1-1 và chuỗi điểm danh hằng ngày, kèm push nhắc nhở có chọn tham gia — [docs](docs/architecture/streaks.md)
 - Bảng tin công khai dạng văn bản thuần với bài viết, ảnh, bình luận và cảm xúc — [docs](docs/architecture/public-feed.md)
+- Ghi chú 24 giờ cho Bạn bè hoặc Bạn thân trong Hộp thư và Social, có trả lời qua chat riêng — [tài liệu](docs/architecture/notes.md)
 
 **Bảo mật & riêng tư**
 

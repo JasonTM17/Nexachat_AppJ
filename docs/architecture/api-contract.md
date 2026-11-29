@@ -13,6 +13,7 @@
 |---|---|---|
 | [Auth & Users](#auth--apiv1auth) | `/api/v1/auth`, `/api/v1/users` | Register, login, token refresh, password, profile, settings, device token |
 | [Contacts](#contacts--apiv1contacts) | `/api/v1/contacts` | Contact directory, search by phone, contact alias names |
+| [24-hour Notes](#24-hour-notes) | `/api/v1/notes`, `/api/social/v1/notes` | Reciprocal friends, directional close friends, expiry and private chat replies |
 | [Conversations & Messages](#conversations--apiv1conversations) | `/api/v1/conversations` | 1-1 chat, message sending, editing, soft-deletion, trigram search, read marks, per-member mute/archive/pin, seen privacy, per-conversation AI opt-out |
 | [Conversation archive](#conversation-archive--apiv1conversationsidarchive) | `/api/v1/conversations/{id}/archive` | Member-scoped storage browser: media, files and links, filtered and keyset-paged |
 | [Groups](#groups--apiv1conversations-type-group) | `/api/v1/conversations/group` | Group creation, member addition/removal, admin roles, title/avatar updates |
@@ -1907,3 +1908,17 @@ Message SEND is limited to 30 per 10 seconds per authenticated user by default (
 The full destination table, event envelope and frame contracts live in
 [`docs/architecture/websocket-protocol.md`](websocket-protocol.md) — see its §4 Destinations
 and §5 Event envelope. This file intentionally does not duplicate them.
+
+## 24-hour Notes
+
+Both authenticated aliases use the same [Notes policy and payloads](notes.md).
+
+| Android route | Web Social route | Purpose |
+|---|---|---|
+| `GET /api/v1/notes` | `GET /api/social/v1/notes` | Own note, visible friends' notes and server time |
+| `PUT /api/v1/notes/me` | `PUT /api/social/v1/notes/me` | Publish or update the caller's note |
+| `DELETE /api/v1/notes/{noteId}` | `DELETE /api/social/v1/notes/{noteId}` | Remove the caller's note |
+| `GET /api/v1/notes/close-friends` | `GET /api/social/v1/notes/close-friends` | Reciprocal contacts and the caller's selections |
+| `PUT /api/v1/notes/close-friends/{userId}` | `PUT /api/social/v1/notes/close-friends/{userId}` | Select a close friend |
+| `DELETE /api/v1/notes/close-friends/{userId}` | `DELETE /api/social/v1/notes/close-friends/{userId}` | Remove a close friend selection |
+| `POST /api/v1/notes/{noteId}/reply` | `POST /api/social/v1/notes/{noteId}/reply` | Send a private text reply |

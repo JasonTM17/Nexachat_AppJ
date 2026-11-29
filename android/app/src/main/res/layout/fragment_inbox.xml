@@ -162,6 +162,12 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <FrameLayout
+            android:id="@+id/inboxNotes"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            app:layout_scrollFlags="scroll|enterAlways|snap" />
+
         <LinearLayout
             android:id="@+id/activeNowSection"
             android:layout_width="match_parent"

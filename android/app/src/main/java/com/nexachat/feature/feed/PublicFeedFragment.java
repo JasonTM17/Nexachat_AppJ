@@ -1,5 +1,8 @@
 package com.nexachat.feature.feed;
 
+import com.nexachat.feature.notes.NotesRail;
+import com.nexachat.feature.notes.NotesRepository;
+
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.os.Bundle;
@@ -66,6 +69,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     private boolean scrollToTopOnRefresh;
     @Inject FeedNoticeStore noticeStore;
     @Inject ContactsRepository contactsRepository;
+    @Inject NotesRepository notesRepository;
     @Inject OkHttpClient okHttpClient;
 
     public PublicFeedFragment() {
@@ -124,7 +128,11 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 }
             }
         });
-        binding.feedRefresh.setOnRefreshListener(viewModel::refresh);
+        NotesRail notes = new NotesRail(this, binding.feedNotes, notesRepository, R.id.publicFeedFragment);
+        binding.feedRefresh.setOnRefreshListener(() -> {
+            viewModel.refresh();
+            notes.refresh();
+        });
         binding.feedEmpty.setIcon(R.drawable.ic_public);
         binding.feedError.setMessage(getString(R.string.feed_error));
         binding.feedError.setOnRetry(viewModel::retry);

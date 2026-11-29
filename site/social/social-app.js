@@ -1,4 +1,5 @@
 import { createSocialClient, fetchSocialConfig, SocialApiError, SocialSessionError } from './social-client.js';
+import { initSocialNotes } from './social-notes.js';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   ALLOWED_VIDEO_MIME_TYPES,
@@ -138,9 +139,9 @@ const TEXT = {
     themeToDark: 'Chuyển sang giao diện tối',
     themeToLight: 'Chuyển sang giao diện sáng',
     contextTitle: 'Ai xem được bảng tin?',
-    contextBody: 'Mọi tài khoản NexaChat đều có thể đọc bài viết công khai. Nội dung ở đây không phải tin nhắn riêng tư và không được mã hóa đầu cuối.',
+    contextBody: 'Mọi tài khoản NexaChat đều có thể đọc bài viết công khai trong bảng tin.',
     chatTitle: 'Trò chuyện riêng',
-    chatBody: 'Nhắn tin riêng vẫn nằm trong ứng dụng Android NexaChat. Trang này không cung cấp trò chuyện trên trình duyệt.',
+    chatBody: 'Mở ứng dụng Android NexaChat để xem và tiếp tục cuộc trò chuyện riêng.',
     openChat: 'Tải NexaChat cho Android',
     downloadHash: '/download.html#lang-vi',
     locale: 'vi-VN',
@@ -268,9 +269,9 @@ const TEXT = {
     themeToDark: 'Switch to dark theme',
     themeToLight: 'Switch to light theme',
     contextTitle: 'Who can see the feed?',
-    contextBody: 'Every NexaChat account can read public posts. This is not private messaging and it is not end-to-end encrypted.',
+    contextBody: 'Every NexaChat account can read public posts in the feed.',
     chatTitle: 'Private chat',
-    chatBody: 'Private messaging stays in the NexaChat Android app. This page does not provide browser chat.',
+    chatBody: 'Open the NexaChat Android app to view and continue private conversations.',
     openChat: 'Get NexaChat for Android',
     downloadHash: '/download.html#lang-en',
     locale: 'en-US',
@@ -281,6 +282,7 @@ const MAX_MEDIA_BYTES = 4 * 1024 * 1024;
 const ACCEPTED_MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'video/mp4']);
 
 let client = null;
+let notesPanel = null;
 let els = {};
 let lang = 'vi';
 let account = null;
@@ -344,6 +346,7 @@ function setStatus(element, key, info = false) {
 // either way, because it usually explains the state.
 function applySurfaceState() {
   const enabled = surfaceState === 'enabled';
+  notesPanel.setEnabled(enabled && Boolean(account));
   // 'loading' keeps every panel hidden too: the unavailable card only
   // appears once the config resolves to a terminal off state, so the
   // boot window never flashes a misleading empty notice.
@@ -473,6 +476,7 @@ async function bootstrapConfig() {
 
 function applyLanguage() {
   env.document.documentElement.lang = lang;
+  notesPanel.setLanguage(lang);
   const signedIn = Boolean(account);
   els.mainLayout.classList.toggle('signed-in', signedIn);
   applyVideoGate();
@@ -967,6 +971,7 @@ function updateUserIdentityChrome() {
 }
 
 function setSignedIn(user) {
+  notesPanel.setEnabled(false);
   uiEpoch += 1;
   account = user;
   applySurfaceState();
@@ -2764,6 +2769,7 @@ function clearSearch() {
 }
 
 export function initSocialApp(overrides = {}) {
+  notesPanel?.setEnabled(false);
   env = {
     document: overrides.document || globalThis.document,
     window: overrides.window || globalThis.window,
@@ -2777,6 +2783,15 @@ export function initSocialApp(overrides = {}) {
   };
 
   client = createSocialClient(env.fetch);
+  notesPanel = initSocialNotes({
+    document: env.document,
+    window: env.window,
+    client,
+    makeAvatar: createAvatarNode,
+    makeId: () => env.crypto.randomUUID(),
+    sessionExpired: expireSession,
+    socialDisabled: (error) => void handleError(error),
+  });
   els = {
     viButton: $('lang-vi-button'),
     enButton: $('lang-en-button'),
@@ -2887,6 +2902,15 @@ export function initSocialApp(overrides = {}) {
         applyLanguage();
       }
     });
+    env.window.addEventListener('pagehide', () => {
+      notesPanel.setForeground(false);
+      notesPanel.clear();
+    });
+    env.window.addEventListener('pageshow', (event) => {
+      if (event.persisted && !env.document.hidden) {
+        void bootstrapConfig().then(() => notesPanel.setForeground(true));
+      }
+    });
   }
   els.loginForm.addEventListener('submit', (event) => void signIn(event));
   els.logoutButton.addEventListener('click', () => void signOut());
@@ -2897,7 +2921,10 @@ export function initSocialApp(overrides = {}) {
     setStatus(els.composerStatus, '');
   });
   els.postSubmit.addEventListener('click', () => void submitPost());
-  els.refreshButton.addEventListener('click', () => void loadFeed(true));
+  els.refreshButton.addEventListener('click', () => {
+    void loadFeed(true);
+    void notesPanel.refresh();
+  });
   els.loadMoreButton.addEventListener('click', () => void loadFeed(false));
   if (els.feedSearchInput) {
     els.feedSearchInput.addEventListener('input', handleSearchInput);
@@ -2960,8 +2987,12 @@ export function initSocialApp(overrides = {}) {
   }
 
   env.document.addEventListener('visibilitychange', () => {
-    if (!env.document.hidden) {
-      void bootstrapConfig();
+    if (env.document.hidden) {
+      notesPanel.setForeground(false);
+    } else {
+      void bootstrapConfig().then(() => {
+        if (!env.document.hidden) notesPanel.setForeground(true);
+      });
     }
   });
 

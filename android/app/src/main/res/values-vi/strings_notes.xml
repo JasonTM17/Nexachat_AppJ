@@ -1,0 +1,29 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="notes_title">Ghi chú</string>
+    <string name="notes_yours">Ghi chú của bạn</string>
+    <string name="notes_write">Viết ghi chú</string>
+    <string name="notes_edit">Sửa ghi chú</string>
+    <string name="notes_save">Lưu</string>
+    <string name="notes_remove">Gỡ ghi chú</string>
+    <string name="notes_cancel">Hủy</string>
+    <string name="notes_done">Xong</string>
+    <string name="notes_input_hint">Ghi chú của bạn</string>
+    <string name="notes_reply_title">Trả lời %1$s</string>
+    <string name="notes_reply_hint">Tin nhắn riêng</string>
+    <string name="notes_send_reply">Gửi riêng</string>
+    <string name="notes_audience">Ai có thể xem?</string>
+    <string name="notes_audience_friends">Bạn bè</string>
+    <string name="notes_audience_close">Bạn thân</string>
+    <string name="notes_manage_close">Chỉnh danh sách Bạn thân</string>
+    <string name="notes_manage_empty">Hai người cần lưu nhau trong Danh bạ để chọn làm Bạn thân.</string>
+    <string name="notes_character_count">%1$d/80 ký tự</string>
+    <string name="notes_card_description">%1$s. Ghi chú: %2$s</string>
+    <string name="notes_reload">Tải lại ghi chú</string>
+    <string name="notes_network_error">Thao tác chưa thành công. Hãy thử lại.</string>
+    <string name="notes_invalid_text">Nhập một dòng tối đa 80 ký tự.</string>
+    <string name="notes_invalid_reply">Nhập tin nhắn riêng để trả lời.</string>
+    <string name="notes_unavailable">Ghi chú này đã hết hạn hoặc không còn mở được.</string>
+    <string name="notes_conflict">Ghi chú của bạn đã thay đổi. Hãy đóng và mở lại màn sửa.</string>
+    <string name="notes_encryption_required">Cuộc trò chuyện này yêu cầu tin nhắn mã hóa.</string>
+</resources>
