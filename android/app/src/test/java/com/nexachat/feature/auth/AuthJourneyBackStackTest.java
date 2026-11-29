@@ -8,6 +8,7 @@ import android.os.Bundle;
 import android.util.Log;
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.activity.OnBackPressedDispatcher;
+import androidx.fragment.app.Fragment;
 import androidx.fragment.app.FragmentActivity;
 import androidx.lifecycle.Lifecycle;
 import androidx.lifecycle.LifecycleOwner;
@@ -16,6 +17,7 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModelProvider;
 import android.view.View;
 import com.nexachat.databinding.FragmentCompleteProfileBinding;
+import com.nexachat.feature.feed.ShortVideoLinks;
 import org.mockito.ArgumentCaptor;
 import androidx.navigation.NavBackStackEntry;
 import androidx.navigation.NavController;
@@ -81,7 +83,8 @@ public final class AuthJourneyBackStackTest {
         NavGraph graph = new NavGraph(new NavGraphNavigator(nav.getNavigatorProvider()));
         graph.setId(R.id.nav_main);
         for (int id : new int[] { R.id.loginFragment, R.id.registerFragment,
-                R.id.completeProfileFragment, R.id.inboxFragment, R.id.inviteJoinFragment }) {
+                R.id.completeProfileFragment, R.id.inboxFragment, R.id.inviteJoinFragment,
+                R.id.shortVideoFragment }) {
             NavDestination destination = navigator.createDestination();
             destination.setId(id);
             graph.addDestination(destination);
@@ -135,10 +138,11 @@ public final class AuthJourneyBackStackTest {
     }
 
     private static final String INVITE_TOKEN = "A".repeat(43);
+    private static final String CLIP_POST_ID = "613607f8-f4ad-419e-84a0-a5812feb9081";
 
     @Test public void phoneLoginKeepsInviteDestination() throws Exception {
         LoginFragment form = new LoginFragment();
-        setField(form, "returnInviteToken", INVITE_TOKEN);
+        form.setArguments(inviteReturnArgs());
         invoke(form, "onAuthEvent", AuthViewModel.Event.LoggedIn);
         assertInviteDestination();
     }
@@ -146,7 +150,7 @@ public final class AuthJourneyBackStackTest {
     @Test public void phoneRegisterKeepsInviteDestination() throws Exception {
         nav.navigate(R.id.registerFragment, null, AuthNav.authTabSwitchOptions());
         RegisterFragment form = new RegisterFragment();
-        setField(form, "returnInviteToken", INVITE_TOKEN);
+        form.setArguments(inviteReturnArgs());
         invoke(form, "onAuthEvent", AuthViewModel.Event.LoggedIn);
         assertInviteDestination();
     }
@@ -186,8 +190,49 @@ public final class AuthJourneyBackStackTest {
         assertOnlyAuthenticatedDestination(R.id.inboxFragment);
     }
 
-    private void openGoogleWithInvite(Object form) throws Exception {
-        setField(form, "returnInviteToken", INVITE_TOKEN);
+    @Test public void phoneLoginOpensExactClipAboveInbox() throws Exception {
+        LoginFragment form = new LoginFragment();
+        form.setArguments(clipReturnArgs(CLIP_POST_ID));
+        invoke(form, "onAuthEvent", AuthViewModel.Event.LoggedIn);
+        assertClipDestination();
+    }
+
+    @Test public void googleRegisterKeepsExactClipThroughOnboardingRecreation() throws Exception {
+        nav.navigate(R.id.registerFragment, null, AuthNav.authTabSwitchOptions());
+        RegisterFragment form = new RegisterFragment();
+        form.setArguments(clipReturnArgs(CLIP_POST_ID));
+        completeGoogle(form);
+        assertClipDestination();
+    }
+
+    @Test public void malformedClipReturnsToInboxOnly() throws Exception {
+        LoginFragment form = new LoginFragment();
+        form.setArguments(clipReturnArgs("not/a/post"));
+        invoke(form, "onAuthEvent", AuthViewModel.Event.LoggedIn);
+        assertOnlyAuthenticatedDestination(R.id.inboxFragment);
+    }
+
+    private static Bundle inviteReturnArgs() {
+        Bundle args = new Bundle();
+        args.putString("returnInviteToken", INVITE_TOKEN);
+        return args;
+    }
+
+    private static Bundle clipReturnArgs(String postId) {
+        Bundle args = new Bundle();
+        args.putString(ShortVideoLinks.ARG_RETURN_POST_ID, postId);
+        return args;
+    }
+
+    private void assertClipDestination() {
+        assertEquals(List.of(R.id.inboxFragment, R.id.shortVideoFragment), destinations());
+        assertEquals(CLIP_POST_ID, nav.getCurrentBackStackEntry().getArguments().getString(ShortVideoLinks.ARG_POST_ID));
+        assertTrue(nav.popBackStack());
+        assertOnlyAuthenticatedDestination(R.id.inboxFragment);
+    }
+
+    private void openGoogleWithInvite(Fragment form) throws Exception {
+        form.setArguments(inviteReturnArgs());
         AuthViewModel vm = mock(AuthViewModel.class);
         when(vm.onCompleteProfileNavigationHandled()).thenReturn(true);
         setField(form, "viewModel", vm);
