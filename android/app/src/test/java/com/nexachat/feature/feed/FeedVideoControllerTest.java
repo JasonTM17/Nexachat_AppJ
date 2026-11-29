@@ -141,6 +141,32 @@ public final class FeedVideoControllerTest {
         verify(holder1.playerView).setPlayer(null);
     }
 
+    @Test
+    public void leavingDuringBufferingCancelsPendingPlayback() {
+        SlotViews slot = new SlotViews();
+        bindSlot(slot, "holder-1", "post-1");
+        controller.setMuted(true);
+        slot.playClick.get().onClick(slot.playPause);
+        assertEquals(0f, fakePlayer.volume, 0f);
+        fakePlayer.playbackState = Player.STATE_BUFFERING;
+        controller.pause();
+        assertEquals(1, fakePlayer.pauseCount);
+    }
+
+    @Test
+    public void deniedMediaAfterMetadataDoesNotNotifyReady() {
+        SlotViews slot = new SlotViews();
+        bindSlot(slot, "holder-1", "post-1");
+        FeedVideoController.MediaAccessListener gate = mock(FeedVideoController.MediaAccessListener.class);
+        controller.setMediaAccessListener(gate);
+        slot.playClick.get().onClick(slot.playPause);
+        PlaybackException denied = mock(PlaybackException.class);
+        when(denied.getCause()).thenReturn(new OkHttpMediaDataSource.MediaAccessDenied());
+        playerListener.onPlayerError(denied);
+        verify(gate).onMediaError("post-1", true);
+        verify(gate, never()).onMediaReady("post-1");
+    }
+
     private void bindSlot(SlotViews views, Object holderKey, String postId) {
         controller.bind(
                 holderKey,
@@ -173,6 +199,7 @@ public final class FeedVideoControllerTest {
         final Player media3Player = mock(Player.class);
         String mediaUrl;
         boolean playing;
+        float volume = 1f;
         int playbackState = Player.STATE_IDLE;
         int pauseCount;
         int stopCount;
@@ -181,7 +208,7 @@ public final class FeedVideoControllerTest {
 
         @Override public Player asMedia3Player() { return media3Player; }
         @Override public void setMediaUrl(String url) { this.mediaUrl = url; }
-        @Override public void setVolume(float volume) { }
+        @Override public void setVolume(float volume) { this.volume = volume; }
         @Override public void setPlayWhenReady(boolean playWhenReady) { }
         @Override public void prepare() { }
         @Override public void play() { playing = true; }

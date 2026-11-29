@@ -1,0 +1,20 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="clip_https_deep_link_pattern" translatable="false">https://nexachat.io.vn/social/clip/{clipPostId}</string>
+    <string name="short_video_title">Short videos</string>
+    <string name="short_video_previous">Previous</string>
+    <string name="short_video_next">Next</string>
+    <string name="short_video_send_chat">Send in chat</string>
+    <string name="short_video_original">Original post</string>
+    <string name="short_video_loading">Loading short videos…</string>
+    <string name="short_video_empty">No short videos yet.</string>
+    <string name="short_video_unavailable">This video is no longer available.</string>
+    <string name="short_video_sign_in">Sign in to watch this video.</string>
+    <string name="short_video_select_chat">Choose a chat</string>
+    <string name="short_video_no_chats">No chat is available. Copy the link to share it later.</string>
+    <string name="short_video_copy_link">Copy link</string>
+    <string name="short_video_link_copied">Video link copied.</string>
+    <string name="short_video_keep_draft">Your chat draft is still here. Copy the link to add it yourself.</string>
+    <string name="short_video_open_from_chat">Open short video in NexaChat</string>
+    <string name="short_video_discovery_hint">Videos up to 90 seconds can appear in Short videos.</string>
+</resources>

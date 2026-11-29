@@ -65,6 +65,8 @@ import java.util.UUID;
 @RequestMapping({"/api/v1/feed", "/api/social/v1"})
 public class FeedController {
 
+    public enum MediaFilter { SHORT_VIDEO }
+
     private final FeedService feedService;
     private final FeedImageService imageService;
     private final SocialSettingsService socialSettings;
@@ -81,8 +83,10 @@ public class FeedController {
                                  @RequestParam(name = "limit", required = false) Integer limit,
                                  @RequestParam(name = "cursor", required = false) String cursor,
                                  @RequestParam(name = "authorId", required = false) UUID authorId,
-                                 @RequestParam(name = "q", required = false) String q) {
-        return feedService.list(requireUserId(principal), limit, cursor, authorId, q);
+                                 @RequestParam(name = "q", required = false) String q,
+                                 @RequestParam(name = "media", required = false) MediaFilter media) {
+        return feedService.list(requireUserId(principal), limit, cursor, authorId, q,
+                media == MediaFilter.SHORT_VIDEO);
     }
 
     @GetMapping("/authors/{authorId}")

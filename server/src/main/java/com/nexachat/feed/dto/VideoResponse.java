@@ -5,5 +5,5 @@ package com.nexachat.feed.dto;
  * ({@code /api/v1/feed/videos/{id}}); the underlying storage key is never
  * exposed.
  */
-public record VideoResponse(String url, String mimeType) {
+public record VideoResponse(String url, String mimeType, Integer durationMs) {
 }

@@ -35,7 +35,7 @@ class FeedStore {
     /** One post joined with its author and image. */
     record PostRow(UUID id, UUID authorId, String authorName, String avatarUrl, String body,
                    UUID imageId, String imageKey, String imageMime, Integer imageWidth,
-                   Integer imageHeight, int commentCount, Instant createdAt, Instant editedAt) {
+                   Integer imageHeight, Integer videoDurationMs, int commentCount, Instant createdAt, Instant editedAt) {
     }
 
     /** One comment joined with its author. */
@@ -59,7 +59,7 @@ class FeedStore {
     private static final String POST_COLUMNS = """
             SELECT p.id, p.author_id, u.display_name, u.avatar_url, p.body, p.image_id,
                    i.storage_key AS image_key, i.mime_type AS image_mime,
-                   i.width AS image_width, i.height AS image_height,
+                   i.width AS image_width, i.height AS image_height, i.video_duration_ms,
                    p.comment_count, p.created_at, p.edited_at
             FROM public_posts p
             JOIN users u ON u.id = p.author_id
@@ -114,9 +114,24 @@ class FeedStore {
 
     List<PostRow> listPosts(UUID viewerId, UUID authorId, String likePattern,
                             FeedCursor.Position cursor, int limit) {
+        return listPosts(viewerId, authorId, likePattern, cursor, limit, false);
+    }
+
+    List<PostRow> listShortVideos(UUID viewerId, UUID authorId, String likePattern,
+                                  FeedCursor.Position cursor, int limit) {
+        return listPosts(viewerId, authorId, likePattern, cursor, limit, true);
+    }
+
+    private List<PostRow> listPosts(UUID viewerId, UUID authorId, String likePattern,
+                                    FeedCursor.Position cursor, int limit, boolean shortVideosOnly) {
         StringBuilder sql = new StringBuilder(POST_COLUMNS).append(POST_VISIBLE);
         MapSqlParameterSource params = new MapSqlParameterSource("viewer", viewerId)
                 .addValue("limit", limit);
+        if (shortVideosOnly) {
+            sql.append("  AND i.mime_type = :videoType AND i.video_duration_ms <= :maxDuration\n");
+            params.addValue("videoType", FeedImageService.VIDEO_MIME)
+                    .addValue("maxDuration", FeedImageService.MAX_SHORT_VIDEO_DURATION_MS);
+        }
         if (authorId != null) {
             sql.append("  AND p.author_id = :authorId\n");
             params.addValue("authorId", authorId);
@@ -422,14 +437,14 @@ class FeedStore {
     // ------------------------------------------------------------------ images
 
     void insertImage(UUID id, UUID ownerId, String storageKey, String mimeType, long sizeBytes,
-                     Integer width, Integer height, Instant createdAt) {
+                     Integer width, Integer height, Integer videoDurationMs, Instant createdAt) {
         jdbc.update("""
                         INSERT INTO public_images
                             (id, owner_id, storage_key, mime_type, size_bytes, width, height,
-                             created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                             video_duration_ms, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
-                id, ownerId, storageKey, mimeType, sizeBytes, width, height, timestamp(createdAt));
+                id, ownerId, storageKey, mimeType, sizeBytes, width, height, videoDurationMs, timestamp(createdAt));
     }
 
     Optional<ImageRow> findImage(UUID imageId) {
@@ -514,6 +529,7 @@ class FeedStore {
                 rs.getString("image_mime"),
                 rs.getObject("image_width", Integer.class),
                 rs.getObject("image_height", Integer.class),
+                rs.getObject("video_duration_ms", Integer.class),
                 rs.getInt("comment_count"),
                 instant(rs, "created_at"),
                 instant(rs, "edited_at"));

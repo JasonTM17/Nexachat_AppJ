@@ -82,6 +82,10 @@
       "destination": "/social/index.html"
     },
     {
+      "source": "/social/clip/:clipId",
+      "destination": "/social/index.html"
+    },
+    {
       "source": "/join/:token",
       "destination": "/join/index.html"
     },

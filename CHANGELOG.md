@@ -6,6 +6,22 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.37] - 2026-11-29
+
+See [the release notes](docs/release-notes/v1.2.37.md).
+
+### Added
+
+- Watch eligible MP4 videos up to 90 seconds and 4 MiB in Short videos on
+  Android and Web Social. On Android, share a clip as a chat draft or open
+  its original Social post. Videos become unavailable when deleted or when
+  viewing access is lost.
+
+### Changed
+
+- Web Admin shows VI and EN directly and keeps the sign-in fields intact
+  when switching languages.
+
 ## [1.2.36] - 2026-11-29
 
 See [the release notes](docs/release-notes/v1.2.36.md).
