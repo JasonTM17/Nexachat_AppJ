@@ -1164,32 +1164,32 @@ public class MessageService {
                     || (requestedCursor > 0 && requestedGeneration == null);
 
             List<MessageResponse> changes = List.of();
-            long nextCursor = 0;
+            long nextCursor = reset ? 0 : fence.changeUpperBound();
             boolean changeHasMore = false;
             List<ReactionUpdatedPayload> reactionUpdates = List.of();
             Long reactionCursor = null;
             boolean reactionsFullRefresh = false;
 
-            if (!reset) {
+            if (!reset && requestedCursor < nextCursor) {
                 List<MessageRow> rows = messageRepository.findSyncChangesBetween(
                         userId, conversationId, requestedCursor, fence.changeUpperBound(),
                         PageRequest.of(0, limit + 1));
                 changeHasMore = rows.size() > limit;
                 List<MessageRow> page = changeHasMore ? rows.subList(0, limit) : rows;
                 changes = hydrateResponses(page, userId, true);
-                nextCursor = changeHasMore
-                        ? page.get(page.size() - 1).changeVersion()
-                        : fence.changeUpperBound();
+                if (changeHasMore) {
+                    nextCursor = page.get(page.size() - 1).changeVersion();
+                }
+            }
 
-                if (since != null) {
-                    if (since.isBefore(reactionRetentionCutoff)) {
-                        reactionsFullRefresh = true;
-                    } else {
-                        ReactionDelta reactionDelta = reactionUpdates(
-                                userId, conversationId, since, watermark.reactionCursor());
-                        reactionUpdates = reactionDelta.updates();
-                        reactionCursor = reactionDelta.cursor();
-                    }
+            if (!reset && since != null) {
+                if (since.isBefore(reactionRetentionCutoff)) {
+                    reactionsFullRefresh = true;
+                } else {
+                    ReactionDelta reactionDelta = reactionUpdates(
+                            userId, conversationId, since, watermark.reactionCursor());
+                    reactionUpdates = reactionDelta.updates();
+                    reactionCursor = reactionDelta.cursor();
                 }
             }
 
@@ -1212,8 +1212,8 @@ public class MessageService {
                     pinned,
                     pinned ? flags.pinnedAt() : null,
                     changes,
-                    reset ? 0L : nextCursor,
-                    reset ? false : changeHasMore,
+                    nextCursor,
+                    changeHasMore,
                     fence.changeUpperBound(),
                     reset,
                     fence.generation(),
