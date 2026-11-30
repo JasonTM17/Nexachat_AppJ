@@ -65,6 +65,7 @@ const TEXT = {
     videoAlt: 'Video của bài viết',
     postButton: 'Đăng bài',
     posting: 'Đang đăng…',
+    postPublished: 'Đã đăng bài.',
     postFailed: 'Không đăng được bài. Thử lại khi bạn sẵn sàng.',
     postEmpty: 'Viết nội dung trước khi đăng.',
     postTooLong: 'Bài viết không được vượt quá 1000 ký tự.',
@@ -199,6 +200,7 @@ const TEXT = {
     videoAlt: 'Post video',
     postButton: 'Post',
     posting: 'Posting…',
+    postPublished: 'Post published.',
     postFailed: 'Could not create the post. Try again when ready.',
     postEmpty: 'Write something before posting.',
     postTooLong: 'Post cannot exceed 1000 characters.',
@@ -1233,9 +1235,7 @@ async function loadFeed(reset) {
   } catch (error) {
     if (epoch === uiEpoch && seq === feedRequestSeq) {
       if (focusedPostId && [403, 404].includes(error.status)) {
-        posts = [];
-        pruneMedia();
-        reconcileFeed();
+        clearFeedRows();
       }
       await handleError(error, 'feedError', els.feedStatus);
     }
@@ -1309,10 +1309,8 @@ async function openShortVideoPost(postId) {
     searchDebounceTimer = null;
   }
   focusedPostId = postId;
-  posts = [];
-  pruneMedia();
+  clearFeedRows();
   renderAuthorFilterChip();
-  reconcileFeed();
   await loadFeed(true);
   if (!account || epoch !== uiEpoch || focusedPostId !== postId) return;
   const card = findCardForPost(postId);
@@ -1323,10 +1321,14 @@ async function openShortVideoPost(postId) {
 function clearFocusedPost() {
   if (!focusedPostId) return false;
   focusedPostId = null;
+  clearFeedRows();
+  return true;
+}
+
+function clearFeedRows() {
   posts = [];
   pruneMedia();
   reconcileFeed();
-  return true;
 }
 
 function buildAuthorHeader(author, createdAt, editedAt) {
@@ -2586,13 +2588,16 @@ async function applyAuthorFilter(profile) {
   if (!profile || !profile.userId) {
     return;
   }
-  clearFocusedPost();
+  const leftFocusedPost = clearFocusedPost();
+  const changed = leftFocusedPost || authorFilter?.userId !== profile.userId;
+  if (changed && !leftFocusedPost) clearFeedRows();
   authorFilter = {
     userId: profile.userId,
     displayName: displayName(profile),
   };
   renderAuthorFilterChip();
   closeAuthorDialog();
+  if (changed) els.authorFilterClear?.focus();
   await loadFeed(true);
   if (account && (!env.document.activeElement || !env.document.activeElement.isConnected)) {
     if (els.authorFilterClear && els.authorFilterChip && !els.authorFilterChip.hidden) {
@@ -2778,8 +2783,10 @@ async function submitPost() {
     els.postBody.value = '';
     clearMediaSelection();
     updatePostCounter();
-    setStatus(els.composerStatus, '');
-    if (!focusedPostId) {
+    if (focusedPostId || authorFilter || searchQuery) {
+      setStatus(els.composerStatus, 'postPublished', true);
+    } else {
+      setStatus(els.composerStatus, '');
       posts = [post].concat(posts.filter((item) => item.id !== post.id));
       setStatus(els.feedStatus, '');
       reconcileFeed();
@@ -2877,7 +2884,10 @@ function triggerImmediateSearch() {
 }
 
 function applySearchQuery(next) {
-  if (!clearFocusedPost() && searchQuery === next) return;
+  if (!clearFocusedPost()) {
+    if (searchQuery === next) return;
+    clearFeedRows();
+  }
   searchQuery = next;
   renderAuthorFilterChip();
   void loadFeed(true);
@@ -3085,8 +3095,12 @@ export function initSocialApp(overrides = {}) {
   }
   if (els.authorFilterClear) {
     els.authorFilterClear.addEventListener('click', () => {
-      if (!clearFocusedPost()) authorFilter = null;
+      if (!clearFocusedPost()) {
+        authorFilter = null;
+        clearFeedRows();
+      }
       renderAuthorFilterChip();
+      if (els.authorFilterChip?.hidden) els.feedSearchInput?.focus();
       void loadFeed(true);
     });
   }

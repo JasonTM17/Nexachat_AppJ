@@ -121,6 +121,7 @@ public final class FeedViewModel extends ViewModel {
             new MutableLiveData<>(new UiState(
                     List.of(), true, false, false, false, false, null, null, null, ""));
     private final MutableLiveData<Outcome> outcome = new MutableLiveData<>();
+    private long filterRevision;
 
     @VisibleForTesting
     public FeedViewModel(@NonNull FeedRepository repository) {
@@ -165,6 +166,7 @@ public final class FeedViewModel extends ViewModel {
             }
             return;
         }
+        filterRevision++;
         loadDisposables.clear();
         uiState.setValue(new UiState(
                 List.of(), true, false, false, false, false, null,
@@ -182,6 +184,7 @@ public final class FeedViewModel extends ViewModel {
         if (nextQuery.equals(state.query)) {
             return;
         }
+        filterRevision++;
         loadDisposables.clear();
         uiState.setValue(new UiState(
                 List.of(), true, false, false, false, false, null,
@@ -255,7 +258,7 @@ public final class FeedViewModel extends ViewModel {
         loadPage(state.getNextCursor());
     }
 
-    /** Removes one of the caller's own posts, restoring it and notifying if the server refuses. */
+    /** Removes an owned post and restores it in the original feed scope if deletion fails. */
     public void deletePost(@NonNull String postId) {
         UiState state = uiState.getValue();
         if (state == null) {
@@ -263,6 +266,7 @@ public final class FeedViewModel extends ViewModel {
         }
         int removedIndex = indexOf(state.items, postId);
         FeedRepository.Post removedPost = removedIndex >= 0 ? state.items.get(removedIndex) : null;
+        long deleteFilterRevision = filterRevision;
         uiState.setValue(state.withItems(remove(state.items, postId), state.nextCursor));
         disposables.add(repository.deletePost(postId)
                 .subscribeOn(Schedulers.io())
@@ -274,6 +278,7 @@ public final class FeedViewModel extends ViewModel {
                         },
                         error -> {
                             outcome.setValue(Outcome.POST_DELETE_FAILED);
+                            if (deleteFilterRevision != filterRevision) return;
                             restorePost(removedPost, removedIndex);
                             forceRefresh();
                         }));

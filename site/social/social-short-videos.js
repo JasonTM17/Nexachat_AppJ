@@ -9,14 +9,18 @@ const labels = {
   vi: {
     title: 'Video ngắn', close: 'Đóng', next: 'Tiếp theo', previous: 'Trước đó', retry: 'Thử lại',
     share: 'Chia sẻ', original: 'Bài đăng gốc', loading: 'Đang tải video…', empty: 'Chưa có video ngắn.',
-    unavailable: 'Video này không còn khả dụng.', failed: 'Chưa phát được video. Hãy thử lại.',
-    copied: 'Đã sao chép liên kết.', link: 'Liên kết video', playback: 'Trình phát video ngắn',
+    unavailable: 'Video này không còn khả dụng.', failed: 'Chưa phát được video.',
+    pageFailed: 'Chưa tải được danh sách video.',
+    checkFailed: 'Chưa kiểm tra được video này.', end: 'Bạn đã xem đến cuối danh sách.',
+    copied: 'Đã sao chép liên kết.', link: 'Liên kết video', playback: 'Trình phát video ngắn', details: 'Thông tin video',
   },
   en: {
     title: 'Short videos', close: 'Close', next: 'Next', previous: 'Previous', retry: 'Try again',
     share: 'Share', original: 'Original post', loading: 'Loading video…', empty: 'No short videos yet.',
-    unavailable: 'This video is no longer available.', failed: 'Could not play this video. Try again.',
-    copied: 'Link copied.', link: 'Video link', playback: 'Short-video player',
+    unavailable: 'This video is no longer available.', failed: 'Could not play this video.',
+    pageFailed: 'Could not load the video list.',
+    checkFailed: 'Could not check this video.', end: 'You have reached the end of the list.',
+    copied: 'Link copied.', link: 'Video link', playback: 'Short-video player', details: 'Video details',
   },
 };
 
@@ -48,6 +52,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   const original = byId('shorts-original');
   const retry = byId('shorts-retry');
   const link = byId('shorts-link');
+  const details = byId('shorts-details');
   const closeButton = byId('shorts-close');
   let language = 'vi';
   let enabled = false;
@@ -71,7 +76,11 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     byId('shorts-title').textContent = words.title;
     byId('shorts-author').textContent = visibleClip?.name ?? '';
     byId('shorts-caption').textContent = visibleClip?.caption ?? '';
-    byId('shorts-status').textContent = words[message] || '';
+    details.hidden = !visibleClip || (!visibleClip.name && !visibleClip.caption);
+    details.setAttribute('aria-label', words.details);
+    const status = byId('shorts-status');
+    status.textContent = words[message] || '';
+    status.setAttribute('data-tone', ['loading', 'empty', 'end', 'copied'].includes(message) ? 'info' : 'error');
     player.setAttribute('aria-label', words.playback);
     previous.textContent = words.previous;
     next.textContent = words.next;
@@ -99,20 +108,25 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     }
   }
 
+  function clearClip() {
+    releaseVideo();
+    visibleClip = null;
+    details.scrollTop = 0;
+    link.value = '';
+    link.hidden = true;
+  }
+
   function clear(returnFocus = false) {
     pending?.abort();
     pending = null;
     active = false;
     clipIds = [];
-    visibleClip = null;
     index = -1;
     cursor = null;
     canLoadMore = true;
     retryAction = null;
     message = '';
-    link.value = '';
-    link.hidden = true;
-    releaseVideo();
+    clearClip();
     if (dialog.open) dialog.close();
     if (returnFocus && enabled) entry.focus();
     render();
@@ -134,8 +148,14 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     } catch (error) {
       if ((pending && pending !== gate) || !active || gate.signal.aborted) return;
       pending = null;
-      message = error.status === 403 || error.status === 404 ? 'unavailable' : failureMessage;
-      if (message !== 'unavailable') retryAction = retryLoad;
+      if ([401, 403, 404].includes(error.status) || error.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
+        clearClip();
+        message = 'unavailable';
+        retryAction = null;
+      } else {
+        message = failureMessage;
+        retryAction = retryLoad;
+      }
       onError(error);
     } finally {
       if (pending === gate) pending = null;
@@ -144,11 +164,8 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   }
 
   function show(position) {
-    releaseVideo();
-    visibleClip = null;
+    clearClip();
     index = position;
-    link.value = '';
-    link.hidden = true;
     const id = clipIds[position];
     const reload = () => show(position);
     void request(async (signal) => {
@@ -177,12 +194,28 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     }, 'failed', reload);
   }
 
+  function confirmLastClip() {
+    const clip = visibleClip;
+    if (!clip) return;
+    void request((signal) => client.request(`/posts/${clip.id}`, { signal }), (post) => {
+      const current = shortVideo(post);
+      if (current?.id !== clip.id || current.media !== clip.media) {
+        clearClip();
+        message = 'unavailable';
+      } else if (!objectUrl) {
+        message = 'failed';
+        retryAction = () => show(index);
+      } else {
+        visibleClip = current;
+        message = 'end';
+      }
+    }, 'checkFailed', confirmLastClip);
+  }
+
   function loadPage() {
     const params = new URLSearchParams({ media: 'SHORT_VIDEO', limit: '12' });
     if (cursor) params.set('cursor', cursor);
     const position = clipIds.length;
-    releaseVideo();
-    visibleClip = null;
     void request((signal) => client.request(`/posts?${params}`, { signal }), (page) => {
       for (const row of Array.isArray(page?.items) ? page.items : []) {
         const clip = shortVideo(row);
@@ -191,10 +224,17 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       const after = typeof page?.nextCursor === 'string' && page.nextCursor !== cursor ? page.nextCursor : null;
       cursor = after;
       canLoadMore = Boolean(after);
-      if (position < clipIds.length) show(position);
-      else if (index >= 0 && !canLoadMore) show(index);
-      else message = 'empty';
-    }, 'failed', loadPage);
+      if (position < clipIds.length) {
+        show(position);
+      } else if (!canLoadMore && index >= 0) {
+        if (visibleClip) confirmLastClip();
+        else show(index);
+      } else if (retryAction) {
+        message = 'failed';
+      } else if (!visibleClip) {
+        message = 'empty';
+      }
+    }, 'pageFailed', loadPage);
   }
 
   function open(postId = null) {
@@ -224,7 +264,8 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   next.addEventListener('click', () => step(1));
   dialog.addEventListener('cancel', (event) => { event.preventDefault(); clear(true); });
   dialog.addEventListener('keydown', (event) => {
-    if (event.target === player || event.target === link || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
+    if (event.target === player || event.target === link || event.target === details
+        || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
     step(event.key === 'ArrowDown' ? 1 : -1);
   });

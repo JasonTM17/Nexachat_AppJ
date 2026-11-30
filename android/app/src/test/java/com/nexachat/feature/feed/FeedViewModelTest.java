@@ -408,6 +408,38 @@ public final class FeedViewModelTest {
         assertNull(repository.listPostsCursors.get(2));
     }
 
+    @Test public void deletePostFailureDoesNotRestoreTheRowOrCancelTheNewAuthorLoad() {
+        repository.listPostsCalls.get(0).onSuccess(
+                new FeedRepository.PostPage(List.of(post("post-1")), null));
+        viewModel.deletePost("post-1");
+        viewModel.setAuthorFilter("author-2", "Binh");
+
+        repository.deletePostCalls.get(0).onError(new IllegalStateException("offline"));
+
+        assertEquals(FeedViewModel.Outcome.POST_DELETE_FAILED, viewModel.getOutcome().getValue());
+        assertTrue(state().getItems().isEmpty());
+        assertEquals(2, repository.listPostsCalls.size());
+        repository.listPostsCalls.get(1).onSuccess(
+                new FeedRepository.PostPage(List.of(post("author-2-post")), null));
+        assertEquals(List.of("author-2-post"), ids(state().getItems()));
+    }
+
+    @Test public void deletePostFailureDoesNotRestoreAnOldRowAfterLeavingAndReturningToASearch() {
+        repository.listPostsCalls.get(0).onSuccess(
+                new FeedRepository.PostPage(List.of(post("post-1")), null));
+        viewModel.deletePost("post-1");
+        viewModel.setSearchQuery("new results");
+        viewModel.setSearchQuery("");
+        repository.listPostsCalls.get(2).onSuccess(
+                new FeedRepository.PostPage(List.of(post("post-2")), null));
+
+        repository.deletePostCalls.get(0).onError(new IllegalStateException("offline"));
+
+        assertEquals(FeedViewModel.Outcome.POST_DELETE_FAILED, viewModel.getOutcome().getValue());
+        assertEquals(List.of("post-2"), ids(state().getItems()));
+        assertEquals(3, repository.listPostsCalls.size());
+    }
+
     @Test public void setAuthorFilterUpdatesNameWhenSameAuthorIdMatches() {
         repository.listPostsCalls.get(0).onSuccess(
                 new FeedRepository.PostPage(List.of(post("post-1")), null));
