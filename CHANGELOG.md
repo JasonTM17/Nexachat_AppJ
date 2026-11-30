@@ -6,6 +6,23 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.40] - 2026-11-30
+
+See [the release notes](docs/release-notes/v1.2.40.md).
+
+### Changed
+
+- Android creates a shared location or contact card when the matching message
+  content is shown.
+- Web Social groups feed search, filters, and access to Short videos. Android
+  keeps long Short videos captions scrollable at large text sizes.
+
+### Fixed
+
+- Web Social clears outdated results when the feed filter changes.
+- The Web Short videos viewer keeps the current clip and its playback position
+  when loading the next clip fails and offers Retry.
+
 ## [1.2.39] - 2026-11-30
 
 See [the release notes](docs/release-notes/v1.2.39.md).
@@ -1622,7 +1639,8 @@ First tagged release (`v1.0.0`).
 - Architecture diagrams, REST/STOMP contracts, security notes, operations
   guide and UI design documentation.
 
-[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.39...HEAD
+[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.40...HEAD
+[1.2.40]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.39...v1.2.40
 [1.2.39]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.38...v1.2.39
 [1.2.38]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.37...v1.2.38
 [1.2.32]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.31...v1.2.32
