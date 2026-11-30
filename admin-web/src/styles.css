@@ -1,3 +1,5 @@
+@import "../../site/assets/fonts/nexa-fonts.css";
+
 /* Tonal Plum design tokens — seed #733F68, container #FCD7F4.
    Both themes hand-tuned; dark uses a plum surface ramp. */
 
@@ -14,8 +16,8 @@
   --plum-100: #f0dced;
   --plum-50: #faf1f8;
 
-  --bg: #fff7fc;
-  --surface: #ffffff;
+  --bg: #f7f3f7;
+  --surface: #fffcff;
   --surface-2: #f3ecf0;
   --container: #fcd7f4;
   --on-container: #35082f;
@@ -42,8 +44,9 @@
   --info-text: #1f3a6d;
   --shadow: 0 1px 3px rgba(42, 16, 36, 0.12), 0 4px 14px rgba(42, 16, 36, 0.08);
   --edge-shadow: rgba(42, 16, 36, 0.18);
-  --radius: 16px;
-  --radius-pill: 999px;
+  --radius: 12px;
+  --radius-control: 8px;
+  --radius-label: 4px;
   /* Solid focus ring: a translucent alpha dropped below the 3:1 contrast
      minimum against both themes' backgrounds. */
   --focus: 0 0 0 3px var(--plum-500);
@@ -90,11 +93,15 @@ html { background: var(--bg); }
 
 body {
   margin: 0;
-  font-family: 'Inter', system-ui, -apple-system, 'Segoe UI', sans-serif;
+  font-family: var(--nexa-font-text, "Segoe UI", sans-serif);
   background: var(--bg);
   color: var(--text);
-  font-size: 14px;
-  line-height: 1.5;
+  font-size: 0.9375rem;
+  line-height: 1.55;
+}
+
+h1, h2, h3, .sidebar .brand, .login-wordmark {
+  font-family: var(--nexa-font-heading, "Segoe UI", sans-serif);
 }
 
 button, input, select, textarea {
@@ -130,7 +137,7 @@ button, input, select, textarea {
 .sidebar {
   width: 220px;
   flex-shrink: 0;
-  background: var(--surface-2);
+  background: var(--surface);
   border-right: 1px solid var(--border);
   display: flex;
   flex-direction: column;
@@ -159,7 +166,7 @@ button, input, select, textarea {
   gap: 10px;
   min-height: 2.75rem;
   padding: 9px 12px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   color: var(--text-2);
   text-decoration: none;
   font-weight: 500;
@@ -184,7 +191,7 @@ button, input, select, textarea {
   gap: 12px;
 }
 
-.topbar h1 { font-size: 20px; margin: 0; font-weight: 650; }
+.topbar h1 { font-size: 1.375rem; line-height: 1.25; margin: 0; font-weight: 800; text-wrap: balance; }
 
 .topbar-actions { display: flex; gap: 8px; align-items: center; }
 
@@ -195,7 +202,6 @@ button, input, select, textarea {
   border: 1px solid var(--border);
   border-radius: var(--radius);
   padding: 20px;
-  box-shadow: var(--shadow);
 }
 
 .btn {
@@ -205,7 +211,7 @@ button, input, select, textarea {
   gap: 6px;
   min-height: 2.75rem;
   padding: 8px 18px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   border: 1px solid transparent;
   font-weight: 600;
   font-size: 13px;
@@ -251,8 +257,8 @@ button, input, select, textarea {
 .chip {
   display: inline-flex;
   align-items: center;
-  padding: 2px 10px;
-  border-radius: var(--radius-pill);
+  padding: 2px 8px;
+  border-radius: var(--radius-label);
   font-size: 12px;
   font-weight: 600;
   /* Chips carry single short labels; never let one break mid-word. */
@@ -279,7 +285,7 @@ button, input, select, textarea {
   width: 100%;
   padding: 9px 14px;
   border: 1px solid var(--input-border);
-  border-radius: 12px;
+  border-radius: var(--radius-control);
   background: var(--surface);
   color: var(--text);
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
@@ -470,82 +476,17 @@ a.kpi-link:hover { border-color: var(--plum-300); }
    centred planes — brand lockup, form card, footnote — so the composition
    reads with depth instead of a flat card on a flat fill. */
 .login-page {
-  /* Light theme works like a studio backdrop: a near-white centre light
-     behind the card, blush washes kept low so the ivory base dominates,
-     and a gentle plum fall-off toward the edges. */
-  --login-glow-corner: rgba(169, 122, 157, 0.11);
-  --login-glow-opposite: rgba(252, 215, 244, 0.26);
-  --login-glow-halo: rgba(255, 255, 255, 0.75);
-  --login-vignette: rgba(115, 63, 104, 0.08);
-  min-height: 100vh;
   display: grid;
   place-items: center;
-  padding: clamp(16px, 4vw, 28px);
-  position: relative;
-  /* Clips only the oversized aurora layer; real content sizes the page
-     itself, so small/landscape screens still scroll normally. */
-  overflow: hidden;
+  min-height: 100dvh;
+  padding: clamp(16px, 4vw, 32px);
   background: var(--bg);
 }
 
-[data-theme='dark'] .login-page {
-  --login-glow-corner: rgba(141, 90, 129, 0.3);
-  --login-glow-opposite: rgba(79, 42, 71, 0.55);
-  --login-glow-halo: rgba(100, 59, 89, 0.34);
-  --login-vignette: rgba(10, 4, 9, 0.5);
-}
-
-/* Aurora: three very soft plum washes — a halo behind the card plus one
-   wash in each opposite corner. The layer is oversized so the slow drift
-   never exposes an edge; the motion is transform-only (compositor cheap)
-   and the global reduced-motion rule stills it. */
-.login-page::before {
-  content: '';
-  position: absolute;
-  inset: -12%;
-  background:
-    radial-gradient(55% 46% at 50% 44%, var(--login-glow-halo) 0%, transparent 70%),
-    radial-gradient(44% 40% at 10% 4%, var(--login-glow-corner) 0%, transparent 70%),
-    radial-gradient(48% 44% at 92% 98%, var(--login-glow-opposite) 0%, transparent 72%);
-  animation: login-aurora 30s ease-in-out infinite alternate;
-  pointer-events: none;
-}
-
-@keyframes login-aurora {
-  from { transform: translate3d(-1.2%, -1%, 0) scale(1); }
-  to { transform: translate3d(1.2%, 1.4%, 0) scale(1.045); }
-}
-
-/* Film grain + gentle vignette. The grain is a tiny inline SVG turbulence
-   tile (desaturated, ~160 bytes) that keeps the large soft radials from
-   banding on OLED/8-bit panels — invisible on text because it stays under
-   the stage. Opacity is deliberately very low. */
-.login-page::after {
-  content: '';
-  position: absolute;
-  inset: 0;
-  background-image:
-    url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='160' height='160'%3E%3Cfilter id='n'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.9' numOctaves='2' stitchTiles='stitch'/%3E%3CfeColorMatrix type='saturate' values='0'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E"),
-    radial-gradient(130% 105% at 50% 42%, transparent 55%, var(--login-vignette) 100%);
-  background-size: 160px 160px, 100% 100%;
-  opacity: 0.05;
-  pointer-events: none;
-}
-
-[data-theme='dark'] .login-page::after { opacity: 0.07; }
-
 .login-stage {
-  position: relative;
-  z-index: 1;
-  width: min(400px, 100%);
+  width: min(26rem, 100%);
   display: flex;
   flex-direction: column;
-  align-items: center;
-}
-
-@keyframes login-in {
-  from { opacity: 0; transform: translateY(10px); }
-  to { opacity: 1; transform: none; }
 }
 
 /* --- Brand lockup --- */
@@ -557,8 +498,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   flex-wrap: wrap;
   gap: 12px 16px;
   width: 100%;
-  margin-bottom: 18px;
-  animation: login-in 0.5s cubic-bezier(0.2, 0.7, 0.3, 1) both;
+  margin-bottom: 16px;
 }
 
 .login-brand { display: flex; align-items: center; gap: 10px; }
@@ -571,10 +511,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   flex: none;
   width: 34px;
   height: 34px;
-  border-radius: 9px;
-  box-shadow:
-    0 1px 2px rgba(42, 16, 36, 0.25),
-    0 6px 16px rgba(115, 63, 104, 0.35);
+  border-radius: var(--radius-control);
 }
 
 /* Same voice as the sidebar brand inside the shell: plum in light,
@@ -592,37 +529,23 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 
 .login-card {
   width: 100%;
-  padding: clamp(22px, 5vw, 30px);
-  border-radius: 20px;
-  /* Layered elevation: tight contact shadow, soft ambient spread, and a
-     wide plum-tinted bloom that ties the card to the aurora behind it. */
-  box-shadow:
-    0 1px 2px rgba(42, 16, 36, 0.06),
-    0 10px 28px rgba(42, 16, 36, 0.09),
-    0 32px 80px rgba(115, 63, 104, 0.16);
-  animation: login-in 0.5s cubic-bezier(0.2, 0.7, 0.3, 1) 0.08s both;
-}
-
-[data-theme='dark'] .login-card {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.05),
-    0 2px 4px rgba(0, 0, 0, 0.4),
-    0 16px 40px rgba(0, 0, 0, 0.45),
-    0 40px 90px rgba(0, 0, 0, 0.35);
+  padding: clamp(16px, 5vw, 32px);
 }
 
 .login-card h1 {
   margin: 0;
-  font-size: 21px;
-  font-weight: 700;
-  letter-spacing: -0.01em;
+  font-size: 1.5rem;
+  line-height: 1.2;
+  font-weight: 800;
+  letter-spacing: -0.02em;
+  text-wrap: balance;
 }
 
 .login-sub {
-  margin: 6px 0 20px;
+  margin: 8px 0 24px;
   color: var(--text-2);
-  font-size: 13.5px;
-  line-height: 1.45;
+  font-size: 1rem;
+  line-height: 1.5;
 }
 
 /* Fields sit one step off the card surface (surface-2) so they read as
@@ -653,74 +576,25 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 .login-card .form-error,
 .login-card .form-notice {
   padding: 10px 12px;
-  border-radius: 12px;
-  border-left: 3px solid transparent;
+  border-radius: var(--radius-control);
   line-height: 1.45;
   margin-bottom: 16px;
 }
 
 .login-card .form-error {
   background: var(--danger-container);
-  border-left-color: var(--danger);
 }
 
 .login-card .form-notice {
   background: var(--warn-container);
-  border-left-color: #c77f1f;
   color: var(--warn-text);
   font-size: 13px;
 }
 
-/* --- Hero submit: the one gradient button in the product. Stops are the
-   brand plum shifted slightly light-to-dark (white text still >= 7:1 in
-   light, >= 6.7:1 on the dark theme's lavender). --- */
-
 .btn.login-submit {
   width: 100%;
-  min-height: 46px;
   margin-top: 4px;
-  font-size: 14px;
-  letter-spacing: 0.01em;
-  background: linear-gradient(180deg, #7c4570 0%, #6a385f 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 1px 2px rgba(42, 16, 36, 0.25),
-    0 8px 20px rgba(115, 63, 104, 0.3);
-  transition: filter 0.15s ease, box-shadow 0.15s ease;
-}
-
-.btn.login-submit:hover:not(:disabled) {
-  background: linear-gradient(180deg, #854e78 0%, #6a385f 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.16),
-    0 2px 3px rgba(42, 16, 36, 0.25),
-    0 10px 24px rgba(115, 63, 104, 0.36);
-}
-
-[data-theme='dark'] .btn.login-submit {
-  background: linear-gradient(180deg, #eeb9e1 0%, #dda2d0 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.35),
-    0 1px 2px rgba(0, 0, 0, 0.4),
-    0 8px 20px rgba(229, 174, 217, 0.18);
-}
-
-[data-theme='dark'] .btn.login-submit:hover:not(:disabled) {
-  background: linear-gradient(180deg, #f4c9e8 0%, #e0a8d4 100%);
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.4),
-    0 2px 3px rgba(0, 0, 0, 0.4),
-    0 10px 24px rgba(229, 174, 217, 0.24);
-}
-
-/* The global primary focus rule strips box-shadow so the halo can't fake
-   the indicator; here the solid outline remains the indicator and the
-   elevation shadow is decorative, so it may stay. */
-.btn.login-submit:focus-visible {
-  box-shadow:
-    inset 0 1px 0 rgba(255, 255, 255, 0.14),
-    0 1px 2px rgba(42, 16, 36, 0.25),
-    0 8px 20px rgba(115, 63, 104, 0.3);
+  font-size: 1rem;
 }
 
 /* --- Footnote --- */
@@ -730,10 +604,10 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   font-size: 12px;
   color: var(--text-2);
   text-align: center;
-  animation: login-in 0.5s cubic-bezier(0.2, 0.7, 0.3, 1) 0.16s both;
 }
 
 @media (max-width: 480px) {
+  .login-page { align-items: start; padding-block-start: clamp(24px, 6svh, 48px); }
   .login-stage-header { margin-bottom: 14px; }
   .login-foot { margin-top: 14px; }
 }
@@ -923,7 +797,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   min-width: 76px;
   min-height: 2.25rem;
   padding: 5px 10px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
 }
 /* Mirrors the public announcement card: tonal surface, one accent edge,
    plain preserved text. */
@@ -960,7 +834,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   z-index: 80;
   max-width: min(92vw, 520px);
   padding: 10px 16px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   background: var(--plum-900);
   color: #ffffff;
   box-shadow: var(--shadow);
@@ -1096,7 +970,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   top: -48px;
   z-index: 80;
   padding: 8px 14px;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   background: var(--primary);
   color: var(--on-primary);
   font-weight: 650;
@@ -1139,7 +1013,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   margin: 0;
   padding: 2px;
   border: 1px solid var(--input-border);
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   background: var(--surface);
 }
 
@@ -1173,7 +1047,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   place-items: center;
   min-inline-size: 2.75rem;
   min-block-size: 2.75rem;
-  border-radius: var(--radius-pill);
+  border-radius: var(--radius-control);
   color: var(--text-2);
   font-weight: 600;
 }

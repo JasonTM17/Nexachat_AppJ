@@ -5,23 +5,24 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#733f68">
-  <title>NexaChat — Ứng dụng nhắn tin Android</title>
-  <meta name="description" content="NexaChat là ứng dụng nhắn tin Android: trò chuyện 1-1 và nhóm, gọi thoại, bảng tin, chuỗi ngày trò chuyện và tóm tắt cuộc trò chuyện bằng AI khi bạn đồng ý.">
+  <title>NexaChat | Nhắn tin Android và Social trên web</title>
+  <meta name="description" content="Tải APK NexaChat để nhắn tin và gọi trên Android. Mở NexaChat Social trên web để xem bảng tin, đăng ghi chú 24 giờ và xem video ngắn.">
   <link rel="canonical" href="https://nexachat.io.vn/">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="vi_VN">
   <meta property="og:url" content="https://nexachat.io.vn/">
   <meta property="og:title" content="NexaChat">
-  <meta property="og:description" content="Ứng dụng nhắn tin Android cho trò chuyện 1-1 và nhóm.">
+  <meta property="og:description" content="Nhắn tin và gọi trên Android. Theo dõi bảng tin, ghi chú 24 giờ và video ngắn trên NexaChat Social.">
   <meta property="og:image" content="https://nexachat.io.vn/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="NexaChat">
-  <meta name="twitter:description" content="Android messaging for direct and group chat.">
+  <meta name="twitter:description" content="Chat and call on Android. Explore the feed, 24-hour notes and short videos on NexaChat Social.">
   <meta name="twitter:image" content="https://nexachat.io.vn/og-image.png">
   <link rel="icon" href="/favicon-32x32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/fonts/nexa-fonts.css">
   <link rel="stylesheet" href="/style.css">
   <script type="application/ld+json">
 [
@@ -43,34 +44,58 @@
   </script>
 </head>
 <body class="home">
-  <a class="skip-link" href="#main">Bỏ qua đến nội dung</a>
+  <a class="skip-link home-localized" href="#main" lang="vi">Bỏ qua đến nội dung</a>
+  <a class="skip-link home-localized" href="#lang-en" lang="en">Skip to content</a>
 
   <header class="home-header">
     <a class="home-brand" href="/" aria-label="NexaChat">
       <svg class="brand-mark" viewBox="0 0 108 108" aria-hidden="true" focusable="false"><path d="M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z"/></svg>
       <span>NexaChat</span>
     </a>
-    <nav class="home-header__nav" aria-label="Ngôn ngữ / Language">
-      <a class="home-lang" href="#lang-vi" lang="vi">VI</a>
-      <a class="home-lang" href="#lang-en" lang="en">EN</a>
+    <nav class="home-header__nav" aria-label="Điều hướng và ngôn ngữ / Navigation and language">
+      <a class="home-social-link home-localized" href="/social/#lang-vi" lang="vi">Social</a>
+      <a class="home-social-link home-localized" href="/social/#lang-en" lang="en">Social</a>
+      <div class="home-languages">
+        <a class="home-lang" href="#lang-vi" lang="vi" aria-label="Tiếng Việt">VI</a>
+        <a class="home-lang" href="#lang-en" lang="en" aria-label="English">EN</a>
+      </div>
     </nav>
   </header>
 
-  <main id="main" class="home-main">
-    <div class="home-lang-pane" id="lang-en" lang="en">
+  <main id="main" class="home-main" tabindex="-1">
+    <div class="home-lang-pane" id="lang-en" lang="en" tabindex="-1">
       <section class="hero" aria-labelledby="hero-title-en">
         <div class="hero__copy">
-          <p class="eyebrow">Privacy-first Android messaging</p>
-          <h1 id="hero-title-en" class="hero__title">Chat that keeps working offline and respects your privacy.</h1>
-          <p class="hero__lead">NexaChat does not read your device contacts, keeps messages in a durable outbox until you are back online, and uses optional AI summaries only after you opt in.</p>
+          <h1 id="hero-title-en" class="hero__title">Chat privately. <span>Connect on Social.</span></h1>
+          <p class="hero__lead">Message and call on Android. Browse the feed, 24-hour notes and short videos on the web.</p>
           <div class="hero__actions">
-            <a class="btn btn-lg" href="/download.html#lang-en">Download for Android</a>
-            <a class="btn btn-lg btn-secondary" href="#features-en">See features</a>
+            <a class="product-route" href="/download.html#lang-en">
+              <strong>Get the Android APK</strong>
+              <span>Android 8.0 or newer</span>
+            </a>
+            <a class="product-route" href="/social/#lang-en">
+              <strong>Open Social on the web</strong>
+              <span>Sign in with your NexaChat account</span>
+            </a>
           </div>
-          <p class="hero__note">Android 8.0 or newer · APK with published SHA-256 checksum</p>
         </div>
         <div class="hero__visual">
-          <div class="phone"><img src="/assets/chat-dark.webp" width="540" height="1200" alt="A direct chat in NexaChat with a pinned message, merged message bubbles and a quoted reply" fetchpriority="high" decoding="async"></div>
+          <picture class="hero__social-preview">
+            <source media="(prefers-color-scheme: dark)" srcset="/assets/social-preview-en-dark.webp">
+            <img src="/assets/social-preview-en-light.webp" width="960" height="690" alt="The NexaChat Social feed with the post composer and 24-hour notes" fetchpriority="high" decoding="async">
+          </picture>
+          <div class="phone hero__phone"><img src="/assets/chat-dark.webp" width="540" height="1200" alt="A direct chat in the NexaChat Android app" decoding="async"></div>
+        </div>
+      </section>
+
+      <section class="section social-overview" aria-labelledby="social-overview-en">
+        <div class="social-overview__inner">
+          <h2 id="social-overview-en">NexaChat Social</h2>
+          <dl class="social-overview__features">
+            <div><dt>Feed</dt><dd>Share updates, photos and videos with the NexaChat community.</dd></div>
+            <div><dt>24-hour notes</dt><dd>Share a quick update and choose who can see it. Friends can reply in private chat.</dd></div>
+            <div><dt>Short videos</dt><dd>Watch short clips from the feed and jump to the original post.</dd></div>
+          </dl>
         </div>
       </section>
 
@@ -80,7 +105,7 @@
           <li class="feature-card"><h3>Direct and group chats</h3><p>Real-time messages with delivery and read receipts, replies, reactions, pinned messages, polls and group roles.</p></li>
           <li class="feature-card"><h3>Works offline</h3><p>Messages you send without a connection wait in a durable outbox and go out as soon as you are back online.</p></li>
           <li class="feature-card"><h3>Voice and video calls</h3><p>One-to-one calls with a ringing screen, call history and push invitations. Video calls are a preview.</p></li>
-          <li class="feature-card"><h3>Streaks and public feed</h3><p>Keep a daily chat streak with a friend, check in every day, and share posts, photos and reactions on the public feed.</p></li>
+          <li class="feature-card"><h3>Chat streaks</h3><p>Keep a daily chat streak with a friend and check in each day.</p></li>
           <li class="feature-card"><h3>AI summaries, only if you agree</h3><p>Catch up on a long thread with a summary of unread, recent or today's messages. A built-in engine runs on the NexaChat server; an external AI is used only with your consent.</p></li>
           <li class="feature-card"><h3>Private by design</h3><p>Rotating sign-in tokens, email-code recovery and self-service account deletion. End-to-end encryption (E2EE) is an optional preview for direct chats; it is not enabled by default, is not guaranteed, and does not cover media or polls.</p></li>
         </ul>
@@ -96,26 +121,47 @@
       </section>
 
       <section class="cta" aria-labelledby="cta-title-en">
-        <h2 id="cta-title-en" class="cta__title">Ready to try NexaChat?</h2>
-        <p class="cta__lead">Install the APK, verify its checksum and start a conversation.</p>
-        <a class="btn btn-lg btn-light" href="/download.html#lang-en">Download for Android</a>
+        <h2 id="cta-title-en" class="cta__title">Try NexaChat</h2>
+        <div class="cta__actions">
+          <a class="btn btn-lg btn-light" href="/download.html#lang-en">Get the Android APK</a>
+          <a class="btn btn-lg btn-light" href="/social/#lang-en">Open Social on the web</a>
+        </div>
       </section>
     </div>
 
-    <div class="home-lang-pane" id="lang-vi" lang="vi">
+    <div class="home-lang-pane" id="lang-vi" lang="vi" tabindex="-1">
       <section class="hero" aria-labelledby="hero-title-vi">
         <div class="hero__copy">
-          <p class="eyebrow">Nhắn tin Android ưu tiên riêng tư</p>
-          <h1 id="hero-title-vi" class="hero__title">Trò chuyện vẫn hoạt động khi mất mạng và tôn trọng quyền riêng tư.</h1>
-          <p class="hero__lead">NexaChat không đọc danh bạ trên thiết bị, giữ tin nhắn trong hàng chờ bền vững cho đến khi bạn trực tuyến trở lại và chỉ dùng tóm tắt AI tùy chọn sau khi bạn đồng ý.</p>
+          <h1 id="hero-title-vi" class="hero__title">Nhắn tin riêng tư. <span>Kết nối trên Social.</span></h1>
+          <p class="hero__lead">Nhắn tin và gọi trên Android. Xem bảng tin, ghi chú 24 giờ và video ngắn trên web.</p>
           <div class="hero__actions">
-            <a class="btn btn-lg" href="/download.html#lang-vi">Tải ứng dụng Android</a>
-            <a class="btn btn-lg btn-secondary" href="#features-vi">Xem tính năng</a>
+            <a class="product-route" href="/download.html#lang-vi">
+              <strong>Tải APK Android</strong>
+              <span>Android 8.0 trở lên</span>
+            </a>
+            <a class="product-route" href="/social/#lang-vi">
+              <strong>Mở Social trên web</strong>
+              <span>Dùng tài khoản NexaChat</span>
+            </a>
           </div>
-          <p class="hero__note">Android 8.0 trở lên · Tệp APK kèm mã băm SHA-256 được công bố</p>
         </div>
         <div class="hero__visual">
-          <div class="phone"><img src="/assets/chat-dark.webp" width="540" height="1200" alt="Cuộc trò chuyện 1-1 trong NexaChat với tin nhắn đã ghim, các bong bóng tin nhắn gộp và tin nhắn trích dẫn" fetchpriority="high" decoding="async"></div>
+          <picture class="hero__social-preview">
+            <source media="(prefers-color-scheme: dark)" srcset="/assets/social-preview-vi-dark.webp">
+            <img src="/assets/social-preview-vi-light.webp" width="960" height="690" alt="Bảng tin NexaChat Social với mục viết bài và ghi chú 24 giờ" fetchpriority="high" decoding="async">
+          </picture>
+          <div class="phone hero__phone"><img src="/assets/chat-dark.webp" width="540" height="1200" alt="Cuộc trò chuyện riêng trong ứng dụng NexaChat trên Android" decoding="async"></div>
+        </div>
+      </section>
+
+      <section class="section social-overview" aria-labelledby="social-overview-vi">
+        <div class="social-overview__inner">
+          <h2 id="social-overview-vi">NexaChat Social</h2>
+          <dl class="social-overview__features">
+            <div><dt>Bảng tin</dt><dd>Chia sẻ bài viết, ảnh và video với cộng đồng NexaChat.</dd></div>
+            <div><dt>Ghi chú 24 giờ</dt><dd>Đăng cập nhật ngắn và chọn ai có thể xem. Bạn bè có thể trả lời qua chat riêng.</dd></div>
+            <div><dt>Video ngắn</dt><dd>Xem clip từ bảng tin và mở bài đăng gốc để tương tác.</dd></div>
+          </dl>
         </div>
       </section>
 
@@ -125,7 +171,7 @@
           <li class="feature-card"><h3>Trò chuyện 1-1 và nhóm</h3><p>Tin nhắn thời gian thực, trạng thái đã nhận và đã xem, trả lời, biểu cảm, ghim tin nhắn, bình chọn và vai trò trong nhóm.</p></li>
           <li class="feature-card"><h3>Dùng được khi mất mạng</h3><p>Tin nhắn gửi lúc không có kết nối được lưu trong hàng chờ bền vững và tự gửi đi khi bạn trực tuyến trở lại.</p></li>
           <li class="feature-card"><h3>Gọi thoại và gọi video</h3><p>Cuộc gọi 1-1 có màn hình đổ chuông, lịch sử cuộc gọi và thông báo mời gọi. Gọi video đang ở bản thử nghiệm.</p></li>
-          <li class="feature-card"><h3>Chuỗi ngày và bảng tin</h3><p>Giữ chuỗi ngày trò chuyện với bạn bè, điểm danh mỗi ngày, đăng bài, ảnh và thả biểu cảm trên bảng tin công khai.</p></li>
+          <li class="feature-card"><h3>Chuỗi ngày trò chuyện</h3><p>Giữ chuỗi ngày trò chuyện với bạn bè và điểm danh mỗi ngày.</p></li>
           <li class="feature-card"><h3>Tóm tắt AI, chỉ khi bạn đồng ý</h3><p>Bắt kịp một cuộc trò chuyện dài bằng bản tóm tắt tin chưa đọc, tin gần đây hoặc tin hôm nay. Công cụ tích hợp chạy trên máy chủ NexaChat; AI bên ngoài chỉ được dùng khi bạn cho phép.</p></li>
           <li class="feature-card"><h3>Riêng tư từ thiết kế</h3><p>Mã đăng nhập xoay vòng, khôi phục bằng mã gửi qua email và tự xóa tài khoản. Mã hóa đầu cuối (E2EE) là bản xem trước tùy chọn cho trò chuyện 1-1; tính năng này chưa bật theo mặc định, không được đảm bảo và chưa mã hóa media hay bình chọn.</p></li>
         </ul>
@@ -141,9 +187,11 @@
       </section>
 
       <section class="cta" aria-labelledby="cta-title-vi">
-        <h2 id="cta-title-vi" class="cta__title">Sẵn sàng thử NexaChat?</h2>
-        <p class="cta__lead">Cài đặt APK, kiểm tra mã băm và bắt đầu một cuộc trò chuyện.</p>
-        <a class="btn btn-lg btn-light" href="/download.html#lang-vi">Tải ứng dụng Android</a>
+        <h2 id="cta-title-vi" class="cta__title">Dùng thử NexaChat</h2>
+        <div class="cta__actions">
+          <a class="btn btn-lg btn-light" href="/download.html#lang-vi">Tải APK Android</a>
+          <a class="btn btn-lg btn-light" href="/social/#lang-vi">Mở Social trên web</a>
+        </div>
       </section>
     </div>
   </main>
@@ -152,7 +200,7 @@
     <nav aria-label="Điều hướng pháp lý / Legal navigation">
       <a href="/download.html#lang-vi" lang="vi">Tải ứng dụng</a>
       <a href="/download.html#lang-en" lang="en">Download</a>
-      <a href="/social/" lang="vi">Bảng tin</a>
+      <a href="/social/#lang-vi" lang="vi">Social</a>
       <a href="/social/#lang-en" lang="en">Social</a>
       <a href="/privacy.html#lang-vi" lang="vi">Quyền riêng tư</a>
       <a href="/privacy.html#lang-en" lang="en">Privacy</a>

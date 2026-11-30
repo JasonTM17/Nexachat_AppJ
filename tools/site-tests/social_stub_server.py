@@ -15,7 +15,7 @@ from urllib.parse import parse_qs, unquote, urlparse
 ROOT = Path(__file__).resolve().parents[2] / "site"
 SOCIAL_CSP = (
     "default-src 'none'; style-src 'self'; script-src 'self'; "
-    "connect-src 'self'; img-src 'self' blob:; media-src blob:; base-uri 'none'; "
+    "connect-src 'self'; img-src 'self' blob:; font-src 'self'; media-src blob:; base-uri 'none'; "
     "form-action 'none'; frame-ancestors 'none'"
 )
 IMAGE_ID = "55555555-5555-5555-5555-555555555555"

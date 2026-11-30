@@ -415,13 +415,10 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
   return { doc, storage, requests, copied, revokedUrls, windowStub, historyStub, ready };
 }
 
-test('design tokens in social.css match Tonal Plum Light/Dark contract and hidden rule', () => {
-  assert.match(CSS, /--canvas:\s*#fff7fc;/);
-  assert.match(CSS, /--surface-lowest:\s*#ffffff;/);
-  assert.match(CSS, /--surface-low:\s*#f9f1f6;/);
-  assert.match(CSS, /--surface-container:\s*#f3ecf0;/);
-  assert.match(CSS, /--surface-high:\s*#ede6eb;/);
-  assert.match(CSS, /--surface-highest:\s*#e8e0e5;/);
+test('Social has distinct canvas and surface values, shared brand colors and a hidden rule', () => {
+  assert.match(CSS, /--canvas:\s*oklch\(97% 0\.008 333\);/);
+  assert.match(CSS, /--surface-lowest:\s*oklch\(99\.7% 0\.004 333\);/);
+  assert.match(CSS, /--surface-low:\s*oklch\(96% 0\.012 333\);/);
   assert.match(CSS, /--primary:\s*#733f68;/);
   assert.match(CSS, /--primary-tonal:\s*#fcd7f4;/);
   assert.match(CSS, /--accent:\s*#246b57;/);
@@ -435,7 +432,7 @@ test('design tokens in social.css match Tonal Plum Light/Dark contract and hidde
   assert.match(CSS, /--primary-tonal:\s*#67355d;/);
   assert.match(CSS, /--accent:\s*#8cd6b7;/);
   assert.match(CSS, /\[hidden\]\s*\{\s*display:\s*none !important;\s*\}/);
-  assert.match(HTML, /class="brand__badge">SOCIAL<\/span>/);
+  assert.match(HTML, /class="brand__name">NexaChat <span class="brand__context">Social<\/span>/);
   assert.match(HTML, /id="theme-toggle"/);
 });
 
@@ -494,7 +491,39 @@ test('signIn handles SOCIAL_FEATURE_DISABLED by switching to unavailable state',
 
   assert.equal(h.doc.getElementById('unavailable-panel').hidden, false);
   assert.equal(h.doc.getElementById('signed-out-panel').hidden, true);
+  assert.equal(h.doc.getElementById('social-loading').hidden, true);
+  assert.equal(h.doc.getElementById('workspace').hidden, true);
   assert.equal(h.doc.getElementById('unavailable-body').dataset.statusKey, 'socialDisabled');
+});
+
+test('delayed sign-in preserves focus on a persistent header control', async () => {
+  let resolveLogin;
+  const pendingLogin = new Promise((resolve) => { resolveLogin = resolve; });
+  const h = makeHarness({
+    handler: async (url) => {
+      if (url === '/api/social/v1/session/login') return pendingLogin;
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [], nextCursor: null });
+      return null;
+    },
+  });
+  await h.ready;
+  const identifier = h.doc.getElementById('login-identifier');
+  const password = h.doc.getElementById('login-password');
+  const theme = h.doc.getElementById('theme-toggle');
+  identifier.value = 'one@example.com';
+  password.value = 'fixture-password';
+  password.focus();
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  theme.focus();
+  resolveLogin(jsonRes(200, {
+    accessToken: 'local-access',
+    refreshToken: 'local-refresh',
+    accessTokenExpiresIn: 300,
+    user: { id: 'fixture-user', displayName: 'Fixture user' },
+  }));
+  await flush();
+  assert.equal(h.doc.getElementById('workspace').hidden, false);
+  assert.equal(h.doc.activeElement?.id, theme.id);
 });
 
 test('multi-emoji picker, inline post/comment edit, author profile/filter, search, copy, report details, comments retry, and targeted DOM preservation', async () => {

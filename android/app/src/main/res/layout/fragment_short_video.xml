@@ -24,72 +24,93 @@
         android:layout_weight="1"
         android:orientation="vertical">
 
-        <FrameLayout
+        <com.nexachat.feature.feed.ShortVideoStage
             android:id="@+id/clipStage"
             android:layout_width="match_parent"
             android:layout_height="0dp"
             android:layout_marginHorizontal="@dimen/space_inset"
             android:layout_marginVertical="@dimen/space_xs"
-            android:layout_weight="1"
+            android:layout_weight="2.25"
             android:background="@drawable/bg_short_video_stage"
-            android:clipToOutline="true">
+            android:clipToOutline="true"
+            android:contentDescription="@string/short_video_player"
+            android:focusable="true"
+            android:importantForAccessibility="yes">
 
-            <androidx.media3.ui.PlayerView
-                android:id="@+id/clipPlayer"
+            <FrameLayout
+                android:id="@+id/clipMotionContent"
                 android:layout_width="match_parent"
-                android:layout_height="match_parent"
-                app:resize_mode="fit"
-                app:surface_type="texture_view"
-                app:use_controller="false" />
+                android:layout_height="match_parent">
 
-            <ImageButton
-                android:id="@+id/clipPlayPause"
-                android:layout_width="@dimen/min_touch_target"
-                android:layout_height="@dimen/min_touch_target"
-                android:layout_gravity="center"
-                android:background="@drawable/bg_media_play_button"
-                android:contentDescription="@string/cd_play_video"
-                android:src="@drawable/ic_play_arrow"
-                app:tint="@color/nexa_on_media_meta" />
+                <androidx.media3.ui.PlayerView
+                    android:id="@+id/clipPlayer"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    app:resize_mode="fit"
+                    app:surface_type="texture_view"
+                    app:use_controller="false" />
 
-            <ImageButton
-                android:id="@+id/clipMute"
-                android:layout_width="@dimen/min_touch_target"
-                android:layout_height="@dimen/min_touch_target"
-                android:layout_gravity="end|bottom"
-                android:layout_margin="@dimen/space_sm"
-                android:background="@drawable/bg_media_play_button"
-                android:contentDescription="@string/feed_video_mute"
-                android:src="@drawable/ic_volume_up"
-                app:tint="@color/nexa_on_media_meta" />
+                <ImageButton
+                    android:id="@+id/clipPlayPause"
+                    android:layout_width="@dimen/min_touch_target"
+                    android:layout_height="@dimen/min_touch_target"
+                    android:layout_gravity="center"
+                    android:background="@drawable/bg_media_play_button"
+                    android:contentDescription="@string/cd_play_video"
+                    android:src="@drawable/ic_play_arrow"
+                    app:tint="@color/nexa_on_media_meta" />
 
-            <ProgressBar
-                android:id="@+id/clipBuffering"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:contentDescription="@string/loading_status"
-                android:visibility="gone" />
+                <ImageButton
+                    android:id="@+id/clipMute"
+                    android:layout_width="@dimen/min_touch_target"
+                    android:layout_height="@dimen/min_touch_target"
+                    android:layout_gravity="end|bottom"
+                    android:layout_margin="@dimen/space_sm"
+                    android:background="@drawable/bg_media_play_button"
+                    android:contentDescription="@string/feed_video_mute"
+                    android:src="@drawable/ic_volume_up"
+                    app:tint="@color/nexa_on_media_meta" />
 
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/clipPlaybackRetry"
-                style="@style/Widget.NexaChat.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="center"
-                android:minHeight="@dimen/min_touch_target"
-                android:text="@string/action_retry"
-                android:visibility="gone" />
-        </FrameLayout>
+                <ProgressBar
+                    android:id="@+id/clipBuffering"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:contentDescription="@string/loading_status"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/clipPlaybackRetry"
+                    style="@style/Widget.NexaChat.Button.Tonal"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="center"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/action_retry"
+                    android:visibility="gone" />
+            </FrameLayout>
+        </com.nexachat.feature.feed.ShortVideoStage>
 
         <LinearLayout
             android:id="@+id/clipSide"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="0.8"
+            android:layout_weight="1"
             android:orientation="vertical"
             android:paddingHorizontal="@dimen/space_md"
             android:paddingVertical="@dimen/space_sm">
+
+            <TextView
+                android:id="@+id/clipSwipeHint"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginBottom="@dimen/space_sm"
+                android:gravity="center"
+                android:importantForAccessibility="no"
+                android:text="@string/short_video_swipe_hint"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
 
             <ScrollView
                 android:id="@+id/clipDetails"
@@ -143,35 +164,6 @@
                     android:layout_height="wrap_content"
                     android:text="@string/action_retry"
                     android:visibility="gone" />
-            </LinearLayout>
-
-            <LinearLayout
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:layout_marginTop="@dimen/space_sm"
-                android:baselineAligned="false"
-                android:orientation="horizontal">
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/clipPrevious"
-                    style="@style/Widget.NexaChat.Button.Tonal"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_marginEnd="@dimen/space_sm"
-                    android:layout_weight="1"
-                    android:maxLines="2"
-                    android:singleLine="false"
-                    android:text="@string/short_video_previous" />
-
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/clipNext"
-                    style="@style/Widget.NexaChat.Button"
-                    android:layout_width="0dp"
-                    android:layout_height="wrap_content"
-                    android:layout_weight="1"
-                    android:maxLines="2"
-                    android:singleLine="false"
-                    android:text="@string/short_video_next" />
             </LinearLayout>
 
             <LinearLayout

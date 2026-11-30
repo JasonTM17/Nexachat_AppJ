@@ -22,15 +22,28 @@ test('social.css enforces responsive modal/filter wrapping, search cancel suppre
   assert.match(SOCIAL_CSS, /\.comment-card\s*\{[^}]*min-width:\s*0;/);
   assert.match(SOCIAL_CSS, /\.author-trigger\s*\{[^}]*max-width:\s*100%;/);
   assert.match(SOCIAL_CSS, /\.author-name\s*\{[^}]*overflow-wrap:\s*anywhere;/);
-  assert.match(SOCIAL_CSS, /\.composer-author-name\s*\{[^}]*overflow-wrap:\s*anywhere;/);
-  assert.match(SOCIAL_CSS, /\.composer-identity\s*\{[^}]*max-width:\s*100%;/);
-  assert.match(SOCIAL_CSS, /\.composer-identity\s*>\s*div\s*\{[^}]*min-width:\s*0;/);
+  assert.match(SOCIAL_CSS, /\.composer-head\s*\{[^}]*flex-wrap:\s*wrap;/);
+  assert.match(SOCIAL_CSS, /\.workspace-stream\s*\{[^}]*min-width:\s*0;/);
   assert.match(SOCIAL_CSS, /\.reaction-pills-group\s*\{[^}]*(?=[^}]*flex-wrap:\s*wrap;)(?=[^}]*max-width:\s*100%;)[^}]*\}/);
   assert.match(SOCIAL_CSS, /\.comments-error-text\s*\{[^}]*(?=[^}]*min-width:\s*0;)(?=[^}]*overflow-wrap:\s*anywhere;)[^}]*\}/);
   assert.match(SOCIAL_CSS, /\.author-profile-head\s*\{[^}]*min-width:\s*0;/);
 });
 
-test('site/style.css defines Tonal Plum dark/light tokens, pill buttons, 16px card radius, Inter font, and accessible link rules', () => {
+test('home highlights both products in each language and Social applies small control corners', () => {
+  const home = readFileSync(new URL('../../site/index.html', import.meta.url), 'utf8');
+  for (const locale of ['vi', 'en']) {
+    const [, actions] = home.match(new RegExp(`id="lang-${locale}"[\\s\\S]*?<div class="hero__actions">([\\s\\S]*?)</div>`));
+    assert.equal((actions.match(/class="product-route"/g) || []).length, 2);
+    assert.ok(actions.includes(`href="/download.html#lang-${locale}"`));
+    assert.ok(actions.includes(`href="/social/#lang-${locale}"`));
+  }
+  assert.match(SOCIAL_CSS, /--control-radius:\s*8px;/);
+  assert.match(SOCIAL_CSS, /--card-radius:\s*12px;/);
+  assert.match(SOCIAL_CSS, /\.button\s*\{[^}]*border-radius:\s*var\(--control-radius\);/);
+  assert.match(SOCIAL_CSS, /\.search-input\s*\{[^}]*border-radius:\s*var\(--control-radius\);/);
+});
+
+test('public pages use Tonal Plum tokens, restrained corners, shared typography, and accessible links', () => {
   // Dark tokens
   assert.match(SITE_CSS, /--bg-color:\s*#151316;/);
   assert.match(SITE_CSS, /--card-bg:\s*#1d1b1e;/);
@@ -40,11 +53,12 @@ test('site/style.css defines Tonal Plum dark/light tokens, pill buttons, 16px ca
   assert.match(SITE_CSS, /--btn-bg:\s*#733f68;/);
   assert.match(SITE_CSS, /--input-border:\s*#9b8d95;/);
   assert.match(SITE_CSS, /--error:\s*#ffb4ab;/);
-  assert.match(SITE_CSS, /--radius:\s*16px;/);
+  assert.match(SITE_CSS, /--radius:\s*12px;/);
+  assert.match(SITE_CSS, /--control-radius:\s*8px;/);
 
   // Light tokens
-  assert.match(SITE_CSS, /--bg-color:\s*#fff7fc;/);
-  assert.match(SITE_CSS, /--card-bg:\s*#ffffff;/);
+  assert.match(SITE_CSS, /--bg-color:\s*#f7f3f7;/);
+  assert.match(SITE_CSS, /--card-bg:\s*#fffcff;/);
   assert.match(SITE_CSS, /--text-main:\s*#1d1b1e;/);
   assert.match(SITE_CSS, /--text-muted:\s*#4f434b;/);
   assert.match(SITE_CSS, /--primary:\s*#733f68;/);
@@ -52,10 +66,10 @@ test('site/style.css defines Tonal Plum dark/light tokens, pill buttons, 16px ca
   assert.match(SITE_CSS, /--error:\s*#ba1a1a;/);
 
   // Shapes, typography, and zero-specificity link baseline rules
-  assert.match(SITE_CSS, /body\s*\{[^}]*font-family:\s*Inter,/);
-  assert.match(SITE_CSS, /\.btn\s*\{[^}]*border-radius:\s*999px;/);
-  assert.match(SITE_CSS, /\.skip-link\s*\{[^}]*border-radius:\s*999px;/);
-  assert.match(SITE_CSS, /\.form-input\s*\{[^}]*border-radius:\s*12px;/);
+  assert.match(SITE_CSS, /body\s*\{[^}]*font-family:\s*var\(--nexa-font-text,/);
+  for (const selector of ['btn', 'skip-link', 'form-input']) {
+    assert.match(SITE_CSS, new RegExp(`\\.${selector}\\s*\\{[^}]*border-radius:\\s*var\\(--control-radius\\);`));
+  }
   assert.doesNotMatch(SITE_CSS, /^a(?::hover|:focus-visible)?\s*\{/m);
   assert.match(SITE_CSS, /^:where\(a\)\s*\{[^}]*color:\s*var\(--primary\);/m);
   assert.match(SITE_CSS, /^:where\(a:hover\)\s*\{[^}]*color:\s*var\(--primary-hover\);/m);

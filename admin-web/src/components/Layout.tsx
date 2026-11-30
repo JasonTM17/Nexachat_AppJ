@@ -87,7 +87,7 @@ export default function Layout() {
           <span className="label">{t('nav.logout')}</span>
         </button>
       </aside>
-      <main className="main" id="main">
+      <main className="main" id="main" tabIndex={-1}>
         <header className="topbar">
           <div className="topbar-title">
             <h1>{t(title)}</h1>

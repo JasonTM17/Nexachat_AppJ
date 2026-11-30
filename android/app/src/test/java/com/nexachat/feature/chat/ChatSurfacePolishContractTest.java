@@ -76,8 +76,8 @@ public final class ChatSurfacePolishContractTest {
     }
 
     @Test
-    public void composerFieldAndRecordingPillShareTheFilledPillShape() throws Exception {
-        for (String drawable : new String[]{"bg_composer_field", "bg_composer_pill"}) {
+    public void fieldsUseCompactCornersAndTheRecordingOverlayUsesThePillShape() throws Exception {
+        for (String drawable : new String[]{"bg_composer_field", "bg_search_pill", "bg_composer_pill"}) {
             Document doc = parse("src/main/res/drawable/" + drawable + ".xml");
             Element solid = (Element) doc.getElementsByTagName("solid").item(0);
             Element corners = (Element) doc.getElementsByTagName("corners").item(0);
@@ -85,8 +85,10 @@ public final class ChatSurfacePolishContractTest {
             assertNotNull(drawable + " needs corners", corners);
             assertEquals(drawable + " must use the high container fill",
                     "?attr/colorSurfaceContainerHigh", solid.getAttributeNS(ANDROID, "color"));
-            assertEquals(drawable + " must be a full pill",
-                    "@dimen/corner_full", corners.getAttributeNS(ANDROID, "radius"));
+            String expectedRadius = drawable.equals("bg_composer_pill")
+                    ? "@dimen/corner_full" : "@dimen/corner_md";
+            assertEquals(drawable + " must use its shared corner token",
+                    expectedRadius, corners.getAttributeNS(ANDROID, "radius"));
         }
     }
 

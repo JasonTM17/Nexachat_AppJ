@@ -4,10 +4,14 @@ const idPattern = '[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}';
 const postIdPattern = new RegExp(`^${idPattern}$`, 'i');
 const clipPath = new RegExp(`^/social/clip/(${idPattern})/?$`, 'i');
 const maxClipDuration = 90_000;
+const swipeDistance = 55;
 
 const labels = {
   vi: {
-    title: 'Video ngắn', close: 'Đóng', next: 'Tiếp theo', previous: 'Trước đó', retry: 'Thử lại',
+    title: 'Video ngắn', close: 'Đóng', next: 'Video tiếp theo', previous: 'Video trước', retry: 'Thử lại',
+    swipeBoth: 'Vuốt lên hoặc xuống để đổi video.',
+    swipeNext: 'Vuốt lên để xem video tiếp theo.',
+    swipePrevious: 'Vuốt xuống để xem video trước.',
     share: 'Chia sẻ', original: 'Bài đăng gốc', loading: 'Đang tải video…', empty: 'Chưa có video ngắn.',
     unavailable: 'Video này không còn khả dụng.', failed: 'Chưa phát được video.',
     pageFailed: 'Chưa tải được danh sách video.',
@@ -15,7 +19,10 @@ const labels = {
     copied: 'Đã sao chép liên kết.', link: 'Liên kết video', playback: 'Trình phát video ngắn', details: 'Thông tin video',
   },
   en: {
-    title: 'Short videos', close: 'Close', next: 'Next', previous: 'Previous', retry: 'Try again',
+    title: 'Short videos', close: 'Close', next: 'Next video', previous: 'Previous video', retry: 'Try again',
+    swipeBoth: 'Swipe up or down to change videos.',
+    swipeNext: 'Swipe up for the next video.',
+    swipePrevious: 'Swipe down for the previous video.',
     share: 'Share', original: 'Original post', loading: 'Loading video…', empty: 'No short videos yet.',
     unavailable: 'This video is no longer available.', failed: 'Could not play this video.',
     pageFailed: 'Could not load the video list.',
@@ -54,6 +61,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   const link = byId('shorts-link');
   const details = byId('shorts-details');
   const closeButton = byId('shorts-close');
+  const hint = byId('shorts-swipe-hint');
   let language = 'vi';
   let enabled = false;
   let active = false;
@@ -82,10 +90,17 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     status.textContent = words[message] || '';
     status.setAttribute('data-tone', ['loading', 'empty', 'end', 'copied'].includes(message) ? 'info' : 'error');
     player.setAttribute('aria-label', words.playback);
-    previous.textContent = words.previous;
-    next.textContent = words.next;
-    previous.disabled = index <= 0 || Boolean(pending);
-    next.disabled = Boolean(pending) || (index + 1 >= clipIds.length && !canLoadMore);
+    const hasPrevious = index > 0;
+    const hasNext = index + 1 < clipIds.length || canLoadMore;
+    previous.setAttribute('aria-label', words.previous);
+    previous.title = words.previous;
+    next.setAttribute('aria-label', words.next);
+    next.title = words.next;
+    previous.disabled = !hasPrevious || Boolean(pending);
+    next.disabled = !hasNext || Boolean(pending);
+    hint.hidden = !visibleClip || (!hasPrevious && !hasNext);
+    hint.textContent = hasNext && hasPrevious ? words.swipeBoth
+      : hasNext ? words.swipeNext : words.swipePrevious;
     share.textContent = words.share;
     original.textContent = words.original;
     share.disabled = !visibleClip || Boolean(pending);
@@ -126,6 +141,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     canLoadMore = true;
     retryAction = null;
     message = '';
+    touchStart = null;
     clearClip();
     if (dialog.open) dialog.close();
     if (returnFocus && enabled) entry.focus();
@@ -269,12 +285,25 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     event.preventDefault();
     step(event.key === 'ArrowDown' ? 1 : -1);
   });
+  // A second touch may land on the caption or controls outside the player.
+  dialog.addEventListener('touchstart', (event) => {
+    if (event.touches.length > 1) touchStart = null;
+  }, { capture: true, passive: true });
   const stage = byId('shorts-stage');
-  stage.addEventListener('touchstart', (event) => { touchStart = event.touches[0]?.clientY ?? null; }, { passive: true });
+  stage.addEventListener('touchstart', (event) => {
+    const touch = event.touches.length === 1 ? event.touches[0] : null;
+    touchStart = touch ? { id: touch.identifier, x: touch.clientX, y: touch.clientY } : null;
+  }, { passive: true });
+  stage.addEventListener('touchcancel', () => { touchStart = null; }, { passive: true });
   stage.addEventListener('touchend', (event) => {
-    const offset = touchStart === null ? 0 : touchStart - (event.changedTouches[0]?.clientY ?? touchStart);
+    const start = touchStart;
     touchStart = null;
-    if (Math.abs(offset) > 55) step(offset > 0 ? 1 : -1);
+    if (!start || event.touches.length !== 0) return;
+    const touch = Array.from(event.changedTouches).find((item) => item.identifier === start.id);
+    if (!touch) return;
+    const dx = touch.clientX - start.x;
+    const dy = touch.clientY - start.y;
+    if (Math.abs(dy) > swipeDistance && Math.abs(dy) > Math.abs(dx)) step(dy < 0 ? 1 : -1);
   }, { passive: true });
   player.addEventListener('error', () => {
     if (!active || !objectUrl) return;

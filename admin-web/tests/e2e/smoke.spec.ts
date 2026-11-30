@@ -41,12 +41,45 @@ test('clears the tokens when staff sign-in is denied', async ({ page }) => {
   ])).toEqual([false, false]);
 });
 
+test('the skip link moves keyboard focus to main content', async ({ page }) => {
+  await page.route('**/api/v1/auth/login', (route) => route.fulfill({
+    json: { accessToken: 'test-access', refreshToken: 'test-refresh', user: { id: 'admin' } },
+  }));
+  await page.route('**/api/v1/admin/me', (route) => route.fulfill({
+    json: { userId: 'admin', role: 'ADMIN', displayName: 'Fixture Admin' },
+  }));
+  await page.route('**/api/v1/admin/overview', (route) => route.fulfill({
+    status: 503,
+    json: { error: { code: 'UNAVAILABLE' } },
+  }));
+
+  await page.goto('/login');
+  await page.getByLabel('Email or phone').fill('admin-fixture@example.test');
+  await page.getByLabel('Password').fill('fixture-password');
+  await page.getByLabel('Password').press('Enter');
+
+  const skip = page.getByRole('link', { name: 'Skip to content' });
+  await skip.press('Enter');
+  await expect(page.getByRole('main')).toBeFocused();
+});
+
 for (const width of [320, 1366]) {
   test(`login language is a direct, keyboard-accessible choice at ${width}px`, async ({ page }) => {
     const dark = width === 320;
     await page.setViewportSize({ width, height: 740 });
     await page.emulateMedia({ colorScheme: dark ? 'dark' : 'light', reducedMotion: 'reduce' });
     await page.goto('/login');
+
+    const fonts = await page.evaluate(async () => {
+      const sample = 'NexaChat · Tiếng Việt';
+      return Promise.all([
+        document.fonts.load('800 24px Manrope', sample),
+        document.fonts.load('400 16px "Source Sans 3"', sample),
+      ]).then((families) => families.map((faces) => faces.filter((face) => face.status === 'loaded').length));
+    });
+    expect(fonts.every((subsets) => subsets >= 2)).toBe(true);
+    await expect(page.locator('.login-card')).toHaveCSS('border-top-left-radius', '12px');
+    await expect(page.locator('.login-submit')).toHaveCSS('border-top-left-radius', '8px');
 
     const languages = page.getByRole('group', { name: 'Language', exact: true });
     const english = page.getByRole('radio', { name: 'English' });
