@@ -85,6 +85,19 @@
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
+        <TextView
+            android:id="@+id/feedKeywordEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="@dimen/space_md"
+            android:layout_marginBottom="@dimen/space_sm"
+            android:accessibilityLiveRegion="polite"
+            android:text="@string/feed_empty_filtered"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant"
+            android:visibility="gone"
+            app:layout_scrollFlags="scroll|enterAlways|snap" />
+
         <LinearLayout
             android:id="@+id/feedAuthorFilterRow"
             android:layout_width="match_parent"

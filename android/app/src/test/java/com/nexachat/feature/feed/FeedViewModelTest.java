@@ -242,6 +242,42 @@ public final class FeedViewModelTest {
         assertEquals("xin chào", repository.listPostsQueries.get(3));
     }
 
+    @Test public void emptyKeywordFeedbackRequiresTheCompletedCurrentQuery() {
+        repository.listPostsCalls.get(0).onSuccess(new FeedRepository.PostPage(List.of(), null));
+        assertFalse(state().isEmptyKeywordResultFor(""));
+        viewModel.setSearchQuery("\u3000");
+        assertFalse(state().hasActiveFilter());
+        assertEquals(1, repository.listPostsCalls.size());
+
+        viewModel.setSearchQuery("NexaChat");
+        assertFalse(state().isEmptyKeywordResultFor("NexaChat"));
+        repository.listPostsCalls.get(1).onSuccess(new FeedRepository.PostPage(List.of(), null));
+
+        assertTrue(state().isEmptyKeywordResultFor(" NexaChat "));
+        assertFalse(state().isEmptyKeywordResultFor("NexaChat update"));
+        assertFalse(state().isEmptyKeywordResultFor(""));
+        assertFalse(state().isEmptyKeywordResultFor(null));
+
+        viewModel.setSearchQuery("NexaChat update");
+        assertFalse(state().isEmptyKeywordResultFor("NexaChat update"));
+        repository.listPostsCalls.get(2).onSuccess(
+                new FeedRepository.PostPage(List.of(post("post-1")), null));
+        assertFalse(state().isEmptyKeywordResultFor("NexaChat update"));
+    }
+
+    @Test public void authorOnlyEmptyStateAndFailedSearchDoNotShowKeywordFeedback() {
+        repository.listPostsCalls.get(0).onSuccess(new FeedRepository.PostPage(List.of(), null));
+        viewModel.setAuthorFilter("author-2", "Binh");
+        repository.listPostsCalls.get(1).onSuccess(new FeedRepository.PostPage(List.of(), null));
+        assertTrue(state().hasActiveFilter());
+        assertFalse(state().isEmptyKeywordResultFor(""));
+
+        viewModel.setSearchQuery("NexaChat");
+        repository.listPostsCalls.get(2).onError(new IllegalStateException("offline"));
+        assertTrue(state().isError());
+        assertFalse(state().isEmptyKeywordResultFor("NexaChat"));
+    }
+
     @Test public void syncBusUpdatesAndDeletesPostsInPlace() {
         repository.listPostsCalls.get(0).onSuccess(new FeedRepository.PostPage(
                 List.of(post("post-1"), post("post-2")), null));

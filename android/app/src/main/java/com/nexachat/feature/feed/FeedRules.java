@@ -35,8 +35,11 @@ public final class FeedRules {
     /** Trimmed keyword search query capped at {@link #MAX_SEARCH_LENGTH}, or null when blank. */
     @Nullable
     public static String normalizeSearchQuery(@Nullable String raw) {
-        String normalized = normalize(raw);
-        if (normalized == null) {
+        if (raw == null) {
+            return null;
+        }
+        String normalized = raw.strip();
+        if (normalized.isEmpty()) {
             return null;
         }
         return normalized.length() <= MAX_SEARCH_LENGTH

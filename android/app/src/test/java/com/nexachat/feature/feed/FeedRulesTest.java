@@ -18,8 +18,11 @@ public final class FeedRulesTest {
     }
 
     @Test public void normalizeSearchQueryTrimsAndCapsAtMaxLength() {
+        assertNull(FeedRules.normalizeSearchQuery(null));
         assertNull(FeedRules.normalizeSearchQuery("   "));
+        assertNull(FeedRules.normalizeSearchQuery(" \u3000 "));
         assertEquals("xin chào", FeedRules.normalizeSearchQuery("  xin chào  "));
+        assertEquals("xin chào", FeedRules.normalizeSearchQuery("\u3000xin chào\u3000"));
         assertEquals(FeedRules.MAX_SEARCH_LENGTH,
                 FeedRules.normalizeSearchQuery("x".repeat(150)).length());
     }

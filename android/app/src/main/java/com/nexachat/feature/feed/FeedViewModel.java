@@ -100,6 +100,12 @@ public final class FeedViewModel extends ViewModel {
 
         @NonNull public String getQuery() { return query; }
 
+        /** A completed empty search for the text currently shown in the search box. */
+        public boolean isEmptyKeywordResultFor(@Nullable String input) {
+            return !query.isEmpty() && query.equals(FeedRules.normalizeSearchQuery(input))
+                    && items.isEmpty() && !isBusy() && !error && !loadMoreError;
+        }
+
         public boolean hasActiveFilter() {
             return (authorId != null && !authorId.isBlank()) || !query.isBlank();
         }
