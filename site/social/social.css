@@ -34,13 +34,17 @@
 }
 
 .shorts-dialog {
-  inline-size: min(100% - 20px, 36rem);
-  max-block-size: calc(100dvh - 20px);
+  --viewer-padding: calc(var(--space) * 1.5);
+  --viewer-stage: clamp(8rem, calc(68dvh - 9rem), 32rem);
+  --viewer-stage-surface: oklch(16% 0.018 325);
+  inline-size: min(100% - 2 * var(--viewer-padding), 32rem);
+  max-block-size: calc(100dvh - 2 * var(--viewer-padding));
   border: 1px solid var(--hairline);
   border-radius: var(--card-radius);
   padding: 0;
   background: var(--surface);
   color: var(--ink);
+  overscroll-behavior: contain;
 }
 
 .shorts-dialog::backdrop {
@@ -49,42 +53,146 @@
 
 .shorts-viewer {
   display: grid;
-  gap: 12px;
-  padding: 12px;
-}
-
-.shorts-toolbar,
-.shorts-actions {
-  display: flex;
-  flex-wrap: wrap;
-  align-items: center;
-  gap: 8px;
+  grid-template-areas: "toolbar" "stage" "meta" "actions";
+  gap: var(--space);
+  padding: var(--viewer-padding);
 }
 
 .shorts-toolbar {
+  grid-area: toolbar;
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
   justify-content: space-between;
+  gap: var(--space);
 }
 
-.shorts-toolbar h2,
-.shorts-details p {
+.shorts-toolbar h2 {
   margin: 0;
+  font-size: 1.2rem;
+  text-wrap: balance;
   overflow-wrap: anywhere;
 }
 
 .shorts-stage {
-  display: grid;
-  place-items: center;
-  block-size: min(55dvh, 34rem);
-  background: #161217;
-  border-radius: 12px;
+  grid-area: stage;
+  position: relative;
+  min-inline-size: 0;
+  block-size: var(--viewer-stage);
+  background: var(--viewer-stage-surface);
+  border-radius: var(--input-radius);
   overflow: hidden;
   touch-action: pan-x;
 }
 
 .shorts-stage video {
+  position: absolute;
+  inset: 0;
   inline-size: 100%;
   block-size: 100%;
   object-fit: contain;
+}
+
+.shorts-side { display: contents; }
+
+.shorts-meta {
+  grid-area: meta;
+  display: flex;
+  flex-direction: column;
+  gap: var(--space);
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
+}
+
+.shorts-details {
+  display: grid;
+  align-content: start;
+  gap: calc(var(--space) / 2);
+  min-block-size: 0;
+  max-block-size: clamp(3rem, calc(25dvh - 6rem), 7rem);
+  overflow: auto;
+  overscroll-behavior: contain;
+  scrollbar-gutter: stable;
+}
+
+.shorts-details p {
+  margin: 0;
+  color: var(--muted);
+}
+
+.shorts-details :empty { display: none; }
+
+.shorts-feedback {
+  display: flex;
+  flex-shrink: 0;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: var(--space);
+}
+
+.shorts-feedback .status-message {
+  flex: 1 1 9rem;
+  min-block-size: 0;
+  margin: 0;
+}
+
+.shorts-feedback .status-message[data-tone="info"] { color: var(--muted); }
+
+.shorts-actions {
+  grid-area: actions;
+  position: sticky;
+  inset-block-end: 0;
+  display: grid;
+  gap: var(--space);
+  padding-block-start: var(--space);
+  border-block-start: 1px solid var(--hairline);
+  background: var(--surface);
+}
+
+.shorts-navigation,
+.shorts-post-actions {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: var(--space);
+}
+
+.shorts-actions .button,
+.shorts-toolbar .button,
+.shorts-feedback .button {
+  margin: 0;
+  padding: var(--space) calc(var(--space) * 1.5);
+  text-align: center;
+}
+
+@media (min-width: 37rem) and (orientation: landscape) {
+  .shorts-dialog {
+    --viewer-stage: clamp(12rem, 67dvh, 39rem);
+    inline-size: min(100% - 2 * var(--viewer-padding), 52rem);
+  }
+
+  .shorts-viewer {
+    grid-template-areas: "toolbar toolbar" "stage side";
+    grid-template-columns: minmax(0, 3fr) minmax(14rem, 2fr);
+    grid-template-rows: auto var(--viewer-stage);
+    column-gap: calc(var(--space) * 2);
+  }
+
+  .shorts-side {
+    grid-area: side;
+    display: flex;
+    flex-direction: column;
+    gap: var(--space);
+    min-inline-size: 0;
+  }
+
+  .shorts-meta {
+    flex: 1 1 auto;
+    min-block-size: 0;
+    overflow: auto;
+  }
+
+  .shorts-details { max-block-size: none; }
+  .shorts-actions { position: static; flex-shrink: 0; }
 }
 
 @media (prefers-color-scheme: dark) {
@@ -621,14 +729,37 @@ h3 { margin: 0; font-size: 16px; }
 /* ---------- Search & Author Filter Toolbar ---------- */
 
 .feed-panel { margin-top: 20px; }
-.feed-heading-row { margin-bottom: 10px; }
-.feed-heading-row h2 { margin: 0; }
+.feed-controls {
+  display: grid;
+  gap: var(--space);
+  margin-block-end: calc(var(--space) * 1.5);
+  padding: calc(var(--space) * 1.5);
+  border: 1px solid var(--hairline);
+  border-radius: var(--card-radius);
+  background: var(--surface);
+}
+
+.feed-heading-row { flex-wrap: wrap; gap: var(--space); }
+.feed-heading-row h2 { margin: 0; font-size: 1.2rem; }
+.feed-heading-actions { display: flex; flex-wrap: wrap; align-items: center; gap: var(--space); }
+.feed-heading-actions .shorts-entry {
+  gap: var(--space);
+  padding-inline: calc(var(--space) * 1.5);
+  background: var(--primary-tonal);
+  color: var(--primary-tonal-text);
+}
+.feed-heading-actions .shorts-entry:hover { background: var(--secondary-container); }
+.shorts-entry::before {
+  content: "";
+  border-block: .28em solid transparent;
+  border-inline-start: .44em solid currentColor;
+}
+.feed-panel > .status-message:empty { min-block-size: 0; }
 
 .feed-toolbar {
   display: flex;
   flex-direction: column;
-  gap: 10px;
-  margin-bottom: 12px;
+  gap: var(--space);
 }
 
 .search-field-wrap {

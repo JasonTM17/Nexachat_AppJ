@@ -152,23 +152,27 @@
       </section>
 
       <section class="feed-panel" id="feed-panel" aria-labelledby="feed-title" hidden>
-        <div class="feed-heading-row">
-          <h2 id="feed-title" data-i18n="feedTitle">Bảng tin</h2>
-          <button class="button button-secondary" id="shorts-button" type="button" hidden>Video ngắn</button>
-          <button class="icon-text-button" id="refresh-button" type="button" data-i18n="refresh" hidden>Làm mới</button>
-        </div>
-
-        <div class="feed-toolbar" id="feed-toolbar">
-          <div class="search-field-wrap">
-            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-              <path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/>
-            </svg>
-            <input class="text-input search-input" id="feed-search-input" type="search" maxlength="100" autocomplete="off" aria-label="Tìm kiếm bài viết">
-            <button class="icon-text-button search-clear-btn" id="feed-search-clear" type="button" hidden aria-label="Xóa tìm kiếm">×</button>
+        <div class="feed-controls">
+          <div class="feed-heading-row">
+            <h2 id="feed-title" data-i18n="feedTitle">Bảng tin</h2>
+            <div class="feed-heading-actions">
+              <button class="button button-secondary shorts-entry" id="shorts-button" type="button" aria-haspopup="dialog" hidden>Video ngắn</button>
+              <button class="icon-text-button" id="refresh-button" type="button" data-i18n="refresh" hidden>Làm mới</button>
+            </div>
           </div>
-          <div class="active-filter-chip" id="author-filter-chip" hidden>
-            <span class="active-filter-label" id="author-filter-label"></span>
-            <button class="active-filter-clear" id="author-filter-clear" type="button" aria-label="Bỏ lọc theo tác giả">×</button>
+
+          <div class="feed-toolbar" id="feed-toolbar">
+            <div class="search-field-wrap">
+              <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/>
+              </svg>
+              <input class="text-input search-input" id="feed-search-input" type="search" maxlength="100" autocomplete="off" aria-label="Tìm kiếm bài viết">
+              <button class="icon-text-button search-clear-btn" id="feed-search-clear" type="button" hidden aria-label="Xóa tìm kiếm">×</button>
+            </div>
+            <div class="active-filter-chip" id="author-filter-chip" hidden>
+              <span class="active-filter-label" id="author-filter-label"></span>
+              <button class="active-filter-clear" id="author-filter-clear" type="button" aria-label="Bỏ lọc theo tác giả">×</button>
+            </div>
           </div>
         </div>
 
@@ -200,18 +204,28 @@
       <div class="shorts-stage" id="shorts-stage">
         <video id="shorts-player" controls muted playsinline loop preload="none" hidden></video>
       </div>
-      <div class="shorts-details">
-        <strong id="shorts-author"></strong>
-        <p id="shorts-caption"></p>
-        <p id="shorts-status" class="status-message" role="status"></p>
-      </div>
-      <input class="text-input" id="shorts-link" type="url" readonly hidden>
-      <div class="shorts-actions">
-        <button class="button button-secondary" id="shorts-previous" type="button" disabled>Trước đó</button>
-        <button class="button button-secondary" id="shorts-next" type="button" disabled>Tiếp theo</button>
-        <button class="button button-secondary" id="shorts-retry" type="button" hidden>Thử lại</button>
-        <button class="button button-secondary" id="shorts-share" type="button" disabled>Chia sẻ</button>
-        <button class="button button-primary" id="shorts-original" type="button" disabled>Bài đăng gốc</button>
+      <div class="shorts-side">
+        <div class="shorts-meta">
+          <div class="shorts-details" id="shorts-details" role="group" aria-label="Thông tin video" tabindex="0" hidden>
+            <strong id="shorts-author"></strong>
+            <p id="shorts-caption"></p>
+          </div>
+          <div class="shorts-feedback">
+            <p id="shorts-status" class="status-message" role="status"></p>
+            <button class="button button-secondary" id="shorts-retry" type="button" hidden>Thử lại</button>
+          </div>
+          <input class="text-input" id="shorts-link" type="url" readonly hidden>
+        </div>
+        <div class="shorts-actions">
+          <div class="shorts-navigation">
+            <button class="button button-secondary" id="shorts-previous" type="button" disabled>Trước đó</button>
+            <button class="button button-primary" id="shorts-next" type="button" disabled>Tiếp theo</button>
+          </div>
+          <div class="shorts-post-actions">
+            <button class="button button-secondary" id="shorts-share" type="button" disabled>Chia sẻ</button>
+            <button class="button button-secondary" id="shorts-original" type="button" disabled>Bài đăng gốc</button>
+          </div>
+        </div>
       </div>
     </section>
   </dialog>

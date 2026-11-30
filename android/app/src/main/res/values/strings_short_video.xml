@@ -8,6 +8,8 @@
     <string name="short_video_original">Original post</string>
     <string name="short_video_loading">Loading short videos…</string>
     <string name="short_video_empty">No short videos yet.</string>
+    <string name="short_video_end">You have reached the end of the list.</string>
+    <string name="short_video_paging_failed">Could not check the video list.</string>
     <string name="short_video_unavailable">This video is no longer available.</string>
     <string name="short_video_sign_in">Sign in to watch this video.</string>
     <string name="short_video_select_chat">Choose a chat</string>

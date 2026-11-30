@@ -924,12 +924,13 @@ test('inline post & comment edits validate whitespace/maxLength, survive feed re
   assert.equal(h.doc.getElementById('feed-status').dataset.statusKey, 'commentTooLong');
 });
 
-test('search + authorId reset cursor, failed reset clears stale nextCursor, and comment-author filter keeps focus connected', async () => {
+test('changed feed filters clear old rows on failure while retry and author focus remain available', async () => {
   const authorA = '11111111-1111-1111-1111-111111111111';
   const authorB = '22222222-2222-2222-2222-222222222222';
   const postA = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
   const postB = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
   let failSearch = false;
+  let failAuthor = false;
 
   const h = makeHarness({
     hash: '#lang-en',
@@ -945,6 +946,7 @@ test('search + authorId reset cursor, failed reset clears stale nextCursor, and 
           return jsonRes(500, { error: { code: 'INTERNAL_ERROR' } });
         }
         if (aid === authorB) {
+          if (failAuthor) return jsonRes(500, { error: { code: 'INTERNAL_ERROR' } });
           return jsonRes(200, {
             items: [{ id: postB, author: { id: authorB, displayName: 'Author B' }, body: 'B post', image: null, createdAt: '2026-11-28T10:00:00Z', editedAt: null, commentCount: 0, reactions: [], mine: false }],
             nextCursor: null,
@@ -971,33 +973,101 @@ test('search + authorId reset cursor, failed reset clears stale nextCursor, and 
   await signInHarness(h);
   assert.equal(h.doc.getElementById('load-more-button').hidden, false);
 
-  // Failed reset search must clear nextCursor & hide loadMoreButton immediately
+  // Starting a different search removes the old results and their cursor.
   failSearch = true;
   const searchInput = h.doc.getElementById('feed-search-input');
   searchInput.value = 'boom';
   searchInput.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  assert.equal(Boolean(h.doc.getElementById(`post-${postA}`)), false, 'old rows must clear as the search starts');
   await flush();
   assert.equal(h.doc.getElementById('load-more-button').hidden, true);
   assert.equal(h.doc.getElementById('feed-status').dataset.statusKey, 'feedError');
+  assert.equal(Boolean(h.doc.getElementById(`post-${postA}`)), false);
 
-  // Clear failSearch so combined q + authorId succeeds and removes postA
+  // Retry the current search, then simulate a refresh failure in that same scope.
   failSearch = false;
-  // Open comments on postA, open Author B modal from comment card, filter by Author B -> postA disappears & focus stays connected on author-filter-clear
+  h.doc.getElementById('refresh-button').click();
+  await flush();
   const cardA = h.doc.getElementById(`post-${postA}`);
+  assert.ok(cardA);
+  failSearch = true;
+  h.doc.getElementById('refresh-button').click();
+  await flush();
+  assert.equal(h.doc.getElementById(`post-${postA}`), cardA);
+  failSearch = false;
+
+  // Filtering from the author's comments removes the old result and moves focus.
   cardA.querySelector('[data-action="comments"]').click();
   await flush();
   const commentTrigger = cardA.querySelector('.comment-card .author-trigger');
   commentTrigger.click();
   await flush();
+  failAuthor = true;
   h.doc.getElementById('author-dialog-filter').click();
   await flush();
-  assert.equal(h.doc.getElementById(`post-${postA}`), null);
+  assert.equal(Boolean(h.doc.getElementById(`post-${postA}`)), false);
+  assert.equal(h.doc.getElementById('feed-status').dataset.statusKey, 'feedError');
   assert.equal(h.doc.activeElement.isConnected, true);
   assert.equal(h.doc.activeElement, h.doc.getElementById('author-filter-clear'));
 
   // Combined q + authorId query sends both params with no stale cursor
   const combinedCall = h.requests.find((r) => r.url.includes(`authorId=${authorB}`) && r.url.includes('q=boom') && !r.url.includes('cursor='));
   assert.ok(combinedCall, 'expected combined authorId + q request without stale cursor');
+
+  failAuthor = false;
+  h.doc.getElementById('refresh-button').click();
+  await flush();
+  assert.ok(h.doc.getElementById(`post-${postB}`));
+});
+
+test('creating a post does not replace results or errors for a search started while posting', async () => {
+  const author = { id: '11111111-1111-1111-1111-111111111111', displayName: 'An' };
+  const post = {
+    id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', author, body: 'New post', image: null,
+    createdAt: '2026-11-28T10:00:00Z', editedAt: null, commentCount: 0, reactions: [], mine: true,
+  };
+  let finishPost;
+  let saved = false;
+  const posting = new Promise((resolve) => { finishPost = resolve; });
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: author, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url === '/api/social/v1/posts' && init.method === 'POST') {
+        await posting;
+        saved = true;
+        return jsonRes(201, post);
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        if (new URL(url, 'https://example.test').searchParams.get('q')) {
+          return jsonRes(503, { error: { code: 'TEMPORARY_FAILURE' } });
+        }
+        return jsonRes(200, { items: saved ? [post] : [], nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await signInHarness(h);
+  h.doc.getElementById('post-body').value = post.body;
+  h.doc.getElementById('post-submit').click();
+  await flush();
+  const search = h.doc.getElementById('feed-search-input');
+  search.value = 'unrelated';
+  search.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  await flush();
+  assert.equal(h.doc.getElementById('feed-status').dataset.statusKey, 'feedError');
+
+  finishPost();
+  await flush();
+  assert.equal(saved, true);
+  assert.equal(Boolean(h.doc.getElementById(`post-${post.id}`)), false);
+  assert.equal(h.doc.getElementById('feed-status').dataset.statusKey, 'feedError');
+
+  h.doc.getElementById('feed-search-clear').click();
+  await flush();
+  assert.ok(h.doc.getElementById(`post-${post.id}`));
 });
 
 test('author modal handles 404/500, 401 session expiry, and Escape cancel ignoring stale fetch resolution', async () => {

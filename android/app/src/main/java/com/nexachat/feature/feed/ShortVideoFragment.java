@@ -14,6 +14,7 @@ import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
+import android.widget.ScrollView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
@@ -43,6 +44,8 @@ import okhttp3.OkHttpClient;
 @AndroidEntryPoint
 public final class ShortVideoFragment extends Fragment {
     private static final int PAGE_SIZE = 12;
+    private static final int COMPACT_WIDTH_DP = 360;
+    private static final int COMPACT_HEIGHT_DP = 440;
 
     @Inject FeedRepository repository;
     @Inject TokenStore tokenStore;
@@ -86,8 +89,7 @@ public final class ShortVideoFragment extends Fragment {
                 if (accessDenied) {
                     clearClip(R.string.short_video_unavailable);
                 } else {
-                    binding.clipStatus.setText(R.string.feed_video_failed);
-                    binding.clipStatus.setVisibility(View.VISIBLE);
+                    showStatus(R.string.feed_video_failed);
                 }
             }
         });
@@ -121,12 +123,47 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void arrangeBody() {
-        if (getResources().getConfiguration().orientation != Configuration.ORIENTATION_LANDSCAPE) return;
-        binding.clipBody.setOrientation(LinearLayout.HORIZONTAL);
-        binding.clipStage.setLayoutParams(
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1.3f));
-        binding.clipDetails.setLayoutParams(
-                new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        Configuration config = getResources().getConfiguration();
+        if (config.screenWidthDp < COMPACT_WIDTH_DP && config.screenHeightDp < COMPACT_HEIGHT_DP) {
+            arrangeScrollableBody(config.screenHeightDp);
+        } else if (config.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+            binding.clipBody.setOrientation(LinearLayout.HORIZONTAL);
+            arrangeLandscapeColumn(binding.clipStage, 1.3f);
+            arrangeLandscapeColumn(binding.clipSide, 1f);
+        }
+    }
+
+    private void arrangeScrollableBody(int heightDp) {
+        LinearLayout root = (LinearLayout) binding.getRoot();
+        LinearLayout body = binding.clipBody;
+        int position = root.indexOfChild(body);
+        ViewGroup.LayoutParams viewportSize = body.getLayoutParams();
+        ScrollView viewport = new ScrollView(requireContext());
+        viewport.setFillViewport(true);
+        root.removeViewAt(position);
+        root.addView(viewport, position, viewportSize);
+        viewport.addView(body, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+
+        float density = getResources().getDisplayMetrics().density;
+        arrangeCompactRow(binding.clipStage, Math.round(Math.max(96, heightDp / 2f) * density));
+        arrangeCompactRow(binding.clipDetails, Math.round(72 * density));
+        arrangeCompactRow(binding.clipSide, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    private static void arrangeCompactRow(View view, int height) {
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) view.getLayoutParams();
+        params.height = height;
+        params.weight = 0f;
+        view.setLayoutParams(params);
+    }
+
+    private static void arrangeLandscapeColumn(View view, float weight) {
+        LinearLayout.LayoutParams params = (LinearLayout.LayoutParams) view.getLayoutParams();
+        params.width = 0;
+        params.height = ViewGroup.LayoutParams.MATCH_PARENT;
+        params.weight = weight;
+        view.setLayoutParams(params);
     }
 
     @SuppressLint("ClickableViewAccessibility")
@@ -212,7 +249,8 @@ public final class ShortVideoFragment extends Fragment {
     private void loadPage() {
         loading = true;
         String cursor = nextCursor;
-        clearClip(R.string.short_video_loading);
+        if (visible == null) clearClip(R.string.short_video_loading);
+        else showPagingStatus(R.string.short_video_loading);
         requests.add(repository.listShortVideos(PAGE_SIZE, cursor)
                 .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
                 .subscribe(page -> {
@@ -228,17 +266,41 @@ public final class ShortVideoFragment extends Fragment {
                         index = firstNew;
                         selected = clipIds.get(index);
                         validateSelected();
-                    } else if (selected != null && !canLoadMore) {
-                        validateSelected();
-                    } else {
+                    } else if (!canLoadMore && selected != null) {
+                        if (visible == null) validateSelected();
+                        else confirmLastClip();
+                    } else if (visible == null) {
                         clearClip(R.string.short_video_empty);
+                    } else {
+                        showPagingStatus(0);
                     }
-                }, error -> requestFailed(error, this::loadPage)));
+                }, error -> requestFailed(error, this::loadPage, true)));
+    }
+
+    private void confirmLastClip() {
+        FeedRepository.Post playing = visible;
+        if (playing == null) return;
+        loading = true;
+        showPagingStatus(R.string.short_video_loading);
+        requests.add(repository.getPost(playing.id()).subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(post -> {
+                    loading = false;
+                    if (!ShortVideoLinks.eligible(post) || !playing.id().equalsIgnoreCase(post.id())
+                            || !playing.video().url().equals(post.video().url())) {
+                        clearClip(R.string.short_video_unavailable);
+                    } else if (visible != null) {
+                        revealClip(post);
+                        showPagingStatus(R.string.short_video_end);
+                    } else {
+                        renderPaging();
+                    }
+                }, error -> requestFailed(error, this::confirmLastClip, true)));
     }
 
     private void validateSelected() {
         String id = selected;
-        if (id == null) return;
+        if (id == null || loading) return;
         loading = true;
         clearClip(R.string.short_video_loading);
         requests.add(repository.getPost(id).subscribeOn(Schedulers.io())
@@ -294,8 +356,7 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipAuthor.setVisibility(View.GONE);
         binding.clipCaption.setText(null);
         binding.clipCaption.setVisibility(View.GONE);
-        binding.clipStatus.setText(message);
-        binding.clipStatus.setVisibility(View.VISIBLE);
+        showStatus(message);
         binding.clipShare.setEnabled(false);
         binding.clipOriginal.setEnabled(false);
         binding.clipPlayPause.setVisibility(View.GONE);
@@ -311,11 +372,28 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipNext.setEnabled(!loading && (index + 1 < clipIds.size() || canLoadMore));
     }
 
-    private void requestFailed(Throwable error) {
-        requestFailed(error, this::load);
+    private void showStatus(int message) {
+        binding.clipStatus.setText(message);
+        binding.clipStatus.setVisibility(View.VISIBLE);
     }
 
-    private void requestFailed(Throwable error, Runnable retry) {
+    private void showPagingStatus(int message) {
+        binding.clipReload.setVisibility(View.GONE);
+        if (binding.clipPlaybackRetry.getVisibility() == View.VISIBLE) {
+            showStatus(R.string.feed_video_failed);
+        } else if (message == 0) {
+            binding.clipStatus.setVisibility(View.GONE);
+        } else {
+            showStatus(message);
+        }
+        renderPaging();
+    }
+
+    private void requestFailed(Throwable error) {
+        requestFailed(error, this::load, false);
+    }
+
+    private void requestFailed(Throwable error, Runnable retry, boolean paging) {
         loading = false;
         if (error instanceof FeedApiException failure) {
             if (failure.getStatus() == 401) {
@@ -327,7 +405,8 @@ public final class ShortVideoFragment extends Fragment {
                 return;
             }
         }
-        clearClip(R.string.feed_error);
+        if (paging && visible != null) showPagingStatus(R.string.short_video_paging_failed);
+        else clearClip(R.string.feed_error);
         showAction(R.string.action_retry, retry);
     }
 
