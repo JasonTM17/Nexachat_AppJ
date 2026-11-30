@@ -2,8 +2,12 @@
 <resources>
     <string name="clip_https_deep_link_pattern" translatable="false">https://nexachat.io.vn/social/clip/{clipPostId}</string>
     <string name="short_video_title">Short videos</string>
-    <string name="short_video_previous">Previous</string>
-    <string name="short_video_next">Next</string>
+    <string name="short_video_player">Short video player</string>
+    <string name="short_video_previous">Previous video</string>
+    <string name="short_video_next">Next video</string>
+    <string name="short_video_swipe_hint">Swipe up or down to change videos</string>
+    <string name="short_video_swipe_next">Swipe up for the next video</string>
+    <string name="short_video_swipe_previous">Swipe down for the previous video</string>
     <string name="short_video_send_chat">Send in chat</string>
     <string name="short_video_original">Original post</string>
     <string name="short_video_loading">Loading short videos…</string>

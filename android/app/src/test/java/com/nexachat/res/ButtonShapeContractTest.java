@@ -15,10 +15,10 @@ import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
 /**
- * Pill-button contract: every button in the app renders fully rounded.
- * The square shape lives in {@code ShapeAppearance.NexaChat.Button}, applied by
+ * Shared button contract for the NexaChat controls.
+ * The shape lives in {@code ShapeAppearance.NexaChat.Button}, applied by
  * the {@code Widget.NexaChat.Button*} styles the themes route through
- * {@code materialButtonStyle} and friends. A layout must not re-round a button
+ * {@code materialButtonStyle} and related attributes. A layout must not override it
  * with {@code app:cornerRadius} or a raw {@code Widget.Material3.Button.*} style,
  * and icon buttons keep the bounded ripple, never the borderless circle.
  */
@@ -61,13 +61,21 @@ public final class ButtonShapeContractTest {
     }
 
     @Test
-    public void buttonShapeAppearanceIsPill() throws Exception {
+    public void buttonShapeAppearanceUsesTheEightDpCorner() throws Exception {
         Element shape = style(parse("values/shapes.xml"), "ShapeAppearance.NexaChat.Button");
-        assertEquals("@dimen/corner_full", item(shape, "cornerSize"));
+        assertEquals("@dimen/corner_md", item(shape, "cornerSize"));
     }
 
     @Test
-    public void nexaChatButtonStylesPinTheSquareShape() throws Exception {
+    public void filledTextFieldsUseTheSameCornerAsButtons() throws Exception {
+        Element field = style(parse("values/styles_nexachat.xml"), "Widget.NexaChat.TextInputLayout");
+        for (String corner : List.of("TopStart", "TopEnd", "BottomStart", "BottomEnd")) {
+            assertEquals("@dimen/corner_md", item(field, "boxCornerRadius" + corner));
+        }
+    }
+
+    @Test
+    public void nexaChatButtonStylesPinTheSharedShape() throws Exception {
         Document styles = parse("values/styles_nexachat.xml");
         NodeList all = styles.getElementsByTagName("style");
         int buttonStyles = 0;
@@ -79,9 +87,9 @@ public final class ButtonShapeContractTest {
                 continue;
             }
             buttonStyles++;
-            assertEquals(name + " must pin the pill shape",
+            assertEquals(name + " must pin the shared shape",
                     BUTTON_SHAPE, item(style, "shapeAppearance"));
-            assertEquals(name + " must not override the pill corners",
+            assertEquals(name + " must use the shared corner radius",
                     "", item(style, "cornerRadius"));
         }
         assertTrue("no NexaChat button styles found", buttonStyles >= 5);
@@ -216,7 +224,7 @@ public final class ButtonShapeContractTest {
                 "Widget.NexaChat.MaterialCalendar.YearNavigationButton",
                 "Widget.NexaChat.MaterialTimePicker.Button",
                 "Widget.NexaChat.MaterialTimePicker.ImageButton"}) {
-            assertEquals(name + " must pin the pill shape",
+            assertEquals(name + " must pin the shared shape",
                     BUTTON_SHAPE, item(style(styles, name), "shapeAppearance"));
         }
     }
@@ -224,10 +232,10 @@ public final class ButtonShapeContractTest {
     @Test
     public void dialogContainersUseTheDesignRadius() throws Exception {
         Document shapes = parse("values/shapes.xml");
-        assertEquals("ShapeAppearance.NexaChat.ExtraLarge",
+        assertEquals("ShapeAppearance.NexaChat.Large",
                 style(shapes, "ShapeAppearance.NexaChat.Dialog").getAttribute("parent"));
-        assertEquals("@dimen/corner_xl",
-                item(style(shapes, "ShapeAppearance.NexaChat.ExtraLarge"), "cornerSize"));
+        assertEquals("@dimen/corner_lg",
+                item(style(shapes, "ShapeAppearance.NexaChat.Large"), "cornerSize"));
         Document styles = parse("values/styles_nexachat.xml");
         assertEquals("@style/ShapeAppearance.NexaChat.Dialog",
                 item(style(styles, "MaterialAlertDialog.NexaChat"), "shapeAppearance"));

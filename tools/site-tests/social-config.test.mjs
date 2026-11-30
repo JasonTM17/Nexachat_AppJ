@@ -138,7 +138,8 @@ test('the social page keeps interactive panels behind the config arbiter and wir
   assert.match(html, /<section class="card announcement-card" id="announcement-card"[^>]*hidden>/);
   assert.match(html, /<section class="card unavailable-card" id="unavailable-panel"[^>]*hidden>/);
   assert.match(html, /<section class="card auth-card" id="signed-out-panel"[^>]*hidden>/);
-  assert.match(html, /<input class="text-input media-input" id="post-media" type="file" accept="image\/jpeg,image\/png,image\/webp,video\/mp4">/);
+  assert.match(html, /<div class="workspace" id="workspace" hidden>/);
+  assert.match(html, /<input [^>]*id="post-media"[^>]*accept="image\/jpeg,image\/png,image\/webp,video\/mp4"[^>]*aria-describedby="media-help">/);
 
   const extractFunction = (name) => {
     const match = app.match(new RegExp(`function ${name}\\(\\) \\{[\\s\\S]*?\\n\\}`));
@@ -147,10 +148,11 @@ test('the social page keeps interactive panels behind the config arbiter and wir
   };
 
   const surface = extractFunction('applySurfaceState');
-  assert.match(surface, /els\.signedOut\.hidden = true/);
-  assert.match(surface, /els\.session\.hidden = true/);
-  assert.match(surface, /els\.composer\.hidden = true/);
-  assert.match(surface, /els\.feedPanel\.hidden = true/);
+  assert.match(surface, /const member = enabled && Boolean\(account\)/);
+  assert.match(surface, /els\.signedOut\.hidden = !enabled \|\| member/);
+  for (const panel of ['workspace', 'session', 'composer', 'feedPanel']) {
+    assert.match(surface, new RegExp(`els\\.${panel}\\.hidden = !member`));
+  }
   assert.match(surface, /surfaceState === 'disabled' \? 'socialDisabled'/);
   assert.match(surface, /surfaceState === 'unavailable' \? 'configUnavailable'/);
 

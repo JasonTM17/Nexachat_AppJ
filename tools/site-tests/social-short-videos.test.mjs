@@ -119,6 +119,50 @@ test('a playable short survives paging, retry and a final access check without r
   assert.equal(h.requests.filter((path) => path === `/videos/${mediaId}`).length, 1);
 });
 
+test('only a single-pointer vertical swipe pages the short-video viewer', async () => {
+  let pages = 0;
+  const h = viewer(() => {
+    pages += 1;
+    return { items: [], nextCursor: null };
+  });
+  await flush();
+
+  const stage = h.control('stage');
+  const point = (identifier, clientX, clientY) => ({ identifier, clientX, clientY });
+  const touch = (name, touches, changedTouches = []) =>
+    stage.dispatchEvent(Object.assign(new Event(name), { touches, changedTouches }));
+  const start = point(0, 40, 180);
+
+  touch('touchstart', [start]);
+  touch('touchend', [], [point(0, 180, 100)]);
+  await flush();
+  assert.equal(pages, 0);
+
+  touch('touchstart', [start]);
+  touch('touchcancel', [], [start]);
+  touch('touchend', [], [point(0, 40, 100)]);
+  await flush();
+  assert.equal(pages, 0);
+
+  touch('touchstart', [start, point(1, 80, 200)]);
+  touch('touchend', [point(1, 80, 200)], [point(0, 40, 80)]);
+  await flush();
+  assert.equal(pages, 0);
+
+  touch('touchstart', [start]);
+  h.control('dialog').dispatchEvent(Object.assign(new Event('touchstart'), {
+    touches: [start, point(1, 80, 420)],
+  }));
+  touch('touchend', [], [point(0, 40, 100)]);
+  await flush();
+  assert.equal(pages, 0);
+
+  touch('touchstart', [start]);
+  touch('touchend', [], [point(0, 40, 100)]);
+  await flush();
+  assert.equal(pages, 1);
+});
+
 test('an unavailable clip feed removes the previously loaded media and actions', async () => {
   const h = viewer(() => { throw Object.assign(new Error('unavailable'), { status: 403 }); });
   await flush();

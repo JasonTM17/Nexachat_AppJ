@@ -19,13 +19,9 @@ const THEME_KEY = 'social.theme';
 const TEXT = {
   vi: {
     skip: 'Bỏ qua đến nội dung',
-    android: 'Tải Android',
-    eyebrow: 'Bảng tin NexaChat',
-    title: 'Chia sẻ công khai với tài khoản NexaChat của bạn.',
-    titleCompact: 'NexaChat Social',
-    leadCompact: 'Chia sẻ công khai với các tài khoản NexaChat.',
-    lead: 'Đăng bài, ảnh hoặc video, bình luận, chỉnh sửa, tìm kiếm và cảm xúc. Bài viết hiển thị với mọi tài khoản NexaChat và không được mã hóa đầu cuối.',
-    publicBadge: 'Công khai · Không E2EE',
+    android: 'Tải NexaChat cho Android',
+    title: 'NexaChat Social',
+    lead: 'Xem bảng tin, chia sẻ ghi chú 24 giờ và khám phá video ngắn bằng tài khoản NexaChat.',
     signinTitle: 'Đăng nhập',
     signinHelp: 'Dùng số điện thoại hoặc email đã xác minh cùng mật khẩu NexaChat của bạn.',
     identifier: 'Số điện thoại hoặc email đã xác minh',
@@ -40,7 +36,7 @@ const TEXT = {
     signingOut: 'Đang đăng xuất…',
     signedOut: 'Đã đăng xuất trên trình duyệt này.',
     signoutUnconfirmed: 'Đã đăng xuất cục bộ, nhưng máy chủ chưa xác nhận thu hồi phiên.',
-    composerTitle: 'Bài viết mới',
+    composerTitle: 'Viết bài',
     composerLabel: 'Nội dung bài viết',
     composerPlaceholder: 'Chia sẻ suy nghĩ hoặc cập nhật với cộng đồng…',
     mediaLabel: 'Ảnh hoặc video',
@@ -69,7 +65,7 @@ const TEXT = {
     postFailed: 'Không đăng được bài. Thử lại khi bạn sẵn sàng.',
     postEmpty: 'Viết nội dung trước khi đăng.',
     postTooLong: 'Bài viết không được vượt quá 1000 ký tự.',
-    disclosure: 'Bài viết hiển thị với mọi tài khoản NexaChat và không được mã hóa.',
+    disclosure: 'Mọi tài khoản NexaChat đều có thể xem bài viết. Bài viết không được mã hóa đầu cuối.',
     feedTitle: 'Bảng tin',
     refresh: 'Làm mới',
     loadMore: 'Tải thêm',
@@ -144,23 +140,14 @@ const TEXT = {
     filterByAuthor: 'Xem bài viết của tác giả',
     themeToDark: 'Chuyển sang giao diện tối',
     themeToLight: 'Chuyển sang giao diện sáng',
-    contextTitle: 'Ai xem được bảng tin?',
-    contextBody: 'Mọi tài khoản NexaChat đều có thể đọc bài viết công khai trong bảng tin.',
-    chatTitle: 'Trò chuyện riêng',
-    chatBody: 'Mở ứng dụng Android NexaChat để xem và tiếp tục cuộc trò chuyện riêng.',
-    openChat: 'Tải NexaChat cho Android',
     downloadHash: '/download.html#lang-vi',
     locale: 'vi-VN',
   },
   en: {
     skip: 'Skip to content',
-    android: 'Get Android',
-    eyebrow: 'NexaChat Social',
-    title: 'Share publicly with your NexaChat account.',
-    titleCompact: 'NexaChat Social',
-    leadCompact: 'Share publicly with NexaChat accounts.',
-    lead: 'Post text, photos, or videos, edit, search, comment, react, and report. Posts are visible to every NexaChat account and are not end-to-end encrypted.',
-    publicBadge: 'Public · Not E2EE',
+    android: 'Get NexaChat for Android',
+    title: 'NexaChat Social',
+    lead: 'Catch up on the feed, share 24-hour notes and watch short videos with your NexaChat account.',
     signinTitle: 'Sign in',
     signinHelp: 'Use your NexaChat phone number or verified email with your password.',
     identifier: 'Phone number or verified email',
@@ -175,7 +162,7 @@ const TEXT = {
     signingOut: 'Signing out…',
     signedOut: 'Signed out in this browser.',
     signoutUnconfirmed: 'Signed out locally, but the server did not confirm session revocation.',
-    composerTitle: 'New post',
+    composerTitle: 'Write a post',
     composerLabel: 'Post body',
     composerPlaceholder: 'Share a thought or update with the community…',
     mediaLabel: 'Photo or video',
@@ -204,7 +191,7 @@ const TEXT = {
     postFailed: 'Could not create the post. Try again when ready.',
     postEmpty: 'Write something before posting.',
     postTooLong: 'Post cannot exceed 1000 characters.',
-    disclosure: 'Posts are visible to NexaChat accounts and are not encrypted.',
+    disclosure: 'Every NexaChat account can see your post. Posts are not end-to-end encrypted.',
     feedTitle: 'Feed',
     refresh: 'Refresh',
     loadMore: 'Load more',
@@ -279,11 +266,6 @@ const TEXT = {
     filterByAuthor: 'Filter by author',
     themeToDark: 'Switch to dark theme',
     themeToLight: 'Switch to light theme',
-    contextTitle: 'Who can see the feed?',
-    contextBody: 'Every NexaChat account can read public posts in the feed.',
-    chatTitle: 'Private chat',
-    chatBody: 'Open the NexaChat Android app to view and continue private conversations.',
-    openChat: 'Get NexaChat for Android',
     downloadHash: '/download.html#lang-en',
     locale: 'en-US',
   },
@@ -361,12 +343,18 @@ function setStatus(element, key, info = false) {
 // either way, because it usually explains the state.
 function applySurfaceState() {
   const enabled = surfaceState === 'enabled';
-  notesPanel.setEnabled(enabled && Boolean(account));
-  shortVideos.setEnabled(enabled && Boolean(account) && featureConfig?.shortVideosVisible !== false);
-  // 'loading' keeps every panel hidden too: the unavailable card only
-  // appears once the config resolves to a terminal off state, so the
-  // boot window never flashes a misleading empty notice.
-  els.unavailablePanel.hidden = enabled || surfaceState === 'loading';
+  const member = enabled && Boolean(account);
+  const loading = surfaceState === 'loading';
+  notesPanel.setEnabled(member);
+  shortVideos.setEnabled(member && featureConfig?.shortVideosVisible !== false);
+  els.welcome.hidden = member;
+  els.welcomeLoading.hidden = !loading;
+  els.workspace.hidden = !member;
+  els.unavailablePanel.hidden = enabled || loading;
+  els.signedOut.hidden = !enabled || member;
+  els.session.hidden = !member;
+  els.composer.hidden = !member;
+  els.feedPanel.hidden = !member;
   if (!enabled) {
     if (surfaceState === 'disabled') {
       editingPosts.clear();
@@ -374,17 +362,9 @@ function applySurfaceState() {
     }
     setStatus(els.unavailableBody, surfaceState === 'disabled' ? 'socialDisabled'
       : surfaceState === 'unavailable' ? 'configUnavailable' : '');
-    els.signedOut.hidden = true;
-    els.session.hidden = true;
-    els.composer.hidden = true;
-    els.feedPanel.hidden = true;
     return;
   }
   setStatus(els.unavailableBody, '');
-  els.feedPanel.hidden = false;
-  els.signedOut.hidden = Boolean(account);
-  els.session.hidden = !account;
-  els.composer.hidden = !account;
 }
 
 function renderAnnouncement() {
@@ -502,11 +482,7 @@ function applyLanguage() {
   env.document.documentElement.lang = lang;
   notesPanel.setLanguage(lang);
   shortVideos.setLanguage(lang);
-  const signedIn = Boolean(account);
-  els.mainLayout.classList.toggle('signed-in', signedIn);
   applyVideoGate();
-  els.heroTitle.dataset.i18n = signedIn ? 'titleCompact' : 'title';
-  els.heroLead.dataset.i18n = signedIn ? 'leadCompact' : 'lead';
   for (const node of env.document.querySelectorAll('[data-i18n]')) {
     node.textContent = t(node.dataset.i18n);
   }
@@ -531,7 +507,7 @@ function applyLanguage() {
     els.reportDetails.placeholder = t('reportDetailsPlaceholder');
   }
   els.downloadLink.href = t('downloadHash');
-  els.openChatLink.href = t('downloadHash');
+  els.homeLink.href = lang === 'en' ? '/#lang-en' : '/';
   els.viButton.setAttribute('aria-pressed', String(lang === 'vi'));
   els.enButton.setAttribute('aria-pressed', String(lang === 'en'));
   updateThemeToggleUi();
@@ -539,11 +515,7 @@ function applyLanguage() {
   updateReportDetailsCounter();
   renderAuthorFilterChip();
   if (account) {
-    const name = displayName(account);
-    els.sessionUser.textContent = t('signedInAs', { name });
-    if (els.composerAuthorName) {
-      els.composerAuthorName.textContent = name;
-    }
+    els.sessionUser.textContent = t('signedInAs', { name: displayName(account) });
   }
   renderAnnouncement();
   reconcileFeed();
@@ -1023,9 +995,6 @@ function updateUserIdentityChrome() {
   }
   const name = displayName(account);
   els.sessionUser.textContent = t('signedInAs', { name });
-  if (els.composerAuthorName) {
-    els.composerAuthorName.textContent = name;
-  }
   if (els.sessionAvatar) {
     els.sessionAvatar.replaceChildren(createAvatarNode(account, 'avatar-sm'));
   }
@@ -1083,6 +1052,7 @@ function clearSocialState() {
   applySurfaceState();
   els.refreshButton.hidden = true;
   els.loadMoreButton.hidden = true;
+  els.composerDetails.open = false;
   els.postBody.value = '';
   els.postBody.disabled = false;
   els.postMedia.disabled = false;
@@ -2783,10 +2753,8 @@ async function submitPost() {
     els.postBody.value = '';
     clearMediaSelection();
     updatePostCounter();
-    if (focusedPostId || authorFilter || searchQuery) {
-      setStatus(els.composerStatus, 'postPublished', true);
-    } else {
-      setStatus(els.composerStatus, '');
+    setStatus(els.composerStatus, 'postPublished', true);
+    if (!(focusedPostId || authorFilter || searchQuery)) {
       posts = [post].concat(posts.filter((item) => item.id !== post.id));
       setStatus(els.feedStatus, '');
       reconcileFeed();
@@ -2826,7 +2794,12 @@ async function signIn(event) {
   setStatus(els.loginStatus, '');
   try {
     const payload = await client.login(identifier, password);
+    const focused = env.document.activeElement;
+    const focusIsLeaving = !focused || focused === env.document.body || els.signedOut.contains(focused);
     setSignedIn(payload.user || null);
+    if (focusIsLeaving && !els.workspace.hidden) {
+      els.feedTitle.focus();
+    }
     await loadFeed(true);
   } catch (error) {
     if (error instanceof SocialApiError && error.payload && error.payload.error
@@ -2849,6 +2822,9 @@ async function signOut() {
   els.logoutButton.textContent = t('signingOut');
   const revoke = client.logout();
   clearSocialState();
+  if (!els.signedOut.hidden) {
+    els.loginIdentifier.focus();
+  }
   const result = await revoke;
   els.logoutButton.disabled = false;
   els.logoutButton.textContent = t('signout');
@@ -2950,8 +2926,11 @@ export function initSocialApp(overrides = {}) {
     themeToggle: $('theme-toggle'),
     themeIconMoon: $('theme-icon-moon'),
     themeIconSun: $('theme-icon-sun'),
+    homeLink: $('home-link'),
     downloadLink: $('download-link'),
-    openChatLink: $('open-chat-link'),
+    welcome: $('welcome'),
+    welcomeLoading: $('social-loading'),
+    workspace: $('workspace'),
     signedOut: $('signed-out-panel'),
     session: $('session-panel'),
     composer: $('composer-panel'),
@@ -2964,7 +2943,7 @@ export function initSocialApp(overrides = {}) {
     sessionUser: $('session-user'),
     logoutButton: $('logout-button'),
     composerAvatar: $('composer-avatar'),
-    composerAuthorName: $('composer-author-name'),
+    composerDetails: $('composer-details'),
     postBody: $('post-body'),
     postMedia: $('post-media'),
     mediaSelected: $('media-selected'),
@@ -2981,6 +2960,7 @@ export function initSocialApp(overrides = {}) {
     authorFilterChip: $('author-filter-chip'),
     authorFilterLabel: $('author-filter-label'),
     authorFilterClear: $('author-filter-clear'),
+    feedTitle: $('feed-title'),
     feedStatus: $('feed-status'),
     feedList: $('feed-list'),
     loadMoreButton: $('load-more-button'),
@@ -2998,9 +2978,6 @@ export function initSocialApp(overrides = {}) {
     authorDialogStatus: $('author-dialog-status'),
     authorDialogClose: $('author-dialog-close'),
     authorDialogFilter: $('author-dialog-filter'),
-    mainLayout: $('main'),
-    heroTitle: $('social-title'),
-    heroLead: $('social-lead'),
     announcementCard: $('announcement-card'),
     announcementTitle: $('announcement-title'),
     announcementBody: $('announcement-body'),
@@ -3069,7 +3046,12 @@ export function initSocialApp(overrides = {}) {
   }
   els.loginForm.addEventListener('submit', (event) => void signIn(event));
   els.logoutButton.addEventListener('click', () => void signOut());
-  els.postBody.addEventListener('input', updatePostCounter);
+  els.postBody.addEventListener('input', () => {
+    updatePostCounter();
+    if (els.composerStatus.dataset.statusKey === 'postPublished') {
+      setStatus(els.composerStatus, '');
+    }
+  });
   els.postMedia.addEventListener('change', updateMediaSelection);
   els.mediaRemove.addEventListener('click', () => {
     clearMediaSelection();

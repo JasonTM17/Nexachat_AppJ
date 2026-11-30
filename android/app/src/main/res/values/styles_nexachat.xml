@@ -108,7 +108,7 @@
         <item name="rippleColor">@color/nexa_button_ripple</item>
     </style>
 
-    <!-- Square outlined button in the error colour: destructive but not shouting. -->
+    <!-- Keep the standard control shape for outlined destructive actions. -->
     <style name="Widget.NexaChat.Button.Destructive" parent="Widget.NexaChat.Button.Outlined">
         <item name="shapeAppearance">@style/ShapeAppearance.NexaChat.Button</item>
         <item name="strokeColor">?attr/colorError</item>
@@ -175,10 +175,10 @@
 
     <style name="Widget.NexaChat.TextInputLayout" parent="Widget.Material3.TextInputLayout.FilledBox">
         <item name="boxBackgroundColor">@color/colorSurfaceContainerHigh</item>
-        <item name="boxCornerRadiusTopStart">@dimen/corner_lg</item>
-        <item name="boxCornerRadiusTopEnd">@dimen/corner_lg</item>
-        <item name="boxCornerRadiusBottomStart">@dimen/corner_lg</item>
-        <item name="boxCornerRadiusBottomEnd">@dimen/corner_lg</item>
+        <item name="boxCornerRadiusTopStart">@dimen/corner_md</item>
+        <item name="boxCornerRadiusTopEnd">@dimen/corner_md</item>
+        <item name="boxCornerRadiusBottomStart">@dimen/corner_md</item>
+        <item name="boxCornerRadiusBottomEnd">@dimen/corner_md</item>
         <item name="boxStrokeWidth">0dp</item>
         <item name="boxStrokeWidthFocused">@dimen/focus_stroke_width</item>
         <item name="android:minHeight">56dp</item>
@@ -228,14 +228,11 @@
         <item name="startIconTint">?attr/colorOnSurfaceVariant</item>
     </style>
 
-    <!-- One dialog look: 24dp container, Inter type, square buttons.
-         Every MaterialAlertDialogBuilder re-wraps the context in the
-         materialAlertDialogTheme overlay, so the button-bar styles must be
-         repointed inside the overlay or the Material defaults re-round them. -->
     <style name="Widget.NexaChat.TextInputLayout.Dialog" parent="Widget.NexaChat.TextInputLayout">
         <item name="boxBackgroundColor">@color/colorSurfaceContainerLowest</item>
     </style>
 
+    <!-- The alert-dialog overlay supplies the shared 12dp container and button styles. -->
     <style name="MaterialAlertDialog.NexaChat" parent="MaterialAlertDialog.Material3">
         <item name="shapeAppearance">@style/ShapeAppearance.NexaChat.Dialog</item>
     </style>

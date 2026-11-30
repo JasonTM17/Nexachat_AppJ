@@ -4,13 +4,10 @@ import static com.nexachat.feature.feed.ShortVideoLinks.ARG_POST_ID;
 import static com.nexachat.feature.feed.ShortVideoLinks.ARG_RETURN_POST_ID;
 import static com.nexachat.feature.feed.ShortVideoLinks.ARG_SHARE_LINK;
 
-import android.annotation.SuppressLint;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.res.Configuration;
 import android.os.Bundle;
-import android.view.GestureDetector;
-import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.LinearLayout;
@@ -19,6 +16,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
+import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
@@ -53,8 +51,7 @@ public final class ShortVideoFragment extends Fragment {
     @Inject OkHttpClient client;
 
     private final CompositeDisposable requests = new CompositeDisposable();
-    // Only retain IDs between selections. The selected metadata is fetched under the current session.
-    private final List<String> clipIds = new ArrayList<>();
+    private ClipHistory history;
     private FragmentShortVideoBinding binding;
     private FeedVideoController player;
     private InboxViewModel inbox;
@@ -62,10 +59,9 @@ public final class ShortVideoFragment extends Fragment {
     private String selected;
     private FeedRepository.Post waitingForMedia;
     private FeedRepository.Post visible;
-    private String nextCursor;
     private int index = -1;
-    private boolean canLoadMore = true;
     private boolean loading;
+    private boolean signedIn;
 
     public ShortVideoFragment() {
         super(R.layout.fragment_short_video);
@@ -94,24 +90,24 @@ public final class ShortVideoFragment extends Fragment {
                 }
             }
         });
-        inbox = new ViewModelProvider(this).get(InboxViewModel.class);
+        ViewModelProvider models = new ViewModelProvider(this);
+        inbox = models.get(InboxViewModel.class);
+        history = models.get(ClipHistory.class);
         String initial = state == null ? selected : state.getString(ARG_POST_ID);
         if (initial == null && getArguments() != null) initial = getArguments().getString(ARG_POST_ID);
         selected = ShortVideoLinks.normalizePostId(initial);
         if (initial != null && selected == null) {
-            canLoadMore = false;
+            history.canLoadMore = false;
         }
-        if (selected != null && clipIds.isEmpty()) {
-            clipIds.add(selected);
-            index = 0;
+        if (selected != null) {
+            if (history.ids.isEmpty()) history.ids.add(selected);
+            index = history.ids.indexOf(selected);
         }
         arrangeBody();
-        setupSwipe();
+        binding.clipStage.setNavigation(binding.clipMotionContent, this::move);
         binding.clipToolbar.setNavigationOnClickListener(ignored -> {
             if (!nav().navigateUp()) nav().navigate(R.id.inboxFragment);
         });
-        binding.clipPrevious.setOnClickListener(ignored -> move(-1));
-        binding.clipNext.setOnClickListener(ignored -> move(1));
         binding.clipShare.setOnClickListener(ignored -> share());
         binding.clipOriginal.setOnClickListener(ignored -> {
             FeedRepository.Post post = visible;
@@ -128,7 +124,7 @@ public final class ShortVideoFragment extends Fragment {
         boolean narrow = config.screenWidthDp < COMPACT_WIDTH_DP;
         boolean shortWindow = config.screenHeightDp < COMPACT_HEIGHT_DP;
         boolean largeText = config.fontScale >= LARGE_FONT_SCALE;
-        if ((narrow && shortWindow) || (largeText && (narrow || shortWindow))) {
+        if ((narrow && shortWindow) || largeText) {
             arrangeScrollableBody(config.screenHeightDp, largeText);
         } else if (config.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             binding.clipBody.setOrientation(LinearLayout.HORIZONTAL);
@@ -153,6 +149,7 @@ public final class ShortVideoFragment extends Fragment {
         float mediaHeight = largeText ? Math.min(208, heightDp / 3f) : heightDp / 2f;
         arrangeCompactRow(binding.clipStage, Math.round(Math.max(96, mediaHeight) * density));
         arrangeCompactRow(binding.clipDetails, Math.round((largeText ? 104 : 72) * density));
+        binding.clipDetails.setNestedScrollingEnabled(true);
         arrangeCompactRow(binding.clipSide, ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
@@ -171,30 +168,6 @@ public final class ShortVideoFragment extends Fragment {
         view.setLayoutParams(params);
     }
 
-    @SuppressLint("ClickableViewAccessibility")
-    private void setupSwipe() {
-        float threshold = 48 * getResources().getDisplayMetrics().density;
-        GestureDetector gestures = new GestureDetector(requireContext(),
-                new GestureDetector.SimpleOnGestureListener() {
-                    @Override public boolean onDown(@NonNull MotionEvent event) { return true; }
-
-                    @Override public boolean onSingleTapUp(@NonNull MotionEvent event) {
-                        return binding.clipStage.performClick();
-                    }
-
-                    @Override public boolean onFling(@Nullable MotionEvent start,
-                            @NonNull MotionEvent end, float velocityX, float velocityY) {
-                        if (start == null) return false;
-                        float dy = end.getY() - start.getY();
-                        float dx = end.getX() - start.getX();
-                        if (Math.abs(dy) < threshold || Math.abs(dy) <= Math.abs(dx)) return false;
-                        move(dy < 0 ? 1 : -1);
-                        return true;
-                    }
-                });
-        binding.clipStage.setOnTouchListener((view, event) -> gestures.onTouchEvent(event));
-    }
-
     @Override public void onResume() {
         super.onResume();
         load();
@@ -203,6 +176,7 @@ public final class ShortVideoFragment extends Fragment {
     @Override public void onPause() {
         requests.clear();
         loading = false;
+        signedIn = false;
         if (sharePicker != null) sharePicker.dismiss();
         clearClip(R.string.short_video_loading);
         super.onPause();
@@ -222,16 +196,18 @@ public final class ShortVideoFragment extends Fragment {
 
     private void load() {
         loading = true;
+        signedIn = false;
         clearClip(R.string.short_video_loading);
         requests.add(tokenStore.readTokens().map(tokens -> true).defaultIfEmpty(false)
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(signedIn -> {
+                .subscribe(hasSession -> {
                     loading = false;
+                    signedIn = hasSession;
                     if (!signedIn) {
                         requireSignIn();
                     } else if (selected != null) {
                         validateSelected();
-                    } else if (canLoadMore) {
+                    } else if (history.canLoadMore) {
                         loadPage();
                     } else {
                         clearClip(R.string.short_video_unavailable);
@@ -239,39 +215,47 @@ public final class ShortVideoFragment extends Fragment {
                 }, this::requestFailed));
     }
 
+    private boolean canMove(int direction) {
+        return signedIn && !loading && hasNeighbor(direction);
+    }
+
+    private boolean hasNeighbor(int direction) {
+        return direction < 0 ? index > 0 : index + 1 < history.ids.size() || history.canLoadMore;
+    }
+
     private void move(int direction) {
-        if (!isResumed() || loading) return;
+        if (!isResumed() || !canMove(direction)) return;
         int target = index + direction;
-        if (target >= 0 && target < clipIds.size()) {
+        if (target >= 0 && target < history.ids.size()) {
             index = target;
-            selected = clipIds.get(index);
+            selected = history.ids.get(index);
             validateSelected();
-        } else if (direction > 0 && canLoadMore) {
+        } else if (direction > 0 && history.canLoadMore) {
             loadPage();
         }
     }
 
     private void loadPage() {
         loading = true;
-        String cursor = nextCursor;
+        String cursor = history.nextCursor;
         if (visible == null) clearClip(R.string.short_video_loading);
         else showPagingStatus(R.string.short_video_loading);
         requests.add(repository.listShortVideos(PAGE_SIZE, cursor)
                 .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
                 .subscribe(page -> {
                     loading = false;
-                    nextCursor = page.nextCursor();
-                    canLoadMore = nextCursor != null && !nextCursor.equals(cursor);
-                    int firstNew = clipIds.size();
+                    history.nextCursor = page.nextCursor();
+                    history.canLoadMore = history.nextCursor != null && !history.nextCursor.equals(cursor);
+                    int firstNew = history.ids.size();
                     for (FeedRepository.Post post : page.items()) {
                         String id = ShortVideoLinks.normalizePostId(post.id());
-                        if (ShortVideoLinks.eligible(post) && !clipIds.contains(id)) clipIds.add(id);
+                        if (ShortVideoLinks.eligible(post) && !history.ids.contains(id)) history.ids.add(id);
                     }
-                    if (firstNew < clipIds.size()) {
+                    if (firstNew < history.ids.size()) {
                         index = firstNew;
-                        selected = clipIds.get(index);
+                        selected = history.ids.get(index);
                         validateSelected();
-                    } else if (!canLoadMore && selected != null) {
+                    } else if (!history.canLoadMore && selected != null) {
                         if (visible == null) validateSelected();
                         else confirmLastClip();
                     } else if (visible == null) {
@@ -350,6 +334,7 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipStatus.setVisibility(View.GONE);
         binding.clipShare.setEnabled(true);
         binding.clipOriginal.setEnabled(true);
+        renderPaging();
     }
 
     private void clearClip(int message) {
@@ -357,6 +342,7 @@ public final class ShortVideoFragment extends Fragment {
         visible = null;
         player.release();
         binding.clipStage.setOnClickListener(null);
+        binding.clipStage.setClickable(false);
         binding.clipAuthor.setText(null);
         binding.clipAuthor.setVisibility(View.GONE);
         binding.clipCaption.setText(null);
@@ -373,8 +359,18 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void renderPaging() {
-        binding.clipPrevious.setEnabled(!loading && index > 0);
-        binding.clipNext.setEnabled(!loading && (index + 1 < clipIds.size() || canLoadMore));
+        boolean previous = canMove(-1);
+        boolean next = canMove(1);
+        binding.clipStage.setDirections(previous, next);
+        boolean hasPrevious = hasNeighbor(-1);
+        boolean hasNext = hasNeighbor(1);
+        if (visible == null || (!hasPrevious && !hasNext)) {
+            binding.clipSwipeHint.setVisibility(View.GONE);
+        } else {
+            binding.clipSwipeHint.setText(hasPrevious && hasNext ? R.string.short_video_swipe_hint
+                    : hasNext ? R.string.short_video_swipe_next : R.string.short_video_swipe_previous);
+            binding.clipSwipeHint.setVisibility(View.VISIBLE);
+        }
     }
 
     private void showStatus(int message) {
@@ -416,9 +412,8 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void requireSignIn() {
+        signedIn = false;
         clearClip(R.string.short_video_sign_in);
-        binding.clipPrevious.setEnabled(false);
-        binding.clipNext.setEnabled(false);
         showAction(R.string.action_sign_in, () -> {
             Bundle args = new Bundle();
             args.putString(ARG_RETURN_POST_ID, selected);
@@ -466,5 +461,12 @@ public final class ShortVideoFragment extends Fragment {
 
     private NavController nav() {
         return NavHostFragment.findNavController(this);
+    }
+
+    /** Retains only list position across rotation. Every selected post is revalidated. */
+    public static final class ClipHistory extends ViewModel {
+        final List<String> ids = new ArrayList<>();
+        String nextCursor;
+        boolean canLoadMore = true;
     }
 }

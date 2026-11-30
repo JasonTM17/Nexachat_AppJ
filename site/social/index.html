@@ -5,8 +5,8 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#733f68">
-  <title>NexaChat Social — Bảng tin</title>
-  <meta name="description" content="NexaChat Social là bảng tin công khai cho tài khoản NexaChat: đăng bài, ảnh, video, bình luận, chỉnh sửa, tìm kiếm, cảm xúc và báo cáo trên cùng một miền.">
+  <title>NexaChat Social | Bảng tin, Ghi chú và Video ngắn</title>
+  <meta name="description" content="Đọc bảng tin, chia sẻ ghi chú 24 giờ và xem video ngắn trên NexaChat Social bằng tài khoản NexaChat.">
   <link rel="canonical" href="https://nexachat.io.vn/social/">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="vi_VN">
@@ -22,6 +22,7 @@
   <meta name="twitter:image" content="https://nexachat.io.vn/og-image.png">
   <link rel="icon" href="/favicon-32x32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
+  <link rel="stylesheet" href="/assets/fonts/nexa-fonts.css">
   <link rel="stylesheet" href="/social/social.css">
   <script type="module" src="/social/social-app.js"></script>
 </head>
@@ -29,24 +30,14 @@
   <a class="skip-link" href="#main" data-i18n="skip">Bỏ qua đến nội dung</a>
 
   <header class="social-header">
-    <div class="header-brand-group">
-      <a class="brand" href="/" aria-label="NexaChat">
+    <div class="header-inner">
+      <a class="brand" id="home-link" href="/">
         <span class="brand__plate" aria-hidden="true">
           <svg class="brand__mark" viewBox="0 0 108 108" focusable="false"><path d="M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z"/></svg>
         </span>
-        <span class="brand__name">NexaChat</span>
+        <span class="brand__name">NexaChat <span class="brand__context">Social</span></span>
       </a>
-      <span class="brand__badge">SOCIAL</span>
-    </div>
 
-    <div class="header-right">
-      <div class="header-session" id="session-panel" hidden>
-        <span class="header-user-pill" id="session-user-pill">
-          <span class="header-user-avatar" id="session-avatar"></span>
-          <span class="header-user-name" id="session-user"></span>
-        </span>
-        <button class="button button-secondary header-signout" id="logout-button" type="button" data-i18n="signout">Đăng xuất</button>
-      </div>
       <nav class="header-actions" aria-label="Ngôn ngữ và giao diện / Language and theme">
         <button class="lang-button" id="lang-vi-button" type="button" lang="vi" aria-pressed="true">VI</button>
         <button class="lang-button" id="lang-en-button" type="button" lang="en" aria-pressed="false">EN</button>
@@ -61,29 +52,33 @@
             </g>
           </svg>
         </button>
-        <a class="header-link" id="download-link" href="/download.html#lang-vi" data-i18n="android">Tải Android</a>
       </nav>
+      <div class="header-session" id="session-panel" hidden>
+        <span class="header-user-pill" id="session-user-pill">
+          <span class="header-user-avatar" id="session-avatar"></span>
+          <span class="header-user-name" id="session-user"></span>
+        </span>
+        <button class="icon-text-button header-signout" id="logout-button" type="button" data-i18n="signout">Đăng xuất</button>
+      </div>
     </div>
   </header>
 
   <main id="main" class="social-layout" tabindex="-1">
-    <section class="feed-column" aria-labelledby="social-title">
-      <div class="hero-copy" id="hero-copy">
-        <p class="eyebrow" data-i18n="eyebrow">Bảng tin NexaChat</p>
-        <h1 id="social-title" data-i18n="title">Chia sẻ công khai với tài khoản NexaChat của bạn.</h1>
-        <p class="lead" id="social-lead" data-i18n="lead">Đăng bài, ảnh hoặc video, bình luận, chỉnh sửa, tìm kiếm và cảm xúc. Bài viết hiển thị với mọi tài khoản NexaChat và không được mã hóa đầu cuối.</p>
+    <section class="card announcement-card" id="announcement-card" aria-labelledby="announcement-title" hidden>
+      <h2 id="announcement-title"></h2>
+      <p id="announcement-body" class="announcement-body"></p>
+    </section>
+
+    <div class="welcome" id="welcome">
+      <div class="hero-copy">
+        <h1 id="social-title" data-i18n="title">NexaChat Social</h1>
+        <p class="lead" id="social-lead" data-i18n="lead">Xem bảng tin, chia sẻ ghi chú 24 giờ và khám phá video ngắn bằng tài khoản NexaChat.</p>
       </div>
-
-      <section class="card announcement-card" id="announcement-card" aria-labelledby="announcement-title" hidden>
-        <h2 id="announcement-title"></h2>
-        <p id="announcement-body" class="announcement-body"></p>
-      </section>
-
+      <p class="card welcome-status" id="social-loading" role="status" data-i18n="loading">Đang tải…</p>
       <section class="card unavailable-card" id="unavailable-panel" aria-labelledby="unavailable-title" hidden>
         <h2 id="unavailable-title" data-i18n="unavailableTitle">Bảng tin tạm thời không khả dụng</h2>
         <p class="status-message" id="unavailable-body" role="status"></p>
       </section>
-
       <section class="card auth-card" id="signed-out-panel" aria-labelledby="signin-title" hidden>
         <h2 id="signin-title" data-i18n="signinTitle">Đăng nhập</h2>
         <p class="muted" data-i18n="signinHelp">Dùng số điện thoại hoặc email đã xác minh cùng mật khẩu NexaChat của bạn.</p>
@@ -96,116 +91,116 @@
         </form>
         <p class="status-message" id="login-status" role="alert"></p>
       </section>
+    </div>
 
-      <section class="card notes-panel" id="notes-panel" aria-labelledby="notes-heading" hidden>
-        <div class="notes-heading-row">
-          <h2 id="notes-heading">Ghi chú 24 giờ</h2>
-          <div class="notes-tools">
-            <button class="button button-primary" id="notes-compose" type="button">Viết ghi chú</button>
+    <div class="workspace" id="workspace" hidden>
+      <header class="feed-controls">
+        <div class="feed-heading-row">
+          <h1 id="feed-title" data-i18n="feedTitle" tabindex="-1">Bảng tin</h1>
+          <div class="feed-heading-actions">
+            <button class="button button-secondary shorts-entry" id="shorts-button" type="button" aria-haspopup="dialog" hidden>Video ngắn</button>
+            <button class="icon-text-button" id="refresh-button" type="button" data-i18n="refresh" hidden>Làm mới</button>
           </div>
         </div>
-        <div class="notes-list" id="notes-list"></div>
-        <p class="status-message" id="notes-status" role="status"></p>
-        <button class="button button-secondary" id="notes-retry" type="button" hidden>Thử lại</button>
-      </section>
 
-      <section class="card composer-card" id="composer-panel" aria-labelledby="composer-title" hidden>
-        <div class="composer-head">
-          <div class="composer-identity">
-            <span class="composer-avatar" id="composer-avatar"></span>
-            <div>
-              <h2 id="composer-title" data-i18n="composerTitle">Bài viết mới</h2>
-              <p class="muted composer-author-name" id="composer-author-name"></p>
+        <div class="feed-toolbar" id="feed-toolbar">
+          <div class="search-field-wrap">
+            <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/>
+            </svg>
+            <input class="text-input search-input" id="feed-search-input" type="search" maxlength="100" autocomplete="off" aria-label="Tìm kiếm bài viết">
+            <button class="icon-text-button search-clear-btn" id="feed-search-clear" type="button" hidden aria-label="Xóa tìm kiếm">×</button>
+          </div>
+          <div class="active-filter-chip" id="author-filter-chip" hidden>
+            <span class="active-filter-label" id="author-filter-label"></span>
+            <button class="active-filter-clear" id="author-filter-clear" type="button" aria-label="Bỏ lọc theo tác giả">×</button>
+          </div>
+        </div>
+      </header>
+
+      <aside class="context-panel" aria-labelledby="notes-heading">
+        <section class="card notes-panel" id="notes-panel" hidden>
+          <div class="notes-heading-row">
+            <h2 id="notes-heading">Ghi chú 24 giờ</h2>
+            <button class="button button-secondary" id="notes-compose" type="button">Viết ghi chú</button>
+          </div>
+          <div class="notes-list" id="notes-list"></div>
+          <p class="status-message" id="notes-status" role="status"></p>
+          <button class="button button-secondary" id="notes-retry" type="button" hidden>Thử lại</button>
+        </section>
+      </aside>
+
+      <div class="workspace-stream">
+        <section class="card composer-card" id="composer-panel" aria-labelledby="composer-title" hidden>
+          <details id="composer-details">
+            <summary class="composer-head">
+              <span class="composer-avatar" id="composer-avatar" aria-hidden="true"></span>
+              <span id="composer-title" data-i18n="composerTitle">Viết bài</span>
+            </summary>
+            <div class="composer-form">
+              <p class="disclosure" data-i18n="disclosure">Mọi tài khoản NexaChat đều có thể xem bài viết. Bài viết không được mã hóa đầu cuối.</p>
+              <label class="field-label sr-only" for="post-body" data-i18n="composerLabel">Nội dung bài viết</label>
+              <textarea class="text-input post-input" id="post-body" maxlength="1000" rows="3"></textarea>
+
+              <div class="media-selected" id="media-selected" hidden>
+                <div class="media-preview-thumb" id="media-preview-thumb"></div>
+                <div class="media-preview-meta">
+                  <span class="media-name" id="media-name"></span>
+                  <span class="media-size muted" id="media-size"></span>
+                </div>
+                <button class="icon-text-button" id="media-remove" type="button" data-i18n="mediaRemove">Gỡ tệp</button>
+              </div>
+
+              <div class="composer-row">
+                <div class="composer-tools">
+                  <label class="media-picker-pill" for="post-media">
+                    <svg class="media-picker-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                      <path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6h-1.5v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6H16.5z"/>
+                    </svg>
+                    <span data-i18n="mediaPicker">Đính kèm tệp</span>
+                    <input class="text-input media-input" id="post-media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4" aria-describedby="media-help">
+                  </label>
+                  <span class="muted post-counter" id="post-counter">0/1000</span>
+                </div>
+                <button class="button button-primary composer-submit" id="post-submit" type="button" data-i18n="postButton">Đăng bài</button>
+              </div>
+              <p class="muted media-help" id="media-help" data-i18n="mediaHelp">JPEG, PNG, WebP hoặc MP4 tối đa 4 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.</p>
             </div>
-          </div>
-          <span class="tonal-chip" data-i18n="publicBadge">Công khai · Không E2EE</span>
-        </div>
+          </details>
+          <p class="status-message" id="composer-status" role="alert"></p>
+        </section>
 
-        <label class="field-label sr-only" for="post-body" data-i18n="composerLabel">Nội dung bài viết</label>
-        <textarea class="text-input post-input" id="post-body" maxlength="1000" rows="3"></textarea>
-
-        <div class="media-selected" id="media-selected" hidden>
-          <div class="media-preview-thumb" id="media-preview-thumb"></div>
-          <div class="media-preview-meta">
-            <span class="media-name" id="media-name"></span>
-            <span class="media-size muted" id="media-size"></span>
-          </div>
-          <button class="icon-text-button" id="media-remove" type="button" data-i18n="mediaRemove">Gỡ tệp</button>
-        </div>
-
-        <div class="composer-row">
-          <div class="composer-tools">
-            <label class="media-picker-pill" for="post-media">
-              <svg class="media-picker-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6h-1.5v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6H16.5z"/>
-              </svg>
-              <span data-i18n="mediaPicker">Đính kèm tệp</span>
-              <input class="text-input media-input" id="post-media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4">
-            </label>
-            <span class="muted post-counter" id="post-counter">0/1000</span>
-          </div>
-          <button class="button button-primary composer-submit" id="post-submit" type="button" data-i18n="postButton">Đăng bài</button>
-        </div>
-        <p class="muted media-help" id="media-help" data-i18n="mediaHelp">JPEG, PNG, WebP hoặc MP4 tối đa 4 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.</p>
-        <p class="disclosure" data-i18n="disclosure">Bài viết hiển thị với mọi tài khoản NexaChat và không được mã hóa.</p>
-        <p class="status-message" id="composer-status" role="alert"></p>
-      </section>
-
-      <section class="feed-panel" id="feed-panel" aria-labelledby="feed-title" hidden>
-        <div class="feed-controls">
-          <div class="feed-heading-row">
-            <h2 id="feed-title" data-i18n="feedTitle">Bảng tin</h2>
-            <div class="feed-heading-actions">
-              <button class="button button-secondary shorts-entry" id="shorts-button" type="button" aria-haspopup="dialog" hidden>Video ngắn</button>
-              <button class="icon-text-button" id="refresh-button" type="button" data-i18n="refresh" hidden>Làm mới</button>
-            </div>
-          </div>
-
-          <div class="feed-toolbar" id="feed-toolbar">
-            <div class="search-field-wrap">
-              <svg class="search-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                <path fill="currentColor" d="M15.5 14h-.79l-.28-.27a6.5 6.5 0 1 0-.7.7l.27.28v.79l5 4.99L20.49 19l-4.99-5zm-6 0a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9z"/>
-              </svg>
-              <input class="text-input search-input" id="feed-search-input" type="search" maxlength="100" autocomplete="off" aria-label="Tìm kiếm bài viết">
-              <button class="icon-text-button search-clear-btn" id="feed-search-clear" type="button" hidden aria-label="Xóa tìm kiếm">×</button>
-            </div>
-            <div class="active-filter-chip" id="author-filter-chip" hidden>
-              <span class="active-filter-label" id="author-filter-label"></span>
-              <button class="active-filter-clear" id="author-filter-clear" type="button" aria-label="Bỏ lọc theo tác giả">×</button>
-            </div>
-          </div>
-        </div>
-
-        <p class="status-message" id="feed-status" aria-live="polite"></p>
-        <div id="feed-list" class="feed-list"></div>
-        <button class="button button-secondary load-more" id="load-more-button" type="button" data-i18n="loadMore" hidden>Tải thêm</button>
-      </section>
-    </section>
-
-    <aside class="context-panel" aria-labelledby="context-title">
-      <section class="card context-card">
-        <h2 id="context-title" data-i18n="contextTitle">Ai xem được bảng tin?</h2>
-        <p data-i18n="contextBody">Mọi tài khoản NexaChat đều có thể đọc bài viết công khai trong bảng tin.</p>
-      </section>
-      <section class="card context-card">
-        <h2 data-i18n="chatTitle">Trò chuyện riêng</h2>
-        <p data-i18n="chatBody">Mở ứng dụng Android NexaChat để xem và tiếp tục cuộc trò chuyện riêng.</p>
-        <a class="button button-secondary link-button" id="open-chat-link" href="/download.html#lang-vi" data-i18n="openChat">Tải NexaChat cho Android</a>
-      </section>
-    </aside>
+        <section class="feed-panel" id="feed-panel" aria-labelledby="feed-title" hidden>
+          <p class="status-message" id="feed-status" aria-live="polite"></p>
+          <div id="feed-list" class="feed-list"></div>
+          <button class="button button-secondary load-more" id="load-more-button" type="button" data-i18n="loadMore" hidden>Tải thêm</button>
+        </section>
+      </div>
+    </div>
   </main>
+
+  <footer class="social-footer">
+    <a class="header-link" id="download-link" href="/download.html#lang-vi" data-i18n="android">Tải NexaChat cho Android</a>
+  </footer>
 
   <dialog class="shorts-dialog" id="shorts-dialog" aria-labelledby="shorts-title">
     <section class="shorts-viewer">
       <header class="shorts-toolbar">
         <h2 id="shorts-title">Video ngắn</h2>
-        <button class="button button-secondary" id="shorts-close" type="button">Đóng</button>
+        <div class="shorts-toolbar-actions">
+          <div class="shorts-navigation">
+            <button class="button button-secondary shorts-step" id="shorts-previous" type="button" aria-label="Video trước" disabled><span aria-hidden="true">↑</span></button>
+            <button class="button button-secondary shorts-step" id="shorts-next" type="button" aria-label="Video tiếp theo" disabled><span aria-hidden="true">↓</span></button>
+          </div>
+          <button class="button button-secondary" id="shorts-close" type="button">Đóng</button>
+        </div>
       </header>
       <div class="shorts-stage" id="shorts-stage">
         <video id="shorts-player" controls muted playsinline loop preload="none" hidden></video>
       </div>
       <div class="shorts-side">
         <div class="shorts-meta">
+          <p class="shorts-swipe-hint" id="shorts-swipe-hint" aria-hidden="true" hidden></p>
           <div class="shorts-details" id="shorts-details" role="group" aria-label="Thông tin video" tabindex="0" hidden>
             <strong id="shorts-author"></strong>
             <p id="shorts-caption"></p>
@@ -217,10 +212,6 @@
           <input class="text-input" id="shorts-link" type="url" readonly hidden>
         </div>
         <div class="shorts-actions">
-          <div class="shorts-navigation">
-            <button class="button button-secondary" id="shorts-previous" type="button" disabled>Trước đó</button>
-            <button class="button button-primary" id="shorts-next" type="button" disabled>Tiếp theo</button>
-          </div>
           <div class="shorts-post-actions">
             <button class="button button-secondary" id="shorts-share" type="button" disabled>Chia sẻ</button>
             <button class="button button-secondary" id="shorts-original" type="button" disabled>Bài đăng gốc</button>

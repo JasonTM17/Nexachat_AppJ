@@ -2,8 +2,12 @@
 <resources>
     <string name="clip_https_deep_link_pattern" translatable="false">https://nexachat.io.vn/social/clip/{clipPostId}</string>
     <string name="short_video_title">Video ngắn</string>
-    <string name="short_video_previous">Trước đó</string>
-    <string name="short_video_next">Tiếp theo</string>
+    <string name="short_video_player">Trình phát video ngắn</string>
+    <string name="short_video_previous">Video trước</string>
+    <string name="short_video_next">Video tiếp theo</string>
+    <string name="short_video_swipe_hint">Vuốt lên hoặc xuống để đổi video</string>
+    <string name="short_video_swipe_next">Vuốt lên để xem video tiếp theo</string>
+    <string name="short_video_swipe_previous">Vuốt xuống để xem video trước</string>
     <string name="short_video_send_chat">Gửi vào chat</string>
     <string name="short_video_original">Bài đăng gốc</string>
     <string name="short_video_loading">Đang tải video ngắn…</string>

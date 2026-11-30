@@ -17,21 +17,28 @@
         app:title="@string/settings_language"
         app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
 
-    <com.google.android.material.card.MaterialCardView
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/languageScroll"
         android:layout_width="match_parent"
-        android:layout_height="wrap_content"
-        android:layout_margin="@dimen/space_md"
-        app:cardBackgroundColor="?attr/colorSurfaceContainer"
-        app:cardCornerRadius="@dimen/corner_xl"
-        app:cardElevation="0dp"
-        app:strokeWidth="0dp">
+        android:layout_height="0dp"
+        android:layout_weight="1">
 
-        <RadioGroup
-            android:id="@+id/languageOptions"
+        <com.google.android.material.card.MaterialCardView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:orientation="vertical"
-            android:paddingHorizontal="@dimen/space_md"
-            android:paddingVertical="@dimen/space_sm" />
-    </com.google.android.material.card.MaterialCardView>
+            android:layout_margin="@dimen/space_md"
+            app:cardBackgroundColor="?attr/colorSurfaceContainer"
+            app:cardCornerRadius="@dimen/corner_xl"
+            app:cardElevation="0dp"
+            app:strokeWidth="0dp">
+
+            <RadioGroup
+                android:id="@+id/languageOptions"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingHorizontal="@dimen/space_md"
+                android:paddingVertical="@dimen/space_sm" />
+        </com.google.android.material.card.MaterialCardView>
+    </androidx.core.widget.NestedScrollView>
 </LinearLayout>

@@ -4,6 +4,10 @@ This directory contains the static site for `nexachat.io.vn`, deployed on Vercel
 
 The landing page switches language with CSS only: `/` shows Vietnamese and `/#lang-en` shows English (`:target`). Keep both panes in sync when editing copy.
 
+The landing page gives the Android APK and NexaChat Social separate entry points in both languages. The Android link uses the existing stable download page and the Social link opens the matching language. The product previews are captures of the actual Social UI using synthetic content.
+
+The public pages, Social and Web Admin share the locally hosted [Manrope](https://fonts.google.com/specimen/Manrope) heading face and [Source Sans 3](https://fonts.google.com/specimen/Source+Sans+3) body face. The Latin, Latin Extended and Vietnamese WOFF2 files and their SIL Open Font License notices live under `assets/fonts/`. The Admin build consumes the same stylesheet from source.
+
 `/social/` is the dependency-free NexaChat Social v1 browser client. It uses the same visual language as the Android chat/call design system, same-origin `/api/social/v1` proxying, memory-only session tokens, and no third-party runtime requests. Its API/compatibility contract is documented in [docs/architecture/social-api.md](../docs/architecture/social-api.md).
 
 ## Digital Asset Links (`.well-known/assetlinks.json`)

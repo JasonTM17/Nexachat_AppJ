@@ -47,10 +47,9 @@ Strict 8pt grid baseline:
 
 ### 2.3 Shapes (dimens + bubble drawables)
 Corner scale (`dimens_nexachat.xml`): `corner_xs` `2dp`, `corner_sm` `4dp`, `corner_md` `8dp`, `corner_lg` `12dp`, `corner_xl` `16dp`, `corner_full` `999dp`.
-- Buttons and FABs: fully rounded pills (`corner_full`) via `ShapeAppearance.NexaChat.Button` on every `Widget.NexaChat.Button*` style (owner decision after review: the earlier square buttons read as rough next to mainstream messengers; the Stitch reference's 12dp buttons are superseded); layouts must not set `app:cornerRadius` on a `MaterialButton` (pinned by `ButtonShapeContractTest`; `CornerRadiusTokenContractTest` bans literal radii in drawables and layouts).
-- Cards, list bands and grouped surfaces: `corner_xl` (`16dp`); sheets and dialogs: `corner_xl`; filter, reaction and role chips: `corner_full`; text inputs: `corner_lg` (`12dp`) on all four corners; overflow menus: `corner_lg`; selection checks and swatches: circles.
-- Chat input field: `corner_full` pill (`bg_composer_field`); recording overlay: `corner_xl` (`bg_composer_pill`).
-- Search bar: `corner_full` pill (`bg_search_pill`).
+- Buttons and FABs use `corner_md` (8dp) through `ShapeAppearance.NexaChat.Button`. Layouts use the shared style and leave `app:cornerRadius` unset on `MaterialButton`. `ButtonShapeContractTest` and `CornerRadiusTokenContractTest` cover these rules.
+- Grouped cards and sheets use `corner_xl` (16dp). Alert dialogs, overflow menus and the sign-in mode track use `corner_lg` (12dp). Filled text inputs and search fields in Inbox, Social and Contacts use `corner_md` (8dp).
+- The chat text field uses `corner_md` (8dp) through `bg_composer_field`. The check, recording, reaction and role affordances retain their circular or capsule shapes.
 - Avatars: circular (`GradientDrawable.OVAL` in `AvatarView`).
 - Message bubbles: `corner_xl` (`16dp`) main corners with a `corner_xs` (`2dp`) tail on single/last rows; the tail follows sender direction and layout RTL.
 
@@ -77,15 +76,16 @@ Animations stay restrained (roughly 150ms fades/slides) and respect the system a
 | Screen | Fragment & Implementation | Key Changes in Feature 1 |
 |---|---|---|
 | **Inbox** | `feature/inbox/InboxFragment.java` | Distinct People vs Account icons, relative times (`ChatUiRules.resolveRelativeTimeLabel`), unread pill badge, vector empty state illustration `ic_empty_chat`, `@dimen/max_content_width` tablet centering. |
-| **Chat** | `feature/chat/ChatFragment.java`, `ChatInteractionsViews.java` | Consecutive message grouping, asymmetric bubble shapes (`ChatUiRules` / `ChatBubbleRules`), localized date separators ("Hôm nay", "Hôm qua", "dd/MM"), pill-shaped input field, animated send affordance, scroll-to-bottom FAB. |
+| **Chat** | `feature/chat/ChatFragment.java`, `ChatInteractionsViews.java` | Consecutive message grouping, asymmetric bubble shapes (`ChatUiRules` / `ChatBubbleRules`), localized date separators ("Hôm nay", "Hôm qua", "dd/MM"), 8dp input field corners, animated send affordance, scroll-to-bottom FAB. |
 | **Ask** | `feature/ask/AskBottomSheetFragment.java`, `AskCitationAdapter.java`, `res/layout/bottom_sheet_ask_chat.xml` | The sheet keeps the question and answer thread. The Chat timeline resolves the numbered source by message ID and moves focus once the row is laid out. |
 | **Contacts** | `feature/contacts/ContactsFragment.java` | Distinct deterministic avatars, clean user rows, add-by-phone bottom sheet, contact details sheet with alias editing. |
 | **Group Detail** | `feature/group/GroupDetailFragment.java` | Calm tonal Admin role chip (`colorSecondaryContainer`), neutral member remove icon, red destructive leave action, `@dimen/max_content_width` centered width. |
 | **Profile** | `feature/profile/ProfileFragment.java` | Grouped settings sections ("Account", "Session"), 80dp avatar with edit badge, `SettingsRowView` with leading icons and chevrons, destructive sign-out rows. Account card: recovery email plus a two-row sign-in methods card (Google email with link/unlink, phone row hidden when null); inline error for `LAST_SIGN_IN_METHOD` / wrong password only. |
 | **Login & Register** | `feature/auth/LoginFragment.java`, `RegisterFragment.java` | Brand vertical gradient background, password visibility toggle (`@drawable/ic_visibility` / `ic_visibility_off`), `android:windowSoftInputMode` / IME-friendly layout, `@dimen/auth_form_max_width` centering. |
 | **Complete profile (Google signup)** | `feature/auth/CompleteProfileFragment.java`, `CompleteProfileViewModel.java`, `res/layout/fragment_complete_profile.xml` | One-time screen after `POST /auth/google` returns `201` / `newAccount:true`: `ic_logo_mark` hero, 96dp `AvatarView` initials, editable display name (1–60, patch only when changed), read-only verified email row with Google chip, filled Continue to inbox; back also lands in inbox. Login/Register place the outlined Google button above the `hoặc` divider; `GOOGLE_EMAIL_IN_USE` uses the two-line inline error container with `accessibilityLiveRegion="polite"`. |
-| **Search** | `feature/contacts/UserSearchFragment.java` | Search bar with pill shape, RxJava-debounced search results with deterministic avatars. |
-| **Language Settings** | `feature/profile/LanguageSettingsFragment.java` | Radio selection for System Default, Tiếng Việt, and English, instant locale updating via `LocaleManager`. |
+| **Search** | `feature/contacts/UserSearchFragment.java` | Search field with 8dp corners, RxJava-debounced search results with deterministic avatars. |
+| **Short videos** | `feature/feed/ShortVideoFragment.java`, `ShortVideoStage.java` | Swipe up or down on the player to change clips. The player exposes the available directions to accessibility services and supports keyboard navigation. Long descriptions scroll independently and the selected video is rechecked after rotation. |
+| **Language Settings** | `feature/profile/LanguageSettingsFragment.java` | Radio selection for System Default, Tiếng Việt, and English, instant locale updating via `LocaleManager`. On short displays, all choices scroll beneath the fixed toolbar. |
 
 ### File ownership for Inbox, Chat and Ask
 
@@ -150,7 +150,7 @@ Presentation rules and helpers are pure Java throughout: `PresenceFormatter`, `S
 
 ## 10. Chat Screen Refresh Wave
 
-The refreshed chat screen uses the v2 semantic roles and the bundled Inter type styles. Normal bubbles are capped at `min(280dp, 80% of the row)`; at font scale 1.5 or larger the cap becomes `min(480dp, row width - 32dp)`. Bubbles use `corner_xl` (16dp) corners, with a `corner_xs` (2dp) lower-directional tail only on a single message or the last message of a run. Grouped row edges contribute 2dp each (4dp between messages); separate turns contribute 4dp each. Media timestamps use the opaque media-meta pair. Reply quotes sit on the primary container. The composer field uses the `corner_full` pill and a six-line input. Send and microphone actions cross-fade over 150ms with the standard easing and follow the system reduced-motion setting. Search, group info, and summary stay in the existing overflow menu; call stays on the bar for direct chats.
+The refreshed chat screen uses the v2 semantic roles and the bundled Inter type styles. Normal bubbles are capped at `min(280dp, 80% of the row)`; at font scale 1.5 or larger the cap becomes `min(480dp, row width - 32dp)`. Bubbles use `corner_xl` (16dp) corners, with a `corner_xs` (2dp) lower-directional tail only on a single message or the last message of a run. Grouped row edges contribute 2dp each (4dp between messages); separate turns contribute 4dp each. Media timestamps use the opaque media-meta pair. Reply quotes sit on the primary container. The composer field uses `corner_md` (8dp) and a six-line input. Send and microphone actions cross-fade over 150ms with the standard easing and follow the system reduced-motion setting. Search, group info, and summary stay in the existing overflow menu; call stays on the bar for direct chats.
 
 ---
 

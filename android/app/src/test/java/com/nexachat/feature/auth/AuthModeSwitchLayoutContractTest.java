@@ -16,7 +16,7 @@ import org.w3c.dom.NodeList;
 
 /**
  * The sign-in/create-account mode switch keeps a plain {@code LinearLayout} track
- * (a pill background) so the selected segment keeps its own corner shape, while each
+ * with its own corners, while each
  * {@code MaterialButton} is checkable so screen readers announce the active mode.
  * Checked state is driven from the fragments ({@code toggleCheckedStateOnClick}
  * is off) so tapping the active mode can never uncheck it.
@@ -60,11 +60,19 @@ public final class AuthModeSwitchLayoutContractTest {
             assertEquals(layout + "#" + id, "true", androidAttr(button, "checkable"));
             assertEquals(layout + "#" + id,
                     "false", appAttr(button, "toggleCheckedStateOnClick"));
-            assertEquals(layout + "#" + id + " must inherit the pill theme shape",
+            assertEquals(layout + "#" + id + " must inherit the shared button shape",
                     "", appAttr(button, "cornerRadius"));
         }
-        assertEquals(layout + " switch track is a pill",
+        assertEquals(layout + " must use the shared switch track",
                 "@drawable/bg_auth_mode_switch", androidAttr(group, "background"));
+    }
+
+    @Test
+    public void modeTrackUsesTheTwelveDpContainerCorner() throws Exception {
+        File track = new File(resDir, "drawable/bg_auth_mode_switch.xml");
+        Element corners = (Element) DocumentBuilderFactory.newInstance()
+                .newDocumentBuilder().parse(track).getElementsByTagName("corners").item(0);
+        assertEquals("@dimen/corner_lg", androidAttr(corners, "radius"));
     }
 
     @Test

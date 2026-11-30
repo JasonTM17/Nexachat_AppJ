@@ -21,15 +21,16 @@
   --danger: #ba1a1a;
   --danger-hover: #93000a;
   --focus-ring: #f4b2e2;
-  --radius: 16px;
+  --radius: 12px;
+  --control-radius: 8px;
 }
 
 @media (prefers-color-scheme: light) {
   :root {
     --logo-mark: #733f68;
     --logo-ink: #35142f;
-    --bg-color: #fff7fc;
-    --card-bg: #ffffff;
+    --bg-color: #f7f3f7;
+    --card-bg: #fffcff;
     --text-main: #1d1b1e;
     --text-muted: #4f434b;
     --primary: #733f68;
@@ -64,10 +65,10 @@ html {
 }
 
 body {
-  font-family: Inter, -apple-system, BlinkMacSystemFont, "Segoe UI", Roboto, Helvetica, Arial, sans-serif;
+  font-family: var(--nexa-font-text, "Segoe UI", sans-serif);
   background-color: var(--bg-color);
   color: var(--text-main);
-  line-height: 1.5;
+  line-height: 1.55;
   min-height: 100vh;
   min-height: 100dvh;
   display: flex;
@@ -88,7 +89,7 @@ body {
   background: var(--card-bg);
   color: var(--text-main);
   border: 2px solid var(--focus-ring);
-  border-radius: 999px;
+  border-radius: var(--control-radius);
   font-weight: 600;
   text-decoration: none;
   transform: translateY(-200%);
@@ -111,9 +112,7 @@ body {
   color: var(--primary-hover);
 }
 
-/* Branded focus ring baseline for links that have no page-specific rule
-   (e.g. install hints and the join fallback). Zero-specificity :where()
-   keeps pill controls (.btn, .skip-link, .home-lang) at border-radius: 999px. */
+/* Zero specificity keeps the focus style for ordinary links from overriding controls. */
 :where(a:focus-visible) {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
@@ -143,7 +142,6 @@ body {
   border-radius: var(--radius);
   padding: 2rem 1.5rem;
   text-align: center;
-  box-shadow: 0 4px 6px -1px rgba(42, 16, 36, 0.14), 0 2px 4px -2px rgba(42, 16, 36, 0.1);
 }
 
 .card--prose {
@@ -168,18 +166,19 @@ body {
   padding: 0.25rem 0.75rem;
   color: var(--primary);
   text-decoration: none;
-  border-radius: 999px;
+  border-radius: var(--control-radius);
   transition: color 0.15s ease, background-color 0.15s ease;
 }
 
 .language-switch a:hover {
   color: var(--primary-hover);
+  background-color: var(--secondary-bg);
 }
 
 /* The primary (VI) language is active by default; English is active while its
-   section is the current anchor target. Mirrors the home header pills. */
-body:not(:has(#lang-en:target)) .language-switch a[href='#lang-vi'],
-body:has(#lang-en:target) .language-switch a[href='#lang-en'] {
+   section or one of its headings is the current anchor target. */
+body:not(:has(#lang-en:target, #lang-en :target)) .language-switch a[href='#lang-vi'],
+body:has(#lang-en:target, #lang-en :target) .language-switch a[href='#lang-en'] {
   color: var(--logo-on-brand);
   background-color: var(--btn-bg);
 }
@@ -187,7 +186,6 @@ body:has(#lang-en:target) .language-switch a[href='#lang-en'] {
 .language-switch a:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
-  border-radius: 4px;
 }
 
 .language-section {
@@ -208,6 +206,7 @@ body:has(#lang-en:target) .language-switch a[href='#lang-en'] {
 }
 
 .brand {
+  font-family: var(--nexa-font-heading, "Segoe UI", sans-serif);
   font-size: clamp(1.75rem, 5vw, 2rem);
   font-weight: 700;
   letter-spacing: -0.025em;
@@ -231,6 +230,7 @@ body:has(#lang-en:target) .language-switch a[href='#lang-en'] {
 }
 
 .error-code {
+  font-family: var(--nexa-font-heading, "Segoe UI", sans-serif);
   font-size: clamp(3.25rem, 12vw, 4.5rem);
   font-weight: 800;
   line-height: 1;
@@ -290,7 +290,7 @@ body:has(#lang-en:target) .language-switch a[href='#lang-en'] {
   text-decoration: none;
   font-weight: 600;
   font-size: 1rem;
-  border-radius: 999px;
+  border-radius: var(--control-radius);
   transition: background-color 0.2s ease;
   border: 2px solid transparent;
   cursor: pointer;
@@ -381,6 +381,7 @@ body:has(#lang-en :target) .page-actions a[lang='en'] {
 }
 
 .prose h2 {
+  font-family: var(--nexa-font-heading, "Segoe UI", sans-serif);
   font-size: 1.125rem;
   margin: 1.75rem 0 0.625rem;
   text-wrap: balance;
@@ -527,7 +528,7 @@ body:has(#lang-en :target) .page-actions a[lang='en'] {
   color: var(--text-main);
   background-color: var(--bg-color);
   border: 1px solid var(--input-border);
-  border-radius: 12px;
+  border-radius: var(--control-radius);
 }
 
 .form-input:focus-visible {
@@ -609,13 +610,12 @@ body:has(#lang-en :target) .page-actions a[lang='en'] {
  * ------------------------------------------------------------------------- */
 
 body.home {
+  --home-gutter: clamp(1rem, 4vw, 2rem);
   display: block;
   padding: env(safe-area-inset-top) env(safe-area-inset-right)
     env(safe-area-inset-bottom) env(safe-area-inset-left);
 }
 
-/* Top bar. Sticks to the top with a translucent backdrop so the language
-   switch stays reachable; opaque in browsers without backdrop filtering. */
 .home-header {
   position: sticky;
   top: 0;
@@ -623,29 +623,21 @@ body.home {
   display: flex;
   align-items: center;
   justify-content: space-between;
-  gap: 0.75rem;
+  flex-wrap: wrap;
+  gap: 0.5rem;
   width: 100%;
-  padding: 0.75rem max(1.5rem, calc((100% - 72rem) / 2));
-  background-color: color-mix(in srgb, var(--bg-color) 82%, transparent);
-  -webkit-backdrop-filter: blur(14px) saturate(1.1);
-  backdrop-filter: blur(14px) saturate(1.1);
+  padding: 0.5rem max(var(--home-gutter), calc((100% - 72rem) / 2));
+  background-color: var(--bg-color);
   border-bottom: 1px solid var(--border-color);
-}
-
-@supports not ((backdrop-filter: blur(14px)) or (-webkit-backdrop-filter: blur(14px))) {
-  .home-header {
-    background-color: var(--bg-color);
-  }
 }
 
 .home-brand {
   display: inline-flex;
   align-items: center;
-  gap: 0.625rem;
+  gap: 0.5rem;
   min-height: 2.75rem;
   color: var(--logo-ink);
-  font-size: 1.1875rem;
-  font-weight: 700;
+  font: 800 1.0625rem / 1.2 var(--nexa-font-heading);
   letter-spacing: -0.01em;
   text-decoration: none;
 }
@@ -662,36 +654,44 @@ body.home {
 .home-header__nav {
   display: flex;
   align-items: center;
+  flex-wrap: wrap;
   gap: 0.5rem;
 }
 
-.home-lang {
+.home-languages { display: flex; gap: 0.25rem; }
+
+.home-lang,
+.home-social-link {
   display: inline-flex;
   align-items: center;
   justify-content: center;
   min-width: 2.75rem;
   min-height: 2.75rem;
-  padding: 0.25rem 0.875rem;
-  color: var(--primary);
+  padding: 0.25rem 0.5rem;
+  color: var(--text-muted);
   font-size: 0.875rem;
   font-weight: 600;
   text-decoration: none;
-  border: 1px solid var(--border-color);
-  border-radius: 999px;
+  border: 1px solid transparent;
+  border-radius: var(--control-radius);
 }
 
-.home-lang:hover {
-  color: var(--primary-hover);
-  border-color: var(--primary);
+.home-social-link { color: var(--primary); font-weight: 700; }
+.home-lang:hover,
+.home-social-link:hover {
+  color: var(--text-main);
+  background-color: var(--secondary-bg);
 }
 
 .home-brand:focus-visible,
-.home-lang:focus-visible {
+.home-lang:focus-visible,
+.home-social-link:focus-visible,
+.product-route:focus-visible {
   outline: 2px solid var(--focus-ring);
   outline-offset: 2px;
 }
 
-/* Active language pill. Vietnamese is the default view; English is active
+/* Vietnamese is the default view; English is active
    whenever the English pane is targeted or contains the target. */
 body:not(:has(#lang-en:target)):not(:has(#lang-en :target)) .home-lang[href="#lang-vi"],
 body:has(#lang-en:target) .home-lang[href="#lang-en"],
@@ -699,6 +699,19 @@ body:has(#lang-en :target) .home-lang[href="#lang-en"] {
   color: var(--logo-on-brand);
   background-color: var(--btn-bg);
   border-color: var(--btn-bg);
+}
+
+.home-localized[lang="en"],
+.home:has(#lang-en:target, #lang-en :target) .home-localized[lang="vi"] {
+  display: none;
+}
+
+.home:has(#lang-en:target, #lang-en :target) .home-localized[lang="en"] {
+  display: inline-flex;
+}
+
+@media (max-width: 42rem) {
+  .home-header { position: static; }
 }
 
 .home-main {
@@ -710,6 +723,9 @@ body:has(#lang-en :target) .home-lang[href="#lang-en"] {
   /* Land below the sticky header (~4.25rem tall) when targeted. */
   scroll-margin-top: 5rem;
 }
+
+/* Fragment navigation moves focus to a language pane, which spans the page. */
+.home-lang-pane:focus { outline: none; }
 
 /* Language panes: Vietnamese renders by default, English renders when it is
    the target or when it contains the target (e.g. #features-en). The show
@@ -736,85 +752,130 @@ body:has(#lang-en :target) #lang-vi {
   display: grid;
   grid-template-columns: minmax(0, 1fr);
   align-items: center;
-  gap: 2.5rem;
+  gap: clamp(1.5rem, 5vw, 3rem);
   width: 100%;
   max-width: 72rem;
   margin: 0 auto;
-  padding: 3rem 1.5rem 4rem;
+  padding: clamp(2rem, 6vw, 5rem) var(--home-gutter) clamp(2rem, 5vw, 4rem);
 }
 
-.hero__copy {
-  text-align: center;
-}
-
-.eyebrow {
-  margin-bottom: 0.875rem;
-  color: var(--primary);
-  font-size: 0.8125rem;
-  font-weight: 700;
-  letter-spacing: 0.08em;
-  text-transform: uppercase;
-}
+.hero__copy { min-width: 0; }
 
 .hero__title {
-  margin-bottom: 1.25rem;
-  font-size: clamp(2.25rem, 1.625rem + 3.125vw, 3.75rem);
+  margin-bottom: 1rem;
+  font-family: var(--nexa-font-heading);
+  font-size: clamp(1.875rem, 1.35rem + 2.25vw, 3.5rem);
   font-weight: 800;
-  line-height: 1.06;
-  letter-spacing: -0.02em;
+  line-height: 1.14;
+  letter-spacing: -0.035em;
   text-wrap: balance;
+  overflow-wrap: anywhere;
+}
+
+.hero__title span {
+  display: block;
+  color: var(--primary);
 }
 
 .hero__lead {
-  max-width: 34rem;
-  margin: 0 auto 1.75rem;
+  max-width: 48ch;
+  margin: 0 0 1.5rem;
   color: var(--text-muted);
   font-size: 1.125rem;
-  line-height: 1.6;
+  text-wrap: pretty;
 }
 
 .hero__actions {
-  display: flex;
-  flex-wrap: wrap;
-  justify-content: center;
-  gap: 0.75rem;
-  margin-bottom: 1.25rem;
+  display: grid;
+  grid-template-columns: repeat(auto-fit, minmax(min(100%, 12.5rem), 1fr));
+  gap: 0.5rem;
+  max-inline-size: 36rem;
 }
 
-.hero__note {
+.product-route {
+  position: relative;
+  display: grid;
+  align-content: center;
+  gap: 0.25rem;
+  min-height: 4.5rem;
+  padding: 0.75rem 1rem;
+  padding-inline-end: 2.25rem;
+  border: 1px solid var(--input-border);
+  border-radius: var(--control-radius);
+  background: var(--card-bg);
+  color: var(--text-main);
+  text-decoration: none;
+  overflow-wrap: anywhere;
+}
+
+.product-route::after {
+  position: absolute;
+  inset-inline-end: 1rem;
+  inset-block-start: calc(50% - 0.25rem);
+  width: 0.5rem;
+  height: 0.5rem;
+  border: solid var(--primary);
+  border-width: 0 2px 2px 0;
+  transform: rotate(-45deg);
+  content: "";
+}
+
+.product-route strong { color: var(--primary); font-size: 1.0625rem; }
+.product-route span {
   color: var(--text-muted);
   font-size: 0.875rem;
 }
 
+.product-route:hover { background: var(--secondary-bg); border-color: var(--primary); }
+.product-route:hover strong { text-decoration: underline; text-underline-offset: 0.2em; }
+.product-route:active { background: var(--secondary-hover); }
+
 .hero__visual {
-  display: flex;
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) minmax(0, 30%);
   align-items: center;
-  justify-content: center;
   min-width: 0;
-  background: radial-gradient(
-    closest-side,
-    color-mix(in srgb, var(--primary) 16%, transparent),
-    transparent
-  );
+  inline-size: min(100%, 40rem);
+  justify-self: center;
 }
+
+.hero__social-preview,
+.hero__phone {
+  grid-row: 1;
+}
+
+.hero__social-preview {
+  grid-column: 1 / -1;
+  margin-inline-end: 22%;
+  display: block;
+  overflow: hidden;
+  border: 1px solid var(--input-border);
+  border-radius: var(--radius);
+  background: var(--card-bg);
+}
+
+.hero__social-preview img { display: block; inline-size: 100%; block-size: auto; }
+
+.hero__visual .hero__phone {
+  position: relative;
+  grid-column: 2;
+  align-self: end;
+  max-width: 9rem;
+  margin: 0 0 -0.5rem auto;
+  border-width: 4px;
+  border-radius: 1.125rem;
+  box-shadow: none;
+}
+
+.hero__visual .hero__phone img { border-radius: 0.875rem; }
 
 @media (min-width: 56rem) {
   .hero {
-    grid-template-columns: minmax(0, 1.05fr) minmax(0, 0.95fr);
-    gap: 3rem;
-    padding: 4.5rem 2rem 5rem;
+    grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);
   }
-
-  .hero__copy {
-    text-align: start;
-  }
-
-  .hero__lead {
-    margin-inline: 0;
-  }
-
-  .hero__actions {
-    justify-content: flex-start;
+  .hero__visual .hero__phone {
+    margin-block-end: -1.5rem;
+    max-width: 10.5rem;
   }
 }
 
@@ -867,6 +928,7 @@ body:has(#lang-en :target) #lang-vi {
 .section__title {
   max-width: 40rem;
   margin-bottom: 2.25rem;
+  font-family: var(--nexa-font-heading);
   font-size: clamp(1.625rem, 1.25rem + 1.875vw, 2.25rem);
   font-weight: 700;
   line-height: 1.15;
@@ -887,7 +949,6 @@ body:has(#lang-en :target) #lang-vi {
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   list-style: none;
-  counter-reset: feature-card;
 }
 
 @media (min-width: 40rem) {
@@ -908,41 +969,50 @@ body:has(#lang-en :target) #lang-vi {
   background-color: var(--card-bg);
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
-  counter-increment: feature-card;
-}
-
-.feature-card h3::before {
-  content: counter(feature-card, decimal-leading-zero);
-  display: block;
-  margin-bottom: 0.75rem;
-  color: var(--primary);
-  font-family: var(--font-mono);
-  font-size: 0.8125rem;
-  font-weight: 600;
-  letter-spacing: 0.12em;
 }
 
 .feature-card h3 {
   margin-bottom: 0.5rem;
-  font-size: 1.0625rem;
+  font-family: var(--nexa-font-heading);
+  font-size: 1rem;
   font-weight: 700;
   letter-spacing: -0.01em;
 }
 
 .feature-card p {
   color: var(--text-muted);
-  font-size: 0.9375rem;
+  font-size: 1rem;
 }
 
-@media (hover: hover) and (prefers-reduced-motion: no-preference) {
-  .feature-card {
-    transition: transform 0.2s ease, box-shadow 0.2s ease;
-  }
+.social-overview { padding-block: clamp(1.5rem, 4vw, 3rem); }
 
-  .feature-card:hover {
-    transform: translateY(-3px);
-    box-shadow: 0 0.75rem 1.5rem -0.75rem rgba(42, 16, 36, 0.35);
-  }
+.social-overview__inner {
+  display: grid;
+  align-items: start;
+  gap: 1rem;
+  padding-block-start: 1.5rem;
+  border-block-start: 1px solid var(--border-color);
+}
+
+.social-overview__inner h2 {
+  color: var(--text-main);
+  font: 800 clamp(1.375rem, 1rem + 1.5vw, 2rem) / 1.2 var(--nexa-font-heading);
+}
+
+.social-overview__features div {
+  display: grid;
+  gap: 0.25rem;
+  padding-block: 0.75rem;
+  border-block-end: 1px solid var(--border-color);
+}
+
+.social-overview__features dt { color: var(--text-main); font-weight: 700; }
+.social-overview__features dd { color: var(--text-muted); text-wrap: pretty; }
+
+@media (min-width: 46rem) {
+  .social-overview__inner { grid-template-columns: minmax(0, 1fr) minmax(0, 2fr); gap: 2rem; }
+  .social-overview__features div { grid-template-columns: minmax(7rem, 1fr) minmax(0, 2.5fr); gap: 1rem; }
+  .social-overview__features div:first-child { padding-block-start: 0; }
 }
 
 /* Screenshot strip */
@@ -1003,12 +1073,13 @@ body:has(#lang-en :target) #lang-vi {
     color-mix(in srgb, var(--primary) 22%, transparent),
     transparent 55%
   );
-  border-radius: 1.5rem;
+  border-radius: var(--radius);
   text-align: center;
 }
 
 .cta__title {
   margin-bottom: 0.75rem;
+  font-family: var(--nexa-font-heading);
   font-size: clamp(1.625rem, 1.25rem + 1.875vw, 2.25rem);
   font-weight: 700;
   line-height: 1.15;
@@ -1016,10 +1087,12 @@ body:has(#lang-en :target) #lang-vi {
   text-wrap: balance;
 }
 
-.cta__lead {
-  max-width: 36rem;
-  margin: 0 auto 1.75rem;
-  font-size: 1.0625rem;
+.cta__actions {
+  display: flex;
+  flex-wrap: wrap;
+  justify-content: center;
+  gap: 0.75rem;
+  margin-block-start: 1rem;
 }
 
 @media (min-width: 56rem) {

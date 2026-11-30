@@ -171,6 +171,20 @@ public final class NewScreensAccessibilityUnitTest {
     }
 
     @Test
+    public void languageChoicesScrollWithoutMovingTheToolbar() throws Exception {
+        Document doc = loadXml(new File(resDir, "layout/fragment_language_settings.xml"));
+        Element root = doc.getDocumentElement();
+        Element scroll = findElementById(root, "languageScroll");
+        assertNotNull("language choices need a scroll container", scroll);
+        assertEquals("androidx.core.widget.NestedScrollView", scroll.getTagName());
+        assertNotNull("the options must be reachable inside the scroller",
+                findElementById(scroll, "languageOptions"));
+        Element toolbar = findElementById(root, "languageToolbar");
+        assertNotNull(toolbar);
+        assertEquals(root, toolbar.getParentNode());
+    }
+
+    @Test
     public void vietnameseStringsPolishedForNewScreens() throws Exception {
         File viStringsFile = new File(resDir, "values-vi/strings.xml");
         Document doc = loadXml(viStringsFile);
