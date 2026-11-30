@@ -161,6 +161,10 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     }
 
     private void setupSearchAndFilter() {
+        FeedViewModel.UiState initial = viewModel.getUiState().getValue();
+        if (initial != null && !initial.getQuery().isEmpty()) {
+            binding.feedSearchInput.setText(initial.getQuery());
+        }
         binding.feedSearchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
 
@@ -173,6 +177,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 }
                 String text = editable == null ? "" : editable.toString();
                 binding.feedSearchClear.setVisibility(text.isBlank() ? View.GONE : View.VISIBLE);
+                updateKeywordFeedback(viewModel.getUiState().getValue(), text);
                 cancelPendingSearch();
                 pendingSearch = () -> viewModel.setSearchQuery(text);
                 searchHandler.postDelayed(pendingSearch, SEARCH_DEBOUNCE_MS);
@@ -196,6 +201,11 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 ignored -> viewModel.setAuthorFilter(null, null));
         binding.feedAuthorFilterChip.setOnClickListener(
                 ignored -> viewModel.setAuthorFilter(null, null));
+    }
+
+    private void updateKeywordFeedback(@Nullable FeedViewModel.UiState state, @Nullable String input) {
+        boolean show = state != null && state.isEmptyKeywordResultFor(input);
+        binding.feedKeywordEmpty.setVisibility(show ? View.VISIBLE : View.GONE);
     }
 
     private void cancelPendingSearch() {
@@ -261,7 +271,8 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             binding.feedEmpty.setMessage(getString(R.string.feed_empty_hint));
         }
         binding.feedEmpty.setVisibility(
-                !state.isLoading() && !state.isError() && empty ? View.VISIBLE : View.GONE);
+                !state.isLoading() && !state.isError() && empty && state.getQuery().isEmpty()
+                        ? View.VISIBLE : View.GONE);
         binding.feedError.setVisibility(state.isError() ? View.VISIBLE : View.GONE);
         // The existing swipe indicator is the screen's progress view: it also tracks
         // a background page load, not only the pull-to-refresh gesture.
@@ -277,10 +288,10 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             binding.feedAuthorFilterChip.setText(
                     getString(R.string.feed_filter_author_chip, labelName));
         }
-        binding.feedSearchClear.setVisibility(
-                binding.feedSearchInput.getText() == null
-                        || binding.feedSearchInput.getText().toString().isBlank()
-                        ? View.GONE : View.VISIBLE);
+        Editable searchInput = binding.feedSearchInput.getText();
+        String searchText = searchInput == null ? "" : searchInput.toString();
+        binding.feedSearchClear.setVisibility(searchText.isBlank() ? View.GONE : View.VISIBLE);
+        updateKeywordFeedback(state, searchText);
 
         renderLoadMoreFeedback(state);
     }
