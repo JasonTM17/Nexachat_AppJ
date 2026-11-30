@@ -15,6 +15,7 @@ import android.view.LayoutInflater;
 import android.view.View;
 import android.widget.FrameLayout;
 import android.widget.TextView;
+import androidx.annotation.NonNull;
 import androidx.constraintlayout.widget.ConstraintLayout;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
@@ -22,10 +23,13 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.nexachat.R;
+import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.ui.components.MessageGroupPosition;
 import com.nexachat.data.ChatMessage;
 import com.nexachat.data.DeliveryStatus;
+import com.nexachat.feature.chat.SharedContent;
 import com.nexachat.feature.chat.TranslationUiState;
+import com.nexachat.feature.chat.ui.MessageActionListener;
 import java.text.SimpleDateFormat;
 import java.util.List;
 import java.util.Locale;
@@ -127,9 +131,103 @@ public final class ChatAndInboxLayoutInstrumentedTest {
     }
 
     private static MessageListItem textRow(String id, boolean mine) {
+        return textRow(id, mine, "Source text");
+    }
+
+    private static MessageListItem textRow(String id, boolean mine, String content) {
         ChatMessage message = new ChatMessage(id, "conversation", null, "sender", "QA Sender", "TEXT",
-                "Source text", null, null, null, 1_000L, null, DeliveryStatus.SENT, mine, List.of(), List.of(), null, null);
+                content, null, null, null, 1_000L, null, DeliveryStatus.SENT, mine, List.of(), List.of(), null, null);
         return MessageListItem.message(message, MessageGroupPosition.SINGLE, false, false, false, false);
+    }
+
+    @Test
+    public void plainTextRowsDoNotInflateSharedCards() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Context context = themedContext(Locale.forLanguageTag("vi-VN"), true, 2f);
+            for (int layout : new int[] {R.layout.item_message_text_incoming, R.layout.item_message_text_outgoing}) {
+                boolean mine = layout == R.layout.item_message_text_outgoing;
+                View row = inflate(context, layout);
+                MessageBubbleBinder binder = new MessageBubbleBinder(
+                        new SimpleDateFormat("HH:mm", Locale.US), null, null);
+                binder.bindMessageRow(row, textRow("plain", mine));
+                assertNull("Plain text inflated the shared location card", row.findViewById(R.id.sharedLocationCard));
+                assertNull("Plain text inflated the shared contact card", row.findViewById(R.id.sharedContactCard));
+
+                binder.bindMessageRow(row, textRow("map", mine, SharedContent.encodeLocation(0, 0, "QA map")));
+                assertNotNull(row.findViewById(R.id.sharedLocationCard));
+                assertNull("A map should not inflate a contact card", row.findViewById(R.id.sharedContactCard));
+            }
+        });
+    }
+
+    @Test
+    public void recycledTextRowsBindSharedCardContentAndActions() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            Context context = themedContext(Locale.forLanguageTag("vi-VN"), true, 2f);
+            for (int layout : new int[] {R.layout.item_message_text_incoming, R.layout.item_message_text_outgoing}) {
+                boolean mine = layout == R.layout.item_message_text_outgoing;
+                View row = inflate(context, layout);
+                RecordingSharedCardActions actions = new RecordingSharedCardActions();
+                MessageBubbleBinder binder = new MessageBubbleBinder(
+                        new SimpleDateFormat("HH:mm", Locale.US), null, actions);
+                int cardWidth = context.getResources().getDimensionPixelSize(R.dimen.shared_card_width);
+
+                SharedContent.Location map = new SharedContent.Location(10.25, 106.5, "QA map");
+                binder.bindMessageRow(row, textRow("location", mine, SharedContent.encode(map)));
+                View locationCard = row.findViewById(R.id.sharedLocationCard);
+                assertEquals(View.VISIBLE, locationCard.getVisibility());
+                assertEquals(cardWidth, locationCard.getLayoutParams().width);
+                assertEquals("QA map", ((TextView) locationCard.findViewById(R.id.sharedLocationTitle))
+                        .getText().toString());
+                assertEquals(View.GONE, row.findViewById(R.id.messageBody).getVisibility());
+                assertTrue(locationCard.findViewById(R.id.sharedLocationOpen).performClick());
+                assertEquals(map, actions.map);
+
+                SharedContent.Contact first = new SharedContent.Contact("QA first", "+12025550123");
+                binder.bindMessageRow(row, textRow("contact", mine, SharedContent.encode(first)));
+                View contactCard = row.findViewById(R.id.sharedContactCard);
+                assertEquals(View.GONE, locationCard.getVisibility());
+                assertEquals(View.VISIBLE, contactCard.getVisibility());
+                assertEquals(cardWidth, contactCard.getLayoutParams().width);
+                assertTrue(contactCard.findViewById(R.id.sharedContactMessage).performClick());
+                assertEquals(first, actions.message);
+
+                binder.bindMessageRow(row, textRow("plain", mine));
+                assertEquals(View.GONE, locationCard.getVisibility());
+                assertEquals(View.GONE, contactCard.getVisibility());
+                TextView body = row.findViewById(R.id.messageBody);
+                assertEquals(View.VISIBLE, body.getVisibility());
+                assertEquals("Source text", body.getText().toString());
+
+                SharedContent.Contact next = new SharedContent.Contact("QA next", "+12025550124");
+                binder.bindMessageRow(row, textRow("next", mine, SharedContent.encode(next)));
+                assertSame(contactCard, row.findViewById(R.id.sharedContactCard));
+                assertEquals(View.VISIBLE, contactCard.getVisibility());
+                assertEquals("QA next", ((TextView) contactCard.findViewById(R.id.sharedContactName))
+                        .getText().toString());
+                assertTrue(contactCard.findViewById(R.id.sharedContactMessage).performClick());
+                assertTrue(contactCard.findViewById(R.id.sharedContactAdd).performClick());
+                assertEquals(next, actions.message);
+                assertEquals(next, actions.added);
+            }
+        });
+    }
+
+    private static final class RecordingSharedCardActions implements MessageActionListener {
+        private SharedContent.Location map;
+        private SharedContent.Contact message;
+        private SharedContent.Contact added;
+
+        @Override public void onMessageTap(@NonNull String messageId) {}
+        @Override public void onMessageLongPress(@NonNull String messageId) {}
+        @Override public void onRetryTap(@NonNull String messageId) {}
+        @Override public void onReplyQuoteTap(@NonNull String replyToId) {}
+        @Override public void onOpenMedia(@NonNull String messageId, @NonNull AttachmentDto attachment) {}
+        @Override public void onOpenFile(@NonNull String messageId, @NonNull AttachmentDto attachment) {}
+        @Override public void onReactionTap(@NonNull String messageId, @NonNull String emoji) {}
+        @Override public void onOpenMap(@NonNull SharedContent.Location location) { map = location; }
+        @Override public void onMessageContact(@NonNull SharedContent.Contact contact) { message = contact; }
+        @Override public void onAddContact(@NonNull SharedContent.Contact contact) { added = contact; }
     }
 
     private static Context themedContext(Locale locale, boolean night, float fontScale) {
