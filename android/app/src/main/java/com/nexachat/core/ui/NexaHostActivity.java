@@ -2,6 +2,8 @@ package com.nexachat.core.ui;
 
 import android.content.Context;
 import android.content.res.Configuration;
+import android.graphics.Color;
+import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
 import androidx.annotation.NonNull;
@@ -37,6 +39,7 @@ public class NexaHostActivity extends AppCompatActivity {
 
     private final CompositeDisposable disposables = new CompositeDisposable();
     private boolean pendingLogoutNavigation;
+    private boolean shortVideoBars;
     private boolean pendingSessionExpired;
     @Nullable private ThemeMode currentThemeMode;
     private boolean amoledBlackApplied;
@@ -71,6 +74,10 @@ public class NexaHostActivity extends AppCompatActivity {
                 view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
                 return WindowInsetsCompat.CONSUMED;
             });
+            if (getSupportFragmentManager().findFragmentById(R.id.nav_host) instanceof NavHostFragment host) {
+                host.getNavController().addOnDestinationChangedListener((controller, destination, args) ->
+                        updateShortVideoBars(navHost, destination.getId() == R.id.shortVideoFragment));
+            }
         }
 
         AppSettingsViewModel settings =
@@ -137,6 +144,20 @@ public class NexaHostActivity extends AppCompatActivity {
         updateSystemBarAppearance();
     }
 
+    @SuppressWarnings("deprecation") // Android 14 and earlier use the window's explicit bar colors.
+    private void updateShortVideoBars(View host, boolean enabled) {
+        if (shortVideoBars == enabled) return;
+        shortVideoBars = enabled;
+        int background = getColor(R.color.nexa_short_video_surface);
+        if (enabled) host.setBackgroundColor(background);
+        else host.setBackground(null);
+        if (Build.VERSION.SDK_INT < 35) {
+            getWindow().setStatusBarColor(enabled ? background : Color.TRANSPARENT);
+            getWindow().setNavigationBarColor(enabled ? background : Color.TRANSPARENT);
+        }
+        updateSystemBarAppearance();
+    }
+
     private void updateSystemBarAppearance() {
         boolean isDark;
         if (currentThemeMode == ThemeMode.DARK) {
@@ -150,8 +171,8 @@ public class NexaHostActivity extends AppCompatActivity {
         WindowInsetsControllerCompat controller =
                 WindowCompat.getInsetsController(getWindow(), getWindow().getDecorView());
         if (controller != null) {
-            controller.setAppearanceLightStatusBars(!isDark);
-            controller.setAppearanceLightNavigationBars(!isDark);
+            controller.setAppearanceLightStatusBars(!isDark && !shortVideoBars);
+            controller.setAppearanceLightNavigationBars(!isDark && !shortVideoBars);
         }
     }
 
