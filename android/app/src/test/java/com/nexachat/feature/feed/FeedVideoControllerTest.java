@@ -19,6 +19,7 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.ui.PlayerView;
 import com.google.android.material.button.MaterialButton;
+import com.nexachat.R;
 import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Before;
 import org.junit.Test;
@@ -165,6 +166,45 @@ public final class FeedVideoControllerTest {
         playerListener.onPlayerError(denied);
         verify(gate).onMediaError("post-1", true);
         verify(gate, never()).onMediaReady("post-1");
+    }
+
+    @Test
+    public void shortsShowsTheCenterControlOnlyWhenPausedAndAnnouncesTheStageAction() {
+        SlotViews slot = new SlotViews();
+        Context stageContext = mock(Context.class);
+        when(slot.container.getContext()).thenReturn(stageContext);
+        when(stageContext.getString(R.string.feed_pause_video)).thenReturn("Tạm dừng video");
+        when(stageContext.getString(R.string.cd_play_video)).thenReturn("Phát video");
+        controller.setTapToPauseSurface(slot.container);
+        bindSlot(slot, "shorts", "post-1");
+        slot.playClick.get().onClick(slot.playPause);
+        fakePlayer.playbackState = Player.STATE_READY;
+        fakePlayer.playing = true;
+        playerListener.onIsPlayingChanged(true);
+
+        verify(slot.playPause, atLeastOnce()).setVisibility(View.GONE);
+        verify(slot.container, atLeastOnce()).setContentDescription("Tạm dừng video");
+
+        clearInvocations(slot.playPause, slot.container);
+        slot.playClick.get().onClick(slot.playPause);
+        playerListener.onIsPlayingChanged(false);
+
+        verify(slot.playPause, atLeastOnce()).setVisibility(View.VISIBLE);
+        verify(slot.container, atLeastOnce()).setContentDescription("Phát video");
+    }
+
+    @Test
+    public void feedCardStillShowsTheCenterControlWhilePlaying() {
+        SlotViews slot = new SlotViews();
+        bindSlot(slot, "feed", "post-1");
+        slot.playClick.get().onClick(slot.playPause);
+        fakePlayer.playbackState = Player.STATE_READY;
+        fakePlayer.playing = true;
+        clearInvocations(slot.playPause);
+
+        playerListener.onIsPlayingChanged(true);
+
+        verify(slot.playPause).setVisibility(View.VISIBLE);
     }
 
     private void bindSlot(SlotViews views, Object holderKey, String postId) {

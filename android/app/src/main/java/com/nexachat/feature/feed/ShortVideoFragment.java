@@ -8,8 +8,10 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.res.Configuration;
 import android.os.Bundle;
+import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import androidx.annotation.NonNull;
@@ -73,6 +75,7 @@ public final class ShortVideoFragment extends Fragment {
         binding = FragmentShortVideoBinding.bind(view);
         player = new FeedVideoController(requireContext(), client);
         player.setMuted(true);
+        player.setTapToPauseSurface(binding.clipStage);
         player.setMediaAccessListener(new FeedVideoController.MediaAccessListener() {
             @Override public void onMediaReady(@NonNull String postId) {
                 if (waitingForMedia != null && postId.equals(waitingForMedia.id())) {
@@ -124,13 +127,44 @@ public final class ShortVideoFragment extends Fragment {
         boolean narrow = config.screenWidthDp < COMPACT_WIDTH_DP;
         boolean shortWindow = config.screenHeightDp < COMPACT_HEIGHT_DP;
         boolean largeText = config.fontScale >= LARGE_FONT_SCALE;
-        if ((narrow && shortWindow) || largeText) {
+        boolean landscape = config.orientation == Configuration.ORIENTATION_LANDSCAPE;
+        if (largeText || landscape) {
+            stackClipActions();
+        }
+        if (largeText || (shortWindow && (narrow || !landscape))) {
             arrangeScrollableBody(config.screenHeightDp, largeText);
-        } else if (config.orientation == Configuration.ORIENTATION_LANDSCAPE) {
+        } else if (landscape) {
             binding.clipBody.setOrientation(LinearLayout.HORIZONTAL);
             arrangeLandscapeColumn(binding.clipStage, 1.3f);
             arrangeLandscapeColumn(binding.clipSide, 1f);
+        } else {
+            arrangeImmersiveBody();
         }
+    }
+
+    private void arrangeImmersiveBody() {
+        LinearLayout root = (LinearLayout) binding.getRoot();
+        binding.clipBody.removeView(binding.clipStage);
+        binding.clipBody.removeView(binding.clipSide);
+        root.removeView(binding.clipBody);
+        root.removeView(binding.clipHeader);
+
+        int match = ViewGroup.LayoutParams.MATCH_PARENT;
+        int wrap = ViewGroup.LayoutParams.WRAP_CONTENT;
+        FrameLayout canvas = new FrameLayout(requireContext());
+        root.addView(canvas, new LinearLayout.LayoutParams(match, match));
+        canvas.addView(binding.clipStage, new FrameLayout.LayoutParams(match, match));
+        canvas.addView(binding.clipSide, new FrameLayout.LayoutParams(match, wrap, Gravity.BOTTOM));
+        canvas.addView(binding.clipHeader, new FrameLayout.LayoutParams(match, wrap, Gravity.TOP));
+
+        binding.clipStage.setBackgroundColor(requireContext().getColor(R.color.nexa_short_video_surface));
+        binding.clipBottomFade.setVisibility(View.VISIBLE);
+        binding.clipChrome.setBackgroundColor(requireContext().getColor(R.color.nexa_short_video_overlay));
+        arrangeCompactRow(binding.clipChrome, wrap);
+        arrangeCompactRow(binding.clipDetails, wrap);
+        binding.clipDetails.setHeightLimit(
+                getResources().getDimensionPixelSize(R.dimen.short_video_overlay_caption_max_height));
+        binding.clipDetails.setNestedScrollingEnabled(true);
     }
 
     private void arrangeScrollableBody(int heightDp, boolean largeText) {
@@ -151,6 +185,7 @@ public final class ShortVideoFragment extends Fragment {
         arrangeCompactRow(binding.clipDetails, Math.round((largeText ? 104 : 72) * density));
         binding.clipDetails.setNestedScrollingEnabled(true);
         arrangeCompactRow(binding.clipSide, ViewGroup.LayoutParams.WRAP_CONTENT);
+        arrangeCompactRow(binding.clipChrome, ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
     private static void arrangeCompactRow(View view, int height) {
@@ -158,6 +193,14 @@ public final class ShortVideoFragment extends Fragment {
         params.height = height;
         params.weight = 0f;
         view.setLayoutParams(params);
+    }
+
+    private void stackClipActions() {
+        binding.clipActions.setOrientation(LinearLayout.VERTICAL);
+        binding.clipShare.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        binding.clipOriginal.setLayoutParams(new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
     }
 
     private static void arrangeLandscapeColumn(View view, float weight) {
@@ -318,7 +361,7 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipPlaybackRetry.setOnClickListener(ignored -> validateSelected());
         binding.clipStage.setOnClickListener(ignored -> {
             if (binding.clipPlaybackRetry.getVisibility() == View.VISIBLE) validateSelected();
-            else if (binding.clipPlayPause.getVisibility() == View.VISIBLE) binding.clipPlayPause.performClick();
+            else if (binding.clipBuffering.getVisibility() != View.VISIBLE) binding.clipPlayPause.performClick();
         });
         binding.clipPlayPause.performClick();
         renderPaging();
@@ -332,6 +375,7 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipCaption.setText(post.body());
         binding.clipCaption.setVisibility(post.body() == null || post.body().isBlank() ? View.GONE : View.VISIBLE);
         binding.clipStatus.setVisibility(View.GONE);
+        binding.clipActions.setVisibility(View.VISIBLE);
         binding.clipShare.setEnabled(true);
         binding.clipOriginal.setEnabled(true);
         renderPaging();
@@ -343,11 +387,14 @@ public final class ShortVideoFragment extends Fragment {
         player.release();
         binding.clipStage.setOnClickListener(null);
         binding.clipStage.setClickable(false);
+        binding.clipStage.setContentDescription(getString(R.string.short_video_player));
+        binding.clipDetails.scrollTo(0, 0);
         binding.clipAuthor.setText(null);
         binding.clipAuthor.setVisibility(View.GONE);
         binding.clipCaption.setText(null);
         binding.clipCaption.setVisibility(View.GONE);
         showStatus(message);
+        binding.clipActions.setVisibility(View.GONE);
         binding.clipShare.setEnabled(false);
         binding.clipOriginal.setEnabled(false);
         binding.clipPlayPause.setVisibility(View.GONE);

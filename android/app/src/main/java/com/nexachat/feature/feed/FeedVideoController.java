@@ -84,6 +84,7 @@ public final class FeedVideoController {
     @Nullable private String activePostId;
     @Nullable private ActiveSlot activeSlot;
     @Nullable private MediaAccessListener mediaAccessListener;
+    @Nullable private View tapToPauseSurface;
     private boolean muted;
     private boolean hasError;
 
@@ -293,6 +294,10 @@ public final class FeedVideoController {
         }
     }
 
+    void setTapToPauseSurface(@NonNull View surface) {
+        tapToPauseSurface = surface;
+    }
+
     void setMediaAccessListener(@NonNull MediaAccessListener listener) {
         mediaAccessListener = listener;
     }
@@ -346,11 +351,17 @@ public final class FeedVideoController {
         boolean showBuffering = !hasError && state == Player.STATE_BUFFERING;
         activeSlot.errorOverlay.setVisibility(hasError ? View.VISIBLE : View.GONE);
         activeSlot.buffering.setVisibility(showBuffering ? View.VISIBLE : View.GONE);
-        activeSlot.playPause.setVisibility(hasError || showBuffering ? View.GONE : View.VISIBLE);
+        boolean hideCenterControl = hasError || showBuffering || (tapToPauseSurface != null && playing);
+        activeSlot.playPause.setVisibility(hideCenterControl ? View.GONE : View.VISIBLE);
         activeSlot.playPause.setImageResource(
                 playing ? R.drawable.ic_pause : R.drawable.ic_play_arrow);
-        activeSlot.playPause.setContentDescription(appContext.getString(
-                playing ? R.string.feed_pause_video : R.string.cd_play_video));
+        int action = playing ? R.string.feed_pause_video : R.string.cd_play_video;
+        activeSlot.playPause.setContentDescription(appContext.getString(action));
+        if (tapToPauseSurface != null) {
+            int description = hasError ? R.string.action_retry
+                    : showBuffering ? R.string.short_video_player : action;
+            tapToPauseSurface.setContentDescription(tapToPauseSurface.getContext().getString(description));
+        }
         applyMuteIcon(activeSlot.mute);
     }
 
