@@ -46,6 +46,7 @@ public final class ShortVideoFragment extends Fragment {
     private static final int PAGE_SIZE = 12;
     private static final int COMPACT_WIDTH_DP = 360;
     private static final int COMPACT_HEIGHT_DP = 440;
+    private static final float LARGE_FONT_SCALE = 1.5f;
 
     @Inject FeedRepository repository;
     @Inject TokenStore tokenStore;
@@ -124,8 +125,11 @@ public final class ShortVideoFragment extends Fragment {
 
     private void arrangeBody() {
         Configuration config = getResources().getConfiguration();
-        if (config.screenWidthDp < COMPACT_WIDTH_DP && config.screenHeightDp < COMPACT_HEIGHT_DP) {
-            arrangeScrollableBody(config.screenHeightDp);
+        boolean narrow = config.screenWidthDp < COMPACT_WIDTH_DP;
+        boolean shortWindow = config.screenHeightDp < COMPACT_HEIGHT_DP;
+        boolean largeText = config.fontScale >= LARGE_FONT_SCALE;
+        if ((narrow && shortWindow) || (largeText && (narrow || shortWindow))) {
+            arrangeScrollableBody(config.screenHeightDp, largeText);
         } else if (config.orientation == Configuration.ORIENTATION_LANDSCAPE) {
             binding.clipBody.setOrientation(LinearLayout.HORIZONTAL);
             arrangeLandscapeColumn(binding.clipStage, 1.3f);
@@ -133,7 +137,7 @@ public final class ShortVideoFragment extends Fragment {
         }
     }
 
-    private void arrangeScrollableBody(int heightDp) {
+    private void arrangeScrollableBody(int heightDp, boolean largeText) {
         LinearLayout root = (LinearLayout) binding.getRoot();
         LinearLayout body = binding.clipBody;
         int position = root.indexOfChild(body);
@@ -146,8 +150,9 @@ public final class ShortVideoFragment extends Fragment {
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
 
         float density = getResources().getDisplayMetrics().density;
-        arrangeCompactRow(binding.clipStage, Math.round(Math.max(96, heightDp / 2f) * density));
-        arrangeCompactRow(binding.clipDetails, Math.round(72 * density));
+        float mediaHeight = largeText ? Math.min(208, heightDp / 3f) : heightDp / 2f;
+        arrangeCompactRow(binding.clipStage, Math.round(Math.max(96, mediaHeight) * density));
+        arrangeCompactRow(binding.clipDetails, Math.round((largeText ? 104 : 72) * density));
         arrangeCompactRow(binding.clipSide, ViewGroup.LayoutParams.WRAP_CONTENT);
     }
 
