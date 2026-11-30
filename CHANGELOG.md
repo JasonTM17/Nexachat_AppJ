@@ -6,6 +6,17 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.42] - 2026-11-30
+
+See [the release notes](docs/release-notes/v1.2.42.md).
+
+### Changed
+
+- Android Short videos use a full-width portrait player with vertical swipe
+  navigation, tap-to-pause and a caption overlay.
+- The website introduces the Android APK and Web Social separately. Social
+  and Admin use clearer typography and controls at narrow widths.
+
 ## [1.2.41] - 2026-11-30
 
 See [the release notes](docs/release-notes/v1.2.41.md).
