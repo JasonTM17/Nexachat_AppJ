@@ -130,7 +130,7 @@
             android:nextFocusDown="@id/filterAllChip"
             android:nextFocusForward="@id/filterAllChip"
             app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-            app:cardCornerRadius="@dimen/corner_full"
+            app:cardCornerRadius="@dimen/corner_md"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">
 
