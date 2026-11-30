@@ -43,6 +43,15 @@ test('home highlights both products in each language and Social applies small co
   assert.match(SOCIAL_CSS, /\.search-input\s*\{[^}]*border-radius:\s*var\(--control-radius\);/);
 });
 
+test('Vietnamese font faces take precedence over overlapping Latin Extended ranges', () => {
+  const fonts = readFileSync(new URL('../../site/assets/fonts/nexa-fonts.css', import.meta.url), 'utf8');
+  for (const family of ['manrope', 'source-sans-3']) {
+    const subsetUrls = new RegExp(`${family}-(latin-ext|vietnamese|latin)\\.woff2`, 'g');
+    const orderedSubsets = Array.from(fonts.matchAll(subsetUrls), ([, subset]) => subset);
+    assert.deepEqual(orderedSubsets, ['latin-ext', 'vietnamese', 'latin']);
+  }
+});
+
 test('public pages use Tonal Plum tokens, restrained corners, shared typography, and accessible links', () => {
   // Dark tokens
   assert.match(SITE_CSS, /--bg-color:\s*#151316;/);
