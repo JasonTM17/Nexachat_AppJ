@@ -170,11 +170,10 @@ public final class MessageBubbleBinder {
             return;
         }
         if (block == null) {
-            ViewStub placeholder = root.findViewById(R.id.translationStub);
-            if (placeholder == null) {
+            block = inflateStub(root, R.id.translationStub);
+            if (block == null) {
                 return;
             }
-            block = placeholder.inflate();
         }
         block.setVisibility(View.VISIBLE);
         TextView caption = block.findViewById(R.id.translationCaption);
@@ -896,15 +895,20 @@ public final class MessageBubbleBinder {
                 return;
             }
             SharedContent.Shared shared = raw == null ? null : SharedContent.parse(raw);
-            if (shared instanceof SharedContent.Location location && locationCard != null) {
-                body.setVisibility(View.GONE);
-                bindSharedLocationCard(root, locationCard, location, message);
-                return;
-            }
-            if (shared instanceof SharedContent.Contact contact && contactCard != null) {
-                body.setVisibility(View.GONE);
-                bindSharedContactCard(root, contactCard, contact, message);
-                return;
+            if (shared instanceof SharedContent.Location location) {
+                View card = locationCard != null ? locationCard : inflateStub(root, R.id.sharedLocationStub);
+                if (card != null) {
+                    body.setVisibility(View.GONE);
+                    bindSharedLocationCard(root, card, location, message);
+                    return;
+                }
+            } else if (shared instanceof SharedContent.Contact contact) {
+                View card = contactCard != null ? contactCard : inflateStub(root, R.id.sharedContactStub);
+                if (card != null) {
+                    body.setVisibility(View.GONE);
+                    bindSharedContactCard(root, card, contact, message);
+                    return;
+                }
             }
             if (raw != null && raw.startsWith("CALL|")) {
                 body.setText(SystemEventFormatter.format(
@@ -1427,6 +1431,12 @@ public final class MessageBubbleBinder {
             });
             group.addView(view);
         }
+    }
+
+    @Nullable
+    private static View inflateStub(@NonNull View root, @IdRes int id) {
+        ViewStub stub = root.findViewById(id);
+        return stub == null ? null : stub.inflate();
     }
 
     private static void hideAll(View... views) {
