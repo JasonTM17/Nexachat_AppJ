@@ -337,7 +337,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 instanceof AskBottomSheetFragment existingAskSheet) {
             attachAskListener(existingAskSheet);
         }
-        inboxViewModel.refresh();
+        inboxViewModel.refreshOnViewAttachment();
         InboxUiState initialInbox = inboxViewModel.getUiState().getValue();
         if (initialInbox != null) {
             captureUnreadDividerBaseline(initialInbox);

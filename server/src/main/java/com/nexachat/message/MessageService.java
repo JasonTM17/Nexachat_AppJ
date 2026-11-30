@@ -949,18 +949,9 @@ public class MessageService {
             flagsByConversation.put(flags.conversationId(), flags);
         }
 
-        if (since != null) {
-            if (!since.isBefore(reactionRetentionCutoff)) {
-                List<UUID> reactionConversations = watermarks.stream()
-                        .map(SyncRequest.ConversationWatermark::conversationId)
-                        .filter(flagsByConversation::containsKey)
-                        .distinct()
-                        .sorted()
-                        .toList();
-                for (UUID conversationId : reactionConversations) {
-                    reactionEventRepository.lockConversationEvents(conversationId);
-                }
-            }
+        boolean reactionLocksHeld = since != null && !since.isBefore(reactionRetentionCutoff);
+        if (reactionLocksHeld) {
+            lockReactionConversations(watermarks, flagsByConversation);
         }
 
         if (isVersion2Request(request, watermarks)) {
@@ -1038,7 +1029,13 @@ public class MessageService {
                     // so a partial delta could silently miss changes.
                     reactionsFullRefresh = true;
                 } else {
-                    ReactionDelta reactionDelta = reactionUpdates(userId, conversationId, since, wm.reactionCursor());
+                    // If the clock moves back, this can be the first eligible read.
+                    // Take the same ordered set of locks before reading any reactions.
+                    if (!reactionLocksHeld) {
+                        lockReactionConversations(watermarks, flagsByConversation);
+                        reactionLocksHeld = true;
+                    }
+                    ReactionDelta reactionDelta = readReactionUpdates(userId, conversationId, since, wm.reactionCursor());
                     reactionUpdates = reactionDelta.updates();
                     reactionCursor = reactionDelta.cursor();
                     if (reactionDelta.truncated()) {
@@ -1081,6 +1078,16 @@ public class MessageService {
         }
 
         return new SyncResponse(deltas, legacyServerTime);
+    }
+
+    private void lockReactionConversations(List<SyncRequest.ConversationWatermark> watermarks,
+                                           Map<UUID, MemberFlagsRow> flagsByConversation) {
+        watermarks.stream()
+                .map(SyncRequest.ConversationWatermark::conversationId)
+                .filter(flagsByConversation::containsKey)
+                .distinct()
+                .sorted()
+                .forEach(reactionEventRepository::lockConversationEvents);
     }
 
     private record TimestampedPage<T>(List<T> items, boolean hasMore, Instant boundaryTimestamp) {
@@ -1186,7 +1193,7 @@ public class MessageService {
                 if (since.isBefore(reactionRetentionCutoff)) {
                     reactionsFullRefresh = true;
                 } else {
-                    ReactionDelta reactionDelta = reactionUpdates(
+                    ReactionDelta reactionDelta = readReactionUpdates(
                             userId, conversationId, since, watermark.reactionCursor());
                     reactionUpdates = reactionDelta.updates();
                     reactionCursor = reactionDelta.cursor();
@@ -1228,11 +1235,10 @@ public class MessageService {
      * message ids are returned); when the page is full the cursor is the last
      * event id consumed and the caller must resume from it.
      */
-    private ReactionDelta reactionUpdates(UUID userId, UUID conversationId, java.time.Instant since, Long cursor) {
+    private ReactionDelta readReactionUpdates(UUID userId, UUID conversationId, Instant since, Long cursor) {
         int cap = Math.max(1, syncProperties.getMaxReactionUpdates());
-        // A separate statement after this lock gets a fresh READ COMMITTED
-        // snapshot if it waited for a reaction transaction to commit.
-        reactionEventRepository.lockConversationEvents(conversationId);
+        // The transaction already holds the conversation lock. This separate statement
+        // gets a fresh READ COMMITTED snapshot after any wait on an earlier writer.
         List<ReactionEventId> events = reactionEventRepository.findSyncEventIdsSince(
                 userId, conversationId, since, cursor, cap + 1);
         boolean truncated = events.size() > cap;

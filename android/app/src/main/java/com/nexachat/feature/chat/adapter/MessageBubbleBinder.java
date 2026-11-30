@@ -15,6 +15,7 @@ import android.text.style.StyleSpan;
 import android.text.style.UnderlineSpan;
 import android.text.TextUtils;
 import android.view.View;
+import android.view.ViewStub;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.TextView;
@@ -161,13 +162,19 @@ public final class MessageBubbleBinder {
      */
     private void bindTranslation(@NonNull View root, @NonNull ChatMessage message) {
         View block = root.findViewById(R.id.translationBlock);
-        if (block == null) {
-            return;
-        }
         com.nexachat.feature.chat.TranslationUiState state = translations.get(message.getId());
         if (state == null || message.isDeleted() || message.isEncrypted()) {
-            block.setVisibility(View.GONE);
+            if (block != null) {
+                block.setVisibility(View.GONE);
+            }
             return;
+        }
+        if (block == null) {
+            ViewStub placeholder = root.findViewById(R.id.translationStub);
+            if (placeholder == null) {
+                return;
+            }
+            block = placeholder.inflate();
         }
         block.setVisibility(View.VISIBLE);
         TextView caption = block.findViewById(R.id.translationCaption);

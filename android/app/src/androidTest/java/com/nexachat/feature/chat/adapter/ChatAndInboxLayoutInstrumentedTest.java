@@ -1,6 +1,9 @@
 package com.nexachat.feature.chat.adapter;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertSame;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -19,7 +22,15 @@ import androidx.test.platform.app.InstrumentationRegistry;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.nexachat.R;
+import com.nexachat.core.ui.components.MessageGroupPosition;
+import com.nexachat.data.ChatMessage;
+import com.nexachat.data.DeliveryStatus;
+import com.nexachat.feature.chat.TranslationUiState;
+import java.text.SimpleDateFormat;
+import java.util.List;
 import java.util.Locale;
+import java.util.Map;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.Test;
 import org.junit.runner.RunWith;
 
@@ -65,6 +76,60 @@ public final class ChatAndInboxLayoutInstrumentedTest {
             assertEquals(initialStart, guidePercent(row, R.id.bubbleStartLimit), 0f);
             assertEquals(initialEnd, guidePercent(row, R.id.bubbleEndLimit), 0f);
         });
+    }
+
+    @Test
+    public void textRowsCreateTranslationViewsOnDemandAndResetWhenRecycled() {
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(() -> {
+            for (int layout : new int[] {R.layout.item_message_text_incoming, R.layout.item_message_text_outgoing}) {
+                Context context = themedContext(Locale.forLanguageTag("vi-VN"), true, 2f);
+                View row = inflate(context, layout);
+                MessageBubbleBinder binder = new MessageBubbleBinder(
+                        new SimpleDateFormat("HH:mm", Locale.US), null, null);
+                MessageListItem first = textRow("first", layout == R.layout.item_message_text_outgoing);
+                MessageListItem second = textRow("second", layout == R.layout.item_message_text_outgoing);
+                binder.bindMessageRow(row, first);
+                assertNull("An untranslated row should not create the translation views", row.findViewById(R.id.translationBlock));
+
+                binder.setTranslations(Map.of("first", TranslationUiState.loading("vi")));
+                binder.bindMessageRow(row, first);
+                View block = row.findViewById(R.id.translationBlock);
+                assertNotNull(block);
+                assertEquals(View.VISIBLE, block.getVisibility());
+                assertEquals(View.VISIBLE, block.findViewById(R.id.translationProgress).getVisibility());
+
+                binder.setTranslations(Map.of("first", TranslationUiState.ready("Xin chào", "en", "vi")));
+                binder.bindMessageRow(row, first);
+                assertSame(block, row.findViewById(R.id.translationBlock));
+                TextView translation = block.findViewById(R.id.translationText);
+                assertEquals(View.VISIBLE, translation.getVisibility());
+                assertEquals("Xin chào", translation.getText().toString());
+
+                binder.bindMessageRow(row, second);
+                assertEquals(View.GONE, block.getVisibility());
+
+                AtomicReference<String> retried = new AtomicReference<>();
+                binder.setTranslationRetry(id -> {
+                    retried.set(id);
+                    return true;
+                });
+                binder.setTranslations(Map.of("second", TranslationUiState.error("vi", "TIMEOUT")));
+                binder.bindMessageRow(row, second);
+                assertSame(block, row.findViewById(R.id.translationBlock));
+                assertEquals(View.VISIBLE, block.getVisibility());
+                assertEquals(View.GONE, translation.getVisibility());
+                View error = block.findViewById(R.id.translationErrorRow);
+                assertEquals(View.VISIBLE, error.getVisibility());
+                assertTrue(error.performClick());
+                assertEquals("second", retried.get());
+            }
+        });
+    }
+
+    private static MessageListItem textRow(String id, boolean mine) {
+        ChatMessage message = new ChatMessage(id, "conversation", null, "sender", "QA Sender", "TEXT",
+                "Source text", null, null, null, 1_000L, null, DeliveryStatus.SENT, mine, List.of(), List.of(), null, null);
+        return MessageListItem.message(message, MessageGroupPosition.SINGLE, false, false, false, false);
     }
 
     private static Context themedContext(Locale locale, boolean night, float fontScale) {
