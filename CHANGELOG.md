@@ -16,6 +16,7 @@ See [the release notes](docs/release-notes/v1.2.41.md).
   including while the keyboard is open. Clearing the query restores the feed.
 - The Social search field, typed query, and clear button stay visible on
   Android 8.0.
+- The Find people shortcut in Inbox stays visible on Android 8.0.
 
 ## [1.2.40] - 2026-11-30
 
