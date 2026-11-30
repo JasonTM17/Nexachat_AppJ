@@ -23,6 +23,7 @@ from .fixtures import (
     make_png_bytes,
     make_webp_bytes,
 )
+from .theme_tokens import check_social_palette
 
 
 def _assert_author_public(author: dict) -> None:
@@ -1143,9 +1144,7 @@ def _t1_f14_05(ctx: SuiteContext) -> None:
 
 # --------------------------------------------------------------------------- F15
 def _t1_f15_01(ctx: SuiteContext) -> None:
-    css = ctx.proxy.get("/social/social.css").text.lower()
-    for token in ("#fff7fc", "#733f68", "#fcd7f4", "#246b57", "#151316", "#f4b2e2", "#67355d", "#8cd6b7"):
-        check(token in css, f"Tonal Plum token {token} missing from social.css")
+    check_social_palette(ctx.proxy.get("/social/social.css").text)
 
 
 def _t1_f15_02(ctx: SuiteContext) -> None:
@@ -1178,8 +1177,8 @@ def _t1_f15_05(ctx: SuiteContext) -> None:
     ctx.require_milestone("M2", ctx.caps.m2_design_tokens, "M2 Tonal Plum design unification not landed yet")
     html = ctx.proxy.get("/social/").text
     css = ctx.proxy.get("/social/social.css").text
-    check("SOCIAL" in html and "--surface-lowest" in css and "avatar-tone-7" in css,
-          "M2 design system tokens (SOCIAL badge, 5-step surface ramp, 8-hue avatars) incomplete")
+    check('class="brand__context">Social<' in html and "--surface-lowest" in css and "avatar-tone-7" in css,
+          "Social brand, surface ramp and eight-hue avatar palette must be present")
 
 
 # --------------------------------------------------------------------------- F16

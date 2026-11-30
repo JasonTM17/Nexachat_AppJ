@@ -47,6 +47,15 @@ from tools.e2e.social_suite.fixtures import (
     make_oversized_mp4_bytes,
     make_png_bytes,
 )
+from tools.e2e.social_suite.theme_tokens import (
+    ADMIN_TOKENS,
+    CARD_RADIUS,
+    CONTROL_RADIUS,
+    PUBLIC_TOKENS,
+    WEB_CANVAS,
+    check_css_tokens,
+    check_social_palette,
+)
 
 # ---------------------------------------------------------------------------
 # Helpers
@@ -2856,14 +2865,15 @@ def _t2_f14_05_public_site_strict_csp_headers(ctx: ReleaseQaContext) -> None:
 
 def _t1_f15_01_social_css_tonal_plum_tokens(ctx: ReleaseQaContext) -> None:
     css = (REPO_ROOT / "site" / "social" / "social.css").read_text(encoding="utf-8").lower()
-    for tok in ("#fff7fc", "#ffffff", "#733f68", "#fcd7f4", "#151316", "#f4b2e2", "#67355d", "16px", "999px", "inter"):
-        check(tok in css, f"site/social/social.css missing Tonal Plum token {tok!r}")
+    check_social_palette(css)
+    check_css_tokens(css, "Social", {"--card-radius": (CARD_RADIUS,), "--control-radius": (CONTROL_RADIUS,)})
+    check("font-family: var(--nexa-font-text)" in css, "Social must use the shared body font")
 
 
 def _t1_f15_02_admin_css_tonal_plum_tokens(ctx: ReleaseQaContext) -> None:
     css = (REPO_ROOT / "admin-web" / "src" / "styles.css").read_text(encoding="utf-8").lower()
-    for tok in ("#fff7fc", "#733f68", "#fcd7f4", "#151316", "#f4b2e2", "#67355d", "16px", "999px", "inter"):
-        check(tok in css, f"admin-web/src/styles.css missing Tonal Plum token {tok!r}")
+    check_css_tokens(css, "Admin", ADMIN_TOKENS)
+    check("font-family: var(--nexa-font-text" in css, "Admin must use the shared body font")
 
 
 def _has_android_hex_color(xml_text: str, hex_color: str) -> bool:
@@ -2935,11 +2945,11 @@ def _t2_f15_04_flat_cards_zero_shadow(ctx: ReleaseQaContext) -> None:
 
 def _t2_f15_05_public_site_plum_vs_slate_check(ctx: ReleaseQaContext) -> None:
     css = (REPO_ROOT / "site" / "style.css").read_text(encoding="utf-8").lower()
-    has_plum = "#fff7fc" in css and "#151316" in css
     if ctx.strict_public_plum:
-        check(has_plum, "site/style.css has not migrated from Slate (#f8fafc/#0f172a) to Tonal Plum (#fff7fc/#151316)")
+        check_css_tokens(css, "Public site", PUBLIC_TOKENS)
     else:
-        check("#733f68" in css and ("#f8fafc" in css or "#fff7fc" in css), "site/style.css missing expected brand/canvas tokens")
+        check("#733f68" in css and any(canvas in css for canvas in (WEB_CANVAS, "#fff7fc", "#f8fafc")),
+              "site/style.css missing expected brand/canvas tokens")
 
 
 # ---------------------------------------------------------------------------
@@ -3138,7 +3148,7 @@ def get_tier1_checks() -> List[ReleaseCheck]:
         ("T1.F14.05", "F14", "site/vercel.json declares /authors/:path* & /files/:path* rewrites", True, "release_qa", _t1_f14_05_vercel_json_rewrites_authors_and_files),
         # F15
         ("T1.F15.01", "F15", "site/social/social.css declares Tonal Plum light & dark tokens", True, "social_suite", _t1_f15_01_social_css_tonal_plum_tokens),
-        ("T1.F15.02", "F15", "admin-web/src/styles.css declares Tonal Plum tokens, 16px/999px & Inter", True, "release_qa", _t1_f15_02_admin_css_tonal_plum_tokens),
+        ("T1.F15.02", "F15", "Admin declares Tonal Plum tokens, compact radii and the shared body font", True, "release_qa", _t1_f15_02_admin_css_tonal_plum_tokens),
         ("T1.F15.03", "F15", "Android colors_nexachat.xml aligns on Tonal Plum light & dark tokens", True, "release_qa", _t1_f15_03_android_colors_nexachat_parity),
         ("T1.F15.04", "F15", "Note SVG monogram path present across site/, /social/, /join/, admin-web/", True, "release_qa", _t1_f15_04_note_monogram_svg_across_surfaces),
         ("T1.F15.05", "F15", "8-hue AvatarPalette CSS classes defined in social.css", True, "social_suite", _t1_f15_05_8_hue_avatar_palette_parity),

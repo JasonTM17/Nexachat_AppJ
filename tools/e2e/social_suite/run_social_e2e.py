@@ -145,7 +145,9 @@ def probe_capabilities(ctx: SuiteContext) -> None:
         ctx.caps.m2_join_footer = footer_idx != -1 and "/social/" in join_html[footer_idx:]
 
         ctx.caps.m2_design_tokens = (
-            "SOCIAL" in soc_html and "--surface-lowest" in soc_css and "avatar-tone-7" in soc_css
+            'class="brand__context">Social<' in soc_html
+            and "--surface-lowest" in soc_css
+            and "avatar-tone-7" in soc_css
         )
 
         # M3 probe: inspect ephemeral admin bundle for M3 MODERATOR gate string/marker if present

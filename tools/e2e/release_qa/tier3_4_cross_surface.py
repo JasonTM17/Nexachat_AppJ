@@ -51,6 +51,17 @@ from tools.e2e.social_suite.fixtures import (
     load_valid_mp4_bytes,
     make_png_bytes,
 )
+from tools.e2e.social_suite.theme_tokens import (
+    ADMIN_TOKENS,
+    CARD_RADIUS,
+    CONTROL_RADIUS,
+    PUBLIC_TOKENS,
+    SOCIAL_CANVAS,
+    TEXT_FONT,
+    WEB_CANVAS,
+    check_css_tokens,
+    check_social_palette,
+)
 
 NOTE_MONOGRAM_PATH = "M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z"
 _FAVICON_SVG_LINK_RE = re.compile(
@@ -120,7 +131,7 @@ def audit_tonal_plum_tokens(
             }
             if scheme == "dark"
             else {
-                "canvas": "#fff7fc",
+                "canvas": SOCIAL_CANVAS if surface == "social" else WEB_CANVAS,
                 "primary": "#733f68",
                 "container": "#fcd7f4",
                 "text": "#1d1b1e",
@@ -130,22 +141,23 @@ def audit_tonal_plum_tokens(
             got = normalize_hex_color(tokens.get(key, ""))
             if got != want:
                 failures.append(f"{surface} {scheme} {key}: expected {want}, got {got}")
-        if "inter" not in (tokens.get("fontFamily") or "").lower():
-            failures.append(f"{surface} {scheme} fontFamily missing Inter: {tokens.get('fontFamily')!r}")
-        if tokens.get("cardRadius") and tokens["cardRadius"] != "16px":
-            failures.append(f"{surface} {scheme} cardRadius expected 16px, got {tokens['cardRadius']!r}")
-        if tokens.get("pillRadius") and tokens["pillRadius"] not in ("999px", "9999px"):
-            failures.append(f"{surface} {scheme} pillRadius expected 999px, got {tokens['pillRadius']!r}")
+        font_family = (tokens.get("fontFamily") or "").partition(",")[0].strip(" \"'")
+        if font_family != TEXT_FONT:
+            failures.append(f"{surface} {scheme} fontFamily expected {TEXT_FONT}, got {font_family!r}")
+        for key, want in (("cardRadius", CARD_RADIUS), ("controlRadius", CONTROL_RADIUS)):
+            if key in tokens and tokens[key] != want:
+                failures.append(f"{surface} {scheme} {key} expected {want}, got {tokens[key]!r}")
     elif surface == "public":
         canvas = normalize_hex_color(tokens.get("canvas", ""))
         primary = normalize_hex_color(tokens.get("primary", ""))
-        plum_canvas = "#151316" if scheme == "dark" else "#fff7fc"
+        plum_canvas = "#151316" if scheme == "dark" else WEB_CANVAS
         slate_canvas = "#0f172a" if scheme == "dark" else "#f8fafc"
         if strict_public_plum:
             if canvas != plum_canvas:
                 failures.append(f"public {scheme} canvas expected Tonal Plum {plum_canvas}, got {canvas}")
         else:
-            if canvas not in (plum_canvas, slate_canvas):
+            legacy_plum = "#151316" if scheme == "dark" else "#fff7fc"
+            if canvas not in (plum_canvas, slate_canvas, legacy_plum):
                 failures.append(f"public {scheme} canvas unexpected: {canvas}")
         expected_primary = "#f4b2e2" if scheme == "dark" else "#733f68"
         if primary not in (expected_primary, "#dda7cc", "#733f68"):
@@ -533,16 +545,14 @@ def _t3_20_cross_surface_tonal_plum_static_parity(ctx: ReleaseQaContext) -> None
     check(night_xml_path.is_file(), f"missing {night_xml_path}")
     android_light_xml = light_xml_path.read_text(encoding="utf-8")
     android_night_xml = night_xml_path.read_text(encoding="utf-8")
-    for tok in ("#fff7fc", "#733f68", "#151316"):
-        check(tok in social_css, f"social.css missing {tok}")
-        check(tok in admin_css, f"admin-web styles.css missing {tok}")
-        if tok == "#151316":
-            check(_has_android_hex_color(android_night_xml, tok), f"android values-night colors_nexachat.xml missing {tok}")
-        else:
-            check(_has_android_hex_color(android_light_xml, tok), f"android values colors_nexachat.xml missing {tok}")
+    check_social_palette(social_css)
+    check_css_tokens(admin_css, "Admin", ADMIN_TOKENS)
+    for tok in ("#fff7fc", "#733f68", "#fcd7f4"):
+        check(_has_android_hex_color(android_light_xml, tok), f"android values colors_nexachat.xml missing {tok}")
+    for tok in ("#151316", "#f4b2e2", "#67355d"):
+        check(_has_android_hex_color(android_night_xml, tok), f"android values-night colors_nexachat.xml missing {tok}")
     if ctx.strict_public_plum:
-        for tok in ("#fff7fc", "#733f68", "#151316"):
-            check(tok in site_css, f"site/style.css missing {tok}")
+        check_css_tokens(site_css, "Public site", PUBLIC_TOKENS)
 
 
 # ---------------------------------------------------------------------------
@@ -1029,7 +1039,7 @@ def _t4_s15_cross_surface_tonal_plum_wcag_zoom_overflow(ctx: ReleaseQaContext) -
                           const b = getComputedStyle(document.body);
                           const c = getComputedStyle(document.querySelector('#signed-out-panel'));
                           const btn = getComputedStyle(document.querySelector('#login-button'));
-                          return { text: b.color, fontFamily: b.fontFamily, cardRadius: c.borderRadius, pillRadius: btn.borderRadius };
+                          return { text: b.color, fontFamily: b.fontFamily, cardRadius: c.borderRadius, controlRadius: btn.borderRadius };
                         }"""
                     )
                     failures = audit_tonal_plum_tokens(
@@ -1079,6 +1089,8 @@ def _t4_s15_cross_surface_tonal_plum_wcag_zoom_overflow(ctx: ReleaseQaContext) -
                         container: root.getPropertyValue('--container').trim(),
                         text: b.color,
                         fontFamily: b.fontFamily,
+                        cardRadius: getComputedStyle(document.querySelector('.login-card')).borderRadius,
+                        controlRadius: getComputedStyle(document.querySelector('.login-submit')).borderRadius,
                       };
                     }"""
                 )
