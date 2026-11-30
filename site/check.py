@@ -483,6 +483,8 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
         ("/api/social/v1/videos/:path*", "https://api.nexachat.io.vn/api/social/v1/videos/:path*"),
         ("/api/social/v1/config", "https://api.nexachat.io.vn/api/social/v1/config"),
         ("/api/social/v1/authors/:path*", "https://api.nexachat.io.vn/api/social/v1/authors/:path*"),
+        ("/api/social/v1/notes", "https://api.nexachat.io.vn/api/social/v1/notes"),
+        ("/api/social/v1/notes/:path*", "https://api.nexachat.io.vn/api/social/v1/notes/:path*"),
     }
     expected_files_rewrite = (
         "/api/v1/files/:path*",
@@ -1302,6 +1304,8 @@ def run_gate_self_tests():
         {"source": "/api/social/v1/videos/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/videos/:path*"},
         {"source": "/api/social/v1/config", "destination": "https://api.nexachat.io.vn/api/social/v1/config"},
         {"source": "/api/social/v1/authors/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/authors/:path*"},
+        {"source": "/api/social/v1/notes", "destination": "https://api.nexachat.io.vn/api/social/v1/notes"},
+        {"source": "/api/social/v1/notes/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/notes/:path*"},
         {"source": "/api/v1/files/:path*", "destination": "https://api.nexachat.io.vn/api/v1/files/:path*"},
     ]
     _, ok_proxy_failures = validate_social_and_files_proxy(valid_headers_by_source, valid_rewrites)

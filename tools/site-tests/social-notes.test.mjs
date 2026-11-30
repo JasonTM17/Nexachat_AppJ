@@ -1,0 +1,99 @@
+import { readFileSync } from 'node:fs';
+import assert from 'node:assert/strict';
+import test from 'node:test';
+import { createSocialClient, SocialSessionError } from '../../site/social/social-client.js';
+import { countNoteCharacters, readNotesSnapshot } from '../../site/social/social-notes.js';
+
+const id = 'c3b077cc-04a5-45ab-91c6-ae90865aeb7c';
+const serverNow = '2026-11-29T09:00:00Z';
+const peer = {
+  id, text: '<strong>plain note text</strong>', displayName: 'Lan',
+  expiresAt: '2026-11-29T09:00:05Z', audience: 'CLOSE_FRIENDS', revision: 4,
+};
+
+test('note deadlines use server deltas and cannot be extended by a slow fetch', () => {
+  const snapshot = { serverNow, own: null, notes: [peer] };
+  const ready = readNotesSnapshot(snapshot, 100, 2200);
+  assert.equal(ready.notes[0].deadline, 5100);
+  assert.equal(ready.notes[0].text, peer.text);
+  assert.equal(ready.notes[0].audience, undefined);
+  assert.equal(ready.notes[0].revision, undefined);
+  assert.deepEqual(readNotesSnapshot(snapshot, 100, 5100).notes, []);
+  assert.deepEqual(readNotesSnapshot(snapshot, 100, 9000).notes, []);
+});
+
+test('malformed snapshots fail closed and invalid Notes rows supply no content', () => {
+  assert.throws(() => readNotesSnapshot({ serverNow: 'unknown', notes: [] }, 0, 0), TypeError);
+  assert.throws(() => readNotesSnapshot({ serverNow, notes: null }, 0, 0), TypeError);
+  const rows = [null, { ...peer, id: 'odd/path' }, { ...peer, expiresAt: '' }];
+  assert.deepEqual(readNotesSnapshot({ serverNow, own: { ...peer, audience: null }, notes: rows }, 0, 0),
+    { own: null, notes: [] });
+  assert.equal(readNotesSnapshot({ serverNow, own: peer, notes: [] }, 0, 0).own.audience, 'CLOSE_FRIENDS');
+  assert.equal(readNotesSnapshot({ serverNow, own: peer, notes: [] }, 0, 0).own.revision, 4);
+  assert.equal(readNotesSnapshot({ serverNow, own: { ...peer, revision: undefined }, notes: [] }, 0, 0).own, null);
+});
+
+test('note character limit counts Vietnamese combining marks and emoji as graphemes', () => {
+  assert.equal(countNoteCharacters('e\u0301'), 1);
+  assert.equal(countNoteCharacters('👩🏽‍🚀'.repeat(80)), 80);
+  assert.equal(countNoteCharacters('👩🏽‍🚀'.repeat(81)), 81);
+});
+
+test('only the author sees the moderated state and a suppressed note is never rendered as a peer note', () => {
+  const suppressed = { ...peer, moderationHidden: true, canReply: false };
+  const data = readNotesSnapshot({ serverNow, own: suppressed, notes: [suppressed] }, 0, 0);
+  assert.equal(data.own.moderationHidden, true);
+  assert.equal(data.own.canReply, false);
+  assert.deepEqual(data.notes, []);
+});
+
+test('Notes expose the opaque report version to eligible readers without exposing an edit revision', () => {
+  const reportVersion = 'c1b21033-0942-4509-aded-231123db8adb';
+  const note = { ...peer, reportVersion };
+  const data = readNotesSnapshot({ serverNow, own: note, notes: [note] }, 0, 0);
+  assert.equal(data.own.reportVersion, null);
+  assert.equal(data.notes[0].reportVersion, reportVersion);
+  assert.equal(data.notes[0].revision, undefined);
+  const malformed = readNotesSnapshot({ serverNow, own: null, notes: [{ ...note, reportVersion: '7' }] }, 0, 0);
+  assert.equal(malformed.notes[0].reportVersion, null);
+});
+
+test('Notes requests require the current Social session and omit browser credentials and caches', async () => {
+  const requests = [];
+  const social = createSocialClient(async (path, init) => {
+    requests.push({ path, init });
+    if (path.endsWith('/login')) {
+      return Response.json({
+        accessToken: 'test-bearer',
+        refreshToken: 'test-refresh',
+        accessTokenExpiresIn: 300,
+        user: { displayName: 'Lan' },
+      });
+    }
+    return Response.json({ serverNow, own: null, notes: [] });
+  });
+  await assert.rejects(social.request('/notes'), SocialSessionError);
+  assert.equal(requests.length, 0);
+  await social.login('lan@example.test', 'fixture-input');
+  await social.request('/notes');
+  assert.deepEqual(requests[1], {
+    path: '/api/social/v1/notes',
+    init: {
+      method: 'GET', headers: { Authorization: 'Bearer test-bearer' },
+      credentials: 'omit', cache: 'no-store', redirect: 'error',
+    },
+  });
+});
+
+test('Social proxy includes exactly scoped Notes routes and private no-store headers', () => {
+  const config = JSON.parse(readFileSync(new URL('../../site/vercel.json', import.meta.url), 'utf8'));
+  const notes = config.rewrites.filter((row) => row.source.startsWith('/api/social/v1/notes'));
+  assert.deepEqual(notes, ['/api/social/v1/notes', '/api/social/v1/notes/:path*'].map((source) => ({
+    source, destination: 'https://api.nexachat.io.vn' + source,
+  })));
+  const policy = config.headers.find((row) => row.source === '/api/social/v1/(.*)');
+  const headers = Object.fromEntries(policy.headers.map(({ key, value }) => [key, value]));
+  assert.equal(headers['Cache-Control'], 'private, no-store');
+  assert.equal(headers['CDN-Cache-Control'], 'no-store');
+  assert.equal(headers['Vercel-CDN-Cache-Control'], 'no-store');
+});

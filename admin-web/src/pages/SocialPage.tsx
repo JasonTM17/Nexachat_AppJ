@@ -17,7 +17,7 @@ const BODY_MAX = 500;
 const EMPTY_DRAFT: SocialAnnouncement = { titleVi: '', bodyVi: '', titleEn: '', bodyEn: '' };
 
 type PendingAction =
-  | { kind: 'flags'; webEnabled: boolean; videoUploadsEnabled: boolean }
+  | { kind: 'flags'; webEnabled: boolean; videoUploadsEnabled: boolean; shortVideosVisible?: boolean }
   | { kind: 'publish' }
   | { kind: 'unpublish' };
 
@@ -42,6 +42,7 @@ export default function SocialPage() {
 
   const [webEnabled, setWebEnabled] = useState(false);
   const [videoEnabled, setVideoEnabled] = useState(false);
+  const [shortVideosVisible, setShortVideosVisible] = useState(true);
   const [flagsBusy, setFlagsBusy] = useState(false);
 
   const [draftForm, setDraftForm] = useState(EMPTY_DRAFT);
@@ -58,6 +59,7 @@ export default function SocialPage() {
     setState(next);
     setWebEnabled(next.webEnabled);
     setVideoEnabled(next.videoUploadsEnabled);
+    setShortVideosVisible(next.shortVideosVisible ?? true);
   }, []);
 
   const adopt = useCallback((next: SocialAdminState) => {
@@ -85,6 +87,9 @@ export default function SocialPage() {
         setState(next);
         setWebEnabled((latest) => latest === before.webEnabled ? next.webEnabled : latest);
         setVideoEnabled((latest) => latest === before.videoUploadsEnabled ? next.videoUploadsEnabled : latest);
+        setShortVideosVisible((latest) => latest === (before.shortVideosVisible ?? true)
+          ? next.shortVideosVisible ?? true
+          : latest);
         const baseDraft = before.draft ?? EMPTY_DRAFT;
         const nextDraft = next.draft ?? EMPTY_DRAFT;
         setDraftForm((latest) => ({
@@ -124,14 +129,17 @@ export default function SocialPage() {
     setActionError(err);
   }, [load]);
 
-  const saveFlags = async (web: boolean, video: boolean) => {
+  const saveFlags = async ({ webEnabled, videoUploadsEnabled, shortVideosVisible }: Extract<PendingAction, { kind: 'flags' }>) => {
     if (!state) return;
     setFlagsBusy(true);
     setActionError(null);
     try {
       updateSettings(await api<SocialAdminState>('/api/v1/admin/social/settings/flags', {
         method: 'PATCH',
-        body: { expectedRevision: state.revision, webEnabled: web, videoUploadsEnabled: video },
+        body: {
+          expectedRevision: state.revision, webEnabled, videoUploadsEnabled,
+          ...(shortVideosVisible !== undefined && { shortVideosVisible }),
+        },
       }));
       setConflict(false);
       toast.show(t('social.flags.saved'));
@@ -178,7 +186,7 @@ export default function SocialPage() {
     const body = { expectedRevision: state.revision };
     try {
       if (pending.kind === 'flags') {
-        await saveFlags(pending.webEnabled, pending.videoUploadsEnabled);
+        await saveFlags(pending);
         return;
       }
       setState(await api<SocialAdminState>(
@@ -209,7 +217,9 @@ export default function SocialPage() {
   if (!state) return <Loading />;
 
   const settingsBusy = refreshing || flagsBusy || draftBusy || pendingBusy;
-  const flagsDirty = webEnabled !== state.webEnabled || videoEnabled !== state.videoUploadsEnabled;
+  const supportsClipVisibility = state.shortVideosVisible !== undefined;
+  const flagsDirty = webEnabled !== state.webEnabled || videoEnabled !== state.videoUploadsEnabled
+    || (supportsClipVisibility && shortVideosVisible !== state.shortVideosVisible);
   const draftValid = Boolean(
     draftForm.titleVi.trim() && draftForm.bodyVi.trim()
     && draftForm.titleEn.trim() && draftForm.bodyEn.trim()
@@ -262,10 +272,31 @@ export default function SocialPage() {
               </Chip>
             </span>
           </label>
+          {supportsClipVisibility && (
+            <label className="check-row">
+              <input
+                type="checkbox"
+                checked={shortVideosVisible}
+                aria-label={t('social.flags.clips')}
+                aria-describedby="social-clips-visibility-hint"
+                onChange={(e) => setShortVideosVisible(e.target.checked)}
+              />
+              <span>
+                {t('social.flags.clips')}
+                <Chip tone={state.shortVideosVisible ? 'success' : 'high'}>
+                  {state.shortVideosVisible ? t('common.on') : t('social.flags.clipsPaused')}
+                </Chip>
+                <span className="state-hint social-flag-hint" id="social-clips-visibility-hint">{t('social.flags.clipsHint')}</span>
+              </span>
+            </label>
+          )}
           <button
             className="btn primary"
             disabled={!flagsDirty || settingsBusy}
-            onClick={() => setPending({ kind: 'flags', webEnabled, videoUploadsEnabled: videoEnabled })}
+            onClick={() => setPending({
+              kind: 'flags', webEnabled, videoUploadsEnabled: videoEnabled,
+              shortVideosVisible: supportsClipVisibility ? shortVideosVisible : undefined,
+            })}
           >
             {t('social.flags.save')}
           </button>
@@ -395,7 +426,8 @@ export default function SocialPage() {
                 ? t('social.confirm.publish')
                 : t('social.confirm.unpublish')
           }
-          confirmDanger={pending.kind === 'unpublish'}
+          confirmDanger={pending.kind === 'unpublish' || (pending.kind === 'flags'
+            && state.shortVideosVisible === true && pending.shortVideosVisible === false)}
           busy={settingsBusy}
           onConfirm={() => void runPending()}
           onCancel={() => setPending(null)}
@@ -405,6 +437,9 @@ export default function SocialPage() {
               {t('social.flags.web')}: {pending.webEnabled ? t('common.on') : t('common.off')}
               {' · '}
               {t('social.flags.video')}: {pending.videoUploadsEnabled ? t('common.on') : t('common.off')}
+              {pending.shortVideosVisible !== undefined && (
+                <>{' · '}{t('social.flags.clips')}: {pending.shortVideosVisible ? t('common.on') : t('social.flags.clipsPaused')}</>
+              )}
             </p>
           )}
         </ConfirmDialog>

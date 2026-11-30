@@ -6,6 +6,59 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.38] - 2026-11-29
+
+See [the release notes](docs/release-notes/v1.2.38.md).
+
+### Added
+
+- Report a visible 24-hour Note from Android Inbox, Android Social or Web Social.
+- Web Admin can filter and assign short-video reports, moderate reported Notes,
+  and pause short-video visibility independently of video uploads.
+
+### Changed
+
+- Editing an Android chat draft updates the affected Inbox preview.
+- Web Social fetches images near the visible area and reserves space for
+  images with known dimensions.
+- Sync v2 skips the message read for an up-to-date cursor and still checks
+  for reaction updates.
+
+## [1.2.37] - 2026-11-29
+
+See [the release notes](docs/release-notes/v1.2.37.md).
+
+### Added
+
+- Watch eligible MP4 videos up to 90 seconds and 4 MiB in Short videos on
+  Android and Web Social. On Android, share a clip as a chat draft or open
+  its original Social post. Videos become unavailable when deleted or when
+  viewing access is lost.
+
+### Changed
+
+- Web Admin shows VI and EN directly and keeps the sign-in fields intact
+  when switching languages.
+
+## [1.2.36] - 2026-11-29
+
+See [the release notes](docs/release-notes/v1.2.36.md).
+
+### Added
+
+- Write one 24-hour Note for Everyone or Friends in Android Inbox,
+  Android Social and Web Social. Eligible viewers can reply in private chat.
+
+## [1.2.35] - 2026-11-29
+
+See [the release notes](docs/release-notes/v1.2.35.md).
+
+### Fixed
+
+- The Android group invite screen hides the preview card until group details
+  are available. The sign-in instruction uses the normal guidance color and
+  the app automatically returns to the same invitation after sign-in.
+
 ## [1.2.33] - 2026-11-28
 
 See [the release notes](docs/release-notes/v1.2.33.md).
@@ -1559,7 +1612,8 @@ First tagged release (`v1.0.0`).
 - Architecture diagrams, REST/STOMP contracts, security notes, operations
   guide and UI design documentation.
 
-[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.32...HEAD
+[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.38...HEAD
+[1.2.38]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.37...v1.2.38
 [1.2.32]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.31...v1.2.32
 [1.2.31]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.30...v1.2.31
 [1.2.30]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.29...v1.2.30

@@ -14,6 +14,11 @@
         android:name="com.nexachat.feature.auth.LoginFragment"
         android:label="@string/action_sign_in">
         <argument
+            android:name="returnClipId"
+            android:defaultValue="@null"
+            app:argType="string"
+            app:nullable="true" />
+        <argument
             android:name="returnInviteToken"
             android:defaultValue="@null"
             app:argType="string"
@@ -29,6 +34,11 @@
         android:name="com.nexachat.feature.auth.RegisterFragment"
         android:label="@string/action_create_account">
         <argument
+            android:name="returnClipId"
+            android:defaultValue="@null"
+            app:argType="string"
+            app:nullable="true" />
+        <argument
             android:name="returnInviteToken"
             android:defaultValue="@null"
             app:argType="string"
@@ -39,6 +49,11 @@
         android:id="@+id/completeProfileFragment"
         android:name="com.nexachat.feature.auth.CompleteProfileFragment"
         android:label="@string/complete_profile_title">
+        <argument
+            android:name="returnClipId"
+            android:defaultValue="@null"
+            app:argType="string"
+            app:nullable="true" />
         <argument
             android:name="returnInviteToken"
             android:defaultValue="@null"
@@ -122,6 +137,11 @@
         android:name="com.nexachat.feature.chat.ChatFragment"
         android:label="@string/chat_title">
         <argument
+            android:name="shareClipUrl"
+            android:defaultValue="@null"
+            app:argType="string"
+            app:nullable="true" />
+        <argument
             android:name="conversationId"
             app:argType="string" />
         <argument
@@ -154,6 +174,18 @@
         android:id="@+id/publicFeedFragment"
         android:name="com.nexachat.feature.feed.PublicFeedFragment"
         android:label="@string/feed_title" />
+
+    <fragment
+        android:id="@+id/shortVideoFragment"
+        android:name="com.nexachat.feature.feed.ShortVideoFragment"
+        android:label="@string/short_video_title">
+        <argument
+            android:name="clipPostId"
+            android:defaultValue="@null"
+            app:argType="string"
+            app:nullable="true" />
+        <deepLink app:uri="@string/clip_https_deep_link_pattern" />
+    </fragment>
 
     <fragment
         android:id="@+id/postComposeFragment"

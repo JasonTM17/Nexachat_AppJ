@@ -37,6 +37,7 @@ import com.nexachat.data.SettingsRepository;
 import com.nexachat.data.TranslationRepository;
 import com.nexachat.data.TypingEvent;
 import com.nexachat.feature.chat.voice.VoiceRecorder;
+import com.nexachat.feature.feed.ShortVideoLinks;
 import com.nexachat.feature.media.PendingAttachment;
 import com.nexachat.feature.safety.SafetyRepository;
 import dagger.hilt.android.lifecycle.HiltViewModel;
@@ -77,6 +78,7 @@ import javax.inject.Inject;
  */
 @HiltViewModel
 public final class ChatViewModel extends ViewModel {
+    private final MutableLiveData<String> clipLinkToCopy = new MutableLiveData<>();
 
     public enum ErrorOperation {
         INITIAL_HISTORY,
@@ -301,7 +303,8 @@ public final class ChatViewModel extends ViewModel {
         disposables.add(draftPersistDisposable);
         observeRepositoryState();
         initializeConversation();
-        restoreComposerDraftIfNeeded(input);
+        String clipId = ShortVideoLinks.postId(savedStateHandle.get(ShortVideoLinks.ARG_SHARE_LINK));
+        restoreComposerDraftIfNeeded(input, ShortVideoLinks.shareUrl(clipId));
     }
 
     /** True when the initial-history error screen may offer retry. */
@@ -1366,26 +1369,42 @@ public final class ChatViewModel extends ViewModel {
         persistComposerDraftDebounced(safe);
     }
 
-    private void restoreComposerDraftIfNeeded(@Nullable String savedInput) {
+    private void restoreComposerDraftIfNeeded(@Nullable String savedInput, @Nullable String clipLink) {
         if (composerDraftRepository == null || conversationId.isBlank()) {
+            stageSharedClip(clipLink, false);
             return;
         }
         if (savedInput != null && !savedInput.isEmpty()) {
+            stageSharedClip(clipLink, false);
             return;
         }
         disposables.add(composerDraftRepository.load(conversationId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(draft -> {
-                    if (!getMentionDraft().getContent().isEmpty()) {
-                        return;
+                    if (getMentionDraft().getContent().isEmpty()) {
+                        composerDraftMayBePersisted = true;
+                        restoringComposerDraft = true;
+                        onComposerDraftChange(draft);
+                        restoringComposerDraft = false;
                     }
-                    composerDraftMayBePersisted = true;
-                    restoringComposerDraft = true;
-                    onComposerDraftChange(draft);
-                    restoringComposerDraft = false;
-                }, ignored -> {}));
+                    stageSharedClip(clipLink, true);
+                }, ignored -> stageSharedClip(clipLink, false), () -> stageSharedClip(clipLink, true)));
     }
+
+    private void stageSharedClip(@Nullable String clipLink, boolean draftReadable) {
+        if (clipLink == null) return;
+        savedStateHandle.set(ShortVideoLinks.ARG_SHARE_LINK, null);
+        if (draftReadable && !isEditing() && getMentionDraft().getContent().isEmpty()) {
+            onComposerDraftChange(MentionDraft.empty(clipLink));
+        } else {
+            clipLinkToCopy.setValue(clipLink);
+        }
+    }
+
+    LiveData<String> getClipLinkToCopy() { return clipLinkToCopy; }
+
+    void onClipCopyPromptShown() { clipLinkToCopy.setValue(null); }
 
     private void persistComposerDraftDebounced(@NonNull MentionDraft draft) {
         if (composerDraftRepository == null || conversationId.isBlank() || restoringComposerDraft) {

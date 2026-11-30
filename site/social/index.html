@@ -97,6 +97,18 @@
         <p class="status-message" id="login-status" role="alert"></p>
       </section>
 
+      <section class="card notes-panel" id="notes-panel" aria-labelledby="notes-heading" hidden>
+        <div class="notes-heading-row">
+          <h2 id="notes-heading">Ghi chú 24 giờ</h2>
+          <div class="notes-tools">
+            <button class="button button-primary" id="notes-compose" type="button">Viết ghi chú</button>
+          </div>
+        </div>
+        <div class="notes-list" id="notes-list"></div>
+        <p class="status-message" id="notes-status" role="status"></p>
+        <button class="button button-secondary" id="notes-retry" type="button" hidden>Thử lại</button>
+      </section>
+
       <section class="card composer-card" id="composer-panel" aria-labelledby="composer-title" hidden>
         <div class="composer-head">
           <div class="composer-identity">
@@ -134,7 +146,7 @@
           </div>
           <button class="button button-primary composer-submit" id="post-submit" type="button" data-i18n="postButton">Đăng bài</button>
         </div>
-        <p class="muted media-help" id="media-help" data-i18n="mediaHelp">JPEG, PNG, WebP hoặc MP4 tối đa 4 MiB. Ảnh có thể đăng một mình; video cần kèm nội dung chú thích.</p>
+        <p class="muted media-help" id="media-help" data-i18n="mediaHelp">JPEG, PNG, WebP hoặc MP4 tối đa 4 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.</p>
         <p class="disclosure" data-i18n="disclosure">Bài viết hiển thị với mọi tài khoản NexaChat và không được mã hóa.</p>
         <p class="status-message" id="composer-status" role="alert"></p>
       </section>
@@ -142,6 +154,7 @@
       <section class="feed-panel" id="feed-panel" aria-labelledby="feed-title" hidden>
         <div class="feed-heading-row">
           <h2 id="feed-title" data-i18n="feedTitle">Bảng tin</h2>
+          <button class="button button-secondary" id="shorts-button" type="button" hidden>Video ngắn</button>
           <button class="icon-text-button" id="refresh-button" type="button" data-i18n="refresh" hidden>Làm mới</button>
         </div>
 
@@ -168,15 +181,69 @@
     <aside class="context-panel" aria-labelledby="context-title">
       <section class="card context-card">
         <h2 id="context-title" data-i18n="contextTitle">Ai xem được bảng tin?</h2>
-        <p data-i18n="contextBody">Mọi tài khoản NexaChat đều có thể đọc bài viết công khai. Nội dung ở đây không phải tin nhắn riêng tư và không được mã hóa đầu cuối.</p>
+        <p data-i18n="contextBody">Mọi tài khoản NexaChat đều có thể đọc bài viết công khai trong bảng tin.</p>
       </section>
       <section class="card context-card">
         <h2 data-i18n="chatTitle">Trò chuyện riêng</h2>
-        <p data-i18n="chatBody">Nhắn tin riêng vẫn nằm trong ứng dụng Android NexaChat. Trang này không cung cấp trò chuyện trên trình duyệt.</p>
+        <p data-i18n="chatBody">Mở ứng dụng Android NexaChat để xem và tiếp tục cuộc trò chuyện riêng.</p>
         <a class="button button-secondary link-button" id="open-chat-link" href="/download.html#lang-vi" data-i18n="openChat">Tải NexaChat cho Android</a>
       </section>
     </aside>
   </main>
+
+  <dialog class="shorts-dialog" id="shorts-dialog" aria-labelledby="shorts-title">
+    <section class="shorts-viewer">
+      <header class="shorts-toolbar">
+        <h2 id="shorts-title">Video ngắn</h2>
+        <button class="button button-secondary" id="shorts-close" type="button">Đóng</button>
+      </header>
+      <div class="shorts-stage" id="shorts-stage">
+        <video id="shorts-player" controls muted playsinline loop preload="none" hidden></video>
+      </div>
+      <div class="shorts-details">
+        <strong id="shorts-author"></strong>
+        <p id="shorts-caption"></p>
+        <p id="shorts-status" class="status-message" role="status"></p>
+      </div>
+      <input class="text-input" id="shorts-link" type="url" readonly hidden>
+      <div class="shorts-actions">
+        <button class="button button-secondary" id="shorts-previous" type="button" disabled>Trước đó</button>
+        <button class="button button-secondary" id="shorts-next" type="button" disabled>Tiếp theo</button>
+        <button class="button button-secondary" id="shorts-retry" type="button" hidden>Thử lại</button>
+        <button class="button button-secondary" id="shorts-share" type="button" disabled>Chia sẻ</button>
+        <button class="button button-primary" id="shorts-original" type="button" disabled>Bài đăng gốc</button>
+      </div>
+    </section>
+  </dialog>
+
+  <dialog class="report-dialog" id="note-dialog" aria-labelledby="note-dialog-title">
+    <form class="card report-card notes-dialog-card" id="note-form" method="dialog">
+      <h2 id="note-dialog-title"></h2>
+      <blockquote class="note-quote" id="note-quote" hidden></blockquote>
+      <div id="note-text-fields" hidden>
+        <label class="field-label" id="note-input-label" for="note-input">Nội dung ghi chú</label>
+        <textarea class="text-input note-input" id="note-input" rows="3" aria-describedby="note-counter note-hint" autocomplete="off"></textarea>
+        <span class="muted note-counter" id="note-counter"></span>
+      </div>
+      <div id="note-audience-fields" hidden>
+        <label class="field-label" id="note-audience-label" for="note-audience">Ai có thể xem?</label>
+        <select class="text-input" id="note-audience" aria-describedby="note-audience-hint">
+          <option value="EVERYONE" id="note-everyone-option">Mọi người</option>
+          <option value="FRIENDS" id="note-friends-option">Bạn bè</option>
+        </select>
+        <p class="muted note-hint" id="note-audience-hint"></p>
+      </div>
+      <p class="muted note-hint" id="note-hint"></p>
+      <p class="status-message" id="note-dialog-status" role="status"></p>
+      <button class="button button-secondary" id="note-reload" type="button" hidden>Thử lại</button>
+      <div class="dialog-actions">
+        <button class="button button-secondary note-remove" id="note-remove" type="button" hidden>Gỡ ghi chú</button>
+        <button class="button button-secondary note-report" id="note-report" type="button" hidden>Báo cáo ghi chú</button>
+        <button class="button button-secondary" id="note-cancel" type="button">Hủy</button>
+        <button class="button button-primary" id="note-submit" type="submit" hidden>Lưu ghi chú</button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog class="report-dialog" id="report-dialog" aria-labelledby="report-title">
     <section class="card report-card">

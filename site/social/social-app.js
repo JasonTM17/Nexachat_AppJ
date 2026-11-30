@@ -1,4 +1,6 @@
 import { createSocialClient, fetchSocialConfig, SocialApiError, SocialSessionError } from './social-client.js';
+import { initSocialNotes } from './social-notes.js';
+import { initShortVideos, shortVideo } from './social-short-videos.js';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   ALLOWED_VIDEO_MIME_TYPES,
@@ -43,7 +45,7 @@ const TEXT = {
     composerPlaceholder: 'Chia sẻ suy nghĩ hoặc cập nhật với cộng đồng…',
     mediaLabel: 'Ảnh hoặc video',
     mediaPicker: 'Đính kèm ảnh / video',
-    mediaHelp: 'JPEG, PNG, WebP hoặc MP4 tối đa 4 MiB. Ảnh có thể đăng một mình; video cần kèm nội dung chú thích.',
+    mediaHelp: 'JPEG, PNG, WebP hoặc MP4 tối đa 4 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.',
     mediaHelpImagesOnly: 'JPEG, PNG, WebP tối đa 4 MiB. Ảnh có thể đăng một mình.',
     mediaVideoDisabled: 'Đăng video đang tạm tắt. Bạn vẫn có thể đăng ảnh.',
     unavailableTitle: 'Bảng tin tạm thời không khả dụng',
@@ -78,6 +80,8 @@ const TEXT = {
     clearSearch: 'Xóa tìm kiếm',
     authorFilterLabel: 'Đang lọc theo: {name}',
     clearAuthorFilter: 'Bỏ lọc tác giả',
+    originalClipPost: 'Bài đăng gốc',
+    exitOriginalClip: 'Quay lại bảng tin',
     feedError: 'Không tải được bảng tin. Thử lại sau.',
     commentsError: 'Không tải được bình luận.',
     retry: 'Thử lại',
@@ -125,6 +129,8 @@ const TEXT = {
     reporting: 'Đang gửi báo cáo…',
     reportSent: 'Đã gửi báo cáo.',
     reportFailed: 'Không gửi được báo cáo.',
+    reportUnavailable: 'Ghi chú đã hết hạn hoặc bạn không còn quyền xem.',
+    reportNoteChanged: 'Ghi chú đã thay đổi. Hãy đóng báo cáo và mở lại ghi chú trước khi gửi.',
     reasonSpam: 'Spam',
     reasonHarassment: 'Quấy rối',
     reasonViolence: 'Bạo lực',
@@ -138,9 +144,9 @@ const TEXT = {
     themeToDark: 'Chuyển sang giao diện tối',
     themeToLight: 'Chuyển sang giao diện sáng',
     contextTitle: 'Ai xem được bảng tin?',
-    contextBody: 'Mọi tài khoản NexaChat đều có thể đọc bài viết công khai. Nội dung ở đây không phải tin nhắn riêng tư và không được mã hóa đầu cuối.',
+    contextBody: 'Mọi tài khoản NexaChat đều có thể đọc bài viết công khai trong bảng tin.',
     chatTitle: 'Trò chuyện riêng',
-    chatBody: 'Nhắn tin riêng vẫn nằm trong ứng dụng Android NexaChat. Trang này không cung cấp trò chuyện trên trình duyệt.',
+    chatBody: 'Mở ứng dụng Android NexaChat để xem và tiếp tục cuộc trò chuyện riêng.',
     openChat: 'Tải NexaChat cho Android',
     downloadHash: '/download.html#lang-vi',
     locale: 'vi-VN',
@@ -173,7 +179,7 @@ const TEXT = {
     composerPlaceholder: 'Share a thought or update with the community…',
     mediaLabel: 'Photo or video',
     mediaPicker: 'Attach photo or video',
-    mediaHelp: 'JPEG, PNG, WebP, or MP4 up to 4 MiB. A photo can be posted alone; a video needs a caption.',
+    mediaHelp: 'JPEG, PNG, WebP, or MP4 up to 4 MiB. Videos require a caption. Clips up to 90 seconds appear in Short videos.',
     mediaHelpImagesOnly: 'JPEG, PNG, or WebP up to 4 MiB. A photo can be posted alone.',
     mediaVideoDisabled: 'Video posting is temporarily off. You can still post photos.',
     unavailableTitle: 'Social is temporarily unavailable',
@@ -208,6 +214,8 @@ const TEXT = {
     clearSearch: 'Clear search',
     authorFilterLabel: 'Filtering by: {name}',
     clearAuthorFilter: 'Clear author filter',
+    originalClipPost: 'Original post',
+    exitOriginalClip: 'Return to feed',
     feedError: 'Could not load the feed. Try again later.',
     commentsError: 'Could not load comments.',
     retry: 'Retry',
@@ -255,6 +263,8 @@ const TEXT = {
     reporting: 'Sending report…',
     reportSent: 'Report sent.',
     reportFailed: 'Could not send the report.',
+    reportUnavailable: 'This note expired or is no longer available to you.',
+    reportNoteChanged: 'This note changed. Close this report and reopen the note before reporting.',
     reasonSpam: 'Spam',
     reasonHarassment: 'Harassment',
     reasonViolence: 'Violence',
@@ -268,9 +278,9 @@ const TEXT = {
     themeToDark: 'Switch to dark theme',
     themeToLight: 'Switch to light theme',
     contextTitle: 'Who can see the feed?',
-    contextBody: 'Every NexaChat account can read public posts. This is not private messaging and it is not end-to-end encrypted.',
+    contextBody: 'Every NexaChat account can read public posts in the feed.',
     chatTitle: 'Private chat',
-    chatBody: 'Private messaging stays in the NexaChat Android app. This page does not provide browser chat.',
+    chatBody: 'Open the NexaChat Android app to view and continue private conversations.',
     openChat: 'Get NexaChat for Android',
     downloadHash: '/download.html#lang-en',
     locale: 'en-US',
@@ -281,6 +291,8 @@ const MAX_MEDIA_BYTES = 4 * 1024 * 1024;
 const ACCEPTED_MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'video/mp4']);
 
 let client = null;
+let notesPanel = null;
+let shortVideos = null;
 let els = {};
 let lang = 'vi';
 let account = null;
@@ -291,12 +303,15 @@ let feedRequestSeq = 0;
 let searchQuery = '';
 let searchDebounceTimer = null;
 let authorFilter = null;
+let focusedPostId = null;
 let commentsState = new Map();
 let commentDrafts = new Map();
 let editingPosts = new Map();
 let editingComments = new Map();
 let openReactionPickers = new Set();
 let imageCache = new Map();
+const pendingImages = new Map();
+let imageObserver = null;
 let videoCache = new Map();
 let avatarCache = new Map();
 let selectedFile = null;
@@ -344,6 +359,8 @@ function setStatus(element, key, info = false) {
 // either way, because it usually explains the state.
 function applySurfaceState() {
   const enabled = surfaceState === 'enabled';
+  notesPanel.setEnabled(enabled && Boolean(account));
+  shortVideos.setEnabled(enabled && Boolean(account) && featureConfig?.shortVideosVisible !== false);
   // 'loading' keeps every panel hidden too: the unavailable card only
   // appears once the config resolves to a terminal off state, so the
   // boot window never flashes a misleading empty notice.
@@ -461,6 +478,7 @@ async function bootstrapConfig() {
   if (request !== configRequest) {
     return;
   }
+  const wasPaused = featureConfig?.shortVideosVisible === false;
   featureConfig = config;
   if (config) {
     surfaceState = config.webEnabled ? 'enabled' : 'disabled';
@@ -468,11 +486,20 @@ async function bootstrapConfig() {
     surfaceState = 'unavailable';
   }
   applySurfaceState();
+  if (account && config?.shortVideosVisible === false && !wasPaused) {
+    posts = posts.filter((post) => !shortVideo(post));
+    pruneMedia();
+    reconcileFeed();
+  } else if (account && config?.shortVideosVisible === true && wasPaused) {
+    void loadFeed(true);
+  }
   applyLanguage();
 }
 
 function applyLanguage() {
   env.document.documentElement.lang = lang;
+  notesPanel.setLanguage(lang);
+  shortVideos.setLanguage(lang);
   const signedIn = Boolean(account);
   els.mainLayout.classList.toggle('signed-in', signedIn);
   applyVideoGate();
@@ -680,6 +707,7 @@ async function loadAvatarIntoNode(filePath, container) {
 }
 
 function revokeAllObjectUrls() {
+  resetImageObserver();
   for (const cache of [imageCache, videoCache, avatarCache]) {
     for (const entry of cache.values()) {
       if (entry.objectUrl) {
@@ -745,9 +773,46 @@ function pruneMedia() {
   }
 }
 
+function resetImageObserver() {
+  imageObserver?.disconnect();
+  imageObserver = null;
+  pendingImages.clear();
+}
+
+function cancelPendingImage(container) {
+  if (pendingImages.delete(container)) {
+    imageObserver.unobserve(container);
+  }
+}
+
+function queueImage(post, container) {
+  const Observer = env.window?.IntersectionObserver;
+  if (typeof Observer !== 'function') {
+    void loadImage(post, container);
+    return;
+  }
+  // Native image lazy loading starts after the authenticated blob request.
+  if (!imageObserver) {
+    imageObserver = new Observer((entries, observer) => {
+      if (observer !== imageObserver) return;
+      for (const entry of entries) {
+        if (!entry.isIntersecting) continue;
+        const pending = pendingImages.get(entry.target);
+        cancelPendingImage(entry.target);
+        if (pending && entry.target.isConnected) {
+          void loadImage(pending, entry.target);
+        }
+      }
+    }, { rootMargin: '320px 0px' });
+  }
+  pendingImages.set(container, post);
+  imageObserver.observe(container);
+}
+
 async function loadImage(post, container) {
   const epoch = uiEpoch;
-  const id = imageUuid(post.image && post.image.url);
+  const mediaUrl = post.image && post.image.url;
+  const id = imageUuid(mediaUrl);
   if (!id) {
     container.dataset.imageError = '1';
     container.textContent = t('imageUnavailable');
@@ -763,7 +828,7 @@ async function loadImage(post, container) {
         objectUrl = await promise;
       } else {
         const entry = { promise: null, objectUrl: null };
-        entry.promise = client.request(canonicalImageRequestPath(post.image.url), { asBlob: true })
+        entry.promise = client.request(canonicalImageRequestPath(mediaUrl), { asBlob: true })
           .then((blob) => {
             if (!ALLOWED_IMAGE_MIME_TYPES.has(blob.type)) {
               throw new Error('unsupported image type');
@@ -784,7 +849,8 @@ async function loadImage(post, container) {
         objectUrl = await entry.promise;
       }
     }
-    if (!posts.some((item) => item.id === post.id) || imageCache.get(id)?.objectUrl !== objectUrl || !container.isConnected) {
+    if (epoch !== uiEpoch || !container.isConnected || container.dataset.mediaUrl !== mediaUrl
+        || !posts.some((item) => item.id === post.id) || imageCache.get(id)?.objectUrl !== objectUrl) {
       return;
     }
     container.dataset.imageError = '';
@@ -807,7 +873,7 @@ async function loadImage(post, container) {
       }
       return;
     }
-    if (epoch === uiEpoch && container.isConnected) {
+    if (epoch === uiEpoch && container.isConnected && container.dataset.mediaUrl === mediaUrl) {
       container.dataset.imageError = '1';
       container.textContent = t('imageUnavailable');
     }
@@ -967,6 +1033,8 @@ function updateUserIdentityChrome() {
 }
 
 function setSignedIn(user) {
+  notesPanel.setEnabled(false);
+  shortVideos.setEnabled(false);
   uiEpoch += 1;
   account = user;
   applySurfaceState();
@@ -992,6 +1060,7 @@ function clearSocialState() {
     searchDebounceTimer = null;
   }
   authorFilter = null;
+  focusedPostId = null;
   commentsState = new Map();
   commentDrafts = new Map();
   editingPosts = new Map();
@@ -1089,6 +1158,14 @@ function renderAuthorFilterChip() {
   if (!els.authorFilterChip || !els.authorFilterLabel) {
     return;
   }
+  if (els.authorFilterClear) {
+    els.authorFilterClear.setAttribute('aria-label', t(focusedPostId ? 'exitOriginalClip' : 'clearAuthorFilter'));
+  }
+  if (focusedPostId) {
+    els.authorFilterChip.hidden = false;
+    els.authorFilterLabel.textContent = t('originalClipPost');
+    return;
+  }
   if (!authorFilter) {
     els.authorFilterChip.hidden = true;
     els.authorFilterLabel.textContent = '';
@@ -1136,11 +1213,18 @@ async function loadFeed(reset) {
   setStatus(els.feedStatus, 'loading', true);
   try {
     const cursor = reset ? null : nextCursor;
-    const page = await client.request(buildPostsPath(cursor));
+    const selected = focusedPostId;
+    const page = selected
+      ? { items: [await client.request(`/posts/${selected}`)], nextCursor: null }
+      : await client.request(buildPostsPath(cursor));
     if (!account || epoch !== uiEpoch || seq !== feedRequestSeq) {
       return;
     }
-    const items = Array.isArray(page.items) ? page.items : [];
+    if (selected && page.items[0]?.id !== selected) {
+      throw new SocialApiError(404, null);
+    }
+    const items = Array.isArray(page.items) ? page.items.filter((post) =>
+      featureConfig?.shortVideosVisible !== false || !shortVideo(post)) : [];
     posts = reset ? items : posts.concat(items.filter((item) => !posts.some((post) => post.id === item.id)));
     nextCursor = page.nextCursor || null;
     pruneMedia();
@@ -1148,6 +1232,11 @@ async function loadFeed(reset) {
     setStatus(els.feedStatus, posts.length ? '' : emptyFeedStatusKey(), !posts.length);
   } catch (error) {
     if (epoch === uiEpoch && seq === feedRequestSeq) {
+      if (focusedPostId && [403, 404].includes(error.status)) {
+        posts = [];
+        pruneMedia();
+        reconcileFeed();
+      }
       await handleError(error, 'feedError', els.feedStatus);
     }
   } finally {
@@ -1166,6 +1255,7 @@ function heartSummary(post) {
 
 function reconcileFeed() {
   if (!account) {
+    resetImageObserver();
     els.feedList.replaceChildren();
     els.loadMoreButton.hidden = true;
     return;
@@ -1180,6 +1270,7 @@ function reconcileFeed() {
   const wantedIds = new Set(posts.map((post) => post.id));
   for (const [id, node] of existingById) {
     if (!wantedIds.has(id)) {
+      cancelPendingImage(node.querySelector('.post-image-wrap'));
       node.remove();
       existingById.delete(id);
     }
@@ -1209,6 +1300,33 @@ function findCardForPost(postId) {
     }
   }
   return null;
+}
+
+async function openShortVideoPost(postId) {
+  const epoch = uiEpoch;
+  if (searchDebounceTimer) {
+    clearTimeout(searchDebounceTimer);
+    searchDebounceTimer = null;
+  }
+  focusedPostId = postId;
+  posts = [];
+  pruneMedia();
+  renderAuthorFilterChip();
+  reconcileFeed();
+  await loadFeed(true);
+  if (!account || epoch !== uiEpoch || focusedPostId !== postId) return;
+  const card = findCardForPost(postId);
+  card?.scrollIntoView({ block: 'start' });
+  card?.querySelector('button')?.focus({ preventScroll: true });
+}
+
+function clearFocusedPost() {
+  if (!focusedPostId) return false;
+  focusedPostId = null;
+  posts = [];
+  pruneMedia();
+  reconcileFeed();
+  return true;
 }
 
 function buildAuthorHeader(author, createdAt, editedAt) {
@@ -1328,10 +1446,14 @@ function syncPostCard(article, post) {
   if (nextImgUrl) {
     imageWrap.hidden = false;
     if (imageWrap.dataset.mediaUrl !== nextImgUrl) {
+      cancelPendingImage(imageWrap);
       imageWrap.dataset.mediaUrl = nextImgUrl;
       imageWrap.dataset.imageError = '';
+      const { width, height } = post.image;
+      imageWrap.style.aspectRatio = Number.isInteger(width) && width > 0
+        && Number.isInteger(height) && height > 0 ? `${width} / ${height}` : '';
       imageWrap.textContent = t('loading');
-      void loadImage(post, imageWrap);
+      queueImage(post, imageWrap);
     } else {
       const imgEl = imageWrap.querySelector('img.post-image');
       if (imgEl) {
@@ -1343,9 +1465,11 @@ function syncPostCard(article, post) {
       }
     }
   } else {
+    cancelPendingImage(imageWrap);
     imageWrap.hidden = true;
     imageWrap.dataset.mediaUrl = '';
     imageWrap.dataset.imageError = '';
+    imageWrap.style.aspectRatio = '';
     imageWrap.replaceChildren();
   }
 
@@ -2305,12 +2429,12 @@ async function deleteComment(post, comment, button) {
   }
 }
 
-function openReport(targetType, targetId) {
-  reportTarget = { targetType, targetId };
+function openReport(targetType, targetId, expectedNoteVersion, onSent) {
+  reportTarget = { targetType, targetId, expectedNoteVersion, onSent };
   reportReturnFocus = env.document.activeElement && typeof env.document.activeElement.focus === 'function'
     ? env.document.activeElement
     : null;
-  els.reportStatus.textContent = '';
+  setStatus(els.reportStatus, '');
   els.reportSubmit.disabled = false;
   els.reportReason.value = 'SPAM';
   if (els.reportDetails) {
@@ -2348,15 +2472,17 @@ async function submitReport() {
   if (!reportTarget) {
     return;
   }
+  const target = reportTarget;
   const epoch = uiEpoch;
   els.reportSubmit.disabled = true;
   setStatus(els.reportStatus, 'reporting', true);
   const detailsText = els.reportDetails ? els.reportDetails.value.trim() : '';
   const body = {
-    targetType: reportTarget.targetType,
-    targetId: reportTarget.targetId,
+    targetType: target.targetType,
+    targetId: target.targetId,
     reason: els.reportReason.value,
   };
+  if (target.expectedNoteVersion) body.expectedNoteVersion = target.expectedNoteVersion;
   if (detailsText) {
     body.details = detailsText;
   }
@@ -2365,18 +2491,25 @@ async function submitReport() {
       method: 'POST',
       body,
     });
+    if (epoch !== uiEpoch || !account || reportTarget !== target) return;
     closeReport();
-    if (epoch === uiEpoch && account) {
+    if (target.onSent) {
+      target.onSent();
+    } else {
       setStatus(els.feedStatus, 'reportSent', true);
     }
   } catch (error) {
-    if (epoch !== uiEpoch) {
+    if (epoch !== uiEpoch || reportTarget !== target) {
       return;
     }
     els.reportSubmit.disabled = false;
     if (error instanceof SocialSessionError) {
       closeReport();
       expireSession();
+    } else if (target.targetType === 'NOTE' && (error.status === 404 || error.payload?.error?.code === 'NOTE_CONFLICT')) {
+      els.reportSubmit.disabled = true;
+      setStatus(els.reportStatus, error.status === 404 ? 'reportUnavailable' : 'reportNoteChanged');
+      void notesPanel.refresh();
     } else {
       setStatus(els.reportStatus, 'reportFailed');
     }
@@ -2453,6 +2586,7 @@ async function applyAuthorFilter(profile) {
   if (!profile || !profile.userId) {
     return;
   }
+  clearFocusedPost();
   authorFilter = {
     userId: profile.userId,
     displayName: displayName(profile),
@@ -2640,14 +2774,16 @@ async function submitPost() {
     if (epoch !== uiEpoch || !account) {
       return;
     }
-    posts = [post].concat(posts.filter((item) => item.id !== post.id));
     postDraft = { id: env.crypto.randomUUID(), submittedBody: null, file: null };
     els.postBody.value = '';
     clearMediaSelection();
     updatePostCounter();
     setStatus(els.composerStatus, '');
-    setStatus(els.feedStatus, '');
-    reconcileFeed();
+    if (!focusedPostId) {
+      posts = [post].concat(posts.filter((item) => item.id !== post.id));
+      setStatus(els.feedStatus, '');
+      reconcileFeed();
+    }
   } catch (error) {
     if (epoch === uiEpoch) {
       const videoRelated = fileIsVideo || Boolean(pendingUpload && pendingUpload.video);
@@ -2724,10 +2860,7 @@ function handleSearchInput() {
   }
   searchDebounceTimer = setTimeout(() => {
     searchDebounceTimer = null;
-    if (searchQuery !== next) {
-      searchQuery = next;
-      void loadFeed(true);
-    }
+    applySearchQuery(next);
   }, 300);
 }
 
@@ -2740,10 +2873,14 @@ function triggerImmediateSearch() {
   if (els.feedSearchClear) {
     els.feedSearchClear.hidden = !els.feedSearchInput.value;
   }
-  if (searchQuery !== next) {
-    searchQuery = next;
-    void loadFeed(true);
-  }
+  applySearchQuery(next);
+}
+
+function applySearchQuery(next) {
+  if (!clearFocusedPost() && searchQuery === next) return;
+  searchQuery = next;
+  renderAuthorFilterChip();
+  void loadFeed(true);
 }
 
 function clearSearch() {
@@ -2755,15 +2892,13 @@ function clearSearch() {
   if (els.feedSearchClear) {
     els.feedSearchClear.hidden = true;
   }
-  const changed = Boolean(searchQuery);
-  searchQuery = '';
   els.feedSearchInput.focus();
-  if (changed) {
-    void loadFeed(true);
-  }
+  applySearchQuery('');
 }
 
 export function initSocialApp(overrides = {}) {
+  notesPanel?.setEnabled(false);
+  shortVideos?.setEnabled(false);
   env = {
     document: overrides.document || globalThis.document,
     window: overrides.window || globalThis.window,
@@ -2777,6 +2912,28 @@ export function initSocialApp(overrides = {}) {
   };
 
   client = createSocialClient(env.fetch);
+  notesPanel = initSocialNotes({
+    document: env.document,
+    window: env.window,
+    client,
+    makeAvatar: createAvatarNode,
+    makeId: () => env.crypto.randomUUID(),
+    sessionExpired: expireSession,
+    socialDisabled: (error) => void handleError(error),
+    reportNote: (id, version, onSent) => openReport('NOTE', id, version, onSent),
+  });
+  shortVideos = initShortVideos({
+    document: env.document,
+    window: env.window,
+    client,
+    openOriginal: (postId) => void openShortVideoPost(postId),
+    beforeOpen: () => env.document.querySelectorAll('video').forEach((video) => video.pause()),
+    onError: (error) => {
+      if (error instanceof SocialSessionError || error?.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
+        void handleError(error, 'feedError', els.feedStatus);
+      }
+    },
+  });
   els = {
     viButton: $('lang-vi-button'),
     enButton: $('lang-en-button'),
@@ -2852,11 +3009,13 @@ export function initSocialApp(overrides = {}) {
   searchQuery = '';
   searchDebounceTimer = null;
   authorFilter = null;
+  focusedPostId = null;
   commentsState = new Map();
   commentDrafts = new Map();
   editingPosts = new Map();
   editingComments = new Map();
   openReactionPickers = new Set();
+  resetImageObserver();
   imageCache = new Map();
   videoCache = new Map();
   avatarCache = new Map();
@@ -2887,6 +3046,16 @@ export function initSocialApp(overrides = {}) {
         applyLanguage();
       }
     });
+    env.window.addEventListener('pagehide', () => {
+      notesPanel.setForeground(false);
+      notesPanel.clear();
+      shortVideos.clear();
+    });
+    env.window.addEventListener('pageshow', (event) => {
+      if (event.persisted && !env.document.hidden) {
+        void bootstrapConfig().then(() => notesPanel.setForeground(true));
+      }
+    });
   }
   els.loginForm.addEventListener('submit', (event) => void signIn(event));
   els.logoutButton.addEventListener('click', () => void signOut());
@@ -2897,7 +3066,10 @@ export function initSocialApp(overrides = {}) {
     setStatus(els.composerStatus, '');
   });
   els.postSubmit.addEventListener('click', () => void submitPost());
-  els.refreshButton.addEventListener('click', () => void loadFeed(true));
+  els.refreshButton.addEventListener('click', () => {
+    void loadFeed(true);
+    void notesPanel.refresh();
+  });
   els.loadMoreButton.addEventListener('click', () => void loadFeed(false));
   if (els.feedSearchInput) {
     els.feedSearchInput.addEventListener('input', handleSearchInput);
@@ -2913,7 +3085,7 @@ export function initSocialApp(overrides = {}) {
   }
   if (els.authorFilterClear) {
     els.authorFilterClear.addEventListener('click', () => {
-      authorFilter = null;
+      if (!clearFocusedPost()) authorFilter = null;
       renderAuthorFilterChip();
       void loadFeed(true);
     });
@@ -2960,8 +3132,13 @@ export function initSocialApp(overrides = {}) {
   }
 
   env.document.addEventListener('visibilitychange', () => {
-    if (!env.document.hidden) {
-      void bootstrapConfig();
+    if (env.document.hidden) {
+      notesPanel.setForeground(false);
+      shortVideos.clear();
+    } else {
+      void bootstrapConfig().then(() => {
+        if (!env.document.hidden) notesPanel.setForeground(true);
+      });
     }
   });
 

@@ -8,6 +8,7 @@ import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 
 /**
@@ -293,6 +294,156 @@ public final class MagicBytes {
     public static boolean hasMp4VideoTrack(byte[] data) {
         return data != null && data.length >= 12 && matchesAscii(data, 4, "ftyp")
                 && scanTracks(data, 0, data.length) == TrackKind.VIDEO;
+    }
+
+    /** Returns the longest movie/video sample timeline of a complete non-fragmented MP4. */
+    public static OptionalLong mp4VideoDurationMs(byte[] data) {
+        if (data == null || data.length < 12 || !matchesAscii(data, 4, "ftyp")) {
+            return OptionalLong.empty();
+        }
+        int position = 0;
+        boolean hasMedia = false;
+        OptionalLong duration = OptionalLong.empty();
+        for (int boxes = 0; position < data.length && boxes < MAX_BOXES; boxes++) {
+            long size = resolveBoxSize(data, position, data.length);
+            if (size < 0 || matchesAscii(data, position + 4, "moof")) {
+                return OptionalLong.empty();
+            }
+            int start = position + boxHeaderSize(data, position, data.length);
+            int end = position + (int) size;
+            if (matchesAscii(data, position + 4, "mdat")) {
+                hasMedia |= start < end;
+            }
+            if (matchesAscii(data, position + 4, "moov")) {
+                if (duration.isPresent() || scanMoov(data, start, end) != TrackKind.VIDEO) {
+                    return OptionalLong.empty();
+                }
+                duration = movieDurationMs(data, start, end);
+                if (duration.isEmpty()) {
+                    return duration;
+                }
+            }
+            position = end;
+        }
+        return position == data.length && hasMedia ? duration : OptionalLong.empty();
+    }
+
+    private static OptionalLong movieDurationMs(byte[] data, int position, int end) {
+        OptionalLong duration = OptionalLong.empty();
+        long longestVideo = 0;
+        for (int boxes = 0; position < end && boxes < MAX_BOXES; boxes++) {
+            long size = resolveBoxSize(data, position, end);
+            if (size < 0 || matchesAscii(data, position + 4, "mvex")) {
+                return OptionalLong.empty();
+            }
+            int next = position + (int) size;
+            if (matchesAscii(data, position + 4, "mvhd")) {
+                if (duration.isPresent()) {
+                    return OptionalLong.empty();
+                }
+                duration = timedHeaderDurationMs(data, position + boxHeaderSize(data, position, end), next);
+                if (duration.isEmpty()) {
+                    return duration;
+                }
+            }
+            if (matchesAscii(data, position + 4, "trak")) {
+                int start = position + boxHeaderSize(data, position, end);
+                int kind = scanTrak(data, start, next);
+                if (kind == TRACK_MALFORMED) return OptionalLong.empty();
+                if (kind == TRACK_VIDEO) {
+                    OptionalLong track = videoTrackDurationMs(data, start, next);
+                    if (track.isEmpty()) return track;
+                    longestVideo = Math.max(longestVideo, track.getAsLong());
+                }
+            }
+            position = next;
+        }
+        return position == end && duration.isPresent() && longestVideo > 0
+                ? OptionalLong.of(Math.max(duration.getAsLong(), longestVideo)) : OptionalLong.empty();
+    }
+
+    private record BoxPayload(int start, int end) { }
+
+    private static BoxPayload childBox(byte[] data, BoxPayload parent, String type) {
+        if (parent == null) return null;
+        BoxPayload result = null;
+        int position = parent.start();
+        int end = parent.end();
+        for (int boxes = 0; position < end && boxes < MAX_BOXES; boxes++) {
+            long size = resolveBoxSize(data, position, end);
+            if (size < 0) return null;
+            int next = position + (int) size;
+            if (matchesAscii(data, position + 4, type)) {
+                if (result != null) return null;
+                result = new BoxPayload(position + boxHeaderSize(data, position, end), next);
+            }
+            position = next;
+        }
+        return position == end ? result : null;
+    }
+
+    private static OptionalLong videoTrackDurationMs(byte[] data, int start, int end) {
+        BoxPayload media = childBox(data, new BoxPayload(start, end), "mdia");
+        BoxPayload header = childBox(data, media, "mdhd");
+        BoxPayload sampleTable = childBox(data, childBox(data, media, "minf"), "stbl");
+        BoxPayload timing = childBox(data, sampleTable, "stts");
+        BoxPayload lengths = childBox(data, sampleTable, "stsz");
+        if (header == null || timing == null || lengths == null) return OptionalLong.empty();
+        OptionalLong declared = timedHeaderDurationMs(data, header.start(), header.end());
+        if (declared.isEmpty()) return declared;
+        long scale = readUnsignedInt(data, header.start() + ((data[header.start()] & 0xff) == 0 ? 12 : 20));
+        int timingStart = timing.start();
+        int lengthsStart = lengths.start();
+        if (timing.end() - timingStart < 16 || lengths.end() - lengthsStart < 12
+                || data[timingStart] != 0 || data[lengthsStart] != 0) return OptionalLong.empty();
+        long entries = readUnsignedInt(data, timingStart + 4);
+        long sampleSize = readUnsignedInt(data, lengthsStart + 4);
+        long sampleCount = readUnsignedInt(data, lengthsStart + 8);
+        if (entries == 0 || timing.end() - timingStart != 8 + entries * 8
+                || sampleCount == 0 || lengths.end() - lengthsStart != 12 + (sampleSize == 0 ? sampleCount * 4 : 0)) {
+            return OptionalLong.empty();
+        }
+        long ticks = 0;
+        long counted = 0;
+        for (int pos = timingStart + 8; pos < timing.end(); pos += 8) {
+            long count = readUnsignedInt(data, pos);
+            long delta = readUnsignedInt(data, pos + 4);
+            if (count == 0 || delta == 0 || count > sampleCount - counted
+                    || count > (Long.MAX_VALUE - ticks) / delta) return OptionalLong.empty();
+            counted += count;
+            ticks += count * delta;
+        }
+        if (counted != sampleCount) return OptionalLong.empty();
+        OptionalLong samples = roundedMilliseconds(ticks, scale);
+        return samples.isPresent() ? OptionalLong.of(Math.max(declared.getAsLong(), samples.getAsLong())) : samples;
+    }
+
+    private static OptionalLong timedHeaderDurationMs(byte[] data, int start, int end) {
+        if (start >= end) {
+            return OptionalLong.empty();
+        }
+        int version = data[start] & 0xff;
+        int scaleOffset = version == 0 ? 12 : 20;
+        int durationWidth = version == 0 ? 4 : 8;
+        if (version > 1 || end - start < scaleOffset + 4 + durationWidth) {
+            return OptionalLong.empty();
+        }
+        long scale = readUnsignedInt(data, start + scaleOffset);
+        long ticks = version == 0 ? readUnsignedInt(data, start + scaleOffset + 4)
+                : readUnsignedLong(data, start + scaleOffset + 4);
+        if (scale == 0 || ticks <= 0 || (version == 0 && ticks == 0xffff_ffffL)) {
+            return OptionalLong.empty();
+        }
+        return roundedMilliseconds(ticks, scale);
+    }
+
+    private static OptionalLong roundedMilliseconds(long ticks, long scale) {
+        long seconds = ticks / scale;
+        if (seconds > (Long.MAX_VALUE - 1000) / 1000) {
+            return OptionalLong.empty();
+        }
+        long remainderMs = ((ticks % scale) * 1000 + scale - 1) / scale;
+        return OptionalLong.of(seconds * 1000 + remainderMs);
     }
 
     private static String isoBmffMime(byte[] prefix, byte[] suffix) {

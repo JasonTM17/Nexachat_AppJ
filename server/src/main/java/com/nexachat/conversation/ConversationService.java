@@ -16,6 +16,8 @@ import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Propagation;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.util.List;
 import java.util.UUID;
@@ -73,6 +75,18 @@ public class ConversationService {
     }
 
     /** Service-internal result: response body plus whether this call created the row. */
+    /**
+     * Opens a direct chat as part of an already authorized write that holds
+     * both user rows. A failure in the caller also rolls back any new chat.
+     */
+    @Transactional(propagation = Propagation.MANDATORY)
+    public UUID openDirectForLockedUsers(UUID callerId, UUID otherId) {
+        String key = directKey(callerId, otherId);
+        return conversationRepository.findByDirectKey(key)
+                .orElseGet(() -> directConversationCreator.createDirectInTransaction(callerId, otherId, key))
+                .getId();
+    }
+
     public record OpenDirectResult(ConversationResponse body, boolean created) {
     }
 

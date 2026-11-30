@@ -1,14 +1,20 @@
 import { useCallback, useEffect, useRef, useState } from 'react';
 import {
   api,
+  ApiException,
+  feedAssignmentPath,
+  feedModerationPath,
   feedReportsPath,
   feedResolvePath,
-  feedTargetPath,
+  type FeedAssignee,
+  type FeedContentFilter,
   type FeedReport,
   type FeedReportStatus,
+  type FeedTargetType,
   type FeedTargetState,
   type Page,
 } from '../api';
+import { useSession } from '../auth';
 import { useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import {
@@ -30,6 +36,20 @@ const PAGE_SIZE = 25;
 const POLL_MS = 60_000;
 const MAX_REASON = 500;
 const STATUSES: FeedReportStatus[] = ['OPEN', 'REVIEWED', 'DISMISSED'];
+const CONTENTS: [FeedContentFilter, StringKey][] = [
+  ['ALL', 'feed.filter.allContent'],
+  ['SHORT_VIDEO', 'feed.type.shortVideo'],
+  ['NOTE', 'feed.type.note'],
+  ['POST', 'feed.type.post'],
+  ['COMMENT', 'feed.type.comment'],
+];
+
+const TYPE_KEY: Record<FeedTargetType, StringKey> = {
+  POST: 'feed.type.post', COMMENT: 'feed.type.comment', NOTE: 'feed.type.note',
+};
+const HIDE_KEY: Record<FeedTargetType, StringKey> = {
+  POST: 'feed.action.hidePost', COMMENT: 'feed.action.hideComment', NOTE: 'feed.action.hideNote',
+};
 
 const STATUS_KEY: Record<FeedReportStatus, StringKey> = {
   OPEN: 'feed.status.open',
@@ -51,7 +71,16 @@ const STATE_TONE: Record<FeedTargetState, string> = {
 
 export default function FeedPage() {
   const { t } = useI18n();
+  const { isAdmin, me } = useSession();
   const [status, setStatus] = useState<FeedReportStatus>('OPEN');
+  const [content, setContent] = useState<FeedContentFilter>('ALL');
+  const [assigneeFilter, setAssigneeFilter] = useState('');
+  const [assignees, setAssignees] = useState<FeedAssignee[]>([]);
+  const [assigneesFailed, setAssigneesFailed] = useState(false);
+  const [editingAssignment, setEditingAssignment] = useState<{
+    report: FeedReport;
+    userId: string;
+  } | null>(null);
   const [page, setPage] = useState(0);
   const [data, setData] = useState<Page<FeedReport> | null>(null);
   const [failed, setFailed] = useState(false);
@@ -71,6 +100,7 @@ export default function FeedPage() {
     next: 'REVIEWED' | 'DISMISSED';
   } | null>(null);
   const latest = useLatestRequest();
+  const latestAssignees = useLatestRequest();
   const formatError = useApiErrorMessage();
   const toast = useToast();
   const hasData = useRef(false);
@@ -84,7 +114,7 @@ export default function FeedPage() {
     // A new list can reuse report ids from a previous view; drop stale
     // per-report expansion so a row never renders open by accident.
     setExpanded(new Set());
-    latest(api<Page<FeedReport>>(feedReportsPath(status, page, PAGE_SIZE)), (res, err) => {
+    latest(api<Page<FeedReport>>(feedReportsPath(status, page, PAGE_SIZE, content, assigneeFilter)), (res, err) => {
       setRefreshing(false);
       if (res) {
         hasData.current = true;
@@ -103,11 +133,22 @@ export default function FeedPage() {
         else setFailed(true);
       }
     });
-  }, [status, page, latest]);
+  }, [status, page, content, assigneeFilter, latest]);
+
+  const loadAssignees = useCallback(() => {
+    setAssigneesFailed(false);
+    latestAssignees(api<FeedAssignee[]>('/api/v1/admin/feed/assignees'), (res) => {
+      if (Array.isArray(res)) setAssignees(res);
+      else setAssigneesFailed(true);
+    });
+  }, [latestAssignees]);
 
   useEffect(() => {
     load();
   }, [load]);
+  useEffect(() => {
+    if (isAdmin) loadAssignees();
+  }, [isAdmin, loadAssignees]);
   useVisiblePolling(load, POLL_MS);
 
   const run = async (
@@ -122,6 +163,9 @@ export default function FeedPage() {
       toast.show(success);
       load();
     } catch (err) {
+      if (err instanceof ApiException && ['REPORT_ASSIGNMENT_CONFLICT', 'NOTE_CONFLICT', 'NOTE_UNAVAILABLE'].includes(err.code)) {
+        load();
+      }
       setActionError(err);
     } finally {
       setBusy(null);
@@ -131,7 +175,7 @@ export default function FeedPage() {
   const hide = (report: FeedReport, reason: string) => {
     setHiding(null);
     void run(report, () =>
-      api(feedTargetPath(report.targetType, report.targetId, 'hide'), {
+      api(feedModerationPath(report, 'hide'), {
         method: 'POST',
         body: { reason },
       }),
@@ -143,18 +187,25 @@ export default function FeedPage() {
     setUnhiding(null);
     void run(report, () =>
       api(
-        feedTargetPath(report.targetType, report.targetId, 'unhide'),
+        feedModerationPath(report, 'unhide'),
         reason ? { method: 'POST', body: { reason } } : { method: 'POST' },
       ),
     t('feed.success.unhidden'),
     );
   };
 
-  const resolve = (report: FeedReport, next: 'REVIEWED' | 'DISMISSED') =>
+  const resolve = (report: FeedReport, next: 'REVIEWED' | 'DISMISSED', reason: string) =>
     void run(report, () =>
-      api(feedResolvePath(report.id), { method: 'POST', body: { status: next } }),
+      api(feedResolvePath(report.id), { method: 'POST', body: { status: next, ...(reason && { reason }) } }),
     t('feed.success.resolved'),
     );
+
+  const assign = (report: FeedReport, userId: string | null) => {
+    setEditingAssignment(null);
+    void run(report, () => api(feedAssignmentPath(report.id), {
+      method: 'PATCH', body: { assigneeId: userId, expectedRevision: report.assignmentRevision },
+    }), t('feed.success.assigned'));
+  };
 
   const toggle = (id: string) => {
     const next = new Set(expanded);
@@ -164,6 +215,7 @@ export default function FeedPage() {
   };
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+  const filtered = status !== 'OPEN' || content !== 'ALL' || assigneeFilter !== '';
 
   return (
     <>
@@ -193,6 +245,29 @@ export default function FeedPage() {
             ))}
           </select>
         </label>
+        <label className="filter-field">
+          <span>{t('feed.filter.content')}</span>
+          <select className="select" value={content} onChange={(e) => {
+            setContent(e.target.value as FeedContentFilter);
+            setPage(0);
+          }}>
+            {CONTENTS.map(([value, key]) => <option key={value} value={value}>{t(key)}</option>)}
+          </select>
+        </label>
+        <label className="filter-field">
+          <span>{t('feed.assignment.assignee')}</span>
+          <select className="select" value={assigneeFilter} onChange={(e) => {
+            setAssigneeFilter(e.target.value);
+            setPage(0);
+          }}>
+            <option value="">{t('feed.assignment.anyone')}</option>
+            <option value="ME">{t('feed.assignment.mine')}</option>
+            <option value="UNASSIGNED">{t('feed.assignment.unassigned')}</option>
+            {isAdmin && assignees.filter((person) => person.userId !== me?.userId).map((person) => (
+              <option key={person.userId} value={person.userId}>{person.displayName || person.userId}</option>
+            ))}
+          </select>
+        </label>
       </div>
 
       {/* An action failure must not hide the queue underneath it: the banner
@@ -210,12 +285,14 @@ export default function FeedPage() {
         <Loading />
       ) : data.items.length === 0 ? (
         <Empty
-          title={status === 'OPEN' ? t('feed.empty.open.title') : undefined}
-          hint={status !== 'OPEN' ? t('common.empty.filtered') : t('feed.empty.open.hint')}
+          title={!filtered ? t('feed.empty.open.title') : undefined}
+          hint={filtered ? t('common.empty.filtered') : t('feed.empty.open.hint')}
           onClearFilters={
-            status !== 'OPEN'
+            filtered
               ? () => {
                   setStatus('OPEN');
+                  setContent('ALL');
+                  setAssigneeFilter('');
                   setPage(0);
                 }
               : undefined
@@ -247,10 +324,15 @@ export default function FeedPage() {
                     : r.targetHidden
                       ? 'HIDDEN'
                       : 'VISIBLE';
+                  const typeLabel = t(r.shortVideo
+                    ? r.targetType === 'COMMENT' ? 'feed.type.shortVideoComment' : 'feed.type.shortVideo'
+                    : TYPE_KEY[r.targetType]);
+                  const canAssign = r.status === 'OPEN' && r.assignmentRevision !== undefined;
+                  const assignedToMe = !!me && r.assigneeId === me.userId;
                   return (
                     <tr key={r.id}>
                       <td className="col-lo">
-                        {t(r.targetType === 'POST' ? 'feed.type.post' : 'feed.type.comment')}
+                        {typeLabel}
                       </td>
                       <td>
                         <div className="feed-mobile-state">
@@ -280,12 +362,19 @@ export default function FeedPage() {
                         {r.targetHasVideo && !r.targetDeleted && (
                           <ReportVideoPreview key={r.id} reportId={r.id} />
                         )}
+                        {r.targetChanged && <div className="muted feed-report-details">{t('feed.note.changed')}</div>}
+                        {r.assignmentRevision !== undefined && (
+                          <div className="muted feed-report-details">
+                            {t('feed.assignment.assignee')}{' · '}
+                            {r.assigneeName || r.assigneeId || t('feed.assignment.unassigned')}
+                          </div>
+                        )}
                         {/* Low-priority columns are dropped on narrow
                             screens; repeat their data here so phones lose
                             nothing (shown via .feed-mobile-meta). */}
                         <div className="feed-mobile-meta">
                           <div className="muted" style={{ fontSize: 12 }}>
-                            {t(r.targetType === 'POST' ? 'feed.type.post' : 'feed.type.comment')} · {r.authorName ?? r.authorId ?? '—'} · {fmtTime(r.createdAt)}
+                            {typeLabel} · {r.authorName ?? r.authorId ?? '—'} · {fmtTime(r.createdAt)}
                           </div>
                           <div style={{ marginTop: 6 }}>
                             <Chip>{r.reason}</Chip>
@@ -304,7 +393,7 @@ export default function FeedPage() {
                       <td className="col-lo">{fmtTime(r.createdAt)}</td>
                       <td className="col-actions">
                         <div className="action-row">
-                          {targetState === 'VISIBLE' && (
+                          {targetState === 'VISIBLE' && !r.targetChanged && (
                             <button
                               className="btn danger sm"
                               disabled={busy === r.id}
@@ -313,13 +402,27 @@ export default function FeedPage() {
                               {t('feed.action.hide')}
                             </button>
                           )}
-                          {targetState === 'HIDDEN' && (
+                          {targetState === 'HIDDEN' && !r.targetChanged && (
                             <button
                               className="btn sm"
                               disabled={busy === r.id}
                               onClick={() => setUnhiding(r)}
                             >
                               {t('feed.action.unhide')}
+                            </button>
+                          )}
+                          {canAssign && isAdmin && (
+                            <button className="btn sm" disabled={busy === r.id} onClick={() => {
+                              setEditingAssignment({ report: r, userId: r.assigneeId ?? '' });
+                            }}>
+                              {t('feed.assignment.edit')}
+                            </button>
+                          )}
+                          {canAssign && !isAdmin && me && (!r.assigneeId || assignedToMe) && (
+                            <button className="btn sm" disabled={busy === r.id} onClick={() => {
+                              assign(r, assignedToMe ? null : me.userId);
+                            }}>
+                              {t(assignedToMe ? 'feed.assignment.release' : 'feed.assignment.claim')}
                             </button>
                           )}
                           {r.status === 'OPEN' && (
@@ -354,7 +457,7 @@ export default function FeedPage() {
 
       {hiding && (
         <ConfirmDialog
-          title={t(hiding.targetType === 'POST' ? 'feed.action.hidePost' : 'feed.action.hideComment')}
+          title={t(HIDE_KEY[hiding.targetType])}
           requireReason
           confirmDanger
           maxReasonLength={MAX_REASON}
@@ -367,6 +470,7 @@ export default function FeedPage() {
         <ConfirmDialog
           title={t('feed.action.unhide')}
           allowReason
+          requireReason={unhiding.targetType === 'NOTE'}
           maxReasonLength={MAX_REASON}
           busy={busy === unhiding.id}
           onConfirm={(reason) => unhide(unhiding, reason)}
@@ -379,16 +483,43 @@ export default function FeedPage() {
           title={t(
             resolving.next === 'DISMISSED' ? 'feed.action.dismiss' : 'feed.action.review',
           )}
-          requireReason={false}
+          requireReason={resolving.report.targetType === 'NOTE'}
+          maxReasonLength={MAX_REASON}
           confirmDanger={resolving.next === 'DISMISSED'}
           busy={busy === resolving.report.id}
-          onConfirm={() => {
+          onConfirm={(reason) => {
             const { report, next } = resolving;
             setResolving(null);
-            resolve(report, next);
+            resolve(report, next, reason);
           }}
           onCancel={() => setResolving(null)}
         />
+      )}
+      {editingAssignment && (
+        <ConfirmDialog
+          title={t('feed.assignment.edit')}
+          confirmDisabled={editingAssignment.userId === (editingAssignment.report.assigneeId ?? '')}
+          onConfirm={() => assign(editingAssignment.report, editingAssignment.userId || null)}
+          onCancel={() => setEditingAssignment(null)}
+        >
+          <label className="field">
+            <span>{t('feed.assignment.assignee')}</span>
+            <select className="select" value={editingAssignment.userId} onChange={(e) => {
+              setEditingAssignment({ ...editingAssignment, userId: e.target.value });
+            }}>
+              <option value="">{t('feed.assignment.unassigned')}</option>
+              {editingAssignment.report.assigneeId && !assignees.some((person) => person.userId === editingAssignment.report.assigneeId) && (
+                <option value={editingAssignment.report.assigneeId} disabled>
+                  {editingAssignment.report.assigneeName || editingAssignment.report.assigneeId}
+                </option>
+              )}
+              {assignees.map((person) => (
+                <option key={person.userId} value={person.userId}>{person.displayName || person.userId}</option>
+              ))}
+            </select>
+          </label>
+          {assigneesFailed && <ErrorBlock onRetry={loadAssignees} />}
+        </ConfirmDialog>
       )}
       <Toast message={toast.message} />
     </>

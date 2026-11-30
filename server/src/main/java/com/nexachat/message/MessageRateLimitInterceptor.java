@@ -22,6 +22,8 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
 
     private static final Pattern MESSAGE_SEND =
             Pattern.compile("^/api/v1/conversations/[^/]+/messages$");
+    private static final Pattern NOTE_REPLY =
+            Pattern.compile("^/api/(?:v1|social/v1)/notes/[^/]+/reply$");
     private static final Pattern MESSAGE_MUTATION =
             Pattern.compile("^/api/v1/conversations/[^/]+/messages/[^/]+$");
     private static final String SEARCH_PATH = "/messages/search";
@@ -54,7 +56,7 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
         String bucket;
         long capacity;
         Duration refillPeriod;
-        if ("POST".equals(method) && MESSAGE_SEND.matcher(path).matches()) {
+        if ("POST".equals(method) && (MESSAGE_SEND.matcher(path).matches() || NOTE_REPLY.matcher(path).matches())) {
             bucket = "message-send|";
             capacity = sendPerWindow;
             refillPeriod = Duration.ofSeconds(sendWindowSeconds);

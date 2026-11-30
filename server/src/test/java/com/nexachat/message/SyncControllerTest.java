@@ -161,6 +161,41 @@ class SyncControllerTest {
     }
 
     @Test
+    void v2AtUpperBoundSkipsTheEmptyMessageQueryAndStillReadsReactions() {
+        Instant since = Instant.now().minusSeconds(60);
+        UUID reactedMessageId = UUID.randomUUID();
+        stubMembership();
+        when(messageRepository.findSyncFence(userId, conversationId))
+                .thenReturn(Optional.of(new SyncFence(12L, 4L)));
+        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(11L);
+        when(reactionEventRepository.findSyncEventIdsSince(eq(userId), eq(conversationId), eq(since), any(), anyInt()))
+                .thenReturn(List.of(new ReactionEventIdRow(3L, reactedMessageId)));
+        when(reactionRepository.findRowsByMessageIdIn(List.of(reactedMessageId)))
+                .thenReturn(List.of(new ReactionRow(reactedMessageId, userId, "❤️")));
+
+        SyncRequest request = new SyncRequest(
+                List.of(new SyncRequest.ConversationWatermark(conversationId, 11L, null, 12L, 4L)),
+                2, since, 2);
+        SyncResponse response = syncController.syncDelta(principal, request).getBody();
+
+        assertThat(response).isNotNull();
+        assertThat(response.syncVersion()).isEqualTo(2);
+        assertThat(response.deltas()).hasSize(1);
+        SyncResponse.ConversationDelta delta = response.deltas().get(0);
+        assertThat(delta.changes()).isEmpty();
+        assertThat(delta.changeCursor()).isEqualTo(12L);
+        assertThat(delta.changeUpperBound()).isEqualTo(12L);
+        assertThat(delta.generation()).isEqualTo(4L);
+        assertThat(delta.maxSeq()).isEqualTo(11L);
+        assertThat(delta.reset()).isFalse();
+        assertThat(delta.hasMore()).isFalse();
+        assertThat(delta.reactionUpdates()).extracting(ReactionUpdatedPayload::messageId)
+                .containsExactly(reactedMessageId);
+        verify(messageRepository, never()).findSyncChangesBetween(
+                eq(userId), eq(conversationId), anyLong(), anyLong(), any(Pageable.class));
+    }
+
+    @Test
     void v2AheadOrMismatchedGenerationReturnsResetOnly() {
         stubMembership();
         when(messageRepository.findSyncFence(userId, conversationId))

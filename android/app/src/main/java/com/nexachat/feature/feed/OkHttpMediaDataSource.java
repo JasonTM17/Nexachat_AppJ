@@ -30,6 +30,12 @@ import okhttp3.ResponseBody;
 @OptIn(markerClass = UnstableApi.class)
 public final class OkHttpMediaDataSource extends BaseDataSource {
 
+    static final class MediaAccessDenied extends DataSourceException {
+        MediaAccessDenied() {
+            super(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS);
+        }
+    }
+
     public static final class Factory implements DataSource.Factory {
         private final OkHttpClient client;
         private final String baseUrl;
@@ -105,6 +111,9 @@ public final class OkHttpMediaDataSource extends BaseDataSource {
         }
         if (!executed.isSuccessful()) {
             closeResources();
+            if (code == 401 || code == 403 || code == 404) {
+                throw new MediaAccessDenied();
+            }
             throw new DataSourceException(PlaybackException.ERROR_CODE_IO_BAD_HTTP_STATUS);
         }
 

@@ -6,6 +6,7 @@ import java.io.ByteArrayInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.charset.StandardCharsets;
+import java.nio.ByteBuffer;
 import java.util.Arrays;
 import java.util.Random;
 
@@ -329,6 +330,48 @@ class MagicBytesTest {
         assertFalse(MagicBytes.hasMp4VideoTrack(hex("89504E470D0A1A0A0000000D")));
         assertFalse(MagicBytes.hasMp4VideoTrack(new byte[0]));
         assertFalse(MagicBytes.hasMp4VideoTrack(null));
+    }
+
+    @Test
+    void classifiesOnlyACompleteVideoWithAKnownTimeline() throws IOException {
+        assertEquals(1000, MagicBytes.mp4VideoDurationMs(resource("video_h264_aac_isom.mp4")).orElseThrow());
+        assertEquals(90_000, MagicBytes.mp4VideoDurationMs(videoWithTimeline(0, 1000, 90_000)).orElseThrow());
+        assertEquals(90_001, MagicBytes.mp4VideoDurationMs(videoWithTimeline(1, 48_000, 4_320_001)).orElseThrow());
+        assertEquals(91_000, MagicBytes.mp4VideoDurationMs(videoWithTimeline(0, 1000, 1000,
+                timedVideoTrack(91_000))).orElseThrow());
+        assertTrue(MagicBytes.mp4VideoDurationMs(videoWithTimeline(0, 1000, 1000, trak("vide"))).isEmpty());
+        assertTrue(MagicBytes.mp4VideoDurationMs(videoWithTimeline(0, 0, 1000)).isEmpty());
+        assertTrue(MagicBytes.mp4VideoDurationMs(videoWithTimeline(0, 1000, 0xffff_ffffL)).isEmpty());
+        assertTrue(MagicBytes.mp4VideoDurationMs(videoWithTimeline(1, 1000, -1)).isEmpty());
+        assertTrue(MagicBytes.mp4VideoDurationMs(concat(videoWithTimeline(0, 1, 1), box("moof", new byte[0]))).isEmpty());
+        assertTrue(MagicBytes.mp4VideoDurationMs(resource("voice_aac_isom_faststart.m4a")).isEmpty());
+    }
+
+    private static byte[] videoWithTimeline(int version, int timescale, long ticks) {
+        return videoWithTimeline(version, timescale, ticks, timedVideoTrack(500));
+    }
+
+    private static byte[] videoWithTimeline(int version, int timescale, long ticks, byte[] track) {
+        ByteBuffer header = ByteBuffer.allocate(version == 0 ? 100 : 112);
+        header.put(0, (byte) version);
+        if (version == 0) {
+            header.putInt(12, timescale).putInt(16, (int) ticks);
+        } else {
+            header.putInt(20, timescale).putLong(24, ticks);
+        }
+        return concat(ftyp("isom", "isom"), box("moov", concat(box("mvhd", header.array()), track)),
+                box("mdat", new byte[] {1}));
+    }
+
+    private static byte[] timedVideoTrack(int ticks) {
+        ByteBuffer handler = ByteBuffer.allocate(24).put(8, (byte) 'v').put(9, (byte) 'i')
+                .put(10, (byte) 'd').put(11, (byte) 'e');
+        ByteBuffer header = ByteBuffer.allocate(24).putInt(12, 1000).putInt(16, ticks);
+        ByteBuffer timing = ByteBuffer.allocate(16).putInt(4, 1).putInt(8, 1).putInt(12, ticks);
+        ByteBuffer lengths = ByteBuffer.allocate(12).putInt(4, 1).putInt(8, 1);
+        byte[] table = box("stbl", concat(box("stts", timing.array()), box("stsz", lengths.array())));
+        return box("trak", box("mdia", concat(box("hdlr", handler.array()), box("mdhd", header.array()),
+                box("minf", table))));
     }
 
     private static byte[] resource(String name) throws IOException {

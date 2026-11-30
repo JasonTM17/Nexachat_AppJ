@@ -28,7 +28,6 @@ public final class RegisterFragment extends Fragment {
     private boolean serverStarting;
     private String confirmation = "";
     private boolean confirmChecked;
-    @Nullable private String returnInviteToken;
     private final Runnable resendTick = this::renderSignup;
 
     @Nullable @Override public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
@@ -39,7 +38,6 @@ public final class RegisterFragment extends Fragment {
 
     @Override public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         viewModel = new ViewModelProvider(this).get(AuthViewModel.class);
-        returnInviteToken = AuthNav.returnInviteToken(getArguments());
         binding.nameInput.addTextChangedListener(watcher(viewModel::onDisplayNameChange));
         binding.emailInput.addTextChangedListener(watcher(viewModel::onEmailChange));
         binding.passwordInput.addTextChangedListener(watcher(viewModel::onPasswordChange));
@@ -59,7 +57,7 @@ public final class RegisterFragment extends Fragment {
             viewModel.prefetchGoogleSignInNonce();
         }
         View.OnClickListener openLogin = v -> {
-            Bundle args = AuthNav.inviteReturnArgs(returnInviteToken);
+            Bundle args = AuthNav.returnArgs(getArguments());
             NavHostFragment.findNavController(this).navigate(
                     R.id.loginFragment,
                     args,
@@ -92,7 +90,7 @@ public final class RegisterFragment extends Fragment {
             return;
         }
         if (event == AuthViewModel.Event.LoggedIn) {
-            AuthNav.openSignedIn(NavHostFragment.findNavController(this), returnInviteToken);
+            AuthNav.openSignedIn(NavHostFragment.findNavController(this), getArguments());
         }
     }
 
@@ -101,7 +99,7 @@ public final class RegisterFragment extends Fragment {
             return;
         }
         NavHostFragment.findNavController(this).navigate(
-                R.id.completeProfileFragment, AuthNav.inviteReturnArgs(returnInviteToken),
+                R.id.completeProfileFragment, AuthNav.returnArgs(getArguments()),
                 AuthNav.signedInOptions());
     }
 

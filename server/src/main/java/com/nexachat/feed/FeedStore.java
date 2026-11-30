@@ -35,7 +35,7 @@ class FeedStore {
     /** One post joined with its author and image. */
     record PostRow(UUID id, UUID authorId, String authorName, String avatarUrl, String body,
                    UUID imageId, String imageKey, String imageMime, Integer imageWidth,
-                   Integer imageHeight, int commentCount, Instant createdAt, Instant editedAt) {
+                   Integer imageHeight, Integer videoDurationMs, int commentCount, Instant createdAt, Instant editedAt) {
     }
 
     /** One comment joined with its author. */
@@ -59,20 +59,31 @@ class FeedStore {
     private static final String POST_COLUMNS = """
             SELECT p.id, p.author_id, u.display_name, u.avatar_url, p.body, p.image_id,
                    i.storage_key AS image_key, i.mime_type AS image_mime,
-                   i.width AS image_width, i.height AS image_height,
+                   i.width AS image_width, i.height AS image_height, i.video_duration_ms,
                    p.comment_count, p.created_at, p.edited_at
             FROM public_posts p
             JOIN users u ON u.id = p.author_id
             LEFT JOIN public_images i ON i.id = p.image_id
             """;
 
-    private static final String POST_VISIBLE = """
+    // Share the clip rule across feeds, direct links and alternate media URLs.
+    private static final String SHORT_VIDEO_VISIBLE = """
+              AND (COALESCE((SELECT short_videos_visible FROM social_settings WHERE id = 1), FALSE)
+                   OR NOT EXISTS (
+                       SELECT 1 FROM public_images short_video
+                       WHERE short_video.id = p.image_id AND short_video.mime_type = 'video/mp4'
+                         AND short_video.video_duration_ms BETWEEN 1 AND %d))
+            """.formatted(FeedImageService.MAX_SHORT_VIDEO_DURATION_MS);
+
+    private static final String POST_VISIBLE_INCLUDING_PAUSED = """
             WHERE p.deleted_at IS NULL AND p.hidden_at IS NULL AND u.deleted_at IS NULL
               AND NOT EXISTS (
                     SELECT 1 FROM user_blocks b
                     WHERE (b.blocker_id = :viewer AND b.blocked_id = p.author_id)
                        OR (b.blocker_id = p.author_id AND b.blocked_id = :viewer))
             """;
+
+    private static final String POST_VISIBLE = POST_VISIBLE_INCLUDING_PAUSED + SHORT_VIDEO_VISIBLE;
 
     private static final String COMMENT_COLUMNS = """
             SELECT c.id, c.post_id, c.author_id, u.display_name, u.avatar_url, c.body,
@@ -99,8 +110,8 @@ class FeedStore {
                       AND NOT EXISTS (
                             SELECT 1 FROM user_blocks b
                             WHERE (b.blocker_id = :viewer AND b.blocked_id = p.author_id)
-                               OR (b.blocker_id = p.author_id AND b.blocked_id = :viewer)))
-            """;
+                               OR (b.blocker_id = p.author_id AND b.blocked_id = :viewer))
+            """ + SHORT_VIDEO_VISIBLE + ")\n";
 
     private final JdbcTemplate jdbc;
     private final NamedParameterJdbcTemplate named;
@@ -114,9 +125,24 @@ class FeedStore {
 
     List<PostRow> listPosts(UUID viewerId, UUID authorId, String likePattern,
                             FeedCursor.Position cursor, int limit) {
+        return listPosts(viewerId, authorId, likePattern, cursor, limit, false);
+    }
+
+    List<PostRow> listShortVideos(UUID viewerId, UUID authorId, String likePattern,
+                                  FeedCursor.Position cursor, int limit) {
+        return listPosts(viewerId, authorId, likePattern, cursor, limit, true);
+    }
+
+    private List<PostRow> listPosts(UUID viewerId, UUID authorId, String likePattern,
+                                    FeedCursor.Position cursor, int limit, boolean shortVideosOnly) {
         StringBuilder sql = new StringBuilder(POST_COLUMNS).append(POST_VISIBLE);
         MapSqlParameterSource params = new MapSqlParameterSource("viewer", viewerId)
                 .addValue("limit", limit);
+        if (shortVideosOnly) {
+            sql.append("  AND i.mime_type = :videoType AND i.video_duration_ms <= :maxDuration\n");
+            params.addValue("videoType", FeedImageService.VIDEO_MIME)
+                    .addValue("maxDuration", FeedImageService.MAX_SHORT_VIDEO_DURATION_MS);
+        }
         if (authorId != null) {
             sql.append("  AND p.author_id = :authorId\n");
             params.addValue("authorId", authorId);
@@ -145,7 +171,7 @@ class FeedStore {
 
     /** The author's own row for an idempotent create replay; hidden/deleted rows are gone. */
     Optional<PostRow> findOwnPostByClientId(UUID authorId, UUID clientPostId) {
-        return Optional.ofNullable(named.query(POST_COLUMNS + POST_VISIBLE + """
+        return Optional.ofNullable(named.query(POST_COLUMNS + POST_VISIBLE_INCLUDING_PAUSED + """
                           AND p.author_id = :authorId AND p.client_post_id = :clientPostId
                         """,
                 new MapSqlParameterSource("viewer", authorId)
@@ -214,7 +240,9 @@ class FeedStore {
                                (SELECT count(*) FROM public_posts p
                                 WHERE p.author_id = u.id
                                   AND p.deleted_at IS NULL
-                                  AND p.hidden_at IS NULL) AS post_count
+                                  AND p.hidden_at IS NULL
+                        """ + SHORT_VIDEO_VISIBLE + """
+                               ) AS post_count
                         FROM users u
                         WHERE u.id = :authorId
                           AND u.deleted_at IS NULL
@@ -234,7 +262,7 @@ class FeedStore {
     // ---------------------------------------------------------------- comments
 
     List<CommentRow> listCommentsFirst(UUID viewerId, UUID postId, int limit) {
-        return named.query(COMMENT_COLUMNS + COMMENT_VISIBLE + """
+        return named.query(COMMENT_COLUMNS + COMMENT_VISIBLE + PARENT_POST_VISIBLE + """
                           AND c.post_id = :postId
                         ORDER BY c.created_at ASC, c.id ASC
                         LIMIT :limit
@@ -247,7 +275,7 @@ class FeedStore {
 
     List<CommentRow> listCommentsAfter(UUID viewerId, UUID postId, FeedCursor.Position cursor,
                                        int limit) {
-        return named.query(COMMENT_COLUMNS + COMMENT_VISIBLE + """
+        return named.query(COMMENT_COLUMNS + COMMENT_VISIBLE + PARENT_POST_VISIBLE + """
                           AND c.post_id = :postId
                           AND (c.created_at, c.id) > (:cursorCreatedAt, :cursorId)
                         ORDER BY c.created_at ASC, c.id ASC
@@ -422,14 +450,14 @@ class FeedStore {
     // ------------------------------------------------------------------ images
 
     void insertImage(UUID id, UUID ownerId, String storageKey, String mimeType, long sizeBytes,
-                     Integer width, Integer height, Instant createdAt) {
+                     Integer width, Integer height, Integer videoDurationMs, Instant createdAt) {
         jdbc.update("""
                         INSERT INTO public_images
                             (id, owner_id, storage_key, mime_type, size_bytes, width, height,
-                             created_at)
-                        VALUES (?, ?, ?, ?, ?, ?, ?, ?)
+                             video_duration_ms, created_at)
+                        VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?)
                         """,
-                id, ownerId, storageKey, mimeType, sizeBytes, width, height, timestamp(createdAt));
+                id, ownerId, storageKey, mimeType, sizeBytes, width, height, videoDurationMs, timestamp(createdAt));
     }
 
     Optional<ImageRow> findImage(UUID imageId) {
@@ -471,13 +499,8 @@ class FeedStore {
                         FROM public_images i
                         JOIN public_posts p ON p.image_id = i.id
                         JOIN users u ON u.id = p.author_id
-                        WHERE i.id = :imageId
-                          AND p.deleted_at IS NULL AND p.hidden_at IS NULL
-                          AND u.deleted_at IS NULL
-                          AND NOT EXISTS (
-                                SELECT 1 FROM user_blocks b
-                                WHERE (b.blocker_id = :viewer AND b.blocked_id = p.author_id)
-                                   OR (b.blocker_id = p.author_id AND b.blocked_id = :viewer))
+                        """ + POST_VISIBLE + """
+                          AND i.id = :imageId
                         LIMIT 1
                         """,
                 new MapSqlParameterSource("imageId", imageId).addValue("viewer", viewerId),
@@ -487,17 +510,9 @@ class FeedStore {
 
     // ------------------------------------------------------- report snapshots
 
-    /**
-     * The body of a comment the reporter can see. The parent post must be
-     * visible to the reporter too — not deleted or hidden, its author alive
-     * and not blocked in either direction — matching what the comment list
-     * shows.
-     */
+    /** Evidence is only available for comments whose parent is still visible. */
     Optional<String> visibleCommentBody(UUID viewerId, UUID commentId) {
-        return Optional.ofNullable(named.query(
-                COMMENT_COLUMNS + COMMENT_VISIBLE + PARENT_POST_VISIBLE + " AND c.id = :commentId",
-                new MapSqlParameterSource("viewer", viewerId).addValue("commentId", commentId),
-                single(commentMapper()))).map(CommentRow::body);
+        return findVisibleComment(viewerId, commentId).map(CommentRow::body);
     }
 
     // ----------------------------------------------------------------- mapping
@@ -514,6 +529,7 @@ class FeedStore {
                 rs.getString("image_mime"),
                 rs.getObject("image_width", Integer.class),
                 rs.getObject("image_height", Integer.class),
+                rs.getObject("video_duration_ms", Integer.class),
                 rs.getInt("comment_count"),
                 instant(rs, "created_at"),
                 instant(rs, "edited_at"));

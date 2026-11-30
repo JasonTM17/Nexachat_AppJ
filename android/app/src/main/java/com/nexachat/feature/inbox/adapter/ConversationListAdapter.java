@@ -30,11 +30,14 @@ import com.google.android.material.chip.ChipGroup;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 
 /**
  * Inbox conversation rows with unread badge and relative timestamps.
  */
 public final class ConversationListAdapter extends ListAdapter<ConversationSummary, ConversationListAdapter.Holder> {
+
+    private static final Object DRAFT_PAYLOAD = new Object();
 
     public interface Listener {
         void onConversationClick(@NonNull String conversationId);
@@ -100,6 +103,17 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
     }
 
     @Override
+    public void onBindViewHolder(@NonNull Holder holder, int position, @NonNull List<Object> payloads) {
+        ConversationSummary conversation = getItem(position);
+        if (conversation == holder.boundConversation && !payloads.isEmpty()
+                && payloads.stream().allMatch(payload -> payload == DRAFT_PAYLOAD)) {
+            holder.bindDraft(conversation, currentUserId, composerDrafts.get(conversation.getId()));
+            return;
+        }
+        onBindViewHolder(holder, position);
+    }
+
+    @Override
     public void onViewRecycled(@NonNull Holder holder) {
         holder.clearMuteExpiry();
         super.onViewRecycled(holder);
@@ -116,8 +130,15 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
         if (composerDrafts.equals(next)) {
             return;
         }
+        Map<String, String> previous = composerDrafts;
         composerDrafts = next;
-        notifyItemRangeChanged(0, getItemCount());
+        List<ConversationSummary> conversations = getCurrentList();
+        for (int position = 0; position < conversations.size(); position++) {
+            String conversationId = conversations.get(position).getId();
+            if (!Objects.equals(previous.get(conversationId), next.get(conversationId))) {
+                notifyItemChanged(position, DRAFT_PAYLOAD);
+            }
+        }
     }
 
     static final class Holder extends RecyclerView.ViewHolder {
@@ -171,58 +192,8 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
             applyTitlePresenceDescription(displayTitle, onlineStatus);
 
             boolean unread = conversation.getUnreadCount() > 0;
-            boolean deletedPreview = conversation.getLastMessageDeleted();
             InboxRowTypography.applyUnreadWeight(title, unread);
-            boolean hasDraft = composerDraft != null && !composerDraft.isBlank();
-            String previewText = ConversationPreviewHelper.previewText(
-                    itemView.getContext(),
-                    conversation,
-                    currentUserId,
-                    hasDraft ? composerDraft : null
-            );
-            boolean hasPreviewLine = InboxRowPreviewRules.hasPreviewLine(previewText);
-            if (hasPreviewLine) {
-                preview.setVisibility(View.VISIBLE);
-                preview.setText(previewText);
-            } else {
-                preview.setVisibility(View.GONE);
-                preview.setText("");
-            }
-            applyTitleVerticalAlignment(hasPreviewLine);
-            InboxRowTypography.applyPreviewStyle(preview, unread, deletedPreview, hasDraft);
-            boolean missedCall = ConversationPreviewHelper.isMissedCall(conversation, currentUserId);
-            int previewColor = resolveThemeColor(
-                    itemView.getContext(),
-                    hasDraft
-                            ? com.google.android.material.R.attr.colorPrimary
-                            : missedCall
-                                    ? com.google.android.material.R.attr.colorError
-                                    : unread && !deletedPreview
-                                            ? com.google.android.material.R.attr.colorOnSurface
-                                            : com.google.android.material.R.attr.colorOnSurfaceVariant
-            );
-            preview.setTextColor(previewColor);
-            InboxPreviewKind previewKind = ConversationPreviewHelper.previewKind(conversation);
-            int previewIcon = 0;
-            if (conversation.isLastMessageEncrypted()) {
-                previewIcon = R.drawable.ic_lock;
-            } else if (previewKind == InboxPreviewKind.PHOTO) {
-                previewIcon = R.drawable.ic_image;
-            } else if (previewKind == InboxPreviewKind.VOICE) {
-                previewIcon = R.drawable.ic_mic;
-            } else if (previewKind == InboxPreviewKind.FILE) {
-                previewIcon = R.drawable.ic_description;
-            } else if (previewKind == InboxPreviewKind.CALL) {
-                previewIcon = CallPreviewIcon.forCall(
-                        conversation.getLastMessageContent(), missedCall);
-            }
-            if (!hasPreviewLine || previewIcon == 0 || hasDraft) {
-                previewTypeIcon.setVisibility(View.GONE);
-            } else {
-                previewTypeIcon.setImageResource(previewIcon);
-                previewTypeIcon.setImageTintList(android.content.res.ColorStateList.valueOf(previewColor));
-                previewTypeIcon.setVisibility(View.VISIBLE);
-            }
+            bindPreview(conversation, currentUserId, composerDraft);
 
             Long at = conversation.getLastMessageAtEpochMs();
             if (at != null) {
@@ -292,6 +263,77 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                 listener.onConversationLongClick(conversation);
                 return true;
             });
+        }
+
+        void bindDraft(
+                @NonNull ConversationSummary conversation,
+                @Nullable String currentUserId,
+                @Nullable String composerDraft
+        ) {
+            clearMuteExpiry();
+            boundConversation = conversation;
+            bindPreview(conversation, currentUserId, composerDraft);
+            bindMuteIndicator(conversation);
+            itemView.setContentDescription(rowAccessibilityDescription());
+        }
+
+        private void bindPreview(
+                @NonNull ConversationSummary conversation,
+                @Nullable String currentUserId,
+                @Nullable String composerDraft
+        ) {
+            boolean unread = conversation.getUnreadCount() > 0;
+            boolean deletedPreview = conversation.getLastMessageDeleted();
+            boolean hasDraft = composerDraft != null && !composerDraft.isBlank();
+            String previewText = ConversationPreviewHelper.previewText(
+                    itemView.getContext(),
+                    conversation,
+                    currentUserId,
+                    hasDraft ? composerDraft : null
+            );
+            boolean hasPreviewLine = InboxRowPreviewRules.hasPreviewLine(previewText);
+            if (hasPreviewLine) {
+                preview.setVisibility(View.VISIBLE);
+                preview.setText(previewText);
+            } else {
+                preview.setVisibility(View.GONE);
+                preview.setText("");
+            }
+            applyTitleVerticalAlignment(hasPreviewLine);
+            InboxRowTypography.applyPreviewStyle(preview, unread, deletedPreview, hasDraft);
+            boolean missedCall = ConversationPreviewHelper.isMissedCall(conversation, currentUserId);
+            int previewColor = resolveThemeColor(
+                    itemView.getContext(),
+                    hasDraft
+                            ? com.google.android.material.R.attr.colorPrimary
+                            : missedCall
+                                    ? com.google.android.material.R.attr.colorError
+                                    : unread && !deletedPreview
+                                            ? com.google.android.material.R.attr.colorOnSurface
+                                            : com.google.android.material.R.attr.colorOnSurfaceVariant
+            );
+            preview.setTextColor(previewColor);
+            InboxPreviewKind previewKind = ConversationPreviewHelper.previewKind(conversation);
+            int previewIcon = 0;
+            if (conversation.isLastMessageEncrypted()) {
+                previewIcon = R.drawable.ic_lock;
+            } else if (previewKind == InboxPreviewKind.PHOTO) {
+                previewIcon = R.drawable.ic_image;
+            } else if (previewKind == InboxPreviewKind.VOICE) {
+                previewIcon = R.drawable.ic_mic;
+            } else if (previewKind == InboxPreviewKind.FILE) {
+                previewIcon = R.drawable.ic_description;
+            } else if (previewKind == InboxPreviewKind.CALL) {
+                previewIcon = CallPreviewIcon.forCall(
+                        conversation.getLastMessageContent(), missedCall);
+            }
+            if (!hasPreviewLine || previewIcon == 0 || hasDraft) {
+                previewTypeIcon.setVisibility(View.GONE);
+            } else {
+                previewTypeIcon.setImageResource(previewIcon);
+                previewTypeIcon.setImageTintList(android.content.res.ColorStateList.valueOf(previewColor));
+                previewTypeIcon.setVisibility(View.VISIBLE);
+            }
         }
 
         /**

@@ -87,7 +87,8 @@ export async function fetchSocialConfig(fetchImpl = globalThis.fetch) {
   }
   const payload = await readPayload(response, false);
   if (!payload || typeof payload.webEnabled !== 'boolean'
-      || typeof payload.videoUploadsEnabled !== 'boolean') {
+      || typeof payload.videoUploadsEnabled !== 'boolean'
+      || (payload.shortVideosVisible !== undefined && typeof payload.shortVideosVisible !== 'boolean')) {
     throw new SocialApiError(response.status, payload, 'Config response was malformed');
   }
   const announcement = payload.announcement == null ? null : payload.announcement;
@@ -100,6 +101,7 @@ export async function fetchSocialConfig(fetchImpl = globalThis.fetch) {
   return {
     webEnabled: payload.webEnabled,
     videoUploadsEnabled: payload.videoUploadsEnabled,
+    shortVideosVisible: payload.shortVideosVisible ?? true,
     announcement,
   };
 }

@@ -73,11 +73,17 @@ public final class FeedVideoController {
         @NonNull PlayerGateway create(@NonNull Player.Listener listener);
     }
 
+    interface MediaAccessListener {
+        void onMediaReady(@NonNull String postId);
+        void onMediaError(@NonNull String postId, boolean accessDenied);
+    }
+
     private final Context appContext;
     private final PlayerFactory playerFactory;
     @Nullable private PlayerGateway player;
     @Nullable private String activePostId;
     @Nullable private ActiveSlot activeSlot;
+    @Nullable private MediaAccessListener mediaAccessListener;
     private boolean muted;
     private boolean hasError;
 
@@ -206,7 +212,7 @@ public final class FeedVideoController {
     }
 
     public void pause() {
-        if (player != null && player.isPlaying()) {
+        if (player != null) {
             player.pause();
         }
         syncActiveUi();
@@ -276,11 +282,19 @@ public final class FeedVideoController {
     }
 
     private void toggleMute(@NonNull ImageButton muteButton) {
-        muted = !muted;
+        setMuted(!muted);
+        applyMuteIcon(muteButton);
+    }
+
+    public void setMuted(boolean enabled) {
+        muted = enabled;
         if (player != null) {
             player.setVolume(muted ? 0f : 1f);
         }
-        applyMuteIcon(muteButton);
+    }
+
+    void setMediaAccessListener(@NonNull MediaAccessListener listener) {
+        mediaAccessListener = listener;
     }
 
     private PlayerGateway ensurePlayer() {
@@ -295,6 +309,9 @@ public final class FeedVideoController {
                     hasError = false;
                 }
                 syncActiveUi();
+                if (playbackState == Player.STATE_READY && mediaAccessListener != null && activePostId != null) {
+                    mediaAccessListener.onMediaReady(activePostId);
+                }
             }
 
             @Override
@@ -306,6 +323,14 @@ public final class FeedVideoController {
             public void onPlayerError(@NonNull PlaybackException error) {
                 hasError = true;
                 syncActiveUi();
+                if (mediaAccessListener == null || activePostId == null) return;
+                for (Throwable cause = error.getCause(); cause != null; cause = cause.getCause()) {
+                    if (cause instanceof OkHttpMediaDataSource.MediaAccessDenied) {
+                        mediaAccessListener.onMediaError(activePostId, true);
+                        return;
+                    }
+                }
+                mediaAccessListener.onMediaError(activePostId, false);
             }
         });
         player = created;

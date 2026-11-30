@@ -59,6 +59,11 @@ final class FakeFeedRepository implements FeedRepository {
     }
 
     @Override
+    public Single<PostPage> listShortVideos(int limit, @Nullable String cursor) {
+        return listPosts(limit, cursor, null, null);
+    }
+
+    @Override
     public Single<AuthorProfile> getAuthorProfile(@NonNull String authorId) {
         SingleSubject<AuthorProfile> call = SingleSubject.create();
         getAuthorProfileCalls.add(call);

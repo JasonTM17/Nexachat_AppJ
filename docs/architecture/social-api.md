@@ -48,12 +48,14 @@ shortcuts; these are proxy mappings, not extra Spring controller prefixes:
 | `/api/social/v1/reports` | `/api/v1/reports` |
 | `/api/social/v1/config` | `/api/social/v1/config` |
 | `/api/social/v1/authors/:path*` | `/api/social/v1/authors/:path*` |
+| `/api/social/v1/notes` | `/api/social/v1/notes` |
+| `/api/social/v1/notes/:path*` | `/api/social/v1/notes/:path*` |
 | `/api/v1/files/:path*` | `/api/v1/files/:path*` |
 
 The proxy deliberately does **not** expose a catch-all
 `/api/social/v1/:path*` or `/api/v1/:path*` rewrite. It is limited to the public
 config route, those auth/report/file routes, and the posts, comments, authors,
-images, and videos subtrees. Browser requests use
+images, videos and [Notes](notes.md) subtrees. Browser requests use
 `credentials: 'omit'`, `cache: 'no-store'`, `redirect: 'error'`, relative
 same-origin URLs, and an explicit bearer only on authenticated calls. The
 proxy adds `Cache-Control: private, no-store` plus CDN no-store headers to both
@@ -71,11 +73,11 @@ V50 adds one singleton settings row with two independent runtime switches.
 Both switches ship **disabled**: `webEnabled` controls the browser-facing
 canonical surface, and `videoUploadsEnabled` controls only new video upload and
 bind mutations. `GET /api/social/v1/config` is the anonymous bootstrap read;
-it answers `{webEnabled, videoUploadsEnabled, announcement}` where
+it answers `{webEnabled, videoUploadsEnabled, shortVideosVisible, announcement}` where
 `announcement` is `null` or the published bilingual plain-text copy. It never
 carries credentials, draft copy, revisions, staff identity, or audit detail,
 and is `no-store` end to end. When `webEnabled` is false the public projection
-also reports `videoUploadsEnabled: false`. The browser treats a malformed or
+also reports `videoUploadsEnabled: false` and `shortVideosVisible: false`. The browser treats a malformed or
 unreachable config as unavailable — fail closed, with the sign-in form and
 feed hidden — and rechecks when the page becomes visible again.
 
@@ -90,6 +92,12 @@ Enforcement is server-side on new requests:
   legacy aliases. Existing bound videos remain readable under the normal feed
   visibility rules; the switch is admission control for new videos, not a
   deletion or read gate.
+- `shortVideosVisible` starts enabled in V55 and gates short clip reads on both
+  aliases. While paused, new requests cannot list clips or open the clip post,
+  comments, bound video bytes, or a byte range. Text posts, videos outside the
+  short-clip definition and any stream already admitted can continue. The web
+  viewer closes when it receives the paused config. Upload permission and
+  audited staff preview of a reported video are independent of this setting.
 - Staff moderation is unchanged in either state, including the hidden/unhidden
   queue states and the audited click-to-load preview of a reported video.
   Work already admitted before a flag flip may finish; new requests use the
@@ -333,8 +341,24 @@ retried and the unbound duplicate is swept by retention. Feed rendering never
 auto-downloads video bytes: the video is fetched as an authenticated blob only
 after the reader clicks 'Load video', is validated as `video/mp4`, and plays
 in a controls-enabled, playsInline, non-autoplaying `<video>` whose object URL
-is revoked on sign-out, refresh, or post removal. Native Android posting and
-playback are not part of this slice; older builds see the caption only.
+is revoked on sign-out, refresh, or post removal. Android uses the same media
+admission rules and authenticated byte ranges for playback.
+
+### Short videos
+
+`GET /posts?media=SHORT_VIDEO` works on the native and Web Social feed
+prefixes with the existing cursor. It filters to visible, published MP4
+posts with a known server-read duration of at most 90 seconds before applying
+the page limit. The additive `video.durationMs` value uses the longest
+non-fragmented MP4 movie and video sample timeline. If timing or sample counts
+cannot be verified structurally, the post stays in the ordinary feed.
+
+The viewer rechecks the selected post and uses its existing media route.
+**Original post** opens the same post and its interactions. A share into chat
+stages a draft containing `https://nexachat.io.vn/social/clip/{postId}`.
+Opening the link requires an active session and applies the same block and
+moderation rules. The viewer starts muted and releases its player or object URL
+when the selected clip changes or the viewer closes.
 
 Before opening video to production, the rollout still needs exact-SHA CI,
 the deployment/proxy smoke above, device validation, and capacity
@@ -411,6 +435,9 @@ resolve.
   and anonymous, and `Cache-Control`, `CDN-Cache-Control`, and
   `Vercel-CDN-Cache-Control` are no-store. The local fixture cannot prove those
   deployment properties.
+- For V55, confirm Flyway and readiness before promoting the Admin and Social
+  bundle. Restore the prior web bundle if necessary. A backend recovery build
+  must retain the applied V55 migration for Flyway validation.
 - If a client depends on direct Spring canonical image caching, note that only
   the same-origin proxy currently adds CDN/browser no-store headers. Direct
   backend image behavior remains the legacy private-cache contract.

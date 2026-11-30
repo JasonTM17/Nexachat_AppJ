@@ -47,6 +47,7 @@ optional Firebase and AI-provider integrations, both off by default.
 
 - Chat streaks for direct chats plus a daily check-in streak, with opt-in reminder pushes — [docs](docs/architecture/streaks.md)
 - A plaintext public feed with posts, images, comments and emoji reactions — [docs](docs/architecture/public-feed.md)
+- 24-hour Notes in Inbox and Social for Everyone or Friends, with private chat replies for mutual contacts — [docs](docs/architecture/notes.md)
 
 **Security & privacy**
 

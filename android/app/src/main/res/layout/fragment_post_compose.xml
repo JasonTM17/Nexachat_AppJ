@@ -85,6 +85,16 @@
                 android:textColor="?attr/colorPrimary"
                 android:visibility="gone" />
 
+            <TextView
+                android:id="@+id/composeVideoDiscoveryNote"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_xs"
+                android:text="@string/short_video_discovery_hint"
+                android:textAppearance="?attr/textAppearanceBodySmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+
             <FrameLayout
                 android:id="@+id/composeImageFrame"
                 android:layout_width="match_parent"
