@@ -66,6 +66,30 @@ public final class InboxViewModelTest {
         RxJavaPlugins.reset();
     }
 
+    @Test
+    public void firstViewAttachmentReusesCompletedStartupRefresh() {
+        viewModel.refreshOnViewAttachment();
+
+        verify(repository, times(1)).refreshInboxPage(false);
+
+        viewModel.refreshOnViewAttachment();
+
+        verify(repository, times(2)).refreshInboxPage(false);
+    }
+
+    @Test
+    public void firstViewAttachmentDoesNotQueueAnotherRefreshWhileStartupIsRunning() {
+        SingleSubject<Result<Boolean>> startup = SingleSubject.create();
+        when(repository.refreshInboxPage(false)).thenReturn(startup);
+        clearInvocations(repository);
+        InboxViewModel opening = new InboxViewModel(repository, new SavedStateHandle());
+
+        opening.refreshOnViewAttachment();
+        startup.onSuccess(new Result.Success<>(true));
+
+        verify(repository, times(1)).refreshInboxPage(false);
+    }
+
     // --- #337: cold restart must not wipe the Room-cached inbox rows -------
 
     @Test

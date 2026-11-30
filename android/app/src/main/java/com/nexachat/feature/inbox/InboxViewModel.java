@@ -55,6 +55,7 @@ public final class InboxViewModel extends ViewModel {
     @Nullable private Boolean pendingVariantRefresh;
     private boolean nextPageInFlight;
     private long pageOperationGeneration;
+    private boolean hasAttachedView;
 
     @Inject
     public InboxViewModel(
@@ -139,6 +140,14 @@ public final class InboxViewModel extends ViewModel {
     /** Pulls the authoritative inbox from REST (launch + user refresh). */
     public synchronized void refresh() {
         refreshVariant(currentState.getSelectedFilter() == InboxFilter.ARCHIVED);
+    }
+
+    /** The first view uses the startup refresh. A recreated view can refresh again. */
+    public synchronized void refreshOnViewAttachment() {
+        if (hasAttachedView) {
+            refresh();
+        }
+        hasAttachedView = true;
     }
 
     private synchronized void refreshVariant(boolean archived) {

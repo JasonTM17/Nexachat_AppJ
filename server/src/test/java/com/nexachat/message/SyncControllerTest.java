@@ -20,6 +20,7 @@ import com.nexachat.message.dto.SyncFence;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.InOrder;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.context.ApplicationEventPublisher;
@@ -31,6 +32,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.time.temporal.ChronoUnit;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
@@ -41,9 +43,11 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.verifyNoMoreInteractions;
 import static org.mockito.Mockito.when;
 
 @ExtendWith(MockitoExtension.class)
@@ -193,6 +197,11 @@ class SyncControllerTest {
                 .containsExactly(reactedMessageId);
         verify(messageRepository, never()).findSyncChangesBetween(
                 eq(userId), eq(conversationId), anyLong(), anyLong(), any(Pageable.class));
+        InOrder reactionReads = inOrder(reactionEventRepository);
+        reactionReads.verify(reactionEventRepository).lockConversationEvents(conversationId);
+        reactionReads.verify(reactionEventRepository).findSyncEventIdsSince(
+                eq(userId), eq(conversationId), eq(since), any(), anyInt());
+        reactionReads.verifyNoMoreInteractions();
     }
 
     @Test
@@ -288,6 +297,54 @@ class SyncControllerTest {
         assertThat(delta.reactionUpdates().get(0).messageId()).isEqualTo(reactionMsgId);
         assertThat(delta.reactionUpdates().get(0).reactions()).hasSize(1);
         assertThat(delta.reactionUpdates().get(0).reactions().get(0).emoji()).isEqualTo("❤️");
+        verify(reactionEventRepository).lockConversationEvents(conversationId);
+    }
+
+    @Test
+    void legacyReactionReadsLockAuthorizedConversationsInOrderAfterAClockRollback() {
+        Instant start = Instant.parse("2026-11-29T08:00:00Z");
+        MutableClock clock = new MutableClock(start);
+        SyncProperties properties = new SyncProperties();
+        MessageService clockedService = new MessageService(messageRepository,
+                mock(MessageAttachmentRepository.class), reactionRepository, reactionEventRepository,
+                conversationRepository, memberRepository, mock(PinnedMessageRepository.class),
+                mock(com.nexachat.attachment.StorageService.class), mock(ApplicationEventPublisher.class),
+                properties, clock);
+        Instant since = start.minus(properties.getReactionRetentionDays(), ChronoUnit.DAYS).minusSeconds(1);
+        UUID earlier = new UUID(0, 1);
+        UUID later = new UUID(0, 2);
+        UUID outside = new UUID(0, 3);
+        when(memberRepository.findMemberFlags(eq(userId), eq(List.of(earlier, later, earlier, outside))))
+                .thenReturn(List.of(new MemberFlagsRow(later, false, null, false, false, null),
+                        new MemberFlagsRow(earlier, false, null, false, false, null)));
+        when(messageRepository.findSyncRowsAfter(eq(userId), any(UUID.class), eq(0L), any(Pageable.class)))
+                .thenAnswer(invocation -> {
+                    if (later.equals(invocation.getArgument(1))) {
+                        clock.set(start.minusSeconds(2));
+                    }
+                    return List.of();
+                });
+
+        SyncRequest request = new SyncRequest(
+                List.of(new SyncRequest.ConversationWatermark(earlier, 0L),
+                        new SyncRequest.ConversationWatermark(later, 0L),
+                        new SyncRequest.ConversationWatermark(earlier, 0L),
+                        new SyncRequest.ConversationWatermark(outside, 0L)), 50, since);
+        SyncResponse reply = new SyncController(clockedService).syncDelta(principal, request).getBody();
+
+        assertThat(reply).isNotNull();
+        assertThat(reply.deltas()).extracting(SyncResponse.ConversationDelta::conversationId)
+                .containsExactly(earlier, later, earlier);
+        assertThat(reply.deltas()).extracting(SyncResponse.ConversationDelta::reactionsFullRefresh)
+                .containsExactly(true, false, false);
+        InOrder reactionReads = inOrder(reactionEventRepository);
+        reactionReads.verify(reactionEventRepository).lockConversationEvents(earlier);
+        reactionReads.verify(reactionEventRepository).lockConversationEvents(later);
+        reactionReads.verify(reactionEventRepository).findSyncEventIdsSince(
+                eq(userId), eq(later), eq(since), any(), anyInt());
+        reactionReads.verify(reactionEventRepository).findSyncEventIdsSince(
+                eq(userId), eq(earlier), eq(since), any(), anyInt());
+        verifyNoMoreInteractions(reactionEventRepository);
     }
 
     @Test
