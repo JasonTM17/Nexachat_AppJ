@@ -35,7 +35,7 @@
             android:layout_marginBottom="@dimen/space_sm"
             android:minHeight="@dimen/min_touch_target"
             app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-            app:cardCornerRadius="@dimen/corner_full"
+            app:cardCornerRadius="@dimen/corner_md"
             app:cardElevation="0dp"
             app:layout_scrollFlags="scroll|enterAlways|snap"
             app:strokeWidth="0dp">

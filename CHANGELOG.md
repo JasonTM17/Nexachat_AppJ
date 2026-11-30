@@ -6,6 +6,17 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.41] - 2026-11-30
+
+See [the release notes](docs/release-notes/v1.2.41.md).
+
+### Fixed
+
+- Android Social shows the empty search result directly below the search field,
+  including while the keyboard is open. Clearing the query restores the feed.
+- The Social search field, typed query, and clear button stay visible on
+  Android 8.0.
+
 ## [1.2.40] - 2026-11-30
 
 See [the release notes](docs/release-notes/v1.2.40.md).
@@ -1639,7 +1650,8 @@ First tagged release (`v1.0.0`).
 - Architecture diagrams, REST/STOMP contracts, security notes, operations
   guide and UI design documentation.
 
-[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.40...HEAD
+[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.41...HEAD
+[1.2.41]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.40...v1.2.41
 [1.2.40]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.39...v1.2.40
 [1.2.39]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.38...v1.2.39
 [1.2.38]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.37...v1.2.38
