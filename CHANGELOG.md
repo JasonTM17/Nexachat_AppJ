@@ -6,6 +6,16 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.39] - 2026-11-30
+
+See [the release notes](docs/release-notes/v1.2.39.md).
+
+### Changed
+
+- Opening an Android conversation reuses the initial Inbox refresh.
+- Android creates a message's translation panel when there is translation state to show.
+- Sync reuses reaction locks already held for conversations that are up to date.
+
 ## [1.2.38] - 2026-11-29
 
 See [the release notes](docs/release-notes/v1.2.38.md).
@@ -1612,7 +1622,8 @@ First tagged release (`v1.0.0`).
 - Architecture diagrams, REST/STOMP contracts, security notes, operations
   guide and UI design documentation.
 
-[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.38...HEAD
+[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.39...HEAD
+[1.2.39]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.38...v1.2.39
 [1.2.38]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.37...v1.2.38
 [1.2.32]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.31...v1.2.32
 [1.2.31]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.30...v1.2.31
