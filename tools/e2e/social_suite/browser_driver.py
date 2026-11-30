@@ -356,18 +356,33 @@ _LAYOUT_AND_CONTRAST_JS = """
     }
   }
 
+  // Convert modern computed CSS colours (for example OKLCH) to sRGB for
+  // the same contrast calculation used for ordinary rgb()/rgba() values.
+  let pixel;
+  const toRgb = (value) => {
+    if (!value || value.startsWith('rgb(') || value.startsWith('rgba(')
+        || value.startsWith('#') || value === 'transparent') return value;
+    pixel ??= document.createElement('canvas').getContext('2d', { willReadFrequently: true });
+    if (!pixel || !CSS.supports('color', value)) return value;
+    pixel.clearRect(0, 0, 1, 1);
+    pixel.fillStyle = value;
+    pixel.fillRect(0, 0, 1, 1);
+    const [r, g, b, a] = pixel.getImageData(0, 0, 1, 1).data;
+    return `rgba(${r}, ${g}, ${b}, ${a / 255})`;
+  };
+
   const effectiveBg = (el) => {
     let cur = el;
     const layers = [];
     while (cur && cur.nodeType === 1) {
       const bg = getComputedStyle(cur).backgroundColor;
       if (bg && bg !== 'transparent' && bg !== 'rgba(0, 0, 0, 0)') {
-        layers.push(bg);
+        layers.push(toRgb(bg));
       }
       cur = cur.parentElement;
     }
     const rootBg = getComputedStyle(document.documentElement).backgroundColor;
-    if (rootBg && rootBg !== 'transparent') layers.push(rootBg);
+    if (rootBg && rootBg !== 'transparent') layers.push(toRgb(rootBg));
     return layers;
   };
 
@@ -379,7 +394,7 @@ _LAYOUT_AND_CONTRAST_JS = """
     const st = getComputedStyle(el);
     contrastSamples.push({
       selector: sel,
-      color: st.color,
+      color: toRgb(st.color),
       fontSize: parseFloat(st.fontSize || '16'),
       fontWeight: parseInt(st.fontWeight || '400', 10) || 400,
       bgImage: st.backgroundImage || '',

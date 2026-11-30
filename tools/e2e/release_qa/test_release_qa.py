@@ -682,15 +682,21 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
         self.assertGreaterEqual(contrast_ratio(fg, bg), 4.5)
 
         good_social = {
-            "canvas": "rgb(255, 247, 252)",
+            "canvas": "oklch(97% 0.008 333)",
             "primary": "#733f68",
             "container": "#fcd7f4",
             "text": "#1d1b1e",
-            "fontFamily": "Inter, sans-serif",
-            "cardRadius": "16px",
-            "pillRadius": "999px",
+            "fontFamily": '"Source Sans 3", "Segoe UI", sans-serif',
+            "cardRadius": "12px",
+            "controlRadius": "8px",
         }
         self.assertEqual(audit_tonal_plum_tokens(good_social, scheme="light", surface="social"), [])
+        obsolete = dict(good_social, fontFamily="Inter, sans-serif", cardRadius="16px", controlRadius="999px")
+        self.assertEqual(len(audit_tonal_plum_tokens(obsolete, scheme="light", surface="social")), 3)
+        self.assertEqual(
+            audit_tonal_plum_tokens(dict(good_social, canvas="rgb(247, 243, 247)"), scheme="light", surface="admin"),
+            [],
+        )
 
         slate_public = {"canvas": "#f8fafc", "primary": "#733f68"}
         self.assertEqual(audit_tonal_plum_tokens(slate_public, scheme="light", surface="public", strict_public_plum=False), [])
@@ -806,10 +812,10 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
         t3 = {c.check_id: c for c in get_tier3_checks()}
         ctx = ReleaseQaContext(spring=SocialApiClient("http://127.0.0.1:8080"), base_url="http://127.0.0.1:8080")
 
-        # Real repo assets must pass T1.F15.03, T1.F16.05, and T3.20
-        t1["T1.F15.03"].fn(ctx)
-        t1["T1.F16.05"].fn(ctx)
+        for case in ("T1.F15.01", "T1.F15.02", "T1.F15.03", "T1.F16.05"):
+            t1[case].fn(ctx)
         t3["T3.20"].fn(ctx)
+        t3["T3.20"].fn(ReleaseQaContext(spring=ctx.spring, base_url=ctx.base_url, strict_public_plum=True))
 
         # Removing an expected Android hex token in either light or night XML must fail
         with tempfile.TemporaryDirectory(prefix="nexachat_plum_repo_") as tmp_dir:
@@ -819,8 +825,20 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
             (root / "android" / "app" / "src" / "main" / "res" / "values").mkdir(parents=True)
             (root / "android" / "app" / "src" / "main" / "res" / "values-night").mkdir(parents=True)
 
-            (root / "site" / "social" / "social.css").write_text("#fff7fc #733f68 #151316", encoding="utf-8")
-            (root / "admin-web" / "src" / "styles.css").write_text("#fff7fc #733f68 #151316", encoding="utf-8")
+            social_css = root / "site" / "social" / "social.css"
+            social_source = (
+                ":root { --canvas: oklch(97% 0.008 333); --primary: #733f68;"
+                " --primary-tonal: #fcd7f4; --accent: #246b57; }\n"
+                '[data-theme="dark"] { --canvas: #151316; --primary: #f4b2e2;'
+                " --primary-tonal: #67355d; --accent: #8cd6b7; }"
+            )
+            social_css.write_text(social_source, encoding="utf-8")
+            (root / "admin-web" / "src" / "styles.css").write_text(
+                ":root { --bg: #f7f3f7; --primary: #733f68; --container: #fcd7f4;"
+                " --radius: 12px; --radius-control: 8px; }\n"
+                '[data-theme="dark"] { --bg: #151316; --primary: #f4b2e2; --container: #67355d; }',
+                encoding="utf-8",
+            )
             (root / "site" / "style.css").write_text("#f8fafc #733f68", encoding="utf-8")
             light_xml_path = root / "android" / "app" / "src" / "main" / "res" / "values" / "colors_nexachat.xml"
             night_xml_path = root / "android" / "app" / "src" / "main" / "res" / "values-night" / "colors_nexachat.xml"
@@ -836,6 +854,14 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
                 night_xml_path.write_text(valid_night, encoding="utf-8")
                 t1["T1.F15.03"].fn(ctx)
                 t3["T3.20"].fn(ctx)
+
+                social_css.write_text(
+                    social_source.replace("--canvas: oklch(97% 0.008 333);", "/* --canvas: oklch(97% 0.008 333); */"),
+                    encoding="utf-8",
+                )
+                with self.assertRaisesRegex(E2EFailure, "Social missing --canvas"):
+                    t3["T3.20"].fn(ctx)
+                social_css.write_text(social_source, encoding="utf-8")
 
                 # Missing light token (#FF733F68) fails both T1.F15.03 and T3.20
                 light_xml_path.write_text("<resources><color>#FFFFF7FC</color><color>#FFFCD7F4</color></resources>", encoding="utf-8")

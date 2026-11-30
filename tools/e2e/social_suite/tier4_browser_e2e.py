@@ -29,6 +29,7 @@ from .fixtures import (
     load_valid_mp4_bytes,
     make_png_bytes,
 )
+from .theme_tokens import CARD_RADIUS, SOCIAL_PALETTE, SOCIAL_SURFACES
 
 ADMIN_SOCIAL_SETTINGS = "/api/v1/admin/social/settings"
 
@@ -849,18 +850,6 @@ def _t4_s4b_m2_join_footer_links(ctx: SuiteContext) -> None:
 # --------------------------------------------------------------------------- S5
 def _t4_s5_design_system_contrast_and_layout_audit(ctx: SuiteContext) -> None:
     ctx.set_social_flags(True, True)
-    expected_light = {
-        "--canvas": "#fff7fc",
-        "--primary": "#733f68",
-        "--primary-tonal": "#fcd7f4",
-        "--accent": "#246b57",
-    }
-    expected_dark = {
-        "--canvas": "#151316",
-        "--primary": "#f4b2e2",
-        "--primary-tonal": "#67355d",
-        "--accent": "#8cd6b7",
-    }
     with BrowserDriver(ctx.proxy_base_url) as driver:
         for width, height in ((1440, 900), (390, 844)):
             for scheme in ("light", "dark"):
@@ -890,8 +879,7 @@ def _t4_s5_design_system_contrast_and_layout_audit(ctx: SuiteContext) -> None:
                             ],
                             token_names=["--canvas", "--primary", "--primary-tonal", "--accent"],
                         )
-                        exp = expected_dark if scheme == "dark" else expected_light
-                        for k, want in exp.items():
+                        for k, want in SOCIAL_PALETTE[scheme].items():
                             got = normalize_hex_color(res["tokens"][k])
                             check(got == want, f"Tonal Plum {scheme} token {k}: expected {want}, got {got}")
                         rec.assert_clean(f"S5 social {width}x{height} {scheme} {lang}")
@@ -915,28 +903,13 @@ def _t4_s5_design_system_contrast_and_layout_audit(ctx: SuiteContext) -> None:
 
 def _t4_s5b_m2_stitch_design_parity(ctx: SuiteContext) -> None:
     ctx.require_milestone("M2", ctx.caps.m2_design_tokens, "M2 Tonal Plum design system unification not landed yet")
-    expected_ramp = {
-        "light": {
-            "--surface-lowest": "#ffffff",
-            "--surface-low": "#f9f1f6",
-            "--surface-container": "#f3ecf0",
-            "--surface-high": "#ede6eb",
-            "--surface-highest": "#e8e0e5",
-        },
-        "dark": {
-            "--surface-lowest": "#100d11",
-            "--surface-low": "#1d1b1e",
-            "--surface-container": "#211f22",
-            "--surface-high": "#2c292d",
-            "--surface-highest": "#383337",
-        },
-    }
     with BrowserDriver(ctx.proxy_base_url) as driver:
         for width, height in ((1440, 900), (390, 844)):
             for scheme in ("light", "dark"):
                 with driver.new_page(width=width, height=height, color_scheme=scheme) as (page, rec):
                     page.goto(f"{ctx.proxy_base_url}/social/", wait_until="networkidle")
-                    check("SOCIAL" in page.inner_text(".social-header"), "SOCIAL badge missing in header")
+                    check(page.locator(".social-header .brand__context").inner_text() == "Social",
+                          "Social product name missing in header")
                     plate_box = page.locator(".brand__plate").bounding_box()
                     check(
                         plate_box is not None and abs(plate_box["width"] - 32.0) <= 1.0 and abs(plate_box["height"] - 32.0) <= 1.0,
@@ -954,9 +927,9 @@ def _t4_s5b_m2_stitch_design_parity(ctx: SuiteContext) -> None:
                           for (const n of names) out[n] = st.getPropertyValue(n).trim();
                           return out;
                         }""",
-                        list(expected_ramp[scheme].keys()),
+                        list(SOCIAL_SURFACES[scheme]),
                     )
-                    for k, want in expected_ramp[scheme].items():
+                    for k, want in SOCIAL_SURFACES[scheme].items():
                         got = normalize_hex_color(tokens[k])
                         check(got == want, f"Tonal Plum {scheme} {width}x{height} {k}: expected {want}, got {got}")
                     card_style = page.evaluate(
@@ -967,7 +940,8 @@ def _t4_s5b_m2_stitch_design_parity(ctx: SuiteContext) -> None:
                         }"""
                     )
                     check(card_style["shadow"] == "none", f"card should have 0px shadow, got {card_style['shadow']}")
-                    check(card_style["radius"] == "16px", f"card radius expected 16px, got {card_style['radius']}")
+                    check(card_style["radius"] == CARD_RADIUS,
+                          f"card radius expected {CARD_RADIUS}, got {card_style['radius']}")
                     rec.assert_clean(f"S5b M2 Stitch parity {width}x{height} {scheme}")
 
 
