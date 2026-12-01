@@ -478,8 +478,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             View child = toolbar.getChildAt(i);
             if (child instanceof TextView && TextUtils.equals(((TextView) child).getText(), title)) {
                 TextView titleView = (TextView) child;
-                titleView.setMaxLines(2);
-                titleView.setEllipsize(TextUtils.TruncateAt.END);
+                if (titleView.getMaxLines() != 2) titleView.setMaxLines(2);
+                if (titleView.getEllipsize() != TextUtils.TruncateAt.END) {
+                    titleView.setEllipsize(TextUtils.TruncateAt.END);
+                }
                 return;
             }
         }
@@ -1453,11 +1455,15 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         renderPeerBlockBanner();
         String peerTitle = state.getPeerName() == null ? getString(R.string.chat_title) : state.getPeerName();
-        binding.chatToolbar.setTitle(peerTitle);
+        if (!TextUtils.equals(binding.chatToolbar.getTitle(), peerTitle)) binding.chatToolbar.setTitle(peerTitle);
         applyChatTitleWrapping();
         if (binding.chatHeaderAvatar != null) {
-            binding.chatHeaderAvatar.setName(peerTitle);
-            binding.chatHeaderAvatarHit.setContentDescription(peerTitle);
+            if (!TextUtils.equals(binding.chatHeaderAvatar.getContentDescription(), peerTitle)) {
+                binding.chatHeaderAvatar.setName(peerTitle);
+            }
+            if (!TextUtils.equals(binding.chatHeaderAvatarHit.getContentDescription(), peerTitle)) {
+                binding.chatHeaderAvatarHit.setContentDescription(peerTitle);
+            }
             Boolean peerOnline = null;
             if (!state.isGroup() && state.getPeerPresence() != null) {
                 peerOnline = Boolean.valueOf(state.getPeerPresence().getOnline());
@@ -1541,7 +1547,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         int titleMarginRes = hideAvatar
                 ? R.dimen.space_md
                 : R.dimen.chat_toolbar_title_start_with_avatar;
-        binding.chatToolbar.setTitleMarginStart(getResources().getDimensionPixelSize(titleMarginRes));
+        int titleMargin = getResources().getDimensionPixelSize(titleMarginRes);
+        if (binding.chatToolbar.getTitleMarginStart() != titleMargin) {
+            binding.chatToolbar.setTitleMarginStart(titleMargin);
+        }
     }
 
     private void renderConversationState() {
@@ -1625,13 +1634,14 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         int subtitleRes = ChatSubtitle.textRes(
                 state.getPeerTyping(), state.getConnected(), state.isGroup(), peerForSubtitle,
                 serverStarting);
+        String subtitle = "";
         if (subtitleRes != 0) {
-            binding.chatToolbar.setSubtitle(getString(subtitleRes));
+            subtitle = getString(subtitleRes);
         } else if (state.isGroup() && !groupMembers.isEmpty()) {
-            binding.chatToolbar.setSubtitle(
-                    com.nexachat.res.QuantityStrings.memberCount(getResources(), groupMembers.size()));
-        } else {
-            binding.chatToolbar.setSubtitle("");
+            subtitle = com.nexachat.res.QuantityStrings.memberCount(getResources(), groupMembers.size());
+        }
+        if (!TextUtils.equals(binding.chatToolbar.getSubtitle(), subtitle)) {
+            binding.chatToolbar.setSubtitle(subtitle);
         }
     }
 
