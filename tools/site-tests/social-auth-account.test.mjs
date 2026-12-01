@@ -546,7 +546,10 @@ test('Basic Settings houses language & theme controls and Google Sign-In handles
   assert.ok(disclosure.querySelector('#theme-toggle'));
 
   assert.equal(hUnconfigured.doc.getElementById('login-google-btn').hidden, true);
+  assert.equal(hUnconfigured.doc.getElementById('login-google-divider').hidden, true);
   assert.equal(hUnconfigured.doc.getElementById('register-google-btn').hidden, true);
+  assert.equal(hUnconfigured.doc.getElementById('register-google-divider').hidden, true);
+  assert.equal(hUnconfigured.doc.getElementById('register-google-status').hidden, true);
   hUnconfigured.doc.getElementById('login-google-btn').click();
   await flush();
   assert.equal(hUnconfigured.doc.getElementById('login-status').dataset.authStatusKey, 'errGoogleNotConfigured');
@@ -566,7 +569,10 @@ test('Basic Settings houses language & theme controls and Google Sign-In handles
   });
   await hRuntimeConfigured.ready;
   assert.equal(hRuntimeConfigured.doc.getElementById('login-google-btn').hidden, false);
+  assert.equal(hRuntimeConfigured.doc.getElementById('login-google-divider').hidden, false);
   assert.equal(hRuntimeConfigured.doc.getElementById('register-google-btn').hidden, false);
+  assert.equal(hRuntimeConfigured.doc.getElementById('register-google-divider').hidden, false);
+  assert.equal(hRuntimeConfigured.doc.getElementById('register-google-status').hidden, false);
 
   const hGoogle = makeHarness({
     acquireGoogleIdToken: async (nonce) => {

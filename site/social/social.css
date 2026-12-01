@@ -1346,7 +1346,7 @@ h3 { margin: 0; font-size: 1rem; }
 
 .button.google-auth-btn {
   width: 100%;
-  min-height: 46px;
+  min-height: 48px;
   display: inline-flex;
   align-items: center;
   justify-content: center;

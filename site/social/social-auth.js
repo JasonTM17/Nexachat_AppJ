@@ -399,7 +399,9 @@ export function initSocialAuth({
     resetStep2Status: $('reset-step2-status'),
 
     loginGoogleBtn: $('login-google-btn'),
+    loginGoogleDivider: $('login-google-divider'),
     registerGoogleBtn: $('register-google-btn'),
+    registerGoogleDivider: $('register-google-divider'),
     registerGoogleStatus: $('register-google-status'),
   };
 
@@ -408,7 +410,10 @@ export function initSocialAuth({
       || readGoogleWebClientId(doc);
     const available = Boolean(configuredClientId) || typeof acquireGoogleIdToken === 'function';
     if (els.loginGoogleBtn) els.loginGoogleBtn.hidden = !available;
+    if (els.loginGoogleDivider) els.loginGoogleDivider.hidden = !available;
     if (els.registerGoogleBtn) els.registerGoogleBtn.hidden = !available;
+    if (els.registerGoogleDivider) els.registerGoogleDivider.hidden = !available;
+    if (els.registerGoogleStatus) els.registerGoogleStatus.hidden = !available;
   };
 
   const t = (key, values = {}) => {
