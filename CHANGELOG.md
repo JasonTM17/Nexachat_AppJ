@@ -6,6 +6,20 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.43] - 2026-12-01
+
+See [the release notes](docs/release-notes/v1.2.43.md).
+
+### Changed
+
+- Android keeps the chat title, subtitle, and avatar stable during updates that
+  leave the header content unchanged.
+- The website and Web Admin load the font subsets used by the current language,
+  reducing the initial font download on Vietnamese screens.
+- Message sync v2 reads the conversation cursor bounds and highest message
+  sequence in the same database snapshot, removing a separate query per
+  conversation.
+
 ## [1.2.42] - 2026-11-30
 
 See [the release notes](docs/release-notes/v1.2.42.md).
