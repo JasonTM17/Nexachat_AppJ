@@ -235,8 +235,8 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:clipToPadding="false"
-            android:fadingEdgeLength="24dp"
-            android:paddingHorizontal="16dp"
+            android:fadingEdgeLength="8dp"
+            android:paddingHorizontal="12dp"
             android:paddingBottom="8dp"
             android:requiresFadingEdge="horizontal"
             android:scrollbars="none"
@@ -252,6 +252,7 @@
                     android:id="@+id/inboxFilterChips"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
+                    app:chipSpacingHorizontal="@dimen/space_xs"
                     app:selectionRequired="true"
                     app:singleLine="true"
                     app:singleSelection="true">
@@ -389,6 +390,7 @@
                 android:id="@+id/emptyState"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
+                android:paddingBottom="@dimen/fab_clearance"
                 android:visibility="gone" />
         </FrameLayout>
     </LinearLayout>

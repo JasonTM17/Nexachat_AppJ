@@ -19,6 +19,7 @@ public final class AiConsentRepository {
     private final SummaryRepository summaryRepository;
     private final MutableLiveData<Boolean> consent = new MutableLiveData<>(false);
     private final MutableLiveData<SummaryError> lastError = new MutableLiveData<>();
+    private final MutableLiveData<SummaryError> updateError = new MutableLiveData<>();
 
     private volatile boolean confirmedConsent;
     private volatile boolean lastPublishedConsent;
@@ -45,6 +46,20 @@ public final class AiConsentRepository {
 
     public LiveData<SummaryError> error() {
         return lastError;
+    }
+
+    /**
+     * Error produced by explicit consent mutations ({@link #setConsent}), isolated
+     * from background {@link #refresh()} failures so passive listeners do not toast
+     * failed updates when opening settings.
+     */
+    public LiveData<SummaryError> updateError() {
+        return updateError;
+    }
+
+    /** Clears the latest consent write error once handled by a UI observer. */
+    public void clearUpdateError() {
+        mainExecutor.execute(() -> updateError.setValue(null));
     }
 
     public void refresh() {
@@ -102,12 +117,12 @@ public final class AiConsentRepository {
 
         long token = ++generation;
         cancelActiveCall();
-        publish(token, value, null);
+        publish(token, value, null, true);
         final Call<AiSummaryConsentResponse> call;
         try {
             call = api.updateSettings(new AiSummaryConsentRequest(value));
         } catch (RuntimeException failure) {
-            publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure));
+            publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure), true);
             return;
         }
         activeCall = call;
@@ -122,21 +137,21 @@ public final class AiConsentRepository {
                 if (response.isSuccessful() && response.body() != null
                         && response.body().getAiSummaryConsent() != null) {
                     confirmedConsent = response.body().getAiSummaryConsent();
-                    publish(token, confirmedConsent, null);
+                    publish(token, confirmedConsent, null, true);
                     activeCall = null;
                     if (onConfirmed != null) {
                         mainExecutor.execute(onConfirmed);
                     }
                     return;
                 }
-                publish(token, confirmedConsent, mapResponseError(response));
+                publish(token, confirmedConsent, mapResponseError(response), true);
                 activeCall = null;
             }
 
             @Override
             public void onFailure(Call<AiSummaryConsentResponse> ignored, Throwable failure) {
                 if (token == generation) {
-                    publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure));
+                    publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure), true);
                     activeCall = null;
                 }
             }
@@ -144,6 +159,10 @@ public final class AiConsentRepository {
     }
 
     private void publish(long token, boolean value, SummaryError error) {
+        publish(token, value, error, false);
+    }
+
+    private void publish(long token, boolean value, SummaryError error, boolean fromWrite) {
         mainExecutor.execute(() -> {
             if (token != generation) {
                 return;
@@ -156,6 +175,9 @@ public final class AiConsentRepository {
             }
             consent.setValue(value);
             lastError.setValue(error);
+            if (fromWrite) {
+                updateError.setValue(error);
+            }
         });
     }
 

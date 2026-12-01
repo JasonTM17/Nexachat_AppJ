@@ -80,9 +80,11 @@ describe('feed api helpers', () => {
 describe('FeedPage', () => {
   it('lists reports for the OPEN status with author name and no contact data', async () => {
     apiMock.mockResolvedValue(page([report()]));
-    renderPage();
+    const { container } = renderPage();
     expect(await screen.findByText('Mai')).toBeInTheDocument();
     expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports?status=OPEN&page=0&size=25&content=ALL');
+    expect(container.querySelector('.table-wrap.feed-table')).not.toBeNull();
+    expect(container.querySelector('tbody td.col-time')).not.toBeNull();
     // The reason shows in its column and repeats in the mobile-only meta
     // block (CSS keeps one visible per viewport).
     expect(screen.getAllByText('SPAM')).toHaveLength(2);

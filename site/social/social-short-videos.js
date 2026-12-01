@@ -66,6 +66,9 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   let enabled = false;
   let active = false;
   let deepLink = clipIdFromPath(window.location.pathname);
+  let deepLinkAnchor = null;
+  let alignedBuffer = [];
+  let userMuted = true;
   let pending = null;
   let objectUrl = null;
   let clipIds = [];
@@ -135,6 +138,8 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     pending?.abort();
     pending = null;
     active = false;
+    deepLinkAnchor = null;
+    alignedBuffer = [];
     clipIds = [];
     index = -1;
     cursor = null;
@@ -203,7 +208,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       }
       objectUrl = window.URL.createObjectURL(blob);
       visibleClip = clip;
-      player.muted = true;
+      player.muted = userMuted;
       player.src = objectUrl;
       player.hidden = false;
       void player.play().catch(() => {}); // Native controls remain usable if autoplay is blocked.
@@ -228,18 +233,55 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     }, 'checkFailed', confirmLastClip);
   }
 
-  function loadPage() {
+  function loadPage(stepDirection = 1) {
     const params = new URLSearchParams({ media: 'SHORT_VIDEO', limit: '12' });
     if (cursor) params.set('cursor', cursor);
     const position = clipIds.length;
     void request((signal) => client.request(`/posts?${params}`, { signal }), (page) => {
+      const pageRows = [];
       for (const row of Array.isArray(page?.items) ? page.items : []) {
         const clip = shortVideo(row);
-        if (clip && !clipIds.includes(clip.id)) clipIds.push(clip.id);
+        if (clip && !pageRows.includes(clip.id)) pageRows.push(clip.id);
       }
       const after = typeof page?.nextCursor === 'string' && page.nextCursor !== cursor ? page.nextCursor : null;
       cursor = after;
       canLoadMore = Boolean(after);
+
+      if (deepLinkAnchor) {
+        for (const id of pageRows) {
+          if (!alignedBuffer.includes(id)) alignedBuffer.push(id);
+        }
+        const anchorIndex = alignedBuffer.indexOf(deepLinkAnchor);
+        if (anchorIndex !== -1) {
+          clipIds = alignedBuffer.slice();
+          index = anchorIndex;
+          deepLinkAnchor = null;
+          alignedBuffer = [];
+          const nextPos = index + stepDirection;
+          if (nextPos >= 0 && nextPos < clipIds.length) show(nextPos);
+          else if (stepDirection > 0 && canLoadMore) loadPage(1);
+          else confirmLastClip();
+          return;
+        }
+        if (canLoadMore && alignedBuffer.length < 60) {
+          // Wait until the requested deep-link clip is located in chronological order before stepping.
+          loadPage(stepDirection);
+          return;
+        }
+        const fallbackAnchor = deepLinkAnchor;
+        deepLinkAnchor = null;
+        clipIds = [fallbackAnchor, ...alignedBuffer.filter((id) => id !== fallbackAnchor)];
+        alignedBuffer = [];
+        index = 0;
+        const fallbackNext = index + stepDirection;
+        if (fallbackNext >= 0 && fallbackNext < clipIds.length) show(fallbackNext);
+        else confirmLastClip();
+        return;
+      }
+
+      for (const id of pageRows) {
+        if (!clipIds.includes(id)) clipIds.push(id);
+      }
       if (position < clipIds.length) {
         show(position);
       } else if (!canLoadMore && index >= 0) {
@@ -250,7 +292,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       } else if (!visibleClip) {
         message = 'empty';
       }
-    }, 'pageFailed', loadPage);
+    }, 'pageFailed', () => loadPage(stepDirection));
   }
 
   function open(postId = null) {
@@ -260,9 +302,13 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     dialog.showModal();
     closeButton.focus();
     if (!postId) {
+      deepLinkAnchor = null;
+      alignedBuffer = [];
       loadPage();
       return;
     }
+    deepLinkAnchor = postId;
+    alignedBuffer = [];
     clipIds = [postId];
     show(0);
   }
@@ -270,8 +316,12 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   function step(direction) {
     if (!active || pending) return;
     const target = index + direction;
+    if (deepLinkAnchor) {
+      if (direction > 0 && canLoadMore) loadPage(direction);
+      return;
+    }
     if (target >= 0 && target < clipIds.length) show(target);
-    else if (direction > 0 && canLoadMore) loadPage();
+    else if (direction > 0 && canLoadMore) loadPage(direction);
   }
 
   entry.addEventListener('click', () => open());
@@ -305,6 +355,11 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     const dy = touch.clientY - start.y;
     if (Math.abs(dy) > swipeDistance && Math.abs(dy) > Math.abs(dx)) step(dy < 0 ? 1 : -1);
   }, { passive: true });
+  player.addEventListener('volumechange', () => {
+    if (active && objectUrl) {
+      userMuted = player.muted;
+    }
+  });
   player.addEventListener('error', () => {
     if (!active || !objectUrl) return;
     releaseVideo();
@@ -341,6 +396,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       enabled = value;
       if (!enabled) {
         deepLink = clipIdFromPath(window.location.pathname);
+        userMuted = true;
         clear();
       }
       render();

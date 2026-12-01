@@ -8,6 +8,8 @@ import com.nexachat.auth.JwtProperties;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
+import org.springframework.core.env.Environment;
+import org.springframework.core.env.Profiles;
 import org.springframework.http.HttpMethod;
 import org.springframework.security.config.Customizer;
 import org.springframework.security.config.annotation.web.builders.HttpSecurity;
@@ -51,19 +53,29 @@ public class SecurityConfig {
     private final RagStatsAuthorizationManager ragStatsAuthorizationManager;
     private final SecurityProperties securityProperties;
     private final AdminProperties adminProperties;
+    private final Environment environment;
 
     public SecurityConfig(JwtAuthFilter jwtAuthFilter,
                           AuthSecurityErrorHandler securityErrorHandler,
                           SecurityHeadersFilter securityHeadersFilter,
                           RagStatsAuthorizationManager ragStatsAuthorizationManager,
                           SecurityProperties securityProperties,
-                          AdminProperties adminProperties) {
+                          AdminProperties adminProperties,
+                          Environment environment) {
         this.jwtAuthFilter = jwtAuthFilter;
         this.securityErrorHandler = securityErrorHandler;
         this.securityHeadersFilter = securityHeadersFilter;
         this.ragStatsAuthorizationManager = ragStatsAuthorizationManager;
         this.securityProperties = securityProperties;
         this.adminProperties = adminProperties;
+        this.environment = environment;
+    }
+
+    private boolean isSwaggerExposed() {
+        if (environment.acceptsProfiles(Profiles.of("prod", "render"))) {
+            return false;
+        }
+        return Boolean.parseBoolean(environment.getProperty("nexachat.swagger.enabled", "false"));
     }
 
     @Bean
@@ -77,7 +89,16 @@ public class SecurityConfig {
                 .csrf(csrf -> csrf.disable())
                 .cors(Customizer.withDefaults())
                 .sessionManagement(session -> session.sessionCreationPolicy(SessionCreationPolicy.STATELESS))
-                .authorizeHttpRequests(auth -> auth
+                .authorizeHttpRequests(auth -> {
+                    if (isSwaggerExposed()) {
+                        auth.requestMatchers(HttpMethod.GET,
+                                "/swagger-ui.html",
+                                "/swagger-ui/**",
+                                "/v3/api-docs",
+                                "/v3/api-docs/**",
+                                "/v3/api-docs.yaml").permitAll();
+                    }
+                    auth
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/register/email-code",
@@ -112,7 +133,8 @@ public class SecurityConfig {
                         // user data: only the configured admin phones may read.
                         .requestMatchers("/api/v1/rag/stats").access(ragStatsAuthorizationManager)
                         .requestMatchers("/actuator/**").access(ragStatsAuthorizationManager)
-                        .anyRequest().authenticated())
+                        .anyRequest().authenticated();
+                })
                 .exceptionHandling(exceptions -> exceptions
                         .authenticationEntryPoint(securityErrorHandler)
                         .accessDeniedHandler(securityErrorHandler))

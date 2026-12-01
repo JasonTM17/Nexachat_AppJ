@@ -175,13 +175,12 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     const remaining = t('remaining', { value: Math.ceil((note.deadline - now()) / oneHour) });
     const audienceKey = note.audience === 'EVERYONE' ? 'everyone'
       : note.audience === 'CLOSE_FRIENDS' ? 'closeFriends' : 'friends';
-    const audienceLabel = t(audienceKey);
-    detail.append(node('strong', '', name),
-      node('span', 'muted note-meta', isOwn ? audienceLabel + ' · ' + remaining : remaining));
+    const metadata = isOwn ? t(audienceKey) + ' · ' + remaining : remaining;
+    detail.append(node('strong', '', name), node('span', 'muted note-meta', metadata));
     const person = node('span', 'note-person');
     person.append(avatar, detail);
-    button.append(person, node('span', 'note-body', note.text));
-    button.setAttribute('aria-label', (isOwn ? t('edit') : t(note.canReply ? 'replyTo' : 'viewFrom', { name })) + '. ' + note.text);
+    const action = isOwn ? t('edit') : t(note.canReply ? 'replyTo' : 'viewFrom', { name });
+    button.append(person, node('span', 'note-body', note.text), node('span', 'sr-only', action));
     button.addEventListener('click', () => {
       if (live(note)) open(isOwn ? 'edit' : note.canReply ? 'reply' : 'view', note);
       else expireNotes();

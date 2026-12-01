@@ -61,3 +61,11 @@ nexachat:
   # after boot; two at a time keeps a burst under the 512 MB limit.
   uploads:
     max-concurrent: 2
+  swagger:
+    enabled: false
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

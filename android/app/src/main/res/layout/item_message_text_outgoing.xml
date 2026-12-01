@@ -47,7 +47,7 @@
             android:layout="@layout/include_shared_contact_card"
             android:layout_width="@dimen/shared_card_width"
             android:layout_height="wrap_content" />
-        <ImageView android:id="@+id/messageImage" android:layout_width="220dp" android:layout_height="160dp" android:contentDescription="@string/cd_open_attachment" android:scaleType="centerCrop" android:visibility="gone"/>
+        <ImageView android:id="@+id/messageImage" android:layout_width="220dp" android:layout_height="160dp" android:background="@drawable/bg_message_image" android:contentDescription="@string/cd_open_attachment" android:scaleType="centerCrop" android:visibility="gone"/>
         <ImageButton android:id="@+id/playButton" android:layout_width="@dimen/min_touch_target" android:layout_height="@dimen/min_touch_target" android:contentDescription="@string/cd_open_attachment" android:src="@drawable/ic_play_arrow" android:visibility="gone"/>
         <TextView android:id="@+id/fileName" android:layout_width="wrap_content" android:layout_height="wrap_content" app:drawableStartCompat="@drawable/ic_description" android:gravity="center_vertical" android:visibility="gone"/>
         <TextView android:id="@+id/systemLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="?attr/textAppearanceBodySmall" android:textColor="?attr/colorOnSurfaceVariant" android:visibility="gone"/>

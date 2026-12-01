@@ -79,6 +79,25 @@ public final class AiConsentRepositoryTest {
 
                 assertTrue(repository.aiSummaryConsent().getValue());
                 assertEquals(SummaryError.UNKNOWN, repository.error().getValue());
+                assertEquals(SummaryError.UNKNOWN, repository.updateError().getValue());
+
+                repository.clearUpdateError();
+                assertEquals(null, repository.updateError().getValue());
+            }
+        }
+    }
+
+    @Test
+    public void backgroundRefreshFailureDoesNotEmitUpdateError() throws Exception {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            try (SummaryTestServer server = new SummaryTestServer(exchange -> SummaryTestServer.respond(
+                    exchange, 500, "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"down\"}}"))) {
+                AiConsentRepository repository = new AiConsentRepository(consentApi(server.baseUrl()),
+                        new SummaryRepository(SummaryRepositoryTest.api(server.baseUrl())));
+                repository.refresh();
+                awaitError(repository, SummaryError.UNKNOWN);
+                assertEquals(SummaryError.UNKNOWN, repository.error().getValue());
+                assertEquals(null, repository.updateError().getValue());
             }
         }
     }

@@ -1,6 +1,5 @@
 package com.nexachat.feature.poll;
 
-import android.app.Dialog;
 import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -9,22 +8,20 @@ import android.widget.EditText;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.ViewModelProvider;
-import com.google.android.material.bottomsheet.BottomSheetBehavior;
-import com.google.android.material.bottomsheet.BottomSheetDialog;
-import com.google.android.material.bottomsheet.BottomSheetDialogFragment;
 import com.google.android.material.datepicker.CalendarConstraints;
 import com.google.android.material.datepicker.MaterialDatePicker;
 import com.nexachat.R;
 import com.nexachat.databinding.ItemPollOptionInputBinding;
-import com.nexachat.feature.ui.ImeInsets;
 import com.nexachat.databinding.SheetCreatePollBinding;
+import com.nexachat.feature.ui.ImeInsets;
+import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.util.ArrayList;
 import java.util.List;
 
 /** Create sheet for a group poll; validation mirrors the server bounds. */
-public final class PollCreateSheet extends BottomSheetDialogFragment {
+public final class PollCreateSheet extends NexaBottomSheetFragment {
 
     private static final int MAX_OPTIONS = 10;
     private static final int MIN_OPTIONS = 2;
@@ -39,17 +36,6 @@ public final class PollCreateSheet extends BottomSheetDialogFragment {
     private final List<OptionRow> optionRows = new ArrayList<>();
     @Nullable private Instant closesAt;
     private boolean dismissed;
-
-    @NonNull
-    @Override
-    public Dialog onCreateDialog(@Nullable Bundle savedInstanceState) {
-        BottomSheetDialog dialog = (BottomSheetDialog) super.onCreateDialog(savedInstanceState);
-        dialog.setOnShowListener(ignored -> {
-            dialog.getBehavior().setSkipCollapsed(true);
-            dialog.getBehavior().setState(BottomSheetBehavior.STATE_EXPANDED);
-        });
-        return dialog;
-    }
 
     @Nullable
     @Override
@@ -82,7 +68,7 @@ public final class PollCreateSheet extends BottomSheetDialogFragment {
         });
         binding.pollCreateSubmit.setOnClickListener(ignored -> submit());
         renderExpiry();
-        ImeInsets.applyBottomPadding(binding.getRoot());
+        ImeInsets.applySystemBarBottomPadding(binding.getRoot());
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
     }
 

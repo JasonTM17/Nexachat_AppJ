@@ -6,6 +6,7 @@
     android:layout_height="wrap_content"
     android:background="?attr/colorSecondaryContainer"
     android:contentDescription="@string/pinned_title"
+    android:foreground="?attr/selectableItemBackground"
     android:minHeight="@dimen/min_touch_target"
     android:orientation="vertical"
     android:visibility="gone">

@@ -12,14 +12,14 @@ import org.junit.Test;
 public final class FormSheetKeyboardContractTest {
 
     @Test
-    public void pollAndReminderSheetsExpandAndPadForTheIme() throws Exception {
+    public void pollAndReminderSheetsResizeAboveTheImeWithSystemBarPadding() throws Exception {
         String poll = read("com/nexachat/feature/poll/PollCreateSheet.java");
         String reminder = read("com/nexachat/feature/reminder/ReminderEditorSheet.java");
-        assertTrue(poll.contains("ImeInsets.applyBottomPadding"));
-        assertTrue(poll.contains("STATE_EXPANDED"));
-        assertTrue(reminder.contains("ImeInsets.applyBottomPadding"));
-        // The reminder sheet inherits expand/resize/max-width from the shared scaffold.
-        assertTrue(reminder.contains("NexaBottomSheetFragment"));
+        for (String sheet : new String[] {poll, reminder}) {
+            assertTrue(sheet.contains("extends NexaBottomSheetFragment"));
+            assertTrue(sheet.contains("ImeInsets.applySystemBarBottomPadding"));
+            assertFalse(sheet.contains("ImeInsets.applyBottomPadding"));
+        }
         String scaffold = read("com/nexachat/feature/ui/NexaBottomSheetFragment.java");
         assertTrue(scaffold.contains("STATE_EXPANDED"));
         assertTrue(scaffold.contains("SOFT_INPUT_ADJUST_RESIZE"));

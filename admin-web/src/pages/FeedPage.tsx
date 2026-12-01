@@ -331,10 +331,10 @@ export default function FeedPage() {
                   const assignedToMe = !!me && r.assigneeId === me.userId;
                   return (
                     <tr key={r.id}>
-                      <td className="col-lo">
+                      <td data-label={t('feed.col.type')} className="col-lo">
                         {typeLabel}
                       </td>
-                      <td>
+                      <td data-label={t('feed.col.content')}>
                         <div className="feed-mobile-state">
                           <Chip tone={STATE_TONE[targetState]}>{t(STATE_KEY[targetState])}</Chip>
                         </div>
@@ -381,17 +381,17 @@ export default function FeedPage() {
                           </div>
                         </div>
                       </td>
-                      <td className="col-lo">
+                      <td data-label={t('feed.col.reason')} className="col-lo">
                         <Chip>{r.reason}</Chip>
                       </td>
-                      <td className="col-lo">{r.authorName ?? r.authorId ?? '—'}</td>
-                      <td className="col-lo">
+                      <td data-label={t('feed.col.author')} className="col-lo">{r.authorName ?? r.authorId ?? '—'}</td>
+                      <td data-label={t('feed.col.state')} className="col-lo">
                         <Chip tone={STATE_TONE[targetState]}>
                           {t(STATE_KEY[targetState])}
                         </Chip>
                       </td>
-                      <td className="col-lo">{fmtTime(r.createdAt)}</td>
-                      <td className="col-actions">
+                      <td data-label={t('feed.col.reported')} className="col-lo col-time">{fmtTime(r.createdAt)}</td>
+                      <td data-label={t('feed.col.actions')} className="col-actions">
                         <div className="action-row">
                           {targetState === 'VISIBLE' && !r.targetChanged && (
                             <button

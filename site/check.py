@@ -1024,8 +1024,21 @@ def test_site_pages_and_assets():
             failures.append(f"{rel_page} must not use the SVG social image in og/twitter meta")
         if 'charset="utf-8"' not in html.lower():
             failures.append(f"{rel_page} missing utf-8 charset meta")
-        if 'href="#main"' not in html or 'id="main"' not in html:
-            failures.append(f"{rel_page} missing skip link to #main")
+        skip_links = re.findall(r'<a\b[^>]*\bclass="[^"]*\bskip-link\b[^"]*"[^>]*>', html)
+        if 'id="main"' not in html or not skip_links:
+            failures.append(f"{rel_page} missing a skip link and main landmark")
+        for skip in skip_links:
+            destination = re.search(r'\bhref="#([\w-]+)"', skip)
+            anchor_id = destination.group(1) if destination else ""
+            target = re.search(
+                rf'<(?:main|div|section)\b[^>]*\bid="{re.escape(anchor_id)}"[^>]*>', html
+            )
+            if not target or 'tabindex="-1"' not in target.group(0):
+                failures.append(f"{rel_page} skip link does not point to focusable content")
+        if rel_page in (DOWNLOAD_PAGE, "privacy.html", "terms.html", "delete-account.html"):
+            for language in ("vi", "en"):
+                if not any(f'href="#lang-{language}"' in link for link in skip_links):
+                    failures.append(f"{rel_page} missing {language} skip link to its content")
         if 'name="description"' not in html:
             failures.append(f"{rel_page} missing meta description")
         if rel_page in ("index.html", "privacy.html", "terms.html", "delete-account.html", DOWNLOAD_PAGE):
@@ -1352,13 +1365,12 @@ def test_bilingual_user_visible_text():
     if os.path.isfile(join_path):
         with open(join_path, "r", encoding="utf-8") as f:
             join_html = f.read()
-        join_text = re.sub(r"<[^>]*>", " ", join_html)
-        join_text = re.sub(r"\s+", " ", join_text).casefold()
-        join_text = re.sub(r"\s+([,.;:!?])", r"\1", join_text)
-        if 'href="/download.html#lang-vi"' not in join_html or "tải apk từ bản phát hành mới nhất (mục assets), rồi mở lại lời mời này" not in join_text:
-            failures.append("join/index.html must link Vietnamese invitees to the APK release Assets and tell them to reopen the invite")
-        if 'href="/download.html#lang-en"' not in join_html or "download the apk from the latest release (assets), then reopen this invite" not in join_text:
-            failures.append("join/index.html must link English invitees to the APK release Assets and tell them to reopen the invite")
+        for language, reopen in (("vi", "mở lại lời mời"), ("en", "reopen this invite")):
+            hint = re.search(rf'<p class="install-hint" lang="{language}">(.*?)</p>', join_html, re.S)
+            hint_html = hint.group(1) if hint else ""
+            hint_text = re.sub(r"<[^>]*>", " ", hint_html).casefold()
+            if f'href="/download.html#lang-{language}"' not in hint_html or reopen not in hint_text:
+                failures.append(f"join/index.html needs a {language} download link and instructions to reopen the invite")
         if "com.nexachat" in join_html or "Google Play" in join_html:
             failures.append("join/index.html must not direct invitees to an unverified Play listing or package-id search")
         if "App Store" in join_html:

@@ -142,4 +142,16 @@ describe('AuditPage', () => {
       { timeout: 2000 },
     );
   });
+
+  it('uses dedicated hint and wrappable time cell classes for narrow cards', async () => {
+    apiMock.mockResolvedValue(page([entry()]));
+    const { container } = renderPage();
+    await screen.findByText('u-admin');
+
+    const hint = container.querySelector('#audit-actor-hint');
+    expect(hint).toHaveClass('filter-field-hint');
+    const timeCell = container.querySelector('tbody td.col-time') as HTMLElement | null;
+    expect(timeCell).not.toBeNull();
+    expect(timeCell?.style.whiteSpace).toBe('');
+  });
 });

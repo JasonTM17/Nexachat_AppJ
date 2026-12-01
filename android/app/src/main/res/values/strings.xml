@@ -509,7 +509,7 @@
     <string name="reminder_editor_title">Title</string>
     <string name="reminder_editor_repeat">Repeat</string>
     <string name="reminder_repeat_field">Repeat: %1$s</string>
-    <string name="reminder_editor_save">Save reminder</string>
+    <string name="reminder_editor_save">Save</string>
     <string name="reminder_date_picker">Select reminder date</string>
     <string name="reminder_time_picker">Select reminder time</string>
     <string name="reminder_date_field">Date: %1$s</string>
@@ -601,7 +601,7 @@
     <string name="poll_expiry_value">Closes %1$s</string>
     <string name="poll_expiry_clear">Remove expiry</string>
     <string name="poll_expiry_picker">Select closing date</string>
-    <string name="poll_create">Create poll</string>
+    <string name="poll_create">Create</string>
     <string name="poll_error_question">Enter a question</string>
     <string name="poll_error_question_long">Question is too long</string>
     <string name="poll_error_options_min">Add at least 2 options</string>
@@ -823,6 +823,7 @@
     <string name="translation_failed">Translation failed</string>
     <string name="translation_failed_retry_cd">Translation failed. Activate to retry.</string>
     <string name="translation_error_generic">Could not translate. Try again.</string>
+    <string name="translation_error_consent">To translate, turn on “%1$s” in your profile.</string>
     <string name="translation_error_offline">Could not connect to translate. Check your connection and try again.</string>
     <string name="translation_error_timeout">Translation is taking too long. Try again.</string>
     <string name="translation_error_rate_limited">Too many translations. Try again later.</string>

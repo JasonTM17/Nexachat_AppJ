@@ -204,24 +204,33 @@ public final class MessageBubbleBinder {
                         languageName(root.getContext(), state.getSourceLang())));
             }
             case ERROR -> {
+                String errorCode = state.getErrorCode();
+                boolean canRetry = !"AI_CONSENT_REQUIRED".equals(errorCode);
                 caption.setText(R.string.translation_failed);
                 progress.setVisibility(View.GONE);
                 text.setVisibility(View.GONE);
                 errorRow.setVisibility(View.VISIBLE);
-                errorText.setText(errorLabel(root.getContext(), state.getErrorCode()));
-                errorRow.setContentDescription(root.getContext().getString(
-                        R.string.translation_failed_retry_cd));
-                errorRow.setOnClickListener(v -> {
+                if (canRetry) {
+                    errorText.setText(errorLabel(errorCode));
+                } else {
+                    errorText.setText(root.getContext().getString(R.string.translation_error_consent,
+                            root.getContext().getString(R.string.settings_ai_summary_consent_title)));
+                }
+                errorRow.findViewById(R.id.translationRetry).setVisibility(canRetry ? View.VISIBLE : View.GONE);
+                errorRow.setContentDescription(canRetry ? root.getContext().getString(
+                        R.string.translation_failed_retry_cd) : null);
+                errorRow.setOnClickListener(canRetry ? v -> {
                     if (translationRetry != null) {
                         translationRetry.apply(message.getId());
                     }
-                });
+                } : null);
+                errorRow.setClickable(canRetry);
+                errorRow.setFocusable(canRetry);
             }
         }
     }
 
-    private static int errorLabel(@NonNull android.content.Context context,
-            @Nullable String code) {
+    private static int errorLabel(@Nullable String code) {
         if ("RATE_LIMITED".equals(code)) return R.string.translation_error_rate_limited;
         if ("TIMEOUT".equals(code)) return R.string.translation_error_timeout;
         if ("NETWORK".equals(code) || "NETWORK_ERROR".equals(code))

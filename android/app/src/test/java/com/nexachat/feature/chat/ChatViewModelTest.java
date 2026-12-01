@@ -233,6 +233,20 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void manualTranslationPreservesConsentRequired() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        when(repository.translate(eq("m-1"), anyString())).thenReturn(
+                Single.just(Result.failure(ApiError.from(403, "AI_CONSENT_REQUIRED"))));
+        ChatViewModel vm = newTranslationViewModel(repository);
+
+        vm.translateMessage(message("m-1", 1, false));
+
+        TranslationUiState denied = vm.getTranslations().getValue().get("m-1");
+        assertEquals(TranslationUiState.Status.ERROR, denied.getStatus());
+        assertEquals("AI_CONSENT_REQUIRED", denied.getErrorCode());
+    }
+
+    @Test
     public void dismissedInFlightTranslationCannotReplaceTheNextRequest() {
         TranslationRepository repository = Mockito.mock(TranslationRepository.class);
         SingleSubject<Result<TranslateResponseDto>> first = SingleSubject.create();

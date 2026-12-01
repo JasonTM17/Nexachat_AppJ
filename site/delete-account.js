@@ -2,6 +2,7 @@
   'use strict';
 
   var CODE_PATTERN = /^\d{6}$/;
+  var PHONE_SHAPE_PATTERN = /^\+?\d{6,15}$/;
 
   function readApiBase() {
     var meta = document.querySelector('meta[name="nexachat-api-base"]');
@@ -44,6 +45,10 @@
       return false;
     }
     return CODE_PATTERN.test(raw.trim());
+  }
+
+  function isPlausiblePhone(normalized) {
+    return typeof normalized === 'string' && PHONE_SHAPE_PATTERN.test(normalized);
   }
 
   function setHidden(el, hidden) {
@@ -210,6 +215,12 @@
       focusElement(target);
     }
 
+    function resetConfirmation() {
+      codeInput.value = '';
+      confirmCheck.checked = false;
+      clearFieldError(codeInput);
+    }
+
     function resetRequestState() {
       hideErrors();
       if (!codeRequested) {
@@ -218,17 +229,14 @@
       codeRequested = false;
       setHidden(postSendFields, true);
       setHidden(requestFeedback, true);
-      if (codeInput) {
-        codeInput.value = '';
-        clearFieldError(codeInput);
-      }
+      resetConfirmation();
       updateDeleteEnabled();
     }
 
     function requestCode() {
       hideErrors();
       var phone = normalizePhone(phoneInput.value);
-      if (!phone) {
+      if (!isPlausiblePhone(phone)) {
         showFieldError(phoneInput, true);
         focusElement(phoneInput);
         return;
@@ -238,11 +246,17 @@
       postJson(apiBase, '/api/v1/account-deletion/request', { phone: phone })
         .then(function (res) {
           if (res.status === 202) {
+            resetConfirmation();
             codeRequested = true;
             setHidden(requestFeedback, false);
             setHidden(postSendFields, false);
             updateDeleteEnabled();
             focusAfterBusy = codeInput;
+            return;
+          }
+          if (res.status === 400) {
+            showFieldError(phoneInput, true);
+            focusAfterBusy = phoneInput;
             return;
           }
           if (res.status === 429) {
@@ -263,7 +277,7 @@
       hideErrors();
       var phone = normalizePhone(phoneInput.value);
       var code = codeInput ? codeInput.value.trim() : '';
-      if (!phone) {
+      if (!isPlausiblePhone(phone)) {
         showFieldError(phoneInput, true);
         focusElement(phoneInput);
         return;
@@ -352,9 +366,11 @@
         btnDelete.click();
         return;
       }
-      // Enter with an unusable code used to be a silent no-op: move focus to
-      // the field and surface its error when a code was actually typed.
-      if (codeInput && codeInput.value.trim()) {
+      if (validateCode(codeInput.value) && !confirmCheck.checked) {
+        focusElement(confirmCheck);
+        return;
+      }
+      if (codeInput.value.trim() && !validateCode(codeInput.value)) {
         showFieldError(codeInput, true);
       }
       focusElement(codeInput);

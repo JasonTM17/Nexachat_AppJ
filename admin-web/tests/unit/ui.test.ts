@@ -1,3 +1,5 @@
+import { readFileSync } from 'node:fs';
+import { resolve } from 'node:path';
 import { describe, expect, it } from 'vitest';
 import { truncateJson } from '../../src/components/ui';
 
@@ -18,5 +20,23 @@ describe('truncateJson', () => {
     const out = truncateJson(detail, 36);
     expect(out.endsWith(' …')).toBe(true);
     expect(out.length).toBe(38);
+  });
+});
+
+describe('admin-web responsive & scaling CSS invariants', () => {
+  const css = readFileSync(resolve(__dirname, '../../src/styles.css'), 'utf8');
+
+  it('scopes filter label transform to :first-child and avoids px typography', () => {
+    expect(css).toContain('.filter-field > span:first-child');
+    expect(css).not.toMatch(/\.filter-field > span\s*\{/);
+    expect(css).toContain('.theme-ico');
+    expect(css).not.toMatch(/font-size:\s*\d+(?:\.\d+)?px\b/);
+  });
+
+  it('keeps compact action hit areas non-overlapping and aligns check rows at top', () => {
+    expect(css).toContain('.btn.sm::before { content: \'\'; position: absolute; inset: -4px; }');
+    expect(css).toMatch(/\.action-row\s*\{[^}]*gap:\s*10px/);
+    expect(css).toMatch(/\.check-row\s*\{[^}]*align-items:\s*flex-start/);
+    expect(css).toContain('.responsive-cards td.col-time { white-space: normal; overflow-wrap: anywhere; }');
   });
 });

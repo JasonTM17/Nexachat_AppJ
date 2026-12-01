@@ -82,3 +82,11 @@ nexachat:
   storage:
     # The local provider requires STORAGE_ROOT; S3 deployments do not use a local upload path.
     root: ${STORAGE_ROOT:./data/uploads}
+  swagger:
+    enabled: false
+
+springdoc:
+  api-docs:
+    enabled: false
+  swagger-ui:
+    enabled: false

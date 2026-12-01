@@ -11,20 +11,22 @@
         android:layout_height="match_parent"
         android:fillViewport="true">
 
-        <LinearLayout
+        <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:gravity="center"
-            android:orientation="vertical"
             android:padding="@dimen/space_lg">
 
             <LinearLayout
                 android:id="@+id/contentColumn"
-                android:layout_width="match_parent"
+                android:layout_width="0dp"
                 android:layout_height="wrap_content"
-                android:maxWidth="@dimen/auth_form_max_width"
                 android:gravity="center_horizontal"
-                android:orientation="vertical">
+                android:orientation="vertical"
+                app:layout_constraintBottom_toBottomOf="parent"
+                app:layout_constraintEnd_toEndOf="parent"
+                app:layout_constraintStart_toStartOf="parent"
+                app:layout_constraintTop_toTopOf="parent"
+                app:layout_constraintWidth_max="@dimen/auth_form_max_width">
 
                 <!-- Brand mark tile: Note monogram on the primary container. -->
                 <ImageView
@@ -221,7 +223,7 @@
                     app:icon="@drawable/ic_arrow_forward"
                     app:iconGravity="textEnd" />
             </LinearLayout>
-        </LinearLayout>
+        </androidx.constraintlayout.widget.ConstraintLayout>
     </ScrollView>
 
     <com.nexachat.core.ui.components.LoadingStateView

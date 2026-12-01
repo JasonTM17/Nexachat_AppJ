@@ -134,26 +134,35 @@ public final class LabelDialogFragment extends DialogFragment {
         content.addView(scroll, new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, 0, 1f));
 
+        LinearLayout actionsRow = new LinearLayout(requireContext());
+        actionsRow.setOrientation(LinearLayout.HORIZONTAL);
+        actionsRow.setBaselineAligned(false);
+        LinearLayout.LayoutParams actionsLp = matchWrap();
+        actionsLp.topMargin = dimenPx(R.dimen.space_sm);
+
+        int actionMinHeight = dimenPx(R.dimen.min_touch_target);
         modeButton = new MaterialButton(
                 requireContext(),
                 null,
                 com.google.android.material.R.attr.materialButtonOutlinedStyle);
-        modeButton.setMinHeight(dimenPx(R.dimen.row_min_height_dialog));
+        modeButton.setMinHeight(actionMinHeight);
         modeButton.setOnClickListener(v -> {
             manageMode = !manageMode;
             render(viewModel.getUiState().getValue());
         });
-        LinearLayout.LayoutParams modeLp = matchWrap();
-        modeLp.topMargin = dimenPx(R.dimen.space_sm);
-        content.addView(modeButton, modeLp);
+        LinearLayout.LayoutParams modeLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        actionsRow.addView(modeButton, modeLp);
 
         createButton = new MaterialButton(requireContext());
         createButton.setText(R.string.label_create);
-        createButton.setMinHeight(dimenPx(R.dimen.row_min_height_dialog));
+        createButton.setMinHeight(actionMinHeight);
         createButton.setOnClickListener(v -> openEditor(null));
-        LinearLayout.LayoutParams createLp = matchWrap();
-        createLp.topMargin = dimenPx(R.dimen.space_sm);
-        content.addView(createButton, createLp);
+        LinearLayout.LayoutParams createLp = new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f);
+        createLp.setMarginStart(dimenPx(R.dimen.space_sm));
+        actionsRow.addView(createButton, createLp);
+        content.addView(actionsRow, actionsLp);
 
         int title = manageMode ? R.string.label_manage_title : R.string.label_assign_title;
         androidx.appcompat.app.AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
@@ -224,12 +233,20 @@ public final class LabelDialogFragment extends DialogFragment {
                 ? View.VISIBLE : View.GONE);
         retryButton.setVisibility(state.getError() != LabelUiState.Error.NONE
                 && !state.isLabelsLoaded() ? View.VISIBLE : View.GONE);
-        modeButton.setVisibility(conversationId == null ? View.GONE : View.VISIBLE);
+        boolean showMode = conversationId != null;
+        boolean showCreate = manageMode;
+        modeButton.setVisibility(showMode ? View.VISIBLE : View.GONE);
         modeButton.setText(manageMode ? R.string.label_back_to_assignment : R.string.label_manage);
         modeButton.setEnabled(!state.isLabelsMutating() && !state.isAssignmentSaving());
-        createButton.setVisibility(manageMode ? View.VISIBLE : View.GONE);
+        createButton.setVisibility(showCreate ? View.VISIBLE : View.GONE);
         createButton.setEnabled(state.isLabelsLoaded() && !state.isLabelsLoading()
                 && !state.isLabelsMutating() && !state.isAssignmentSaving());
+        if (createButton.getLayoutParams() instanceof LinearLayout.LayoutParams createLp) {
+            createLp.setMarginStart(showMode && showCreate ? dimenPx(R.dimen.space_sm) : 0);
+        }
+        if (modeButton.getParent() instanceof View actionsRow) {
+            actionsRow.setVisibility(showMode || showCreate ? View.VISIBLE : View.GONE);
+        }
         rows.removeAllViews();
 
         if (state.getError() != LabelUiState.Error.NONE) {

@@ -11,20 +11,22 @@
     android:layout_height="match_parent"
     android:fillViewport="true">
 
-    <LinearLayout
+    <androidx.constraintlayout.widget.ConstraintLayout
       android:layout_width="match_parent"
       android:layout_height="wrap_content"
-      android:gravity="center"
-      android:orientation="vertical"
       android:padding="@dimen/space_lg">
 
       <LinearLayout
         android:id="@+id/completeProfileColumn"
-        android:layout_width="match_parent"
+        android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:maxWidth="@dimen/auth_form_max_width"
         android:gravity="center_horizontal"
-        android:orientation="vertical">
+        android:orientation="vertical"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:layout_constraintWidth_max="@dimen/auth_form_max_width">
 
         <ImageView
           android:id="@+id/authLogo"
@@ -107,7 +109,7 @@
               android:layout_marginStart="@dimen/space_inset"
               android:layout_weight="1"
               android:ellipsize="end"
-              android:maxLines="1"
+              android:maxLines="2"
               android:textAppearance="?attr/textAppearanceBodyLarge"
               android:textColor="?attr/colorOnSurface"
               tools:text="user@gmail.com" />
@@ -172,7 +174,7 @@
           app:icon="@drawable/ic_arrow_forward"
           app:iconGravity="textEnd" />
       </LinearLayout>
-    </LinearLayout>
+    </androidx.constraintlayout.widget.ConstraintLayout>
   </ScrollView>
 
   <com.nexachat.core.ui.components.LoadingStateView

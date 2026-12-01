@@ -72,7 +72,7 @@ export default function AuditPage() {
               setPage(0);
             }}
           />
-          <span className="muted" id="audit-actor-hint" style={{ fontSize: 11 }}>
+          <span className="filter-field-hint" id="audit-actor-hint">
             {t('audit.filter.actorHint')}
           </span>
         </label>
@@ -140,9 +140,9 @@ export default function AuditPage() {
               <tbody>
                 {data.items.map((e) => (
                   <tr className="plain" key={e.id}>
-                    <td data-label={t('audit.col.time')} style={{ whiteSpace: 'nowrap' }}>{fmtTime(e.createdAt)}</td>
+                    <td data-label={t('audit.col.time')} className="col-time">{fmtTime(e.createdAt)}</td>
                     <td data-label={t('audit.col.actor')} className="col-lo">
-                      <div className="mono" style={{ fontSize: 11 }}>{e.actorId}</div>
+                      <div className="mono micro-copy">{e.actorId}</div>
                       <Chip>{e.actorRole}</Chip>
                     </td>
                     <td data-label={t('audit.col.action')}>
@@ -153,16 +153,16 @@ export default function AuditPage() {
                     <td data-label={t('audit.col.target')} className="col-lo">
                       <div>{e.targetType}</div>
                       {e.targetId && (
-                        <div className="muted mono" style={{ fontSize: 11 }}>{e.targetId}</div>
+                        <div className="muted mono micro-copy">{e.targetId}</div>
                       )}
                     </td>
                     <td data-label={t('audit.col.reason')} className="truncate col-lo" title={e.reason ?? undefined}>
                       {e.reason ?? '—'}
                     </td>
                     <td
-                      className="muted mono col-lo"
+                      className="muted mono micro-copy col-lo"
                       data-label={t('audit.col.detail')}
-                      style={{ fontSize: 11, maxWidth: 240 }}
+                      style={{ maxWidth: 240 }}
                       title={e.detail ? JSON.stringify(e.detail) : undefined}
                     >
                       {e.detail ? truncateJson(JSON.stringify(e.detail), 36) : '—'}

@@ -86,6 +86,7 @@ def _admin_login(page, recorder, admin_base_url: str, identifier: str, password:
     if expect_success:
         page.click('button[type="submit"]')
         page.wait_for_url("**/overview", timeout=15000)
+        page.wait_for_load_state("networkidle")
         recorder.assert_clean("admin login")
     else:
         with recorder.allow(statuses=(401, 403), url_substrings=("/api/v1/auth/login", "/api/v1/admin/me")):
@@ -167,9 +168,15 @@ def _t4_s1_bilingual_web_social_lifecycle(ctx: SuiteContext) -> None:
                     storage_audit["ssCount"] == 0 and not storage_audit["badLs"],
                     f"tokens leaked to web storage: {storage_audit}",
                 )
-                check(page.locator(".social-layout.signed-in").count() == 1, "missing .social-layout.signed-in")
+                check(page.locator("#session-panel .header-user-pill").is_visible(), "header user pill missing")
+                check(page.locator("#signed-out-panel").is_hidden(), "sign-in form still visible after sign-in")
 
                 # Create text post
+                def open_composer() -> None:
+                    if not page.locator("#composer-details").evaluate("details => details.open"):
+                        page.locator("#composer-details > summary").click()
+
+                open_composer()
                 text_body = ctx.text("S1 browser text")
                 page.fill("#post-body", text_body)
                 page.click("#post-submit")
@@ -179,6 +186,7 @@ def _t4_s1_bilingual_web_social_lifecycle(ctx: SuiteContext) -> None:
                 check(bool(text_post_id), "created text post missing data-post-id")
 
                 # Upload & post PNG image
+                open_composer()
                 img_body = ctx.text("S1 browser image")
                 page.fill("#post-body", img_body)
                 page.set_input_files("#post-media", str(png_path))
@@ -192,6 +200,7 @@ def _t4_s1_bilingual_web_social_lifecycle(ctx: SuiteContext) -> None:
                 check(img_info["src"].startswith("blob:") and img_info["w"] > 0, f"image failed blob render: {img_info}")
 
                 # Upload & post MP4 video and verify playback
+                open_composer()
                 vid_body = ctx.text("S1 browser video")
                 page.fill("#post-body", vid_body)
                 page.set_input_files("#post-media", str(mp4_path))
@@ -215,15 +224,15 @@ def _t4_s1_bilingual_web_social_lifecycle(ctx: SuiteContext) -> None:
                 )
 
                 # Heart react + comment + persistence across refresh + delete comment & post
-                heart_btn = text_card.locator("button.action-pill").first
+                heart_btn = text_card.locator('[data-action="heart"]')
                 heart_btn.click()
                 page.wait_for_function(
-                    "(id) => document.querySelector(`.post-card[data-post-id='${id}'] button.action-pill`)?.getAttribute('aria-pressed') === 'true'",
+                    "(id) => document.querySelector(`.post-card[data-post-id='${id}'] [data-action='heart']`)?.getAttribute('aria-pressed') === 'true'",
                     arg=text_post_id,
                     timeout=10000,
                 )
 
-                text_card.locator("button.action-pill").nth(1).click()
+                text_card.locator('[data-action="comments"]').click()
                 comment_input = page.locator(f"#comment-input-{text_post_id}")
                 comment_input.wait_for(state="visible", timeout=10000)
                 comment_text = ctx.text("S1 browser comment")
@@ -234,7 +243,7 @@ def _t4_s1_bilingual_web_social_lifecycle(ctx: SuiteContext) -> None:
                 # Report other user's post via #report-dialog
                 other_card = page.locator(f".post-card[data-post-id='{other_post['id']}']")
                 other_card.wait_for(state="visible", timeout=15000)
-                other_card.locator("button.action-pill", has_text="Báo cáo").click()
+                other_card.locator('[data-action="report"]').click()
                 page.wait_for_selector("#report-dialog[open]", timeout=10000)
                 page.select_option("#report-reason", "SPAM")
                 page.click("#report-submit")
@@ -242,13 +251,13 @@ def _t4_s1_bilingual_web_social_lifecycle(ctx: SuiteContext) -> None:
 
                 # Delete own comment & own text post (auto-accept confirm dialogs)
                 page.on("dialog", lambda d: d.accept())
-                text_card.locator(".comment-card", has_text=comment_text).locator("button.action-pill.danger").click()
+                text_card.locator(".comment-card", has_text=comment_text).locator('[data-action="delete-comment"]').click()
                 page.wait_for_function(
                     "([id, txt]) => !document.querySelector(`.post-card[data-post-id='${id}']`)?.innerText.includes(txt)",
                     arg=[text_post_id, comment_text],
                     timeout=10000,
                 )
-                text_card.locator("button.action-pill.danger").first.click()
+                text_card.locator('[data-action="delete"]').click()
                 page.wait_for_function(
                     "(id) => !document.querySelector(`.post-card[data-post-id='${id}']`)",
                     arg=text_post_id,

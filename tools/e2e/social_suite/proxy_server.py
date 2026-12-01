@@ -14,13 +14,13 @@ from typing import Dict, List, Optional, Tuple
 
 CSP_GLOBAL = (
     "default-src 'none'; style-src 'self'; script-src 'self'; "
-    "connect-src https://api.nexachat.io.vn; img-src 'self'; "
+    "connect-src https://api.nexachat.io.vn; img-src 'self'; font-src 'self'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 CSP_SOCIAL = (
     "default-src 'none'; style-src 'self'; script-src 'self'; "
-    "connect-src 'self'; img-src 'self' blob:; media-src blob:; "
+    "connect-src 'self'; img-src 'self' blob:; font-src 'self'; media-src blob:; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
@@ -63,21 +63,18 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
         "/api/social/v1/posts": "/api/social/v1/posts",
         "/api/social/v1/images": "/api/social/v1/images",
         "/api/social/v1/videos": "/api/social/v1/videos",
+        "/api/social/v1/notes": "/api/social/v1/notes",
     }
     if path in exact_map:
         return exact_map[path] + query
 
-    # NOTE (site/vercel.json parity): on reconciled main (15b57759), site/vercel.json
-    # does not yet define explicit rewrites for /api/social/v1/authors/:path* or
-    # /api/v1/files/:path* (owned by M2). This proxy intentionally forwards both
-    # /api/social/v1/authors/ and /api/v1/* (including /api/v1/files/*) to Spring Boot
-    # so browser avatar/author tests execute cleanly while M2 updates site/vercel.json.
     social_subtrees = (
         "/api/social/v1/posts/",
         "/api/social/v1/comments/",
         "/api/social/v1/images/",
         "/api/social/v1/videos/",
         "/api/social/v1/authors/",
+        "/api/social/v1/notes/",
     )
     if any(path.startswith(prefix) for prefix in social_subtrees):
         return path + query
@@ -123,7 +120,7 @@ def headers_for_path(path: str) -> List[Tuple[str, str]]:
 
 def resolve_static_subpath(url_path: str) -> str:
     """Applies site/vercel.json SPA rewrites for /social, /join, and /admin."""
-    if url_path in ("/social", "/social/"):
+    if url_path in ("/social", "/social/") or url_path.startswith("/social/clip/"):
         return "/social/index.html"
     if url_path.startswith("/join/"):
         return "/join/index.html"

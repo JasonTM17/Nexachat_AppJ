@@ -173,6 +173,7 @@
             android:id="@+id/feedEmpty"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
+            android:paddingBottom="@dimen/fab_clearance"
             android:visibility="gone" />
 
         <com.nexachat.core.ui.components.ErrorStateView

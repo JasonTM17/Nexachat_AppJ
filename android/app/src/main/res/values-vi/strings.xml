@@ -505,7 +505,7 @@
     <string name="reminder_editor_title">Tiêu đề</string>
     <string name="reminder_editor_repeat">Lặp lại</string>
     <string name="reminder_repeat_field">Lặp lại: %1$s</string>
-    <string name="reminder_editor_save">Lưu nhắc hẹn</string>
+    <string name="reminder_editor_save">Lưu</string>
     <string name="reminder_date_picker">Chọn ngày nhắc hẹn</string>
     <string name="reminder_time_picker">Chọn giờ nhắc hẹn</string>
     <string name="reminder_date_field">Ngày: %1$s</string>
@@ -595,7 +595,7 @@
     <string name="poll_expiry_value">Kết thúc %1$s</string>
     <string name="poll_expiry_clear">Xóa thời hạn</string>
     <string name="poll_expiry_picker">Chọn ngày kết thúc</string>
-    <string name="poll_create">Tạo bình chọn</string>
+    <string name="poll_create">Tạo</string>
     <string name="poll_error_question">Nhập câu hỏi</string>
     <string name="poll_error_question_long">Câu hỏi quá dài</string>
     <string name="poll_error_options_min">Thêm ít nhất 2 phương án</string>
@@ -814,6 +814,7 @@
     <string name="translation_caption">Đã dịch từ %1$s</string>
     <string name="translation_failed">Dịch thất bại</string>
     <string name="translation_failed_retry_cd">Dịch thất bại. Chạm để thử lại.</string>
+    <string name="translation_error_consent">Để dịch, hãy bật “%1$s” trong hồ sơ của bạn.</string>
     <string name="translation_error_generic">Không thể dịch. Thử lại.</string>
     <string name="translation_error_offline">Không kết nối được để dịch. Kiểm tra kết nối rồi thử lại.</string>
     <string name="translation_error_timeout">Dịch mất quá nhiều thời gian. Thử lại.</string>

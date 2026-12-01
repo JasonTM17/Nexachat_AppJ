@@ -1164,6 +1164,9 @@ public final class ChatViewModel extends ViewModel {
         if (error instanceof ApiError.RateLimited) return "RATE_LIMITED";
         if (error instanceof ApiError.Network) return "NETWORK";
         if (error instanceof ApiError.Timeout) return "TIMEOUT";
+        if (error instanceof ApiError.Unknown response && "AI_CONSENT_REQUIRED".equals(response.getCode())) {
+            return response.getCode();
+        }
         return "UNAVAILABLE";
     }
 

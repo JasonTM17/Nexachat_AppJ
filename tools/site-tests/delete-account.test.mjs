@@ -213,6 +213,49 @@ test('request step shows the send-specific error on 5xx and network failure', as
   }
 });
 
+test('validation: malformed phone values fail before network and formatted local/E.164 phones normalize cleanly', async () => {
+  for (const invalidPhone of ['abc123', '12345', '++84901234567', '0912345678901234']) {
+    const page = createHarness({ apiBase: BASE });
+    type(page.els.phone, invalidPhone);
+    page.els.sendButton.click();
+    await flush();
+
+    assert.equal(page.calls.length, 0, `expected no POST for ${invalidPhone}`);
+    assert.equal(page.els.phone.getAttribute('aria-invalid'), 'true');
+    assert.equal(page.els.phoneError.hidden, false);
+    assert.equal(page.els.sendError.hidden, true);
+    assertFocused(page, page.els.phone);
+  }
+
+  for (const [entered, normalized] of [
+    ['0912 345 678', '0912345678'],
+    ['+84 (901) 234-567', '+84901234567'],
+  ]) {
+    const page = createHarness({ apiBase: BASE });
+    type(page.els.phone, entered);
+    page.els.sendButton.click();
+    await flush();
+
+    assert.equal(page.calls.length, 1);
+    assert.equal(page.calls[0].init.body, JSON.stringify({ phone: normalized }));
+    assert.equal(page.els.phoneError.hidden, true);
+    assert.equal(page.els.postSend.hidden, false);
+  }
+});
+
+test('request step treats HTTP 400 as a phone validation error instead of a server outage', async () => {
+  const page = createHarness({ apiBase: BASE, respond: () => 400 });
+  await requestCode(page);
+
+  assert.equal(page.calls.length, 1);
+  assert.equal(page.els.phone.getAttribute('aria-invalid'), 'true');
+  assert.equal(page.els.phoneError.hidden, false);
+  assert.equal(page.els.sendError.hidden, true);
+  assert.equal(page.els.rateError.hidden, true);
+  assert.equal(page.els.postSend.hidden, true);
+  assertFocused(page, page.els.phone);
+});
+
 test('confirm step shows the code-field error on 400 and focuses the field', async () => {
   const page = createHarness({
     apiBase: BASE,
@@ -265,7 +308,7 @@ test('confirm step shows the global error on other statuses and network failure'
   }
 });
 
-test('changing the phone after a send resets the OTP state and requires a new code', async () => {
+test('changing the phone requires a new code and a fresh deletion confirmation', async () => {
   const page = createHarness({ apiBase: BASE });
 
   await requestCode(page);
@@ -292,7 +335,40 @@ test('changing the phone after a send resets the OTP state and requires a new co
   assert.equal(page.els.deleteButton.disabled, true);
 
   type(page.els.code, CODE);
+  assert.equal(page.els.confirm.checked, false);
+  assert.equal(page.els.deleteButton.disabled, true);
+  checkConfirm(page);
   assert.equal(page.els.deleteButton.disabled, false);
+});
+
+test('successfully resending a code clears the previous code and deletion confirmation', async () => {
+  const page = createHarness({ apiBase: BASE });
+  await requestCode(page);
+  type(page.els.code, CODE);
+  checkConfirm(page);
+
+  page.els.sendButton.click();
+  await flush();
+
+  assert.equal(page.calls.length, 2);
+  assert.equal(page.els.code.value, '');
+  assert.equal(page.els.confirm.checked, false);
+  assert.equal(page.els.deleteButton.disabled, true);
+  assertFocused(page, page.els.code);
+});
+
+test('Enter with a six-digit code and no confirmation moves focus to the checkbox', async () => {
+  const page = createHarness({ apiBase: BASE });
+  await requestCode(page);
+  type(page.els.code, CODE);
+
+  page.els.code.dispatchEvent(keydown('Enter'));
+  await flush();
+
+  assert.equal(page.calls.length, 1);
+  assert.equal(page.els.codeError.hidden, true);
+  assert.equal(page.els.code.getAttribute('aria-invalid'), null);
+  assertFocused(page, page.els.confirm);
 });
 
 test('Enter in the phone field sends one request and Enter in the code field confirms only when enabled', async () => {
