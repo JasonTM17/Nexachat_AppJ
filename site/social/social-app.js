@@ -3147,11 +3147,13 @@ export function initSocialApp(overrides = {}) {
       }
     },
   });
+  const getGoogleWebClientId = () => (featureConfig && featureConfig.googleWebClientId) || '';
   socialAuth = initSocialAuth({
     document: env.document,
     window: env.window,
     client,
     acquireGoogleIdToken: overrides.acquireGoogleIdToken,
+    getGoogleWebClientId,
     onSignedIn: (payload, options) => completeSignIn(payload, options),
     onFeatureDisabled: (error, statusEl) => handleError(error, 'signinFailed', statusEl),
     getLoginStatusEl: () => els.loginStatus,
@@ -3161,6 +3163,7 @@ export function initSocialApp(overrides = {}) {
     window: env.window,
     client,
     acquireGoogleIdToken: overrides.acquireGoogleIdToken,
+    getGoogleWebClientId,
     createAvatarNode,
     onSessionExpired: expireSession,
     onProfileUpdated: (profileData) => {

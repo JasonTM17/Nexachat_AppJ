@@ -59,6 +59,37 @@ test('fetchSocialConfig accepts a valid payload without an announcement', async 
   });
 });
 
+test('fetchSocialConfig returns trimmed googleWebClientId when provided and rejects non-string values', async () => {
+  const configured = await fetchSocialConfig(async () => jsonResponse(200, {
+    webEnabled: true,
+    videoUploadsEnabled: true,
+    shortVideosVisible: true,
+    announcement: null,
+    googleWebClientId: '  12345-runtime.apps.googleusercontent.com  ',
+  }));
+  assert.equal(configured.googleWebClientId, '12345-runtime.apps.googleusercontent.com');
+
+  const unconfigured = await fetchSocialConfig(async () => jsonResponse(200, {
+    webEnabled: true,
+    videoUploadsEnabled: true,
+    shortVideosVisible: true,
+    announcement: null,
+    googleWebClientId: null,
+  }));
+  assert.equal('googleWebClientId' in unconfigured, false);
+
+  await assert.rejects(
+    () => fetchSocialConfig(async () => jsonResponse(200, {
+      webEnabled: true,
+      videoUploadsEnabled: true,
+      shortVideosVisible: true,
+      announcement: null,
+      googleWebClientId: 12345,
+    })),
+    (error) => error instanceof SocialApiError && error.status === 200,
+  );
+});
+
 test('fetchSocialConfig fails closed for malformed JSON and missing or non-boolean flags', async () => {
   const malformedBodies = [
     '{not-json',

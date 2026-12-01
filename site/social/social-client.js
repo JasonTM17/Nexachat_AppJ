@@ -98,12 +98,23 @@ export async function fetchSocialConfig(fetchImpl = globalThis.fetch) {
       throw new SocialApiError(response.status, payload, 'Config announcement was malformed');
     }
   }
-  return {
+  if (payload.googleWebClientId !== undefined && payload.googleWebClientId !== null
+      && typeof payload.googleWebClientId !== 'string') {
+    throw new SocialApiError(response.status, payload, 'Config Google client ID was malformed');
+  }
+  const googleWebClientId = typeof payload.googleWebClientId === 'string'
+    ? payload.googleWebClientId.trim()
+    : '';
+  const result = {
     webEnabled: payload.webEnabled,
     videoUploadsEnabled: payload.videoUploadsEnabled,
     shortVideosVisible: payload.shortVideosVisible ?? true,
     announcement,
   };
+  if (googleWebClientId) {
+    result.googleWebClientId = googleWebClientId;
+  }
+  return result;
 }
 
 export function createSocialClient(fetchImpl = globalThis.fetch) {

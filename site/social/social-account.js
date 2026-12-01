@@ -179,6 +179,7 @@ export function initSocialAccount({
   window: win = globalThis.window,
   client,
   acquireGoogleIdToken,
+  getGoogleWebClientId,
   createAvatarNode,
   onSessionExpired,
   onProfileUpdated,
@@ -357,10 +358,18 @@ export function initSocialAccount({
       els.phonePasswordWrap.hidden = !(hasPhone && profile.passwordSet);
     }
 
-    // Google identity row
+    // Google identity row: hide redundant "link Google" prompt when email is already verified
+    // unless a Google identity is already linked.
     const googleIdentity = linkedIdentities.find((row) => row && row.provider === 'google');
     const hasGoogle = Boolean(googleIdentity);
-    const canManageGoogle = Boolean(profile.passwordSet);
+    const hideRedundantGoogleRow = verified && !hasGoogle;
+    if (els.googleRow) {
+      els.googleRow.hidden = hideRedundantGoogleRow;
+    }
+    if (hideRedundantGoogleRow) {
+      googleFormOpen = false;
+    }
+    const canManageGoogle = Boolean(profile.passwordSet) && !hideRedundantGoogleRow;
     if (els.googleValue) {
       els.googleValue.textContent = hasGoogle ? (googleIdentity.email || t('statusLinked')) : t('statusUnlinked');
     }
@@ -373,7 +382,7 @@ export function initSocialAccount({
       els.googleToggleBtn.textContent = hasGoogle ? t('unlinkGoogleBtn') : t('linkGoogleBtn');
     }
     if (els.googleHint) {
-      els.googleHint.textContent = !canManageGoogle
+      els.googleHint.textContent = !profile.passwordSet
         ? (hasGoogle ? t('googleLastMethodHint') : t('googleNeedsPassword'))
         : t('googleHelper');
     }
@@ -643,7 +652,9 @@ export function initSocialAccount({
     }
     const isLinked = linkedIdentities.some((row) => row && row.provider === 'google');
     const customAcquirer = typeof acquireGoogleIdToken === 'function' ? acquireGoogleIdToken : null;
-    if (!isLinked && !customAcquirer && !readGoogleWebClientId(doc)) {
+    const configuredClientId = (typeof getGoogleWebClientId === 'function' ? String(getGoogleWebClientId() || '').trim() : '')
+      || readGoogleWebClientId(doc);
+    if (!isLinked && !customAcquirer && !configuredClientId) {
       setMsg(els.googleStatus, 'errGoogleNotConfigured', {}, 'info');
       return;
     }
@@ -666,6 +677,7 @@ export function initSocialAccount({
           document: doc,
           window: win,
           nonce,
+          clientId: configuredClientId,
           customAcquirer,
         });
         await client.linkGoogle(idToken, nonce, password);
