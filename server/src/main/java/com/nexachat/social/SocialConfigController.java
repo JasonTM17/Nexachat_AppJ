@@ -39,6 +39,7 @@ public class SocialConfigController {
         String googleWebClientId = base.webEnabled()
                 && googleSignIn != null
                 && googleSignIn.enabled()
+                && googleSignIn.webSigninEnabled()
                 && googleSignIn.webClientId() != null
                 && !googleSignIn.webClientId().isBlank()
                 ? googleSignIn.webClientId().trim()
