@@ -500,3 +500,131 @@ test('requestFile replays once after a 401 refresh and throws SocialSessionError
   );
   assert.equal(refreshCount, 2);
 });
+
+test('public signup, password reset, and authenticated account-linking methods target exact proxy routes with safe headers', async () => {
+  const calls = [];
+  let profileAttempt = 0;
+  const client = createSocialClient(async (url, init) => {
+    calls.push({ url, init });
+    if (url === '/api/social/v1/session/register/email-code') {
+      return jsonResponse(202, {});
+    }
+    if (url === '/api/social/v1/session/register/email') {
+      return jsonResponse(201, { ...authPayload('acc-reg', 'ref-reg'), newAccount: true });
+    }
+    if (url === '/api/social/v1/session/register') {
+      return jsonResponse(201, authPayload('acc-phone', 'ref-phone'));
+    }
+    if (url === '/api/social/v1/session/password-reset/request') {
+      return jsonResponse(202, {});
+    }
+    if (url === '/api/social/v1/session/password-reset/confirm') {
+      return jsonResponse(204, null);
+    }
+    if (url === '/api/social/v1/session/refresh') {
+      return jsonResponse(200, authPayload('acc-refreshed', 'ref-2'));
+    }
+    if (url === '/api/social/v1/account/me') {
+      profileAttempt += 1;
+      if (profileAttempt === 1) {
+        return jsonResponse(401, { error: { code: 'UNAUTHORIZED' } });
+      }
+      return jsonResponse(200, {
+        id: '11111111-1111-1111-1111-111111111111',
+        phone: null,
+        displayName: 'New User',
+        avatarUrl: null,
+        email: 'new@example.com',
+        emailVerified: true,
+        passwordSet: true,
+      });
+    }
+    if (url === '/api/social/v1/account/phone') {
+      return jsonResponse(200, {
+        id: '11111111-1111-1111-1111-111111111111',
+        phone: '+84912345678',
+        displayName: 'New User',
+        avatarUrl: null,
+        email: 'new@example.com',
+        emailVerified: true,
+        passwordSet: true,
+      });
+    }
+    if (url === '/api/social/v1/account/email') {
+      return jsonResponse(202, null);
+    }
+    if (url === '/api/social/v1/account/email/verify') {
+      return jsonResponse(200, { email: 'linked@example.com', emailVerified: true });
+    }
+    if (url === '/api/social/v1/session/google/nonce') {
+      return jsonResponse(200, { nonce: 'nonce-signin-1', expiresInSeconds: 300 });
+    }
+    if (url === '/api/social/v1/session/google') {
+      return jsonResponse(200, {
+        user: { id: '11111111-1111-1111-1111-111111111111', displayName: 'Google User' },
+        accessToken: 'acc-g',
+        accessTokenExpiresIn: 3600,
+        refreshToken: 'ref-g',
+      });
+    }
+    if (url === '/api/social/v1/account/identities') {
+      return jsonResponse(200, { identities: [{ provider: 'google', email: 'g@example.com' }] });
+    }
+    if (url === '/api/social/v1/account/identities/google/nonce') {
+      return jsonResponse(200, { nonce: 'nonce-link-1', expiresInSeconds: 300 });
+    }
+    if (url === '/api/social/v1/account/identities/google') {
+      return jsonResponse(204, null);
+    }
+    throw new Error(`unexpected URL ${url}`);
+  });
+
+  await client.requestEmailSignupCode('new@example.com');
+  const regEmail = await client.registerWithEmail({
+    displayName: 'New User',
+    email: 'new@example.com',
+    code: '123456',
+    password: 'correct-horse-password',
+  });
+  assert.equal(regEmail.newAccount, true);
+  assert.equal(regEmail.user.displayName, 'Test User');
+
+  const profile = await client.getMyProfile();
+  assert.equal(profile.emailVerified, true);
+  assert.equal(profileAttempt, 2);
+  const meCall = calls.filter((c) => c.url === '/api/social/v1/account/me')[1];
+  assert.equal(meCall.init.headers.Authorization, 'Bearer acc-refreshed');
+
+  const linkedPhone = await client.linkPhone('0912345678', null);
+  assert.equal(linkedPhone.phone, '+84912345678');
+
+  await client.requestEmailLink('linked@example.com');
+  const verifiedEmail = await client.verifyEmailLink('654321');
+  assert.equal(verifiedEmail.emailVerified, true);
+
+  await client.requestPasswordReset({ email: 'new@example.com' });
+  await client.confirmPasswordReset({ email: 'new@example.com', code: '111222', newPassword: 'new-strong-password' });
+  const regPhone = await client.registerWithPhone({
+    displayName: 'Phone User',
+    phone: '0912345678',
+    password: 'phone-password-123',
+  });
+  assert.equal(regPhone.user.displayName, 'Test User');
+
+  const gNonce = await client.requestGoogleSignInNonce();
+  assert.equal(gNonce.nonce, 'nonce-signin-1');
+  const gSession = await client.signInWithGoogle('fake-id-token', gNonce.nonce);
+  assert.equal(gSession.user.displayName, 'Google User');
+  const identities = await client.getLinkedIdentities();
+  assert.equal(identities.identities[0].provider, 'google');
+  const linkNonce = await client.requestGoogleLinkNonce();
+  assert.equal(linkNonce.nonce, 'nonce-link-1');
+  await client.linkGoogle('fake-id-token', linkNonce.nonce, 'pw');
+  await client.unlinkGoogle('pw');
+
+  for (const call of calls) {
+    assert.equal(call.init.credentials, 'omit');
+    assert.equal(call.init.cache, 'no-store');
+    assert.equal(call.init.redirect, 'error');
+  }
+});

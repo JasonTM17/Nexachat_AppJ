@@ -22,6 +22,62 @@
       "destination": "https://api.nexachat.io.vn/api/v1/auth/logout"
     },
     {
+      "source": "/api/social/v1/session/register/email-code",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/register/email-code"
+    },
+    {
+      "source": "/api/social/v1/session/register/email",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/register/email"
+    },
+    {
+      "source": "/api/social/v1/session/register",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/register"
+    },
+    {
+      "source": "/api/social/v1/session/password-reset/request",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/password-reset/request"
+    },
+    {
+      "source": "/api/social/v1/session/password-reset/confirm",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/password-reset/confirm"
+    },
+    {
+      "source": "/api/social/v1/session/google/nonce",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/google/nonce"
+    },
+    {
+      "source": "/api/social/v1/session/google",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/google"
+    },
+    {
+      "source": "/api/social/v1/account/me",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me"
+    },
+    {
+      "source": "/api/social/v1/account/phone",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/phone"
+    },
+    {
+      "source": "/api/social/v1/account/email",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/email"
+    },
+    {
+      "source": "/api/social/v1/account/email/verify",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/me/email/verify"
+    },
+    {
+      "source": "/api/social/v1/account/identities",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/identities"
+    },
+    {
+      "source": "/api/social/v1/account/identities/google/nonce",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/identities/google/nonce"
+    },
+    {
+      "source": "/api/social/v1/account/identities/google",
+      "destination": "https://api.nexachat.io.vn/api/v1/auth/identities/google"
+    },
+    {
       "source": "/api/social/v1/reports",
       "destination": "https://api.nexachat.io.vn/api/v1/reports"
     },

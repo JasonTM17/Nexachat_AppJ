@@ -5,20 +5,21 @@
   <meta name="viewport" content="width=device-width, initial-scale=1">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#733f68">
+  <meta name="nexachat-google-web-client-id" content="">
   <title>NexaChat Social | Bảng tin, Ghi chú và Video ngắn</title>
-  <meta name="description" content="Đọc bảng tin, chia sẻ ghi chú 24 giờ và xem video ngắn trên NexaChat Social bằng tài khoản NexaChat.">
+  <meta name="description" content="Đọc bảng tin, chia sẻ ghi chú 24 giờ, xem video ngắn và đăng ký tài khoản thống nhất với NexaChat Android.">
   <link rel="canonical" href="https://nexachat.io.vn/social/">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="vi_VN">
   <meta property="og:url" content="https://nexachat.io.vn/social/">
   <meta property="og:title" content="NexaChat Social">
-  <meta property="og:description" content="Bảng tin công khai cho tài khoản NexaChat.">
+  <meta property="og:description" content="Bảng tin công khai và tài khoản thống nhất cho NexaChat.">
   <meta property="og:image" content="https://nexachat.io.vn/og-image.png">
   <meta property="og:image:width" content="1200">
   <meta property="og:image:height" content="630">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="NexaChat Social">
-  <meta name="twitter:description" content="Public feed for NexaChat accounts.">
+  <meta name="twitter:description" content="Public feed and unified account experience for NexaChat.">
   <meta name="twitter:image" content="https://nexachat.io.vn/og-image.png">
   <link rel="icon" href="/favicon-32x32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -38,26 +39,49 @@
         <span class="brand__name">NexaChat <span class="brand__context">Social</span></span>
       </a>
 
-      <nav class="header-actions" aria-label="Ngôn ngữ và giao diện / Language and theme">
-        <button class="lang-button" id="lang-vi-button" type="button" lang="vi" aria-pressed="true">VI</button>
-        <button class="lang-button" id="lang-en-button" type="button" lang="en" aria-pressed="false">EN</button>
-        <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Chuyển giao diện sáng hoặc tối">
-          <svg class="theme-icon" id="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-            <path fill="currentColor" d="M21 14.6A8.4 8.4 0 0 1 9.4 3 6.8 6.8 0 1 0 21 14.6z"/>
-          </svg>
-          <svg class="theme-icon" id="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden>
-            <circle cx="12" cy="12" r="4" fill="currentColor"/>
-            <g stroke="currentColor" stroke-width="2" stroke-linecap="round">
-              <path d="M12 2v2.2M12 19.8V22M2 12h2.2M19.8 12H22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6"/>
-            </g>
-          </svg>
-        </button>
+      <nav class="header-actions" aria-label="Cài đặt cơ bản / Basic settings">
+        <details class="settings-disclosure" id="settings-disclosure">
+          <summary class="settings-trigger" id="settings-trigger" aria-label="Cài đặt cơ bản">
+            <svg class="settings-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.62-.94l-.36-2.54a.49.49 0 0 0-.49-.42h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.58.23-1.12.54-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.5.4 1.04.71 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.58-.23 1.12-.54 1.62-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/>
+            </svg>
+            <span class="settings-trigger-label" data-i18n="basicSettings">Cài đặt</span>
+          </summary>
+          <div class="settings-panel" id="settings-panel" role="group" aria-labelledby="settings-heading">
+            <p class="settings-panel-title" id="settings-heading" data-i18n="basicSettingsTitle">Cài đặt cơ bản</p>
+            <div class="settings-row">
+              <span class="settings-row-label" data-i18n="settingsLanguage">Ngôn ngữ</span>
+              <div class="lang-switch-group">
+                <button class="lang-button" id="lang-vi-button" type="button" lang="vi" aria-pressed="true">VI</button>
+                <button class="lang-button" id="lang-en-button" type="button" lang="en" aria-pressed="false">EN</button>
+              </div>
+            </div>
+            <div class="settings-row">
+              <span class="settings-row-label" data-i18n="settingsTheme">Giao diện</span>
+              <button class="theme-toggle" id="theme-toggle" type="button" aria-pressed="false" aria-label="Chuyển giao diện sáng hoặc tối">
+                <svg class="theme-icon" id="theme-icon-moon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                  <path fill="currentColor" d="M21 14.6A8.4 8.4 0 0 1 9.4 3 6.8 6.8 0 1 0 21 14.6z"/>
+                </svg>
+                <svg class="theme-icon" id="theme-icon-sun" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden>
+                  <circle cx="12" cy="12" r="4" fill="currentColor"/>
+                  <g stroke="currentColor" stroke-width="2" stroke-linecap="round">
+                    <path d="M12 2v2.2M12 19.8V22M2 12h2.2M19.8 12H22M4.9 4.9l1.6 1.6M17.5 17.5l1.6 1.6M19.1 4.9l-1.6 1.6M6.5 17.5l-1.6 1.6"/>
+                  </g>
+                </svg>
+                <span class="theme-toggle-text" id="theme-toggle-label" data-i18n="themeLight">Sáng</span>
+              </button>
+            </div>
+          </div>
+        </details>
       </nav>
       <div class="header-session" id="session-panel" hidden>
-        <span class="header-user-pill" id="session-user-pill">
+        <button class="header-user-pill" id="session-user-pill" type="button" aria-haspopup="dialog">
           <span class="header-user-avatar" id="session-avatar"></span>
           <span class="header-user-name" id="session-user"></span>
-        </span>
+          <svg class="header-user-chevron" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M7 10l5 5 5-5z"/>
+          </svg>
+        </button>
         <button class="icon-text-button header-signout" id="logout-button" type="button" data-i18n="signout">Đăng xuất</button>
       </div>
     </div>
@@ -70,30 +94,252 @@
     </section>
 
     <div class="welcome" id="welcome">
-      <div class="hero-copy">
-        <h1 id="social-title" data-i18n="title">NexaChat Social</h1>
-        <p class="lead" id="social-lead" data-i18n="lead">Xem bảng tin, chia sẻ ghi chú 24 giờ và khám phá video ngắn bằng tài khoản NexaChat.</p>
+      <section class="welcome-showcase" aria-labelledby="social-title">
+        <div class="hero-copy">
+          <h1 id="social-title" data-i18n="title">NexaChat Social</h1>
+          <p class="lead" id="social-lead" data-i18n="lead">Xem bảng tin, chia sẻ ghi chú 24 giờ và khám phá video ngắn bằng tài khoản NexaChat.</p>
+        </div>
+
+        <div class="welcome-preview-frame" aria-hidden="true">
+          <div class="welcome-preview-bar">
+            <span class="preview-dot"></span>
+            <span class="preview-dot"></span>
+            <span class="preview-dot"></span>
+            <span class="preview-url">nexachat.io.vn/social</span>
+          </div>
+          <div class="welcome-preview-stage">
+            <img class="welcome-preview-web" id="welcome-social-preview" src="/assets/social-preview-vi-dark.webp" width="960" height="690" alt="Xem trước bảng tin NexaChat Social">
+            <div class="welcome-preview-phone">
+              <img src="/assets/chat-dark.webp" width="540" height="1200" alt="Xem trước ứng dụng NexaChat Android">
+            </div>
+          </div>
+        </div>
+
+        <div class="welcome-continuity">
+          <p class="continuity-title" data-i18n="continuityTitle">Một tài khoản NexaChat dùng chung cho cả hệ sinh thái</p>
+          <ul class="continuity-grid">
+            <li class="continuity-item">
+              <strong data-i18n="continuityFeedTitle">Bảng tin công khai</strong>
+              <span data-i18n="continuityFeedBody">Đăng bài viết, ảnh và bình luận trực tiếp trên web.</span>
+            </li>
+            <li class="continuity-item">
+              <strong data-i18n="continuityNotesTitle">Ghi chú 24 giờ</strong>
+              <span data-i18n="continuityNotesBody">Cập nhật trạng thái nhanh và trả lời riêng trong chat.</span>
+            </li>
+            <li class="continuity-item">
+              <strong data-i18n="continuityShortsTitle">Video ngắn</strong>
+              <span data-i18n="continuityShortsBody">Khám phá clip ngắn từ cộng đồng mọi lúc.</span>
+            </li>
+            <li class="continuity-item">
+              <strong data-i18n="continuityAppTitle">NexaChat Android</strong>
+              <span data-i18n="continuityAppBody">Liên kết SĐT hoặc email để nhắn tin riêng tư trên app.</span>
+            </li>
+          </ul>
+        </div>
+      </section>
+
+      <div class="welcome-auth-column">
+        <p class="card welcome-status" id="social-loading" role="status" data-i18n="loading">Đang tải…</p>
+        <section class="card unavailable-card" id="unavailable-panel" aria-labelledby="unavailable-title" hidden>
+          <h2 id="unavailable-title" data-i18n="unavailableTitle">Bảng tin tạm thời không khả dụng</h2>
+          <p class="status-message" id="unavailable-body" role="status"></p>
+        </section>
+
+        <section class="card auth-card" id="signed-out-panel" aria-labelledby="signin-title" hidden>
+          <div class="auth-tabs" id="auth-tablist" role="tablist">
+            <button class="auth-tab" id="auth-tab-login" type="button" role="tab" aria-selected="true" aria-controls="auth-panel-login" data-auth-i18n="tabLogin">Đăng nhập</button>
+            <button class="auth-tab" id="auth-tab-register" type="button" role="tab" aria-selected="false" aria-controls="auth-panel-register" data-auth-i18n="tabRegister">Đăng ký</button>
+          </div>
+
+          <div class="auth-panel" id="auth-panel-login" role="tabpanel" aria-labelledby="auth-tab-login">
+            <h2 id="signin-title" data-auth-i18n="signinTitle">Đăng nhập NexaChat</h2>
+            <p class="muted auth-help" data-auth-i18n="signinHelp">Dùng số điện thoại hoặc email đã xác minh để đồng bộ bảng tin và ứng dụng Android.</p>
+            <form id="login-form" method="post" novalidate>
+              <label class="field-label" for="login-identifier" data-i18n="identifier">Số điện thoại hoặc email đã xác minh</label>
+              <input class="text-input" id="login-identifier" type="text" autocomplete="username" required>
+              <div class="field-label-row">
+                <label class="field-label" for="login-password" data-i18n="password">Mật khẩu</label>
+                <button class="inline-text-link" id="auth-forgot-link" type="button" data-auth-i18n="forgotLink">Quên mật khẩu?</button>
+              </div>
+              <div class="password-field-wrap">
+                <input class="text-input" id="login-password" type="password" autocomplete="current-password" required>
+                <button class="password-toggle" type="button" data-target="login-password" aria-pressed="false" aria-label="Hiện mật khẩu">
+                  <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                  <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                </button>
+              </div>
+              <button class="button button-primary" id="login-button" type="submit" data-i18n="signinButton">Đăng nhập</button>
+            </form>
+            <div class="auth-divider"><span data-auth-i18n="orDivider">hoặc</span></div>
+            <button class="button button-secondary google-auth-btn" id="login-google-btn" type="button">
+              <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.9C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.7c-.2-.8-.4-1.7-.4-2.7s.2-1.9.4-2.7L1.6 6.4C.6 8.1 0 10 0 12s.6 3.9 1.6 5.6l3.7-2.9z"/><path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 20.4 7.4 23 12 23z"/></svg>
+              <span data-auth-i18n="continueWithGoogle">Tiếp tục với Google</span>
+            </button>
+            <p class="status-message" id="login-status" role="alert"></p>
+          </div>
+
+          <div class="auth-panel" id="auth-panel-register" role="tabpanel" aria-labelledby="auth-tab-register" hidden>
+            <h2 data-auth-i18n="registerTitle">Tạo tài khoản NexaChat</h2>
+            <p class="muted auth-help" data-auth-i18n="registerHelp">Một tài khoản dùng chung cho NexaChat Social trên web và ứng dụng Android.</p>
+
+            <div class="method-tabs" role="tablist">
+              <button class="method-tab" id="reg-method-email" type="button" role="tab" aria-selected="true" data-auth-i18n="methodEmail">Email (Mã OTP)</button>
+              <button class="method-tab" id="reg-method-phone" type="button" role="tab" aria-selected="false" data-auth-i18n="methodPhone">Số điện thoại</button>
+            </div>
+
+            <form id="reg-email-form" method="post" novalidate>
+              <div id="reg-email-step1">
+                <label class="field-label" for="reg-email-name" data-auth-i18n="displayName">Tên hiển thị</label>
+                <input class="text-input" id="reg-email-name" type="text" maxlength="60" autocomplete="name" data-auth-placeholder="displayNamePlaceholder" required>
+
+                <label class="field-label" for="reg-email-address" data-auth-i18n="email">Địa chỉ email</label>
+                <input class="text-input" id="reg-email-address" type="email" maxlength="254" autocomplete="email" data-auth-placeholder="emailPlaceholder" required>
+
+                <label class="field-label" for="reg-email-password" data-auth-i18n="password">Mật khẩu</label>
+                <div class="password-field-wrap">
+                  <input class="text-input" id="reg-email-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <button class="password-toggle" type="button" data-target="reg-email-password" aria-pressed="false" aria-label="Hiện mật khẩu">
+                    <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                    <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                  </button>
+                </div>
+
+                <label class="field-label" for="reg-email-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
+                <div class="password-field-wrap">
+                  <input class="text-input" id="reg-email-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <button class="password-toggle" type="button" data-target="reg-email-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
+                    <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                    <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                  </button>
+                </div>
+                <p class="muted field-hint" data-auth-i18n="passwordRule">Từ 8 ký tự trở lên (tối đa 72 byte UTF-8).</p>
+
+                <button class="button button-primary" id="reg-email-send" type="button" data-auth-i18n="sendCode">Gửi mã xác minh</button>
+                <p class="status-message" id="reg-email-status" role="alert"></p>
+                <button class="button button-secondary fallback-btn" id="reg-mail-fallback-btn" type="button" data-auth-i18n="switchToPhoneFallback" hidden>Đăng ký bằng số điện thoại</button>
+              </div>
+
+              <div id="reg-email-step2" hidden>
+                <p class="otp-banner" id="reg-email-target"></p>
+                <label class="field-label" for="reg-email-code" data-auth-i18n="otpLabel">Mã xác minh (OTP)</label>
+                <input class="text-input otp-input" id="reg-email-code" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" data-auth-placeholder="otpPlaceholder" required>
+                <button class="button button-primary" id="reg-email-submit" type="submit" data-auth-i18n="verifyAndRegister">Xác nhận và tạo tài khoản</button>
+                <div class="auth-secondary-row">
+                  <button class="button button-secondary" id="reg-email-resend" type="button" data-auth-i18n="resendCode">Gửi lại mã</button>
+                  <button class="button button-secondary" id="reg-email-change" type="button" data-auth-i18n="changeEmail">Đổi email</button>
+                </div>
+                <p class="status-message" id="reg-email-step2-status" role="alert"></p>
+              </div>
+            </form>
+
+            <form id="reg-phone-form" method="post" novalidate hidden>
+              <label class="field-label" for="reg-phone-name" data-auth-i18n="displayName">Tên hiển thị</label>
+              <input class="text-input" id="reg-phone-name" type="text" maxlength="60" autocomplete="name" data-auth-placeholder="displayNamePlaceholder" required>
+
+              <label class="field-label" for="reg-phone-number" data-auth-i18n="phone">Số điện thoại</label>
+              <input class="text-input" id="reg-phone-number" type="tel" maxlength="32" autocomplete="tel" data-auth-placeholder="phonePlaceholder" required>
+              <p class="muted field-hint" data-auth-i18n="phoneHint">Dùng số Việt Nam (09...) hoặc định dạng quốc tế (+84...).</p>
+
+              <label class="field-label" for="reg-phone-password" data-auth-i18n="password">Mật khẩu</label>
+              <div class="password-field-wrap">
+                <input class="text-input" id="reg-phone-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                <button class="password-toggle" type="button" data-target="reg-phone-password" aria-pressed="false" aria-label="Hiện mật khẩu">
+                  <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                  <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                </button>
+              </div>
+
+              <label class="field-label" for="reg-phone-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
+              <div class="password-field-wrap">
+                <input class="text-input" id="reg-phone-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                <button class="password-toggle" type="button" data-target="reg-phone-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
+                  <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                  <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                </button>
+              </div>
+              <p class="muted field-hint" data-auth-i18n="passwordRule">Từ 8 ký tự trở lên (tối đa 72 byte UTF-8).</p>
+
+              <button class="button button-primary" id="reg-phone-submit" type="submit" data-auth-i18n="createAccountPhone">Tạo tài khoản</button>
+              <p class="status-message" id="reg-phone-status" role="alert"></p>
+            </form>
+            <div class="auth-divider"><span data-auth-i18n="orDivider">hoặc</span></div>
+            <button class="button button-secondary google-auth-btn" id="register-google-btn" type="button">
+              <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.9C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.7c-.2-.8-.4-1.7-.4-2.7s.2-1.9.4-2.7L1.6 6.4C.6 8.1 0 10 0 12s.6 3.9 1.6 5.6l3.7-2.9z"/><path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 20.4 7.4 23 12 23z"/></svg>
+              <span data-auth-i18n="continueWithGoogle">Tiếp tục với Google</span>
+            </button>
+            <p class="status-message" id="register-google-status" role="alert"></p>
+          </div>
+
+          <div class="auth-panel" id="auth-panel-reset" hidden>
+            <div class="auth-panel-head">
+              <button class="inline-text-link" id="reset-back-login" type="button" data-auth-i18n="backToLogin">Quay lại đăng nhập</button>
+            </div>
+            <h2 data-auth-i18n="resetTitle">Khôi phục mật khẩu</h2>
+            <p class="muted auth-help" data-auth-i18n="resetHelp">Nhập email đã xác minh hoặc số điện thoại gắn với tài khoản NexaChat của bạn.</p>
+
+            <form id="reset-form" method="post" novalidate>
+              <div id="reset-step1">
+                <label class="field-label" for="reset-identifier" data-auth-i18n="resetIdentifierLabel">Email đã xác minh hoặc số điện thoại</label>
+                <input class="text-input" id="reset-identifier" type="text" autocomplete="username" required>
+                <button class="button button-primary" id="reset-send" type="button" data-auth-i18n="sendResetCode">Gửi mã khôi phục</button>
+                <p class="status-message" id="reset-step1-status" role="alert"></p>
+              </div>
+
+              <div id="reset-step2" hidden>
+                <label class="field-label" for="reset-code" data-auth-i18n="otpLabel">Mã xác minh (OTP)</label>
+                <input class="text-input otp-input" id="reset-code" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" data-auth-placeholder="otpPlaceholder" required>
+
+                <label class="field-label" for="reset-password" data-auth-i18n="newPassword">Mật khẩu mới</label>
+                <div class="password-field-wrap">
+                  <input class="text-input" id="reset-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <button class="password-toggle" type="button" data-target="reset-password" aria-pressed="false" aria-label="Hiện mật khẩu">
+                    <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                    <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                  </button>
+                </div>
+
+                <label class="field-label" for="reset-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
+                <div class="password-field-wrap">
+                  <input class="text-input" id="reset-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <button class="password-toggle" type="button" data-target="reset-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
+                    <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                    <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                  </button>
+                </div>
+
+                <button class="button button-primary" id="reset-submit" type="submit" data-auth-i18n="resetConfirmBtn">Đặt lại mật khẩu</button>
+                <div class="auth-secondary-row">
+                  <button class="button button-secondary" id="reset-change-id" type="button" data-auth-i18n="changeAccount">Đổi tài khoản</button>
+                </div>
+                <p class="status-message" id="reset-step2-status" role="alert"></p>
+              </div>
+            </form>
+          </div>
+        </section>
+
+        <section class="card welcome-app-strip" aria-labelledby="welcome-app-title">
+          <div class="welcome-app-strip-copy">
+            <h2 id="welcome-app-title" data-i18n="welcomeAppTitle">Cài đặt NexaChat cho Android</h2>
+            <p class="muted" data-i18n="welcomeAppBody">Nhắn tin E2EE, gọi thoại và video trên điện thoại với cùng tài khoản.</p>
+          </div>
+          <a class="button button-secondary welcome-app-cta" id="welcome-download-link" href="/download.html#lang-vi" data-i18n="android">Tải NexaChat cho Android</a>
+        </section>
       </div>
-      <p class="card welcome-status" id="social-loading" role="status" data-i18n="loading">Đang tải…</p>
-      <section class="card unavailable-card" id="unavailable-panel" aria-labelledby="unavailable-title" hidden>
-        <h2 id="unavailable-title" data-i18n="unavailableTitle">Bảng tin tạm thời không khả dụng</h2>
-        <p class="status-message" id="unavailable-body" role="status"></p>
-      </section>
-      <section class="card auth-card" id="signed-out-panel" aria-labelledby="signin-title" hidden>
-        <h2 id="signin-title" data-i18n="signinTitle">Đăng nhập</h2>
-        <p class="muted" data-i18n="signinHelp">Dùng số điện thoại hoặc email đã xác minh cùng mật khẩu NexaChat của bạn.</p>
-        <form id="login-form" method="post" novalidate>
-          <label class="field-label" for="login-identifier" data-i18n="identifier">Số điện thoại hoặc email đã xác minh</label>
-          <input class="text-input" id="login-identifier" type="text" autocomplete="username" required>
-          <label class="field-label" for="login-password" data-i18n="password">Mật khẩu</label>
-          <input class="text-input" id="login-password" type="password" autocomplete="current-password" required>
-          <button class="button button-primary" id="login-button" type="submit" data-i18n="signinButton">Đăng nhập</button>
-        </form>
-        <p class="status-message" id="login-status" role="alert"></p>
-      </section>
     </div>
 
     <div class="workspace" id="workspace" hidden>
+      <section class="card app-link-banner" id="app-link-banner" aria-labelledby="app-link-banner-title" hidden>
+        <div class="app-link-banner-copy">
+          <h2 id="app-link-banner-title" data-account-i18n="bannerTitle">Tài khoản NexaChat đã sẵn sàng</h2>
+          <p class="muted" data-account-i18n="bannerBody">Bạn vừa tạo tài khoản thống nhất. Liên kết số điện thoại hoặc tải NexaChat Android để nhắn tin riêng tư.</p>
+        </div>
+        <div class="app-link-banner-actions">
+          <button class="button button-primary" id="app-link-banner-open" type="button" data-account-i18n="bannerLinkBtn">Liên kết &amp; Cài đặt</button>
+          <a class="button button-secondary" id="app-link-banner-download" href="/download.html#lang-vi" data-account-i18n="bannerDownloadBtn">Tải app Android</a>
+          <button class="icon-text-button" id="app-link-banner-dismiss" type="button" data-account-i18n="bannerDismiss">Đóng thông báo</button>
+        </div>
+      </section>
+
       <header class="feed-controls">
         <div class="feed-heading-row">
           <h1 id="feed-title" data-i18n="feedTitle" tabindex="-1">Bảng tin</h1>
@@ -127,6 +373,20 @@
           <div class="notes-list" id="notes-list"></div>
           <p class="status-message" id="notes-status" role="status"></p>
           <button class="button button-secondary" id="notes-retry" type="button" hidden>Thử lại</button>
+        </section>
+
+        <section class="card android-companion-card" id="android-companion-card" aria-labelledby="companion-title" hidden>
+          <span class="companion-eyebrow" data-account-i18n="companionEyebrow">Ứng dụng di động</span>
+          <h2 id="companion-title" data-account-i18n="companionTitle">Đồng bộ với NexaChat Android</h2>
+          <p class="muted companion-body" data-account-i18n="companionBody">Dùng chung tài khoản này trên app Android để nhắn tin mã hóa, gọi video và nhận thông báo tức thì.</p>
+          <div class="companion-qr-row">
+            <div class="qr-frame" id="companion-qr-slot"></div>
+            <p class="muted qr-caption" data-account-i18n="qrCaption">Quét mã để mở trang tải chính thức</p>
+          </div>
+          <div class="companion-actions">
+            <button class="button button-secondary" id="companion-manage-btn" type="button" data-account-i18n="companionManageBtn">Quản lý liên kết tài khoản</button>
+            <a class="button button-primary" id="companion-download-btn" href="/download.html#lang-vi" data-account-i18n="companionDownloadBtn">Tải APK cho Android</a>
+          </div>
         </section>
       </aside>
 
@@ -182,6 +442,123 @@
   <footer class="social-footer">
     <a class="header-link" id="download-link" href="/download.html#lang-vi" data-i18n="android">Tải NexaChat cho Android</a>
   </footer>
+
+  <dialog class="report-dialog account-dialog" id="account-dialog" aria-labelledby="account-dialog-title">
+    <section class="card report-card account-dialog-card">
+      <header class="account-dialog-head">
+        <div class="author-profile-head">
+          <div class="author-profile-avatar" id="account-dialog-avatar"></div>
+          <div class="author-profile-meta">
+            <h2 id="account-dialog-title" data-account-i18n="dialogTitle">Tài khoản &amp; Liên kết NexaChat App</h2>
+            <p class="muted" id="account-dialog-name"></p>
+            <p class="muted account-dialog-sub" id="account-dialog-sub" data-account-i18n="dialogSubtitle">Thông tin định danh dùng chung giữa NexaChat Social và ứng dụng Android.</p>
+          </div>
+        </div>
+        <button class="button button-secondary" id="account-dialog-close" type="button" data-account-i18n="closeDialog">Đóng</button>
+      </header>
+
+      <p class="status-message info" id="account-dialog-loading" role="status" data-account-i18n="loadingProfile" hidden>Đang tải thông tin tài khoản…</p>
+      <div class="account-dialog-error-box" id="account-dialog-error-box" hidden>
+        <p class="status-message" data-account-i18n="profileLoadError">Không tải được hồ sơ tài khoản.</p>
+        <button class="button button-secondary" id="account-dialog-retry" type="button" data-account-i18n="retryProfile">Thử lại</button>
+      </div>
+
+      <div class="account-dialog-body" id="account-dialog-body" hidden>
+        <h3 class="account-section-title" data-account-i18n="identitySection">Phương thức đăng nhập &amp; liên kết</h3>
+
+        <div class="identity-list">
+          <div class="identity-row">
+            <div class="identity-row-top">
+              <span class="identity-label" data-account-i18n="emailLabel">Email đăng nhập</span>
+              <span class="status-badge" id="account-email-badge"></span>
+            </div>
+            <div class="identity-row-main">
+              <strong class="identity-value" id="account-email-value"></strong>
+              <button class="button button-secondary identity-toggle-btn" id="account-email-toggle" type="button"></button>
+            </div>
+            <form class="identity-inline-form" id="account-email-form" method="post" novalidate hidden>
+              <div id="account-email-step1">
+                <label class="field-label" for="account-email-input" data-account-i18n="emailInputLabel">Địa chỉ email mới</label>
+                <input class="text-input" id="account-email-input" type="email" maxlength="254" data-account-placeholder="emailInputPlaceholder" required>
+                <div class="identity-form-actions">
+                  <button class="button button-secondary" id="account-email-cancel" type="button" data-account-i18n="cancelAction">Hủy</button>
+                  <button class="button button-primary" id="account-email-send" type="button" data-account-i18n="sendEmailCodeBtn">Gửi mã xác minh</button>
+                </div>
+              </div>
+              <div id="account-email-step2" hidden>
+                <label class="field-label" for="account-email-code" data-account-i18n="emailOtpLabel">Mã xác minh 6 số</label>
+                <input class="text-input otp-input" id="account-email-code" type="text" inputmode="numeric" maxlength="12" data-account-placeholder="emailOtpPlaceholder" required>
+                <div class="identity-form-actions">
+                  <button class="button button-primary" id="account-email-verify" type="submit" data-account-i18n="verifyCodeBtn">Xác nhận email</button>
+                </div>
+              </div>
+            </form>
+            <p class="status-message" id="account-email-status" role="status"></p>
+          </div>
+
+          <div class="identity-row">
+            <div class="identity-row-top">
+              <span class="identity-label" data-account-i18n="phoneLabel">Số điện thoại</span>
+              <span class="status-badge" id="account-phone-badge"></span>
+            </div>
+            <div class="identity-row-main">
+              <strong class="identity-value" id="account-phone-value"></strong>
+              <button class="button button-secondary identity-toggle-btn" id="account-phone-toggle" type="button"></button>
+            </div>
+            <p class="muted field-hint" data-account-i18n="phoneHelper">Dùng để đăng nhập và giúp bạn bè tìm thấy bạn trên NexaChat.</p>
+            <form class="identity-inline-form" id="account-phone-form" method="post" novalidate hidden>
+              <label class="field-label" for="account-phone-input" data-account-i18n="phoneInputLabel">Số điện thoại mới</label>
+              <input class="text-input" id="account-phone-input" type="tel" maxlength="32" data-account-placeholder="phoneInputPlaceholder" required>
+              <div id="account-phone-password-wrap" hidden>
+                <label class="field-label" for="account-phone-password" data-account-i18n="phonePasswordLabel">Mật khẩu hiện tại (bắt buộc khi đổi số)</label>
+                <input class="text-input" id="account-phone-password" type="password" autocomplete="current-password">
+              </div>
+              <div class="identity-form-actions">
+                <button class="button button-secondary" id="account-phone-cancel" type="button" data-account-i18n="cancelAction">Hủy</button>
+                <button class="button button-primary" id="account-phone-save" type="submit" data-account-i18n="savePhoneBtn">Lưu số điện thoại</button>
+              </div>
+            </form>
+            <p class="status-message" id="account-phone-status" role="status"></p>
+          </div>
+
+          <div class="identity-row" id="account-google-row">
+            <div class="identity-row-top">
+              <span class="identity-label" data-account-i18n="googleLabel">Tài khoản Google</span>
+              <span class="status-badge" id="account-google-badge"></span>
+            </div>
+            <div class="identity-row-main">
+              <strong class="identity-value" id="account-google-value"></strong>
+              <button class="button button-secondary identity-toggle-btn" id="account-google-toggle" type="button"></button>
+            </div>
+            <p class="muted field-hint" id="account-google-hint" data-account-i18n="googleHelper">Đăng nhập một chạm qua Google trên thiết bị đã cấu hình.</p>
+            <form class="identity-inline-form" id="account-google-form" method="post" novalidate hidden>
+              <label class="field-label" for="account-google-password" data-account-i18n="googlePasswordLabel">Mật khẩu hiện tại để xác nhận</label>
+              <input class="text-input" id="account-google-password" type="password" autocomplete="current-password" required>
+              <div class="identity-form-actions">
+                <button class="button button-secondary" id="account-google-cancel" type="button" data-account-i18n="cancelAction">Hủy</button>
+                <button class="button button-primary" id="account-google-submit" type="submit"></button>
+              </div>
+            </form>
+            <p class="status-message" id="account-google-status" role="status"></p>
+          </div>
+        </div>
+
+        <section class="app-bridge-card" aria-labelledby="app-bridge-heading">
+          <h3 id="app-bridge-heading" data-account-i18n="appBridgeTitle">Tiếp tục trên điện thoại Android</h3>
+          <div class="app-bridge-grid">
+            <div class="qr-frame" id="account-dialog-qr-slot"></div>
+            <div class="app-bridge-steps">
+              <strong data-account-i18n="appBridgeStepsTitle">Cách đồng bộ nhanh:</strong>
+              <p class="muted" data-account-i18n="appBridgeStep1">1. Cài đặt APK NexaChat chính thức trên Android 8.0 trở lên.</p>
+              <p class="muted" data-account-i18n="appBridgeStep2">2. Đăng nhập bằng đúng email hoặc số điện thoại ở trên.</p>
+              <p class="muted" data-account-i18n="appBridgeStep3">3. Tự động đồng bộ bảng tin, ghi chú 24 giờ và mở khóa chat riêng tư.</p>
+              <a class="button button-primary" id="account-dialog-download" href="/download.html#lang-vi" data-account-i18n="companionDownloadBtn">Tải APK cho Android</a>
+            </div>
+          </div>
+        </section>
+      </div>
+    </section>
+  </dialog>
 
   <dialog class="shorts-dialog" id="shorts-dialog" aria-labelledby="shorts-title">
     <section class="shorts-viewer">

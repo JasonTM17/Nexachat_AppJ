@@ -1,0 +1,955 @@
+import { SocialApiError } from './social-client.js';
+
+const utf8Encoder = new TextEncoder();
+
+const AUTH_TEXT = {
+  vi: {
+    tabLogin: 'Đăng nhập',
+    tabRegister: 'Đăng ký',
+    signinTitle: 'Đăng nhập NexaChat',
+    signinHelp: 'Dùng số điện thoại hoặc email đã xác minh để đồng bộ bảng tin và ứng dụng Android.',
+    registerTitle: 'Tạo tài khoản NexaChat',
+    registerHelp: 'Một tài khoản dùng chung cho NexaChat Social trên web và ứng dụng Android.',
+    resetTitle: 'Khôi phục mật khẩu',
+    resetHelp: 'Nhập email đã xác minh hoặc số điện thoại gắn với tài khoản NexaChat của bạn.',
+    methodEmail: 'Email (Mã OTP)',
+    methodPhone: 'Số điện thoại',
+    displayName: 'Tên hiển thị',
+    displayNamePlaceholder: 'Ví dụ: Minh Anh',
+    email: 'Địa chỉ email',
+    emailPlaceholder: 'ban@example.com',
+    phone: 'Số điện thoại',
+    phonePlaceholder: '0912 345 678 hoặc +84912345678',
+    phoneHint: 'Dùng số Việt Nam (09...) hoặc định dạng quốc tế (+84...).',
+    password: 'Mật khẩu',
+    newPassword: 'Mật khẩu mới',
+    confirmPassword: 'Nhập lại mật khẩu',
+    passwordPlaceholder: 'Ít nhất 8 ký tự',
+    passwordRule: 'Từ 8 ký tự trở lên (tối đa 72 byte UTF-8).',
+    showPassword: 'Hiện mật khẩu',
+    hidePassword: 'Ẩn mật khẩu',
+    forgotLink: 'Quên mật khẩu?',
+    backToLogin: 'Quay lại đăng nhập',
+    sendCode: 'Gửi mã xác minh',
+    sendingCode: 'Đang gửi mã…',
+    codeSentTitle: 'Mã 6 số đã được gửi tới {email}',
+    otpLabel: 'Mã xác minh (OTP)',
+    otpPlaceholder: 'Nhập mã 6 số',
+    verifyAndRegister: 'Xác nhận và tạo tài khoản',
+    creatingAccount: 'Đang tạo tài khoản…',
+    resendCode: 'Gửi lại mã',
+    resendCooldown: 'Gửi lại sau {seconds}s',
+    changeEmail: 'Đổi email',
+    createAccountPhone: 'Tạo tài khoản',
+    switchToPhoneFallback: 'Đăng ký bằng số điện thoại',
+    sendResetCode: 'Gửi mã khôi phục',
+    resetNeutralSent: 'Nếu tài khoản có email đã xác minh, mã khôi phục đã được gửi.',
+    resetIdentifierLabel: 'Email đã xác minh hoặc số điện thoại',
+    resetConfirmBtn: 'Đặt lại mật khẩu',
+    resetting: 'Đang cập nhật…',
+    resetSuccess: 'Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.',
+    changeAccount: 'Đổi tài khoản',
+    errNameRequired: 'Nhập tên hiển thị từ 1 đến 60 ký tự.',
+    errEmailRequired: 'Nhập địa chỉ email hợp lệ.',
+    errPhoneRequired: 'Nhập số điện thoại hợp lệ.',
+    errPasswordLength: 'Mật khẩu cần ít nhất 8 ký tự và tối đa 72 byte.',
+    errPasswordMismatch: 'Mật khẩu nhập lại chưa khớp.',
+    errCodeRequired: 'Nhập mã xác minh.',
+    errIdentifierRequired: 'Nhập email đã xác minh hoặc số điện thoại.',
+    errEmailInUse: 'Email này đã được đăng ký. Hãy đăng nhập hoặc khôi phục mật khẩu.',
+    errPhoneExists: 'Số điện thoại này đã được đăng ký. Hãy đăng nhập hoặc khôi phục mật khẩu.',
+    errInvalidCode: 'Mã xác minh không đúng hoặc đã hết hạn.',
+    errMailUnavailable: 'Dịch vụ gửi email đang tạm gián đoạn. Bạn có thể đăng ký bằng số điện thoại.',
+    errRateLimited: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau {seconds} giây.',
+    errSignInLocked: 'Tài khoản tạm khóa đăng nhập do thử sai nhiều lần. Vui lòng thử lại sau.',
+    errSuspended: 'Tài khoản này đang bị tạm khóa.',
+    errValidation: 'Thông tin chưa hợp lệ. Kiểm tra lại các trường bên trên.',
+    errGeneric: 'Không hoàn tất được yêu cầu. Kiểm tra kết nối rồi thử lại.',
+    codeResent: 'Đã gửi lại mã xác minh mới.',
+    orDivider: 'hoặc',
+    continueWithGoogle: 'Tiếp tục với Google',
+    googleSigningIn: 'Đang kết nối Google…',
+    errGoogleNotConfigured: 'Đăng nhập Google trên web cần cấu hình Google Web Client ID trước khi bật.',
+    errGoogleUnavailable: 'Đăng nhập Google hiện chưa được bật trên máy chủ.',
+    errGoogleFailed: 'Không thể xác thực tài khoản Google. Vui lòng thử lại hoặc đăng nhập bằng email.',
+    errGoogleEmailInUse: 'Email Google này đã được dùng bởi tài khoản NexaChat khác. Hãy đăng nhập và liên kết Google trong Cài đặt.',
+    errGoogleCancelled: 'Đã hủy đăng nhập Google.',
+    errGooglePopupBlocked: 'Trình duyệt đang chặn cửa sổ bật lên. Hãy cho phép popup rồi thử lại.',
+  },
+  en: {
+    tabLogin: 'Sign in',
+    tabRegister: 'Create account',
+    signinTitle: 'Sign in to NexaChat',
+    signinHelp: 'Use your verified phone number or email to sync the web feed and Android app.',
+    registerTitle: 'Create NexaChat account',
+    registerHelp: 'One account works across NexaChat Social on the web and the Android app.',
+    resetTitle: 'Reset password',
+    resetHelp: 'Enter the verified email or phone number linked to your NexaChat account.',
+    methodEmail: 'Email (OTP code)',
+    methodPhone: 'Phone number',
+    displayName: 'Display name',
+    displayNamePlaceholder: 'e.g. Minh Anh',
+    email: 'Email address',
+    emailPlaceholder: 'you@example.com',
+    phone: 'Phone number',
+    phonePlaceholder: '0912 345 678 or +84912345678',
+    phoneHint: 'Use a local number (09...) or international format (+84...).',
+    password: 'Password',
+    newPassword: 'New password',
+    confirmPassword: 'Confirm password',
+    passwordPlaceholder: 'At least 8 characters',
+    passwordRule: 'At least 8 characters (up to 72 UTF-8 bytes).',
+    showPassword: 'Show password',
+    hidePassword: 'Hide password',
+    forgotLink: 'Forgot password?',
+    backToLogin: 'Back to sign in',
+    sendCode: 'Send verification code',
+    sendingCode: 'Sending code…',
+    codeSentTitle: 'A 6-digit code was sent to {email}',
+    otpLabel: 'Verification code (OTP)',
+    otpPlaceholder: 'Enter 6-digit code',
+    verifyAndRegister: 'Verify and create account',
+    creatingAccount: 'Creating account…',
+    resendCode: 'Resend code',
+    resendCooldown: 'Resend in {seconds}s',
+    changeEmail: 'Change email',
+    createAccountPhone: 'Create account',
+    switchToPhoneFallback: 'Register with phone number instead',
+    sendResetCode: 'Send recovery code',
+    resetNeutralSent: 'If this account has a verified email, a recovery code was sent.',
+    resetIdentifierLabel: 'Verified email or phone number',
+    resetConfirmBtn: 'Reset password',
+    resetting: 'Updating…',
+    resetSuccess: 'Password updated. Sign in with your new password.',
+    changeAccount: 'Change account',
+    errNameRequired: 'Enter a display name between 1 and 60 characters.',
+    errEmailRequired: 'Enter a valid email address.',
+    errPhoneRequired: 'Enter a valid phone number.',
+    errPasswordLength: 'Password must be at least 8 characters and at most 72 bytes.',
+    errPasswordMismatch: 'Passwords do not match.',
+    errCodeRequired: 'Enter the verification code.',
+    errIdentifierRequired: 'Enter your verified email or phone number.',
+    errEmailInUse: 'This email is already registered. Sign in or reset your password.',
+    errPhoneExists: 'This phone number is already registered. Sign in or reset your password.',
+    errInvalidCode: 'The verification code is invalid or expired.',
+    errMailUnavailable: 'Email delivery is temporarily unavailable. You can register with a phone number.',
+    errRateLimited: 'Too many requests. Try again in {seconds} seconds.',
+    errSignInLocked: 'Sign-in is temporarily locked after too many attempts. Try again later.',
+    errSuspended: 'This account is suspended.',
+    errValidation: 'Please check the highlighted fields and try again.',
+    errGeneric: 'Could not complete the request. Check your connection and try again.',
+    codeResent: 'Sent a fresh verification code.',
+    orDivider: 'or',
+    continueWithGoogle: 'Continue with Google',
+    googleSigningIn: 'Connecting to Google…',
+    errGoogleNotConfigured: 'Google sign-in on web requires configuring a Google Web Client ID for this deployment.',
+    errGoogleUnavailable: 'Google sign-in is currently disabled on the server.',
+    errGoogleFailed: 'Could not verify your Google account. Try again or sign in with email.',
+    errGoogleEmailInUse: 'This Google email belongs to another NexaChat account. Sign in there to link Google.',
+    errGoogleCancelled: 'Google sign-in was cancelled.',
+    errGooglePopupBlocked: 'Popup was blocked by the browser. Allow popups and try again.',
+  },
+};
+
+function fitsPasswordPolicy(password) {
+  if (typeof password !== 'string' || password.includes('\0')) {
+    return false;
+  }
+  const trimmedBytes = utf8Encoder.encode(password).length;
+  return password.length >= 8 && trimmedBytes <= 72;
+}
+
+function isLikelyEmail(value) {
+  return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
+}
+
+export function extractAuthApiError(error) {
+  if (!(error instanceof SocialApiError) || !error.payload || !error.payload.error) {
+    return { key: 'errGeneric', values: {}, code: null };
+  }
+  const err = error.payload.error;
+  const code = err.code || null;
+  const retryAfter = err.details && Number(err.details.retryAfterSeconds);
+  switch (code) {
+    case 'EMAIL_ALREADY_IN_USE':
+      return { key: 'errEmailInUse', values: {}, code };
+    case 'PHONE_EXISTS':
+      return { key: 'errPhoneExists', values: {}, code };
+    case 'INVALID_OR_EXPIRED_CODE':
+      return { key: 'errInvalidCode', values: {}, code };
+    case 'MAIL_UNAVAILABLE':
+      return { key: 'errMailUnavailable', values: {}, code };
+    case 'RATE_LIMITED':
+      return { key: 'errRateLimited', values: { seconds: Number.isFinite(retryAfter) && retryAfter > 0 ? Math.ceil(retryAfter) : 60 }, code };
+    case 'SIGN_IN_LOCKED':
+      return { key: 'errSignInLocked', values: {}, code };
+    case 'ACCOUNT_SUSPENDED':
+      return { key: 'errSuspended', values: {}, code };
+    case 'GOOGLE_SIGN_IN_FAILED':
+      return { key: 'errGoogleFailed', values: {}, code };
+    case 'GOOGLE_EMAIL_IN_USE':
+      return { key: 'errGoogleEmailInUse', values: {}, code };
+    case 'GOOGLE_ALREADY_LINKED':
+      return { key: 'errGoogleAlreadyLinked', values: {}, code };
+    case 'LAST_SIGN_IN_METHOD':
+      return { key: 'errGoogleLastMethod', values: {}, code };
+    case 'WRONG_PASSWORD':
+    case 'INVALID_CREDENTIALS':
+      return { key: 'errWrongPassword', values: {}, code };
+    case 'NOT_FOUND':
+      return { key: 'errGoogleUnavailable', values: {}, code };
+    case 'VALIDATION_FAILED':
+      return { key: 'errValidation', values: {}, code };
+    default:
+      return { key: 'errGeneric', values: {}, code };
+  }
+}
+
+const GOOGLE_OAUTH_URL = 'https://accounts.google.com/o/oauth2/v2/auth';
+
+export function readGoogleWebClientId(doc) {
+  const meta = typeof doc?.querySelector === 'function'
+    ? doc.querySelector('meta[name="nexachat-google-web-client-id"]')
+    : null;
+  return String(meta?.getAttribute?.('content') || meta?.content || '').trim();
+}
+
+export async function acquireGoogleOidcToken({
+  document: doc,
+  window: win = globalThis.window,
+  nonce,
+  customAcquirer,
+}) {
+  if (typeof customAcquirer === 'function') {
+    return customAcquirer(nonce);
+  }
+  const clientId = readGoogleWebClientId(doc);
+  if (!clientId) {
+    throw new Error('GOOGLE_NOT_CONFIGURED');
+  }
+  if (!win || typeof win.open !== 'function' || !win.location?.origin) {
+    throw new Error('GOOGLE_UNAVAILABLE');
+  }
+  const stateBytes = new Uint8Array(16);
+  if (globalThis.crypto?.getRandomValues) {
+    globalThis.crypto.getRandomValues(stateBytes);
+  }
+  const state = Array.from(stateBytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  const redirectUri = `${win.location.origin}${win.location.pathname || '/social/'}`;
+  const url = new URL(GOOGLE_OAUTH_URL);
+  url.searchParams.set('client_id', clientId);
+  url.searchParams.set('redirect_uri', redirectUri);
+  url.searchParams.set('response_type', 'id_token');
+  url.searchParams.set('scope', 'openid email profile');
+  url.searchParams.set('nonce', nonce);
+  url.searchParams.set('state', state);
+  url.searchParams.set('prompt', 'select_account');
+
+  const popup = win.open(url.toString(), 'nexachat-google-signin', 'width=500,height=620,menubar=no,toolbar=no');
+  if (!popup) {
+    throw new Error('GOOGLE_POPUP_BLOCKED');
+  }
+  return new Promise((resolve, reject) => {
+    let settled = false;
+    let pollTimer = null;
+    let timeoutTimer = null;
+    const cleanup = () => {
+      win.removeEventListener('message', onMessage);
+      if (pollTimer) clearInterval(pollTimer);
+      if (timeoutTimer) clearTimeout(timeoutTimer);
+    };
+    const onMessage = (event) => {
+      if (event.origin !== win.location.origin || !event.data || event.data.type !== 'nexachat-google-oidc') {
+        return;
+      }
+      if (event.data.state !== state) return;
+      settled = true;
+      cleanup();
+      if (event.data.idToken) {
+        resolve(event.data.idToken);
+      } else {
+        reject(new Error('GOOGLE_CANCELLED'));
+      }
+    };
+    win.addEventListener('message', onMessage);
+    pollTimer = setInterval(() => {
+      if (!settled && popup.closed) {
+        settled = true;
+        cleanup();
+        reject(new Error('GOOGLE_CANCELLED'));
+      }
+    }, 400);
+    timeoutTimer = setTimeout(() => {
+      if (!settled) {
+        settled = true;
+        cleanup();
+        popup.close?.();
+        reject(new Error('GOOGLE_CANCELLED'));
+      }
+    }, 120000);
+  });
+}
+
+function completeGooglePopupCallback(win) {
+  try {
+    const hash = win?.location?.hash || '';
+    if (!hash || (!hash.includes('id_token=') && !hash.includes('error='))) {
+      return false;
+    }
+    const params = new URLSearchParams(hash.slice(1));
+    const state = params.get('state') || '';
+    const idToken = params.get('id_token') || '';
+    const error = params.get('error') || '';
+    if (!win.opener || typeof win.opener.postMessage !== 'function') {
+      return false;
+    }
+    if (win.history && typeof win.history.replaceState === 'function') {
+      win.history.replaceState(null, '', `${win.location.pathname || '/social/'}${win.location.search || ''}`);
+    }
+    win.opener.postMessage({ type: 'nexachat-google-oidc', idToken, state, error }, win.location.origin);
+    win.close?.();
+    return true;
+  } catch {
+    return false;
+  }
+}
+
+export function initSocialAuth({
+  document: doc,
+  window: win = globalThis.window,
+  client,
+  acquireGoogleIdToken,
+  onSignedIn,
+  onFeatureDisabled,
+  getLoginStatusEl,
+}) {
+  completeGooglePopupCallback(win);
+  const $ = (id) => doc.getElementById(id);
+
+  let lang = 'vi';
+  let mode = 'login'; // 'login' | 'register' | 'reset'
+  let registerMethod = 'email'; // 'email' | 'phone'
+  let emailStep = 1;
+  let resetStep = 1;
+  let resendTimer = null;
+  let resendRemaining = 0;
+
+  const els = {
+    tabBar: $('auth-tablist'),
+    tabLogin: $('auth-tab-login'),
+    tabRegister: $('auth-tab-register'),
+    panelLogin: $('auth-panel-login'),
+    panelRegister: $('auth-panel-register'),
+    panelReset: $('auth-panel-reset'),
+    forgotLink: $('auth-forgot-link'),
+    resetBackLogin: $('reset-back-login'),
+
+    methodEmailBtn: $('reg-method-email'),
+    methodPhoneBtn: $('reg-method-phone'),
+    emailForm: $('reg-email-form'),
+    emailStep1: $('reg-email-step1'),
+    emailStep2: $('reg-email-step2'),
+    emailName: $('reg-email-name'),
+    emailAddress: $('reg-email-address'),
+    emailPassword: $('reg-email-password'),
+    emailConfirm: $('reg-email-confirm'),
+    emailSendBtn: $('reg-email-send'),
+    emailStatus: $('reg-email-status'),
+    mailFallbackBtn: $('reg-mail-fallback-btn'),
+    emailTargetText: $('reg-email-target'),
+    emailCode: $('reg-email-code'),
+    emailSubmitBtn: $('reg-email-submit'),
+    emailResendBtn: $('reg-email-resend'),
+    emailChangeBtn: $('reg-email-change'),
+    emailStep2Status: $('reg-email-step2-status'),
+
+    phoneForm: $('reg-phone-form'),
+    phoneName: $('reg-phone-name'),
+    phoneNumber: $('reg-phone-number'),
+    phonePassword: $('reg-phone-password'),
+    phoneConfirm: $('reg-phone-confirm'),
+    phoneSubmitBtn: $('reg-phone-submit'),
+    phoneStatus: $('reg-phone-status'),
+
+    resetForm: $('reset-form'),
+    resetStep1: $('reset-step1'),
+    resetStep2: $('reset-step2'),
+    resetIdentifier: $('reset-identifier'),
+    resetSendBtn: $('reset-send'),
+    resetStep1Status: $('reset-step1-status'),
+    resetCode: $('reset-code'),
+    resetPassword: $('reset-password'),
+    resetConfirm: $('reset-confirm'),
+    resetSubmitBtn: $('reset-submit'),
+    resetChangeBtn: $('reset-change-id'),
+    resetStep2Status: $('reset-step2-status'),
+
+    loginGoogleBtn: $('login-google-btn'),
+    registerGoogleBtn: $('register-google-btn'),
+    registerGoogleStatus: $('register-google-status'),
+  };
+
+  const t = (key, values = {}) => {
+    const dict = AUTH_TEXT[lang] || AUTH_TEXT.vi;
+    let out = dict[key] || AUTH_TEXT.vi[key] || key;
+    for (const [k, v] of Object.entries(values)) {
+      out = out.replaceAll(`{${k}}`, String(v));
+    }
+    return out;
+  };
+
+  const setMsg = (el, key, values = {}, info = false) => {
+    if (!el) return;
+    el.dataset.authStatusKey = key || '';
+    el.dataset.authStatusValues = key ? JSON.stringify(values) : '';
+    el.textContent = key ? t(key, values) : '';
+    el.classList.toggle('info', Boolean(info));
+  };
+
+  const clearInvalid = (...inputs) => {
+    for (const input of inputs) {
+      if (input) input.removeAttribute('aria-invalid');
+    }
+  };
+
+  const markInvalid = (input) => {
+    if (!input) return;
+    input.setAttribute('aria-invalid', 'true');
+    input.focus();
+  };
+
+  const stopResendTimer = () => {
+    if (resendTimer) {
+      clearInterval(resendTimer);
+      resendTimer = null;
+    }
+    resendRemaining = 0;
+  };
+
+  const updateResendButton = () => {
+    if (!els.emailResendBtn) return;
+    if (resendRemaining > 0) {
+      els.emailResendBtn.disabled = true;
+      els.emailResendBtn.textContent = t('resendCooldown', { seconds: resendRemaining });
+    } else {
+      els.emailResendBtn.disabled = false;
+      els.emailResendBtn.textContent = t('resendCode');
+    }
+  };
+
+  const startResendCooldown = (seconds = 60) => {
+    stopResendTimer();
+    resendRemaining = seconds;
+    updateResendButton();
+    resendTimer = setInterval(() => {
+      resendRemaining -= 1;
+      if (resendRemaining <= 0) {
+        stopResendTimer();
+      }
+      updateResendButton();
+    }, 1000);
+  };
+
+  const renderMode = () => {
+    const isLogin = mode === 'login';
+    const isRegister = mode === 'register';
+    const isReset = mode === 'reset';
+
+    if (els.tabBar) els.tabBar.hidden = isReset;
+    if (els.tabLogin) els.tabLogin.setAttribute('aria-selected', String(isLogin));
+    if (els.tabRegister) els.tabRegister.setAttribute('aria-selected', String(isRegister));
+
+    if (els.panelLogin) els.panelLogin.hidden = !isLogin;
+    if (els.panelRegister) els.panelRegister.hidden = !isRegister;
+    if (els.panelReset) els.panelReset.hidden = !isReset;
+
+    if (els.methodEmailBtn) {
+      els.methodEmailBtn.setAttribute('aria-selected', String(registerMethod === 'email'));
+    }
+    if (els.methodPhoneBtn) {
+      els.methodPhoneBtn.setAttribute('aria-selected', String(registerMethod === 'phone'));
+    }
+    if (els.emailForm) els.emailForm.hidden = registerMethod !== 'email';
+    if (els.phoneForm) els.phoneForm.hidden = registerMethod !== 'phone';
+
+    if (els.emailStep1) els.emailStep1.hidden = emailStep !== 1;
+    if (els.emailStep2) els.emailStep2.hidden = emailStep !== 2;
+    if (els.emailTargetText && els.emailAddress) {
+      els.emailTargetText.textContent = t('codeSentTitle', { email: els.emailAddress.value.trim() });
+    }
+
+    if (els.resetStep1) els.resetStep1.hidden = resetStep !== 1;
+    if (els.resetStep2) els.resetStep2.hidden = resetStep !== 2;
+  };
+
+  const switchMode = (nextMode, focusTarget) => {
+    mode = nextMode;
+    renderMode();
+    if (focusTarget) focusTarget.focus();
+  };
+
+  const switchRegisterMethod = (method, preserveDraft = false) => {
+    const prevMethod = registerMethod;
+    registerMethod = method === 'phone' ? 'phone' : 'email';
+    if (preserveDraft && prevMethod === 'email' && registerMethod === 'phone') {
+      if (els.phoneName && els.emailName && !els.phoneName.value) {
+        els.phoneName.value = els.emailName.value;
+      }
+      if (els.phonePassword && els.emailPassword && !els.phonePassword.value) {
+        els.phonePassword.value = els.emailPassword.value;
+      }
+      if (els.phoneConfirm && els.emailConfirm && !els.phoneConfirm.value) {
+        els.phoneConfirm.value = els.emailConfirm.value;
+      }
+    }
+    renderMode();
+    if (registerMethod === 'phone') {
+      if (els.phoneNumber && (!els.phoneName || els.phoneName.value.trim())) {
+        els.phoneNumber.focus();
+      } else {
+        els.phoneName?.focus();
+      }
+    } else {
+      (emailStep === 2 ? els.emailCode : els.emailName)?.focus();
+    }
+  };
+
+  const bindPasswordToggles = () => {
+    const buttons = doc.querySelectorAll('.password-toggle');
+    for (const btn of buttons) {
+      btn.addEventListener('click', () => {
+        const targetId = btn.dataset.target;
+        const input = targetId ? $(targetId) : null;
+        if (!input) return;
+        const nextVisible = input.type === 'password';
+        input.type = nextVisible ? 'text' : 'password';
+        btn.setAttribute('aria-pressed', String(nextVisible));
+        btn.setAttribute('aria-label', t(nextVisible ? 'hidePassword' : 'showPassword'));
+        const eyeOpen = btn.querySelector('.eye-open');
+        const eyeClosed = btn.querySelector('.eye-closed');
+        if (eyeOpen) eyeOpen.hidden = nextVisible;
+        if (eyeClosed) eyeClosed.hidden = !nextVisible;
+      });
+    }
+  };
+
+  const handleRequestEmailCode = async () => {
+    clearInvalid(els.emailName, els.emailAddress, els.emailPassword, els.emailConfirm);
+    if (els.mailFallbackBtn) els.mailFallbackBtn.hidden = true;
+    setMsg(els.emailStatus, '');
+
+    const displayName = (els.emailName?.value || '').trim();
+    const email = (els.emailAddress?.value || '').trim();
+    const password = els.emailPassword?.value || '';
+    const confirm = els.emailConfirm?.value || '';
+
+    if (!displayName || displayName.length > 60) {
+      setMsg(els.emailStatus, 'errNameRequired');
+      markInvalid(els.emailName);
+      return;
+    }
+    if (!isLikelyEmail(email) || email.length > 254) {
+      setMsg(els.emailStatus, 'errEmailRequired');
+      markInvalid(els.emailAddress);
+      return;
+    }
+    if (!fitsPasswordPolicy(password)) {
+      setMsg(els.emailStatus, 'errPasswordLength');
+      markInvalid(els.emailPassword);
+      return;
+    }
+    if (password !== confirm) {
+      setMsg(els.emailStatus, 'errPasswordMismatch');
+      markInvalid(els.emailConfirm);
+      return;
+    }
+
+    els.emailSendBtn.disabled = true;
+    els.emailSendBtn.textContent = t('sendingCode');
+    try {
+      await client.requestEmailSignupCode(email);
+      emailStep = 2;
+      setMsg(els.emailStep2Status, '');
+      renderMode();
+      startResendCooldown(60);
+      els.emailCode?.focus();
+    } catch (error) {
+      const mapped = extractAuthApiError(error);
+      setMsg(els.emailStatus, mapped.key, mapped.values);
+      if (mapped.code === 'MAIL_UNAVAILABLE' && els.mailFallbackBtn) {
+        els.mailFallbackBtn.hidden = false;
+      }
+    } finally {
+      els.emailSendBtn.disabled = false;
+      els.emailSendBtn.textContent = t('sendCode');
+    }
+  };
+
+  const handleResendEmailCode = async () => {
+    if (resendRemaining > 0) return;
+    const email = (els.emailAddress?.value || '').trim();
+    if (!isLikelyEmail(email)) return;
+    els.emailResendBtn.disabled = true;
+    setMsg(els.emailStep2Status, '');
+    try {
+      await client.requestEmailSignupCode(email);
+      startResendCooldown(60);
+      setMsg(els.emailStep2Status, 'codeResent', {}, true);
+    } catch (error) {
+      const mapped = extractAuthApiError(error);
+      setMsg(els.emailStep2Status, mapped.key, mapped.values);
+      updateResendButton();
+    }
+  };
+
+  const handleSubmitEmailRegister = async (event) => {
+    event.preventDefault();
+    if (emailStep === 1) {
+      await handleRequestEmailCode();
+      return;
+    }
+    clearInvalid(els.emailCode);
+    setMsg(els.emailStep2Status, '');
+    const code = (els.emailCode?.value || '').trim();
+    if (!code || code.length > 12) {
+      setMsg(els.emailStep2Status, 'errCodeRequired');
+      markInvalid(els.emailCode);
+      return;
+    }
+
+    const displayName = (els.emailName?.value || '').trim();
+    const email = (els.emailAddress?.value || '').trim();
+    const password = els.emailPassword?.value || '';
+
+    els.emailSubmitBtn.disabled = true;
+    els.emailSubmitBtn.textContent = t('creatingAccount');
+    try {
+      const payload = await client.registerWithEmail({ displayName, email, code, password });
+      resetFormStates();
+      await onSignedIn(payload, { justRegistered: true, method: 'email' });
+    } catch (error) {
+      if (error instanceof SocialApiError && error.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
+        await onFeatureDisabled(error, els.emailStep2Status);
+        return;
+      }
+      const mapped = extractAuthApiError(error);
+      setMsg(els.emailStep2Status, mapped.key, mapped.values);
+      if (mapped.code === 'INVALID_OR_EXPIRED_CODE') {
+        markInvalid(els.emailCode);
+      }
+    } finally {
+      els.emailSubmitBtn.disabled = false;
+      els.emailSubmitBtn.textContent = t('verifyAndRegister');
+    }
+  };
+
+  const handleSubmitPhoneRegister = async (event) => {
+    event.preventDefault();
+    clearInvalid(els.phoneName, els.phoneNumber, els.phonePassword, els.phoneConfirm);
+    setMsg(els.phoneStatus, '');
+
+    const displayName = (els.phoneName?.value || '').trim();
+    const phone = (els.phoneNumber?.value || '').trim();
+    const password = els.phonePassword?.value || '';
+    const confirm = els.phoneConfirm?.value || '';
+
+    if (!displayName || displayName.length > 60) {
+      setMsg(els.phoneStatus, 'errNameRequired');
+      markInvalid(els.phoneName);
+      return;
+    }
+    if (!phone || phone.length > 32) {
+      setMsg(els.phoneStatus, 'errPhoneRequired');
+      markInvalid(els.phoneNumber);
+      return;
+    }
+    if (!fitsPasswordPolicy(password)) {
+      setMsg(els.phoneStatus, 'errPasswordLength');
+      markInvalid(els.phonePassword);
+      return;
+    }
+    if (password !== confirm) {
+      setMsg(els.phoneStatus, 'errPasswordMismatch');
+      markInvalid(els.phoneConfirm);
+      return;
+    }
+
+    els.phoneSubmitBtn.disabled = true;
+    els.phoneSubmitBtn.textContent = t('creatingAccount');
+    try {
+      const payload = await client.registerWithPhone({ displayName, phone, password });
+      resetFormStates();
+      await onSignedIn(payload, { justRegistered: true, method: 'phone' });
+    } catch (error) {
+      if (error instanceof SocialApiError && error.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
+        await onFeatureDisabled(error, els.phoneStatus);
+        return;
+      }
+      const mapped = extractAuthApiError(error);
+      setMsg(els.phoneStatus, mapped.key, mapped.values);
+    } finally {
+      els.phoneSubmitBtn.disabled = false;
+      els.phoneSubmitBtn.textContent = t('createAccountPhone');
+    }
+  };
+
+  const handleResetSend = async () => {
+    clearInvalid(els.resetIdentifier);
+    setMsg(els.resetStep1Status, '');
+    const id = (els.resetIdentifier?.value || '').trim();
+    if (!id) {
+      setMsg(els.resetStep1Status, 'errIdentifierRequired');
+      markInvalid(els.resetIdentifier);
+      return;
+    }
+    const body = id.includes('@') ? { email: id } : { phone: id };
+    els.resetSendBtn.disabled = true;
+    els.resetSendBtn.textContent = t('sendingCode');
+    try {
+      await client.requestPasswordReset(body);
+      resetStep = 2;
+      setMsg(els.resetStep2Status, 'resetNeutralSent', {}, true);
+      renderMode();
+      els.resetCode?.focus();
+    } catch (error) {
+      const mapped = extractAuthApiError(error);
+      setMsg(els.resetStep1Status, mapped.key, mapped.values);
+    } finally {
+      els.resetSendBtn.disabled = false;
+      els.resetSendBtn.textContent = t('sendResetCode');
+    }
+  };
+
+  const handleResetConfirm = async (event) => {
+    event.preventDefault();
+    if (resetStep === 1) {
+      await handleResetSend();
+      return;
+    }
+    clearInvalid(els.resetCode, els.resetPassword, els.resetConfirm);
+    setMsg(els.resetStep2Status, '');
+    const id = (els.resetIdentifier?.value || '').trim();
+    const code = (els.resetCode?.value || '').trim();
+    const newPassword = els.resetPassword?.value || '';
+    const confirm = els.resetConfirm?.value || '';
+
+    if (!code) {
+      setMsg(els.resetStep2Status, 'errCodeRequired');
+      markInvalid(els.resetCode);
+      return;
+    }
+    if (!fitsPasswordPolicy(newPassword)) {
+      setMsg(els.resetStep2Status, 'errPasswordLength');
+      markInvalid(els.resetPassword);
+      return;
+    }
+    if (newPassword !== confirm) {
+      setMsg(els.resetStep2Status, 'errPasswordMismatch');
+      markInvalid(els.resetConfirm);
+      return;
+    }
+
+    const body = {
+      ...(id.includes('@') ? { email: id } : { phone: id }),
+      code,
+      newPassword,
+    };
+    els.resetSubmitBtn.disabled = true;
+    els.resetSubmitBtn.textContent = t('resetting');
+    try {
+      await client.confirmPasswordReset(body);
+      const loginIdInput = $('login-identifier');
+      const loginPwInput = $('login-password');
+      if (loginIdInput) loginIdInput.value = id;
+      if (loginPwInput) loginPwInput.value = '';
+      resetStep = 1;
+      if (els.resetCode) els.resetCode.value = '';
+      if (els.resetPassword) els.resetPassword.value = '';
+      if (els.resetConfirm) els.resetConfirm.value = '';
+      switchMode('login', loginPwInput);
+      const loginStatus = typeof getLoginStatusEl === 'function' ? getLoginStatusEl() : $('login-status');
+      if (loginStatus) {
+        loginStatus.dataset.statusKey = 'resetSuccess';
+        loginStatus.textContent = t('resetSuccess');
+        loginStatus.classList.add('info');
+      }
+    } catch (error) {
+      const mapped = extractAuthApiError(error);
+      setMsg(els.resetStep2Status, mapped.key, mapped.values);
+    } finally {
+      els.resetSubmitBtn.disabled = false;
+      els.resetSubmitBtn.textContent = t('resetConfirmBtn');
+    }
+  };
+
+  const handleGoogleAuth = async (statusTarget, activeBtn) => {
+    const loginStatus = typeof getLoginStatusEl === 'function' ? getLoginStatusEl() : $('login-status');
+    const outEl = statusTarget || loginStatus;
+    if (outEl) {
+      outEl.textContent = '';
+      outEl.classList.remove('info');
+    }
+
+    const customAcquirer = typeof acquireGoogleIdToken === 'function' ? acquireGoogleIdToken : null;
+    const webClientId = readGoogleWebClientId(doc);
+    if (!customAcquirer && !webClientId) {
+      if (outEl) {
+        outEl.dataset.authStatusKey = 'errGoogleNotConfigured';
+        outEl.textContent = t('errGoogleNotConfigured');
+        outEl.classList.add('info');
+      }
+      return;
+    }
+
+    const labelSpan = typeof activeBtn?.querySelector === 'function'
+      ? activeBtn.querySelector('[data-auth-i18n]')
+      : null;
+    if (activeBtn) activeBtn.disabled = true;
+    if (labelSpan) labelSpan.textContent = t('googleSigningIn');
+    try {
+      const nonceRes = await client.requestGoogleSignInNonce();
+      const nonce = nonceRes?.nonce;
+      if (!nonce) {
+        throw new Error('GOOGLE_FAILED');
+      }
+      const idToken = await acquireGoogleOidcToken({
+        document: doc,
+        window: win,
+        nonce,
+        customAcquirer,
+      });
+      const result = await client.signInWithGoogle(idToken, nonce);
+      resetFormStates();
+      await onSignedIn(result, { justRegistered: Boolean(result?.newAccount) });
+    } catch (error) {
+      if (error instanceof SocialApiError) {
+        if (handleFeatureDisabledError(error, outEl)) return;
+        const mapped = extractAuthApiError(error);
+        if (outEl) {
+          outEl.dataset.authStatusKey = mapped.key;
+          outEl.textContent = t(mapped.key, mapped.values);
+        }
+        return;
+      }
+      const key = error?.message === 'GOOGLE_NOT_CONFIGURED'
+        ? 'errGoogleNotConfigured'
+        : error?.message === 'GOOGLE_POPUP_BLOCKED'
+          ? 'errGooglePopupBlocked'
+          : error?.message === 'GOOGLE_CANCELLED'
+            ? 'errGoogleCancelled'
+            : 'errGoogleFailed';
+      if (outEl) {
+        outEl.dataset.authStatusKey = key;
+        outEl.textContent = t(key);
+        outEl.classList.toggle('info', key === 'errGoogleCancelled' || key === 'errGoogleNotConfigured');
+      }
+    } finally {
+      if (activeBtn) activeBtn.disabled = false;
+      if (labelSpan) labelSpan.textContent = t('continueWithGoogle');
+    }
+  };
+
+  function resetFormStates() {
+    stopResendTimer();
+    emailStep = 1;
+    resetStep = 1;
+    mode = 'login';
+    for (const input of [
+      els.emailName, els.emailAddress, els.emailPassword, els.emailConfirm, els.emailCode,
+      els.phoneName, els.phoneNumber, els.phonePassword, els.phoneConfirm,
+      els.resetIdentifier, els.resetCode, els.resetPassword, els.resetConfirm,
+    ]) {
+      if (input) {
+        input.value = '';
+        input.removeAttribute('aria-invalid');
+      }
+    }
+    if (els.mailFallbackBtn) els.mailFallbackBtn.hidden = true;
+    setMsg(els.emailStatus, '');
+    setMsg(els.emailStep2Status, '');
+    setMsg(els.phoneStatus, '');
+    setMsg(els.resetStep1Status, '');
+    setMsg(els.resetStep2Status, '');
+    renderMode();
+  }
+
+  function applyLanguage(nextLang) {
+    lang = nextLang === 'en' ? 'en' : 'vi';
+    for (const node of doc.querySelectorAll('[data-auth-i18n]')) {
+      node.textContent = t(node.dataset.authI18n);
+    }
+    for (const node of doc.querySelectorAll('[data-auth-placeholder]')) {
+      node.placeholder = t(node.dataset.authPlaceholder);
+    }
+    for (const node of doc.querySelectorAll('[data-auth-status-key]')) {
+      const k = node.dataset.authStatusKey;
+      if (k) {
+        let vals = {};
+        try { vals = JSON.parse(node.dataset.authStatusValues || '{}'); } catch {}
+        node.textContent = t(k, vals);
+      }
+    }
+    for (const btn of doc.querySelectorAll('.password-toggle')) {
+      const pressed = btn.getAttribute('aria-pressed') === 'true';
+      btn.setAttribute('aria-label', t(pressed ? 'hidePassword' : 'showPassword'));
+    }
+    updateResendButton();
+    renderMode();
+  }
+
+  // Wire UI listeners cleanly (guard missing nodes if rendered in partial DOM)
+  els.tabLogin?.addEventListener('click', () => switchMode('login', $('login-identifier')));
+  els.tabRegister?.addEventListener('click', () => switchMode('register', registerMethod === 'phone' ? els.phoneName : els.emailName));
+  els.forgotLink?.addEventListener('click', () => {
+    const prefill = $('login-identifier')?.value?.trim();
+    if (prefill && els.resetIdentifier && !els.resetIdentifier.value) {
+      els.resetIdentifier.value = prefill;
+    }
+    resetStep = 1;
+    setMsg(els.resetStep1Status, '');
+    switchMode('reset', els.resetIdentifier);
+  });
+  els.resetBackLogin?.addEventListener('click', () => switchMode('login', $('login-identifier')));
+
+  els.methodEmailBtn?.addEventListener('click', () => switchRegisterMethod('email'));
+  els.methodPhoneBtn?.addEventListener('click', () => switchRegisterMethod('phone', true));
+  els.emailSendBtn?.addEventListener('click', () => void handleRequestEmailCode());
+  els.emailForm?.addEventListener('submit', (e) => void handleSubmitEmailRegister(e));
+  els.emailResendBtn?.addEventListener('click', () => void handleResendEmailCode());
+  els.emailChangeBtn?.addEventListener('click', () => {
+    stopResendTimer();
+    emailStep = 1;
+    setMsg(els.emailStep2Status, '');
+    renderMode();
+    els.emailAddress?.focus();
+  });
+  els.mailFallbackBtn?.addEventListener('click', () => switchRegisterMethod('phone', true));
+  els.phoneForm?.addEventListener('submit', (e) => void handleSubmitPhoneRegister(e));
+
+  els.resetSendBtn?.addEventListener('click', () => void handleResetSend());
+  els.resetForm?.addEventListener('submit', (e) => void handleResetConfirm(e));
+  els.resetChangeBtn?.addEventListener('click', () => {
+    resetStep = 1;
+    setMsg(els.resetStep2Status, '');
+    renderMode();
+    els.resetIdentifier?.focus();
+  });
+
+  els.loginGoogleBtn?.addEventListener('click', () => {
+    const loginStatus = typeof getLoginStatusEl === 'function' ? getLoginStatusEl() : $('login-status');
+    void handleGoogleAuth(loginStatus, els.loginGoogleBtn);
+  });
+  els.registerGoogleBtn?.addEventListener('click', () => {
+    void handleGoogleAuth(els.registerGoogleStatus, els.registerGoogleBtn);
+  });
+
+  bindPasswordToggles();
+  renderMode();
+
+  return {
+    applyLanguage,
+    resetFormStates,
+    getAuthCopy: (key, values) => t(key, values),
+    switchMode,
+  };
+}
