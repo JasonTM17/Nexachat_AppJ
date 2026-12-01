@@ -417,8 +417,8 @@ public final class NotesRail implements DefaultLifecycleObserver {
         DialogNoteFormBinding form = DialogNoteFormBinding.inflate(host.getLayoutInflater());
         form.noteInputLayout.setHint(host.getString(hint));
         form.noteInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
-                | (editor ? 0 : InputType.TYPE_TEXT_FLAG_MULTI_LINE));
-        form.noteInput.setMaxLines(editor ? 1 : 5);
+                | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
+        form.noteInput.setMaxLines(editor ? 4 : 5);
         form.noteInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(editor ? 1024 : 10_000)});
         form.noteAudience.setVisibility(editor ? View.VISIBLE : View.GONE);
         return form;

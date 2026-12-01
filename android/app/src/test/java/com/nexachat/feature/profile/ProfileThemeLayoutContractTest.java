@@ -9,6 +9,8 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -47,6 +49,16 @@ public final class ProfileThemeLayoutContractTest {
         assertEquals(
                 "The match_parent chip group must wrap; single-line clips the Dark chip at font scale 1.3",
                 "false", chips.getAttributeNS(APP, "singleLine"));
+    }
+
+    @Test
+    public void amoledRowCompactsFixedInsetsAtLargeType() throws Exception {
+        String source = new String(Files.readAllBytes(Path.of(
+                "src/main/java/com/nexachat/feature/profile/ProfileFragment.java")), StandardCharsets.UTF_8);
+        assertTrue(source.contains("applyAmoledLargeTypeLayout()"));
+        assertTrue(source.contains("fontScale >= 1.5f"));
+        assertTrue(source.contains("large ? 32 : 40"));
+        assertTrue(source.contains("large ? 8 : 16"));
     }
 
     private static Element requireId(String file, String id) throws Exception {

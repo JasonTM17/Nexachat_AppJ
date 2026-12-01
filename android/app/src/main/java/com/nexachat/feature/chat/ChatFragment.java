@@ -467,8 +467,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     /**
      * MaterialToolbar creates its title view internally and exposes no line-limit attribute, so the
-     * title is wrapped here. Two lines with an end ellipsis keep long names readable at large font
-     * scales while the navigation icon and the scrollable action row stay reachable.
+     * title and subtitle are constrained here. One ellipsized line each keeps the peer presence
+     * readable beside the navigation icon and the scrollable action row.
      */
     private void applyChatTitleWrapping() {
         MaterialToolbar toolbar = binding.chatToolbar;
@@ -485,9 +485,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             boolean isSubtitle = !isTitle && !TextUtils.isEmpty(subtitle)
                     && TextUtils.equals(childText, subtitle);
             if (isTitle || isSubtitle) {
-                if (textView.getMaxLines() != 2) {
+                if (textView.getMaxLines() != 1) {
                     textView.setSingleLine(false);
-                    textView.setMaxLines(2);
+                    textView.setMaxLines(1);
                 }
                 if (textView.getEllipsize() != TextUtils.TruncateAt.END) {
                     textView.setEllipsize(TextUtils.TruncateAt.END);

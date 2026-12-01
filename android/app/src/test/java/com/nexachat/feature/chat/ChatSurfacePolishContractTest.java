@@ -173,6 +173,21 @@ public final class ChatSurfacePolishContractTest {
     }
 
     @Test
+    public void toolbarTitleAndSubtitleStaySingleLineEllipsized() throws Exception {
+        String source = readSource("feature/chat/ChatFragment.java");
+        int start = source.indexOf("private void applyChatTitleWrapping()");
+        int end = source.indexOf("private void configureComposer()", start);
+        assertTrue("toolbar wrapping hook must exist", start >= 0 && end > start);
+        String body = source.substring(start, end);
+        assertTrue("title and subtitle must be limited to one line",
+                body.contains("textView.setMaxLines(1)"));
+        assertTrue("single-line toolbar text must ellipsize at the end",
+                body.contains("TextUtils.TruncateAt.END"));
+        assertFalse("the two-line subtitle regression must not return",
+                body.contains("textView.setMaxLines(2)"));
+    }
+
+    @Test
     public void toolbarOverflowUsesTheVariantTintInBothOrientations() throws Exception {
         for (String dir : new String[]{"layout", "layout-land"}) {
             Document doc = parse("src/main/res/" + dir + "/fragment_chat.xml");

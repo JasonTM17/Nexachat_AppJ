@@ -31,6 +31,9 @@
                 android:id="@+id/noteInput"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
+                android:gravity="top|start"
+                android:inputType="text|textCapSentences|textMultiLine"
+                android:maxLines="4"
                 android:saveEnabled="false" />
         </com.google.android.material.textfield.TextInputLayout>
 

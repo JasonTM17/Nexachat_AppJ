@@ -172,6 +172,45 @@ public final class Phase5UiUxContractsTest {
         }
     }
 
+    @Test
+    public void noteEditorInputIsMultilineAndTopAligned() throws Exception {
+        Element input = findById(parse("layout/dialog_note_form.xml"), "noteInput");
+        assertNotNull(input);
+        assertEquals("text|textCapSentences|textMultiLine",
+                input.getAttributeNS(NS_ANDROID, "inputType"));
+        assertEquals("4", input.getAttributeNS(NS_ANDROID, "maxLines"));
+        assertEquals("top|start", input.getAttributeNS(NS_ANDROID, "gravity"));
+    }
+
+    @Test
+    public void amoledSwitchRowGivesTextTheWeightedMiddleColumn() throws Exception {
+        Document doc = parse("layout/fragment_profile.xml");
+        Element row = findById(doc, "amoledBlackRow");
+        assertNotNull(row);
+        assertEquals("top", row.getAttributeNS(NS_ANDROID, "gravity"));
+        Element textColumn = findById(doc, "amoledBlackTextColumn");
+        assertNotNull(textColumn);
+        assertEquals("0dp", textColumn.getAttributeNS(NS_ANDROID, "layout_width"));
+        assertEquals("1", textColumn.getAttributeNS(NS_ANDROID, "layout_weight"));
+    }
+
+    @Test
+    public void shortVideoActionsStaySingleLineEllipsized() throws Exception {
+        Document doc = parse("layout/fragment_short_video.xml");
+        for (String id : List.of("clipShare", "clipOriginal")) {
+            Element button = findById(doc, id);
+            assertNotNull(id, button);
+            assertEquals(id + " must share the row equally",
+                    "0dp", button.getAttributeNS(NS_ANDROID, "layout_width"));
+            assertEquals(id + " must share the row equally",
+                    "1", button.getAttributeNS(NS_ANDROID, "layout_weight"));
+            assertEquals(id + " must not wrap",
+                    "1", button.getAttributeNS(NS_ANDROID, "maxLines"));
+            assertEquals(id + " must ellipsize at the end",
+                    "end", button.getAttributeNS(NS_ANDROID, "ellipsize"));
+        }
+    }
+
     private Document parse(String relative) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);

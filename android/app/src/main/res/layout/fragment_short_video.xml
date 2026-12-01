@@ -215,7 +215,8 @@
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="@dimen/space_sm"
                         android:layout_weight="1"
-                        android:singleLine="false"
+                        android:ellipsize="end"
+                        android:maxLines="1"
                         android:text="@string/short_video_send_chat"
                         android:textColor="@color/nexa_on_media_meta"
                         app:backgroundTint="@color/nexa_short_video_share"
@@ -230,7 +231,8 @@
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"
-                        android:singleLine="false"
+                        android:ellipsize="end"
+                        android:maxLines="1"
                         android:text="@string/short_video_original"
                         android:textColor="@color/nexa_on_media_meta" />
 
