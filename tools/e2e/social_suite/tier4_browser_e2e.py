@@ -368,6 +368,7 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
                 ctx.capture_screenshot(page, "social-light-vi.png", full_page=False)
 
                 # Toggle Dark theme via #theme-toggle -> verify persistence & Dark tokens -> capture Dark VI
+                _open_social_settings(page)
                 page.click("#theme-toggle")
                 check(page.get_attribute("html", "data-theme") == "dark", "theme-toggle did not set data-theme=dark")
                 check(page.evaluate("() => localStorage.getItem('social.theme')") == "dark", "theme not persisted in localStorage")
