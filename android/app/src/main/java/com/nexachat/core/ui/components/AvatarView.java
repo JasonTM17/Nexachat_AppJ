@@ -20,6 +20,7 @@ import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.ui.AvatarInitialsSizing;
 import com.nexachat.core.ui.MessageUiRules;
+import java.util.Objects;
 
 /**
  * Circular Android View avatar with an initials fallback, Glide image loading, and presence status dot.
@@ -107,6 +108,7 @@ public class AvatarView extends FrameLayout {
     }
 
     public void setOnlineStatus(@Nullable Boolean online) {
+        if (Objects.equals(onlineStatus, online)) return;
         this.onlineStatus = online;
         updateStatusDot();
     }
