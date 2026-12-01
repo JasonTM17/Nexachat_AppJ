@@ -178,6 +178,23 @@ class SocialSessionControllerTest {
     }
 
     @Test
+    void refreshWithClientHeaderAndEmptyBodyUsesCookie() {
+        AuthService authService = mock(AuthService.class);
+        SocialSessionController controller = createController(authService, mock(GoogleSignInService.class));
+        MockHttpServletRequest request = httpsRequest();
+        request.setCookies(new Cookie(SocialSessionController.REFRESH_COOKIE_NAME, "rt-empty-body"));
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        when(authService.refresh(eq(new RefreshRequest("rt-empty-body")), eq("UA"), isNull()))
+                .thenReturn(sampleAuth("acc-empty-body", "rt-empty-rotated", null));
+
+        AuthResponse refreshed = controller.refresh(null, "UA", null, request, response);
+
+        assertThat(refreshed.accessToken()).isEqualTo("acc-empty-body");
+        assertThat(response.getHeader(HttpHeaders.SET_COOKIE)).contains("nexachat_social_rt=rt-empty-rotated");
+        verify(authService).refresh(eq(new RefreshRequest("rt-empty-body")), eq("UA"), isNull());
+    }
+
+    @Test
     void logoutClearsCookieAndRevokesSession() {
         AuthService authService = mock(AuthService.class);
         SocialSessionController controller = createController(authService, mock(GoogleSignInService.class));
