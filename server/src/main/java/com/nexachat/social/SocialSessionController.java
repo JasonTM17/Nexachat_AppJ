@@ -169,7 +169,7 @@ public class SocialSessionController {
                        @RequestBody(required = false) LogoutRequest body,
                        HttpServletRequest httpRequest,
                        HttpServletResponse httpResponse) {
-        httpResponse.addHeader(HttpHeaders.SET_COOKIE, clearRefreshCookie(httpRequest).toString());
+        httpResponse.setHeader(HttpHeaders.SET_COOKIE, clearRefreshCookieHeader(httpRequest));
         if (principal == null) {
             throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
         }
@@ -179,6 +179,11 @@ public class SocialSessionController {
         if (refreshToken != null && !refreshToken.isBlank()) {
             authService.logout(principal.userId(), refreshToken);
         }
+    }
+
+    /** Builds the Set-Cookie header value that clears the Social refresh cookie immediately. */
+    public static String clearRefreshCookieHeader(HttpServletRequest request) {
+        return clearRefreshCookie(request).toString();
     }
 
     private ResponseCookie buildRefreshCookie(String refreshToken, HttpServletRequest request) {
@@ -194,7 +199,7 @@ public class SocialSessionController {
                 .build();
     }
 
-    private ResponseCookie clearRefreshCookie(HttpServletRequest request) {
+    private static ResponseCookie clearRefreshCookie(HttpServletRequest request) {
         return ResponseCookie.from(REFRESH_COOKIE_NAME, "")
                 .httpOnly(true)
                 .secure(isSecureRequest(request))

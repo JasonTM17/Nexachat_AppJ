@@ -1,7 +1,9 @@
 package com.nexachat.config;
 
+import com.nexachat.social.SocialSessionController;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.lang.NonNull;
 import org.springframework.stereotype.Component;
 import org.springframework.web.filter.OncePerRequestFilter;
@@ -43,6 +45,14 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         String uri = request.getRequestURI();
         if (uri != null && (uri.startsWith(AUTH_PREFIX) || uri.startsWith(SOCIAL_SESSION_PREFIX))) {
             response.setHeader("Cache-Control", "no-store");
+        }
+        // Clear the Social HttpOnly cookie on explicit web logout even if the caller's
+        // access token has already expired (so the security filter returns 401 before the controller).
+        if ("POST".equalsIgnoreCase(request.getMethod())
+                && "/api/social/v1/session/logout".equals(uri)
+                && SocialSessionController.CLIENT_HEADER_VALUE.equals(
+                        request.getHeader(SocialSessionController.CLIENT_HEADER))) {
+            response.setHeader(HttpHeaders.SET_COOKIE, SocialSessionController.clearRefreshCookieHeader(request));
         }
         filterChain.doFilter(request, response);
     }

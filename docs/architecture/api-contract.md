@@ -1831,6 +1831,13 @@ bootstrap route exists only under the canonical prefix:
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
 | `GET /api/social/v1/config` | public | — | `200` `{webEnabled, videoUploadsEnabled, announcement?}` with `Cache-Control: no-store`; `announcement` is `null` or `{titleVi, bodyVi, titleEn, bodyEn}` | — |
+| `POST /api/social/v1/session/login` | public | `LoginRequest` | `200` `AuthResponse` + `Set-Cookie: nexachat_social_rt` (`HttpOnly`, `SameSite=Strict`, `Path=/api/social/v1/session`) | as `/api/v1/auth/login` · `SOCIAL_FEATURE_DISABLED` 403 |
+| `POST /api/social/v1/session/register` | public | `RegisterRequest` | `201` `AuthResponse` + `Set-Cookie: nexachat_social_rt` | as `/api/v1/auth/register` · `SOCIAL_FEATURE_DISABLED` 403 |
+| `POST /api/social/v1/session/register/email` | public | `EmailRegisterRequest` | `201` `AuthResponse` + `Set-Cookie: nexachat_social_rt` | as `/api/v1/auth/register/email` · `SOCIAL_FEATURE_DISABLED` 403 |
+| `POST /api/social/v1/session/google` | public | `GoogleSignInRequest` | `200`/`201` `AuthResponse` + `Set-Cookie: nexachat_social_rt` | as `/api/v1/auth/google` · `SOCIAL_FEATURE_DISABLED` 403 |
+| `POST /api/social/v1/session/refresh` | public | `RefreshRequest?` or `nexachat_social_rt` cookie (`X-NexaChat-Social-Client: web`) | `200` `AuthResponse` + rotated `Set-Cookie` | as `/api/v1/auth/refresh` · `VALIDATION_FAILED` 400 · `SOCIAL_FEATURE_DISABLED` 403 |
+| `POST /api/social/v1/session/restore` | public + `X-NexaChat-Social-Client: web` | `nexachat_social_rt` cookie | `200` `AuthResponse` + rotated `Set-Cookie` or `204` empty (clears stale cookie) | `FORBIDDEN` 403 · `SOCIAL_FEATURE_DISABLED` 403 |
+| `POST /api/social/v1/session/logout` | Bearer | `LogoutRequest?` or `nexachat_social_rt` cookie | `204` empty + clears `nexachat_social_rt` (`Max-Age=0`) | `UNAUTHORIZED` 401 |
 
 Runtime gates are server-enforced rather than client-only. When the web Social
 switch is off, every `/api/social/v1/**` route except the public config route

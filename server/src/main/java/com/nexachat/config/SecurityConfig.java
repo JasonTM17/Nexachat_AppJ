@@ -116,8 +116,7 @@ public class SecurityConfig {
                                 "/api/social/v1/session/register/email",
                                 "/api/social/v1/session/google",
                                 "/api/social/v1/session/refresh",
-                                "/api/social/v1/session/restore",
-                                "/api/social/v1/session/logout").permitAll()
+                                "/api/social/v1/session/restore").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
                         // The Social bootstrap is anonymous by design: the page
                         // must learn whether the surface is enabled before it
