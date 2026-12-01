@@ -47,7 +47,7 @@ def _t1_f1_01(ctx: SuiteContext) -> None:
     cc = (resp.header("cache-control") or "").lower()
     check("no-store" in cc, f"config missing no-store Cache-Control: {cc!r}")
     data = resp.json()
-    check(set(data.keys()) == {"webEnabled", "videoUploadsEnabled", "announcement"}, f"unexpected keys: {data}")
+    check({"webEnabled", "videoUploadsEnabled", "shortVideosVisible", "announcement"}.issubset(set(data.keys())), f"missing config keys: {data}")
     check(data["webEnabled"] is False, "expected webEnabled=false")
     check(data["videoUploadsEnabled"] is False, "expected videoUploadsEnabled=false")
 

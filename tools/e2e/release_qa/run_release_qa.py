@@ -26,6 +26,11 @@ if str(REPO_ROOT) not in sys.path:
 if str(E2E_ROOT) not in sys.path:
     sys.path.insert(0, str(E2E_ROOT))
 
+if hasattr(sys.stdout, "reconfigure"):
+    sys.stdout.reconfigure(encoding="utf-8", errors="replace")
+if hasattr(sys.stderr, "reconfigure"):
+    sys.stderr.reconfigure(encoding="utf-8", errors="replace")
+
 from tools.e2e.release_qa import (  # noqa: E402
     FEATURE_NAMES,
     BlockedCapability,
