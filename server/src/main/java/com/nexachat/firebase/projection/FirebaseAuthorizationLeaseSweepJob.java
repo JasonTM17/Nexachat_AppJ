@@ -1,8 +1,11 @@
 package com.nexachat.firebase.projection;
 
 import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.firebase.client.FirebaseProviderException;
 import com.nexachat.firebase.client.FirebaseRtdbClient;
 import com.nexachat.user.UserRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.scheduling.annotation.Scheduled;
 
@@ -11,6 +14,8 @@ import java.util.UUID;
 
 /** Bounded sweeps for expired RTDB bridge, membership, typing, and presence leases. */
 public class FirebaseAuthorizationLeaseSweepJob {
+
+    private static final Logger log = LoggerFactory.getLogger(FirebaseAuthorizationLeaseSweepJob.class);
 
     static final int PAGE_SIZE = 100;
     static final int CHILD_BATCH_SIZE = 100;
@@ -38,7 +43,11 @@ public class FirebaseAuthorizationLeaseSweepJob {
     @Scheduled(fixedDelayString = "${nexachat.firebase.projection.lease-sweep-interval-ms:60000}",
             initialDelayString = "${nexachat.firebase.projection.lease-sweep-initial-delay-ms:15000}")
     public void scheduledSweep() {
-        sweepOneBatch();
+        try {
+            sweepOneBatch();
+        } catch (FirebaseProviderException exception) {
+            log.warn("Firebase lease sweep skipped: {}", exception.getMessage());
+        }
     }
 
     /** Runs one keyset page, keeping work bounded and safe to repeat after restart. */
