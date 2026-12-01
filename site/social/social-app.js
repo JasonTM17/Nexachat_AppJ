@@ -362,6 +362,7 @@ let uiEpoch = 0;
 let surfaceState = 'loading';
 let featureConfig = null;
 let configRequest = 0;
+let initialRestoreAttempted = false;
 let postDraft = null;
 let env = {};
 
@@ -574,7 +575,7 @@ function toggleTheme() {
   updateThemeToggleUi();
 }
 
-async function bootstrapConfig() {
+async function bootstrapConfig({ attemptRestore = false } = {}) {
   const request = ++configRequest;
   const config = await fetchSocialConfig(env.fetch).catch(() => null);
   // An earlier refresh can finish after the current tab's config read.
@@ -583,6 +584,21 @@ async function bootstrapConfig() {
   }
   const wasPaused = featureConfig?.shortVideosVisible === false;
   featureConfig = config;
+  if (config && config.webEnabled && attemptRestore && !initialRestoreAttempted && !account) {
+    initialRestoreAttempted = true;
+    const restored = await client.restoreSession().catch(() => null);
+    if (request !== configRequest) {
+      return;
+    }
+    surfaceState = 'enabled';
+    if (restored && restored.user && !account) {
+      await completeSignIn(restored, { justRegistered: false });
+      return;
+    }
+    applySurfaceState();
+    applyLanguage();
+    return;
+  }
   if (config) {
     surfaceState = config.webEnabled ? 'enabled' : 'disabled';
   } else {
@@ -3112,6 +3128,10 @@ function clearSearch() {
 export function initSocialApp(overrides = {}) {
   notesPanel?.setEnabled(false);
   shortVideos?.setEnabled(false);
+  initialRestoreAttempted = false;
+  surfaceState = 'loading';
+  featureConfig = null;
+  account = null;
   env = {
     document: overrides.document || globalThis.document,
     window: overrides.window || globalThis.window,
@@ -3438,7 +3458,7 @@ export function initSocialApp(overrides = {}) {
   applySurfaceState();
   applyLanguage();
   setStatus(els.feedStatus, '');
-  return bootstrapConfig();
+  return bootstrapConfig({ attemptRestore: true });
 }
 
 if (typeof globalThis.document !== 'undefined' && globalThis.document.getElementById('login-form')) {

@@ -11,15 +11,19 @@
   "rewrites": [
     {
       "source": "/api/social/v1/session/login",
-      "destination": "https://api.nexachat.io.vn/api/v1/auth/login"
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/login"
     },
     {
       "source": "/api/social/v1/session/refresh",
-      "destination": "https://api.nexachat.io.vn/api/v1/auth/refresh"
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/refresh"
+    },
+    {
+      "source": "/api/social/v1/session/restore",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/restore"
     },
     {
       "source": "/api/social/v1/session/logout",
-      "destination": "https://api.nexachat.io.vn/api/v1/auth/logout"
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/logout"
     },
     {
       "source": "/api/social/v1/session/register/email-code",
@@ -27,11 +31,11 @@
     },
     {
       "source": "/api/social/v1/session/register/email",
-      "destination": "https://api.nexachat.io.vn/api/v1/auth/register/email"
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/register/email"
     },
     {
       "source": "/api/social/v1/session/register",
-      "destination": "https://api.nexachat.io.vn/api/v1/auth/register"
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/register"
     },
     {
       "source": "/api/social/v1/session/password-reset/request",
@@ -47,7 +51,7 @@
     },
     {
       "source": "/api/social/v1/session/google",
-      "destination": "https://api.nexachat.io.vn/api/v1/auth/google"
+      "destination": "https://api.nexachat.io.vn/api/social/v1/session/google"
     },
     {
       "source": "/api/social/v1/account/me",

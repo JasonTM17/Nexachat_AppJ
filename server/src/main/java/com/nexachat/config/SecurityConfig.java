@@ -110,7 +110,14 @@ public class SecurityConfig {
                                 "/api/v1/account-deletion/request",
                                 "/api/v1/account-deletion/confirm",
                                 "/api/v1/auth/google",
-                                "/api/v1/auth/google/nonce").permitAll()
+                                "/api/v1/auth/google/nonce",
+                                "/api/social/v1/session/login",
+                                "/api/social/v1/session/register",
+                                "/api/social/v1/session/register/email",
+                                "/api/social/v1/session/google",
+                                "/api/social/v1/session/refresh",
+                                "/api/social/v1/session/restore",
+                                "/api/social/v1/session/logout").permitAll()
                         .requestMatchers("/actuator/health", "/actuator/health/**", "/error").permitAll()
                         // The Social bootstrap is anonymous by design: the page
                         // must learn whether the surface is enabled before it

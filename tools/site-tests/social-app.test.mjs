@@ -374,6 +374,9 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     if (url === '/api/social/v1/config') {
       return jsonRes(200, config);
     }
+    if (url === '/api/social/v1/session/restore') {
+      return new Response(null, { status: 204 });
+    }
     return jsonRes(404, { error: { code: 'NOT_FOUND' } });
   };
 
@@ -1664,4 +1667,41 @@ test('inline card/comment feedback, sign-in validation/password retention, filte
   h.doc.getElementById('post-submit').click();
   await flush();
   assert.equal(composerStatus.dataset.statusKey, 'postPublishedFiltered');
+});
+
+test('initSocialApp restores active session automatically when /session/restore returns 200', async () => {
+  const userId = '11111111-1111-1111-1111-111111111111';
+  const h = makeHarness({
+    handler: async (url) => {
+      if (url === '/api/social/v1/session/restore') {
+        return jsonRes(200, {
+          user: { id: userId, displayName: 'Minh Anh', avatarUrl: null },
+          accessToken: 'restored-access',
+          accessTokenExpiresIn: 900,
+          refreshToken: 'restored-refresh',
+        });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: [], nextCursor: null });
+      }
+      if (url === '/api/social/v1/notes') {
+        return jsonRes(200, { notesEnabled: false, selfNote: null, notes: [] });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, { id: userId, displayName: 'Minh Anh', email: 'minh.anh@example.com', emailVerified: true });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  await flush();
+
+  assert.equal(h.doc.getElementById('workspace').hidden, false);
+  assert.equal(h.doc.getElementById('signed-out-panel').hidden, true);
+  assert.equal(h.doc.getElementById('app-link-banner').hidden, true);
+  assert.equal(h.doc.getElementById('session-user').textContent, 'Minh Anh');
+  const restoreReq = h.requests.find((r) => r.url === '/api/social/v1/session/restore');
+  assert.ok(restoreReq);
+  assert.equal(restoreReq.init.credentials, 'same-origin');
+  assert.equal(restoreReq.init.headers['X-NexaChat-Social-Client'], 'web');
 });

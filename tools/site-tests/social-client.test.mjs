@@ -56,11 +56,13 @@ test('login uses the same-origin session path without a bearer and stores nothin
 
   assert.equal(calls[0].url, '/api/social/v1/session/login');
   assert.equal(calls[0].url.startsWith('/api/social/v1/'), true);
-  assert.equal(calls[0].init.credentials, 'omit');
+  assert.equal(calls[0].init.credentials, 'same-origin');
+  assert.equal(calls[0].init.headers['X-NexaChat-Social-Client'], 'web');
   assert.equal(calls[0].init.cache, 'no-store');
   assert.equal(calls[0].init.redirect, 'error');
   assert.equal(calls[0].init.headers.Authorization, undefined);
   assert.equal(calls[1].url, '/api/social/v1/posts?limit=20');
+  assert.equal(calls[1].init.credentials, 'omit');
   assert.equal(calls[1].init.headers.Authorization, 'Bearer access-1');
 
   const source = readFileSync(new URL('../../site/social/social-client.js', import.meta.url), 'utf8');
@@ -622,9 +624,71 @@ test('public signup, password reset, and authenticated account-linking methods t
   await client.linkGoogle('fake-id-token', linkNonce.nonce, 'pw');
   await client.unlinkGoogle('pw');
 
+  const cookieSessionPaths = new Set([
+    '/api/social/v1/session/login',
+    '/api/social/v1/session/register',
+    '/api/social/v1/session/register/email',
+    '/api/social/v1/session/google',
+    '/api/social/v1/session/refresh',
+    '/api/social/v1/session/restore',
+    '/api/social/v1/session/logout',
+  ]);
   for (const call of calls) {
-    assert.equal(call.init.credentials, 'omit');
+    if (cookieSessionPaths.has(call.url)) {
+      assert.equal(call.init.credentials, 'same-origin', `${call.url} must allow same-origin cookie`);
+      assert.equal(call.init.headers['X-NexaChat-Social-Client'], 'web');
+    } else {
+      assert.equal(call.init.credentials, 'omit', `${call.url} must omit credentials`);
+    }
     assert.equal(call.init.cache, 'no-store');
     assert.equal(call.init.redirect, 'error');
   }
+});
+
+test('restoreSession silently ignores 204, establishes session on 200, and drops stale races', async () => {
+  const emptyClient = createSocialClient(async (url, init) => {
+    assert.equal(url, '/api/social/v1/session/restore');
+    assert.equal(init.credentials, 'same-origin');
+    assert.equal(init.headers['X-NexaChat-Social-Client'], 'web');
+    assert.match(init.headers['Idempotency-Key'], /^[0-9a-f-]{36}$/i);
+    return new Response(null, { status: 204 });
+  });
+  assert.equal(await emptyClient.restoreSession(), null);
+
+  const calls = [];
+  const restoreClient = createSocialClient(async (url, init) => {
+    calls.push({ url, init });
+    if (url === '/api/social/v1/session/restore') {
+      return jsonResponse(200, authPayload('restored-acc', 'restored-ref'));
+    }
+    return jsonResponse(200, { items: [], nextCursor: null });
+  });
+  const restored = await restoreClient.restoreSession();
+  assert.equal(restored.user.displayName, 'Test User');
+  await restoreClient.request('/posts?limit=20');
+  assert.equal(calls[1].init.credentials, 'omit');
+  assert.equal(calls[1].init.headers.Authorization, 'Bearer restored-acc');
+
+  const restoreGate = deferred();
+  let restoreStarted;
+  const restoreIsStarted = new Promise((resolve) => {
+    restoreStarted = resolve;
+  });
+  const raceClient = createSocialClient(async (url) => {
+    if (url === '/api/social/v1/session/restore') {
+      restoreStarted();
+      await restoreGate.promise;
+      return jsonResponse(200, authPayload('stale-acc', 'stale-ref'));
+    }
+    if (url === '/api/social/v1/session/login') {
+      return jsonResponse(200, authPayload('fresh-acc', 'fresh-ref'));
+    }
+    return jsonResponse(200, { items: [], nextCursor: null });
+  });
+  const pendingRestore = raceClient.restoreSession();
+  await restoreIsStarted;
+  await raceClient.login('user@example.com', 'secret');
+  restoreGate.resolve();
+  assert.equal(await pendingRestore, null);
+  assert.equal((await raceClient.restoreSession()).user.displayName, 'Test User');
 });

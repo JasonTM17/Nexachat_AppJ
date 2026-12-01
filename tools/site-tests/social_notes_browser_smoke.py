@@ -99,6 +99,9 @@ class NotesFixture:
         if suffix == "/config":
             self.fulfill(route, {"webEnabled": True, "videoUploadsEnabled": True})
             return
+        if suffix == "/session/restore":
+            route.fulfill(status=204)
+            return
         if suffix == "/session/login":
             role = request.post_data_json["identifier"]
             self.fulfill(route, {

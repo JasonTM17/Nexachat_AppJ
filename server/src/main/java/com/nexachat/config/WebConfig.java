@@ -44,7 +44,7 @@ public class WebConfig implements WebMvcConfigurer {
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
         registry.addInterceptor(rateLimitInterceptor)
-                .addPathPatterns("/api/v1/auth/**", "/api/v1/account-deletion/**",
+                .addPathPatterns("/api/v1/auth/**", "/api/social/v1/session/**", "/api/v1/account-deletion/**",
                         "/api/v1/users/me/email", "/api/v1/users/me/email/verify");
         registry.addInterceptor(userSearchRateLimitInterceptor)
                 .addPathPatterns("/api/v1/users/search");
@@ -59,6 +59,6 @@ public class WebConfig implements WebMvcConfigurer {
         // surface is disabled. /api/v1/feed is deliberately not listed.
         registry.addInterceptor(socialFeatureInterceptor)
                 .addPathPatterns("/api/social/v1/**")
-                .excludePathPatterns("/api/social/v1/config");
+                .excludePathPatterns("/api/social/v1/config", "/api/social/v1/session/logout");
     }
 }

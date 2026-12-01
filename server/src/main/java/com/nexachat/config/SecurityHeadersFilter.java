@@ -30,6 +30,7 @@ import org.springframework.web.filter.OncePerRequestFilter;
 public class SecurityHeadersFilter extends OncePerRequestFilter {
 
     private static final String AUTH_PREFIX = "/api/v1/auth/";
+    private static final String SOCIAL_SESSION_PREFIX = "/api/social/v1/session/";
 
     @Override
     protected void doFilterInternal(@NonNull HttpServletRequest request,
@@ -39,7 +40,8 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("X-Frame-Options", "DENY");
         response.setHeader("Referrer-Policy", "no-referrer");
-        if (request.getRequestURI() != null && request.getRequestURI().startsWith(AUTH_PREFIX)) {
+        String uri = request.getRequestURI();
+        if (uri != null && (uri.startsWith(AUTH_PREFIX) || uri.startsWith(SOCIAL_SESSION_PREFIX))) {
             response.setHeader("Cache-Control", "no-store");
         }
         filterChain.doFilter(request, response);

@@ -1,4 +1,5 @@
 const API = '/api/social/v1';
+const SOCIAL_CLIENT_HEADER = { 'X-NexaChat-Social-Client': 'web' };
 
 export class SocialApiError extends Error {
   constructor(status, payload, message) {
@@ -169,9 +170,12 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     refreshInFlight = null;
     const response = await fetchImpl(`${API}${path}`, {
       method: 'POST',
-      headers: { 'Content-Type': 'application/json' },
+      headers: {
+        'Content-Type': 'application/json',
+        ...SOCIAL_CLIENT_HEADER,
+      },
       body: JSON.stringify(body),
-      credentials: 'omit',
+      credentials: 'same-origin',
       cache: 'no-store',
       redirect: 'error',
     });
@@ -187,6 +191,40 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     }
     storeSession(payload);
     return { user: payload.user || null, newAccount: Boolean(payload.newAccount) };
+  }
+
+  async function restoreSession() {
+    if (session) {
+      return { user: session.user || null, newAccount: false };
+    }
+    const restoreGeneration = generation;
+    let response;
+    try {
+      response = await fetchImpl(`${API}/session/restore`, {
+        method: 'POST',
+        headers: {
+          'Idempotency-Key': randomIdempotencyKey(),
+          ...SOCIAL_CLIENT_HEADER,
+        },
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+      });
+    } catch {
+      return null;
+    }
+    if (response.status === 204 || !response.ok) {
+      return null;
+    }
+    const payload = await readPayload(response, false);
+    if (generation !== restoreGeneration) {
+      return null;
+    }
+    if (!payload || !payload.accessToken || !payload.refreshToken) {
+      return null;
+    }
+    storeSession(payload);
+    return { user: payload.user || null, newAccount: false };
   }
 
   async function publicPost(path, body) {
@@ -293,9 +331,10 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
               headers: {
                 'Content-Type': 'application/json',
                 'Idempotency-Key': randomIdempotencyKey(),
+                ...SOCIAL_CLIENT_HEADER,
               },
               body: JSON.stringify({ refreshToken: capturedRefreshToken }),
-              credentials: 'omit',
+              credentials: 'same-origin',
               cache: 'no-store',
               redirect: 'error',
             });
@@ -425,9 +464,10 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
         headers: {
           'Content-Type': 'application/json',
           Authorization: `Bearer ${captured.accessToken}`,
+          ...SOCIAL_CLIENT_HEADER,
         },
         body: JSON.stringify({ refreshToken: captured.refreshToken }),
-        credentials: 'omit',
+        credentials: 'same-origin',
         cache: 'no-store',
         redirect: 'error',
       });
@@ -439,6 +479,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
 
   return {
     login,
+    restoreSession,
     logout,
     request,
     requestFile,
