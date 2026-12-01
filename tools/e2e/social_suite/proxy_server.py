@@ -55,16 +55,17 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
     query = f"?{parsed.query}" if parsed.query else ""
 
     exact_map = {
-        "/api/social/v1/session/login": "/api/v1/auth/login",
-        "/api/social/v1/session/refresh": "/api/v1/auth/refresh",
-        "/api/social/v1/session/logout": "/api/v1/auth/logout",
+        "/api/social/v1/session/login": "/api/social/v1/session/login",
+        "/api/social/v1/session/refresh": "/api/social/v1/session/refresh",
+        "/api/social/v1/session/restore": "/api/social/v1/session/restore",
+        "/api/social/v1/session/logout": "/api/social/v1/session/logout",
         "/api/social/v1/session/register/email-code": "/api/v1/auth/register/email-code",
-        "/api/social/v1/session/register/email": "/api/v1/auth/register/email",
-        "/api/social/v1/session/register": "/api/v1/auth/register",
+        "/api/social/v1/session/register/email": "/api/social/v1/session/register/email",
+        "/api/social/v1/session/register": "/api/social/v1/session/register",
         "/api/social/v1/session/password-reset/request": "/api/v1/auth/password-reset/request",
         "/api/social/v1/session/password-reset/confirm": "/api/v1/auth/password-reset/confirm",
         "/api/social/v1/session/google/nonce": "/api/v1/auth/google/nonce",
-        "/api/social/v1/session/google": "/api/v1/auth/google",
+        "/api/social/v1/session/google": "/api/social/v1/session/google",
         "/api/social/v1/account/me": "/api/v1/users/me",
         "/api/social/v1/account/phone": "/api/v1/users/me/phone",
         "/api/social/v1/account/email": "/api/v1/users/me/email",

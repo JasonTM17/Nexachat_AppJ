@@ -67,9 +67,10 @@ from tools.e2e.social_suite.tier4_browser_e2e import _expected_avatar_tone, _t4_
 
 class TestProxyRewritesAndHeaders(unittest.TestCase):
     def test_session_and_report_rewrites(self) -> None:
-        self.assertEqual(rewrite_api_path("/api/social/v1/session/login"), "/api/v1/auth/login")
-        self.assertEqual(rewrite_api_path("/api/social/v1/session/refresh"), "/api/v1/auth/refresh")
-        self.assertEqual(rewrite_api_path("/api/social/v1/session/logout"), "/api/v1/auth/logout")
+        self.assertEqual(rewrite_api_path("/api/social/v1/session/login"), "/api/social/v1/session/login")
+        self.assertEqual(rewrite_api_path("/api/social/v1/session/refresh"), "/api/social/v1/session/refresh")
+        self.assertEqual(rewrite_api_path("/api/social/v1/session/restore"), "/api/social/v1/session/restore")
+        self.assertEqual(rewrite_api_path("/api/social/v1/session/logout"), "/api/social/v1/session/logout")
         self.assertEqual(rewrite_api_path("/api/social/v1/reports"), "/api/v1/reports")
 
     def test_social_subtrees_preserve_query_and_block_wildcards(self) -> None:

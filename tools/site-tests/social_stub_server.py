@@ -201,16 +201,36 @@ class Handler(SimpleHTTPRequestHandler):
             return {}
         return json.loads(self.rfile.read(length).decode("utf-8"))
 
-    def send_json(self, status, value):
+    def read_session_cookie(self):
+        raw = self.headers.get("Cookie") or ""
+        for part in raw.split(";"):
+            k, _, v = part.strip().partition("=")
+            if k == "nexachat_social_rt":
+                return v.strip()
+        return ""
+
+    def set_session_cookie_header(self, refresh_token):
+        return f"nexachat_social_rt={refresh_token}; Path=/api/social/v1/session; HttpOnly; SameSite=Strict; Max-Age=1209600"
+
+    def clear_session_cookie_header(self):
+        return "nexachat_social_rt=; Path=/api/social/v1/session; HttpOnly; SameSite=Strict; Max-Age=0"
+
+    def send_json(self, status, value, extra_headers=None):
         raw = json.dumps(value).encode("utf-8")
         self.send_response(status)
         self.send_header("Content-Type", "application/json")
         self.send_header("Content-Length", str(len(raw)))
+        if extra_headers:
+            for k, v in extra_headers:
+                self.send_header(k, v)
         self.end_headers()
         self.wfile.write(raw)
 
-    def send_empty(self, status):
+    def send_empty(self, status, extra_headers=None):
         self.send_response(status)
+        if extra_headers:
+            for k, v in extra_headers:
+                self.send_header(k, v)
         self.end_headers()
 
     def send_video_bytes(self, data):
@@ -330,7 +350,7 @@ class Handler(SimpleHTTPRequestHandler):
             access = "access-" + user["id"][:8]
             refresh = "refresh-" + user["id"][:8]
             tokens[access] = user
-            self.send_json(200, auth_payload(user, access, refresh))
+            self.send_json(200, auth_payload(user, access, refresh), [("Set-Cookie", self.set_session_cookie_header(refresh))])
             return
         if path == "/api/social/v1/session/register/email-code":
             email = (data.get("email") or "").strip().lower()
@@ -369,7 +389,7 @@ class Handler(SimpleHTTPRequestHandler):
             access = "access-" + new_user["id"][:8]
             refresh = "refresh-" + new_user["id"][:8]
             tokens[access] = new_user
-            self.send_json(201, auth_payload(new_user, access, refresh))
+            self.send_json(201, auth_payload(new_user, access, refresh), [("Set-Cookie", self.set_session_cookie_header(refresh))])
             return
         if path == "/api/social/v1/session/register":
             phone = (data.get("phone") or "").strip()
@@ -395,7 +415,7 @@ class Handler(SimpleHTTPRequestHandler):
             access = "access-" + new_user["id"][:8]
             refresh = "refresh-" + new_user["id"][:8]
             tokens[access] = new_user
-            self.send_json(201, auth_payload(new_user, access, refresh))
+            self.send_json(201, auth_payload(new_user, access, refresh), [("Set-Cookie", self.set_session_cookie_header(refresh))])
             return
         if path == "/api/social/v1/session/password-reset/request":
             key = (data.get("email") or data.get("phone") or "").strip().lower()
@@ -443,26 +463,43 @@ class Handler(SimpleHTTPRequestHandler):
             access = "access-" + user["id"][:8]
             refresh = "refresh-" + user["id"][:8]
             tokens[access] = user
-            self.send_json(201 if created else 200, auth_payload(user, access, refresh))
+            self.send_json(201 if created else 200, auth_payload(user, access, refresh), [("Set-Cookie", self.set_session_cookie_header(refresh))])
             return
-        if path == "/api/social/v1/session/refresh":
+        if path == "/api/social/v1/session/restore":
+            cookie_rt = self.read_session_cookie()
+            if not cookie_rt:
+                self.send_empty(204)
+                return
             user = next(
-                (item for item in USERS.values() if data.get("refreshToken") == "refresh-" + item["id"][:8]),
+                (item for item in USERS.values() if cookie_rt == "refresh-" + item["id"][:8]),
                 None,
             )
             if not user:
-                self.send_json(401, {"error": {"code": "UNAUTHORIZED"}})
+                self.send_empty(204, [("Set-Cookie", self.clear_session_cookie_header())])
                 return
             access = "access-{}-{}".format(user["id"][:8], len(tokens) + 1)
             tokens[access] = user
-            self.send_json(200, auth_payload(user, access, data.get("refreshToken")))
+            self.send_json(200, auth_payload(user, access, cookie_rt), [("Set-Cookie", self.set_session_cookie_header(cookie_rt))])
+            return
+        if path == "/api/social/v1/session/refresh":
+            rt = data.get("refreshToken") or self.read_session_cookie()
+            user = next(
+                (item for item in USERS.values() if rt == "refresh-" + item["id"][:8]),
+                None,
+            )
+            if not user:
+                self.send_json(401, {"error": {"code": "UNAUTHORIZED"}}, [("Set-Cookie", self.clear_session_cookie_header())])
+                return
+            access = "access-{}-{}".format(user["id"][:8], len(tokens) + 1)
+            tokens[access] = user
+            self.send_json(200, auth_payload(user, access, rt), [("Set-Cookie", self.set_session_cookie_header(rt))])
             return
 
         user = self.actor()
         if not user:
             return
         if path == "/api/social/v1/session/logout":
-            self.send_empty(204)
+            self.send_empty(204, [("Set-Cookie", self.clear_session_cookie_header())])
             return
         if path == "/api/social/v1/account/email/verify":
             code = (data.get("code") or "").strip()

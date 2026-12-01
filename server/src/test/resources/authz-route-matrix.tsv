@@ -231,3 +231,10 @@ GET	/api/v1/admin/feed/assignees	ADMIN_STAFF	admin_staff	rest-229
 PATCH	/api/v1/admin/feed/reports/{reportId}/assignment	ADMIN_STAFF	admin_staff	rest-230
 POST	/api/v1/admin/feed/reports/{reportId}/note/hide	ADMIN_STAFF	admin_staff	rest-231
 POST	/api/v1/admin/feed/reports/{reportId}/note/unhide	ADMIN_STAFF	admin_staff	rest-232
+POST	/api/social/v1/session/login	PUBLIC_AUTH	public_auth	rest-233
+POST	/api/social/v1/session/register	PUBLIC_AUTH	public_auth	rest-234
+POST	/api/social/v1/session/register/email	PUBLIC_AUTH	public_auth	rest-235
+POST	/api/social/v1/session/google	PUBLIC_AUTH	public_auth	rest-236
+POST	/api/social/v1/session/refresh	PUBLIC_AUTH	public_auth	rest-237
+POST	/api/social/v1/session/restore	PUBLIC_AUTH	public_auth	rest-238
+POST	/api/social/v1/session/logout	AUTHENTICATED	authenticated_self	rest-239

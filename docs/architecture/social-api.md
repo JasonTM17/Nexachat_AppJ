@@ -42,9 +42,10 @@ shortcuts; these are proxy mappings, not extra Spring controller prefixes:
 
 | Browser same-origin path | Backend path |
 | --- | --- |
-| `/api/social/v1/session/login` | `/api/v1/auth/login` |
-| `/api/social/v1/session/refresh` | `/api/v1/auth/refresh` |
-| `/api/social/v1/session/logout` | `/api/v1/auth/logout` |
+| `/api/social/v1/session/login` | `/api/social/v1/session/login` |
+| `/api/social/v1/session/refresh` | `/api/social/v1/session/refresh` |
+| `/api/social/v1/session/restore` | `/api/social/v1/session/restore` |
+| `/api/social/v1/session/logout` | `/api/social/v1/session/logout` |
 | `/api/social/v1/reports` | `/api/v1/reports` |
 | `/api/social/v1/config` | `/api/social/v1/config` |
 | `/api/social/v1/authors/:path*` | `/api/social/v1/authors/:path*` |
@@ -142,8 +143,12 @@ curl -X POST https://nexachat.io.vn/api/social/v1/session/login \
 
 `identifier` may be a phone number or verified email. The response is the
 existing `AuthResponse`: user display identity, `accessToken`,
-`accessTokenExpiresIn`, `refreshToken`, and client policy fields. The web
-client keeps both tokens in module memory only.
+`accessTokenExpiresIn`, `refreshToken`, and client policy fields, paired with an
+`HttpOnly; SameSite=Strict; Path=/api/social/v1/session` refresh cookie (`nexachat_social_rt`)
+so full-page navigation or reload can silently restore the session via
+`POST /api/social/v1/session/restore` (`X-NexaChat-Social-Client: web`, returning
+`204 No Content` when absent). Access tokens live in module memory only, never in
+web storage or `document.cookie`.
 
 ```sh
 curl -X POST https://nexachat.io.vn/api/social/v1/session/refresh \

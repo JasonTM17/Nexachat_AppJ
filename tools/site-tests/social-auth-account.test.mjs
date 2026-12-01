@@ -304,6 +304,9 @@ function makeHarness({ hash = '', handler, acquireGoogleIdToken } = {}) {
     if (url === '/api/social/v1/config') {
       return jsonRes(200, { webEnabled: true, videoUploadsEnabled: true, announcement: null });
     }
+    if (url === '/api/social/v1/session/restore') {
+      return new Response(null, { status: 204 });
+    }
     if (url === '/api/social/v1/account/identities') {
       return jsonRes(200, { identities: [] });
     }
