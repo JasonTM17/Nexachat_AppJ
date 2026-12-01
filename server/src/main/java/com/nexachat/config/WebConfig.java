@@ -7,6 +7,7 @@ import com.nexachat.contact.ContactAddRateLimitInterceptor;
 import com.nexachat.user.UserSearchRateLimitInterceptor;
 import com.nexachat.message.MessageRateLimitInterceptor;
 import com.nexachat.social.SocialFeatureInterceptor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.config.annotation.WebMvcConfigurer;
@@ -27,7 +28,7 @@ public class WebConfig implements WebMvcConfigurer {
     private final MessageRateLimitInterceptor messageRateLimitInterceptor;
     private final SensitiveCredentialRateLimitInterceptor sensitiveCredentialRateLimitInterceptor;
     private final SocialFeatureInterceptor socialFeatureInterceptor;
-    private final GoogleSignInGateInterceptor googleSignInGateInterceptor;
+    private final ObjectProvider<GoogleSignInGateInterceptor> googleSignInGateInterceptor;
 
     public WebConfig(RateLimitInterceptor rateLimitInterceptor,
                      UserSearchRateLimitInterceptor userSearchRateLimitInterceptor,
@@ -35,7 +36,7 @@ public class WebConfig implements WebMvcConfigurer {
                      MessageRateLimitInterceptor messageRateLimitInterceptor,
                      SensitiveCredentialRateLimitInterceptor sensitiveCredentialRateLimitInterceptor,
                      SocialFeatureInterceptor socialFeatureInterceptor,
-                     GoogleSignInGateInterceptor googleSignInGateInterceptor) {
+                     ObjectProvider<GoogleSignInGateInterceptor> googleSignInGateInterceptor) {
         this.rateLimitInterceptor = rateLimitInterceptor;
         this.userSearchRateLimitInterceptor = userSearchRateLimitInterceptor;
         this.contactAddRateLimitInterceptor = contactAddRateLimitInterceptor;
@@ -47,10 +48,10 @@ public class WebConfig implements WebMvcConfigurer {
 
     @Override
     public void addInterceptors(InterceptorRegistry registry) {
-        registry.addInterceptor(googleSignInGateInterceptor)
+        googleSignInGateInterceptor.ifAvailable(interceptor -> registry.addInterceptor(interceptor)
                 .addPathPatterns("/api/v1/auth/google", "/api/v1/auth/google/nonce",
                         "/api/v1/auth/identities", "/api/v1/auth/identities/google",
-                        "/api/v1/auth/identities/google/nonce");
+                        "/api/v1/auth/identities/google/nonce"));
         registry.addInterceptor(rateLimitInterceptor)
                 .addPathPatterns("/api/v1/auth/**", "/api/social/v1/session/**", "/api/v1/account-deletion/**",
                         "/api/v1/users/me/email", "/api/v1/users/me/email/verify");

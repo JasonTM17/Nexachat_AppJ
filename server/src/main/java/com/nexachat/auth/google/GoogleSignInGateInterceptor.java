@@ -2,6 +2,7 @@ package com.nexachat.auth.google;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.stereotype.Component;
 import org.springframework.web.servlet.HandlerInterceptor;
 
@@ -13,15 +14,15 @@ import org.springframework.web.servlet.HandlerInterceptor;
 @Component
 public class GoogleSignInGateInterceptor implements HandlerInterceptor {
 
-    private final GoogleSignInService googleSignInService;
+    private final ObjectProvider<GoogleSignInService> googleSignInService;
 
-    public GoogleSignInGateInterceptor(GoogleSignInService googleSignInService) {
+    public GoogleSignInGateInterceptor(ObjectProvider<GoogleSignInService> googleSignInService) {
         this.googleSignInService = googleSignInService;
     }
 
     @Override
     public boolean preHandle(HttpServletRequest request, HttpServletResponse response, Object handler) {
-        googleSignInService.requireEnabled();
+        googleSignInService.getObject().requireEnabled();
         return true;
     }
 }
