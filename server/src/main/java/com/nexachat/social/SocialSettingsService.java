@@ -44,7 +44,11 @@ public class SocialSettingsService {
 
     /** The anonymous bootstrap projection: no revisions, drafts, or identities. */
     public record PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
-                               Announcement announcement) {
+                               Announcement announcement, String googleWebClientId) {
+        public PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
+                            Announcement announcement) {
+            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, null);
+        }
     }
 
     /** The full admin view: concurrency token, effective flags, draft and live copy. */

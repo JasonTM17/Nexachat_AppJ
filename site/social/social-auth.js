@@ -218,12 +218,13 @@ export async function acquireGoogleOidcToken({
   document: doc,
   window: win = globalThis.window,
   nonce,
+  clientId: overrideClientId,
   customAcquirer,
 }) {
   if (typeof customAcquirer === 'function') {
     return customAcquirer(nonce);
   }
-  const clientId = readGoogleWebClientId(doc);
+  const clientId = String(overrideClientId || '').trim() || readGoogleWebClientId(doc);
   if (!clientId) {
     throw new Error('GOOGLE_NOT_CONFIGURED');
   }
@@ -319,6 +320,7 @@ export function initSocialAuth({
   window: win = globalThis.window,
   client,
   acquireGoogleIdToken,
+  getGoogleWebClientId,
   onSignedIn,
   onFeatureDisabled,
   getLoginStatusEl,
@@ -791,8 +793,9 @@ export function initSocialAuth({
     }
 
     const customAcquirer = typeof acquireGoogleIdToken === 'function' ? acquireGoogleIdToken : null;
-    const webClientId = readGoogleWebClientId(doc);
-    if (!customAcquirer && !webClientId) {
+    const configuredClientId = (typeof getGoogleWebClientId === 'function' ? String(getGoogleWebClientId() || '').trim() : '')
+      || readGoogleWebClientId(doc);
+    if (!customAcquirer && !configuredClientId) {
       if (outEl) {
         outEl.dataset.authStatusKey = 'errGoogleNotConfigured';
         outEl.textContent = t('errGoogleNotConfigured');
@@ -816,6 +819,7 @@ export function initSocialAuth({
         document: doc,
         window: win,
         nonce,
+        clientId: configuredClientId,
         customAcquirer,
       });
       const result = await client.signInWithGoogle(idToken, nonce);

@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initSocialApp } from '../../site/social/social-app.js';
+import { acquireGoogleOidcToken } from '../../site/social/social-auth.js';
 import { buildQrSvg } from '../../site/social/social-qr.js';
 
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
@@ -586,7 +587,45 @@ test('Basic Settings houses language & theme controls and Google Sign-In handles
   assert.equal(hGoogle.doc.getElementById('account-google-toggle').hidden, true);
 });
 
-test('Account Hub links and unlinks Google with current password verification', async () => {
+test('Account Hub hides redundant unlinked Google card when email is already verified, and links/unlinks Google for phone-only accounts', async () => {
+  // 1. Verified email without Google hides the redundant link-Google card
+  const hVerified = makeHarness({
+    handler: async (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: '55555555-5555-5555-5555-555555555551', displayName: 'Verified User' },
+          accessToken: 'acc-5v',
+          accessTokenExpiresIn: 3600,
+          refreshToken: 'ref-5v',
+        });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, {
+          id: '55555555-5555-5555-5555-555555555551',
+          phone: null,
+          displayName: 'Verified User',
+          avatarUrl: null,
+          email: 'one@example.com',
+          emailVerified: true,
+          passwordSet: true,
+        });
+      }
+      if (url === '/api/social/v1/account/identities') {
+        return jsonRes(200, { identities: [] });
+      }
+      return null;
+    },
+  });
+  await hVerified.ready;
+  hVerified.doc.getElementById('login-identifier').value = 'one@example.com';
+  hVerified.doc.getElementById('login-password').value = 'my-pass-123';
+  hVerified.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  hVerified.doc.getElementById('session-user-pill').click();
+  await flush();
+  assert.equal(hVerified.doc.getElementById('account-google-row').hidden, true);
+
+  // 2. Phone-only account (unverified/no email) keeps Google link visible and links/unlinks cleanly via runtime config clientId
   let googleLinked = false;
   const h = makeHarness({
     acquireGoogleIdToken: async (nonce) => {
@@ -594,6 +633,15 @@ test('Account Hub links and unlinks Google with current password verification', 
       return 'link-id-token-1';
     },
     handler: async (url, init) => {
+      if (url === '/api/social/v1/config') {
+        return jsonRes(200, {
+          webEnabled: true,
+          videoUploadsEnabled: true,
+          shortVideosVisible: true,
+          announcement: null,
+          googleWebClientId: '987654-runtime.apps.googleusercontent.com',
+        });
+      }
       if (url === '/api/social/v1/session/login') {
         return jsonRes(200, {
           user: { id: '55555555-5555-5555-5555-555555555555', displayName: 'Minh Anh' },
@@ -608,8 +656,8 @@ test('Account Hub links and unlinks Google with current password verification', 
           phone: '+84912345678',
           displayName: 'Minh Anh',
           avatarUrl: null,
-          email: 'minh@example.com',
-          emailVerified: true,
+          email: null,
+          emailVerified: false,
           passwordSet: true,
         });
       }
@@ -642,13 +690,14 @@ test('Account Hub links and unlinks Google with current password verification', 
   });
 
   await h.ready;
-  h.doc.getElementById('login-identifier').value = 'minh@example.com';
+  h.doc.getElementById('login-identifier').value = '0912345678';
   h.doc.getElementById('login-password').value = 'my-pass-123';
   h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
   await flush();
 
   h.doc.getElementById('session-user-pill').click();
   await flush();
+  assert.equal(h.doc.getElementById('account-google-row').hidden, false);
   assert.equal(h.doc.getElementById('account-google-toggle').hidden, false);
   assert.equal(h.doc.getElementById('account-google-toggle').textContent, 'Liên kết Google');
 
@@ -674,4 +723,28 @@ test('Account Hub links and unlinks Google with current password verification', 
   await flush();
   assert.equal(h.doc.getElementById('account-google-value').textContent, 'Chưa liên kết');
   assert.equal(h.doc.getElementById('account-google-status').dataset.accountStatusKey, 'googleUnlinkedSuccess');
+
+  // Also verify acquireGoogleOidcToken accepts runtime clientId when meta tag is empty
+  const listeners = [];
+  let openedUrl = '';
+  const popup = { closed: false, close() { this.closed = true; } };
+  const fakeWin = {
+    location: { origin: 'https://nexachat.io.vn', pathname: '/social/', search: '', hash: '' },
+    open(u) { openedUrl = u; return popup; },
+    addEventListener(type, fn) { if (type === 'message') listeners.push(fn); },
+    removeEventListener() {},
+  };
+  const tokenPromise = acquireGoogleOidcToken({
+    document: h.doc,
+    window: fakeWin,
+    nonce: 'nonce-runtime-check',
+    clientId: '987654-runtime.apps.googleusercontent.com',
+  });
+  const parsedUrl = new URL(openedUrl);
+  assert.equal(parsedUrl.searchParams.get('client_id'), '987654-runtime.apps.googleusercontent.com');
+  assert.equal(parsedUrl.searchParams.get('redirect_uri'), 'https://nexachat.io.vn/social/');
+  assert.equal(parsedUrl.searchParams.get('nonce'), 'nonce-runtime-check');
+  const state = parsedUrl.searchParams.get('state');
+  listeners[0]({ origin: 'https://nexachat.io.vn', data: { type: 'nexachat-google-oidc', state, idToken: 'tok-ok' } });
+  assert.equal(await tokenPromise, 'tok-ok');
 });
