@@ -7,8 +7,10 @@ import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.SendMessageRequest;
 import org.awaitility.Awaitility;
+import org.hibernate.resource.jdbc.spi.StatementInspector;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -33,10 +35,14 @@ import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.ExecutionException;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.TimeoutException;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -73,6 +79,8 @@ class MessageCommitOrderIT {
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "6");
+        registry.add("spring.jpa.properties.hibernate.session_factory.statement_inspector",
+                () -> BeforeChangePage.class.getName());
     }
 
     private static String env(String name, String fallback) {
@@ -89,7 +97,7 @@ class MessageCommitOrderIT {
     @Autowired
     private JdbcTemplate jdbcTemplate;
 
-    private final ExecutorService executor = Executors.newFixedThreadPool(2);
+    private ExecutorService executor;
     private Connection gate;
 
     private record TestUser(UUID id, String accessToken) {
@@ -103,6 +111,11 @@ class MessageCommitOrderIT {
         String tag = "COMMITORDER" + System.nanoTime();
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
+    }
+
+    @BeforeEach
+    void startWorkers() {
+        executor = Executors.newFixedThreadPool(2);
     }
 
     @AfterEach
@@ -126,6 +139,9 @@ class MessageCommitOrderIT {
         JsonNode baselineDelta = singleDelta(baseline);
         assertThat(baselineDelta.path("reset").asBoolean()).isFalse();
         assertThat(baselineDelta.path("changeHasMore").asBoolean()).isFalse();
+        long baselineMaxSeq = baselineDelta.get("maxSeq").asLong();
+        assertThat(baselineMaxSeq).isEqualTo(jdbcTemplate.queryForObject(
+                "SELECT MAX(seq) FROM messages WHERE conversation_id = ?", Long.class, conversationId));
         long baselineCursor = baselineDelta.get("changeCursor").asLong();
         long baselineGeneration = baselineDelta.get("generation").asLong();
         assertThat(baselineDelta.get("changeUpperBound").asLong()).isEqualTo(baselineCursor);
@@ -155,6 +171,7 @@ class MessageCommitOrderIT {
             assertThat(betweenDelta.withArray("changes").size()).isZero();
             assertThat(betweenDelta.get("changeCursor").asLong()).isEqualTo(baselineCursor);
             assertThat(betweenDelta.get("changeUpperBound").asLong()).isEqualTo(baselineCursor);
+            assertThat(betweenDelta.get("maxSeq").asLong()).isEqualTo(baselineMaxSeq);
             assertThat(betweenDelta.get("hasMore").asBoolean()).isFalse();
         } finally {
             releaseGate();
@@ -168,6 +185,7 @@ class MessageCommitOrderIT {
         JsonNode afterDelta = singleDelta(afterCommit);
         assertThat(contents(afterDelta.withArray("changes")))
                 .containsExactly("h1-first", "h1-second");
+        assertThat(afterDelta.get("maxSeq").asLong()).isEqualTo(secondMessage.seq());
 
         Map<String, Long> applied = new LinkedHashMap<>();
         applyChanges(afterDelta, applied);
@@ -176,6 +194,61 @@ class MessageCommitOrderIT {
                 .as("a client whose saved change cursor was %d must reach both committed messages",
                         baselineCursor)
                 .containsKeys("h1-first", "h1-second");
+    }
+
+    @Test
+    void appendAfterFenceStaysOnTheNextPageWithoutAdvancingMaxSeq() throws Exception {
+        UUID conversationId = createGroup("fence-snapshot-" + System.nanoTime());
+        JsonNode baseline = singleDelta(syncV2(conversationId, 0L, null, null));
+        long cursor = baseline.get("changeCursor").asLong();
+        long generation = baseline.get("generation").asLong();
+        long maxSeq = baseline.get("maxSeq").asLong();
+        AtomicReference<MessageResponse> appended = new AtomicReference<>();
+        BeforeChangePage.NEXT.set(() -> {
+            try {
+                appended.set(executor.submit(() -> messageService.send(bob.id(), conversationId,
+                        new SendMessageRequest(UUID.randomUUID(), "TEXT", "after-fence", null, List.of()))
+                        .message()).get(10, TimeUnit.SECONDS));
+            } catch (InterruptedException error) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError("Interrupted while committing the test message", error);
+            } catch (ExecutionException | TimeoutException error) {
+                throw new AssertionError("The test writer did not commit", error);
+            }
+        });
+        JsonNode captured;
+        try {
+            captured = singleDelta(syncV2(conversationId, 0L, generation, null));
+        } finally {
+            BeforeChangePage.NEXT.remove();
+        }
+        MessageResponse late = appended.get();
+        assertThat(late).isNotNull();
+        assertThat(late.seq()).isGreaterThan(maxSeq);
+        assertThat(captured.get("changeUpperBound").asLong()).isEqualTo(cursor);
+        assertThat(captured.get("changeCursor").asLong()).isEqualTo(cursor);
+        assertThat(captured.get("maxSeq").asLong()).isEqualTo(maxSeq);
+        assertThat(contents(captured.withArray("changes"))).doesNotContain("after-fence");
+
+        JsonNode followUp = singleDelta(syncV2(conversationId, cursor, generation, null));
+        assertThat(contents(followUp.withArray("changes"))).containsExactly("after-fence");
+        assertThat(followUp.get("maxSeq").asLong()).isEqualTo(late.seq());
+    }
+
+    public static final class BeforeChangePage implements StatementInspector {
+        private static final Pattern CHANGE_PAGE = Pattern.compile(
+                "\\bchange_version\\s*>\\s*\\?.*\\bchange_version\\s*<=\\s*\\?", Pattern.DOTALL);
+        private static final ThreadLocal<Runnable> NEXT = new ThreadLocal<>();
+
+        @Override
+        public String inspect(String sql) {
+            Runnable beforeQuery = NEXT.get();
+            if (beforeQuery != null && CHANGE_PAGE.matcher(sql).find()) {
+                NEXT.remove();
+                beforeQuery.run();
+            }
+            return sql;
+        }
     }
 
     private void installGateTrigger() {

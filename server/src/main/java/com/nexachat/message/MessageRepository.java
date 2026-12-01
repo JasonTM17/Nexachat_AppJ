@@ -260,9 +260,11 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
                                               @Param("conversationId") UUID conversationId,
                                               @Param("lastSeq") long lastSeq, @Param("since") Instant since);
 
-    /** Capture H/G and prove current membership in one plain scalar projection. */
+    /** Capture H/G and maxSeq from the same snapshot that proves current membership. */
     @Query("""
-            SELECT new com.nexachat.message.dto.SyncFence(c.changeVersion, c.syncGeneration)
+            SELECT new com.nexachat.message.dto.SyncFence(
+                       c.changeVersion, c.syncGeneration,
+                       COALESCE((SELECT MAX(m.seq) FROM Message m WHERE m.conversation.id = c.id), 0L))
             FROM Conversation c, ConversationMember member
             WHERE c.id = :conversationId
               AND member.conversation.id = c.id
