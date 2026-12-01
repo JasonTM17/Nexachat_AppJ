@@ -473,6 +473,20 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
         ("/api/social/v1/session/login", "https://api.nexachat.io.vn/api/v1/auth/login"),
         ("/api/social/v1/session/refresh", "https://api.nexachat.io.vn/api/v1/auth/refresh"),
         ("/api/social/v1/session/logout", "https://api.nexachat.io.vn/api/v1/auth/logout"),
+        ("/api/social/v1/session/register/email-code", "https://api.nexachat.io.vn/api/v1/auth/register/email-code"),
+        ("/api/social/v1/session/register/email", "https://api.nexachat.io.vn/api/v1/auth/register/email"),
+        ("/api/social/v1/session/register", "https://api.nexachat.io.vn/api/v1/auth/register"),
+        ("/api/social/v1/session/password-reset/request", "https://api.nexachat.io.vn/api/v1/auth/password-reset/request"),
+        ("/api/social/v1/session/password-reset/confirm", "https://api.nexachat.io.vn/api/v1/auth/password-reset/confirm"),
+        ("/api/social/v1/session/google/nonce", "https://api.nexachat.io.vn/api/v1/auth/google/nonce"),
+        ("/api/social/v1/session/google", "https://api.nexachat.io.vn/api/v1/auth/google"),
+        ("/api/social/v1/account/me", "https://api.nexachat.io.vn/api/v1/users/me"),
+        ("/api/social/v1/account/phone", "https://api.nexachat.io.vn/api/v1/users/me/phone"),
+        ("/api/social/v1/account/email", "https://api.nexachat.io.vn/api/v1/users/me/email"),
+        ("/api/social/v1/account/email/verify", "https://api.nexachat.io.vn/api/v1/users/me/email/verify"),
+        ("/api/social/v1/account/identities", "https://api.nexachat.io.vn/api/v1/auth/identities"),
+        ("/api/social/v1/account/identities/google/nonce", "https://api.nexachat.io.vn/api/v1/auth/identities/google/nonce"),
+        ("/api/social/v1/account/identities/google", "https://api.nexachat.io.vn/api/v1/auth/identities/google"),
         ("/api/social/v1/reports", "https://api.nexachat.io.vn/api/v1/reports"),
         ("/api/social/v1/posts", "https://api.nexachat.io.vn/api/social/v1/posts"),
         ("/api/social/v1/posts/:path*", "https://api.nexachat.io.vn/api/social/v1/posts/:path*"),
@@ -760,6 +774,8 @@ def test_no_external_urls():
                     if rel_path == DOWNLOAD_PAGE and m in DOWNLOAD_ALLOWED_EXTERNAL_URLS:
                         continue
                     if rel_path == DOWNLOAD_SCRIPT and m in (OFFICIAL_RELEASES_URL, OFFICIAL_LATEST_RELEASE_API_URL):
+                        continue
+                    if rel_path == os.path.join("social", "social-auth.js") and m == "https://accounts.google.com/o/oauth2/v2/auth":
                         continue
                     if m == SUPPORT_ISSUES_URL:
                         continue
@@ -1307,6 +1323,20 @@ def run_gate_self_tests():
         {"source": "/api/social/v1/session/login", "destination": "https://api.nexachat.io.vn/api/v1/auth/login"},
         {"source": "/api/social/v1/session/refresh", "destination": "https://api.nexachat.io.vn/api/v1/auth/refresh"},
         {"source": "/api/social/v1/session/logout", "destination": "https://api.nexachat.io.vn/api/v1/auth/logout"},
+        {"source": "/api/social/v1/session/register/email-code", "destination": "https://api.nexachat.io.vn/api/v1/auth/register/email-code"},
+        {"source": "/api/social/v1/session/register/email", "destination": "https://api.nexachat.io.vn/api/v1/auth/register/email"},
+        {"source": "/api/social/v1/session/register", "destination": "https://api.nexachat.io.vn/api/v1/auth/register"},
+        {"source": "/api/social/v1/session/password-reset/request", "destination": "https://api.nexachat.io.vn/api/v1/auth/password-reset/request"},
+        {"source": "/api/social/v1/session/password-reset/confirm", "destination": "https://api.nexachat.io.vn/api/v1/auth/password-reset/confirm"},
+        {"source": "/api/social/v1/session/google/nonce", "destination": "https://api.nexachat.io.vn/api/v1/auth/google/nonce"},
+        {"source": "/api/social/v1/session/google", "destination": "https://api.nexachat.io.vn/api/v1/auth/google"},
+        {"source": "/api/social/v1/account/me", "destination": "https://api.nexachat.io.vn/api/v1/users/me"},
+        {"source": "/api/social/v1/account/phone", "destination": "https://api.nexachat.io.vn/api/v1/users/me/phone"},
+        {"source": "/api/social/v1/account/email", "destination": "https://api.nexachat.io.vn/api/v1/users/me/email"},
+        {"source": "/api/social/v1/account/email/verify", "destination": "https://api.nexachat.io.vn/api/v1/users/me/email/verify"},
+        {"source": "/api/social/v1/account/identities", "destination": "https://api.nexachat.io.vn/api/v1/auth/identities"},
+        {"source": "/api/social/v1/account/identities/google/nonce", "destination": "https://api.nexachat.io.vn/api/v1/auth/identities/google/nonce"},
+        {"source": "/api/social/v1/account/identities/google", "destination": "https://api.nexachat.io.vn/api/v1/auth/identities/google"},
         {"source": "/api/social/v1/reports", "destination": "https://api.nexachat.io.vn/api/v1/reports"},
         {"source": "/api/social/v1/posts", "destination": "https://api.nexachat.io.vn/api/social/v1/posts"},
         {"source": "/api/social/v1/posts/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/posts/:path*"},
@@ -1858,6 +1888,9 @@ def test_internal_static_links():
         "/social/index.html",
         "/social/social.css",
         "/social/social-app.js",
+        "/social/social-auth.js",
+        "/social/social-account.js",
+        "/social/social-qr.js",
         "/social/social-client.js",
         "/sitemap.xml",
         "/robots.txt",

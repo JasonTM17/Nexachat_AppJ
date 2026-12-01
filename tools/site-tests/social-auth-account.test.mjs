@@ -1,0 +1,677 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initSocialApp } from '../../site/social/social-app.js';
+import { buildQrSvg } from '../../site/social/social-qr.js';
+
+const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
+const AUTH_JS = readFileSync(new URL('../../site/social/social-auth.js', import.meta.url), 'utf8');
+const ACCOUNT_JS = readFileSync(new URL('../../site/social/social-account.js', import.meta.url), 'utf8');
+
+const VOID_TAGS = new Set(['meta', 'link', 'input', 'img', 'br', 'hr', 'path', 'circle']);
+
+function matchesSimple(el, sel) {
+  let rest = sel.trim();
+  if (!rest) return false;
+  const tagMatch = /^[a-zA-Z][\w-]*/.exec(rest);
+  if (tagMatch) {
+    if (el.tagName !== tagMatch[0].toUpperCase()) return false;
+    rest = rest.slice(tagMatch[0].length);
+  }
+  while (rest.length > 0) {
+    if (rest.startsWith('#')) {
+      const m = /^#([\w-]+)/.exec(rest);
+      if (!m || el.id !== m[1]) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith('.')) {
+      const m = /^\.([\w-]+)/.exec(rest);
+      if (!m || !el.classList.contains(m[1])) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith('[')) {
+      const m = /^\[([\w-]+)(?:=(?:"([^"]*)"|'([^']*)'))?\]/.exec(rest);
+      if (!m) throw new Error(`Unsupported selector part: ${sel}`);
+      const attr = m[1];
+      const hasVal = m[2] !== undefined || m[3] !== undefined;
+      const val = m[2] !== undefined ? m[2] : m[3];
+      if (!el.hasAttribute(attr)) return false;
+      if (hasVal && el.getAttribute(attr) !== val) return false;
+      rest = rest.slice(m[0].length);
+    } else {
+      throw new Error(`Unsupported selector: ${sel}`);
+    }
+  }
+  return true;
+}
+
+function matchesSelector(el, selector) {
+  return selector.split(',').some((branch) => {
+    const parts = branch.trim().split(/\s+/).filter(Boolean);
+    if (!parts.length || !matchesSimple(el, parts[parts.length - 1])) return false;
+    let cur = el.parentElement;
+    for (let i = parts.length - 2; i >= 0; i -= 1) {
+      while (cur && !matchesSimple(cur, parts[i])) cur = cur.parentElement;
+      if (!cur) return false;
+      cur = cur.parentElement;
+    }
+    return true;
+  });
+}
+
+class DomNode {
+  constructor(doc, tagName) {
+    this.ownerDocument = doc;
+    this.tagName = tagName.toUpperCase();
+    this.parentElement = null;
+    this._attrs = new Map();
+    this._children = [];
+    this._listeners = new Map();
+    this._text = '';
+    this.style = {};
+    this.value = '';
+    this.files = [];
+    this.open = false;
+    this.classList = {
+      add: (...names) => {
+        const set = new Set(this.className.split(/\s+/).filter(Boolean));
+        for (const n of names) if (n) set.add(n);
+        this.className = [...set].join(' ');
+      },
+      remove: (...names) => {
+        const set = new Set(this.className.split(/\s+/).filter(Boolean));
+        for (const n of names) set.delete(n);
+        this.className = [...set].join(' ');
+      },
+      toggle: (name, force) => {
+        const has = this.classList.contains(name);
+        const want = force === undefined ? !has : Boolean(force);
+        if (want) this.classList.add(name);
+        else this.classList.remove(name);
+        return want;
+      },
+      contains: (name) => this.className.split(/\s+/).filter(Boolean).includes(name),
+    };
+    this.dataset = new Proxy({}, {
+      get: (_, prop) => {
+        const attr = 'data-' + String(prop).replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+        return this.getAttribute(attr) ?? undefined;
+      },
+      set: (_, prop, value) => {
+        const attr = 'data-' + String(prop).replace(/[A-Z]/g, (m) => '-' + m.toLowerCase());
+        this.setAttribute(attr, String(value));
+        return true;
+      },
+    });
+  }
+
+  get id() { return this.getAttribute('id') || ''; }
+  set id(v) { this.setAttribute('id', v); }
+  get type() { return this.getAttribute('type') || ''; }
+  set type(v) { this.setAttribute('type', v); }
+  get className() { return this.getAttribute('class') || ''; }
+  set className(v) { this.setAttribute('class', v); }
+  get hidden() { return this.hasAttribute('hidden'); }
+  set hidden(v) { v ? this.setAttribute('hidden', '') : this.removeAttribute('hidden'); }
+  get disabled() { return this.hasAttribute('disabled'); }
+  set disabled(v) { v ? this.setAttribute('disabled', '') : this.removeAttribute('disabled'); }
+  get children() { return this._children; }
+  get firstElementChild() { return this._children[0] || null; }
+  get isConnected() {
+    let cur = this;
+    while (cur) {
+      if (cur === this.ownerDocument.documentElement) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+  get textContent() {
+    if (this._children.length === 0) return this._text;
+    return this._children.map((c) => c.textContent).join('');
+  }
+  set textContent(v) {
+    this._children = [];
+    this._text = v == null ? '' : String(v);
+  }
+  getAttribute(name) {
+    const key = String(name).toLowerCase();
+    return this._attrs.has(key) ? this._attrs.get(key) : null;
+  }
+  setAttribute(name, val) { this._attrs.set(String(name).toLowerCase(), String(val)); }
+  removeAttribute(name) { this._attrs.delete(String(name).toLowerCase()); }
+  hasAttribute(name) { return this._attrs.has(String(name).toLowerCase()); }
+  appendChild(child) {
+    if (child.parentElement) child.remove();
+    child.parentElement = this;
+    this._children.push(child);
+    return child;
+  }
+  append(...nodes) {
+    for (const n of nodes) {
+      if (typeof n === 'string') this._text += n;
+      else this.appendChild(n);
+    }
+  }
+  replaceChildren(...nodes) {
+    for (const child of this._children) child.parentElement = null;
+    this._children = [];
+    this._text = '';
+    for (const n of nodes) this.appendChild(n);
+  }
+  remove() {
+    if (!this.parentElement) return;
+    const idx = this.parentElement._children.indexOf(this);
+    if (idx >= 0) this.parentElement._children.splice(idx, 1);
+    this.parentElement = null;
+  }
+  contains(node) {
+    let cur = node;
+    while (cur) {
+      if (cur === this) return true;
+      cur = cur.parentElement;
+    }
+    return false;
+  }
+  querySelectorAll(selector) {
+    const out = [];
+    const visit = (node) => {
+      for (const child of node._children) {
+        if (matchesSelector(child, selector)) out.push(child);
+        visit(child);
+      }
+    };
+    visit(this);
+    return out;
+  }
+  querySelector(selector) { return this.querySelectorAll(selector)[0] || null; }
+  addEventListener(type, fn) {
+    const key = String(type);
+    if (!this._listeners.has(key)) this._listeners.set(key, new Set());
+    this._listeners.get(key).add(fn);
+  }
+  dispatchEvent(event) {
+    const ev = { ...event, target: this, currentTarget: this };
+    ev.type = String(event.type);
+    if (typeof ev.preventDefault !== 'function') {
+      ev.defaultPrevented = false;
+      ev.preventDefault = () => { ev.defaultPrevented = true; };
+    }
+    for (const fn of [...(this._listeners.get(ev.type) || [])]) fn.call(this, ev);
+    return !ev.defaultPrevented;
+  }
+  click() {
+    if (this.disabled) return false;
+    return this.dispatchEvent({ type: 'click' });
+  }
+  focus() {
+    if (this.disabled) return false;
+    this.ownerDocument.activeElement = this;
+    return true;
+  }
+  showModal() {
+    this.open = true;
+    this.setAttribute('open', '');
+  }
+  close() {
+    this.open = false;
+    this.removeAttribute('open');
+    this.dispatchEvent({ type: 'close' });
+  }
+}
+
+class DomDoc {
+  constructor() {
+    this.hidden = false;
+    this.documentElement = new DomNode(this, 'html');
+    this.activeElement = null;
+    this._listeners = new Map();
+  }
+  createElement(tag) { return new DomNode(this, tag); }
+  getElementById(id) {
+    const visit = (node) => {
+      if (node.id === id) return node;
+      for (const child of node._children) {
+        const hit = visit(child);
+        if (hit) return hit;
+      }
+      return null;
+    };
+    return visit(this.documentElement);
+  }
+  querySelectorAll(selector) { return this.documentElement.querySelectorAll(selector); }
+  querySelector(selector) { return this.documentElement.querySelector(selector); }
+  addEventListener(type, fn) {
+    if (!this._listeners.has(type)) this._listeners.set(type, new Set());
+    this._listeners.get(type).add(fn);
+  }
+  dispatchEvent(event) {
+    const type = String(event.type);
+    for (const fn of [...(this._listeners.get(type) || [])]) fn.call(this, event);
+  }
+}
+
+function buildDocumentFromHtml(html) {
+  const doc = new DomDoc();
+  const bodyMatch = html.match(/<body[^>]*>([\s\S]*?)<\/body>/i);
+  const bodyHtml = bodyMatch ? bodyMatch[1] : html;
+  const body = doc.createElement('body');
+  doc.documentElement.appendChild(body);
+  const stack = [body];
+  const tokenRe = /<!--[\s\S]*?-->|<\/([a-zA-Z][\w-]*)>|<([a-zA-Z][\w-]*)([^>]*?)\s*(\/?)>|([^<]+)/g;
+  let m;
+  while ((m = tokenRe.exec(bodyHtml)) !== null) {
+    const parent = stack[stack.length - 1];
+    if (m[1]) {
+      const closing = m[1].toUpperCase();
+      while (stack.length > 1 && stack[stack.length - 1].tagName !== closing) stack.pop();
+      if (stack.length > 1) stack.pop();
+    } else if (m[2]) {
+      const tag = m[2].toLowerCase();
+      const node = doc.createElement(tag);
+      const attrRe = /([a-zA-Z_:][\w:.-]*)(?:=(?:"([^"]*)"|'([^']*)'))?/g;
+      let am;
+      while ((am = attrRe.exec(m[3])) !== null) {
+        const val = am[2] !== undefined ? am[2] : (am[3] !== undefined ? am[3] : '');
+        node.setAttribute(am[1], val);
+      }
+      parent.appendChild(node);
+      if (!m[4] && !VOID_TAGS.has(tag)) stack.push(node);
+    } else if (m[5]) {
+      const txt = m[5];
+      if (txt.trim()) parent._text += txt.replace(/\s+/g, ' ').trim();
+    }
+  }
+  return doc;
+}
+
+const flush = () => new Promise((resolve) => setTimeout(resolve, 20));
+
+function jsonRes(status, body) {
+  return new Response(body == null ? null : JSON.stringify(body), {
+    status,
+    headers: { 'Content-Type': 'application/json' },
+  });
+}
+
+function makeHarness({ hash = '', handler, acquireGoogleIdToken } = {}) {
+  const doc = buildDocumentFromHtml(HTML);
+  const requests = [];
+  const fetchImpl = async (url, init = {}) => {
+    requests.push({ url, init });
+    if (handler) {
+      const res = await handler(url, init, requests);
+      if (res) return res;
+    }
+    if (url === '/api/social/v1/config') {
+      return jsonRes(200, { webEnabled: true, videoUploadsEnabled: true, announcement: null });
+    }
+    if (url === '/api/social/v1/account/identities') {
+      return jsonRes(200, { identities: [] });
+    }
+    if (url.startsWith('/api/social/v1/posts?')) {
+      return jsonRes(200, { items: [], nextCursor: null });
+    }
+    return jsonRes(404, { error: { code: 'NOT_FOUND' } });
+  };
+  const windowStub = {
+    location: { origin: 'https://nexachat.io.vn', pathname: '/social/', hash, search: '' },
+    matchMedia: () => ({ matches: true }),
+    confirm: () => true,
+    addEventListener: () => {},
+  };
+  const ready = initSocialApp({
+    document: doc,
+    window: windowStub,
+    fetch: fetchImpl,
+    acquireGoogleIdToken,
+    localStorage: null,
+    navigator: {},
+    history: { replaceState: () => {} },
+    URL: { createObjectURL: () => 'blob:x', revokeObjectURL: () => {} },
+    crypto: globalThis.crypto,
+    FormData: globalThis.FormData,
+  });
+  return { doc, requests, ready };
+}
+
+test('Social UI copy contains zero em-dashes and zero inline styles', () => {
+  assert.equal(HTML.includes('\u2014'), false, 'HTML must not contain em-dash');
+  assert.equal(AUTH_JS.includes('\u2014'), false, 'social-auth.js must not contain em-dash');
+  assert.equal(ACCOUNT_JS.includes('\u2014'), false, 'social-account.js must not contain em-dash');
+  assert.equal(/\sstyle=/.test(HTML), false, 'HTML must not use inline style attributes');
+});
+
+test('Self-contained SVG QR builder generates deterministic matrix without external URLs', () => {
+  const doc = new DomDoc();
+  const svg = buildQrSvg(doc, 'https://nexachat.io.vn/download.html#lang-vi', 'QR');
+  assert.equal(svg.tagName, 'SVG');
+  assert.equal(svg.getAttribute('viewBox'), '0 0 41 41');
+  assert.equal(svg.getAttribute('shape-rendering'), 'crispEdges');
+  const path = svg.querySelector('path');
+  assert.ok(path && path.getAttribute('d').length > 100);
+});
+
+test('Email OTP 2-step registration signs in directly, shows post-signup banner, and opens Account Hub dialog', async () => {
+  let profileData = {
+    id: '11111111-1111-1111-1111-111111111111',
+    phone: null,
+    displayName: 'Minh Anh',
+    avatarUrl: null,
+    email: 'minh@example.com',
+    emailVerified: true,
+    passwordSet: true,
+  };
+
+  const h = makeHarness({
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/register/email-code') {
+        return jsonRes(202, {});
+      }
+      if (url === '/api/social/v1/session/register/email') {
+        const body = JSON.parse(init.body);
+        assert.equal(body.email, 'minh@example.com');
+        assert.equal(body.code, '123456');
+        return jsonRes(201, {
+          user: { id: profileData.id, displayName: 'Minh Anh', avatarUrl: null },
+          accessToken: 'acc-1',
+          accessTokenExpiresIn: 3600,
+          refreshToken: 'ref-1',
+          newAccount: true,
+        });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, profileData);
+      }
+      if (url === '/api/social/v1/account/phone') {
+        const body = JSON.parse(init.body);
+        profileData = { ...profileData, phone: '+84912345678' };
+        assert.equal(body.phone, '0912345678');
+        return jsonRes(200, profileData);
+      }
+      return null;
+    },
+  });
+
+  await h.ready;
+
+  // Switch to Register tab and toggle password visibility
+  h.doc.getElementById('auth-tab-register').click();
+  assert.equal(h.doc.getElementById('auth-panel-register').hidden, false);
+  assert.equal(h.doc.getElementById('auth-panel-login').hidden, true);
+
+  const pwToggle = h.doc.querySelector('[data-target="reg-email-password"]');
+  pwToggle.click();
+  assert.equal(h.doc.getElementById('reg-email-password').type, 'text');
+  assert.equal(pwToggle.getAttribute('aria-pressed'), 'true');
+
+  // Password > 72 UTF-8 bytes rejected client-side
+  h.doc.getElementById('reg-email-name').value = 'Minh Anh';
+  h.doc.getElementById('reg-email-address').value = 'minh@example.com';
+  h.doc.getElementById('reg-email-password').value = 'a'.repeat(73);
+  h.doc.getElementById('reg-email-confirm').value = 'a'.repeat(73);
+  h.doc.getElementById('reg-email-send').click();
+  await flush();
+  assert.equal(h.doc.getElementById('reg-email-status').dataset.authStatusKey, 'errPasswordLength');
+
+  // Valid step 1 -> sends code & reveals step 2
+  h.doc.getElementById('reg-email-password').value = 'strong-pass-123';
+  h.doc.getElementById('reg-email-confirm').value = 'strong-pass-123';
+  h.doc.getElementById('reg-email-send').click();
+  await flush();
+  assert.equal(h.doc.getElementById('reg-email-step2').hidden, false);
+
+  // Step 2 verify -> signs in & shows post-signup banner + companion card with QR
+  h.doc.getElementById('reg-email-code').value = '123456';
+  h.doc.getElementById('reg-email-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  assert.equal(h.doc.getElementById('workspace').hidden, false);
+  assert.equal(h.doc.getElementById('app-link-banner').hidden, false);
+  assert.equal(h.doc.getElementById('android-companion-card').hidden, false);
+  assert.ok(h.doc.getElementById('companion-qr-slot').querySelector('svg.qr-svg'));
+
+  // Open Account & App Hub dialog from banner -> fetches profile & links phone
+  h.doc.getElementById('app-link-banner-open').click();
+  await flush();
+  assert.equal(h.doc.getElementById('account-dialog').open, true);
+  assert.equal(h.doc.getElementById('account-email-value').textContent, 'minh@example.com');
+  assert.equal(h.doc.getElementById('account-phone-toggle').textContent, 'Thêm số');
+  assert.equal(h.doc.getElementById('account-google-value').textContent, 'Chưa liên kết');
+
+  h.doc.getElementById('account-phone-toggle').click();
+  h.doc.getElementById('account-phone-input').value = '0912345678';
+  h.doc.getElementById('account-phone-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(h.doc.getElementById('account-phone-value').textContent, '+84 912 345 678');
+  assert.equal(h.doc.getElementById('account-phone-status').dataset.accountStatusKey, 'phoneLinkedSuccess');
+});
+
+test('MAIL_UNAVAILABLE exposes phone signup fallback preserving draft, and password reset returns to login', async () => {
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/register/email-code') {
+        return jsonRes(503, { error: { code: 'MAIL_UNAVAILABLE' } });
+      }
+      if (url === '/api/social/v1/session/register') {
+        const body = JSON.parse(init.body);
+        assert.equal(body.displayName, 'Lan Pham');
+        assert.equal(body.phone, '0987654321');
+        return jsonRes(201, {
+          user: { id: '33333333-3333-3333-3333-333333333333', displayName: 'Lan Pham' },
+          accessToken: 'acc-p',
+          accessTokenExpiresIn: 3600,
+          refreshToken: 'ref-p',
+        });
+      }
+      if (url === '/api/social/v1/session/password-reset/request') {
+        return jsonRes(202, {});
+      }
+      if (url === '/api/social/v1/session/password-reset/confirm') {
+        return jsonRes(204, null);
+      }
+      if (url === '/api/social/v1/session/logout') {
+        return jsonRes(204, null);
+      }
+      return null;
+    },
+  });
+
+  await h.ready;
+  h.doc.getElementById('auth-tab-register').click();
+  h.doc.getElementById('reg-email-name').value = 'Lan Pham';
+  h.doc.getElementById('reg-email-address').value = 'lan@example.com';
+  h.doc.getElementById('reg-email-password').value = 'lan-secret-123';
+  h.doc.getElementById('reg-email-confirm').value = 'lan-secret-123';
+  h.doc.getElementById('reg-email-send').click();
+  await flush();
+
+  assert.equal(h.doc.getElementById('reg-email-status').dataset.authStatusKey, 'errMailUnavailable');
+  assert.equal(h.doc.getElementById('reg-mail-fallback-btn').hidden, false);
+
+  // One-click fallback copies name & password to Phone tab
+  h.doc.getElementById('reg-mail-fallback-btn').click();
+  assert.equal(h.doc.getElementById('reg-phone-form').hidden, false);
+  assert.equal(h.doc.getElementById('reg-phone-name').value, 'Lan Pham');
+  assert.equal(h.doc.getElementById('reg-phone-password').value, 'lan-secret-123');
+  h.doc.getElementById('reg-phone-number').value = '0987654321';
+  h.doc.getElementById('reg-phone-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(h.doc.getElementById('workspace').hidden, false);
+
+  // Sign out & test 2-step Password Reset
+  h.doc.getElementById('logout-button').click();
+  await flush();
+  h.doc.getElementById('auth-forgot-link').click();
+  assert.equal(h.doc.getElementById('auth-panel-reset').hidden, false);
+  h.doc.getElementById('reset-identifier').value = 'lan@example.com';
+  h.doc.getElementById('reset-send').click();
+  await flush();
+  assert.equal(h.doc.getElementById('reset-step2').hidden, false);
+
+  h.doc.getElementById('reset-code').value = '654321';
+  h.doc.getElementById('reset-password').value = 'updated-pass-999';
+  h.doc.getElementById('reset-confirm').value = 'updated-pass-999';
+  h.doc.getElementById('reset-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  assert.equal(h.doc.getElementById('auth-panel-login').hidden, false);
+  assert.equal(h.doc.getElementById('login-identifier').value, 'lan@example.com');
+  assert.equal(h.doc.getElementById('login-status').dataset.statusKey, 'resetSuccess');
+});
+
+test('Basic Settings houses language & theme controls and Google Sign-In handles both unconfigured & OIDC session flow', async () => {
+  const hUnconfigured = makeHarness();
+  await hUnconfigured.ready;
+  const disclosure = hUnconfigured.doc.getElementById('settings-disclosure');
+  assert.ok(disclosure);
+  assert.ok(disclosure.querySelector('#lang-vi-button'));
+  assert.ok(disclosure.querySelector('#lang-en-button'));
+  assert.ok(disclosure.querySelector('#theme-toggle'));
+
+  hUnconfigured.doc.getElementById('login-google-btn').click();
+  await flush();
+  assert.equal(hUnconfigured.doc.getElementById('login-status').dataset.authStatusKey, 'errGoogleNotConfigured');
+
+  const hGoogle = makeHarness({
+    acquireGoogleIdToken: async (nonce) => {
+      assert.equal(nonce, 'nonce-abc');
+      return 'oidc-id-token-xyz';
+    },
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/google/nonce') {
+        return jsonRes(200, { nonce: 'nonce-abc', expiresInSeconds: 300 });
+      }
+      if (url === '/api/social/v1/session/google') {
+        const body = JSON.parse(init.body);
+        assert.equal(body.idToken, 'oidc-id-token-xyz');
+        assert.equal(body.nonce, 'nonce-abc');
+        return jsonRes(201, {
+          user: { id: '44444444-4444-4444-4444-444444444444', displayName: 'Google User' },
+          accessToken: 'acc-google',
+          accessTokenExpiresIn: 3600,
+          refreshToken: 'ref-google',
+          newAccount: true,
+        });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, {
+          id: '44444444-4444-4444-4444-444444444444',
+          phone: null,
+          displayName: 'Google User',
+          avatarUrl: null,
+          email: 'google.user@example.com',
+          emailVerified: true,
+          passwordSet: false,
+        });
+      }
+      if (url === '/api/social/v1/account/identities') {
+        return jsonRes(200, {
+          identities: [{ provider: 'google', email: 'google.user@example.com' }],
+        });
+      }
+      return null;
+    },
+  });
+
+  await hGoogle.ready;
+  hGoogle.doc.getElementById('login-google-btn').click();
+  await flush();
+  assert.equal(hGoogle.doc.getElementById('workspace').hidden, false);
+  assert.equal(hGoogle.doc.getElementById('app-link-banner').hidden, false);
+
+  hGoogle.doc.getElementById('session-user-pill').click();
+  await flush();
+  assert.equal(hGoogle.doc.getElementById('account-google-value').textContent, 'google.user@example.com');
+  assert.equal(hGoogle.doc.getElementById('account-google-badge').textContent, 'Đã liên kết');
+  // Google-only user without password cannot unlink yet
+  assert.equal(hGoogle.doc.getElementById('account-google-toggle').hidden, true);
+});
+
+test('Account Hub links and unlinks Google with current password verification', async () => {
+  let googleLinked = false;
+  const h = makeHarness({
+    acquireGoogleIdToken: async (nonce) => {
+      assert.equal(nonce, 'link-nonce-1');
+      return 'link-id-token-1';
+    },
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: '55555555-5555-5555-5555-555555555555', displayName: 'Minh Anh' },
+          accessToken: 'acc-5',
+          accessTokenExpiresIn: 3600,
+          refreshToken: 'ref-5',
+        });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, {
+          id: '55555555-5555-5555-5555-555555555555',
+          phone: '+84912345678',
+          displayName: 'Minh Anh',
+          avatarUrl: null,
+          email: 'minh@example.com',
+          emailVerified: true,
+          passwordSet: true,
+        });
+      }
+      if (url === '/api/social/v1/account/identities') {
+        return jsonRes(200, {
+          identities: googleLinked ? [{ provider: 'google', email: 'minh.google@gmail.com' }] : [],
+        });
+      }
+      if (url === '/api/social/v1/account/identities/google/nonce') {
+        return jsonRes(200, { nonce: 'link-nonce-1', expiresInSeconds: 300 });
+      }
+      if (url === '/api/social/v1/account/identities/google' && init.method === 'POST') {
+        const body = JSON.parse(init.body);
+        if (body.password !== 'my-pass-123') {
+          return jsonRes(401, { error: { code: 'WRONG_PASSWORD' } });
+        }
+        assert.equal(body.idToken, 'link-id-token-1');
+        assert.equal(body.nonce, 'link-nonce-1');
+        googleLinked = true;
+        return jsonRes(204, null);
+      }
+      if (url === '/api/social/v1/account/identities/google' && init.method === 'DELETE') {
+        const body = JSON.parse(init.body);
+        assert.equal(body.password, 'my-pass-123');
+        googleLinked = false;
+        return jsonRes(204, null);
+      }
+      return null;
+    },
+  });
+
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = 'minh@example.com';
+  h.doc.getElementById('login-password').value = 'my-pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  h.doc.getElementById('session-user-pill').click();
+  await flush();
+  assert.equal(h.doc.getElementById('account-google-toggle').hidden, false);
+  assert.equal(h.doc.getElementById('account-google-toggle').textContent, 'Liên kết Google');
+
+  // Wrong password fails cleanly
+  h.doc.getElementById('account-google-toggle').click();
+  h.doc.getElementById('account-google-password').value = 'wrong';
+  h.doc.getElementById('account-google-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(h.doc.getElementById('account-google-status').dataset.accountStatusKey, 'errInvalidCredentials');
+
+  // Correct password links Google and reloads identity email
+  h.doc.getElementById('account-google-password').value = 'my-pass-123';
+  h.doc.getElementById('account-google-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(h.doc.getElementById('account-google-value').textContent, 'minh.google@gmail.com');
+  assert.equal(h.doc.getElementById('account-google-status').dataset.accountStatusKey, 'googleLinkedSuccess');
+  assert.equal(h.doc.getElementById('account-google-toggle').textContent, 'Hủy liên kết');
+
+  // Unlink Google
+  h.doc.getElementById('account-google-toggle').click();
+  h.doc.getElementById('account-google-password').value = 'my-pass-123';
+  h.doc.getElementById('account-google-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(h.doc.getElementById('account-google-value').textContent, 'Chưa liên kết');
+  assert.equal(h.doc.getElementById('account-google-status').dataset.accountStatusKey, 'googleUnlinkedSuccess');
+});

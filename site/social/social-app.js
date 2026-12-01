@@ -1,6 +1,8 @@
 import { createSocialClient, fetchSocialConfig, SocialApiError, SocialSessionError } from './social-client.js';
 import { initSocialNotes } from './social-notes.js';
 import { initShortVideos, shortVideo } from './social-short-videos.js';
+import { initSocialAuth } from './social-auth.js';
+import { initSocialAccount } from './social-account.js';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   ALLOWED_VIDEO_MIME_TYPES,
@@ -29,7 +31,21 @@ const TEXT = {
     signinButton: 'Đăng nhập',
     signingIn: 'Đang đăng nhập…',
     signinFailed: 'Không đăng nhập được. Kiểm tra thông tin đăng nhập rồi thử lại.',
+    signInLocked: 'Tài khoản tạm khóa đăng nhập do thử sai nhiều lần. Vui lòng thử lại sau.',
+    accountSuspended: 'Tài khoản này đang bị tạm khóa.',
+    resetSuccess: 'Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.',
     signinValidation: 'Nhập số điện thoại hoặc email và mật khẩu.',
+    continuityTitle: 'Một tài khoản NexaChat dùng chung cho cả hệ sinh thái',
+    continuityFeedTitle: 'Bảng tin công khai',
+    continuityFeedBody: 'Đăng bài viết, ảnh và bình luận trực tiếp trên web.',
+    continuityNotesTitle: 'Ghi chú 24 giờ',
+    continuityNotesBody: 'Cập nhật trạng thái nhanh và trả lời riêng trong chat.',
+    continuityShortsTitle: 'Video ngắn',
+    continuityShortsBody: 'Khám phá clip ngắn từ cộng đồng mọi lúc.',
+    continuityAppTitle: 'NexaChat Android',
+    continuityAppBody: 'Liên kết SĐT hoặc email để nhắn tin riêng tư trên app.',
+    welcomeAppTitle: 'Cài đặt NexaChat cho Android',
+    welcomeAppBody: 'Nhắn tin E2EE, gọi thoại và video trên điện thoại với cùng tài khoản.',
     sessionTitle: 'Phiên đăng nhập',
     signedInAs: '{name}',
     signout: 'Đăng xuất',
@@ -141,6 +157,12 @@ const TEXT = {
     filterByAuthor: 'Xem bài viết của tác giả',
     themeToDark: 'Chuyển sang giao diện tối',
     themeToLight: 'Chuyển sang giao diện sáng',
+    basicSettings: 'Cài đặt',
+    basicSettingsTitle: 'Cài đặt cơ bản',
+    settingsLanguage: 'Ngôn ngữ',
+    settingsTheme: 'Giao diện',
+    themeDark: 'Tối',
+    themeLight: 'Sáng',
     downloadHash: '/download.html#lang-vi',
     locale: 'vi-VN',
   },
@@ -156,7 +178,21 @@ const TEXT = {
     signinButton: 'Sign in',
     signingIn: 'Signing in…',
     signinFailed: 'Could not sign in. Check the account details and try again.',
+    signInLocked: 'Sign-in is temporarily locked after too many attempts. Try again later.',
+    accountSuspended: 'This account is suspended.',
+    resetSuccess: 'Password updated. Sign in with your new password.',
     signinValidation: 'Enter a phone number or email and the password.',
+    continuityTitle: 'One NexaChat account shared across the ecosystem',
+    continuityFeedTitle: 'Public feed',
+    continuityFeedBody: 'Share posts, photos and comments directly on the web.',
+    continuityNotesTitle: '24-hour notes',
+    continuityNotesBody: 'Post quick updates and reply privately in chat.',
+    continuityShortsTitle: 'Short videos',
+    continuityShortsBody: 'Browse short community clips anytime.',
+    continuityAppTitle: 'NexaChat Android',
+    continuityAppBody: 'Link your phone or email for private messaging in the app.',
+    welcomeAppTitle: 'Install NexaChat for Android',
+    welcomeAppBody: 'E2EE messaging, voice and video calls on mobile with this same account.',
     sessionTitle: 'Signed-in session',
     signedInAs: '{name}',
     signout: 'Sign out',
@@ -268,6 +304,12 @@ const TEXT = {
     filterByAuthor: 'Filter by author',
     themeToDark: 'Switch to dark theme',
     themeToLight: 'Switch to light theme',
+    basicSettings: 'Settings',
+    basicSettingsTitle: 'Basic settings',
+    settingsLanguage: 'Language',
+    settingsTheme: 'Appearance',
+    themeDark: 'Dark',
+    themeLight: 'Light',
     downloadHash: '/download.html#lang-en',
     locale: 'en-US',
   },
@@ -279,6 +321,8 @@ const ACCEPTED_MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', '
 let client = null;
 let notesPanel = null;
 let shortVideos = null;
+let socialAuth = null;
+let socialAccount = null;
 let els = {};
 let lang = 'vi';
 let account = null;
@@ -474,6 +518,18 @@ function isDarkActive() {
   );
 }
 
+function updateWelcomePreviewImage() {
+  if (!els.welcomeSocialPreview) {
+    return;
+  }
+  const localePart = lang === 'en' ? 'en' : 'vi';
+  const themePart = isDarkActive() ? 'dark' : 'light';
+  const nextSrc = `/assets/social-preview-${localePart}-${themePart}.webp`;
+  if (els.welcomeSocialPreview.getAttribute('src') !== nextSrc) {
+    els.welcomeSocialPreview.setAttribute('src', nextSrc);
+  }
+}
+
 function updateThemeToggleUi() {
   if (!els.themeToggle) {
     return;
@@ -483,12 +539,16 @@ function updateThemeToggleUi() {
   const label = dark ? t('themeToLight') : t('themeToDark');
   els.themeToggle.setAttribute('aria-label', label);
   els.themeToggle.setAttribute('title', label);
+  if (els.themeToggleLabel) {
+    els.themeToggleLabel.textContent = dark ? t('themeDark') : t('themeLight');
+  }
   if (els.themeIconMoon) {
     els.themeIconMoon.hidden = dark;
   }
   if (els.themeIconSun) {
     els.themeIconSun.hidden = !dark;
   }
+  updateWelcomePreviewImage();
 }
 
 function applyInitialTheme() {
@@ -543,6 +603,8 @@ function applyLanguage() {
   env.document.documentElement.lang = lang;
   notesPanel.setLanguage(lang);
   shortVideos.setLanguage(lang);
+  socialAuth?.applyLanguage(lang);
+  socialAccount?.applyLanguage(lang);
   applyVideoGate();
   for (const node of env.document.querySelectorAll('[data-i18n]')) {
     node.textContent = t(node.dataset.i18n);
@@ -568,9 +630,15 @@ function applyLanguage() {
     els.reportDetails.placeholder = t('reportDetailsPlaceholder');
   }
   els.downloadLink.href = t('downloadHash');
+  if (els.welcomeDownloadLink) {
+    els.welcomeDownloadLink.href = t('downloadHash');
+  }
   els.homeLink.href = lang === 'en' ? '/#lang-en' : '/';
   els.viButton.setAttribute('aria-pressed', String(lang === 'vi'));
   els.enButton.setAttribute('aria-pressed', String(lang === 'en'));
+  if (els.settingsTrigger) {
+    els.settingsTrigger.setAttribute('aria-label', t('basicSettingsTitle'));
+  }
   updateThemeToggleUi();
   if (els.loginIdentifier) {
     els.loginIdentifier.removeAttribute('aria-invalid');
@@ -1072,12 +1140,13 @@ function updateUserIdentityChrome() {
   }
 }
 
-function setSignedIn(user) {
+function setSignedIn(user, options = {}) {
   notesPanel.setEnabled(false);
   shortVideos.setEnabled(false);
   uiEpoch += 1;
   account = user;
   applySurfaceState();
+  socialAccount?.setSignedIn(user, options);
   els.refreshButton.hidden = false;
   updateUserIdentityChrome();
   els.loginIdentifier.value = '';
@@ -1090,6 +1159,8 @@ function setSignedIn(user) {
 function clearSocialState() {
   uiEpoch += 1;
   account = null;
+  socialAccount?.clear();
+  socialAuth?.resetFormStates();
   posts = [];
   nextCursor = null;
   feedLoading = false;
@@ -2914,6 +2985,16 @@ async function submitPost() {
   }
 }
 
+async function completeSignIn(payload, options = {}) {
+  const focused = env.document.activeElement;
+  const focusIsLeaving = !focused || focused === env.document.body || els.signedOut.contains(focused);
+  setSignedIn(payload.user || null, options);
+  if (focusIsLeaving && !els.workspace.hidden) {
+    els.feedTitle.focus();
+  }
+  await loadFeed(true);
+}
+
 async function signIn(event) {
   event.preventDefault();
   const identifier = els.loginIdentifier.value.trim();
@@ -2941,21 +3022,21 @@ async function signIn(event) {
     els.loginPassword.value = '';
     els.loginIdentifier.removeAttribute('aria-invalid');
     els.loginPassword.removeAttribute('aria-invalid');
-    const focused = env.document.activeElement;
-    const focusIsLeaving = !focused || focused === env.document.body || els.signedOut.contains(focused);
-    setSignedIn(payload.user || null);
-    if (focusIsLeaving && !els.workspace.hidden) {
-      els.feedTitle.focus();
-    }
-    await loadFeed(true);
+    await completeSignIn(payload, { justRegistered: false });
   } catch (error) {
-    if (error instanceof SocialApiError && error.payload && error.payload.error
-        && error.payload.error.code === 'SOCIAL_FEATURE_DISABLED') {
+    const errCode = error instanceof SocialApiError ? error.payload?.error?.code : null;
+    if (errCode === 'SOCIAL_FEATURE_DISABLED') {
       await handleError(error, 'signinFailed', els.loginStatus);
       return;
     }
     if (!account) {
-      setStatus(els.loginStatus, 'signinFailed');
+      if (errCode === 'SIGN_IN_LOCKED') {
+        setStatus(els.loginStatus, 'signInLocked');
+      } else if (errCode === 'ACCOUNT_SUSPENDED') {
+        setStatus(els.loginStatus, 'accountSuspended');
+      } else {
+        setStatus(els.loginStatus, 'signinFailed');
+      }
     }
   } finally {
     els.loginButton.disabled = false;
@@ -3066,14 +3147,42 @@ export function initSocialApp(overrides = {}) {
       }
     },
   });
+  socialAuth = initSocialAuth({
+    document: env.document,
+    window: env.window,
+    client,
+    acquireGoogleIdToken: overrides.acquireGoogleIdToken,
+    onSignedIn: (payload, options) => completeSignIn(payload, options),
+    onFeatureDisabled: (error, statusEl) => handleError(error, 'signinFailed', statusEl),
+    getLoginStatusEl: () => els.loginStatus,
+  });
+  socialAccount = initSocialAccount({
+    document: env.document,
+    window: env.window,
+    client,
+    acquireGoogleIdToken: overrides.acquireGoogleIdToken,
+    createAvatarNode,
+    onSessionExpired: expireSession,
+    onProfileUpdated: (profileData) => {
+      if (account && profileData?.displayName) {
+        account = { ...account, displayName: profileData.displayName };
+        updateUserIdentityChrome();
+      }
+    },
+  });
   els = {
+    settingsDisclosure: $('settings-disclosure'),
+    settingsTrigger: $('settings-trigger'),
     viButton: $('lang-vi-button'),
     enButton: $('lang-en-button'),
     themeToggle: $('theme-toggle'),
+    themeToggleLabel: $('theme-toggle-label'),
     themeIconMoon: $('theme-icon-moon'),
     themeIconSun: $('theme-icon-sun'),
     homeLink: $('home-link'),
     downloadLink: $('download-link'),
+    welcomeDownloadLink: $('welcome-download-link'),
+    welcomeSocialPreview: $('welcome-social-preview'),
     welcome: $('welcome'),
     welcomeLoading: $('social-loading'),
     workspace: $('workspace'),
@@ -3173,6 +3282,25 @@ export function initSocialApp(overrides = {}) {
   els.enButton.addEventListener('click', () => setLanguage('en'));
   if (els.themeToggle) {
     els.themeToggle.addEventListener('click', toggleTheme);
+  }
+  if (els.settingsDisclosure && typeof els.settingsDisclosure.addEventListener === 'function') {
+    els.settingsDisclosure.addEventListener('keydown', (event) => {
+      if (event.key === 'Escape' && els.settingsDisclosure.open) {
+        event.preventDefault();
+        els.settingsDisclosure.open = false;
+        els.settingsTrigger?.focus?.();
+      }
+    });
+  }
+  if (env.document && typeof env.document.addEventListener === 'function') {
+    env.document.addEventListener('click', (event) => {
+      if (!els.settingsDisclosure || !els.settingsDisclosure.open) {
+        return;
+      }
+      if (typeof els.settingsDisclosure.contains === 'function' && !els.settingsDisclosure.contains(event.target)) {
+        els.settingsDisclosure.open = false;
+      }
+    });
   }
   if (env.window && typeof env.window.addEventListener === 'function') {
     env.window.addEventListener('hashchange', () => {

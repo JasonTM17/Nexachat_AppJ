@@ -151,15 +151,15 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return payload;
   }
 
-  async function login(identifier, password) {
+  async function establishSession(path, body) {
     const loginGeneration = generation + 1;
     generation = loginGeneration;
     session = null;
     refreshInFlight = null;
-    const response = await fetchImpl(`${API}/session/login`, {
+    const response = await fetchImpl(`${API}${path}`, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
-      body: JSON.stringify({ identifier, password }),
+      body: JSON.stringify(body),
       credentials: 'omit',
       cache: 'no-store',
       redirect: 'error',
@@ -172,10 +172,97 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
       throw apiError(response, payload);
     }
     if (!payload || !payload.accessToken || !payload.refreshToken) {
-      throw new SocialApiError(response.status, payload, 'Login response did not include session tokens');
+      throw new SocialApiError(response.status, payload, 'Session response did not include session tokens');
     }
     storeSession(payload);
-    return { user: payload.user || null };
+    return { user: payload.user || null, newAccount: Boolean(payload.newAccount) };
+  }
+
+  async function publicPost(path, body) {
+    const response = await fetchImpl(`${API}${path}`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify(body),
+      credentials: 'omit',
+      cache: 'no-store',
+      redirect: 'error',
+    });
+    const payload = await readPayload(response, false);
+    if (!response.ok) {
+      throw apiError(response, payload);
+    }
+    return payload;
+  }
+
+  async function login(identifier, password) {
+    return establishSession('/session/login', { identifier, password });
+  }
+
+  async function requestEmailSignupCode(email) {
+    return publicPost('/session/register/email-code', { email });
+  }
+
+  async function registerWithEmail({ displayName, email, code, password }) {
+    return establishSession('/session/register/email', { displayName, email, code, password });
+  }
+
+  async function registerWithPhone({ displayName, phone, password }) {
+    return establishSession('/session/register', { displayName, phone, password });
+  }
+
+  async function requestPasswordReset({ email, phone }) {
+    const body = {};
+    if (email) body.email = email;
+    if (phone) body.phone = phone;
+    return publicPost('/session/password-reset/request', body);
+  }
+
+  async function confirmPasswordReset({ email, phone, code, newPassword }) {
+    const body = { code, newPassword };
+    if (email) body.email = email;
+    if (phone) body.phone = phone;
+    return publicPost('/session/password-reset/confirm', body);
+  }
+
+  async function requestGoogleSignInNonce() {
+    return publicPost('/session/google/nonce', {});
+  }
+
+  async function signInWithGoogle(idToken, nonce) {
+    return establishSession('/session/google', { idToken, nonce });
+  }
+
+  async function getMyProfile() {
+    return request('/account/me', { method: 'GET' });
+  }
+
+  async function linkPhone(phone, password) {
+    const body = password ? { phone, password } : { phone };
+    return request('/account/phone', { method: 'PUT', body });
+  }
+
+  async function requestEmailLink(email) {
+    return request('/account/email', { method: 'PUT', body: { email } });
+  }
+
+  async function verifyEmailLink(code) {
+    return request('/account/email/verify', { method: 'POST', body: { code } });
+  }
+
+  async function getLinkedIdentities() {
+    return request('/account/identities', { method: 'GET' });
+  }
+
+  async function requestGoogleLinkNonce() {
+    return request('/account/identities/google/nonce', { method: 'POST', body: {} });
+  }
+
+  async function linkGoogle(idToken, nonce, password) {
+    return request('/account/identities/google', { method: 'POST', body: { idToken, nonce, password } });
+  }
+
+  async function unlinkGoogle(password) {
+    return request('/account/identities/google', { method: 'DELETE', body: { password } });
   }
 
   async function refreshAccess(capturedAccessToken, activeGeneration) {
@@ -269,10 +356,26 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
 
     let response = await send(accessToken);
     if (response.status === 401) {
+      const errorPayload = typeof response.clone === 'function'
+        ? await readPayload(response.clone(), false)
+        : null;
+      const errCode = errorPayload?.error?.code;
+      if (errCode === 'WRONG_PASSWORD' || errCode === 'INVALID_CREDENTIALS') {
+        assertFresh(activeGeneration);
+        throw apiError(response, errorPayload);
+      }
       const renewedToken = await refreshAccess(accessToken, activeGeneration);
       assertFresh(activeGeneration);
       response = await send(renewedToken);
       if (response.status === 401) {
+        const replayPayload = typeof response.clone === 'function'
+          ? await readPayload(response.clone(), false)
+          : null;
+        const replayCode = replayPayload?.error?.code;
+        if (replayCode === 'WRONG_PASSWORD' || replayCode === 'INVALID_CREDENTIALS') {
+          assertFresh(activeGeneration);
+          throw apiError(response, replayPayload);
+        }
         clearMatching(activeGeneration);
         throw new SocialSessionError();
       }
@@ -323,5 +426,25 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     }
   }
 
-  return { login, logout, request, requestFile };
+  return {
+    login,
+    logout,
+    request,
+    requestFile,
+    requestEmailSignupCode,
+    registerWithEmail,
+    registerWithPhone,
+    requestPasswordReset,
+    confirmPasswordReset,
+    requestGoogleSignInNonce,
+    signInWithGoogle,
+    getMyProfile,
+    linkPhone,
+    requestEmailLink,
+    verifyEmailLink,
+    getLinkedIdentities,
+    requestGoogleLinkNonce,
+    linkGoogle,
+    unlinkGoogle,
+  };
 }

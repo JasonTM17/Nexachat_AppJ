@@ -40,14 +40,26 @@ USERS = {
         "displayName": "An Nguyen",
         "avatarUrl": AVATAR_PATH,
         "password": "pass-one",
+        "email": "one@example.com",
+        "emailVerified": True,
+        "phone": None,
+        "passwordSet": True,
     },
     "two@example.com": {
         "id": "22222222-2222-2222-2222-222222222222",
         "displayName": "Binh Tran",
         "avatarUrl": None,
         "password": "pass-two",
+        "email": "two@example.com",
+        "emailVerified": True,
+        "phone": "+84901234567",
+        "passwordSet": True,
     },
 }
+
+signup_codes = {}
+reset_codes = {}
+link_email_codes = {}
 
 config = {
     "webEnabled": True,
@@ -70,6 +82,9 @@ def reset_state():
     reports.clear()
     tokens.clear()
     reaction_rows.clear()
+    signup_codes.clear()
+    reset_codes.clear()
+    link_email_codes.clear()
 
 
 def now():
@@ -304,7 +319,11 @@ class Handler(SimpleHTTPRequestHandler):
             return
         data = self.json_body()
         if path == "/api/social/v1/session/login":
-            user = USERS.get(data.get("identifier", ""))
+            ident = (data.get("identifier") or "").strip()
+            user = USERS.get(ident) or next(
+                (item for item in USERS.values() if item.get("phone") == ident),
+                None,
+            )
             if not user or user["password"] != data.get("password"):
                 self.send_json(401, {"error": {"code": "UNAUTHORIZED"}})
                 return
@@ -312,6 +331,119 @@ class Handler(SimpleHTTPRequestHandler):
             refresh = "refresh-" + user["id"][:8]
             tokens[access] = user
             self.send_json(200, auth_payload(user, access, refresh))
+            return
+        if path == "/api/social/v1/session/register/email-code":
+            email = (data.get("email") or "").strip().lower()
+            if not email or "@" not in email:
+                self.send_json(400, {"error": {"code": "VALIDATION_FAILED"}})
+                return
+            if email in USERS:
+                self.send_json(409, {"error": {"code": "EMAIL_ALREADY_IN_USE"}})
+                return
+            signup_codes[email] = "123456"
+            self.send_json(202, {})
+            return
+        if path == "/api/social/v1/session/register/email":
+            email = (data.get("email") or "").strip().lower()
+            code = (data.get("code") or "").strip()
+            display_name = (data.get("displayName") or "").strip()
+            password = data.get("password") or ""
+            if not display_name or len(password) < 8:
+                self.send_json(400, {"error": {"code": "VALIDATION_FAILED"}})
+                return
+            if signup_codes.get(email) != code:
+                self.send_json(400, {"error": {"code": "INVALID_OR_EXPIRED_CODE"}})
+                return
+            signup_codes.pop(email, None)
+            new_user = {
+                "id": str(uuid.uuid4()),
+                "displayName": display_name,
+                "avatarUrl": None,
+                "password": password,
+                "email": email,
+                "emailVerified": True,
+                "phone": None,
+                "passwordSet": True,
+            }
+            USERS[email] = new_user
+            access = "access-" + new_user["id"][:8]
+            refresh = "refresh-" + new_user["id"][:8]
+            tokens[access] = new_user
+            self.send_json(201, auth_payload(new_user, access, refresh))
+            return
+        if path == "/api/social/v1/session/register":
+            phone = (data.get("phone") or "").strip()
+            display_name = (data.get("displayName") or "").strip()
+            password = data.get("password") or ""
+            if not phone or not display_name or len(password) < 8:
+                self.send_json(400, {"error": {"code": "VALIDATION_FAILED"}})
+                return
+            if any(u.get("phone") == phone for u in USERS.values()):
+                self.send_json(409, {"error": {"code": "PHONE_EXISTS"}})
+                return
+            new_user = {
+                "id": str(uuid.uuid4()),
+                "displayName": display_name,
+                "avatarUrl": None,
+                "password": password,
+                "email": None,
+                "emailVerified": False,
+                "phone": phone,
+                "passwordSet": True,
+            }
+            USERS[phone] = new_user
+            access = "access-" + new_user["id"][:8]
+            refresh = "refresh-" + new_user["id"][:8]
+            tokens[access] = new_user
+            self.send_json(201, auth_payload(new_user, access, refresh))
+            return
+        if path == "/api/social/v1/session/password-reset/request":
+            key = (data.get("email") or data.get("phone") or "").strip().lower()
+            if key:
+                reset_codes[key] = "654321"
+            self.send_json(202, {})
+            return
+        if path == "/api/social/v1/session/password-reset/confirm":
+            key = (data.get("email") or data.get("phone") or "").strip().lower()
+            code = (data.get("code") or "").strip()
+            new_pw = data.get("newPassword") or ""
+            if reset_codes.get(key) != code or len(new_pw) < 8:
+                self.send_json(400, {"error": {"code": "INVALID_OR_EXPIRED_CODE"}})
+                return
+            user = USERS.get(key) or next((u for u in USERS.values() if u.get("phone") == key), None)
+            if user:
+                user["password"] = new_pw
+            reset_codes.pop(key, None)
+            self.send_empty(204)
+            return
+        if path == "/api/social/v1/session/google/nonce":
+            self.send_json(200, {"nonce": "stub-google-nonce", "expiresInSeconds": 300})
+            return
+        if path == "/api/social/v1/session/google":
+            if not data.get("idToken") or not data.get("nonce"):
+                self.send_json(400, {"error": {"code": "GOOGLE_SIGN_IN_FAILED"}})
+                return
+            g_email = "google.user@example.com"
+            user = USERS.get(g_email)
+            created = False
+            if not user:
+                created = True
+                user = {
+                    "id": str(uuid.uuid4()),
+                    "displayName": "Google User",
+                    "avatarUrl": None,
+                    "password": None,
+                    "email": g_email,
+                    "emailVerified": True,
+                    "phone": None,
+                    "passwordSet": False,
+                    "googleLinked": True,
+                }
+                USERS[g_email] = user
+            access = "access-" + user["id"][:8]
+            refresh = "refresh-" + user["id"][:8]
+            tokens[access] = user
+            self.send_json(201 if created else 200, auth_payload(user, access, refresh))
             return
         if path == "/api/social/v1/session/refresh":
             user = next(
@@ -330,6 +462,44 @@ class Handler(SimpleHTTPRequestHandler):
         if not user:
             return
         if path == "/api/social/v1/session/logout":
+            self.send_empty(204)
+            return
+        if path == "/api/social/v1/account/email/verify":
+            code = (data.get("code") or "").strip()
+            pending = link_email_codes.get(user["id"])
+            if not pending or pending[1] != code:
+                self.send_json(400, {"error": {"code": "INVALID_OR_EXPIRED_CODE"}})
+                return
+            user["email"] = pending[0]
+            user["emailVerified"] = True
+            link_email_codes.pop(user["id"], None)
+            self.send_json(200, {"email": user["email"], "emailVerified": True})
+            return
+        if path == "/api/social/v1/account/me":
+            self.send_json(200, {
+                "id": user["id"],
+                "phone": user.get("phone"),
+                "displayName": user["displayName"],
+                "avatarUrl": user.get("avatarUrl"),
+                "email": user.get("email"),
+                "emailVerified": bool(user.get("emailVerified")),
+                "passwordSet": bool(user.get("passwordSet", True)),
+            })
+            return
+        if path == "/api/social/v1/account/identities":
+            identities = []
+            if user.get("googleLinked"):
+                identities.append({"provider": "google", "email": user.get("email"), "linkedAt": now()})
+            self.send_json(200, {"identities": identities})
+            return
+        if path == "/api/social/v1/account/identities/google/nonce":
+            self.send_json(200, {"nonce": "stub-link-nonce", "expiresInSeconds": 300})
+            return
+        if path == "/api/social/v1/account/identities/google":
+            if not user.get("passwordSet", True) or data.get("password") != user.get("password"):
+                self.send_json(401, {"error": {"code": "WRONG_PASSWORD"}})
+                return
+            user["googleLinked"] = True
             self.send_empty(204)
             return
         if path == "/api/social/v1/posts":
@@ -447,6 +617,23 @@ class Handler(SimpleHTTPRequestHandler):
             return
         user = self.actor()
         if not user:
+            return
+        if path == "/api/social/v1/account/me":
+            self.send_json(200, {
+                "id": user["id"],
+                "phone": user.get("phone"),
+                "displayName": user["displayName"],
+                "avatarUrl": user.get("avatarUrl"),
+                "email": user.get("email"),
+                "emailVerified": bool(user.get("emailVerified")),
+                "passwordSet": bool(user.get("passwordSet", True)),
+            })
+            return
+        if path == "/api/social/v1/account/identities":
+            identities = []
+            if user.get("googleLinked"):
+                identities.append({"provider": "google", "email": user.get("email"), "linkedAt": now()})
+            self.send_json(200, {"identities": identities})
             return
         if path == "/api/social/v1/posts":
             qs = parse_qs(parsed.query)
@@ -580,6 +767,38 @@ class Handler(SimpleHTTPRequestHandler):
         user = self.actor()
         if not user:
             return
+        if path == "/api/social/v1/account/phone":
+            data = self.json_body()
+            phone = (data.get("phone") or "").strip()
+            if not phone:
+                self.send_json(400, {"error": {"code": "VALIDATION_FAILED"}})
+                return
+            if any(u["id"] != user["id"] and u.get("phone") == phone for u in USERS.values()):
+                self.send_json(409, {"error": {"code": "PHONE_EXISTS"}})
+                return
+            if user.get("phone") and data.get("password") != user.get("password"):
+                self.send_json(401, {"error": {"code": "INVALID_CREDENTIALS"}})
+                return
+            user["phone"] = phone
+            self.send_json(200, {
+                "id": user["id"],
+                "phone": user["phone"],
+                "displayName": user["displayName"],
+                "avatarUrl": user.get("avatarUrl"),
+                "email": user.get("email"),
+                "emailVerified": bool(user.get("emailVerified")),
+                "passwordSet": bool(user.get("passwordSet", True)),
+            })
+            return
+        if path == "/api/social/v1/account/email":
+            data = self.json_body()
+            email = (data.get("email") or "").strip().lower()
+            if not email or "@" not in email:
+                self.send_json(400, {"error": {"code": "VALIDATION_FAILED"}})
+                return
+            link_email_codes[user["id"]] = (email, "123456")
+            self.send_empty(202)
+            return
         match = re.fullmatch(
             r"/api/social/v1/posts/([0-9a-f-]{36})/reactions/(.+)",
             path,
@@ -599,6 +818,17 @@ class Handler(SimpleHTTPRequestHandler):
             return
         user = self.actor()
         if not user:
+            return
+        if path == "/api/social/v1/account/identities/google":
+            data = self.json_body()
+            if not user.get("passwordSet", True):
+                self.send_json(409, {"error": {"code": "LAST_SIGN_IN_METHOD"}})
+                return
+            if data.get("password") != user.get("password"):
+                self.send_json(401, {"error": {"code": "WRONG_PASSWORD"}})
+                return
+            user["googleLinked"] = False
+            self.send_empty(204)
             return
         match = re.fullmatch(
             r"/api/social/v1/posts/([0-9a-f-]{36})/reactions/(.+)",
