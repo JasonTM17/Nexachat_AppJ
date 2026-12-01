@@ -219,8 +219,10 @@ These keys are Spring properties; override them with the matching
   `/actuator/health`, and the `/ws` handshake (the JWT travels in the STOMP
   CONNECT frame there instead).
 - **Tokens:** access TTL 900 s (`accessTokenExpiresIn`); refresh TTL 14 days;
-  refresh tokens rotate on use; `PATCH /auth/password` revokes other sessions
-  by design.
+  refresh tokens rotate on use; replaying a spent rotated token revokes the
+  token family, while replaying a token revoked without a successor (logout,
+  logout-all, password change/reset) only returns `TOKEN_REUSED`;
+  `PATCH /auth/password` revokes other sessions by design.
 - **Content type:** `application/json` unless noted (user/group avatars and
   attachments use `multipart/form-data`). Timestamps are ISO-8601 UTC (`Instant`).
 - **Error envelope** (all non-2xx responses):

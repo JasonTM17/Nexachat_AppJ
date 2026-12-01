@@ -31,6 +31,7 @@ import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
@@ -193,6 +194,69 @@ class AuthFlowIT {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+
+    @Test
+    void passwordChangeRevokedTokenDoesNotFamilyRevokeKeptSession() throws Exception {
+        String phone = "+84815006611";
+        MvcResult registered = postJson("/api/v1/auth/register",
+                Map.of("phone", phone, "password", "secret123", "displayName", "Keep Session"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        JsonNode deviceA = objectMapper.readTree(registered.getResponse().getContentAsString());
+        MvcResult loggedIn = postJson("/api/v1/auth/login",
+                Map.of("identifier", phone, "password", "secret123"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode deviceB = objectMapper.readTree(loggedIn.getResponse().getContentAsString());
+
+        mockMvc.perform(patch("/api/v1/auth/password")
+                        .header("Authorization", "Bearer " + deviceA.get("accessToken").asText())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "oldPassword", "secret123",
+                                "newPassword", "secret456",
+                                "refreshToken", deviceA.get("refreshToken").asText()))))
+                .andExpect(status().isNoContent());
+
+        postJson("/api/v1/auth/refresh", Map.of("refreshToken", deviceB.get("refreshToken").asText()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("TOKEN_REUSED"));
+
+        postJson("/api/v1/auth/refresh", Map.of("refreshToken", deviceA.get("refreshToken").asText()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refreshToken").isString());
+    }
+
+    @Test
+    void loggedOutTokenDoesNotFamilyRevokeOtherSessions() throws Exception {
+        String phone = "+84815006612";
+        MvcResult registered = postJson("/api/v1/auth/register",
+                Map.of("phone", phone, "password", "secret123", "displayName", "Logout Reuse"))
+                .andExpect(status().isCreated())
+                .andReturn();
+        JsonNode first = objectMapper.readTree(registered.getResponse().getContentAsString());
+        MvcResult loggedIn = postJson("/api/v1/auth/login",
+                Map.of("identifier", phone, "password", "secret123"))
+                .andExpect(status().isOk())
+                .andReturn();
+        JsonNode second = objectMapper.readTree(loggedIn.getResponse().getContentAsString());
+
+        mockMvc.perform(post("/api/v1/auth/logout")
+                        .header("Authorization", "Bearer " + first.get("accessToken").asText())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "refreshToken", first.get("refreshToken").asText()))))
+                .andExpect(status().isNoContent());
+
+        postJson("/api/v1/auth/refresh", Map.of("refreshToken", first.get("refreshToken").asText()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("TOKEN_REUSED"));
+
+        postJson("/api/v1/auth/refresh", Map.of("refreshToken", second.get("refreshToken").asText()))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.refreshToken").isString());
     }
 
     @Test

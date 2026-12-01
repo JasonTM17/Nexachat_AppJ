@@ -144,7 +144,7 @@ class AccessTokenRevocationIT extends SecurityITBase {
         getWithAuth("/api/v1/users/me", rotatedAccessToken)
                 .andExpect(status().isOk());
 
-        // Replaying the logged-out token is reuse: the whole family is revoked.
+        // Replaying the logged-out token reports TOKEN_REUSED without treating an explicit logout as token theft.
         postJson("/api/v1/auth/refresh", Map.of("refreshToken", first.refreshToken()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("TOKEN_REUSED"));

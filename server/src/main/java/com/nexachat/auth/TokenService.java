@@ -113,6 +113,9 @@ public class TokenService {
             if (keyDigest != null && keyDigest.equals(predecessor.getReplayKeyDigest())) {
                 return recover(predecessor, userId, now);
             }
+            if (predecessor.getReplacedBy() == null) {
+                throw RefreshTokenException.revokedWithoutReuse();
+            }
             throw RefreshTokenException.reused(userId);
         }
         if (predecessor.isExpiredAt(now)) {

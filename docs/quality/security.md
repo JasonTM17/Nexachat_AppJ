@@ -78,10 +78,13 @@ the implementing source file.
   linked to its replacement via `replaced_by`, leaving an auditable chain
   RT1 → RT2 → … (TokenService.rotate).
 - Reuse detection: a revoked token yields `TOKEN_REUSED`; unknown/expired yields
-  `TOKEN_INVALID`. AuthService.refresh then revokes the user's whole family in
-  a separate transaction before the 401 (rotate's transaction rolls back;
-  TokenService.revokeAllForUser + RefreshTokenRepository). Logout is idempotent
-  and ownership-checked; password change revokes all other sessions.
+  `TOKEN_INVALID`. Only a spent token — one revoked by rotation and linked to a
+  successor — triggers family revocation: AuthService.refresh then revokes the
+  user's whole family in a separate transaction before the 401. A token revoked
+  without a successor by logout, logout-all, password change/reset, or an earlier
+  family revocation still returns `TOKEN_REUSED` but does not revoke additional
+  sessions. Logout is idempotent and ownership-checked; password change revokes
+  all other sessions except an explicitly supplied refresh token.
 - Access-token revocation (Flyway V11): `users.tokens_valid_after` stores the revocation
   cutoff timestamp stamped on logout, logout-all, or password change (`AuthService.java`).
   Both `JwtAuthFilter` and `StompAuthChannelInterceptor` check `iat < cutoff` and reject stale

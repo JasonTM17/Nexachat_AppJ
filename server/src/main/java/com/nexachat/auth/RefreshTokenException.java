@@ -34,6 +34,11 @@ public class RefreshTokenException extends RuntimeException {
         return new RefreshTokenException(ApiErrorCode.TOKEN_REUSED, "Refresh token was already used or revoked", userId);
     }
 
+    /** Revoked by an explicit session/policy action rather than rotation, so there is no reuse signal. */
+    public static RefreshTokenException revokedWithoutReuse() {
+        return new RefreshTokenException(ApiErrorCode.TOKEN_REUSED, "Refresh token was already used or revoked", null);
+    }
+
     public ApiErrorCode errorCode() {
         return errorCode;
     }
