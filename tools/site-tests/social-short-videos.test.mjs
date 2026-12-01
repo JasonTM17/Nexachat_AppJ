@@ -228,3 +228,87 @@ test('ending pagination can recover the selected clip when its first detail look
   assert.equal(h.control('caption').textContent, 'QA caption');
   assert.equal(h.control('next').disabled, true);
 });
+
+test('deep-link shorts step in chronological feed order and preserve user unmute preference', async () => {
+  const id1 = '11111111-1111-1111-1111-111111111111';
+  const id2 = '22222222-2222-2222-2222-222222222222';
+  const id3 = '33333333-3333-3333-3333-333333333333';
+  const m1 = 'aaaaaaaa-1111-1111-1111-111111111111';
+  const m2 = 'aaaaaaaa-2222-2222-2222-222222222222';
+  const m3 = 'aaaaaaaa-3333-3333-3333-333333333333';
+  const makeClip = (id, mid, caption) => ({
+    id,
+    author: { displayName: 'QA Author' },
+    body: caption,
+    video: { durationMs: 2000, mimeType: 'video/mp4', url: `/api/v1/feed/videos/${mid}` },
+  });
+  const byId = new Map([
+    [id1, makeClip(id1, m1, 'First newest')],
+    [id2, makeClip(id2, m2, 'Middle deep link')],
+    [id3, makeClip(id3, m3, 'Third oldest')],
+  ]);
+
+  const elements = new Map();
+  function getElementById(id) {
+    if (!elements.has(id)) {
+      elements.set(id, Object.assign(new EventTarget(), {
+        setAttribute() {}, focus() {}, showModal() { this.open = true; }, close() { this.open = false; },
+      }));
+    }
+    return elements.get(id);
+  }
+  const control = (name) => getElementById(`shorts-${name}`);
+  const player = Object.assign(control('player'), {
+    currentTime: 0,
+    removeAttribute() { this.src = ''; },
+    pause() {},
+    load() { this.currentTime = 0; },
+    async play() {},
+  });
+
+  const mod = initShortVideos({
+    document: { getElementById },
+    window: {
+      location: { pathname: `/social/clip/${id2}` },
+      URL: { createObjectURL: () => 'blob:qa-clip', revokeObjectURL() {} },
+    },
+    client: {
+      async request(path) {
+        for (const [id, item] of byId) {
+          if (path === `/posts/${id}`) return item;
+        }
+        if (path.startsWith('/videos/')) return new Blob(['clip'], { type: 'video/mp4' });
+        return { items: [byId.get(id1), byId.get(id2), byId.get(id3)], nextCursor: null };
+      },
+    },
+    beforeOpen() {}, openOriginal() {}, onError() {},
+  });
+  mod.setLanguage('en');
+  mod.setEnabled(true);
+  await flush();
+
+  // Deep link starts muted on id2
+  assert.equal(control('caption').textContent, 'Middle deep link');
+  assert.equal(player.muted, true);
+
+  // User unmutes clip
+  player.muted = false;
+  player.dispatchEvent(new Event('volumechange'));
+
+  // Stepping next should align [id1, id2, id3] and play id3 (NOT id1!), preserving muted=false
+  control('next').dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(control('caption').textContent, 'Third oldest');
+  assert.equal(player.muted, false);
+  assert.equal(control('previous').disabled, false);
+
+  // Stepping previous returns to id2 then id1 while keeping muted=false
+  control('previous').dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(control('caption').textContent, 'Middle deep link');
+  assert.equal(player.muted, false);
+  control('previous').dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(control('caption').textContent, 'First newest');
+  assert.equal(player.muted, false);
+});

@@ -57,6 +57,7 @@
         android:id="@+id/preview"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/space_xs"
         android:layout_marginTop="4dp"
         android:layout_marginEnd="@dimen/space_xs"
         android:ellipsize="end"
@@ -64,7 +65,8 @@
         android:textColor="?attr/colorOnSurfaceVariant"
         app:layout_constraintEnd_toStartOf="@id/trailingBadges"
         app:layout_constraintStart_toEndOf="@id/previewTypeIcon"
-        app:layout_constraintTop_toBottomOf="@id/title" />
+        app:layout_constraintTop_toBottomOf="@id/title"
+        app:layout_goneMarginStart="0dp" />
 
     <LinearLayout
         android:id="@+id/trailingBadges"

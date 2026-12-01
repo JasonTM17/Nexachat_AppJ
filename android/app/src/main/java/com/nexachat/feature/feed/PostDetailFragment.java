@@ -47,6 +47,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     private static final int MENU_MESSAGE = 4;
     private static final int MENU_COPY = 5;
     private static final String STATE_EDITING_COMMENT_ID = "editing_comment_id";
+    private static final String STATE_PLACE_NEW_POST_AT_TOP = "state_place_new_post_at_top";
 
     private FragmentPostDetailBinding binding;
     private PostDetailViewModel viewModel;
@@ -56,6 +57,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     @Nullable private FeedVideoController videoController;
     @Nullable private String lastEditingCommentId;
     private boolean commentsErrorShown;
+    private boolean placeNewPostAtTop = true;
     private final CompositeDisposable chatOpens = new CompositeDisposable();
     private boolean openingChat;
 
@@ -64,6 +66,14 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
 
     public PostDetailFragment() {
         super(R.layout.fragment_post_detail);
+    }
+
+    @Override
+    public void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            placeNewPostAtTop = savedInstanceState.getBoolean(STATE_PLACE_NEW_POST_AT_TOP);
+        }
     }
 
     @Override
@@ -160,7 +170,9 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
             return;
         }
         FeedRepository.Post post = state.getPost();
-        postAdapter.submitList(post == null ? List.of() : List.of(post));
+        PostAdapter adapter = postAdapter;
+        adapter.submitList(post == null ? List.of() : List.of(post),
+                post != null && placeNewPostAtTop ? () -> showPostFromTop(adapter) : null);
         commentAdapter.submitList(state.getComments());
         binding.detailLoading.setVisibility(
                 state.isLoading() && post == null ? View.VISIBLE : View.GONE);
@@ -189,6 +201,17 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         }
 
         renderCommentsFeedback(state, post);
+    }
+
+    private void showPostFromTop(@NonNull PostAdapter adapter) {
+        if (binding == null || postAdapter != adapter || !placeNewPostAtTop) {
+            return;
+        }
+        placeNewPostAtTop = false;
+        LinearLayoutManager layout = (LinearLayoutManager) binding.detailList.getLayoutManager();
+        if (layout != null) {
+            layout.scrollToPositionWithOffset(0, 0);
+        }
     }
 
     /**
@@ -436,6 +459,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     @Override
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
+        outState.putBoolean(STATE_PLACE_NEW_POST_AT_TOP, placeNewPostAtTop);
         if (lastEditingCommentId != null) {
             outState.putString(STATE_EDITING_COMMENT_ID, lastEditingCommentId);
         }

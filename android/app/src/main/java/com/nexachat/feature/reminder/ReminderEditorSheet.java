@@ -89,7 +89,7 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
         binding.reminderEditorRepeat.setOnClickListener(ignored -> pickRepeat());
         binding.reminderEditorSave.setOnClickListener(ignored -> submit());
         renderSelection();
-        ImeInsets.applyBottomPadding(binding.getRoot());
+        ImeInsets.applySystemBarBottomPadding(binding.getRoot());
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
     }
 

@@ -1,4 +1,4 @@
-import { expect, test } from '@playwright/test';
+import { expect, test, type Page } from '@playwright/test';
 
 // Smoke: unauthenticated visitors land on the sign-in form; the form is
 // keyboard-navigable and labelled. Logged-in journeys need a live backend and
@@ -125,3 +125,60 @@ test('theme persists a dark background before paint', async ({ page }) => {
   );
   expect(bg).toBeTruthy();
 });
+
+async function mockStaffSignIn(page: Page) {
+  await page.route('**/api/v1/admin/**', (route) => route.fulfill({
+    json: { items: [], page: 0, size: 25, total: 0, hasMore: false },
+  }));
+  await page.route('**/api/v1/auth/login', (route) => route.fulfill({
+    json: { accessToken: 'test-access', refreshToken: 'test-refresh', user: { id: 'admin' } },
+  }));
+  await page.route('**/api/v1/admin/me', (route) => route.fulfill({
+    json: { userId: 'admin', role: 'ADMIN', displayName: 'Fixture Admin' },
+  }));
+  await page.route('**/api/v1/admin/feed/assignees', (route) => route.fulfill({ json: [] }));
+}
+
+test('returns to the requested staff route with usable controls at 320 px and large text', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 568 });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await mockStaffSignIn(page);
+
+  await page.goto('/feed?auditFixture=direct');
+  await expect(page).toHaveURL(/\/login$/);
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await page.getByLabel('Email or phone').fill('admin-fixture@example.test');
+  await page.getByLabel('Password').fill('fixture-password');
+  await page.getByLabel('Password').press('Enter');
+
+  await expect(page).toHaveURL(/\/feed\?auditFixture=direct$/);
+  await expect(page.locator('nav a[aria-current=page]')).toHaveAttribute('href', '/feed');
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  const theme = page.getByRole('button', { name: 'Toggle theme' });
+  const bounds = await theme.boundingBox();
+  expect(bounds).not.toBeNull();
+  expect(bounds!.x + bounds!.width).toBeLessThanOrEqual(320);
+  await theme.click();
+  await expect(page.locator('html')).toHaveAttribute('data-theme', 'light');
+
+  await page.addInitScript(() => {
+    if (location.pathname === '/login') {
+      history.replaceState({ usr: { returnTo: { pathname: 'https://example.test/' } } }, '');
+    }
+  });
+  await page.goto('/login');
+  await expect(page).toHaveURL(/\/overview$/);
+});
+
+for (const requested of ['/feed/', '/Feed', '/%66eed']) {
+  test(`returns to the requested staff route for ${requested}`, async ({ page }) => {
+    await mockStaffSignIn(page);
+    await page.goto(`${requested}?auditFixture=alias`);
+    await expect(page).toHaveURL(/\/login$/);
+    await page.getByLabel('Email or phone').fill('admin-fixture@example.test');
+    await page.getByLabel('Password').fill('fixture-password');
+    await page.getByLabel('Password').press('Enter');
+    await expect(page).toHaveURL(/\/feed\?auditFixture=alias$/);
+    await expect(page.locator('nav a[aria-current=page]')).toHaveAttribute('href', '/feed');
+  });
+}

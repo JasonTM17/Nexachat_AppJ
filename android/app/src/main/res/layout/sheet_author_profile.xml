@@ -4,14 +4,23 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:background="@drawable/bg_sheet_surface"
-    android:gravity="center_horizontal"
-    android:orientation="vertical"
-    android:paddingHorizontal="@dimen/space_md"
-    android:paddingBottom="@dimen/space_lg">
+    android:orientation="vertical">
 
     <include layout="@layout/include_sheet_handle" />
 
-    <com.nexachat.core.ui.components.AvatarView
+    <androidx.core.widget.NestedScrollView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content">
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center_horizontal"
+            android:orientation="vertical"
+            android:paddingHorizontal="@dimen/space_md"
+            android:paddingBottom="@dimen/space_lg">
+
+            <com.nexachat.core.ui.components.AvatarView
         android:id="@+id/authorProfileAvatar"
         android:layout_width="@dimen/avatar_lg"
         android:layout_height="@dimen/avatar_lg"
@@ -108,4 +117,6 @@
             android:text="@string/feed_author_video_call"
             app:icon="@drawable/ic_videocam" />
     </LinearLayout>
+        </LinearLayout>
+    </androidx.core.widget.NestedScrollView>
 </LinearLayout>

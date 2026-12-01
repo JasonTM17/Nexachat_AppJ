@@ -1,0 +1,210 @@
+package com.nexachat.res;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertTrue;
+
+import java.io.File;
+import java.util.List;
+import javax.xml.parsers.DocumentBuilderFactory;
+import org.junit.Before;
+import org.junit.Test;
+import org.w3c.dom.Document;
+import org.w3c.dom.Element;
+import org.w3c.dom.NodeList;
+
+/**
+ * Verifies Phase 5 UI/UX layout, theme attribute, scroll container, toolbar, and
+ * empty-state FAB clearance invariants across NexaChat Android resources.
+ */
+public final class Phase5UiUxContractsTest {
+
+    private static final String NS_ANDROID = "http://schemas.android.com/apk/res/android";
+    private static final String NS_APP = "http://schemas.android.com/apk/res-auto";
+    private static final String NESTED_SCROLL_VIEW = "androidx.core.widget.NestedScrollView";
+
+    private File resDir;
+
+    @Before
+    public void setUp() {
+        File[] candidates = new File[] {
+                new File("src/main/res"),
+                new File("app/src/main/res"),
+                new File("android/app/src/main/res"),
+                new File("../app/src/main/res")
+        };
+        for (File candidate : candidates) {
+            if (candidate.isDirectory() && new File(candidate, "values/styles_nexachat.xml").isFile()) {
+                resDir = candidate;
+                return;
+            }
+        }
+        throw new IllegalStateException("Could not locate res directory");
+    }
+
+    @Test
+    public void authFormsEnforceTabletMaxWidthViaConstraintLayout() throws Exception {
+        List<String[]> forms = List.of(
+                new String[] {"layout/fragment_login.xml", "contentColumn"},
+                new String[] {"layout/fragment_register.xml", "registerColumn"},
+                new String[] {"layout/fragment_forgot_password.xml", "forgotColumn"},
+                new String[] {"layout/fragment_complete_profile.xml", "completeProfileColumn"}
+        );
+        for (String[] pair : forms) {
+            Document doc = parse(pair[0]);
+            Element column = findById(doc, pair[1]);
+            assertNotNull(pair[0] + " missing #" + pair[1], column);
+            assertEquals(pair[0] + " column must use 0dp constraint width",
+                    "0dp", column.getAttributeNS(NS_ANDROID, "layout_width"));
+            assertEquals(pair[0] + " column must enforce auth_form_max_width via constraint",
+                    "@dimen/auth_form_max_width",
+                    column.getAttributeNS(NS_APP, "layout_constraintWidth_max"));
+            assertEquals(pair[0] + " LinearLayout must not rely on ignored android:maxWidth",
+                    "", column.getAttributeNS(NS_ANDROID, "maxWidth"));
+        }
+        Element email = findById(parse("layout/fragment_complete_profile.xml"), "completeProfileEmail");
+        assertNotNull(email);
+        assertEquals("2", email.getAttributeNS(NS_ANDROID, "maxLines"));
+    }
+
+    @Test
+    public void stylesBindSurfaceAndTonalTokensThroughThemeAttrsForAmoled() throws Exception {
+        Document styles = parse("values/styles_nexachat.xml");
+        assertEquals("?attr/colorSurfaceContainerHigh",
+                styleItem(styles, "Widget.NexaChat.TextInputLayout", "boxBackgroundColor"));
+        assertEquals("?attr/colorSurfaceContainerLowest",
+                styleItem(styles, "Widget.NexaChat.TextInputLayout.Dialog", "boxBackgroundColor"));
+        assertEquals("?attr/colorPrimary",
+                styleItem(styles, "Widget.NexaChat.Button.Outlined", "strokeColor"));
+        assertEquals("?attr/colorPrimaryContainer",
+                styleItem(styles, "Widget.NexaChat.Button.Tonal", "backgroundTint"));
+        assertEquals("?attr/colorOnPrimaryContainer",
+                styleItem(styles, "Widget.NexaChat.Button.Tonal", "android:textColor"));
+        assertEquals("?attr/colorPrimary",
+                styleItem(styles, "Widget.NexaChat.TabLayout", "tabIndicatorColor"));
+    }
+
+    @Test
+    public void sheetsAndDialogsProvideScrollableContainers() throws Exception {
+        for (String sheet : List.of(
+                "layout/sheet_attachment_picker.xml",
+                "layout/sheet_author_profile.xml",
+                "layout/sheet_report.xml",
+                "layout/sheet_shared_content.xml",
+                "layout/sheet_streak_milestone.xml")) {
+            Document doc = parse(sheet);
+            assertTrue(sheet + " must wrap content in NestedScrollView",
+                    doc.getElementsByTagName(NESTED_SCROLL_VIEW).getLength() > 0);
+        }
+        Document dialog = parse("layout/dialog_conversation_settings.xml");
+        assertEquals("ScrollView", dialog.getDocumentElement().getTagName());
+    }
+
+    @Test
+    public void emptyStatesClearFabsAndInboxChipsMinimizeFadingEdgeClip() throws Exception {
+        for (String[] pair : List.of(
+                new String[] {"layout/fragment_inbox.xml", "emptyState"},
+                new String[] {"layout/fragment_public_feed.xml", "feedEmpty"},
+                new String[] {"layout/fragment_poll.xml", "pollEmpty"},
+                new String[] {"layout/fragment_reminder.xml", "reminderEmpty"})) {
+            Element empty = findById(parse(pair[0]), pair[1]);
+            assertNotNull(pair[0] + " missing #" + pair[1], empty);
+            assertEquals("@dimen/fab_clearance",
+                    empty.getAttributeNS(NS_ANDROID, "paddingBottom"));
+        }
+        Document inbox = parse("layout/fragment_inbox.xml");
+        Element scroll = findById(inbox, "inboxFilterScroll");
+        assertEquals("8dp", scroll.getAttributeNS(NS_ANDROID, "fadingEdgeLength"));
+        assertEquals("12dp", scroll.getAttributeNS(NS_ANDROID, "paddingHorizontal"));
+        Element chips = findById(inbox, "inboxFilterChips");
+        assertEquals("@dimen/space_xs", chips.getAttributeNS(NS_APP, "chipSpacingHorizontal"));
+    }
+
+    @Test
+    public void chatToolbarsAvoidTrailingBadgesAndReclaimNavigationInset() throws Exception {
+        for (String layout : List.of("layout/fragment_chat.xml", "layout-land/fragment_chat.xml")) {
+            Document doc = parse(layout);
+            Element barrier = findById(doc, "chatToolbarTrailingBarrier");
+            assertNotNull(layout + " missing chatToolbarTrailingBarrier", barrier);
+            Element toolbar = findById(doc, "chatToolbar");
+            assertNotNull(toolbar);
+            assertEquals("@dimen/min_touch_target",
+                    toolbar.getAttributeNS(NS_APP, "contentInsetStartWithNavigation"));
+            assertEquals("@id/chatToolbarTrailingBarrier",
+                    toolbar.getAttributeNS(NS_APP, "layout_constraintEnd_toStartOf"));
+            assertFalse(toolbar.getAttributeNS(NS_APP, "titleMarginEnd").isEmpty());
+        }
+    }
+
+    @Test
+    public void inboxPreviewBannersAndTextMessageImagesHonorPolishContracts() throws Exception {
+        Document inboxItem = parse("layout/item_inbox_conversation.xml");
+        Element preview = findById(inboxItem, "preview");
+        assertNotNull(preview);
+        assertEquals("@dimen/space_xs", preview.getAttributeNS(NS_ANDROID, "layout_marginStart"));
+        assertEquals("0dp", preview.getAttributeNS(NS_APP, "layout_goneMarginStart"));
+
+        Document replyBanner = parse("layout/include_chat_reply_edit_banner.xml");
+        Element accentBar = findById(replyBanner, "replyAccentBar");
+        assertNotNull(accentBar);
+        assertEquals("32dp", accentBar.getAttributeNS(NS_ANDROID, "minHeight"));
+        Element replyPreview = findById(replyBanner, "replyPreview");
+        assertNotNull(replyPreview);
+        assertEquals("2", replyPreview.getAttributeNS(NS_ANDROID, "maxLines"));
+
+        Document pinnedBanner = parse("layout/include_chat_pinned_banner.xml");
+        Element pinnedRoot = findById(pinnedBanner, "pinnedRoot");
+        assertNotNull(pinnedRoot);
+        assertEquals("?attr/selectableItemBackground",
+                pinnedRoot.getAttributeNS(NS_ANDROID, "foreground"));
+        Element pinnedText = findById(pinnedBanner, "pinnedText");
+        assertNotNull(pinnedText);
+        assertFalse(pinnedText.hasAttributeNS(NS_ANDROID, "maxLines"));
+
+        for (String layout : List.of(
+                "layout/item_message_text_incoming.xml",
+                "layout/item_message_text_outgoing.xml")) {
+            Element image = findById(parse(layout), "messageImage");
+            assertNotNull(layout + " missing messageImage", image);
+            assertEquals("@drawable/bg_message_image",
+                    image.getAttributeNS(NS_ANDROID, "background"));
+        }
+    }
+
+    private Document parse(String relative) throws Exception {
+        DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        return factory.newDocumentBuilder().parse(new File(resDir, relative));
+    }
+
+    private static Element findById(Document doc, String id) {
+        NodeList nodes = doc.getElementsByTagName("*");
+        String target = "@+id/" + id;
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Element node = (Element) nodes.item(i);
+            if (target.equals(node.getAttributeNS(NS_ANDROID, "id"))) {
+                return node;
+            }
+        }
+        return null;
+    }
+
+    private static String styleItem(Document styles, String styleName, String itemName) {
+        NodeList nodes = styles.getElementsByTagName("style");
+        for (int i = 0; i < nodes.getLength(); i++) {
+            Element style = (Element) nodes.item(i);
+            if (!styleName.equals(style.getAttribute("name"))) {
+                continue;
+            }
+            NodeList items = style.getElementsByTagName("item");
+            for (int j = 0; j < items.getLength(); j++) {
+                Element item = (Element) items.item(j);
+                if (itemName.equals(item.getAttribute("name"))) {
+                    return item.getTextContent().trim();
+                }
+            }
+        }
+        return "";
+    }
+}

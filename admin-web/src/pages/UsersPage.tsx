@@ -250,7 +250,7 @@ export default function UsersPage() {
         deleted.length === 0 ? (
           <Empty />
         ) : (
-          <div className="table-wrap">
+          <div className="table-wrap responsive-cards">
             <table>
               <thead>
                 <tr>
@@ -262,12 +262,12 @@ export default function UsersPage() {
               <tbody>
                 {deleted.map((u) => (
                   <tr className="plain" key={u.id}>
-                    <td>
+                    <td data-label={t('users.col.user')}>
                       <div>{u.displayName ?? '—'}</div>
                       <div className="muted mono">{u.phone ?? '—'}</div>
                     </td>
-                    <td>{fmtTime(u.createdAt)}</td>
-                    <td>
+                    <td data-label={t('users.col.joined')} className="col-time">{fmtTime(u.createdAt)}</td>
+                    <td data-label={t('users.col.status')}>
                       <Chip tone="low">{t('users.status.deleted')}</Chip>
                     </td>
                   </tr>

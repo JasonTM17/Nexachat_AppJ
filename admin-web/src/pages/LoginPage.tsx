@@ -1,5 +1,4 @@
 import { useState, type FormEvent } from 'react';
-import { useNavigate } from 'react-router-dom';
 import { useSession } from '../auth';
 import { useI18n } from '../i18n';
 import { ApiException } from '../api';
@@ -9,7 +8,6 @@ import { AdminPreferences } from '../components/AdminPreferences';
 export default function LoginPage() {
   const { t } = useI18n();
   const { signIn } = useSession();
-  const navigate = useNavigate();
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
   const [error, setError] = useState<StringKey | null>(null);
@@ -29,7 +27,6 @@ export default function LoginPage() {
     setBusy(true);
     try {
       await signIn(identifier.trim(), password);
-      navigate('/overview', { replace: true });
     } catch (err) {
       let key: StringKey = 'login.error.invalid';
       if (err instanceof ApiException) {

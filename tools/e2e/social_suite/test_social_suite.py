@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import os
 import sys
+import json
 import unittest
 from pathlib import Path
 
@@ -85,9 +86,21 @@ class TestProxyRewritesAndHeaders(unittest.TestCase):
             "/api/v1/files/avatars/u1.png",
         )
         self.assertEqual(rewrite_api_path("/api/v1/admin/feed/reports"), "/api/v1/admin/feed/reports")
+        self.assertEqual(rewrite_api_path("/api/social/v1/notes"), "/api/social/v1/notes")
+        self.assertEqual(rewrite_api_path("/api/social/v1/notes/fixture/reply"),
+                         "/api/social/v1/notes/fixture/reply")
         self.assertIsNone(rewrite_api_path("/api/social/v1/unknown/wildcard"))
 
     def test_csp_and_cache_headers_match_vercel_json(self) -> None:
+        definitions = json.loads((REPO_ROOT / "site" / "vercel.json").read_text(encoding="utf-8"))
+        by_pattern = {
+            rule["source"]: {header["key"]: header["value"] for header in rule["headers"]}
+            for rule in definitions["headers"]
+        }
+        for path, pattern in (("/", "/(.*)"), ("/social/", "/social(.*)"), ("/admin/feed", "/admin(.*)")):
+            self.assertEqual(dict(headers_for_path(path))["Content-Security-Policy"],
+                             by_pattern[pattern]["Content-Security-Policy"])
+
         soc_headers = dict(headers_for_path("/social/"))
         self.assertEqual(soc_headers["Content-Security-Policy"], CSP_SOCIAL)
         self.assertEqual(soc_headers["X-Frame-Options"], "DENY")
@@ -111,6 +124,7 @@ class TestProxyRewritesAndHeaders(unittest.TestCase):
     def test_static_spa_rewrites(self) -> None:
         self.assertEqual(resolve_static_subpath("/social"), "/social/index.html")
         self.assertEqual(resolve_static_subpath("/social/"), "/social/index.html")
+        self.assertEqual(resolve_static_subpath("/social/clip/fixture"), "/social/index.html")
         self.assertEqual(resolve_static_subpath("/join/abc123"), "/join/index.html")
 
     def test_proxy_server_serves_site_and_rejects_traversal(self) -> None:

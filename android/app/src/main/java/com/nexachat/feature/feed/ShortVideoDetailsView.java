@@ -1,12 +1,15 @@
 package com.nexachat.feature.feed;
 
 import android.content.Context;
+import android.graphics.Paint;
 import android.util.AttributeSet;
+import android.view.ViewGroup;
 import android.widget.ScrollView;
+import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 
-/** Lets a short caption wrap while a long caption remains within the video overlay. */
+/** Lets brief clip details wrap and gives longer details their own scroll area. */
 public final class ShortVideoDetailsView extends ScrollView {
     private int heightLimit;
 
@@ -17,6 +20,20 @@ public final class ShortVideoDetailsView extends ScrollView {
     void setHeightLimit(int heightLimit) {
         this.heightLimit = heightLimit;
         requestLayout();
+    }
+
+    void setTextPreviewHeight(@NonNull TextView author, @NonNull TextView caption) {
+        ViewGroup.MarginLayoutParams captionLayout = (ViewGroup.MarginLayoutParams) caption.getLayoutParams();
+        setHeightLimit(twoLinesHeight(author) + captionLayout.topMargin + twoLinesHeight(caption));
+    }
+
+    private static int twoLinesHeight(TextView text) {
+        int padding = text.getCompoundPaddingTop() + text.getCompoundPaddingBottom();
+        if (text.getIncludeFontPadding()) {
+            Paint.FontMetricsInt metrics = text.getPaint().getFontMetricsInt();
+            padding += (metrics.ascent - metrics.top) + (metrics.bottom - metrics.descent);
+        }
+        return 2 * text.getLineHeight() + padding;
     }
 
     @Override

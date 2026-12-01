@@ -11,8 +11,10 @@
     android:visibility="gone">
 
     <View
+        android:id="@+id/replyAccentBar"
         android:layout_width="3dp"
         android:layout_height="match_parent"
+        android:minHeight="32dp"
         android:background="?attr/colorPrimary" />
 
     <ImageView
@@ -31,6 +33,7 @@
         android:layout_marginStart="@dimen/space_sm"
         android:layout_weight="1"
         android:ellipsize="end"
+        android:maxLines="2"
         android:textAppearance="?attr/textAppearanceBodyMedium"
         android:textColor="?attr/colorOnSurface" />
 

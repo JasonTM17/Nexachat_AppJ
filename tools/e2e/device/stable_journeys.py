@@ -9616,8 +9616,7 @@ def _auth_rest_lifecycle(context: dict[str, Any], client: Any,
     _expect_status(me, {200}, "users/me after login")
     _auth_note(scenarios, "login", "200; /users/me confirms the disposable identity")
 
-    bad = client.post("/api/v1/auth/login",
-                      body={"phone": phone, "password": "not-the-account-password"})
+    bad = _auth_login_with_rate_limit_backoff(client, phone, "not-the-account-password")
     _expect_status(bad, {401}, "invalid credential login")
     _auth_note(scenarios, "invalid-credentials-rest",
                "wrong password rejected with HTTP 401")
@@ -9702,17 +9701,17 @@ def _auth_rest_lifecycle(context: dict[str, Any], client: Any,
                            body={"oldPassword": DISPOSABLE_PASSWORD,
                                  "newPassword": _AUTH_NEW_PASSWORD})
     _expect_status(changed, {204}, "password change")
-    _expect_status(client.post("/api/v1/auth/login",
-                               body={"phone": phone, "password": DISPOSABLE_PASSWORD}),
+    accounts[0]["password"] = _AUTH_NEW_PASSWORD
+    accounts[0]["token"] = None
+    _manifest_rotate(client, phone, _AUTH_NEW_PASSWORD)
+    _expect_status(_auth_login_with_rate_limit_backoff(client, phone, DISPOSABLE_PASSWORD),
                    {401}, "old password rejection")
     session = login(_AUTH_NEW_PASSWORD)
     me = client.get("/api/v1/users/me", token=session["accessToken"])
     _expect_status(me, {200}, "users/me with post-change session")
     _auth_note(scenarios, "password-change",
                "204; old password 401, new password 200")
-    accounts[0]["password"] = _AUTH_NEW_PASSWORD
     accounts[0]["token"] = session["accessToken"]
-    _manifest_rotate(client, phone, _AUTH_NEW_PASSWORD)
 
 
 def _auth_paused_frame(context: dict[str, Any], client: Any, base_url: str,
@@ -9916,12 +9915,14 @@ def _auth_device_scenarios(context: dict[str, Any], client: Any,
     accounts.append({"label": "ui-b", "phone": phone_b,
                      "password": DISPOSABLE_PASSWORD, "token": None})
 
-    nodes = _ui_nodes(context)
-    if patch.inbox_visible(nodes):
-        _offline_sign_out(context)
+    _offline_relaunch(context)
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        if patch.login_form_visible(_ui_nodes(context)):
+        nodes = _ui_nodes(context)
+        if patch.login_form_visible(nodes):
+            break
+        if patch.inbox_visible(nodes):
+            _offline_sign_out(context)
             break
         time.sleep(0.7)
     else:

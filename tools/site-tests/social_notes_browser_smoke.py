@@ -6,6 +6,7 @@ Run from the worktree with the Python Playwright package and Chromium installed:
 
 import argparse
 import json
+import re
 from datetime import datetime, timedelta, timezone
 from mimetypes import guess_type
 from pathlib import Path
@@ -252,7 +253,11 @@ def main():
         expect(close.locator("#notes-list")).to_contain_text(ORIGINAL_NOTE)
         expect(stranger.locator("#notes-list button")).to_have_count(0)
 
-        friend.get_by_role("button", name="Reply privately to An", exact=False).click()
+        friend_note = friend.get_by_role("button", name="Reply privately to An", exact=False)
+        expect(friend_note).to_have_accessible_name(re.compile(re.escape(ORIGINAL_NOTE)))
+        time_left = friend_note.locator(".note-meta").inner_text()
+        expect(friend_note).to_have_accessible_name(re.compile(re.escape(time_left)))
+        friend_note.click()
         friend.locator("#note-input").fill("Keep this rejected draft")
         owner.locator("#notes-compose").click()
         owner.locator("#note-audience").select_option("EVERYONE")

@@ -103,7 +103,7 @@
         <item name="android:textAppearance">@style/TextAppearance.NexaChat.LabelLarge</item>
         <item name="shapeAppearance">@style/ShapeAppearance.NexaChat.Button</item>
         <item name="strokeWidth">@dimen/control_stroke_width</item>
-        <item name="strokeColor">@color/colorPrimary</item>
+        <item name="strokeColor">?attr/colorPrimary</item>
         <item name="android:textColor">@color/nexa_outlined_button_text</item>
         <item name="rippleColor">@color/nexa_button_ripple</item>
     </style>
@@ -133,9 +133,9 @@
         <item name="android:textAppearance">@style/TextAppearance.NexaChat.LabelLarge</item>
         <item name="rippleColor">@color/nexa_button_ripple</item>
         <item name="shapeAppearance">@style/ShapeAppearance.NexaChat.Button</item>
-        <item name="backgroundTint">@color/colorPrimaryContainer</item>
-        <item name="android:textColor">@color/colorOnPrimaryContainer</item>
-        <item name="iconTint">@color/colorOnPrimaryContainer</item>
+        <item name="backgroundTint">?attr/colorPrimaryContainer</item>
+        <item name="android:textColor">?attr/colorOnPrimaryContainer</item>
+        <item name="iconTint">?attr/colorOnPrimaryContainer</item>
     </style>
 
     <!-- Lets code-built MaterialButtons inherit the destructive look via a wrapped context. -->
@@ -174,7 +174,7 @@
     </style>
 
     <style name="Widget.NexaChat.TextInputLayout" parent="Widget.Material3.TextInputLayout.FilledBox">
-        <item name="boxBackgroundColor">@color/colorSurfaceContainerHigh</item>
+        <item name="boxBackgroundColor">?attr/colorSurfaceContainerHigh</item>
         <item name="boxCornerRadiusTopStart">@dimen/corner_md</item>
         <item name="boxCornerRadiusTopEnd">@dimen/corner_md</item>
         <item name="boxCornerRadiusBottomStart">@dimen/corner_md</item>
@@ -185,9 +185,9 @@
     </style>
 
     <style name="Widget.NexaChat.TabLayout" parent="Widget.Material3.TabLayout">
-        <item name="tabIndicatorColor">@color/colorPrimary</item>
-        <item name="tabSelectedTextColor">@color/colorPrimary</item>
-        <item name="tabTextColor">@color/colorOnSurfaceVariant</item>
+        <item name="tabIndicatorColor">?attr/colorPrimary</item>
+        <item name="tabSelectedTextColor">?attr/colorPrimary</item>
+        <item name="tabTextColor">?attr/colorOnSurfaceVariant</item>
     </style>
 
     <style name="Widget.NexaChat.Chip.Filter" parent="Widget.Material3.Chip.Filter">
@@ -215,7 +215,7 @@
         <item name="backgroundTint">@color/colorSurfaceContainerLowest</item>
         <item name="strokeColor">@color/colorOutlineVariant</item>
         <item name="strokeWidth">@dimen/control_stroke_width</item>
-        <item name="android:textColor">@color/colorOnSurface</item>
+        <item name="android:textColor">?attr/colorOnSurface</item>
         <item name="android:textAppearance">@style/TextAppearance.NexaChat.LabelLarge</item>
         <item name="shapeAppearance">@style/ShapeAppearance.NexaChat.Button</item>
         <item name="android:insetTop">0dp</item>
@@ -229,7 +229,7 @@
     </style>
 
     <style name="Widget.NexaChat.TextInputLayout.Dialog" parent="Widget.NexaChat.TextInputLayout">
-        <item name="boxBackgroundColor">@color/colorSurfaceContainerLowest</item>
+        <item name="boxBackgroundColor">?attr/colorSurfaceContainerLowest</item>
     </style>
 
     <!-- The alert-dialog overlay supplies the shared 12dp container and button styles. -->

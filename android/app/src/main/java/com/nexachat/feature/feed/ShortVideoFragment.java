@@ -17,6 +17,9 @@ import android.widget.ScrollView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.graphics.Insets;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
@@ -134,12 +137,20 @@ public final class ShortVideoFragment extends Fragment {
         if (largeText || (shortWindow && (narrow || !landscape))) {
             arrangeScrollableBody(config.screenHeightDp, largeText);
         } else if (landscape) {
-            binding.clipBody.setOrientation(LinearLayout.HORIZONTAL);
-            arrangeLandscapeColumn(binding.clipStage, 1.3f);
-            arrangeLandscapeColumn(binding.clipSide, 1f);
+            arrangeLandscapeSplitBody();
         } else {
             arrangeImmersiveBody();
         }
+    }
+
+    private void arrangeLandscapeSplitBody() {
+        binding.clipBody.setOrientation(LinearLayout.HORIZONTAL);
+        arrangeLandscapeColumn(binding.clipStage, 1.3f);
+        ScrollView sideScroll = replaceInParentWithScrollView(
+                binding.clipBody, binding.clipSide, new LinearLayout.LayoutParams(
+                        0, ViewGroup.LayoutParams.MATCH_PARENT, 1f));
+        sideScroll.setFillViewport(true);
+        configureClipSideDetailsPreview();
     }
 
     private void arrangeImmersiveBody() {
@@ -165,27 +176,74 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipDetails.setHeightLimit(
                 getResources().getDimensionPixelSize(R.dimen.short_video_overlay_caption_max_height));
         binding.clipDetails.setNestedScrollingEnabled(true);
+        applyCutoutClearance(canvas, binding.clipHeader, binding.clipChrome);
     }
 
     private void arrangeScrollableBody(int heightDp, boolean largeText) {
         LinearLayout root = (LinearLayout) binding.getRoot();
-        LinearLayout body = binding.clipBody;
-        int position = root.indexOfChild(body);
-        ViewGroup.LayoutParams viewportSize = body.getLayoutParams();
-        ScrollView viewport = new ScrollView(requireContext());
-        viewport.setFillViewport(true);
-        root.removeViewAt(position);
-        root.addView(viewport, position, viewportSize);
-        viewport.addView(body, new ScrollView.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        replaceInParentWithScrollView(root, binding.clipBody, binding.clipBody.getLayoutParams());
 
         float density = getResources().getDisplayMetrics().density;
-        float mediaHeight = largeText ? Math.min(208, heightDp / 3f) : heightDp / 2f;
+        float mediaHeight = largeText ? Math.min(180f, heightDp / 3.4f) : heightDp / 2f;
         arrangeCompactRow(binding.clipStage, Math.round(Math.max(96, mediaHeight) * density));
-        arrangeCompactRow(binding.clipDetails, Math.round((largeText ? 104 : 72) * density));
+        configureClipSideDetailsPreview();
+    }
+
+    /** Configures clipSide + clipDetails preview height so details scroll cleanly within bounds. */
+    private void configureClipSideDetailsPreview() {
+        arrangeCompactRow(binding.clipDetails, ViewGroup.LayoutParams.WRAP_CONTENT);
+        binding.clipDetails.setTextPreviewHeight(binding.clipAuthor, binding.clipCaption);
         binding.clipDetails.setNestedScrollingEnabled(true);
         arrangeCompactRow(binding.clipSide, ViewGroup.LayoutParams.WRAP_CONTENT);
         arrangeCompactRow(binding.clipChrome, ViewGroup.LayoutParams.WRAP_CONTENT);
+    }
+
+    /** Wraps target inside a vertical ScrollView in parent using slotParams. */
+    private ScrollView replaceInParentWithScrollView(
+            ViewGroup parent, View target, ViewGroup.LayoutParams slotParams) {
+        int position = parent.indexOfChild(target);
+        ScrollView viewport = new ScrollView(requireContext());
+        viewport.setFillViewport(true);
+        parent.removeViewAt(position);
+        parent.addView(viewport, position, slotParams);
+        viewport.addView(target, new ScrollView.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        return viewport;
+    }
+
+    /**
+     * Pads overlay chrome when a display cutout overhangs beyond system bars already handled
+     * by NexaHostActivity, preventing notch clipping without double-counting status/nav bars.
+     */
+    private static void applyCutoutClearance(View host, View topOverlay, View bottomOverlay) {
+        final int topBaseLeft = topOverlay.getPaddingLeft();
+        final int topBaseTop = topOverlay.getPaddingTop();
+        final int topBaseRight = topOverlay.getPaddingRight();
+        final int topBaseBottom = topOverlay.getPaddingBottom();
+        final int bottomBaseLeft = bottomOverlay.getPaddingLeft();
+        final int bottomBaseTop = bottomOverlay.getPaddingTop();
+        final int bottomBaseRight = bottomOverlay.getPaddingRight();
+        final int bottomBaseBottom = bottomOverlay.getPaddingBottom();
+        ViewCompat.setOnApplyWindowInsetsListener(host, (view, windowInsets) -> {
+            Insets cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout());
+            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
+            int extraLeft = Math.max(0, cutout.left - bars.left);
+            int extraRight = Math.max(0, cutout.right - bars.right);
+            int extraTop = Math.max(0, cutout.top - bars.top);
+            int extraBottom = Math.max(0, cutout.bottom - bars.bottom);
+            topOverlay.setPadding(
+                    topBaseLeft + extraLeft,
+                    topBaseTop + extraTop,
+                    topBaseRight + extraRight,
+                    topBaseBottom);
+            bottomOverlay.setPadding(
+                    bottomBaseLeft + extraLeft,
+                    bottomBaseTop,
+                    bottomBaseRight + extraRight,
+                    bottomBaseBottom + extraBottom);
+            return windowInsets;
+        });
+        ViewCompat.requestApplyInsets(host);
     }
 
     private static void arrangeCompactRow(View view, int height) {
@@ -199,8 +257,10 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipActions.setOrientation(LinearLayout.VERTICAL);
         binding.clipShare.setLayoutParams(new LinearLayout.LayoutParams(
                 ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-        binding.clipOriginal.setLayoutParams(new LinearLayout.LayoutParams(
-                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        LinearLayout.LayoutParams originalLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        originalLp.topMargin = getResources().getDimensionPixelSize(R.dimen.space_sm);
+        binding.clipOriginal.setLayoutParams(originalLp);
     }
 
     private static void arrangeLandscapeColumn(View view, float weight) {

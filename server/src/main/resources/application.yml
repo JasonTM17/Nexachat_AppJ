@@ -402,3 +402,14 @@ nexachat:
     database-url: ${FIREBASE_DATABASE_URL:}
     connect-timeout-seconds: ${FIREBASE_CONNECT_TIMEOUT_SECONDS:5}
     read-timeout-seconds: ${FIREBASE_READ_TIMEOUT_SECONDS:10}
+  swagger:
+    enabled: ${NEXACHAT_SWAGGER_ENABLED:true}
+
+springdoc:
+  api-docs:
+    enabled: ${nexachat.swagger.enabled}
+  swagger-ui:
+    enabled: ${nexachat.swagger.enabled}
+    path: /swagger-ui.html
+    operations-sorter: alpha
+    tags-sorter: alpha

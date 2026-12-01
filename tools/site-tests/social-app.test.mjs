@@ -245,6 +245,9 @@ class DomNode {
     this.ownerDocument.activeElement = this;
     return true;
   }
+  scrollIntoView(opts) {
+    this.scrolledIntoViewOpts = opts || {};
+  }
   showModal() {
     this.open = true;
     this.setAttribute('open', '');
@@ -666,6 +669,9 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   const card1 = h.doc.getElementById(`post-${postId}`);
   const card2 = h.doc.getElementById(`post-${otherPostId}`);
   assert.ok(card1 && card2);
+  const heart = card1.querySelector('[data-action="heart"]');
+  assert.ok(heart.getAttribute('aria-label').startsWith(heart.textContent),
+    'the heart button exposes its visible reaction count in its name');
 
   // Real avatarUrl loaded into img.avatar-img
   const avatarImg = card1.querySelector('.author-trigger img.avatar-img');
@@ -704,6 +710,8 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   assert.equal(h.doc.activeElement, commentInput);
   const firePill = card1.querySelector('.reaction-pill[data-emoji="🔥"]');
   assert.ok(firePill && firePill.classList.contains('active'));
+  assert.ok(firePill.getAttribute('aria-label').startsWith(firePill.textContent),
+    'the counted reaction exposes its visible count in its name');
   firePill.click(); // Toggle off via pill
   await flush();
   assert.equal(card1.querySelector('.reaction-pill[data-emoji="🔥"]'), null);
@@ -1503,4 +1511,157 @@ test('videoUploadsEnabled=false on POST /videos keeps composer visible, video er
   await flush();
   assert.equal(h.doc.getElementById('unavailable-panel').hidden, false);
   assert.equal(h.doc.getElementById('announcement-card').hidden, false);
+});
+
+test('inline card/comment feedback, sign-in validation/password retention, filtered publish notice, image error collapse, retry classes, and #post-<id> hash scroll', async () => {
+  const meId = '11111111-1111-1111-1111-111111111111';
+  const postOne = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  const postTwo = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  const imgUuid = '33333333-3333-3333-3333-333333333333';
+  let failFirstLogin = true;
+  let failReaction = false;
+
+  const h = makeHarness({
+    hash: `#post-${postTwo}`,
+    handler: async (url, opts) => {
+      if (url === '/api/social/v1/session/login') {
+        if (failFirstLogin) {
+          failFirstLogin = false;
+          return jsonRes(401, { error: { code: 'INVALID_CREDENTIALS' } });
+        }
+        return jsonRes(200, {
+          user: { id: meId, displayName: 'Me' },
+          accessToken: 'acc',
+          accessTokenExpiresIn: 3600,
+          refreshToken: 'ref',
+        });
+      }
+      if (url === `/api/social/v1/posts?limit=15&q=match`) {
+        return null;
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, {
+          items: [
+            {
+              id: postOne,
+              author: { id: meId, displayName: 'Me' },
+              body: 'Broken image post',
+              createdAt: '2026-12-01T10:00:00Z',
+              image: { url: `/api/v1/feed/images/${imgUuid}`, width: 1600, height: 900 },
+              reactions: [],
+              commentCount: 0,
+            },
+            {
+              id: postTwo,
+              author: { id: meId, displayName: 'Me' },
+              body: 'Linked post target',
+              createdAt: '2026-12-01T09:00:00Z',
+              reactions: [],
+              commentCount: 0,
+            },
+          ],
+          nextCursor: null,
+        });
+      }
+      if (url === `/api/social/v1/images/${imgUuid}`) {
+        return jsonRes(500, { error: { code: 'IMAGE_FAIL' } });
+      }
+      if (url === `/api/social/v1/posts/${postOne}/comments?limit=15`) {
+        return jsonRes(500, { error: { code: 'COMMENTS_FAIL' } });
+      }
+      if (url.includes('/reactions/')) {
+        if (failReaction) return jsonRes(500, { error: { code: 'REACT_FAIL' } });
+        return jsonRes(200, { reactions: [{ emoji: '❤', count: 1, mine: true }] });
+      }
+      if (url === '/api/social/v1/posts' && opts?.method === 'POST') {
+        return jsonRes(201, {
+          id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+          author: { id: meId, displayName: 'Me' },
+          body: 'Filtered post',
+          createdAt: '2026-12-01T11:00:00Z',
+          reactions: [],
+          commentCount: 0,
+        });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+
+  // 1. Polite aria-live on #composer-status + unbroken header brand rules + landscape shorts CSS
+  const composerStatus = h.doc.getElementById('composer-status');
+  assert.equal(composerStatus.getAttribute('aria-live'), 'polite');
+  assert.equal(composerStatus.getAttribute('role'), 'status');
+
+  // 2. Empty sign-in focuses missing field, sets aria-invalid, and failed login preserves password
+  const loginId = h.doc.getElementById('login-identifier');
+  const loginPw = h.doc.getElementById('login-password');
+  loginId.value = 'tester';
+  loginPw.value = '';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(loginPw.getAttribute('aria-invalid'), 'true');
+  assert.equal(h.doc.activeElement, loginPw);
+
+  loginPw.value = 'secret-pass';
+  loginPw.dispatchEvent({ type: 'input' });
+  assert.equal(loginPw.getAttribute('aria-invalid'), null);
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(h.doc.getElementById('login-status').dataset.statusKey, 'signinFailed');
+  assert.equal(loginPw.value, 'secret-pass', 'transient failed login should preserve password');
+
+  // Successful login clears password and scrolls #post-<id> link target into view
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  assert.equal(loginPw.value, '');
+  const cardTwo = h.doc.getElementById(`post-${postTwo}`);
+  assert.ok(cardTwo.classList.contains('is-linked-post'));
+  assert.ok(cardTwo.scrolledIntoViewOpts);
+
+  // 3. Broken image collapses placeholder aspectRatio cleanly
+  const cardOne = h.doc.getElementById(`post-${postOne}`);
+  const imgWrap = cardOne.querySelector('.post-image-wrap');
+  assert.equal(imgWrap.dataset.imageError, '1');
+  assert.equal(imgWrap.style.aspectRatio, '');
+
+  // 4. Retry button in failed comments uses consistent button-secondary class
+  cardOne.querySelector('[data-action="comments"]').click();
+  await flush();
+  const retryBtn = cardOne.querySelector('.comments-retry-button');
+  assert.ok(retryBtn.classList.contains('button'));
+  assert.ok(retryBtn.classList.contains('button-secondary'));
+
+  // 5. Empty comment renders inline .comment-form-status inside the card, clears on input
+  const commentBtn = cardOne.querySelector('.comment-composer .button-primary');
+  const commentInput = h.doc.getElementById(`comment-input-${postOne}`);
+  commentBtn.click();
+  await flush();
+  const formStatus = cardOne.querySelector('.comment-form-status');
+  assert.equal(formStatus.dataset.statusKey, 'commentValidation');
+  assert.equal(commentInput.getAttribute('aria-invalid'), 'true');
+  assert.equal(h.doc.activeElement, commentInput);
+  commentInput.value = 'Hello';
+  commentInput.dispatchEvent({ type: 'input' });
+  assert.equal(formStatus.dataset.statusKey, '');
+
+  // 6. Reaction failure + Copy show inline .post-card-status right on the card
+  failReaction = true;
+  cardOne.querySelector('[data-action="heart"]').click();
+  await flush();
+  assert.equal(cardOne.querySelector('.post-card-status').dataset.statusKey, 'reactionFailed');
+
+  cardOne.querySelector('[data-action="copy"]').click();
+  await flush();
+  assert.equal(cardOne.querySelector('.post-card-status').dataset.statusKey, 'copied');
+
+  // 7. Publishing under active search filter reports postPublishedFiltered
+  const searchEl = h.doc.getElementById('feed-search-input');
+  searchEl.value = 'match';
+  searchEl.dispatchEvent({ type: 'keydown', key: 'Enter' });
+  await flush();
+  h.doc.getElementById('post-body').value = 'Unmatched new post';
+  h.doc.getElementById('post-submit').click();
+  await flush();
+  assert.equal(composerStatus.dataset.statusKey, 'postPublishedFiltered');
 });

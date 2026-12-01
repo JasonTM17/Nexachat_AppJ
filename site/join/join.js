@@ -36,6 +36,16 @@
     var invalidSection = document.getElementById('invite-invalid');
     var pendingSection = document.getElementById('invite-pending');
     var openBtn = document.getElementById('btn-open-app');
+    var skip = document.getElementById('join-skip');
+    var main = document.getElementById('main');
+
+    if (skip && main) {
+      skip.addEventListener('click', function (event) {
+        // The invite URL must remain fragment-free, including after reload.
+        event.preventDefault();
+        main.focus();
+      });
+    }
 
     // The pending state is the default markup so first paint is never blank;
     // whichever outcome resolves replaces it.

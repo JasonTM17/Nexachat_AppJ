@@ -150,7 +150,7 @@ button, input, select, textarea {
 
 .sidebar .brand {
   font-weight: 700;
-  font-size: 15px;
+  font-size: 0.9375rem;
   color: var(--plum-600);
   padding: 6px 12px 20px;
   letter-spacing: 0.01em;
@@ -193,7 +193,7 @@ button, input, select, textarea {
 
 .topbar h1 { font-size: 1.375rem; line-height: 1.25; margin: 0; font-weight: 800; text-wrap: balance; }
 
-.topbar-actions { display: flex; gap: 8px; align-items: center; }
+.topbar-actions { display: flex; gap: 10px; align-items: center; flex-wrap: wrap; }
 
 /* ---------- Primitives ---------- */
 
@@ -214,7 +214,7 @@ button, input, select, textarea {
   border-radius: var(--radius-control);
   border: 1px solid transparent;
   font-weight: 600;
-  font-size: 13px;
+  font-size: 0.8125rem;
   cursor: pointer;
   background: var(--surface-2);
   color: var(--text);
@@ -233,16 +233,16 @@ button, input, select, textarea {
 .btn.danger:hover { filter: brightness(1.08); }
 .btn.ghost { background: transparent; border-color: var(--border); }
 .btn.ghost:hover { border-color: var(--plum-300); }
-/* Compact buttons keep the dense visual size; an invisible ::before ring
-   enlarges the hit area to the 44px touch minimum (32px box + 6px bleed —
-   inside the 8px control gap so neighbours never overlap). */
+/* Compact buttons keep a dense visual height while preserving 44px touch
+   clearance vertically (-4px inset inside a >=10px action gap so neighbours
+   never overlap horizontally or vertically). */
 .btn.sm {
   position: relative;
-  min-height: 2rem;
-  padding: 4px 12px;
-  font-size: 12px;
+  min-height: 2.25rem;
+  padding: 0.375rem 0.75rem;
+  font-size: 0.75rem;
 }
-.btn.sm::before { content: ''; position: absolute; inset: -6px; }
+.btn.sm::before { content: ''; position: absolute; inset: -4px; }
 
 .btn:disabled { opacity: 0.5; cursor: not-allowed; }
 
@@ -259,7 +259,7 @@ button, input, select, textarea {
   align-items: center;
   padding: 2px 8px;
   border-radius: var(--radius-label);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
   /* Chips carry single short labels; never let one break mid-word. */
   white-space: nowrap;
@@ -311,7 +311,7 @@ button, input, select, textarea {
 }
 
 .field { display: flex; flex-direction: column; gap: 6px; margin-bottom: 14px; }
-.field label { font-size: 12px; font-weight: 600; color: var(--text-2); }
+.field label { font-size: 0.75rem; font-weight: 600; color: var(--text-2); }
 
 /* ---------- Tables ---------- */
 
@@ -333,7 +333,7 @@ table { width: 100%; border-collapse: collapse; }
 
 th {
   text-align: left;
-  font-size: 11px;
+  font-size: 0.6875rem;
   text-transform: uppercase;
   letter-spacing: 0.06em;
   color: var(--text-2);
@@ -362,18 +362,24 @@ td.col-actions {
 tbody tr:hover td.col-actions { background: var(--surface-2); }
 th.col-actions { position: sticky; right: 0; z-index: 1; box-shadow: -10px 0 12px -8px var(--edge-shadow); }
 
-.pager { display: flex; gap: 8px; justify-content: flex-end; align-items: center; padding: 10px 4px; font-size: 12px; color: var(--text-2); }
+.pager { display: flex; gap: 10px; justify-content: flex-end; align-items: center; padding: 10px 4px; font-size: 0.75rem; color: var(--text-2); }
 
 .filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; align-items: flex-end; }
 .filters .input { max-width: 260px; }
 .filters .select { max-width: 170px; width: auto; }
 
 .filter-field { display: flex; flex-direction: column; gap: 4px; }
-.filter-field > span {
-  font-size: 11px;
+.filter-field > span:first-child {
+  font-size: 0.6875rem;
   font-weight: 700;
   text-transform: uppercase;
   letter-spacing: 0.05em;
+  color: var(--text-2);
+}
+.filter-field-hint {
+  font-size: 0.75rem;
+  font-weight: 400;
+  line-height: 1.35;
   color: var(--text-2);
 }
 
@@ -387,9 +393,9 @@ th.col-actions { position: sticky; right: 0; z-index: 1; box-shadow: -10px 0 12p
 }
 
 .kpi { padding: 16px 18px; }
-.kpi .label { font-size: 12px; color: var(--text-2); font-weight: 600; }
-.kpi .value { font-size: 26px; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
-.kpi .sub { font-size: 11px; color: var(--text-2); margin-top: 2px; }
+.kpi .label { font-size: 0.75rem; color: var(--text-2); font-weight: 600; }
+.kpi .value { font-size: 1.625rem; font-weight: 700; margin-top: 4px; font-variant-numeric: tabular-nums; }
+.kpi .sub { font-size: 0.6875rem; color: var(--text-2); margin-top: 2px; }
 
 /* A KPI tile that is also a link keeps the card look, gains a hover edge. */
 a.kpi-link { display: block; color: inherit; text-decoration: none; }
@@ -401,11 +407,11 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 .spark { width: 100%; height: 160px; }
 .spark polyline { fill: none; stroke: var(--primary); stroke-width: 2; }
 .spark .fill { fill: var(--primary); opacity: 0.12; stroke: none; }
-.spark text { fill: var(--text-2); font-size: 10px; }
-.chart-window { display: flex; justify-content: space-between; gap: 8px; color: var(--text-2); font-size: 12px; margin-bottom: 4px; }
-.chart-axis { display: flex; justify-content: space-between; gap: 8px; color: var(--text-2); font-size: 11px; margin-top: -4px; }
+.spark text { fill: var(--text-2); font-size: 0.625rem; }
+.chart-window { display: flex; justify-content: space-between; gap: 8px; color: var(--text-2); font-size: 0.75rem; margin-bottom: 4px; }
+.chart-axis { display: flex; justify-content: space-between; gap: 8px; color: var(--text-2); font-size: 0.6875rem; margin-top: -4px; }
 .chart-axis .minmax { margin-inline: auto; }
-.chart-data { margin-top: 8px; font-size: 12px; }
+.chart-data { margin-top: 8px; font-size: 0.75rem; }
 .chart-data summary { cursor: pointer; color: var(--text-2); font-weight: 600; }
 .chart-data-scroll { max-height: 220px; overflow: auto; margin-top: 8px; border: 1px solid var(--border); border-radius: 10px; }
 .chart-data th, .chart-data td { padding: 7px 10px; }
@@ -413,7 +419,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 /* ---------- Overview page head ---------- */
 
 .page-head { display: flex; align-items: center; justify-content: space-between; gap: 10px; margin-bottom: 14px; }
-.page-head-meta { display: flex; align-items: center; gap: 8px; font-size: 12px; color: var(--text-2); }
+.page-head-meta { display: flex; align-items: center; gap: 8px; font-size: 0.75rem; color: var(--text-2); }
 /* Delta chip sits inline next to the KPI value without inflating its line. */
 .kpi .value .chip { margin-left: 8px; vertical-align: middle; }
 
@@ -452,21 +458,21 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   }
 }
 
-.drawer h2 { margin: 0 0 4px; font-size: 17px; }
+.drawer h2 { margin: 0 0 4px; font-size: 1.0625rem; }
 .drawer-head { display: flex; align-items: flex-start; justify-content: space-between; gap: 8px; }
 .drawer-head h2 { flex: 1; min-width: 0; word-break: break-word; }
 .drawer-close { flex-shrink: 0; }
-.drawer .sub { color: var(--text-2); font-size: 12px; margin-bottom: 16px; }
+.drawer .sub { color: var(--text-2); font-size: 0.75rem; margin-bottom: 16px; }
 .drawer section { margin-top: 20px; }
-.drawer section h3 { font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); margin: 0 0 8px; }
+.drawer section h3 { font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); margin: 0 0 8px; }
 
-.action-row { display: flex; flex-wrap: wrap; gap: 8px; }
+.action-row { display: flex; flex-wrap: wrap; gap: 10px; }
 
 /* ---------- Dialog ---------- */
 
 .dialog-backdrop { position: fixed; inset: 0; background: rgba(20, 8, 18, 0.45); z-index: 60; display: grid; place-items: center; padding: 20px; }
 .dialog { background: var(--surface); border-radius: var(--radius); border: 1px solid var(--border); padding: 22px; width: min(440px, 100%); box-shadow: var(--shadow); }
-.dialog h3 { margin: 0 0 12px; font-size: 15px; }
+.dialog h3 { margin: 0 0 12px; font-size: 0.9375rem; }
 .dialog .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
 
 /* ---------- Login ---------- */
@@ -517,7 +523,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 /* Same voice as the sidebar brand inside the shell: plum in light,
    primary lavender in dark. */
 .login-wordmark {
-  font-size: 15.5px;
+  font-size: 0.96875rem;
   font-weight: 700;
   letter-spacing: 0.01em;
   color: var(--plum-600);
@@ -570,7 +576,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
    visible at a glance instead of bare coloured text. Scoped to the login
    card; dialogs keep the plain inline style. --- */
 
-.form-error { color: var(--danger); font-size: 13px; margin-bottom: 12px; }
+.form-error { color: var(--danger); font-size: 0.8125rem; margin-bottom: 12px; }
 [data-theme='dark'] .form-error { color: #ffb3af; }
 
 .login-card .form-error,
@@ -588,7 +594,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 .login-card .form-notice {
   background: var(--warn-container);
   color: var(--warn-text);
-  font-size: 13px;
+  font-size: 0.8125rem;
 }
 
 .btn.login-submit {
@@ -601,7 +607,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 
 .login-foot {
   margin: 18px 0 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   color: var(--text-2);
   text-align: center;
 }
@@ -627,15 +633,15 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   border-radius: 50%;
   background: var(--container);
   color: var(--on-container);
-  font-size: 19px;
+  font-size: 1.1875rem;
   font-weight: 700;
   margin-bottom: 10px;
 }
 .error-block .state-icon { background: var(--danger-container); color: var(--danger); }
 [data-theme='dark'] .error-block .state-icon { color: #ffc9c6; }
 
-.state-title { font-size: 14px; font-weight: 600; color: var(--text); margin: 0; }
-.state-hint { font-size: 13px; color: var(--text-2); margin: 6px 0 0; }
+.state-title { font-size: 0.875rem; font-weight: 600; color: var(--text); margin: 0; }
+.state-hint { font-size: 0.8125rem; color: var(--text-2); margin: 6px 0 0; }
 
 /* 44px hit area around small checkboxes without changing cell layout. */
 .check-hit {
@@ -649,7 +655,9 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 }
 
 .muted { color: var(--text-2); }
-.mono { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 12px; }
+.mono { font-family: ui-monospace, 'Cascadia Code', Consolas, monospace; font-size: 0.75rem; }
+.micro-copy { font-size: 0.6875rem; }
+.col-time { white-space: nowrap; }
 .truncate { max-width: 320px; overflow: hidden; text-overflow: ellipsis; white-space: nowrap; }
 
 .snippet {
@@ -657,7 +665,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   border: 1px solid var(--border);
   border-radius: 10px;
   padding: 10px 12px;
-  font-size: 13px;
+  font-size: 0.8125rem;
   word-break: break-word;
   margin-top: 8px;
 }
@@ -665,7 +673,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 .feed-mobile-state { display: none; }
 .feed-mobile-meta { display: none; }
 .feed-report-text { overflow-wrap: anywhere; white-space: pre-wrap; }
-.feed-report-details { font-size: 12px; margin-top: 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
+.feed-report-details { font-size: 0.75rem; margin-top: 6px; overflow-wrap: anywhere; white-space: pre-wrap; }
 .feed-expand-btn { margin-top: 8px; }
 .report-video { display: inline-flex; align-items: center; gap: 8px; margin-top: 8px; flex-wrap: wrap; }
 .report-video video {
@@ -676,7 +684,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   background: #000;
   display: block;
 }
-.report-video-status { font-size: 12px; color: var(--text-2); }
+.report-video-status { font-size: 0.75rem; color: var(--text-2); }
 .report-video-status.error { color: var(--danger); }
 [data-theme='dark'] .report-video-status.error { color: #ffb3af; }
 
@@ -697,7 +705,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   border-left: 3px solid var(--danger);
   background: var(--danger-container);
   color: var(--danger);
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   line-height: 1.45;
 }
@@ -710,10 +718,11 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 
 .check-row {
   display: flex;
-  align-items: center;
+  align-items: flex-start;
   gap: 10px;
   min-height: 44px;
   margin: 4px 0;
+  padding-block: 6px;
   font-weight: 600;
   cursor: pointer;
 }
@@ -721,7 +730,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   width: 16px;
   height: 16px;
   flex: none;
-  margin: 0;
+  margin: 0.2rem 0 0;
   accent-color: var(--primary);
 }
 .check-row > span {
@@ -739,7 +748,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   border-radius: 12px;
   background: var(--surface-2);
 }
-.social-live h3 { margin: 0 0 6px; font-size: 13px; }
+.social-live h3 { margin: 0 0 6px; font-size: 0.8125rem; }
 .social-live p { overflow-wrap: anywhere; }
 .social-live .btn { margin-top: 12px; }
 
@@ -760,17 +769,17 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 .social-draft-lang legend {
   padding: 0 6px;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 700;
 }
 .social-draft-lang .field > span:first-child {
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 .social-draft-lang .field .form-error {
   margin-bottom: 0;
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 600;
 }
 .social-draft-lang .field:last-child { margin-bottom: 0; }
@@ -787,7 +796,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 .social-preview-head h3 {
   margin: 0;
   color: var(--text-2);
-  font-size: 12px;
+  font-size: 0.75rem;
   font-weight: 700;
   letter-spacing: 0.05em;
   text-transform: uppercase;
@@ -824,7 +833,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 }
 
 .note { border-left: 3px solid var(--container); padding: 6px 12px; margin-bottom: 8px; }
-.note .meta { font-size: 11px; color: var(--text-2); }
+.note .meta { font-size: 0.6875rem; color: var(--text-2); }
 
 .toast {
   position: fixed;
@@ -848,7 +857,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 .rag-panel-head .sub { margin-top: 2px; }
 .rag-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
 .rag-grid section { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--surface-2); }
-.rag-grid h4 { margin: 0 0 8px; font-size: 12px; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); }
+.rag-grid h4 { margin: 0 0 8px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); }
 .rag-grid dl { margin: 0; }
 .rag-stat { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid var(--border); }
 .rag-stat:first-of-type { border-top: none; }
@@ -866,8 +875,8 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   .topbar-actions { flex-wrap: wrap; max-width: 100%; }
 
   /* Low-priority table columns are hidden on small screens; the row drawer
-     carries the full data, and the feed's inline meta block repeats its
-     dropped columns (that table has no drawer). */
+     carries the full data, and responsive-cards repeats every dropped column
+     cleanly at full card width. */
   .col-lo { display: none; }
   .feed-mobile-state { display: block; margin-bottom: 6px; }
   .feed-mobile-meta { display: block; margin-top: 8px; }
@@ -879,10 +888,8 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   th, td { padding: 10px; }
   .truncate { max-width: 120px; }
 
-  /* Audit and rule tables cannot hide low-priority columns: unlike users and
-     alerts they have no detail drawer carrying the dropped values. Reflow
-     those rows into labelled cards instead, keeping the same single DOM
-     controls (not duplicated mobile-only editors) available. */
+  /* Audit, feed, deleted users, and rule tables reflow rows into labelled
+     cards at <= 720px so content and actions never squeeze into half-columns. */
   .table-wrap.responsive-cards {
     overflow: visible;
     border: none;
@@ -916,14 +923,14 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   }
   .responsive-cards td {
     display: grid;
-    grid-template-columns: minmax(92px, 34%) minmax(0, 1fr);
+    grid-template-columns: minmax(5.25rem, 34%) minmax(0, 1fr);
     gap: 10px;
     align-items: start;
     padding: 10px 12px;
   }
   .responsive-cards td::before {
     content: attr(data-label);
-    font-size: 11px;
+    font-size: 0.6875rem;
     font-weight: 700;
     text-transform: uppercase;
     letter-spacing: 0.05em;
@@ -931,12 +938,14 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   }
   /* Specificity intentionally beats the generic .col-lo hide rule above. */
   .responsive-cards td.col-lo { display: grid; }
+  .responsive-cards td.col-time { white-space: normal; overflow-wrap: anywhere; }
   .responsive-cards td.col-actions {
     position: static;
     box-shadow: none;
     background: transparent;
   }
-  .responsive-cards td.col-actions:empty {
+  .responsive-cards td.col-actions:empty,
+  .responsive-cards td.col-actions:has(> .action-row:empty) {
     display: none;
   }
   .responsive-cards td.truncate {
@@ -949,6 +958,13 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 
   td .action-row { flex-direction: column; align-items: stretch; }
   td .action-row .btn { justify-content: center; }
+}
+
+@media (max-width: 420px) {
+  .responsive-cards td {
+    grid-template-columns: minmax(0, 1fr);
+    gap: 4px;
+  }
 }
 
 /* ---------- Console polish: icons, skip link, blurbs, operator chip ---------- */
@@ -982,14 +998,14 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 .page-blurb {
   margin: 4px 0 0;
   color: var(--text-2);
-  font-size: 13px;
+  font-size: 0.8125rem;
   line-height: 1.45;
   max-width: 62ch;
 }
 
 .who { display: inline-flex; align-items: center; gap: 8px; min-width: 0; }
 .who-name {
-  font-size: 13px;
+  font-size: 0.8125rem;
   font-weight: 500;
   overflow: hidden;
   text-overflow: ellipsis;
@@ -997,15 +1013,23 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   max-width: 180px;
 }
 .who .chip {
-  font-size: 10px;
+  font-size: 0.625rem;
   letter-spacing: 0.06em;
   padding: 2px 8px;
 }
 
 .btn.icon-btn { width: 2.75rem; min-height: 2.75rem; padding: 0; }
 .btn.sm.icon-btn::before { inset: 0; }
+.theme-ico { width: 1.0625rem; height: 1.0625rem; display: block; }
 
-.admin-preferences { display: inline-flex; flex: none; align-items: center; gap: 8px; }
+.admin-preferences {
+  display: inline-flex;
+  flex-wrap: wrap;
+  align-items: center;
+  gap: 8px;
+  min-inline-size: 0;
+  max-inline-size: 100%;
+}
 
 .language-picker {
   display: inline-flex;

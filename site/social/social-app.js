@@ -62,6 +62,7 @@ const TEXT = {
     postButton: 'Đăng bài',
     posting: 'Đang đăng…',
     postPublished: 'Đã đăng bài.',
+    postPublishedFiltered: 'Đã đăng bài. Bài mới chưa hiện do bộ lọc hiện tại.',
     postFailed: 'Không đăng được bài. Thử lại khi bạn sẵn sàng.',
     postEmpty: 'Viết nội dung trước khi đăng.',
     postTooLong: 'Bài viết không được vượt quá 1000 ký tự.',
@@ -188,6 +189,7 @@ const TEXT = {
     postButton: 'Post',
     posting: 'Posting…',
     postPublished: 'Post published.',
+    postPublishedFiltered: 'Post published. Clear active filters to see it in the feed.',
     postFailed: 'Could not create the post. Try again when ready.',
     postEmpty: 'Write something before posting.',
     postTooLong: 'Post cannot exceed 1000 characters.',
@@ -288,8 +290,11 @@ let searchQuery = '';
 let searchDebounceTimer = null;
 let authorFilter = null;
 let focusedPostId = null;
+let pendingHashPostId = null;
 let commentsState = new Map();
 let commentDrafts = new Map();
+let cardStatuses = new Map();
+let commentFormStatuses = new Map();
 let editingPosts = new Map();
 let editingComments = new Map();
 let openReactionPickers = new Set();
@@ -335,6 +340,62 @@ function setStatus(element, key, info = false) {
   element.dataset.statusKey = key || '';
   element.textContent = key ? t(key) : '';
   element.classList.toggle('info', info);
+}
+
+function setCardStatus(postId, key, info = false) {
+  if (!postId) {
+    return;
+  }
+  if (key) {
+    cardStatuses.set(postId, { key, info: Boolean(info) });
+  } else {
+    cardStatuses.delete(postId);
+  }
+  const card = findCardForPost(postId);
+  const statusEl = card && card.querySelector('.post-card-status');
+  if (statusEl) {
+    setStatus(statusEl, key, Boolean(info));
+  }
+}
+
+function setCommentFormStatus(postId, key, info = false) {
+  if (!postId) {
+    return;
+  }
+  if (key) {
+    commentFormStatuses.set(postId, { key, info: Boolean(info) });
+  } else {
+    commentFormStatuses.delete(postId);
+  }
+  const card = findCardForPost(postId);
+  const statusEl = card && card.querySelector('.comment-form-status');
+  if (statusEl) {
+    setStatus(statusEl, key, Boolean(info));
+  }
+}
+
+function postIdFromHash(hash) {
+  const match = typeof hash === 'string'
+    && hash.match(/^#post-([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
+  return match ? match[1].toLowerCase() : null;
+}
+
+function scrollToLinkedPost() {
+  if (!pendingHashPostId || !els.feedList) {
+    return;
+  }
+  const card = findCardForPost(pendingHashPostId);
+  if (!card) {
+    return;
+  }
+  for (const prev of els.feedList.querySelectorAll('.post-card.is-linked-post')) {
+    prev.classList.remove('is-linked-post');
+  }
+  card.classList.add('is-linked-post');
+  pendingHashPostId = null;
+  if (typeof card.scrollIntoView === 'function') {
+    card.scrollIntoView({ behavior: 'smooth', block: 'center' });
+  }
 }
 
 // Single arbiter of which coarse panels the surface state allows. When the
@@ -501,7 +562,7 @@ function applyLanguage() {
     els.feedSearchClear.setAttribute('aria-label', t('clearSearch'));
   }
   if (els.authorFilterClear) {
-    els.authorFilterClear.setAttribute('aria-label', t('clearAuthorFilter'));
+    els.authorFilterClear.setAttribute('aria-label', t(focusedPostId ? 'exitOriginalClip' : 'clearAuthorFilter'));
   }
   if (els.reportDetails) {
     els.reportDetails.placeholder = t('reportDetailsPlaceholder');
@@ -511,6 +572,13 @@ function applyLanguage() {
   els.viButton.setAttribute('aria-pressed', String(lang === 'vi'));
   els.enButton.setAttribute('aria-pressed', String(lang === 'en'));
   updateThemeToggleUi();
+  if (els.loginIdentifier) {
+    els.loginIdentifier.removeAttribute('aria-invalid');
+  }
+  if (els.loginPassword) {
+    els.loginPassword.value = '';
+    els.loginPassword.removeAttribute('aria-invalid');
+  }
   updatePostCounter();
   updateReportDetailsCounter();
   renderAuthorFilterChip();
@@ -849,6 +917,7 @@ async function loadImage(post, container) {
     }
     if (epoch === uiEpoch && container.isConnected && container.dataset.mediaUrl === mediaUrl) {
       container.dataset.imageError = '1';
+      container.style.aspectRatio = '';
       container.textContent = t('imageUnavailable');
     }
   }
@@ -911,7 +980,7 @@ function showVideoFailure(container, post, retry, playbackFailed) {
   const errorKey = playbackFailed ? 'videoPlaybackFailed' : 'videoUnavailable';
   const message = el('p', 'video-error', t(errorKey));
   message.dataset.videoErrorKey = errorKey;
-  const retryButton = actionButton(t('retryVideo'), 'video-retry-button');
+  const retryButton = el('button', 'button button-secondary video-retry-button', t('retryVideo'));
   retryButton.type = 'button';
   retryButton.addEventListener('click', () => retry());
   container.append(message, retryButton);
@@ -1032,8 +1101,11 @@ function clearSocialState() {
   }
   authorFilter = null;
   focusedPostId = null;
+  pendingHashPostId = null;
   commentsState = new Map();
   commentDrafts = new Map();
+  cardStatuses = new Map();
+  commentFormStatuses = new Map();
   editingPosts = new Map();
   editingComments = new Map();
   openReactionPickers = new Set();
@@ -1065,6 +1137,13 @@ function clearSocialState() {
   setStatus(els.composerStatus, '');
   closeReport();
   closeAuthorDialog();
+  if (els.loginIdentifier) {
+    els.loginIdentifier.removeAttribute('aria-invalid');
+  }
+  if (els.loginPassword) {
+    els.loginPassword.value = '';
+    els.loginPassword.removeAttribute('aria-invalid');
+  }
   updatePostCounter();
   applyLanguage();
 }
@@ -1112,6 +1191,13 @@ async function handleError(error, fallbackKey, statusElement, options = {}) {
     return;
   }
   setStatus(statusElement, fallbackKey);
+}
+
+async function handleCardError(error, fallbackKey, postId, statusSetter = setCardStatus) {
+  await handleError(error, fallbackKey, els.feedStatus);
+  if (account && surfaceState === 'enabled') {
+    statusSetter(postId, els.feedStatus.dataset.statusKey || fallbackKey, els.feedStatus.classList.contains('info'));
+  }
 }
 
 function updatePostCounter() {
@@ -1202,6 +1288,9 @@ async function loadFeed(reset) {
     pruneMedia();
     reconcileFeed();
     setStatus(els.feedStatus, posts.length ? '' : emptyFeedStatusKey(), !posts.length);
+    if (reset) {
+      scrollToLinkedPost();
+    }
   } catch (error) {
     if (epoch === uiEpoch && seq === feedRequestSeq) {
       if (focusedPostId && [403, 404].includes(error.status)) {
@@ -1337,11 +1426,13 @@ function createPostCard(post) {
   const imageWrap = el('div', 'post-image-wrap');
   const videoWrap = el('div', 'post-video-wrap');
   const actions = el('div', 'post-actions');
+  const cardStatus = el('p', 'status-message post-card-status');
+  cardStatus.setAttribute('role', 'status');
   const pickerTray = el('div', 'reaction-picker-tray');
   pickerTray.hidden = true;
   const comments = createCommentsRegion(post);
 
-  article.append(header, bodyWrap, imageWrap, videoWrap, actions, pickerTray, comments);
+  article.append(header, bodyWrap, imageWrap, videoWrap, actions, cardStatus, pickerTray, comments);
   syncPostCard(article, post);
   return article;
 }
@@ -1431,6 +1522,7 @@ function syncPostCard(article, post) {
       if (imgEl) {
         imgEl.alt = t('imageAlt');
       } else if (imageWrap.dataset.imageError === '1') {
+        imageWrap.style.aspectRatio = '';
         imageWrap.textContent = t('imageUnavailable');
       } else if (imageWrap.textContent) {
         imageWrap.textContent = t('loading');
@@ -1483,6 +1575,12 @@ function syncPostCard(article, post) {
   // 5. Actions & Reactions
   const actions = article.querySelector('.post-actions');
   syncPostActions(actions, article, post);
+
+  const cardStatus = article.querySelector('.post-card-status');
+  if (cardStatus) {
+    const saved = cardStatuses.get(post.id);
+    setStatus(cardStatus, saved ? saved.key : '', Boolean(saved && saved.info));
+  }
 
   // 6. Reaction picker tray
   const pickerTray = article.querySelector('.reaction-picker-tray');
@@ -1570,7 +1668,8 @@ function syncPostActions(actions, article, post) {
 
   heartBtn.textContent = heartText;
   heartBtn.classList.toggle('active', heartMine);
-  heartBtn.setAttribute('aria-label', heartMine ? t('removeReact') : t('react'));
+  const heartAction = t(heartMine ? 'removeReact' : 'react');
+  heartBtn.setAttribute('aria-label', `${heartText}, ${heartAction}`);
   heartBtn.setAttribute('aria-pressed', String(heartMine));
   heartBtn.disabled = false;
 
@@ -1617,10 +1716,12 @@ function syncPostActions(actions, article, post) {
       const emojiVal = reaction.emoji;
       pill.addEventListener('click', () => void toggleReaction(article._post, emojiVal, pill));
     }
-    pill.textContent = `${reaction.emoji} ${reaction.count}`;
+    const reactionText = `${reaction.emoji} ${reaction.count}`;
+    pill.textContent = reactionText;
     pill.classList.toggle('active', Boolean(reaction.mine));
     pill.setAttribute('aria-pressed', String(Boolean(reaction.mine)));
-    pill.setAttribute('aria-label', t('reactWith', { emoji: reaction.emoji }));
+    const reactionAction = t('reactWith', { emoji: reaction.emoji });
+    pill.setAttribute('aria-label', `${reactionText}, ${reactionAction}`);
     pill.disabled = false;
     if (pill !== cursorPill) {
       reactionBar.insertBefore(pill, cursorPill);
@@ -1805,11 +1906,14 @@ async function copyPost(post) {
   try {
     if (env.navigator && env.navigator.clipboard && typeof env.navigator.clipboard.writeText === 'function') {
       await env.navigator.clipboard.writeText(textToCopy);
+      setCardStatus(post.id, 'copied', true);
       setStatus(els.feedStatus, 'copied', true);
     } else {
+      setCardStatus(post.id, 'copyFailed');
       setStatus(els.feedStatus, 'copyFailed');
     }
   } catch {
+    setCardStatus(post.id, 'copyFailed');
     setStatus(els.feedStatus, 'copyFailed');
   }
 }
@@ -1859,6 +1963,7 @@ async function toggleReaction(post, emoji, button) {
     });
     if (epoch === uiEpoch && account) {
       post.reactions = result.reactions || [];
+      setCardStatus(post.id, '');
       const card = findCardForPost(post.id);
       if (card) {
         syncPostCard(card, post);
@@ -1866,7 +1971,7 @@ async function toggleReaction(post, emoji, button) {
     }
   } catch (error) {
     if (epoch === uiEpoch) {
-      handleError(error, 'reactionFailed', els.feedStatus);
+      await handleCardError(error, 'reactionFailed', post.id);
       const card = findCardForPost(post.id);
       if (card && account) {
         syncPostCard(card, post);
@@ -1888,6 +1993,8 @@ async function deletePost(post, button) {
     if (epoch === uiEpoch && account) {
       posts = posts.filter((item) => item.id !== post.id);
       editingPosts.delete(post.id);
+      cardStatuses.delete(post.id);
+      commentFormStatuses.delete(post.id);
       openReactionPickers.delete(post.id);
       pruneMedia();
       reconcileFeed();
@@ -1895,7 +2002,7 @@ async function deletePost(post, button) {
     }
   } catch (error) {
     if (epoch === uiEpoch) {
-      handleError(error, 'deleteFailed', els.feedStatus);
+      await handleCardError(error, 'deleteFailed', post.id);
       button.disabled = false;
     }
   }
@@ -1968,7 +2075,8 @@ function createCommentsRegion(post) {
   errorBanner.setAttribute('role', 'alert');
   errorBanner.hidden = true;
   const errorText = el('span', 'comments-error-text');
-  const retryBtn = actionButton(t('retry'), 'comments-retry-button');
+  const retryBtn = el('button', 'button button-secondary comments-retry-button', t('retry'));
+  retryBtn.type = 'button';
   retryBtn.addEventListener('click', () => {
     const curPost = region.closest('.post-card')._post;
     const st = commentState(curPost.id);
@@ -2005,6 +2113,8 @@ function createCommentsRegion(post) {
     const curDraft = commentDraft(post.id);
     curDraft.body = input.value;
     counter.textContent = `${input.value.length}/500`;
+    input.removeAttribute('aria-invalid');
+    setCommentFormStatus(post.id, '');
   });
   const send = el('button', 'button button-primary', t('commentButton'));
   send.type = 'button';
@@ -2012,8 +2122,10 @@ function createCommentsRegion(post) {
     const curPost = region.closest('.post-card')._post;
     void submitComment(curPost, input, send);
   });
+  const formStatus = el('p', 'status-message comment-form-status');
+  formStatus.setAttribute('role', 'status');
   row.append(counter, send);
-  composerWrap.append(label, input, row);
+  composerWrap.append(label, input, row, formStatus);
 
   region.append(errorBanner, list, emptyNotice, moreBtn, composerWrap);
   return region;
@@ -2075,6 +2187,11 @@ function syncCommentsRegion(region, post) {
     if (input.value !== draft.body && env.document.activeElement !== input) {
       input.value = draft.body;
     }
+  }
+  const formStatus = region.querySelector('.comment-form-status');
+  if (formStatus) {
+    const saved = commentFormStatuses.get(post.id);
+    setStatus(formStatus, saved ? saved.key : '', Boolean(saved && saved.info));
   }
   if (counter && input) {
     counter.textContent = `${input.value.length}/500`;
@@ -2314,15 +2431,21 @@ async function submitComment(post, input, button) {
   const draft = commentDraft(post.id);
   const body = input.value.trim();
   if (!body) {
+    input.setAttribute('aria-invalid', 'true');
+    setCommentFormStatus(post.id, 'commentValidation');
     setStatus(els.feedStatus, 'commentValidation');
     input.focus();
     return;
   }
   if (body.length > 500) {
+    input.setAttribute('aria-invalid', 'true');
+    setCommentFormStatus(post.id, 'commentTooLong');
     setStatus(els.feedStatus, 'commentTooLong');
     input.focus();
     return;
   }
+  input.removeAttribute('aria-invalid');
+  setCommentFormStatus(post.id, '');
   if (draft.submittedBody !== null && draft.submittedBody !== body) {
     draft.clientCommentId = env.crypto.randomUUID();
   }
@@ -2343,6 +2466,7 @@ async function submitComment(post, input, button) {
     }
     Object.assign(post, freshPost);
     input.value = '';
+    setCommentFormStatus(post.id, '');
     commentDrafts.set(post.id, {
       body: '',
       submittedBody: null,
@@ -2364,7 +2488,7 @@ async function submitComment(post, input, button) {
   } catch (error) {
     draft.sending = false;
     if (epoch === uiEpoch) {
-      handleError(error, 'commentFailed', els.feedStatus);
+      await handleCardError(error, 'commentFailed', post.id, setCommentFormStatus);
       if (account) {
         const card = findCardForPost(post.id);
         if (card) {
@@ -2387,6 +2511,7 @@ async function deleteComment(post, comment, button) {
       const state = commentState(post.id);
       state.items = state.items.filter((item) => item.id !== comment.id);
       editingComments.delete(comment.id);
+      setCardStatus(post.id, '');
       post.commentCount = Math.max(0, post.commentCount - 1);
       const card = findCardForPost(post.id);
       if (card) {
@@ -2395,7 +2520,7 @@ async function deleteComment(post, comment, button) {
     }
   } catch (error) {
     if (epoch === uiEpoch) {
-      handleError(error, 'deleteFailed', els.feedStatus);
+      await handleCardError(error, 'deleteFailed', post.id);
       button.disabled = false;
     }
   }
@@ -2752,9 +2877,17 @@ async function submitPost() {
     postDraft = { id: env.crypto.randomUUID(), submittedBody: null, file: null };
     els.postBody.value = '';
     clearMediaSelection();
-    updatePostCounter();
-    setStatus(els.composerStatus, 'postPublished', true);
-    if (!(focusedPostId || authorFilter || searchQuery)) {
+    if (els.loginIdentifier) {
+    els.loginIdentifier.removeAttribute('aria-invalid');
+  }
+  if (els.loginPassword) {
+    els.loginPassword.value = '';
+    els.loginPassword.removeAttribute('aria-invalid');
+  }
+  updatePostCounter();
+    const isFiltered = Boolean(focusedPostId || authorFilter || searchQuery);
+    setStatus(els.composerStatus, isFiltered ? 'postPublishedFiltered' : 'postPublished', true);
+    if (!isFiltered) {
       posts = [post].concat(posts.filter((item) => item.id !== post.id));
       setStatus(els.feedStatus, '');
       reconcileFeed();
@@ -2785,8 +2918,19 @@ async function signIn(event) {
   event.preventDefault();
   const identifier = els.loginIdentifier.value.trim();
   const password = els.loginPassword.value;
+  if (!identifier) {
+    els.loginIdentifier.setAttribute('aria-invalid', 'true');
+  } else {
+    els.loginIdentifier.removeAttribute('aria-invalid');
+  }
+  if (!password) {
+    els.loginPassword.setAttribute('aria-invalid', 'true');
+  } else {
+    els.loginPassword.removeAttribute('aria-invalid');
+  }
   if (!identifier || !password) {
     setStatus(els.loginStatus, 'signinValidation');
+    (!identifier ? els.loginIdentifier : els.loginPassword).focus();
     return;
   }
   els.loginButton.disabled = true;
@@ -2794,6 +2938,9 @@ async function signIn(event) {
   setStatus(els.loginStatus, '');
   try {
     const payload = await client.login(identifier, password);
+    els.loginPassword.value = '';
+    els.loginIdentifier.removeAttribute('aria-invalid');
+    els.loginPassword.removeAttribute('aria-invalid');
     const focused = env.document.activeElement;
     const focusIsLeaving = !focused || focused === env.document.body || els.signedOut.contains(focused);
     setSignedIn(payload.user || null);
@@ -2811,7 +2958,6 @@ async function signIn(event) {
       setStatus(els.loginStatus, 'signinFailed');
     }
   } finally {
-    els.loginPassword.value = '';
     els.loginButton.disabled = false;
     els.loginButton.textContent = t('signinButton');
   }
@@ -2997,8 +3143,11 @@ export function initSocialApp(overrides = {}) {
   searchDebounceTimer = null;
   authorFilter = null;
   focusedPostId = null;
+  pendingHashPostId = postIdFromHash(env.window && env.window.location && env.window.location.hash);
   commentsState = new Map();
   commentDrafts = new Map();
+  cardStatuses = new Map();
+  commentFormStatuses = new Map();
   editingPosts = new Map();
   editingComments = new Map();
   openReactionPickers = new Set();
@@ -3027,7 +3176,16 @@ export function initSocialApp(overrides = {}) {
   }
   if (env.window && typeof env.window.addEventListener === 'function') {
     env.window.addEventListener('hashchange', () => {
-      const next = env.window.location.hash === '#lang-en' ? 'en' : 'vi';
+      const nextHash = env.window.location.hash;
+      const hashPostId = postIdFromHash(nextHash);
+      if (hashPostId) {
+        pendingHashPostId = hashPostId;
+        if (account && posts.length) {
+          scrollToLinkedPost();
+        }
+        return;
+      }
+      const next = nextHash === '#lang-en' ? 'en' : 'vi';
       if (next !== lang) {
         lang = next;
         applyLanguage();
@@ -3045,10 +3203,17 @@ export function initSocialApp(overrides = {}) {
     });
   }
   els.loginForm.addEventListener('submit', (event) => void signIn(event));
+  els.loginIdentifier.addEventListener('input', () => {
+    els.loginIdentifier.removeAttribute('aria-invalid');
+  });
+  els.loginPassword.addEventListener('input', () => {
+    els.loginPassword.removeAttribute('aria-invalid');
+  });
   els.logoutButton.addEventListener('click', () => void signOut());
   els.postBody.addEventListener('input', () => {
     updatePostCounter();
-    if (els.composerStatus.dataset.statusKey === 'postPublished') {
+    if (els.composerStatus.dataset.statusKey === 'postPublished'
+        || els.composerStatus.dataset.statusKey === 'postPublishedFiltered') {
       setStatus(els.composerStatus, '');
     }
   });

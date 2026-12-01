@@ -474,15 +474,24 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         MaterialToolbar toolbar = binding.chatToolbar;
         CharSequence title = toolbar.getTitle();
         if (title == null) return;
+        CharSequence subtitle = toolbar.getSubtitle();
         for (int i = 0; i < toolbar.getChildCount(); i++) {
             View child = toolbar.getChildAt(i);
-            if (child instanceof TextView && TextUtils.equals(((TextView) child).getText(), title)) {
-                TextView titleView = (TextView) child;
-                if (titleView.getMaxLines() != 2) titleView.setMaxLines(2);
-                if (titleView.getEllipsize() != TextUtils.TruncateAt.END) {
-                    titleView.setEllipsize(TextUtils.TruncateAt.END);
+            if (!(child instanceof TextView textView)) {
+                continue;
+            }
+            CharSequence childText = textView.getText();
+            boolean isTitle = TextUtils.equals(childText, title);
+            boolean isSubtitle = !isTitle && !TextUtils.isEmpty(subtitle)
+                    && TextUtils.equals(childText, subtitle);
+            if (isTitle || isSubtitle) {
+                if (textView.getMaxLines() != 2) {
+                    textView.setSingleLine(false);
+                    textView.setMaxLines(2);
                 }
-                return;
+                if (textView.getEllipsize() != TextUtils.TruncateAt.END) {
+                    textView.setEllipsize(TextUtils.TruncateAt.END);
+                }
             }
         }
     }
@@ -1643,6 +1652,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (!TextUtils.equals(binding.chatToolbar.getSubtitle(), subtitle)) {
             binding.chatToolbar.setSubtitle(subtitle);
         }
+        applyChatTitleWrapping();
     }
 
     /**
@@ -2433,9 +2443,25 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (!popped) {
             return false;
         }
+        hostView.post(() -> showArchivedUndoSnackbar(hostView, sharedInboxViewModel, archivedId, 0));
+        return true;
+    }
+
+    /** Waits up to two layout frames so InboxFragment attaches createGroupFab before anchoring. */
+    private void showArchivedUndoSnackbar(
+            @NonNull View hostView,
+            @NonNull InboxViewModel sharedInboxViewModel,
+            @NonNull String archivedId,
+            int attempt) {
+        View root = hostView.getRootView();
+        View inboxFab = root.findViewById(R.id.createGroupFab);
+        if (inboxFab == null && attempt < 2) {
+            hostView.post(() -> showArchivedUndoSnackbar(
+                    hostView, sharedInboxViewModel, archivedId, attempt + 1));
+            return;
+        }
         Snackbar bar = Snackbar.make(
                 hostView, R.string.conversation_archived_snackbar, Snackbar.LENGTH_LONG);
-        View inboxFab = hostView.findViewById(R.id.createGroupFab);
         if (inboxFab != null) {
             bar.setAnchorView(inboxFab);
         }
@@ -2443,7 +2469,6 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         bar.setAction(R.string.action_undo,
                         ignored -> sharedInboxViewModel.setConversationArchived(archivedId, false))
                 .show();
-        return true;
     }
 
     /** Single-choice timer picker; the server allow-list is the row order. */

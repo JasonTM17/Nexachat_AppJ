@@ -1,21 +1,21 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android" xmlns:app="http://schemas.android.com/apk/res-auto"
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
     android:background="?android:attr/colorBackground"
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:paddingVertical="@dimen/space_xs">
-    <FrameLayout
+    <TextView
+        android:id="@+id/sectionLetter"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:accessibilityHeading="true"
         android:background="@drawable/bg_letter_badge"
-        android:layout_width="24dp"
-        android:layout_height="24dp">
-        <TextView
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textStyle="bold"
-            android:textColor="?attr/colorPrimary"
-            android:gravity="center"
-            android:id="@+id/sectionLetter"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:accessibilityHeading="true"/>
-    </FrameLayout>
+        android:gravity="center"
+        android:minWidth="24dp"
+        android:minHeight="24dp"
+        android:paddingHorizontal="@dimen/space_xs"
+        android:paddingVertical="@dimen/space_xxs"
+        android:textAppearance="?attr/textAppearanceLabelMedium"
+        android:textColor="?attr/colorPrimary"
+        android:textStyle="bold" />
 </FrameLayout>

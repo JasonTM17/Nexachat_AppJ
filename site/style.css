@@ -75,8 +75,9 @@ body {
   flex-direction: column;
   align-items: center;
   justify-content: center;
-  padding: max(1.5rem, env(safe-area-inset-top)) max(1.25rem, env(safe-area-inset-right))
-    max(1.5rem, env(safe-area-inset-bottom)) max(1.25rem, env(safe-area-inset-left));
+  --page-gutter: clamp(12px, 4vw, 1.25rem);
+  padding: max(1.5rem, env(safe-area-inset-top)) max(var(--page-gutter), env(safe-area-inset-right))
+    max(1.5rem, env(safe-area-inset-bottom)) max(var(--page-gutter), env(safe-area-inset-left));
   overflow-x: hidden;
 }
 
@@ -85,6 +86,7 @@ body {
   left: 0.75rem;
   top: 0.75rem;
   z-index: 100;
+  max-inline-size: calc(100% - 1.5rem);
   padding: 0.75rem 1rem;
   background: var(--card-bg);
   color: var(--text-main);
@@ -94,6 +96,15 @@ body {
   text-decoration: none;
   transform: translateY(-200%);
   transition: transform 0.15s ease;
+}
+
+.skip-link[lang='en'],
+body:has(#lang-en:target, #lang-en :target) .skip-link[lang='vi'] {
+  display: none;
+}
+
+body:has(#lang-en:target, #lang-en :target) .skip-link[lang='en'] {
+  display: inline-block;
 }
 
 .skip-link:hover {
@@ -140,7 +151,7 @@ body {
   background-color: var(--card-bg);
   border: 1px solid var(--border-color);
   border-radius: var(--radius);
-  padding: 2rem 1.5rem;
+  padding: 2rem clamp(12px, 4vw, 1.5rem);
   text-align: center;
 }
 
@@ -218,8 +229,15 @@ body:has(#lang-en:target, #lang-en :target) .language-switch a[href='#lang-en'] 
   display: inline-flex;
   align-items: center;
   justify-content: center;
+  flex-wrap: wrap;
+  max-inline-size: 100%;
   gap: 0.625rem;
   color: var(--logo-ink);
+}
+
+.brand-lockup > span {
+  min-inline-size: 0;
+  overflow-wrap: anywhere;
 }
 
 .brand-mark {
@@ -298,6 +316,7 @@ body:has(#lang-en:target, #lang-en :target) .language-switch a[href='#lang-en'] 
   -webkit-tap-highlight-color: transparent;
   max-width: 100%;
   text-align: center;
+  overflow-wrap: anywhere;
 }
 
 .btn:hover {
@@ -396,6 +415,7 @@ body:has(#lang-en :target) .page-actions a[lang='en'] {
   color: var(--text-muted);
   font-size: 0.9375rem;
   margin-bottom: 0.75rem;
+  overflow-wrap: anywhere;
 }
 
 .prose ul,
@@ -419,15 +439,16 @@ body:has(#lang-en :target) .page-actions a[lang='en'] {
   background-color: var(--bg-color);
   border: 1px solid var(--border-color);
   border-radius: 12px;
-  overflow-x: auto;
+  white-space: pre-wrap;
+  overflow-wrap: anywhere;
 }
 
 .prose pre code {
   padding: 0;
   background-color: transparent;
   word-break: normal;
-  overflow-wrap: normal;
-  white-space: pre;
+  overflow-wrap: inherit;
+  white-space: inherit;
 }
 
 .prose a:not(.btn) {
@@ -725,7 +746,8 @@ body:has(#lang-en :target) .home-lang[href="#lang-en"] {
 }
 
 /* Fragment navigation moves focus to a language pane, which spans the page. */
-.home-lang-pane:focus { outline: none; }
+.home-lang-pane:focus,
+.language-section:focus { outline: none; }
 
 /* Language panes: Vietnamese renders by default, English renders when it is
    the target or when it contains the target (e.g. #features-en). The show
@@ -1020,6 +1042,11 @@ body:has(#lang-en :target) #lang-vi {
   list-style: none;
 }
 
+.shots:focus-visible {
+  outline: 2px solid var(--focus-ring);
+  outline-offset: -2px;
+}
+
 .shots > li {
   display: flex;
   flex-direction: column;
@@ -1062,10 +1089,11 @@ body:has(#lang-en :target) #lang-vi {
 
 /* Call to action */
 .cta {
-  width: calc(100% - 3rem);
+  width: calc(100% - var(--home-gutter) - var(--home-gutter));
   max-width: 68rem;
   margin: 3.5rem auto 4rem;
-  padding: 3rem 1.5rem;
+  padding: 3rem clamp(12px, 4vw, 1.5rem);
+  overflow-wrap: anywhere;
   color: var(--logo-on-brand);
   background-color: var(--btn-bg);
   background-image: radial-gradient(
@@ -1105,7 +1133,7 @@ body:has(#lang-en :target) #lang-vi {
 /* Buttons */
 .btn-lg {
   min-height: 3rem;
-  padding: 0.75rem 1.75rem;
+  padding: 0.75rem clamp(12px, 4vw, 1.75rem);
   font-size: 1.0625rem;
 }
 

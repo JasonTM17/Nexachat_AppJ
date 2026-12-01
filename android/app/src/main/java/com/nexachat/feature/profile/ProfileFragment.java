@@ -212,8 +212,9 @@ public final class ProfileFragment extends Fragment {
             binding.aiSummaryConsent.setChecked(Boolean.TRUE.equals(enabled));
             syncingAiConsent = false;
         });
-        consentRepository.error().observe(getViewLifecycleOwner(), error -> {
+        consentRepository.updateError().observe(getViewLifecycleOwner(), error -> {
             if (error != null) {
+                consentRepository.clearUpdateError();
                 Snackbar.make(binding.getRoot(),
                         R.string.settings_consent_update_failed, Snackbar.LENGTH_SHORT).show();
             }

@@ -1,6 +1,7 @@
 package com.nexachat.feature.chat.adapter;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertSame;
@@ -117,13 +118,29 @@ public final class ChatAndInboxLayoutInstrumentedTest {
                     retried.set(id);
                     return true;
                 });
+                binder.setTranslations(Map.of("second", TranslationUiState.error("vi", "AI_CONSENT_REQUIRED")));
+                binder.bindMessageRow(row, second);
+                View error = block.findViewById(R.id.translationErrorRow);
+                View retry = block.findViewById(R.id.translationRetry);
+                TextView errorMessage = block.findViewById(R.id.translationErrorText);
+                assertEquals(View.VISIBLE, error.getVisibility());
+                assertTrue(errorMessage.getText().toString().contains(
+                        context.getString(R.string.settings_ai_summary_consent_title)));
+                assertEquals(View.GONE, retry.getVisibility());
+                assertFalse(error.isClickable());
+                assertFalse(error.isFocusable());
+                assertFalse(error.performClick());
+                assertNull(retried.get());
+
                 binder.setTranslations(Map.of("second", TranslationUiState.error("vi", "TIMEOUT")));
                 binder.bindMessageRow(row, second);
                 assertSame(block, row.findViewById(R.id.translationBlock));
                 assertEquals(View.VISIBLE, block.getVisibility());
                 assertEquals(View.GONE, translation.getVisibility());
-                View error = block.findViewById(R.id.translationErrorRow);
                 assertEquals(View.VISIBLE, error.getVisibility());
+                assertEquals(View.VISIBLE, retry.getVisibility());
+                assertTrue(error.isClickable());
+                assertTrue(error.isFocusable());
                 assertTrue(error.performClick());
                 assertEquals("second", retried.get());
             }
