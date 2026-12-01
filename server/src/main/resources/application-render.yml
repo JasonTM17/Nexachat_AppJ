@@ -46,6 +46,10 @@ nexachat:
   reminders:
     # Let Neon suspend while ensuring this instance rechecks for work created elsewhere.
     max-idle-ms: 1800000
+  firebase:
+    projection:
+      # RTDB rules enforce lease expiry; this sweep only garbage-collects.
+      lease-sweep-interval-ms: 1800000
   rag:
     index:
       backfill-interval-ms: 1800000
