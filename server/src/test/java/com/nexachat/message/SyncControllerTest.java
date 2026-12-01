@@ -130,7 +130,7 @@ class SyncControllerTest {
     void v2MessagePageUsesLimitPlusOneAndReturnsRevisionContinuation() {
         stubMembership();
         when(messageRepository.findSyncFence(userId, conversationId))
-                .thenReturn(Optional.of(new SyncFence(12L, 4L)));
+                .thenReturn(Optional.of(new SyncFence(12L, 4L, 11L)));
 
         List<MessageRow> rows = List.of(
                 v2Row(UUID.randomUUID(), 1L, 4L),
@@ -156,6 +156,7 @@ class SyncControllerTest {
         assertThat(delta.changes()).allSatisfy(message -> assertThat(message.generation()).isEqualTo(4L));
         assertThat(delta.changeCursor()).isEqualTo(2L);
         assertThat(delta.changeUpperBound()).isEqualTo(12L);
+        assertThat(delta.maxSeq()).isEqualTo(11L);
         assertThat(delta.changeHasMore()).isTrue();
         assertThat(delta.reset()).isFalse();
         assertThat(delta.hasMore()).isTrue();
@@ -170,8 +171,7 @@ class SyncControllerTest {
         UUID reactedMessageId = UUID.randomUUID();
         stubMembership();
         when(messageRepository.findSyncFence(userId, conversationId))
-                .thenReturn(Optional.of(new SyncFence(12L, 4L)));
-        when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(11L);
+                .thenReturn(Optional.of(new SyncFence(12L, 4L, 11L)));
         when(reactionEventRepository.findSyncEventIdsSince(eq(userId), eq(conversationId), eq(since), any(), anyInt()))
                 .thenReturn(List.of(new ReactionEventIdRow(3L, reactedMessageId)));
         when(reactionRepository.findRowsByMessageIdIn(List.of(reactedMessageId)))
@@ -197,6 +197,7 @@ class SyncControllerTest {
                 .containsExactly(reactedMessageId);
         verify(messageRepository, never()).findSyncChangesBetween(
                 eq(userId), eq(conversationId), anyLong(), anyLong(), any(Pageable.class));
+        verify(messageRepository, never()).findMaxSeqByConversationId(conversationId);
         InOrder reactionReads = inOrder(reactionEventRepository);
         reactionReads.verify(reactionEventRepository).lockConversationEvents(conversationId);
         reactionReads.verify(reactionEventRepository).findSyncEventIdsSince(
@@ -208,13 +209,15 @@ class SyncControllerTest {
     void v2AheadOrMismatchedGenerationReturnsResetOnly() {
         stubMembership();
         when(messageRepository.findSyncFence(userId, conversationId))
-                .thenReturn(Optional.of(new SyncFence(10L, 3L)));
+                .thenReturn(Optional.of(new SyncFence(10L, 3L, 8L)));
 
         SyncResponse ahead = syncController.syncDelta(principal, v2Request(11L, 3L)).getBody();
         SyncResponse mismatched = syncController.syncDelta(principal, v2Request(7L, 2L)).getBody();
 
         assertResetOnly(ahead.deltas().get(0), 10L, 3L);
         assertResetOnly(mismatched.deltas().get(0), 10L, 3L);
+        assertThat(ahead.deltas().get(0).maxSeq()).isEqualTo(8L);
+        assertThat(mismatched.deltas().get(0).maxSeq()).isEqualTo(8L);
         verify(messageRepository, never()).findSyncChangesBetween(eq(userId), eq(conversationId), anyLong(),
                 anyLong(), any(Pageable.class));
         verify(reactionEventRepository, never()).lockConversationEvents(any());

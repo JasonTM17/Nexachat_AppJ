@@ -1,5 +1,5 @@
 package com.nexachat.message.dto;
 
-/** Authorized, lock-free message-feed upper bound and generation snapshot. */
-public record SyncFence(long changeUpperBound, long generation) {
+/** Authorized snapshot of the change cursor, generation and maximum message sequence. */
+public record SyncFence(long changeUpperBound, long generation, long maxSeq) {
 }

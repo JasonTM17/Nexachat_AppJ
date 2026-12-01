@@ -1157,8 +1157,8 @@ public class MessageService {
                 continue;
             }
 
-            // This single plain projection both rechecks membership and captures
-            // H/G. It takes no conversation/message row lock after advisory locks.
+            // The projection rechecks membership and captures H/G and maxSeq
+            // without taking conversation or message row locks.
             SyncFence fence = messageRepository.findSyncFence(userId, conversationId).orElse(null);
             if (fence == null) {
                 continue;
@@ -1209,7 +1209,7 @@ public class MessageService {
                     List.of(),
                     List.of(),
                     reactionUpdates,
-                    messageRepository.findMaxSeqByConversationId(conversationId),
+                    fence.maxSeq(),
                     hasMore,
                     reactionCursor,
                     reactionsFullRefresh,
