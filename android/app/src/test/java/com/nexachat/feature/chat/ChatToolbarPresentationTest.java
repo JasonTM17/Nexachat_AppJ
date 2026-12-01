@@ -35,8 +35,19 @@ public final class ChatToolbarPresentationTest {
     public void compactWidthMovesVideoOutOfTheToolbar() {
         assertTrue(ChatFragment.ChatToolbarPolicy.compactToolbarActions(320));
         assertTrue(ChatFragment.ChatToolbarPolicy.compactToolbarActions(359));
-        assertFalse(ChatFragment.ChatToolbarPolicy.compactToolbarActions(360));
+        assertTrue(ChatFragment.ChatToolbarPolicy.compactToolbarActions(360));
+        assertTrue(ChatFragment.ChatToolbarPolicy.compactToolbarActions(399));
+        assertFalse(ChatFragment.ChatToolbarPolicy.compactToolbarActions(400));
         assertFalse(ChatFragment.ChatToolbarPolicy.compactToolbarActions(411));
+    }
+
+    @Test
+    public void narrowWidthMovesDuplicateAskShortcutOutOfTheToolbar() {
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 320));
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 359));
+        assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 360));
+        assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 411));
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(true, 411));
     }
 
     @Test

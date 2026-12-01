@@ -176,7 +176,6 @@ public final class ProfileFragment extends Fragment {
             }
         });
         binding.amoledBlackRow.setOnClickListener(v -> binding.amoledBlackSwitch.toggle());
-        applyAmoledLargeTypeLayout();
         binding.chatColorRow.setTitle(getString(R.string.settings_chat_color));
         binding.chatColorRow.setLeadingIcon(R.drawable.ic_palette);
         binding.chatColorRow.setShowChevron(false);
@@ -979,24 +978,6 @@ public final class ProfileFragment extends Fragment {
                 ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_NEXT);
         layout.addView(input);
         return layout;
-    }
-
-    private void applyAmoledLargeTypeLayout() {
-        boolean large = getResources().getConfiguration().fontScale >= 1.5f;
-        float density = getResources().getDisplayMetrics().density;
-        int horizontalPadding = Math.round((large ? 8 : 16) * density);
-        binding.amoledBlackRow.setPaddingRelative(
-                horizontalPadding,
-                binding.amoledBlackRow.getPaddingTop(),
-                horizontalPadding,
-                binding.amoledBlackRow.getPaddingBottom());
-        View iconTile = (View) binding.amoledBlackRowIcon.getParent();
-        LinearLayout.LayoutParams iconParams = (LinearLayout.LayoutParams) iconTile.getLayoutParams();
-        int tileSize = Math.round((large ? 32 : 40) * density);
-        iconParams.width = tileSize;
-        iconParams.height = tileSize;
-        iconParams.setMarginEnd(Math.round((large ? 8 : 16) * density));
-        iconTile.setLayoutParams(iconParams);
     }
 
     @Override public void onPause() {

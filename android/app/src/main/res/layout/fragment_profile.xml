@@ -255,13 +255,14 @@
                     android:gravity="top"
                     android:minHeight="56dp"
                     android:orientation="horizontal"
-                    android:paddingHorizontal="@dimen/space_md"
+                    android:paddingHorizontal="@dimen/space_xs"
                     android:paddingVertical="@dimen/space_sm">
 
                     <FrameLayout
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:layout_marginEnd="@dimen/space_md"
+                        android:id="@+id/amoledBlackIconTile"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:layout_marginEnd="@dimen/space_sm"
                         android:background="@drawable/bg_settings_tile_tint">
 
                         <ImageView

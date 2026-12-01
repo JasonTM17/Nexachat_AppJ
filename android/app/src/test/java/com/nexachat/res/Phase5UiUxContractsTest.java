@@ -188,6 +188,12 @@ public final class Phase5UiUxContractsTest {
         Element row = findById(doc, "amoledBlackRow");
         assertNotNull(row);
         assertEquals("top", row.getAttributeNS(NS_ANDROID, "gravity"));
+        assertEquals("@dimen/space_xs", row.getAttributeNS(NS_ANDROID, "paddingHorizontal"));
+        Element iconTile = findById(doc, "amoledBlackIconTile");
+        assertNotNull(iconTile);
+        assertEquals("28dp", iconTile.getAttributeNS(NS_ANDROID, "layout_width"));
+        assertEquals("28dp", iconTile.getAttributeNS(NS_ANDROID, "layout_height"));
+        assertEquals("@dimen/space_sm", iconTile.getAttributeNS(NS_ANDROID, "layout_marginEnd"));
         Element textColumn = findById(doc, "amoledBlackTextColumn");
         assertNotNull(textColumn);
         assertEquals("0dp", textColumn.getAttributeNS(NS_ANDROID, "layout_width"));
@@ -206,9 +212,28 @@ public final class Phase5UiUxContractsTest {
                     "1", button.getAttributeNS(NS_ANDROID, "layout_weight"));
             assertEquals(id + " must not wrap",
                     "1", button.getAttributeNS(NS_ANDROID, "maxLines"));
-            assertEquals(id + " must ellipsize at the end",
+            assertEquals(id + " must ellipsize only after autosizing",
                     "end", button.getAttributeNS(NS_ANDROID, "ellipsize"));
+            assertEquals(id + " must autosize uniformly",
+                    "uniform", button.getAttributeNS(NS_ANDROID, "autoSizeTextType"));
+            assertEquals(id + " autosize minimum",
+                    "11sp", button.getAttributeNS(NS_ANDROID, "autoSizeMinTextSize"));
+            assertEquals(id + " autosize maximum",
+                    "14sp", button.getAttributeNS(NS_ANDROID, "autoSizeMaxTextSize"));
+            assertEquals(id + " autosize step",
+                    "1sp", button.getAttributeNS(NS_ANDROID, "autoSizeStepGranularity"));
+            assertEquals(id + " start padding",
+                    "12dp", button.getAttributeNS(NS_ANDROID, "paddingStart"));
+            assertEquals(id + " end padding",
+                    "12dp", button.getAttributeNS(NS_ANDROID, "paddingEnd"));
         }
+    }
+
+    @Test
+    public void shortVideoShareUsesCompactIconSpacing() throws Exception {
+        Element button = findById(parse("layout/fragment_short_video.xml"), "clipShare");
+        assertNotNull(button);
+        assertEquals("6dp", button.getAttributeNS(NS_APP, "iconPadding"));
     }
 
     private Document parse(String relative) throws Exception {

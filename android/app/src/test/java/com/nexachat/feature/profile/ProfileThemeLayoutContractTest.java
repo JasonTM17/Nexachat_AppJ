@@ -9,8 +9,6 @@ import org.w3c.dom.Document;
 import org.w3c.dom.Element;
 import org.w3c.dom.NodeList;
 
-import java.nio.charset.StandardCharsets;
-import java.nio.file.Files;
 import java.nio.file.Path;
 import javax.xml.parsers.DocumentBuilderFactory;
 
@@ -52,13 +50,14 @@ public final class ProfileThemeLayoutContractTest {
     }
 
     @Test
-    public void amoledRowCompactsFixedInsetsAtLargeType() throws Exception {
-        String source = new String(Files.readAllBytes(Path.of(
-                "src/main/java/com/nexachat/feature/profile/ProfileFragment.java")), StandardCharsets.UTF_8);
-        assertTrue(source.contains("applyAmoledLargeTypeLayout()"));
-        assertTrue(source.contains("fontScale >= 1.5f"));
-        assertTrue(source.contains("large ? 32 : 40"));
-        assertTrue(source.contains("large ? 8 : 16"));
+    public void amoledRowUsesCompactXmlInsets() throws Exception {
+        Element row = requireId("fragment_profile.xml", "amoledBlackRow");
+        assertEquals("top", row.getAttributeNS(ANDROID, "gravity"));
+        assertEquals("@dimen/space_xs", row.getAttributeNS(ANDROID, "paddingHorizontal"));
+        Element tile = requireId("fragment_profile.xml", "amoledBlackIconTile");
+        assertEquals("28dp", tile.getAttributeNS(ANDROID, "layout_width"));
+        assertEquals("28dp", tile.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("@dimen/space_sm", tile.getAttributeNS(ANDROID, "layout_marginEnd"));
     }
 
     private static Element requireId(String file, String id) throws Exception {
