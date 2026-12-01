@@ -707,7 +707,7 @@ export function initSocialAccount({
           els.googlePasswordInput?.focus();
           return;
         }
-        if (code === 'GOOGLE_ALREADY_LINKED') {
+        if (code === 'GOOGLE_ALREADY_LINKED' || code === 'GOOGLE_ACCOUNT_ALREADY_LINKED') {
           setMsg(els.googleStatus, 'errGoogleAlreadyLinked');
           return;
         }
