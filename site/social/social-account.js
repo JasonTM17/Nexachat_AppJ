@@ -362,7 +362,10 @@ export function initSocialAccount({
     // unless a Google identity is already linked.
     const googleIdentity = linkedIdentities.find((row) => row && row.provider === 'google');
     const hasGoogle = Boolean(googleIdentity);
-    const hideRedundantGoogleRow = verified && !hasGoogle;
+    const configuredClientId = (typeof getGoogleWebClientId === 'function' ? String(getGoogleWebClientId() || '').trim() : '')
+      || readGoogleWebClientId(doc);
+    const googleAvailable = Boolean(configuredClientId) || typeof acquireGoogleIdToken === 'function';
+    const hideRedundantGoogleRow = !hasGoogle && (!googleAvailable || verified);
     if (els.googleRow) {
       els.googleRow.hidden = hideRedundantGoogleRow;
     }
@@ -814,5 +817,6 @@ export function initSocialAccount({
     openDialog,
     closeDialog,
     applyLanguage,
+    syncGoogleVisibility: renderProfile,
   };
 }

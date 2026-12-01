@@ -545,9 +545,28 @@ test('Basic Settings houses language & theme controls and Google Sign-In handles
   assert.ok(disclosure.querySelector('#lang-en-button'));
   assert.ok(disclosure.querySelector('#theme-toggle'));
 
+  assert.equal(hUnconfigured.doc.getElementById('login-google-btn').hidden, true);
+  assert.equal(hUnconfigured.doc.getElementById('register-google-btn').hidden, true);
   hUnconfigured.doc.getElementById('login-google-btn').click();
   await flush();
   assert.equal(hUnconfigured.doc.getElementById('login-status').dataset.authStatusKey, 'errGoogleNotConfigured');
+
+  const hRuntimeConfigured = makeHarness({
+    handler: async (url) => {
+      if (url === '/api/social/v1/config') {
+        return jsonRes(200, {
+          webEnabled: true,
+          videoUploadsEnabled: true,
+          announcement: null,
+          googleWebClientId: 'runtime-client.apps.googleusercontent.com',
+        });
+      }
+      return null;
+    },
+  });
+  await hRuntimeConfigured.ready;
+  assert.equal(hRuntimeConfigured.doc.getElementById('login-google-btn').hidden, false);
+  assert.equal(hRuntimeConfigured.doc.getElementById('register-google-btn').hidden, false);
 
   const hGoogle = makeHarness({
     acquireGoogleIdToken: async (nonce) => {

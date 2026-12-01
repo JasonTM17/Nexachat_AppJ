@@ -403,6 +403,14 @@ export function initSocialAuth({
     registerGoogleStatus: $('register-google-status'),
   };
 
+  const syncGoogleVisibility = () => {
+    const configuredClientId = (typeof getGoogleWebClientId === 'function' ? String(getGoogleWebClientId() || '').trim() : '')
+      || readGoogleWebClientId(doc);
+    const available = Boolean(configuredClientId) || typeof acquireGoogleIdToken === 'function';
+    if (els.loginGoogleBtn) els.loginGoogleBtn.hidden = !available;
+    if (els.registerGoogleBtn) els.registerGoogleBtn.hidden = !available;
+  };
+
   const t = (key, values = {}) => {
     const dict = AUTH_TEXT[lang] || AUTH_TEXT.vi;
     let out = dict[key] || AUTH_TEXT.vi[key] || key;
@@ -961,11 +969,13 @@ export function initSocialAuth({
 
   bindPasswordToggles();
   renderMode();
+  syncGoogleVisibility();
 
   return {
     applyLanguage,
     resetFormStates,
     getAuthCopy: (key, values) => t(key, values),
     switchMode,
+    syncGoogleVisibility,
   };
 }
