@@ -143,3 +143,56 @@ test('createStompClient sends Bearer token in CONNECT, subscribes fixed queues +
   stomp.disconnect();
   assert.equal(timers.every((t) => t.cleared), true);
 });
+
+test('createStompClient fires onConnectError instead of onDisconnected when handshake fails before CONNECTED', () => {
+  const sockets = [];
+  class MockWebSocket {
+    constructor(url) {
+      this.url = url;
+      this.readyState = 0;
+      this.sent = [];
+      sockets.push(this);
+    }
+    send(data) {
+      this.sent.push(data);
+    }
+    close() {
+      this.readyState = 3;
+      this.onclose?.();
+    }
+  }
+
+  let disconnectedCount = 0;
+  let connectErrorCount = 0;
+  const timers = [];
+
+  const stomp = createStompClient({
+    url: 'wss://api.nexachat.io.vn/ws',
+    getAccessToken: () => 'expired-jwt',
+    WebSocketImpl: MockWebSocket,
+    setTimer: (fn, ms) => {
+      const id = timers.length + 1;
+      timers.push({ id, fn, ms, cleared: false });
+      return id;
+    },
+    clearTimer: (id) => {
+      const entry = timers.find((t) => t.id === id);
+      if (entry) entry.cleared = true;
+    },
+    setIntervalFn: () => 99,
+    clearIntervalFn: () => {},
+    onDisconnected: () => { disconnectedCount += 1; },
+    onConnectError: () => { connectErrorCount += 1; },
+  });
+
+  assert.equal(stomp.connect(), true);
+  sockets[0].readyState = 1;
+  sockets[0].onopen();
+  sockets[0].onmessage({ data: encodeStompFrame('ERROR', { message: 'Unauthorized' }, '') });
+
+  assert.equal(disconnectedCount, 0);
+  assert.equal(connectErrorCount, 1);
+  assert.equal(timers.some((t) => !t.cleared && t.ms === 1500), true);
+  stomp.disconnect();
+  assert.equal(connectErrorCount, 1);
+});

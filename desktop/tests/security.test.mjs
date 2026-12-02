@@ -66,6 +66,9 @@ test('BrowserWindow and preload enforce Electron security hardening flags and pa
   assert.match(PRELOAD_JS, /contextBridge\.exposeInMainWorld\('nexachatDesktop'/);
   assert.match(PRELOAD_JS, /retryOnline/);
   assert.doesNotMatch(PRELOAD_JS, /require\(['"]\./);
+  assert.match(MAIN_JS, /pathToFileURL/);
+  assert.match(MAIN_JS, /isOfflinePageUrl\(/);
+  assert.doesNotMatch(MAIN_JS, /endsWith\('offline\.html'\)/);
   assert.ok(PKG_JSON.build.files.includes('offline.css'));
   assert.ok(PKG_JSON.build.files.includes('offline.js'));
 });

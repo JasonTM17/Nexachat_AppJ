@@ -1,4 +1,5 @@
 const path = require('node:path');
+const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell } = require('electron');
 const {
   isAllowedOrigin,
@@ -14,6 +15,21 @@ let isQuitting = false;
 
 const ICON_PATH = path.join(__dirname, 'assets', 'icon.png');
 const OFFLINE_HTML = path.join(__dirname, 'offline.html');
+const OFFLINE_FILE_URL = pathToFileURL(OFFLINE_HTML).href;
+
+function isOfflinePageUrl(candidate) {
+  try {
+    const parsed = new URL(String(candidate || '').trim());
+    if (parsed.protocol !== 'file:') return false;
+    parsed.hash = '';
+    parsed.search = '';
+    return process.platform === 'win32'
+      ? parsed.href.toLowerCase() === OFFLINE_FILE_URL.toLowerCase()
+      : parsed.href === OFFLINE_FILE_URL;
+  } catch {
+    return false;
+  }
+}
 
 function applyUnreadBadge(count) {
   const safeCount = parseUnreadCount(count);
@@ -154,7 +170,7 @@ function createMainWindow() {
   ));
 
   mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
-    if (targetUrl.startsWith('file://') && targetUrl.endsWith('offline.html')) {
+    if (isOfflinePageUrl(targetUrl)) {
       return;
     }
     if (!isAllowedOrigin(targetUrl, process.env)) {
@@ -180,7 +196,7 @@ function createMainWindow() {
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedUrl, isMainFrame) => {
     // -3 is aborted navigation (normal redirect/cancel).
     if (!isMainFrame || errorCode === -3) return;
-    if (validatedUrl && !validatedUrl.endsWith('offline.html')) {
+    if (validatedUrl && !isOfflinePageUrl(validatedUrl)) {
       void mainWindow.loadFile(OFFLINE_HTML);
     }
   });
@@ -230,7 +246,7 @@ if (!singleLock) {
     });
     ipcMain.on('nexachat:retry-online', (event) => {
       const senderUrl = String(event.senderFrame?.url || '');
-      const fromOffline = senderUrl.startsWith('file://') && senderUrl.endsWith('offline.html');
+      const fromOffline = isOfflinePageUrl(senderUrl);
       if (!fromOffline && !isAllowedOrigin(senderUrl, process.env)) return;
       if (mainWindow && !mainWindow.isDestroyed()) {
         void mainWindow.loadURL(resolveStartUrl(process.env));

@@ -966,3 +966,95 @@ test('thread isolation returns a completed reaction to the thread where it start
   await chat.openConversation('alice');
   assert.match(get('chat-messages-list').querySelector('.chat-reaction-pill').textContent, /2/);
 });
+
+test('onConnectError falls back to polling and refreshes inbox to recover session token', async () => {
+  let inboxCalls = 0;
+  const env = makeMockChatEnv({
+    conversations: [{ id: 'c1', type: 'DIRECT', members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-2', displayName: 'Two' }] }],
+    overrides: {
+      client: {
+        listConversations: async () => {
+          inboxCalls += 1;
+          return [{ id: 'c1', type: 'DIRECT', members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-2', displayName: 'Two' }] }];
+        },
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+
+  const beforeCalls = inboxCalls;
+  env.getStompHooks().onConnectError();
+  await flush();
+  assert.equal(env.doc.getElementById('chat-sync-status').dataset.syncState, 'fallback');
+  assert.equal(inboxCalls, beforeCalls + 1);
+});
+
+test('loadThreadMessages deduplicates optimistic messages by clientMessageId and preserves exhausted history flag', async () => {
+  const sendDeferred = deferred();
+  let loads = 0;
+  const { chat, get } = await openMessengerFixture({
+    sendMessage: () => sendDeferred.promise,
+    listMessages: async (id) => {
+      if (id !== 'alice') return { items: [], hasMore: false };
+      loads += 1;
+      if (loads === 1) {
+        return {
+          items: [
+            { id: 'm-1', conversationId: 'alice', seq: 1, senderId: 'u-alice', type: 'TEXT', content: 'Older 1', createdAt: '2026-12-01T11:00:00Z' },
+          ],
+          nextBeforeSeq: 1,
+          hasMore: false,
+        };
+      }
+      return {
+        items: [
+          {
+            id: 'm-server-2',
+            conversationId: 'alice',
+            seq: 2,
+            senderId: 'u-me',
+            type: 'TEXT',
+            content: 'Hello optimistic',
+            clientMessageId: 'client-uuid-1',
+            createdAt: '2026-12-01T12:00:00Z',
+          },
+        ],
+        nextBeforeSeq: 2,
+        hasMore: true,
+      };
+    },
+  });
+
+  await chat.openConversation('alice');
+  assert.equal(get('chat-load-older').hidden, true);
+
+  const composer = get('chat-message-input');
+  composer.value = 'Hello optimistic';
+  get('chat-composer-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+
+  await chat.openConversation('bob');
+  await chat.openConversation('alice');
+
+  const rows = get('chat-messages-list').querySelectorAll('.chat-msg-row');
+  const matching = rows.filter((node) => node.textContent.includes('Hello optimistic'));
+  assert.equal(matching.length, 1);
+  assert.equal(matching[0].dataset.messageId, 'm-server-2');
+  assert.equal(get('chat-load-older').hidden, true);
+
+  sendDeferred.resolve({
+    id: 'm-server-2',
+    conversationId: 'alice',
+    seq: 2,
+    senderId: 'u-me',
+    type: 'TEXT',
+    content: 'Hello optimistic',
+    clientMessageId: 'client-uuid-1',
+    createdAt: '2026-12-01T12:00:00Z',
+  });
+  await flush();
+});

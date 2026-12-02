@@ -7,8 +7,12 @@ on:
       - 'desktop-v*.*.*'
       - 'v*.*.*'
 
+concurrency:
+  group: desktop-release-${{ github.ref }}
+  cancel-in-progress: false
+
 permissions:
-  contents: write
+  contents: read
 
 jobs:
   build:
@@ -38,11 +42,30 @@ jobs:
       - name: Run desktop unit tests
         working-directory: desktop
         run: npm test
+      - name: Derive desktop release version
+        id: version
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ "$GITHUB_REF" == refs/tags/desktop-v* ]]; then
+            version="${GITHUB_REF_NAME#desktop-v}"
+          elif [[ "$GITHUB_REF" == refs/tags/v* ]]; then
+            version="${GITHUB_REF_NAME#v}"
+          else
+            version="$(node -p "require('./desktop/package.json').version")"
+          fi
+          if [[ ! "$version" =~ ^[0-9]+\.[0-9]+\.[0-9]+$ ]]; then
+            echo "::error::Invalid desktop version derived: '$version'"
+            exit 1
+          fi
+          printf 'version=%s\n' "$version" >> "$GITHUB_OUTPUT"
       - name: Package desktop installer
         working-directory: desktop
+        shell: bash
         env:
           CSC_IDENTITY_AUTO_DISCOVERY: 'false'
-        run: npm run ${{ matrix.script }}
+          DESKTOP_VERSION: ${{ steps.version.outputs.version }}
+        run: npm run ${{ matrix.script }} -- "-c.extraMetadata.version=${DESKTOP_VERSION}"
       - name: Collect installers
         shell: bash
         run: |
@@ -59,8 +82,36 @@ jobs:
           name: ${{ matrix.artifact_name }}
           path: ${{ runner.temp }}/desktop-assets/
           if-no-files-found: error
-      - name: Attach desktop binaries to tagged release
-        if: startsWith(github.ref, 'refs/tags/')
+
+  stage-release:
+    name: Stage Desktop Installers on Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - name: Download all desktop artifacts
+        uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333 # v8.0.2
+        with:
+          path: ${{ runner.temp }}/desktop-all
+          merge-multiple: true
+      - name: Generate SHA-256 checksums
+        shell: bash
+        run: |
+          set -euo pipefail
+          cd "$RUNNER_TEMP/desktop-all"
+          shopt -s nullglob
+          installers=(*.dmg *.zip *.exe *.AppImage)
+          if [[ ${#installers[@]} -eq 0 ]]; then
+            echo '::error::No desktop installers found in downloaded artifacts.'
+            exit 1
+          fi
+          for f in "${installers[@]}"; do
+            sha256sum "$f" > "${f}.sha256"
+          done
+          ls -la
+      - name: Upload desktop binaries without exposing incomplete public release
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -68,13 +119,20 @@ jobs:
         run: |
           set -euo pipefail
           shopt -s nullglob
-          files=("$RUNNER_TEMP/desktop-assets/"*)
+          files=("$RUNNER_TEMP/desktop-all/"*)
           if [[ ${#files[@]} -eq 0 ]]; then
-            echo "No desktop assets produced."
+            echo '::error::No desktop release files prepared.'
             exit 1
           fi
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
             gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+          elif [[ "$RELEASE_TAG" == desktop-v* ]]; then
+            gh release create "$RELEASE_TAG" "${files[@]}" \
+              --title "NexaChat Desktop $RELEASE_TAG" \
+              --generate-notes
           else
-            gh release create "$RELEASE_TAG" "${files[@]}" --title "NexaChat $RELEASE_TAG" --generate-notes
+            gh release create "$RELEASE_TAG" "${files[@]}" \
+              --draft \
+              --title "NexaChat $RELEASE_TAG" \
+              --notes "Draft release staging Electron desktop installers for $RELEASE_TAG. Attach signed Android APK/AAB before publishing."
           fi
