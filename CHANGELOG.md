@@ -6,6 +6,30 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.44] - 2026-12-02
+
+See [the release notes](docs/release-notes/v1.2.44.md).
+
+### Added
+
+- Web Social registration by email OTP or phone, forgotten-password recovery,
+  phone/email/Google linking, account settings, and a QR pairing card.
+- Persistent web Social sessions through an HttpOnly refresh cookie.
+- Development OpenAPI/Swagger endpoints (disabled in production).
+
+### Fixed
+
+- A password change no longer signs out the sessions it kept when another
+  device retries an already revoked refresh token.
+- Cookie session rotation is serialized across browser tabs.
+- Disabled Google endpoints answer 404 before request validation.
+- Web Google sign-in is hidden and gated until the OAuth client is configured.
+- Social touch targets are at least 48px.
+- Android chat header, inbox compose-button clearance, large-text settings row,
+  multi-line note editor, and untruncated compact buttons.
+- Firebase lease sweep failure logging and Render sweep cadence.
+
+
 ## [1.2.43] - 2026-12-01
 
 See [the release notes](docs/release-notes/v1.2.43.md).
