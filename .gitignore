@@ -42,17 +42,48 @@ venv/
 *.pem
 *.key
 *.p8
+*.ppk
+adbkey
 keystore.properties
 signing.properties
 .env
 .env.*
 !.env.example
+*.env
+.envrc
 google-services.json
 secrets.properties
 *-firebase-adminsdk-*.json
 service-account*.json
 serviceAccount*.json
+*-service-account*.json
+credentials.json
+client_secret*.json
+application_default_credentials.json
 **/local.properties
+/credentials/
+/server/secrets/
+/server/credentials/
+/android/keystores/
+/android/app/keystores/
+
+# ---- Local credentials and device state ----
+.ssh/
+.gnupg/
+.android/
+*.avd/
+.aws/
+.azure/
+**/.config/gcloud/
+.kube/
+**/.docker/config.json
+**/.docker/contexts/
+.firebase/
+.git-credentials
+.netrc
+_netrc
+.npmrc
+.pgpass
 
 # ---- IDE / editor ----
 .idea/
@@ -82,6 +113,12 @@ nul
 /vibe-runs/
 /backups/
 /secrets/
+/dumps/
+/server/backups/
+/server/dumps/
+# tools/backup uses database.sql for the uncompressed PostgreSQL backup.
+/database.sql
+/server/database.sql
 logs/
 *.log
 nohup.out
@@ -89,8 +126,20 @@ nohup.out
 *.db
 *.db-wal
 *.db-shm
+*.db-journal
 *.sqlite
+*.sqlite-wal
+*.sqlite-shm
+*.sqlite-journal
 *.sqlite3
+*.sqlite3-wal
+*.sqlite3-shm
+*.sqlite3-journal
+*.dump
+*.dump.gz
+*.pgdump
+*.sql.gz
+*.sql.zst
 server/uploads/
 demo/backups/
 
@@ -100,6 +149,7 @@ demo/backups/
 # Root-anchored: a bare `release/` also ignores Gradle source sets such as
 # android/app/src/release/ when that flavor is added.
 /release/
+/release-apk/
 
 # ---- Agent / workspace internals ----
 .agentkit/
@@ -129,6 +179,11 @@ server/data/
 captures/
 tools/fcm-live-check/.out/
 *.hprof
+*.har
+*.pcap
+*.pcapng
+*.perfetto-trace
+bugreport-*.zip
 .tmp_*
 desktop.ini
 
@@ -157,4 +212,6 @@ docs/evidence/
 
 # ---- Local worktrees (shared checkout dirs) ----
 /wt-*/
+/worktrees/
+/_archive/
 

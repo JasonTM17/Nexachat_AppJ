@@ -16,15 +16,13 @@ function formatPhoneDisplay(raw) {
 const ACCOUNT_TEXT = {
   vi: {
     bannerTitle: 'Tài khoản NexaChat đã sẵn sàng',
-    bannerBody: 'Bạn vừa tạo tài khoản thống nhất. Liên kết số điện thoại hoặc tải NexaChat Android để nhắn tin riêng tư.',
-    bannerLinkBtn: 'Liên kết & Cài đặt',
-    bannerDownloadBtn: 'Tải app Android',
+    bannerBody: 'Bạn có thể bổ sung hoặc xem lại các phương thức đăng nhập của tài khoản.',
+    bannerLinkBtn: 'Quản lý tài khoản',
     bannerDismiss: 'Đóng thông báo',
-    companionEyebrow: 'Ứng dụng di động',
-    companionTitle: 'Đồng bộ với NexaChat Android',
-    companionBody: 'Dùng chung tài khoản này trên điện thoại Android để nhắn tin mã hóa, gọi video và nhận thông báo tức thì.',
-    companionManageBtn: 'Quản lý liên kết tài khoản',
-    companionDownloadBtn: 'Tải APK cho Android',
+    companionTitle: 'NexaChat Android',
+    companionBody: 'Đăng nhập trên Android bằng cùng tài khoản NexaChat để dùng chung hồ sơ, bảng tin và ghi chú.',
+    companionManageBtn: 'Quản lý liên kết',
+    companionDownloadBtn: 'Tải APK',
     qrCaption: 'Quét mã để mở trang tải chính thức',
     qrAria: 'Mã QR tải ứng dụng NexaChat Android tại nexachat.io.vn',
     dialogTitle: 'Tài khoản & Liên kết NexaChat',
@@ -62,11 +60,6 @@ const ACCOUNT_TEXT = {
     phoneLinkedSuccess: 'Đã cập nhật số điện thoại thành công.',
     phoneHelper: 'Dùng để đăng nhập và giúp bạn bè tìm thấy bạn trên NexaChat.',
     cancelAction: 'Hủy',
-    appBridgeTitle: 'Tiếp tục trên điện thoại Android',
-    appBridgeStepsTitle: 'Cách đồng bộ nhanh:',
-    appBridgeStep1: '1. Cài đặt APK NexaChat chính thức trên Android 8.0 trở lên.',
-    appBridgeStep2: '2. Đăng nhập bằng đúng email hoặc số điện thoại ở trên.',
-    appBridgeStep3: '3. Tự động đồng bộ bảng tin, ghi chú 24 giờ và mở khóa chat riêng tư.',
     closeDialog: 'Đóng',
     errInvalidCredentials: 'Mật khẩu hiện tại chưa đúng.',
     errPhoneRequired: 'Nhập số điện thoại hợp lệ.',
@@ -95,14 +88,12 @@ const ACCOUNT_TEXT = {
   },
   en: {
     bannerTitle: 'Your NexaChat account is ready',
-    bannerBody: 'This unified account works across Social and Android. Link a phone number or install the Android app for private chat.',
-    bannerLinkBtn: 'Link account & App',
-    bannerDownloadBtn: 'Get Android app',
+    bannerBody: 'Review or add ways to sign in to your account.',
+    bannerLinkBtn: 'Manage account',
     bannerDismiss: 'Dismiss banner',
-    companionEyebrow: 'Mobile companion',
-    companionTitle: 'Sync with NexaChat Android',
-    companionBody: 'Sign in with this same account on Android for encrypted private chats, video calls and push alerts.',
-    companionManageBtn: 'Manage account linking',
+    companionTitle: 'NexaChat for Android',
+    companionBody: 'Sign in with the same NexaChat account to see your profile, feed and notes on Android.',
+    companionManageBtn: 'Manage sign-in methods',
     companionDownloadBtn: 'Get Android APK',
     qrCaption: 'Scan to open the official download page',
     qrAria: 'QR code to download NexaChat Android at nexachat.io.vn',
@@ -141,11 +132,6 @@ const ACCOUNT_TEXT = {
     phoneLinkedSuccess: 'Phone number updated.',
     phoneHelper: 'Used to sign in and help friends find you on NexaChat.',
     cancelAction: 'Cancel',
-    appBridgeTitle: 'Continue on NexaChat Android',
-    appBridgeStepsTitle: 'Quick sync steps:',
-    appBridgeStep1: '1. Install the official NexaChat APK on Android 8.0 or newer.',
-    appBridgeStep2: '2. Sign in with the exact email or phone number shown above.',
-    appBridgeStep3: '3. Sync your feed, 24-hour notes and unlock private E2EE chats.',
     closeDialog: 'Close',
     errInvalidCredentials: 'Current password is incorrect.',
     errPhoneRequired: 'Enter a valid phone number.',
@@ -203,9 +189,9 @@ export function initSocialAccount({
     sessionUserPill: $('session-user-pill'),
     appLinkBanner: $('app-link-banner'),
     appLinkBannerBtn: $('app-link-banner-open'),
-    appLinkBannerDownload: $('app-link-banner-download'),
     appLinkBannerDismiss: $('app-link-banner-dismiss'),
-    companionCard: $('android-companion-card'),
+    settingsDisclosure: $('settings-disclosure'),
+    settingsTrigger: $('settings-trigger'),
     companionManageBtn: $('companion-manage-btn'),
     companionDownloadBtn: $('companion-download-btn'),
     companionQrSlot: $('companion-qr-slot'),
@@ -254,9 +240,6 @@ export function initSocialAccount({
     googleSubmitBtn: $('account-google-submit'),
     googleCancelBtn: $('account-google-cancel'),
     googleStatus: $('account-google-status'),
-
-    dialogDownloadBtn: $('account-dialog-download'),
-    dialogQrSlot: $('account-dialog-qr-slot'),
   };
 
   const t = (key, values = {}) => {
@@ -279,32 +262,13 @@ export function initSocialAccount({
     el.classList.toggle('info', Boolean(key && !isSuccess && isInfo));
   };
 
-  const downloadTargetUrl = () => (
-    lang === 'en'
-      ? 'https://nexachat.io.vn/download.html#lang-en'
-      : 'https://nexachat.io.vn/download.html#lang-vi'
-  );
-
-  const downloadRelativeHref = () => (
-    lang === 'en' ? '/download.html#lang-en' : '/download.html#lang-vi'
-  );
-
-  const renderQrCodes = () => {
-    const url = downloadTargetUrl();
-    const label = t('qrAria');
-    if (els.companionQrSlot) {
-      els.companionQrSlot.replaceChildren(buildQrSvg(doc, url, label));
-    }
-    if (els.dialogQrSlot) {
-      els.dialogQrSlot.replaceChildren(buildQrSvg(doc, url, label));
-    }
-  };
-
-  const updateDownloadLinks = () => {
-    const href = downloadRelativeHref();
-    if (els.appLinkBannerDownload) els.appLinkBannerDownload.href = href;
+  const renderAndroidDownload = () => {
+    const href = '/download.html#lang-' + lang;
     if (els.companionDownloadBtn) els.companionDownloadBtn.href = href;
-    if (els.dialogDownloadBtn) els.dialogDownloadBtn.href = href;
+    if (els.companionQrSlot) {
+      const url = 'https://nexachat.io.vn' + href;
+      els.companionQrSlot.replaceChildren(buildQrSvg(doc, url, t('qrAria')));
+    }
   };
 
   const renderProfile = () => {
@@ -604,10 +568,7 @@ export function initSocialAccount({
     if (els.appLinkBanner) {
       els.appLinkBanner.hidden = !bannerVisible;
     }
-    if (els.companionCard) {
-      els.companionCard.hidden = !accountUser;
-    }
-    renderQrCodes();
+    if (els.companionManageBtn) els.companionManageBtn.hidden = !accountUser;
   }
 
   function clear() {
@@ -616,7 +577,7 @@ export function initSocialAccount({
     linkedIdentities = [];
     bannerVisible = false;
     if (els.appLinkBanner) els.appLinkBanner.hidden = true;
-    if (els.companionCard) els.companionCard.hidden = true;
+    if (els.companionManageBtn) els.companionManageBtn.hidden = true;
     closeDialog();
   }
 
@@ -639,8 +600,7 @@ export function initSocialAccount({
         node.textContent = t(k, vals);
       }
     }
-    updateDownloadLinks();
-    renderQrCodes();
+    renderAndroidDownload();
     renderProfile();
   }
 
@@ -744,7 +704,11 @@ export function initSocialAccount({
 
   els.sessionUserPill?.addEventListener('click', () => openDialog(els.sessionUserPill));
   els.appLinkBannerBtn?.addEventListener('click', () => openDialog(els.appLinkBannerBtn));
-  els.companionManageBtn?.addEventListener('click', () => openDialog(els.companionManageBtn));
+  els.companionManageBtn?.addEventListener('click', () => {
+    if (!accountUser) return;
+    if (els.settingsDisclosure) els.settingsDisclosure.open = false;
+    openDialog(els.settingsTrigger || els.companionManageBtn);
+  });
   els.appLinkBannerDismiss?.addEventListener('click', () => {
     bannerVisible = false;
     if (els.appLinkBanner) els.appLinkBanner.hidden = true;

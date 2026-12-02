@@ -39,16 +39,16 @@
         <span class="brand__name">NexaChat <span class="brand__context">Social</span></span>
       </a>
 
-      <nav class="header-actions" aria-label="Cài đặt cơ bản / Basic settings">
+      <nav class="header-actions" aria-label="Cài đặt / Settings">
         <details class="settings-disclosure" id="settings-disclosure">
-          <summary class="settings-trigger" id="settings-trigger" aria-label="Cài đặt cơ bản">
+          <summary class="settings-trigger" id="settings-trigger" aria-label="Cài đặt">
             <svg class="settings-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
               <path fill="currentColor" d="M19.14 12.94c.04-.31.06-.63.06-.94s-.02-.63-.06-.94l2.03-1.58a.5.5 0 0 0 .12-.64l-1.92-3.32a.5.5 0 0 0-.6-.22l-2.39.96a7.1 7.1 0 0 0-1.62-.94l-.36-2.54a.49.49 0 0 0-.49-.42h-3.84a.49.49 0 0 0-.49.42l-.36 2.54c-.58.23-1.12.54-1.62.94l-2.39-.96a.5.5 0 0 0-.6.22L2.71 8.84a.5.5 0 0 0 .12.64l2.03 1.58c-.04.31-.06.63-.06.94s.02.63.06.94l-2.03 1.58a.5.5 0 0 0-.12.64l1.92 3.32c.13.22.39.31.6.22l2.39-.96c.5.4 1.04.71 1.62.94l.36 2.54c.05.24.25.42.49.42h3.84c.24 0 .44-.18.49-.42l.36-2.54c.58-.23 1.12-.54 1.62-.94l2.39.96c.22.09.47 0 .6-.22l1.92-3.32a.5.5 0 0 0-.12-.64l-2.03-1.58zM12 15.5a3.5 3.5 0 1 1 0-7 3.5 3.5 0 0 1 0 7z"/>
             </svg>
             <span class="settings-trigger-label" data-i18n="basicSettings">Cài đặt</span>
           </summary>
           <div class="settings-panel" id="settings-panel" role="group" aria-labelledby="settings-heading">
-            <p class="settings-panel-title" id="settings-heading" data-i18n="basicSettingsTitle">Cài đặt cơ bản</p>
+            <p class="settings-panel-title" id="settings-heading" data-i18n="basicSettingsTitle">Cài đặt</p>
             <div class="settings-row">
               <span class="settings-row-label" data-i18n="settingsLanguage">Ngôn ngữ</span>
               <div class="lang-switch-group">
@@ -71,6 +71,18 @@
                 <span class="theme-toggle-text" id="theme-toggle-label" data-i18n="themeLight">Sáng</span>
               </button>
             </div>
+            <section class="settings-android" aria-labelledby="companion-title">
+              <h2 id="companion-title" data-account-i18n="companionTitle">NexaChat Android</h2>
+              <p class="companion-body" data-account-i18n="companionBody">Đăng nhập trên Android bằng cùng tài khoản NexaChat để dùng chung hồ sơ, bảng tin và ghi chú.</p>
+              <div class="companion-qr-row">
+                <div class="qr-frame" id="companion-qr-slot"></div>
+                <p class="qr-caption" data-account-i18n="qrCaption">Quét mã để mở trang tải chính thức</p>
+              </div>
+              <div class="companion-actions">
+                <a class="button button-primary" id="companion-download-btn" href="/download.html#lang-vi" data-account-i18n="companionDownloadBtn">Tải APK</a>
+                <button class="button button-secondary" id="companion-manage-btn" type="button" aria-haspopup="dialog" data-account-i18n="companionManageBtn" hidden>Quản lý liên kết</button>
+              </div>
+            </section>
           </div>
         </details>
       </nav>
@@ -101,41 +113,9 @@
         </div>
 
         <div class="welcome-preview-frame" aria-hidden="true">
-          <div class="welcome-preview-bar">
-            <span class="preview-dot"></span>
-            <span class="preview-dot"></span>
-            <span class="preview-dot"></span>
-            <span class="preview-url">nexachat.io.vn/social</span>
-          </div>
-          <div class="welcome-preview-stage">
-            <img class="welcome-preview-web" id="welcome-social-preview" src="/assets/social-preview-vi-dark.webp" width="960" height="690" alt="Xem trước bảng tin NexaChat Social">
-            <div class="welcome-preview-phone">
-              <img src="/assets/chat-dark.webp" width="540" height="1200" alt="Xem trước ứng dụng NexaChat Android">
-            </div>
-          </div>
+          <img class="welcome-preview-web" id="welcome-social-preview" src="/assets/social-preview-vi-dark.webp" width="960" height="690" alt="Xem trước bảng tin NexaChat Social">
         </div>
 
-        <div class="welcome-continuity">
-          <p class="continuity-title" data-i18n="continuityTitle">Một tài khoản NexaChat dùng chung cho cả hệ sinh thái</p>
-          <ul class="continuity-grid">
-            <li class="continuity-item">
-              <strong data-i18n="continuityFeedTitle">Bảng tin công khai</strong>
-              <span data-i18n="continuityFeedBody">Đăng bài viết, ảnh và bình luận trực tiếp trên web.</span>
-            </li>
-            <li class="continuity-item">
-              <strong data-i18n="continuityNotesTitle">Ghi chú 24 giờ</strong>
-              <span data-i18n="continuityNotesBody">Cập nhật trạng thái nhanh và trả lời riêng trong chat.</span>
-            </li>
-            <li class="continuity-item">
-              <strong data-i18n="continuityShortsTitle">Video ngắn</strong>
-              <span data-i18n="continuityShortsBody">Khám phá clip ngắn từ cộng đồng mọi lúc.</span>
-            </li>
-            <li class="continuity-item">
-              <strong data-i18n="continuityAppTitle">NexaChat Android</strong>
-              <span data-i18n="continuityAppBody">Liên kết SĐT hoặc email để nhắn tin riêng tư trên app.</span>
-            </li>
-          </ul>
-        </div>
       </section>
 
       <div class="welcome-auth-column">
@@ -317,13 +297,6 @@
           </div>
         </section>
 
-        <section class="card welcome-app-strip" aria-labelledby="welcome-app-title">
-          <div class="welcome-app-strip-copy">
-            <h2 id="welcome-app-title" data-i18n="welcomeAppTitle">Cài đặt NexaChat cho Android</h2>
-            <p class="muted" data-i18n="welcomeAppBody">Nhắn tin E2EE, gọi thoại và video trên điện thoại với cùng tài khoản.</p>
-          </div>
-          <a class="button button-secondary welcome-app-cta" id="welcome-download-link" href="/download.html#lang-vi" data-i18n="android">Tải NexaChat cho Android</a>
-        </section>
       </div>
     </div>
 
@@ -331,11 +304,10 @@
       <section class="card app-link-banner" id="app-link-banner" aria-labelledby="app-link-banner-title" hidden>
         <div class="app-link-banner-copy">
           <h2 id="app-link-banner-title" data-account-i18n="bannerTitle">Tài khoản NexaChat đã sẵn sàng</h2>
-          <p class="muted" data-account-i18n="bannerBody">Bạn vừa tạo tài khoản thống nhất. Liên kết số điện thoại hoặc tải NexaChat Android để nhắn tin riêng tư.</p>
+          <p class="muted" data-account-i18n="bannerBody">Bạn có thể bổ sung hoặc xem lại các phương thức đăng nhập của tài khoản.</p>
         </div>
         <div class="app-link-banner-actions">
-          <button class="button button-primary" id="app-link-banner-open" type="button" data-account-i18n="bannerLinkBtn">Liên kết &amp; Cài đặt</button>
-          <a class="button button-secondary" id="app-link-banner-download" href="/download.html#lang-vi" data-account-i18n="bannerDownloadBtn">Tải app Android</a>
+          <button class="button button-primary" id="app-link-banner-open" type="button" data-account-i18n="bannerLinkBtn">Quản lý tài khoản</button>
           <button class="icon-text-button" id="app-link-banner-dismiss" type="button" data-account-i18n="bannerDismiss">Đóng thông báo</button>
         </div>
       </section>
@@ -364,6 +336,46 @@
         </div>
       </header>
 
+      <section class="card composer-card" id="composer-panel" aria-labelledby="composer-title" hidden>
+        <details id="composer-details">
+          <summary class="composer-head">
+            <span class="composer-avatar" id="composer-avatar" aria-hidden="true"></span>
+            <span class="composer-prompt" id="composer-title" data-i18n="composerTitle">Viết bài</span>
+            <span class="composer-mark" aria-hidden="true"></span>
+          </summary>
+          <div class="composer-form">
+            <p class="disclosure" data-i18n="disclosure">Mọi tài khoản NexaChat đều có thể xem bài viết. Bài viết không được mã hóa đầu cuối.</p>
+            <label class="field-label sr-only" for="post-body" data-i18n="composerLabel">Nội dung bài viết</label>
+            <textarea class="text-input post-input" id="post-body" maxlength="1000" rows="3"></textarea>
+
+            <div class="media-selected" id="media-selected" hidden>
+              <div class="media-preview-thumb" id="media-preview-thumb"></div>
+              <div class="media-preview-meta">
+                <span class="media-name" id="media-name"></span>
+                <span class="media-size muted" id="media-size"></span>
+              </div>
+              <button class="icon-text-button" id="media-remove" type="button" data-i18n="mediaRemove">Gỡ tệp</button>
+            </div>
+
+            <div class="composer-row">
+              <div class="composer-tools">
+                <label class="media-picker-pill" for="post-media">
+                  <svg class="media-picker-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                    <path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6h-1.5v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6H16.5z"/>
+                  </svg>
+                  <span data-i18n="mediaPicker">Đính kèm tệp</span>
+                  <input class="text-input media-input" id="post-media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4" aria-describedby="media-help">
+                </label>
+                <span class="muted post-counter" id="post-counter">0/1000</span>
+              </div>
+              <button class="button button-primary composer-submit" id="post-submit" type="button" data-i18n="postButton">Đăng bài</button>
+            </div>
+            <p class="muted media-help" id="media-help" data-i18n="mediaHelp">JPEG, PNG, WebP hoặc MP4 tối đa 4 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.</p>
+          </div>
+        </details>
+        <p class="status-message" id="composer-status" role="status" aria-live="polite"></p>
+      </section>
+
       <aside class="context-panel" aria-labelledby="notes-heading">
         <section class="card notes-panel" id="notes-panel" hidden>
           <div class="notes-heading-row">
@@ -374,62 +386,9 @@
           <p class="status-message" id="notes-status" role="status"></p>
           <button class="button button-secondary" id="notes-retry" type="button" hidden>Thử lại</button>
         </section>
-
-        <section class="card android-companion-card" id="android-companion-card" aria-labelledby="companion-title" hidden>
-          <span class="companion-eyebrow" data-account-i18n="companionEyebrow">Ứng dụng di động</span>
-          <h2 id="companion-title" data-account-i18n="companionTitle">Đồng bộ với NexaChat Android</h2>
-          <p class="muted companion-body" data-account-i18n="companionBody">Dùng chung tài khoản này trên app Android để nhắn tin mã hóa, gọi video và nhận thông báo tức thì.</p>
-          <div class="companion-qr-row">
-            <div class="qr-frame" id="companion-qr-slot"></div>
-            <p class="muted qr-caption" data-account-i18n="qrCaption">Quét mã để mở trang tải chính thức</p>
-          </div>
-          <div class="companion-actions">
-            <button class="button button-secondary" id="companion-manage-btn" type="button" data-account-i18n="companionManageBtn">Quản lý liên kết tài khoản</button>
-            <a class="button button-primary" id="companion-download-btn" href="/download.html#lang-vi" data-account-i18n="companionDownloadBtn">Tải APK cho Android</a>
-          </div>
-        </section>
       </aside>
 
       <div class="workspace-stream">
-        <section class="card composer-card" id="composer-panel" aria-labelledby="composer-title" hidden>
-          <details id="composer-details">
-            <summary class="composer-head">
-              <span class="composer-avatar" id="composer-avatar" aria-hidden="true"></span>
-              <span id="composer-title" data-i18n="composerTitle">Viết bài</span>
-            </summary>
-            <div class="composer-form">
-              <p class="disclosure" data-i18n="disclosure">Mọi tài khoản NexaChat đều có thể xem bài viết. Bài viết không được mã hóa đầu cuối.</p>
-              <label class="field-label sr-only" for="post-body" data-i18n="composerLabel">Nội dung bài viết</label>
-              <textarea class="text-input post-input" id="post-body" maxlength="1000" rows="3"></textarea>
-
-              <div class="media-selected" id="media-selected" hidden>
-                <div class="media-preview-thumb" id="media-preview-thumb"></div>
-                <div class="media-preview-meta">
-                  <span class="media-name" id="media-name"></span>
-                  <span class="media-size muted" id="media-size"></span>
-                </div>
-                <button class="icon-text-button" id="media-remove" type="button" data-i18n="mediaRemove">Gỡ tệp</button>
-              </div>
-
-              <div class="composer-row">
-                <div class="composer-tools">
-                  <label class="media-picker-pill" for="post-media">
-                    <svg class="media-picker-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
-                      <path fill="currentColor" d="M16.5 6v11.5a4 4 0 0 1-8 0V5a2.5 2.5 0 0 1 5 0v10.5a1 1 0 0 1-2 0V6h-1.5v9.5a2.5 2.5 0 0 0 5 0V5a4 4 0 0 0-8 0v12.5a5.5 5.5 0 0 0 11 0V6H16.5z"/>
-                    </svg>
-                    <span data-i18n="mediaPicker">Đính kèm tệp</span>
-                    <input class="text-input media-input" id="post-media" type="file" accept="image/jpeg,image/png,image/webp,video/mp4" aria-describedby="media-help">
-                  </label>
-                  <span class="muted post-counter" id="post-counter">0/1000</span>
-                </div>
-                <button class="button button-primary composer-submit" id="post-submit" type="button" data-i18n="postButton">Đăng bài</button>
-              </div>
-              <p class="muted media-help" id="media-help" data-i18n="mediaHelp">JPEG, PNG, WebP hoặc MP4 tối đa 4 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.</p>
-            </div>
-          </details>
-          <p class="status-message" id="composer-status" role="status" aria-live="polite"></p>
-        </section>
-
         <section class="feed-panel" id="feed-panel" aria-labelledby="feed-title" hidden>
           <p class="status-message" id="feed-status" aria-live="polite"></p>
           <div id="feed-list" class="feed-list"></div>
@@ -438,10 +397,6 @@
       </div>
     </div>
   </main>
-
-  <footer class="social-footer">
-    <a class="header-link" id="download-link" href="/download.html#lang-vi" data-i18n="android">Tải NexaChat cho Android</a>
-  </footer>
 
   <dialog class="report-dialog account-dialog" id="account-dialog" aria-labelledby="account-dialog-title">
     <section class="card report-card account-dialog-card">
@@ -543,19 +498,6 @@
           </div>
         </div>
 
-        <section class="app-bridge-card" aria-labelledby="app-bridge-heading">
-          <h3 id="app-bridge-heading" data-account-i18n="appBridgeTitle">Tiếp tục trên điện thoại Android</h3>
-          <div class="app-bridge-grid">
-            <div class="qr-frame" id="account-dialog-qr-slot"></div>
-            <div class="app-bridge-steps">
-              <strong data-account-i18n="appBridgeStepsTitle">Cách đồng bộ nhanh:</strong>
-              <p class="muted" data-account-i18n="appBridgeStep1">1. Cài đặt APK NexaChat chính thức trên Android 8.0 trở lên.</p>
-              <p class="muted" data-account-i18n="appBridgeStep2">2. Đăng nhập bằng đúng email hoặc số điện thoại ở trên.</p>
-              <p class="muted" data-account-i18n="appBridgeStep3">3. Tự động đồng bộ bảng tin, ghi chú 24 giờ và mở khóa chat riêng tư.</p>
-              <a class="button button-primary" id="account-dialog-download" href="/download.html#lang-vi" data-account-i18n="companionDownloadBtn">Tải APK cho Android</a>
-            </div>
-          </div>
-        </section>
       </div>
     </section>
   </dialog>

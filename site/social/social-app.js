@@ -21,7 +21,6 @@ const THEME_KEY = 'social.theme';
 const TEXT = {
   vi: {
     skip: 'Bỏ qua đến nội dung',
-    android: 'Tải NexaChat cho Android',
     title: 'NexaChat Social',
     lead: 'Xem bảng tin, chia sẻ ghi chú 24 giờ và khám phá video ngắn bằng tài khoản NexaChat.',
     signinTitle: 'Đăng nhập',
@@ -35,17 +34,6 @@ const TEXT = {
     accountSuspended: 'Tài khoản này đang bị tạm khóa.',
     resetSuccess: 'Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.',
     signinValidation: 'Nhập số điện thoại hoặc email và mật khẩu.',
-    continuityTitle: 'Một tài khoản NexaChat dùng chung cho cả hệ sinh thái',
-    continuityFeedTitle: 'Bảng tin công khai',
-    continuityFeedBody: 'Đăng bài viết, ảnh và bình luận trực tiếp trên web.',
-    continuityNotesTitle: 'Ghi chú 24 giờ',
-    continuityNotesBody: 'Cập nhật trạng thái nhanh và trả lời riêng trong chat.',
-    continuityShortsTitle: 'Video ngắn',
-    continuityShortsBody: 'Khám phá clip ngắn từ cộng đồng mọi lúc.',
-    continuityAppTitle: 'NexaChat Android',
-    continuityAppBody: 'Liên kết SĐT hoặc email để nhắn tin riêng tư trên app.',
-    welcomeAppTitle: 'Cài đặt NexaChat cho Android',
-    welcomeAppBody: 'Nhắn tin E2EE, gọi thoại và video trên điện thoại với cùng tài khoản.',
     sessionTitle: 'Phiên đăng nhập',
     signedInAs: '{name}',
     signout: 'Đăng xuất',
@@ -158,17 +146,15 @@ const TEXT = {
     themeToDark: 'Chuyển sang giao diện tối',
     themeToLight: 'Chuyển sang giao diện sáng',
     basicSettings: 'Cài đặt',
-    basicSettingsTitle: 'Cài đặt cơ bản',
+    basicSettingsTitle: 'Cài đặt',
     settingsLanguage: 'Ngôn ngữ',
     settingsTheme: 'Giao diện',
     themeDark: 'Tối',
     themeLight: 'Sáng',
-    downloadHash: '/download.html#lang-vi',
     locale: 'vi-VN',
   },
   en: {
     skip: 'Skip to content',
-    android: 'Get NexaChat for Android',
     title: 'NexaChat Social',
     lead: 'Catch up on the feed, share 24-hour notes and watch short videos with your NexaChat account.',
     signinTitle: 'Sign in',
@@ -182,17 +168,6 @@ const TEXT = {
     accountSuspended: 'This account is suspended.',
     resetSuccess: 'Password updated. Sign in with your new password.',
     signinValidation: 'Enter a phone number or email and the password.',
-    continuityTitle: 'One NexaChat account shared across the ecosystem',
-    continuityFeedTitle: 'Public feed',
-    continuityFeedBody: 'Share posts, photos and comments directly on the web.',
-    continuityNotesTitle: '24-hour notes',
-    continuityNotesBody: 'Post quick updates and reply privately in chat.',
-    continuityShortsTitle: 'Short videos',
-    continuityShortsBody: 'Browse short community clips anytime.',
-    continuityAppTitle: 'NexaChat Android',
-    continuityAppBody: 'Link your phone or email for private messaging in the app.',
-    welcomeAppTitle: 'Install NexaChat for Android',
-    welcomeAppBody: 'E2EE messaging, voice and video calls on mobile with this same account.',
     sessionTitle: 'Signed-in session',
     signedInAs: '{name}',
     signout: 'Sign out',
@@ -305,12 +280,11 @@ const TEXT = {
     themeToDark: 'Switch to dark theme',
     themeToLight: 'Switch to light theme',
     basicSettings: 'Settings',
-    basicSettingsTitle: 'Basic settings',
+    basicSettingsTitle: 'Settings',
     settingsLanguage: 'Language',
     settingsTheme: 'Appearance',
     themeDark: 'Dark',
     themeLight: 'Light',
-    downloadHash: '/download.html#lang-en',
     locale: 'en-US',
   },
 };
@@ -646,10 +620,6 @@ function applyLanguage() {
   }
   if (els.reportDetails) {
     els.reportDetails.placeholder = t('reportDetailsPlaceholder');
-  }
-  els.downloadLink.href = t('downloadHash');
-  if (els.welcomeDownloadLink) {
-    els.welcomeDownloadLink.href = t('downloadHash');
   }
   els.homeLink.href = lang === 'en' ? '/#lang-en' : '/';
   els.viButton.setAttribute('aria-pressed', String(lang === 'vi'));
@@ -3205,8 +3175,6 @@ export function initSocialApp(overrides = {}) {
     themeIconMoon: $('theme-icon-moon'),
     themeIconSun: $('theme-icon-sun'),
     homeLink: $('home-link'),
-    downloadLink: $('download-link'),
-    welcomeDownloadLink: $('welcome-download-link'),
     welcomeSocialPreview: $('welcome-social-preview'),
     welcome: $('welcome'),
     welcomeLoading: $('social-loading'),

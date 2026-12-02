@@ -452,6 +452,12 @@ resolve.
 
 ## Browser UI provenance and boundaries
 
+The Android download link and QR appear under Social Settings. The QR opens the
+official NexaChat download page in the current language. After installing,
+sign in on Android with the same NexaChat account. Web Social reads that profile
+through `/api/social/v1/account/me`, which is routed to the Android endpoint
+`/api/v1/users/me`.
+
 The `/social/` visual language is hand-built from `docs/design/stitch/DESIGN.md`
 and `docs/design/design-notes.md`, with colors overridden by the shipped Android
 `colors_nexachat.xml` light/night tokens and call/feed layout constraints. A
