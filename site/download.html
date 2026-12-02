@@ -2,21 +2,26 @@
 <html lang="vi">
 <head>
   <meta charset="utf-8">
-  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <meta name="viewport" content="width=device-width, initial-scale=1, viewport-fit=cover">
   <meta name="referrer" content="no-referrer">
   <meta name="theme-color" content="#733f68">
-  <title>NexaChat — Tải ứng dụng Android</title>
-  <meta name="description" content="Tải tập tin APK cài đặt NexaChat cho Android, hướng dẫn cài đặt và kiểm tra mã băm SHA-256.">
+  <meta name="apple-mobile-web-app-capable" content="yes">
+  <meta name="apple-mobile-web-app-status-bar-style" content="black-translucent">
+  <meta name="apple-mobile-web-app-title" content="NexaChat">
+  <link rel="manifest" href="/manifest.webmanifest">
+  <link rel="apple-touch-icon" href="/apple-touch-icon.png">
+  <title>NexaChat — Tải ứng dụng đa nền tảng</title>
+  <meta name="description" content="Tải NexaChat cho Android (APK), máy tính macOS/Windows/Linux (Electron) hoặc cài đặt Web App cho iPhone/iPad (iOS).">
   <link rel="canonical" href="https://nexachat.io.vn/download.html">
   <meta property="og:type" content="website">
   <meta property="og:locale" content="vi_VN">
   <meta property="og:url" content="https://nexachat.io.vn/download.html">
   <meta property="og:title" content="NexaChat — Download">
-  <meta property="og:description" content="Tải bản dựng APK cho NexaChat trên Android và hướng dẫn kiểm tra mã băm SHA-256.">
+  <meta property="og:description" content="Tải bản dựng cho Android (APK), Desktop (Electron) hoặc cài đặt Web App trên iOS.">
   <meta property="og:image" content="https://nexachat.io.vn/og-image.png">
   <meta name="twitter:card" content="summary_large_image">
   <meta name="twitter:title" content="NexaChat download">
-  <meta name="twitter:description" content="Download the NexaChat Android APK and verify SHA-256.">
+  <meta name="twitter:description" content="Download NexaChat for Android, Desktop (Electron), or install as a standalone Web App on iOS.">
   <meta name="twitter:image" content="https://nexachat.io.vn/og-image.png">
   <link rel="icon" href="/favicon-32x32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
@@ -38,19 +43,63 @@
           <svg class="brand-mark" viewBox="0 0 108 108" aria-hidden="true" focusable="false"><path d="M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z"/></svg>
           <span>Tải NexaChat</span>
         </h1>
-        <p class="lead">Tệp cài đặt APK chính thức cho thiết bị Android.</p>
+        <p class="lead">Tệp cài đặt APK chính thức cho thiết bị Android, ứng dụng máy tính Electron (macOS, Windows, Linux) và hướng dẫn cài iOS Web App.</p>
+
+        <div class="platform-banner" data-platform-banner="vi" hidden>
+          <strong data-platform-banner-title="vi"></strong>
+          <p data-platform-banner-body="vi"></p>
+        </div>
+
         <div class="page-actions">
           <a class="btn btn-lg" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest/download/nexachat-latest.apk" data-release-link="apk">Tải APK NexaChat</a>
         </div>
         <p class="install-hint"><span data-release-version-label hidden>Phiên bản ổn định <strong data-release-version></strong> · </span><a href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="notes">Trang phát hành</a> · <a href="https://github.com/JasonTM17/Nexachat_AppJ/releases">Nhật ký thay đổi</a></p>
 
-        <h2>Yêu cầu hệ thống</h2>
-        <p>Hệ điều hành tối thiểu: <strong>Android 8.0 (API 26)</strong> trở lên.</p>
+        <div class="platform-grid">
+          <article class="platform-card" data-platform-card="android">
+            <div class="platform-card__head">
+              <h2>Android (APK)</h2>
+              <span class="platform-badge" data-platform-badge hidden>Phù hợp thiết bị này</span>
+            </div>
+            <p>Cài đặt trực tiếp gói APK chính thức hỗ trợ nhắn tin, gọi thoại/video, E2EE và bảng tin Social.</p>
+            <p>Hệ điều hành tối thiểu: <strong>Android 8.0 (API 26)</strong> trở lên.</p>
+          </article>
+
+          <article class="platform-card" data-platform-card="desktop" id="desktop-electron-vi">
+            <div class="platform-card__head">
+              <h2>Máy tính — Desktop Electron</h2>
+              <span class="platform-badge" data-platform-badge hidden>Phù hợp thiết bị này</span>
+            </div>
+            <p>Ứng dụng độc lập cho <strong>macOS</strong>, <strong>Windows</strong> và <strong>Linux</strong> mở trực tiếp Social &amp; Messenger đồng bộ với điện thoại.</p>
+            <div class="desktop-links">
+              <a class="btn btn-secondary" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-desktop-link="mac">macOS (.dmg / Electron)</a>
+              <a class="btn btn-secondary" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-desktop-link="win">Windows (.exe / Electron)</a>
+              <a class="btn btn-secondary" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-desktop-link="linux">Linux (.AppImage / Electron)</a>
+            </div>
+          </article>
+
+          <article class="platform-card" data-platform-card="ios">
+            <div class="platform-card__head">
+              <h2>iPhone / iPad (iOS)</h2>
+              <span class="platform-badge" data-platform-badge hidden>Phù hợp thiết bị này</span>
+            </div>
+            <p>iOS/iPadOS không hỗ trợ chạy tệp cài đặt Android (<code>.apk</code>) hay phần mềm Electron của máy tính. Trên iPhone/iPad, bạn dùng trực tiếp <strong>NexaChat Web App (PWA)</strong> và có thể gắn ra Màn hình chính như app thật:</p>
+            <ol>
+              <li>Mở <a href="/social/">NexaChat Social &amp; Messenger</a> bằng <strong>Safari</strong>.</li>
+              <li>Chạm biểu tượng <strong>Chia sẻ (Share)</strong> ở thanh dưới cùng.</li>
+              <li>Chọn <strong>Thêm vào Màn hình chính (Add to Home Screen)</strong> rồi bấm <strong>Thêm</strong>.</li>
+            </ol>
+            <p class="page-actions">
+              <a class="btn" href="/social/">Mở NexaChat Web App</a>
+              <a class="btn btn-secondary" href="#desktop-electron-vi">Dùng Mac? Tải bản macOS Electron</a>
+            </p>
+          </article>
+        </div>
 
         <h2>Nguồn phát hành chính thức</h2>
         <p>NexaChat <strong>không</strong> được phân phối qua Google Play. Tệp APK chính thức chỉ có trên trang này và trang GitHub Releases của dự án; đừng cài đặt APK NexaChat từ nguồn khác.</p>
 
-        <h2>Hướng dẫn cài đặt</h2>
+        <h2>Hướng dẫn cài đặt APK trên Android</h2>
         <ol>
           <li>Nhấn <strong>Tải APK NexaChat</strong> ở trên và đợi tệp tải xuống xong.</li>
           <li>Nếu trình duyệt hoặc Android hỏi quyền cài ứng dụng không xác định, chỉ cho phép cài đặt từ nguồn này cho trình duyệt hoặc trình quản lý tệp bạn đang dùng.</li>
@@ -77,19 +126,63 @@
           <svg class="brand-mark" viewBox="0 0 108 108" aria-hidden="true" focusable="false"><path d="M24 20H36L64 60V20H80V84H66L40 47V72L24 84Z"/></svg>
           <span>Download NexaChat</span>
         </h1>
-        <p class="lead">Official APK installation package for Android devices.</p>
+        <p class="lead">Official APK package for Android, Electron Desktop app for macOS, Windows &amp; Linux, and standalone Web App setup for iOS.</p>
+
+        <div class="platform-banner" data-platform-banner="en" hidden>
+          <strong data-platform-banner-title="en"></strong>
+          <p data-platform-banner-body="en"></p>
+        </div>
+
         <div class="page-actions">
           <a class="btn btn-lg" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest/download/nexachat-latest.apk" data-release-link="apk">Download NexaChat APK</a>
         </div>
         <p class="install-hint"><span data-release-version-label hidden>Stable version <strong data-release-version></strong> · </span><a href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="notes">Release page</a> · <a href="https://github.com/JasonTM17/Nexachat_AppJ/releases">Changelog</a></p>
 
-        <h2>System requirements</h2>
-        <p>Minimum operating system: <strong>Android 8.0 (API 26)</strong> or newer.</p>
+        <div class="platform-grid">
+          <article class="platform-card" data-platform-card="android">
+            <div class="platform-card__head">
+              <h2>Android (APK)</h2>
+              <span class="platform-badge" data-platform-badge hidden>Recommended for this device</span>
+            </div>
+            <p>Direct Android installer with real-time messaging, calls, optional E2EE and Social feed.</p>
+            <p>Minimum operating system: <strong>Android 8.0 (API 26)</strong> or newer.</p>
+          </article>
+
+          <article class="platform-card" data-platform-card="desktop" id="desktop-electron-en">
+            <div class="platform-card__head">
+              <h2>Desktop — Electron App</h2>
+              <span class="platform-badge" data-platform-badge hidden>Recommended for this device</span>
+            </div>
+            <p>Dedicated desktop app for <strong>macOS</strong>, <strong>Windows</strong> and <strong>Linux</strong> running synced NexaChat Social &amp; Messenger.</p>
+            <div class="desktop-links">
+              <a class="btn btn-secondary" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-desktop-link="mac">macOS (.dmg / Electron)</a>
+              <a class="btn btn-secondary" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-desktop-link="win">Windows (.exe / Electron)</a>
+              <a class="btn btn-secondary" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-desktop-link="linux">Linux (.AppImage / Electron)</a>
+            </div>
+          </article>
+
+          <article class="platform-card" data-platform-card="ios">
+            <div class="platform-card__head">
+              <h2>iPhone / iPad (iOS)</h2>
+              <span class="platform-badge" data-platform-badge hidden>Recommended for this device</span>
+            </div>
+            <p>iOS and iPadOS cannot execute Android APKs or desktop Electron binaries directly. On iPhone and iPad, install the <strong>NexaChat standalone Web App (PWA)</strong> from Safari:</p>
+            <ol>
+              <li>Open <a href="/social/#lang-en">NexaChat Social &amp; Messenger</a> in <strong>Safari</strong>.</li>
+              <li>Tap the <strong>Share</strong> icon in Safari's toolbar.</li>
+              <li>Choose <strong>Add to Home Screen</strong> and confirm <strong>Add</strong>.</li>
+            </ol>
+            <p class="page-actions">
+              <a class="btn" href="/social/#lang-en">Open NexaChat Web App</a>
+              <a class="btn btn-secondary" href="#desktop-electron-en">On a Mac? Get macOS Electron</a>
+            </p>
+          </article>
+        </div>
 
         <h2>Official distribution</h2>
         <p>NexaChat is <strong>not</strong> distributed through Google Play. The official APK is available only on this page and the project's GitHub Releases; do not install a NexaChat APK from anywhere else.</p>
 
-        <h2>Installation guide</h2>
+        <h2>Android APK installation guide</h2>
         <ol>
           <li>Select <strong>Download NexaChat APK</strong> above and wait for the download to finish.</li>
           <li>If your browser or Android asks for permission to install unknown apps, only allow installing from this source for the browser or file manager you are using.</li>
