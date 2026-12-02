@@ -19,7 +19,7 @@ public final class AuthFirstFieldSpacingContractTest {
 
     @Test
     public void loginPhoneFieldOwnsItsTopGap() throws Exception {
-        assertEquals("@dimen/space_md", margin("fragment_login.xml", "phoneLayout", "layout_marginTop"));
+        assertEquals("@dimen/space_md", margin("fragment_login.xml", "identifierLabel", "layout_marginTop"));
     }
 
     @Test
