@@ -129,8 +129,8 @@
             android:focusable="true"
             android:nextFocusDown="@id/filterAllChip"
             android:nextFocusForward="@id/filterAllChip"
-            app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-            app:cardCornerRadius="@dimen/corner_md"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+            app:cardCornerRadius="@dimen/corner_full"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">
 

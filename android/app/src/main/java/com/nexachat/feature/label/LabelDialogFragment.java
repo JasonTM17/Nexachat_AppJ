@@ -75,7 +75,11 @@ public final class LabelDialogFragment extends DialogFragment {
     }
 
     public static void show(@NonNull FragmentActivity activity, @Nullable String conversationId) {
-        create(conversationId).show(activity.getSupportFragmentManager(), "conversation-labels");
+        androidx.fragment.app.FragmentManager fm = activity.getSupportFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag("conversation-labels") != null) {
+            return;
+        }
+        create(conversationId).show(fm, "conversation-labels");
     }
 
     @NonNull

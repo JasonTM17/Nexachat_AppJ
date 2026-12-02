@@ -7,6 +7,8 @@ import android.view.View;
 import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
 import com.google.android.material.datepicker.CalendarConstraints;
 import com.google.android.material.datepicker.MaterialDatePicker;
@@ -33,6 +35,9 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
     private static final String ARG_EDIT_ID = "editId";
     private static final String ARG_EDIT_SEND_AT = "editSendAt";
     private static final String STATE_SEND_AT = "schedule.sendAt";
+    private static final String STATE_BODY_EDIT = "schedule.bodyEdit";
+    private static final String DATE_PICKER_TAG = "schedule_date";
+    private static final String TIME_PICKER_TAG = "schedule_time";
 
     private SheetScheduleSendBinding binding;
     private ScheduledMessagesViewModel viewModel;
@@ -94,7 +99,10 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
         } else {
             binding.scheduleSendBody.setVisibility(View.GONE);
             binding.scheduleSendBodyEditLayout.setVisibility(View.VISIBLE);
-            binding.scheduleSendBodyEdit.setText(draftBody);
+            String initialEdit = savedInstanceState != null
+                    ? savedInstanceState.getString(STATE_BODY_EDIT, draftBody)
+                    : draftBody;
+            binding.scheduleSendBodyEdit.setText(initialEdit);
             binding.scheduleSendTitle.setText(R.string.scheduled_editor_title_edit);
             binding.scheduleSendSubmit.setText(R.string.action_save);
         }
@@ -103,6 +111,7 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
         binding.scheduleSendDate.setOnClickListener(ignored -> pickDate());
         binding.scheduleSendTime.setOnClickListener(ignored -> pickTime());
         binding.scheduleSendSubmit.setOnClickListener(ignored -> submit());
+        reattachPickerListeners();
         renderSelection();
         applySheetInsets(binding.getRoot());
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
@@ -112,6 +121,10 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
         outState.putLong(STATE_SEND_AT, selected.toEpochMilli());
+        if (binding != null && editId != null) {
+            CharSequence text = binding.scheduleSendBodyEdit.getText();
+            outState.putString(STATE_BODY_EDIT, text == null ? "" : text.toString());
+        }
     }
 
     @Override
@@ -121,6 +134,9 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
     }
 
     private void renderSelection() {
+        if (binding == null || !isAdded()) {
+            return;
+        }
         binding.scheduleSendDate.setText(getString(R.string.scheduled_date_field,
                 ScheduledMessageText.dateOnly(requireContext(), selected)));
         binding.scheduleSendTime.setText(getString(R.string.scheduled_time_field,
@@ -151,6 +167,10 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
     }
 
     private void pickDate() {
+        FragmentManager fm = getChildFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag(DATE_PICKER_TAG) != null) {
+            return;
+        }
         ZoneId zone = ZoneId.systemDefault();
         long today = ScheduledMessageTime.pickerDayMillis(Instant.now(), zone);
         CalendarConstraints constraints = new CalendarConstraints.Builder()
@@ -161,16 +181,15 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
                 .setSelection(ScheduledMessageTime.pickerDayMillis(selected, zone))
                 .setCalendarConstraints(constraints)
                 .build();
-        picker.addOnPositiveButtonClickListener(day -> {
-            java.time.ZonedDateTime current = selected.atZone(zone);
-            selected = ScheduledMessageTime.combine(
-                    day, current.getHour(), current.getMinute(), zone);
-            renderSelection();
-        });
-        picker.show(getChildFragmentManager(), "schedule_date");
+        attachDatePickerListener(picker);
+        picker.show(fm, DATE_PICKER_TAG);
     }
 
     private void pickTime() {
+        FragmentManager fm = getChildFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag(TIME_PICKER_TAG) != null) {
+            return;
+        }
         ZoneId zone = ZoneId.systemDefault();
         java.time.ZonedDateTime current = selected.atZone(zone);
         MaterialTimePicker picker = new MaterialTimePicker.Builder()
@@ -181,7 +200,38 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
                 .setHour(current.getHour())
                 .setMinute(current.getMinute())
                 .build();
+        attachTimePickerListener(picker);
+        picker.show(fm, TIME_PICKER_TAG);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void reattachPickerListeners() {
+        FragmentManager fm = getChildFragmentManager();
+        Fragment dateFragment = fm.findFragmentByTag(DATE_PICKER_TAG);
+        if (dateFragment instanceof MaterialDatePicker<?> picker) {
+            attachDatePickerListener((MaterialDatePicker<Long>) picker);
+        }
+        Fragment timeFragment = fm.findFragmentByTag(TIME_PICKER_TAG);
+        if (timeFragment instanceof MaterialTimePicker picker) {
+            attachTimePickerListener(picker);
+        }
+    }
+
+    private void attachDatePickerListener(@NonNull MaterialDatePicker<Long> picker) {
+        picker.clearOnPositiveButtonClickListeners();
+        picker.addOnPositiveButtonClickListener(day -> {
+            ZoneId zone = ZoneId.systemDefault();
+            java.time.ZonedDateTime current = selected.atZone(zone);
+            selected = ScheduledMessageTime.combine(
+                    day, current.getHour(), current.getMinute(), zone);
+            renderSelection();
+        });
+    }
+
+    private void attachTimePickerListener(@NonNull MaterialTimePicker picker) {
+        picker.clearOnPositiveButtonClickListeners();
         picker.addOnPositiveButtonClickListener(ignored -> {
+            ZoneId zone = ZoneId.systemDefault();
             selected = ScheduledMessageTime.combine(
                     ScheduledMessageTime.pickerDayMillis(selected, zone),
                     picker.getHour(),
@@ -189,7 +239,6 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
                     zone);
             renderSelection();
         });
-        picker.show(getChildFragmentManager(), "schedule_time");
     }
 
     private void submit() {

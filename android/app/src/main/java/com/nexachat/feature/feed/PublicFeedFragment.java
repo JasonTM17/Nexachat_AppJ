@@ -131,6 +131,15 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             }
         });
         NotesRail notes = new NotesRail(this, binding.feedNotes, notesRepository, R.id.publicFeedFragment);
+        com.nexachat.feature.profile.ProfileViewModel profileViewModel =
+                new ViewModelProvider(requireActivity()).get(
+                        com.nexachat.feature.profile.ProfileViewModel.class);
+        profileViewModel.getUiState().observe(getViewLifecycleOwner(), profileState -> {
+            com.nexachat.core.network.dto.UserDto user = profileState == null ? null : profileState.getUser();
+            notes.setSelfProfile(
+                    user == null ? null : user.getDisplayName(),
+                    user == null ? null : user.getAvatarUrl());
+        });
         binding.feedRefresh.setOnRefreshListener(() -> {
             viewModel.refresh();
             notes.refresh();

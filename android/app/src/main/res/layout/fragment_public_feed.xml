@@ -24,7 +24,18 @@
             app:navigationIcon="@drawable/ic_arrow_back"
             app:title="@string/feed_title"
             app:titleTextAppearance="?attr/textAppearanceTitleLarge"
-            app:titleTextColor="?attr/colorOnSurface" />
+            app:titleTextColor="?attr/colorOnSurface">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/feedShortVideos"
+                style="@style/Widget.NexaChat.Button.Tonal"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="end"
+                android:layout_marginEnd="@dimen/space_sm"
+                android:text="@string/short_video_title"
+                app:icon="@drawable/ic_play_arrow" />
+        </com.google.android.material.appbar.MaterialToolbar>
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/feedSearchCard"
@@ -34,8 +45,8 @@
             android:layout_marginTop="@dimen/space_xs"
             android:layout_marginBottom="@dimen/space_sm"
             android:minHeight="@dimen/min_touch_target"
-            app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
-            app:cardCornerRadius="@dimen/corner_md"
+            app:cardBackgroundColor="?attr/colorSurfaceContainerHigh"
+            app:cardCornerRadius="@dimen/corner_full"
             app:cardElevation="0dp"
             app:layout_scrollFlags="scroll|enterAlways|snap"
             app:strokeWidth="0dp">
@@ -123,17 +134,6 @@
                 app:closeIconVisible="true"
                 android:textColor="?attr/colorOnPrimaryContainer" />
         </LinearLayout>
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/feedShortVideos"
-            style="@style/Widget.NexaChat.Button.Tonal"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_md"
-            android:layout_marginEnd="@dimen/space_md"
-            android:text="@string/short_video_title"
-            app:icon="@drawable/ic_play_arrow"
-            app:layout_scrollFlags="scroll|enterAlways|snap" />
-
         <FrameLayout
             android:id="@+id/feedNotes"
             android:layout_width="match_parent"
@@ -166,20 +166,26 @@
         <com.nexachat.core.ui.components.LoadingStateView
             android:id="@+id/feedLoading"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:paddingTop="@dimen/space_lg"
             android:visibility="gone" />
 
         <com.nexachat.core.ui.components.EmptyStateView
             android:id="@+id/feedEmpty"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:paddingTop="@dimen/space_lg"
             android:paddingBottom="@dimen/fab_clearance"
             android:visibility="gone" />
 
         <com.nexachat.core.ui.components.ErrorStateView
             android:id="@+id/feedError"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_gravity="top|center_horizontal"
+            android:paddingTop="@dimen/space_lg"
             android:visibility="gone" />
     </FrameLayout>
 

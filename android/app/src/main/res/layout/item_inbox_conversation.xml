@@ -46,6 +46,7 @@
         android:id="@+id/previewTypeIcon"
         android:layout_width="18dp"
         android:layout_height="18dp"
+        android:layout_marginEnd="@dimen/space_xs"
         android:importantForAccessibility="no"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/preview"

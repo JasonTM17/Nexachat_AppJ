@@ -2,6 +2,7 @@ package com.nexachat.data;
 
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.nexachat.core.crypto.E2eeSession;
 import com.nexachat.core.database.AppDatabase;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -22,6 +23,8 @@ public final class AccountDataCleaner {
     private final Supplier<Completable> cancelOutbox;
     private final Runnable scheduleOutbox;
     @Nullable private final Provider<AttachmentRepository> attachments;
+    @Nullable private final Provider<E2eeSession> e2eeSession;
+    @Nullable private final Provider<InboxReadWatermarkCache> watermarkCache;
     private static final long NO_ATTEMPT = Long.MIN_VALUE;
 
     private final SessionOperationTracker operationTracker;
@@ -32,13 +35,17 @@ public final class AccountDataCleaner {
             @NonNull AppDatabase database,
             @NonNull OfflineOutboxScheduler outboxScheduler,
             @NonNull SessionOperationTracker operationTracker,
-            @NonNull Provider<AttachmentRepository> attachments) {
+            @NonNull Provider<AttachmentRepository> attachments,
+            @NonNull Provider<E2eeSession> e2eeSession,
+            @NonNull Provider<InboxReadWatermarkCache> watermarkCache) {
         this.database = Objects.requireNonNull(database, "database");
         OfflineOutboxScheduler scheduler = Objects.requireNonNull(outboxScheduler, "outboxScheduler");
         this.cancelOutbox = scheduler::cancelPending;
         this.scheduleOutbox = scheduler::schedule;
         this.operationTracker = Objects.requireNonNull(operationTracker, "operationTracker");
         this.attachments = Objects.requireNonNull(attachments, "attachments");
+        this.e2eeSession = Objects.requireNonNull(e2eeSession, "e2eeSession");
+        this.watermarkCache = Objects.requireNonNull(watermarkCache, "watermarkCache");
     }
 
     AccountDataCleaner(
@@ -50,6 +57,8 @@ public final class AccountDataCleaner {
         this.cancelOutbox = Objects.requireNonNull(cancelOutbox, "cancelOutbox");
         this.scheduleOutbox = () -> {};
         this.attachments = null;
+        this.e2eeSession = null;
+        this.watermarkCache = null;
     }
 
     /** Binds ownerless v12 message rows only to the identity of a stored startup session. */
@@ -153,6 +162,8 @@ public final class AccountDataCleaner {
                         if (clearOutbox) database.clearAllTables();
                         else database.clearAccountDataPreservingOutbox();
                         if (attachments != null) attachments.get().pruneStagedUploads(database.outboxDao());
+                        if (watermarkCache != null) watermarkCache.get().clear();
+                        if (e2eeSession != null && !activateSession) e2eeSession.get().wipeCurrent();
                     }))
                     .andThen(Completable.defer(() -> activateSession
                             ? sealUnassignedLegacyOutboxOwners()

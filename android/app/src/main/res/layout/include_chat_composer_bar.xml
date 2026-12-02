@@ -27,7 +27,7 @@
         android:layout_height="wrap_content"
         android:layout_marginHorizontal="@dimen/space_xs"
         android:layout_weight="1"
-        android:background="@drawable/bg_composer_field"
+        android:background="@drawable/bg_composer_pill"
         android:hint="@string/chat_input_hint"
         android:inputType="textCapSentences|textMultiLine"
         android:imeOptions="actionNone|flagNoExtractUi"

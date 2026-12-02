@@ -128,6 +128,7 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
         binding.reportReasons.setOnCheckedStateChangeListener(
                 (group, checkedIds) -> binding.reportSubmit.setEnabled(!noteReportStale && !checkedIds.isEmpty()));
         binding.reportSubmit.setOnClickListener(ignored -> submit());
+        applySheetInsets(binding.getRoot());
     }
 
     private void submit() {

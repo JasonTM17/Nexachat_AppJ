@@ -430,6 +430,41 @@ public final class FcmMessageProcessorTest {
         verify(notificationWorkScheduler, never()).enqueue(any());
     }
 
+    @Test
+    public void processDataPayloadCompletableWaitsUntilAsyncCallAdmissionCompletes() {
+        io.reactivex.rxjava3.schedulers.TestScheduler testScheduler =
+                new io.reactivex.rxjava3.schedulers.TestScheduler();
+        FcmMessageProcessor asyncProcessor = new FcmMessageProcessor(
+                callManager,
+                context,
+                launcher,
+                reminderPushEvents,
+                tokenRefresher,
+                tokenStore,
+                moshi,
+                notificationAdmission,
+                notificationWorkScheduler,
+                foregroundConversationTracker,
+                streakNotifications,
+                testScheduler,
+                clock::get);
+
+        long startedAt = clock.get();
+        long deadline = startedAt + 45_000L;
+        io.reactivex.rxjava3.observers.TestObserver<Void> observer =
+                asyncProcessor.processDataPayloadCompletable(
+                        callInvite("call-async", RECIPIENT_ID, startedAt, deadline)).test();
+
+        observer.assertNotComplete();
+        verifyNoLaunch();
+
+        testScheduler.triggerActions();
+        observer.assertComplete();
+        verify(launcher).launch(
+                "call-async", "conv-200", "user-alice", "Alice", startedAt,
+                RECIPIENT_ID, deadline, SESSION_EPOCH, CallMediaType.AUDIO);
+    }
+
     private Map<String, String> callInvite(
             String callId, String recipientId, long startedAtMs, long ringExpiresAtMs) {
         Map<String, String> data = new HashMap<>();

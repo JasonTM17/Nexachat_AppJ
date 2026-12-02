@@ -108,6 +108,7 @@
                     android:layout_height="wrap_content"
                     android:adjustViewBounds="true"
                     android:background="@drawable/bg_message_image"
+                    android:clipToOutline="true"
                     android:contentDescription="@string/feed_post_image_cd"
                     android:maxHeight="320dp"
                     android:scaleType="centerCrop" />
@@ -130,6 +131,7 @@
                 android:layout_height="@dimen/feed_image_height"
                 android:layout_marginTop="@dimen/space_md"
                 android:background="@drawable/bg_message_image"
+                android:clipToOutline="true"
                 android:visibility="gone">
 
                 <ImageView

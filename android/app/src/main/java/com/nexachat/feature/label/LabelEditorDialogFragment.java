@@ -44,6 +44,10 @@ public final class LabelEditorDialogFragment extends DialogFragment {
     @Nullable private ChipGroup colorGroup;
 
     public static void show(@NonNull Fragment parent, @Nullable ConversationLabel existing) {
+        androidx.fragment.app.FragmentManager fm = parent.getChildFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag(TAG) != null) {
+            return;
+        }
         LabelEditorDialogFragment fragment = new LabelEditorDialogFragment();
         if (existing != null) {
             Bundle args = new Bundle();
@@ -52,7 +56,7 @@ public final class LabelEditorDialogFragment extends DialogFragment {
             args.putString(ARG_LABEL_COLOR, existing.getColor().name());
             fragment.setArguments(args);
         }
-        fragment.show(parent.getChildFragmentManager(), TAG);
+        fragment.show(fm, TAG);
     }
 
     @NonNull

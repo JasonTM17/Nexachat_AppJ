@@ -30,10 +30,9 @@ import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.storage.TokenStore;
+import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.FragmentShortVideoBinding;
-import com.nexachat.feature.inbox.InboxUiState;
-import com.nexachat.feature.inbox.InboxViewModel;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
@@ -54,19 +53,21 @@ public final class ShortVideoFragment extends Fragment {
     @Inject FeedRepository repository;
     @Inject TokenStore tokenStore;
     @Inject OkHttpClient client;
+    @Inject ConversationRepository conversationRepository;
 
     private final CompositeDisposable requests = new CompositeDisposable();
     private ClipHistory history;
     private FragmentShortVideoBinding binding;
     private FeedVideoController player;
-    private InboxViewModel inbox;
     private AlertDialog sharePicker;
+    private boolean loadingShareChats;
     private String selected;
     private FeedRepository.Post waitingForMedia;
     private FeedRepository.Post visible;
     private int index = -1;
     private boolean loading;
     private boolean signedIn;
+    private boolean immersiveMode;
 
     public ShortVideoFragment() {
         super(R.layout.fragment_short_video);
@@ -97,7 +98,6 @@ public final class ShortVideoFragment extends Fragment {
             }
         });
         ViewModelProvider models = new ViewModelProvider(this);
-        inbox = models.get(InboxViewModel.class);
         history = models.get(ClipHistory.class);
         String initial = state == null ? selected : state.getString(ARG_POST_ID);
         if (initial == null && getArguments() != null) initial = getArguments().getString(ARG_POST_ID);
@@ -154,6 +154,7 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void arrangeImmersiveBody() {
+        immersiveMode = true;
         LinearLayout root = (LinearLayout) binding.getRoot();
         binding.clipBody.removeView(binding.clipStage);
         binding.clipBody.removeView(binding.clipSide);
@@ -276,9 +277,16 @@ public final class ShortVideoFragment extends Fragment {
         load();
     }
 
+    /** Exposes the clip the viewer is currently on (including swiped clips) for session restore. */
+    @Nullable
+    public String currentPostId() {
+        return visible != null ? visible.id() : selected;
+    }
+
     @Override public void onPause() {
         requests.clear();
         loading = false;
+        loadingShareChats = false;
         signedIn = false;
         if (sharePicker != null) sharePicker.dismiss();
         clearClip(R.string.short_video_loading);
@@ -413,6 +421,7 @@ public final class ShortVideoFragment extends Fragment {
             clearClip(R.string.short_video_unavailable);
             return;
         }
+        setEmptyStageMode(false);
         waitingForMedia = post;
         binding.clipMute.setVisibility(View.VISIBLE);
         player.bind(binding.clipStage, post.id(), absolute, binding.clipStage,
@@ -445,6 +454,7 @@ public final class ShortVideoFragment extends Fragment {
         waitingForMedia = null;
         visible = null;
         player.release();
+        setEmptyStageMode(true);
         binding.clipStage.setOnClickListener(null);
         binding.clipStage.setClickable(false);
         binding.clipStage.setContentDescription(getString(R.string.short_video_player));
@@ -465,6 +475,29 @@ public final class ShortVideoFragment extends Fragment {
         renderPaging();
     }
 
+    private void setEmptyStageMode(boolean empty) {
+        binding.clipStage.setVisibility(empty ? View.GONE : View.VISIBLE);
+        binding.clipDetails.setVisibility(empty ? View.GONE : View.VISIBLE);
+        binding.clipBottomFade.setVisibility(!empty && immersiveMode ? View.VISIBLE : View.GONE);
+        if (!empty) {
+            binding.clipEmptyIcon.setVisibility(View.GONE);
+            binding.clipStatusProgress.setVisibility(View.GONE);
+        }
+        binding.clipStatus.setGravity(empty ? Gravity.CENTER : Gravity.START);
+        if (immersiveMode) {
+            ViewGroup.LayoutParams raw = binding.clipSide.getLayoutParams();
+            if (raw instanceof FrameLayout.LayoutParams params) {
+                params.gravity = empty ? Gravity.CENTER : Gravity.BOTTOM;
+                binding.clipSide.setLayoutParams(params);
+            }
+            binding.clipChrome.setBackgroundColor(empty
+                    ? android.graphics.Color.TRANSPARENT
+                    : requireContext().getColor(R.color.nexa_short_video_overlay));
+        } else {
+            binding.clipChrome.setGravity(empty ? Gravity.CENTER : Gravity.TOP);
+        }
+    }
+
     private void renderPaging() {
         boolean previous = canMove(-1);
         boolean next = canMove(1);
@@ -483,6 +516,21 @@ public final class ShortVideoFragment extends Fragment {
     private void showStatus(int message) {
         binding.clipStatus.setText(message);
         binding.clipStatus.setVisibility(View.VISIBLE);
+        boolean stageEmpty = binding.clipStage.getVisibility() != View.VISIBLE;
+        if (stageEmpty) {
+            boolean isLoading = message == R.string.short_video_loading;
+            binding.clipStatusProgress.setVisibility(isLoading ? View.VISIBLE : View.GONE);
+            binding.clipEmptyIcon.setVisibility(isLoading ? View.GONE : View.VISIBLE);
+            binding.clipStatus.setTextAppearance(isLoading
+                    ? R.style.TextAppearance_NexaChat_BodyMedium
+                    : R.style.TextAppearance_NexaChat_TitleMedium);
+            binding.clipStatus.setTextColor(requireContext().getColor(R.color.nexa_on_media_meta));
+        } else {
+            binding.clipStatusProgress.setVisibility(View.GONE);
+            binding.clipEmptyIcon.setVisibility(View.GONE);
+            binding.clipStatus.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
+            binding.clipStatus.setTextColor(requireContext().getColor(R.color.nexa_on_media_meta));
+        }
     }
 
     private void showPagingStatus(int message) {
@@ -536,9 +584,26 @@ public final class ShortVideoFragment extends Fragment {
 
     private void share() {
         String link = visible == null ? null : ShortVideoLinks.shareUrl(visible.id());
-        if (link == null || sharePicker != null) return;
-        InboxUiState state = inbox.getUiState().getValue();
-        List<ConversationSummary> chats = state == null ? List.of() : state.getConversations();
+        if (link == null || sharePicker != null || loadingShareChats) return;
+        loadingShareChats = true;
+        requests.add(conversationRepository.inboxFlow()
+                .first(List.of())
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(
+                        chats -> {
+                            loadingShareChats = false;
+                            if (!isAdded() || binding == null || sharePicker != null) return;
+                            showSharePicker(link, chats);
+                        },
+                        ignored -> {
+                            loadingShareChats = false;
+                            if (!isAdded() || binding == null || sharePicker != null) return;
+                            showSharePicker(link, List.of());
+                        }));
+    }
+
+    private void showSharePicker(@NonNull String link, @NonNull List<ConversationSummary> chats) {
         MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.short_video_select_chat)
                 .setNeutralButton(R.string.short_video_copy_link, (prompt, choice) -> copy(link))

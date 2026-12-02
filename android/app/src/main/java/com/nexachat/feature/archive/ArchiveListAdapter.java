@@ -17,6 +17,8 @@ import java.util.Objects;
 public final class ArchiveListAdapter
         extends ListAdapter<ArchivePage.Item, ArchiveListAdapter.Holder> {
 
+    private static final Object PAYLOAD_SENDERS = new Object();
+
     private final ArchiveType type;
     private final Listener listener;
     @Nullable private ArchiveUiState state;
@@ -31,7 +33,12 @@ public final class ArchiveListAdapter
     }
 
     public void setState(@NonNull ArchiveUiState nextState) {
+        ArchiveUiState previous = state;
         state = nextState;
+        if (previous != null && !Objects.equals(previous.getSenders(), nextState.getSenders())
+                && getItemCount() > 0) {
+            notifyItemRangeChanged(0, getItemCount(), PAYLOAD_SENDERS);
+        }
     }
 
     @NonNull
@@ -43,6 +50,24 @@ public final class ArchiveListAdapter
     }
 
     @Override
+    public void onBindViewHolder(
+            @NonNull Holder holder,
+            int position,
+            @NonNull java.util.List<Object> payloads) {
+        if (payloads.contains(PAYLOAD_SENDERS)) {
+            ArchiveUiState currentState = state;
+            if (currentState == null) {
+                return;
+            }
+            ArchivePage.Item item = getItem(position);
+            String title = titleOf(holder.binding, item);
+            bindSenderDetails(holder.binding, currentState, item, title);
+            return;
+        }
+        super.onBindViewHolder(holder, position, payloads);
+    }
+
+    @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
         ArchivePage.Item item = getItem(position);
         ArchiveUiState currentState = state;
@@ -50,20 +75,39 @@ public final class ArchiveListAdapter
             return;
         }
         ItemArchiveRowBinding binding = holder.binding;
-        ArchivePage.Attachment attachment = item.getAttachment();
         boolean file = type == ArchiveType.FILE;
-        String title = file
-                ? attachment == null || isBlank(attachment.getFileName())
-                        ? binding.getRoot().getContext().getString(R.string.archive_tab_files)
-                        : attachment.getFileName()
-                : item.getLink() == null || isBlank(item.getLink().getUrl())
-                        ? binding.getRoot().getContext().getString(R.string.archive_tab_links)
-                        : item.getLink().getUrl();
+        String title = titleOf(binding, item);
         binding.archiveRowTitle.setText(title);
         binding.archiveRowIcon.setVisibility(View.VISIBLE);
         binding.archiveRowIcon.setImageResource(file ? R.drawable.ic_attach_file : R.drawable.ic_language);
+        bindSenderDetails(binding, currentState, item, title);
+        binding.archiveRowOptions.setContentDescription(
+                binding.getRoot().getContext().getString(R.string.archive_item_options_for, title));
+        binding.getRoot().setOnClickListener(view -> listener.onOpen(item));
+        binding.archiveRowOptions.setOnClickListener(view -> listener.onOptions(item, view));
+    }
+
+    @NonNull
+    private String titleOf(@NonNull ItemArchiveRowBinding binding, @NonNull ArchivePage.Item item) {
+        ArchivePage.Attachment attachment = item.getAttachment();
+        if (type == ArchiveType.FILE) {
+            return attachment == null || isBlank(attachment.getFileName())
+                    ? binding.getRoot().getContext().getString(R.string.archive_tab_files)
+                    : attachment.getFileName();
+        }
+        return item.getLink() == null || isBlank(item.getLink().getUrl())
+                ? binding.getRoot().getContext().getString(R.string.archive_tab_links)
+                : item.getLink().getUrl();
+    }
+
+    private void bindSenderDetails(
+            @NonNull ItemArchiveRowBinding binding,
+            @NonNull ArchiveUiState currentState,
+            @NonNull ArchivePage.Item item,
+            @NonNull String title) {
+        ArchivePage.Attachment attachment = item.getAttachment();
         String details = ArchiveText.details(binding.getRoot().getContext(), currentState, item);
-        if (file && attachment != null && attachment.getSizeBytes() != null
+        if (type == ArchiveType.FILE && attachment != null && attachment.getSizeBytes() != null
                 && attachment.getSizeBytes() >= 0L) {
             details = binding.getRoot().getContext().getString(
                     R.string.archive_file_details,
@@ -74,10 +118,6 @@ public final class ArchiveListAdapter
         binding.archiveRowDetails.setText(details);
         binding.getRoot().setContentDescription(ArchiveText.accessibilityDescription(
                 binding.getRoot().getContext(), currentState, title, item));
-        binding.archiveRowOptions.setContentDescription(
-                binding.getRoot().getContext().getString(R.string.archive_item_options_for, title));
-        binding.getRoot().setOnClickListener(view -> listener.onOpen(item));
-        binding.archiveRowOptions.setOnClickListener(view -> listener.onOptions(item, view));
     }
 
     private static boolean isBlank(@Nullable String value) {

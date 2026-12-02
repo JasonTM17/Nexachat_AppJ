@@ -4,8 +4,11 @@
     android:id="@+id/call_controls_row"
     android:layout_width="wrap_content"
     android:layout_height="wrap_content"
+    android:background="@drawable/bg_call_dock"
     android:gravity="center"
-    android:orientation="horizontal">
+    android:orientation="horizontal"
+    android:paddingHorizontal="@dimen/space_inset"
+    android:paddingVertical="@dimen/space_sm">
 
     <com.google.android.material.button.MaterialButton
         android:id="@+id/call_mute"

@@ -402,12 +402,12 @@ public final class RealtimeSession {
      */
     private void launchConnectionLoop() {
         retirePriorSessionEpoch();
+        long epoch = tokenRefresher.sessionEpoch();
+        if (!tokenRefresher.isSessionCurrent(epoch)) {
+            return;
+        }
         synchronized (this) {
             if (!hasSession || !sessionAdmitted || !tokensPresent || isCurrentlyOpen() || attemptActive) {
-                return;
-            }
-            long epoch = tokenRefresher.sessionEpoch();
-            if (!tokenRefresher.isSessionCurrent(epoch)) {
                 return;
             }
             attemptActive = true;

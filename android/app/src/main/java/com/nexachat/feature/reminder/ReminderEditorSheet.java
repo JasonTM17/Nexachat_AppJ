@@ -8,6 +8,8 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
 import com.google.android.material.datepicker.CalendarConstraints;
 import com.google.android.material.datepicker.MaterialDatePicker;
@@ -33,6 +35,8 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
     private static final String STATE_TITLE = "editor.title";
     private static final String STATE_REMIND_AT = "editor.remindAt";
     private static final String STATE_REPEAT = "editor.repeat";
+    private static final String DATE_PICKER_TAG = "reminder_date";
+    private static final String TIME_PICKER_TAG = "reminder_time";
 
     private SheetReminderEditorBinding binding;
     private ReminderViewModel viewModel;
@@ -88,6 +92,7 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
         binding.reminderEditorTime.setOnClickListener(ignored -> pickTime());
         binding.reminderEditorRepeat.setOnClickListener(ignored -> pickRepeat());
         binding.reminderEditorSave.setOnClickListener(ignored -> submit());
+        reattachPickerListeners();
         renderSelection();
         ImeInsets.applySystemBarBottomPadding(binding.getRoot());
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
@@ -136,6 +141,9 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
     }
 
     private void renderSelection() {
+        if (binding == null || !isAdded()) {
+            return;
+        }
         binding.reminderEditorDate.setText(getString(
                 R.string.reminder_date_field, ReminderText.dateOnly(requireContext(), selected)));
         binding.reminderEditorTime.setText(getString(
@@ -170,6 +178,10 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
     }
 
     private void pickDate() {
+        FragmentManager fm = getChildFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag(DATE_PICKER_TAG) != null) {
+            return;
+        }
         ZoneId zone = ZoneId.systemDefault();
         long today = ReminderTime.pickerDayMillis(Instant.now(), zone);
         CalendarConstraints constraints = new CalendarConstraints.Builder()
@@ -182,16 +194,15 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
                 .setSelection(ReminderTime.pickerDayMillis(selected, zone))
                 .setCalendarConstraints(constraints)
                 .build();
-        picker.addOnPositiveButtonClickListener(day -> {
-            java.time.ZonedDateTime current = selected.atZone(zone);
-            selected = ReminderTime.combine(
-                    day, current.getHour(), current.getMinute(), zone);
-            renderSelection();
-        });
-        picker.show(getChildFragmentManager(), "reminder_date");
+        attachDatePickerListener(picker);
+        picker.show(fm, DATE_PICKER_TAG);
     }
 
     private void pickTime() {
+        FragmentManager fm = getChildFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag(TIME_PICKER_TAG) != null) {
+            return;
+        }
         ZoneId zone = ZoneId.systemDefault();
         java.time.ZonedDateTime current = selected.atZone(zone);
         MaterialTimePicker picker = new MaterialTimePicker.Builder()
@@ -202,7 +213,38 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
                 .setHour(current.getHour())
                 .setMinute(current.getMinute())
                 .build();
+        attachTimePickerListener(picker);
+        picker.show(fm, TIME_PICKER_TAG);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void reattachPickerListeners() {
+        FragmentManager fm = getChildFragmentManager();
+        Fragment dateFragment = fm.findFragmentByTag(DATE_PICKER_TAG);
+        if (dateFragment instanceof MaterialDatePicker<?> picker) {
+            attachDatePickerListener((MaterialDatePicker<Long>) picker);
+        }
+        Fragment timeFragment = fm.findFragmentByTag(TIME_PICKER_TAG);
+        if (timeFragment instanceof MaterialTimePicker picker) {
+            attachTimePickerListener(picker);
+        }
+    }
+
+    private void attachDatePickerListener(@NonNull MaterialDatePicker<Long> picker) {
+        picker.clearOnPositiveButtonClickListeners();
+        picker.addOnPositiveButtonClickListener(day -> {
+            ZoneId zone = ZoneId.systemDefault();
+            java.time.ZonedDateTime current = selected.atZone(zone);
+            selected = ReminderTime.combine(
+                    day, current.getHour(), current.getMinute(), zone);
+            renderSelection();
+        });
+    }
+
+    private void attachTimePickerListener(@NonNull MaterialTimePicker picker) {
+        picker.clearOnPositiveButtonClickListeners();
         picker.addOnPositiveButtonClickListener(ignored -> {
+            ZoneId zone = ZoneId.systemDefault();
             selected = ReminderTime.combine(
                     ReminderTime.pickerDayMillis(selected, zone),
                     picker.getHour(),
@@ -210,7 +252,6 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
                     zone);
             renderSelection();
         });
-        picker.show(getChildFragmentManager(), "reminder_time");
     }
 
     private void pickRepeat() {

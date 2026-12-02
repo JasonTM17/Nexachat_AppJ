@@ -3,6 +3,7 @@ package com.nexachat.core.ui.components;
 import android.content.Context;
 import android.graphics.Typeface;
 import android.graphics.drawable.GradientDrawable;
+import android.graphics.drawable.InsetDrawable;
 import android.text.TextUtils;
 import android.util.AttributeSet;
 import android.util.TypedValue;
@@ -30,9 +31,11 @@ public class AvatarView extends FrameLayout {
     private final TextView initialsView;
     private final ImageView imageView;
     private final View statusDotView;
+    private final GradientDrawable avatarCircleDrawable;
     private String displayName = "";
     @Nullable private Boolean onlineStatus = null;
     private boolean showStoryRing = false;
+    private int avatarInsetPx;
 
     public AvatarView(Context context) {
         this(context, null);
@@ -40,9 +43,9 @@ public class AvatarView extends FrameLayout {
 
     public AvatarView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
-        GradientDrawable background = new GradientDrawable();
-        background.setShape(GradientDrawable.OVAL);
-        setBackground(background);
+        avatarCircleDrawable = new GradientDrawable();
+        avatarCircleDrawable.setShape(GradientDrawable.OVAL);
+        setBackground(avatarCircleDrawable);
 
         initialsView = new TextView(context);
         initialsView.setGravity(Gravity.CENTER);
@@ -113,16 +116,48 @@ public class AvatarView extends FrameLayout {
         updateStatusDot();
     }
 
+    /** Insets the painted circle inside outer touch bounds while preserving the tap area. */
+    public void setAvatarInsetDp(int insetDp) {
+        int nextInset = insetDp <= 0 ? 0 : dpToPx(insetDp);
+        if (nextInset == avatarInsetPx) {
+            return;
+        }
+        avatarInsetPx = nextInset;
+        setPadding(avatarInsetPx, avatarInsetPx, avatarInsetPx, avatarInsetPx);
+        setBackground(avatarInsetPx > 0
+                ? new InsetDrawable(avatarCircleDrawable, avatarInsetPx)
+                : avatarCircleDrawable);
+        if (getWidth() > 0 && getHeight() > 0) {
+            onSizeChanged(getWidth(), getHeight(), getWidth(), getHeight());
+        }
+    }
+
     public void setShowStoryRing(boolean showRing) {
+        if (this.showStoryRing == showRing) {
+            return;
+        }
         this.showStoryRing = showRing;
+        int ringInset = showRing ? dpToPx(3) : 0;
+        applyChildMargin(initialsView, ringInset);
+        applyChildMargin(imageView, ringInset);
         applyColors();
         layoutStatusDot();
+    }
+
+    private static void applyChildMargin(View child, int marginPx) {
+        LayoutParams lp = (LayoutParams) child.getLayoutParams();
+        if (lp != null && lp.leftMargin != marginPx) {
+            lp.setMargins(marginPx, marginPx, marginPx, marginPx);
+            child.setLayoutParams(lp);
+        }
     }
 
     @Override
     protected void onSizeChanged(int w, int h, int oldw, int oldh) {
         super.onSizeChanged(w, h, oldw, oldh);
-        int diameterPx = Math.min(w, h);
+        int innerW = Math.max(0, w - getPaddingLeft() - getPaddingRight());
+        int innerH = Math.max(0, h - getPaddingTop() - getPaddingBottom());
+        int diameterPx = Math.min(innerW, innerH);
         float density = getResources().getDisplayMetrics().density;
         float textPx = AvatarInitialsSizing.textSizePx(diameterPx, displayName, density);
         initialsView.setTextSize(TypedValue.COMPLEX_UNIT_PX, textPx);
@@ -130,7 +165,9 @@ public class AvatarView extends FrameLayout {
     }
 
     private void layoutStatusDot() {
-        int diameterPx = Math.min(getWidth(), getHeight());
+        int innerW = Math.max(0, getWidth() - getPaddingLeft() - getPaddingRight());
+        int innerH = Math.max(0, getHeight() - getPaddingTop() - getPaddingBottom());
+        int diameterPx = Math.min(innerW, innerH);
         if (diameterPx <= 0) {
             return;
         }
@@ -187,16 +224,13 @@ public class AvatarView extends FrameLayout {
     private void applyColors() {
         int container = AvatarColors.containerColor(getContext(), displayName);
         int onContainer = AvatarColors.onContainerColor(getContext(), displayName);
-        GradientDrawable bg = (GradientDrawable) getBackground();
-        if (bg != null) {
-            bg.setColor(container);
-            if (showStoryRing) {
-                int strokeWidth = dpToPx(2);
-                int strokeColor = ContextCompat.getColor(getContext(), R.color.brand_indigo);
-                bg.setStroke(strokeWidth, strokeColor);
-            } else {
-                bg.setStroke(0, 0);
-            }
+        avatarCircleDrawable.setColor(container);
+        if (showStoryRing) {
+            int strokeWidth = dpToPx(2);
+            int strokeColor = ContextCompat.getColor(getContext(), R.color.brand_indigo);
+            avatarCircleDrawable.setStroke(strokeWidth, strokeColor);
+        } else {
+            avatarCircleDrawable.setStroke(0, 0);
         }
         initialsView.setTextColor(onContainer);
     }

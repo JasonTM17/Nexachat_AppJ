@@ -232,7 +232,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         if (state.isCommentsError() && post != null) {
             if (!commentsErrorShown) {
                 commentsErrorShown = true;
-                Snackbar.make(binding.getRoot(), R.string.feed_error, Snackbar.LENGTH_LONG)
+                makeSnackbar(R.string.feed_error, Snackbar.LENGTH_LONG)
                         .setAction(R.string.action_retry, ignored -> viewModel.retryComments())
                         .show();
             }
@@ -435,7 +435,16 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         if (binding == null) {
             return;
         }
-        Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_SHORT).show();
+        makeSnackbar(message, Snackbar.LENGTH_SHORT).show();
+    }
+
+    @NonNull
+    private Snackbar makeSnackbar(int message, int duration) {
+        Snackbar bar = Snackbar.make(binding.getRoot(), message, duration);
+        if (binding != null && binding.detailComposer.getVisibility() == View.VISIBLE) {
+            bar.setAnchorView(binding.detailComposer);
+        }
+        return bar;
     }
 
     @NonNull

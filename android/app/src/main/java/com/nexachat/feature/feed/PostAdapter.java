@@ -130,6 +130,16 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
     }
 
     @Override
+    public void onViewDetachedFromWindow(@NonNull Holder holder) {
+        if (videoController != null) {
+            videoController.onRecycled(holder, holder.videoPlayer);
+        } else {
+            holder.videoPlayer.setPlayer(null);
+        }
+        super.onViewDetachedFromWindow(holder);
+    }
+
+    @Override
     public void onViewRecycled(@NonNull Holder holder) {
         Glide.with(holder.image).clear(holder.image);
         if (videoController != null) {

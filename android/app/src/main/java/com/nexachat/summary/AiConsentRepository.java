@@ -3,9 +3,12 @@ package com.nexachat.summary;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
+import com.nexachat.core.network.SessionEvents;
+import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import java.io.IOException;
 import java.util.Objects;
 import java.util.concurrent.Executor;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.inject.Inject;
 import javax.inject.Named;
 import retrofit2.Call;
@@ -17,13 +20,15 @@ public final class AiConsentRepository {
     private final AiConsentApi api;
     private final Executor mainExecutor;
     private final SummaryRepository summaryRepository;
+    private final CompositeDisposable subscriptions = new CompositeDisposable();
     private final MutableLiveData<Boolean> consent = new MutableLiveData<>(false);
     private final MutableLiveData<SummaryError> lastError = new MutableLiveData<>();
     private final MutableLiveData<SummaryError> updateError = new MutableLiveData<>();
 
     private volatile boolean confirmedConsent;
+    private volatile boolean confirmedKnown;
     private volatile boolean lastPublishedConsent;
-    private volatile long generation;
+    private final AtomicLong generation = new AtomicLong();
     private volatile Call<AiSummaryConsentResponse> activeCall;
 
     @Inject
@@ -31,13 +36,58 @@ public final class AiConsentRepository {
             AiConsentApi api,
             @Named("summary_main") Executor mainExecutor,
             SummaryRepository summaryRepository) {
+        this(api, mainExecutor, summaryRepository, null);
+    }
+
+    public AiConsentRepository(
+            AiConsentApi api,
+            @Named("summary_main") Executor mainExecutor,
+            SummaryRepository summaryRepository,
+            @Nullable SessionEvents sessionEvents) {
         this.api = Objects.requireNonNull(api, "api");
         this.mainExecutor = Objects.requireNonNull(mainExecutor, "mainExecutor");
         this.summaryRepository = Objects.requireNonNull(summaryRepository, "summaryRepository");
+        if (sessionEvents != null) {
+            subscriptions.add(sessionEvents.getEvents().subscribe(event -> {
+                if (event instanceof SessionEvents.Event.LoggedOut
+                        || event instanceof SessionEvents.Event.ReauthenticationRequired) {
+                    resetForSessionBoundary();
+                }
+            }, ignored -> { }));
+        }
     }
 
     AiConsentRepository(AiConsentApi api, SummaryRepository summaryRepository) {
-        this(api, Runnable::run, summaryRepository);
+        this(api, Runnable::run, summaryRepository, null);
+    }
+
+    AiConsentRepository(
+            AiConsentApi api,
+            SummaryRepository summaryRepository,
+            @Nullable SessionEvents sessionEvents) {
+        this(api, Runnable::run, summaryRepository, sessionEvents);
+    }
+
+    /** Clears account-scoped consent state on logout or re-authentication boundaries. */
+    public void resetForSessionBoundary() {
+        long token = generation.incrementAndGet();
+        cancelActiveCall();
+        confirmedConsent = false;
+        confirmedKnown = false;
+        mainExecutor.execute(() -> {
+            if (token != generation.get()) {
+                return;
+            }
+            lastPublishedConsent = false;
+            summaryRepository.clearCache();
+            consent.setValue(false);
+            updateError.setValue(null);
+            lastError.setValue(null);
+        });
+    }
+
+    public boolean isConsentConfirmed() {
+        return confirmedKnown && confirmedConsent && activeCall == null;
     }
 
     public LiveData<Boolean> aiSummaryConsent() {
@@ -63,7 +113,7 @@ public final class AiConsentRepository {
     }
 
     public void refresh() {
-        long token = ++generation;
+        long token = generation.incrementAndGet();
         cancelActiveCall();
         final Call<AiSummaryConsentResponse> call;
         try {
@@ -78,12 +128,13 @@ public final class AiConsentRepository {
             public void onResponse(
                     Call<AiSummaryConsentResponse> ignored,
                     Response<AiSummaryConsentResponse> response) {
-                if (token != generation) {
+                if (token != generation.get()) {
                     return;
                 }
                 if (response.isSuccessful() && response.body() != null
                         && response.body().getAiSummaryConsent() != null) {
                     confirmedConsent = response.body().getAiSummaryConsent();
+                    confirmedKnown = true;
                     publish(token, confirmedConsent, null);
                     activeCall = null;
                     return;
@@ -94,7 +145,7 @@ public final class AiConsentRepository {
 
             @Override
             public void onFailure(Call<AiSummaryConsentResponse> ignored, Throwable failure) {
-                if (token == generation) {
+                if (token == generation.get()) {
                     publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure));
                     activeCall = null;
                 }
@@ -107,15 +158,14 @@ public final class AiConsentRepository {
     }
 
     public void setConsent(boolean value, @Nullable Runnable onConfirmed) {
-        Boolean current = consent.getValue();
-        if (current != null && current == value && activeCall == null) {
+        if (confirmedKnown && confirmedConsent == value && activeCall == null) {
             if (onConfirmed != null) {
                 mainExecutor.execute(onConfirmed);
             }
             return;
         }
 
-        long token = ++generation;
+        long token = generation.incrementAndGet();
         cancelActiveCall();
         publish(token, value, null, true);
         final Call<AiSummaryConsentResponse> call;
@@ -131,12 +181,13 @@ public final class AiConsentRepository {
             public void onResponse(
                     Call<AiSummaryConsentResponse> ignored,
                     Response<AiSummaryConsentResponse> response) {
-                if (token != generation) {
+                if (token != generation.get()) {
                     return;
                 }
                 if (response.isSuccessful() && response.body() != null
                         && response.body().getAiSummaryConsent() != null) {
                     confirmedConsent = response.body().getAiSummaryConsent();
+                    confirmedKnown = true;
                     publish(token, confirmedConsent, null, true);
                     activeCall = null;
                     if (onConfirmed != null) {
@@ -150,7 +201,7 @@ public final class AiConsentRepository {
 
             @Override
             public void onFailure(Call<AiSummaryConsentResponse> ignored, Throwable failure) {
-                if (token == generation) {
+                if (token == generation.get()) {
                     publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure), true);
                     activeCall = null;
                 }
@@ -164,7 +215,7 @@ public final class AiConsentRepository {
 
     private void publish(long token, boolean value, SummaryError error, boolean fromWrite) {
         mainExecutor.execute(() -> {
-            if (token != generation) {
+            if (token != generation.get()) {
                 return;
             }
             if (value != lastPublishedConsent) {

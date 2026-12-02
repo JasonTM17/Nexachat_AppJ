@@ -363,6 +363,7 @@ public class IncomingCallActivity extends ComponentActivity {
                             (dialog, which) -> requestMicrophonePermission())
                     .setNegativeButton(R.string.call_permission_cancel,
                             (dialog, which) -> denyAccept())
+                    .setOnCancelListener(dialog -> denyAccept())
                     .show();
         } else {
             requestMicrophonePermission();
@@ -398,6 +399,7 @@ public class IncomingCallActivity extends ComponentActivity {
                             (dialog, which) -> requestCameraPermission())
                     .setNegativeButton(R.string.call_permission_cancel,
                             (dialog, which) -> denyAccept())
+                    .setOnCancelListener(dialog -> denyAccept())
                     .show();
         } else if (decision == CallPermissionHelper.Decision.OPEN_SETTINGS) {
             showCameraFallbackDialog(true);
@@ -421,10 +423,13 @@ public class IncomingCallActivity extends ComponentActivity {
                     requestNotificationPermissionThenContinue();
                 })
                 .setNegativeButton(R.string.call_permission_cancel,
-                        (dialog, which) -> denyAccept());
+                        (dialog, which) -> denyAccept())
+                .setOnCancelListener(dialog -> denyAccept());
         if (permanentDeny) {
-            builder.setNeutralButton(R.string.call_open_settings,
-                    (dialog, which) -> openAppSettings());
+            builder.setNeutralButton(R.string.call_open_settings, (dialog, which) -> {
+                pendingAccept = false;
+                openAppSettings();
+            });
         }
         builder.show();
     }
@@ -469,6 +474,11 @@ public class IncomingCallActivity extends ComponentActivity {
                                      this, new String[] {Manifest.permission.POST_NOTIFICATIONS},
                                     REQUEST_NOTIFICATIONS))
                     .setNegativeButton(R.string.call_permission_cancel, (dialog, which) -> {
+                        Toast.makeText(this, R.string.call_notifications_permission_needed,
+                                Toast.LENGTH_LONG).show();
+                        continueAccept();
+                    })
+                    .setOnCancelListener(dialog -> {
                         Toast.makeText(this, R.string.call_notifications_permission_needed,
                                 Toast.LENGTH_LONG).show();
                         continueAccept();

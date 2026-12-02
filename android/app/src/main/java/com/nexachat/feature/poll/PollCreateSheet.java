@@ -7,6 +7,8 @@ import android.view.ViewGroup;
 import android.widget.EditText;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
+import androidx.fragment.app.FragmentManager;
 import androidx.lifecycle.ViewModelProvider;
 import com.google.android.material.datepicker.CalendarConstraints;
 import com.google.android.material.datepicker.MaterialDatePicker;
@@ -30,6 +32,7 @@ public final class PollCreateSheet extends NexaBottomSheetFragment {
     private static final String STATE_MULTIPLE = "poll.multiple";
     private static final String STATE_ANONYMOUS = "poll.anonymous";
     private static final String STATE_EXPIRES = "poll.expires";
+    private static final String EXPIRY_PICKER_TAG = "poll_expiry";
 
     private SheetCreatePollBinding binding;
     private PollViewModel viewModel;
@@ -68,6 +71,7 @@ public final class PollCreateSheet extends NexaBottomSheetFragment {
         });
         binding.pollCreateSubmit.setOnClickListener(ignored -> submit());
         renderExpiry();
+        reattachExpiryPickerListener();
         ImeInsets.applySystemBarBottomPadding(binding.getRoot());
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
     }
@@ -161,6 +165,10 @@ public final class PollCreateSheet extends NexaBottomSheetFragment {
     }
 
     private void pickExpiry() {
+        FragmentManager fm = getChildFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag(EXPIRY_PICKER_TAG) != null) {
+            return;
+        }
         ZoneId zone = ZoneId.systemDefault();
         Instant now = Instant.now();
         long today = PollTime.pickerDayMillis(now, zone);
@@ -175,11 +183,24 @@ public final class PollCreateSheet extends NexaBottomSheetFragment {
             builder.setSelection(PollTime.pickerDayMillis(closesAt, zone));
         }
         MaterialDatePicker<Long> picker = builder.build();
+        attachExpiryPickerListener(picker);
+        picker.show(fm, EXPIRY_PICKER_TAG);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void reattachExpiryPickerListener() {
+        Fragment existing = getChildFragmentManager().findFragmentByTag(EXPIRY_PICKER_TAG);
+        if (existing instanceof MaterialDatePicker<?> picker) {
+            attachExpiryPickerListener((MaterialDatePicker<Long>) picker);
+        }
+    }
+
+    private void attachExpiryPickerListener(@NonNull MaterialDatePicker<Long> picker) {
+        picker.clearOnPositiveButtonClickListeners();
         picker.addOnPositiveButtonClickListener(day -> {
-            closesAt = PollTime.endOfDay(day, zone);
+            closesAt = PollTime.endOfDay(day, ZoneId.systemDefault());
             renderExpiry();
         });
-        picker.show(getChildFragmentManager(), "poll_expiry");
     }
 
     private void renderExpiry() {

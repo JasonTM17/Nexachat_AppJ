@@ -109,7 +109,8 @@
                     app:iconGravity="textStart"
                     app:iconPadding="0dp"
                     app:iconSize="32dp"
-                    app:iconTint="@color/call_icon_on_control" />
+                    app:iconTint="@color/call_icon_on_control"
+                    app:shapeAppearance="@style/ShapeAppearance.NexaChat.Full" />
 
                 <TextView
                     android:id="@+id/incoming_decline_label"
@@ -146,7 +147,8 @@
                     app:iconGravity="textStart"
                     app:iconPadding="0dp"
                     app:iconSize="32dp"
-                    app:iconTint="@color/call_icon_on_control" />
+                    app:iconTint="@color/call_icon_on_control"
+                    app:shapeAppearance="@style/ShapeAppearance.NexaChat.Full" />
 
                 <TextView
                     android:id="@+id/incoming_accept_label"

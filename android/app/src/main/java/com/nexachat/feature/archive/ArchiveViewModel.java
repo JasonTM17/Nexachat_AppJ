@@ -32,6 +32,7 @@ public final class ArchiveViewModel extends ViewModel {
     private static final String KEY_HAS_MORE_PREFIX = "archive.has_more.";
     private static final String KEY_LOADED_PREFIX = "archive.loaded.";
     private static final int MAX_EMPTY_SCAN_ROUNDS = 3;
+    private static final int MAX_SAVED_ITEMS_PER_TAB = 20;
 
     private final SavedStateHandle savedState;
     private final String conversationId;
@@ -264,15 +265,13 @@ public final class ArchiveViewModel extends ViewModel {
         }
         boolean isLoop = nextCursor != null && (nextCursor.equals(requestedCursor) || typeSeen.contains(nextCursor));
         if (isLoop) {
+            List<ArchivePage.Item> items = new ArrayList<>(merged.values());
             pages.put(type, new ArchivePageState(
-                    new ArrayList<>(merged.values()), null, false,
+                    items, null, false,
                     false, true, ArchiveRepository.Failure.UNKNOWN));
             requests.remove(type);
             emptyScanRounds.put(type, 0);
-            savedState.set(KEY_ITEMS_PREFIX + type.name(), new ArrayList<>(merged.values()));
-            savedState.set(KEY_CURSOR_PREFIX + type.name(), null);
-            savedState.set(KEY_HAS_MORE_PREFIX + type.name(), false);
-            savedState.set(KEY_LOADED_PREFIX + type.name(), true);
+            persistBoundedSavedPage(type, items, null, false);
             publish();
             return;
         }
@@ -293,15 +292,32 @@ public final class ArchiveViewModel extends ViewModel {
         if (!response.getItems().isEmpty()) {
             emptyScanRounds.put(type, 0);
         }
+        List<ArchivePage.Item> items = new ArrayList<>(merged.values());
         pages.put(type, new ArchivePageState(
-                new ArrayList<>(merged.values()), nextCursor, nextCursor != null,
+                items, nextCursor, nextCursor != null,
                 false, true, null));
         requests.remove(type);
-        savedState.set(KEY_ITEMS_PREFIX + type.name(), new ArrayList<>(merged.values()));
-        savedState.set(KEY_CURSOR_PREFIX + type.name(), nextCursor);
-        savedState.set(KEY_HAS_MORE_PREFIX + type.name(), nextCursor != null);
-        savedState.set(KEY_LOADED_PREFIX + type.name(), true);
+        persistBoundedSavedPage(type, items, nextCursor, nextCursor != null);
         publish();
+    }
+
+    /**
+     * Bounds SavedStateHandle persistence to at most {@link #MAX_SAVED_ITEMS_PER_TAB} items per tab
+     * so browsing large archives never overflows the 1 MB Binder transaction limit on process save.
+     * If even the initial response exceeds the cap, leave SavedStateHandle empty for that tab so
+     * process recreation refetches from page 1 rather than pairing a truncated list with a later cursor.
+     */
+    private void persistBoundedSavedPage(
+            ArchiveType type,
+            List<ArchivePage.Item> allItems,
+            @Nullable String nextCursor,
+            boolean hasMore) {
+        if (allItems.size() <= MAX_SAVED_ITEMS_PER_TAB) {
+            savedState.set(KEY_ITEMS_PREFIX + type.name(), new ArrayList<>(allItems));
+            savedState.set(KEY_CURSOR_PREFIX + type.name(), nextCursor);
+            savedState.set(KEY_HAS_MORE_PREFIX + type.name(), hasMore);
+            savedState.set(KEY_LOADED_PREFIX + type.name(), true);
+        }
     }
 
     @Nullable

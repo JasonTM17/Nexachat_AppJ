@@ -4,10 +4,12 @@ import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
@@ -32,8 +34,15 @@ public final class InviteJoinFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle state) {
         viewModel = new ViewModelProvider(this).get(InviteJoinViewModel.class);
-        binding.toolbar.setNavigationOnClickListener(
-                ignored -> NavHostFragment.findNavController(this).navigateUp());
+        binding.toolbar.setNavigationOnClickListener(ignored -> navigateBackOrInbox());
+        requireActivity().getOnBackPressedDispatcher().addCallback(
+                getViewLifecycleOwner(),
+                new OnBackPressedCallback(true) {
+                    @Override
+                    public void handleOnBackPressed() {
+                        navigateBackOrInbox();
+                    }
+                });
         binding.joinButton.setOnClickListener(ignored -> viewModel.join());
         binding.checkStatusButton.setOnClickListener(ignored -> viewModel.refreshStatus());
         binding.retryButton.setOnClickListener(ignored -> viewModel.refresh());
@@ -51,6 +60,14 @@ public final class InviteJoinFragment extends Fragment {
                 ? requireActivity().getIntent().getDataString()
                 : InviteLinkParser.shareUrl(tokenArgument, null).orElse(null);
         viewModel.open(rawUrl);
+    }
+
+    private void navigateBackOrInbox() {
+        NavController nav = NavHostFragment.findNavController(this);
+        if (!nav.navigateUp()) {
+            nav.navigate(R.id.inboxFragment, null,
+                    com.nexachat.feature.auth.AuthNav.signedInOptions());
+        }
     }
 
     private void render(@NonNull InviteJoinUiState state) {

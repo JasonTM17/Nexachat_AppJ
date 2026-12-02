@@ -159,14 +159,31 @@ public final class MediaViewerFragment extends Fragment {
             return true;
         }
         if (item.getItemId() == MENU_SHARE) {
-            startActivity(android.content.Intent.createChooser(
-                    AttachmentViewBinder.createShareIntent(requireContext(), file, mime),
-                    getString(R.string.archive_action_share)));
+            try {
+                startActivity(android.content.Intent.createChooser(
+                        AttachmentViewBinder.createShareIntent(requireContext(), file, mime),
+                        getString(R.string.archive_action_share)));
+            } catch (android.content.ActivityNotFoundException ignored) {
+                FragmentMediaViewerBinding ui = binding;
+                if (ui != null) {
+                    Snackbar.make(ui.getRoot(), R.string.error_attachment_open,
+                            Snackbar.LENGTH_SHORT).show();
+                }
+            }
             return true;
         }
         if (item.getItemId() == MENU_SAVE) {
             pendingExport = file;
-            saveDocument.launch(state.getDisplayName() == null ? file.getName() : state.getDisplayName());
+            try {
+                saveDocument.launch(state.getDisplayName() == null ? file.getName() : state.getDisplayName());
+            } catch (android.content.ActivityNotFoundException ignored) {
+                pendingExport = null;
+                FragmentMediaViewerBinding ui = binding;
+                if (ui != null) {
+                    Snackbar.make(ui.getRoot(), R.string.error_attachment_open,
+                            Snackbar.LENGTH_SHORT).show();
+                }
+            }
             return true;
         }
         if (item.getItemId() == MENU_ZOOM && binding != null) {

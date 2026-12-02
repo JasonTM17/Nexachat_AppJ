@@ -80,6 +80,7 @@ public class VoiceRecorder {
 
         try {
             MediaRecorder recorder = recorderFactory.create(context);
+            mediaRecorder = recorder;
             recorder.setAudioSource(MediaRecorder.AudioSource.MIC);
             recorder.setOutputFormat(MediaRecorder.OutputFormat.MPEG_4);
             recorder.setAudioEncoder(MediaRecorder.AudioEncoder.AAC);
@@ -89,7 +90,6 @@ public class VoiceRecorder {
             recorder.prepare();
             recorder.start();
 
-            mediaRecorder = recorder;
             recording = true;
             startTimeMs = System.currentTimeMillis();
             lastDurationMs = 0;

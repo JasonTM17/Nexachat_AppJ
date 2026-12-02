@@ -60,11 +60,18 @@ public class EmptyStateView extends FrameLayout {
 
     public void setIcon(@DrawableRes int iconRes) {
         iconView.setImageResource(iconRes);
-        // Single-colour glyphs follow the brand colour; the multi-colour illustration keeps its palette.
-        iconView.setImageTintList(iconRes == R.drawable.ic_empty_chat
-                ? null
-                : ColorStateList.valueOf(MaterialColors.getColor(
-                        iconView, androidx.appcompat.R.attr.colorPrimary)));
+        // Single-colour glyphs sit in a soft tonal badge; the multi-colour illustration keeps its palette.
+        if (iconRes == R.drawable.ic_empty_chat) {
+            iconView.setBackground(null);
+            iconView.setPadding(0, 0, 0, 0);
+            iconView.setImageTintList(null);
+        } else {
+            iconView.setBackgroundResource(R.drawable.bg_state_icon_empty);
+            int pad = getResources().getDimensionPixelSize(R.dimen.space_md);
+            iconView.setPadding(pad, pad, pad, pad);
+            iconView.setImageTintList(ColorStateList.valueOf(MaterialColors.getColor(
+                    iconView, com.google.android.material.R.attr.colorOnPrimaryContainer)));
+        }
         iconView.setVisibility(VISIBLE);
     }
 

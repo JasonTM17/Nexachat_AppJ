@@ -9,6 +9,7 @@ import io.reactivex.rxjava3.disposables.SerialDisposable;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 /** Cancels account-scoped repository work at a local session boundary. */
 @Singleton
@@ -65,25 +66,39 @@ public final class SessionOperationTracker {
     public <T> Single<T> track(@NonNull Single<T> source) {
         return Single.create(emitter -> {
             SerialDisposable operation = new SerialDisposable();
+            AtomicBoolean settled = new AtomicBoolean();
+            Disposable trackerHandle = Disposable.fromRunnable(() -> {
+                operation.dispose();
+                if (settled.compareAndSet(false, true)) {
+                    emitter.tryOnError(new CancellationException("No active account session"));
+                }
+            });
             emitter.setCancellable(() -> {
-                operations.delete(operation);
+                settled.set(true);
+                operations.delete(trackerHandle);
                 operation.dispose();
             });
             synchronized (lock) {
                 if (!active) {
-                    emitter.onError(new CancellationException("No active account session"));
+                    if (settled.compareAndSet(false, true)) {
+                        emitter.tryOnError(new CancellationException("No active account session"));
+                    }
                     return;
                 }
-                operations.add(operation);
-                Disposable upstream = source.subscribe(value -> {
-                    operations.delete(operation);
-                    emitter.onSuccess(value);
-                }, error -> {
-                    operations.delete(operation);
-                    emitter.onError(error);
-                });
-                operation.set(upstream);
+                operations.add(trackerHandle);
             }
+            Disposable upstream = source.subscribe(value -> {
+                operations.delete(trackerHandle);
+                if (settled.compareAndSet(false, true)) {
+                    emitter.onSuccess(value);
+                }
+            }, error -> {
+                operations.delete(trackerHandle);
+                if (settled.compareAndSet(false, true)) {
+                    emitter.tryOnError(error);
+                }
+            });
+            operation.set(upstream);
         });
     }
 
@@ -91,25 +106,39 @@ public final class SessionOperationTracker {
     public Completable track(@NonNull Completable source) {
         return Completable.create(emitter -> {
             SerialDisposable operation = new SerialDisposable();
+            AtomicBoolean settled = new AtomicBoolean();
+            Disposable trackerHandle = Disposable.fromRunnable(() -> {
+                operation.dispose();
+                if (settled.compareAndSet(false, true)) {
+                    emitter.onComplete();
+                }
+            });
             emitter.setCancellable(() -> {
-                operations.delete(operation);
+                settled.set(true);
+                operations.delete(trackerHandle);
                 operation.dispose();
             });
             synchronized (lock) {
                 if (!active) {
-                    emitter.onComplete();
+                    if (settled.compareAndSet(false, true)) {
+                        emitter.onComplete();
+                    }
                     return;
                 }
-                operations.add(operation);
-                Disposable upstream = source.subscribe(() -> {
-                    operations.delete(operation);
-                    emitter.onComplete();
-                }, error -> {
-                    operations.delete(operation);
-                    emitter.onError(error);
-                });
-                operation.set(upstream);
+                operations.add(trackerHandle);
             }
+            Disposable upstream = source.subscribe(() -> {
+                operations.delete(trackerHandle);
+                if (settled.compareAndSet(false, true)) {
+                    emitter.onComplete();
+                }
+            }, error -> {
+                operations.delete(trackerHandle);
+                if (settled.compareAndSet(false, true)) {
+                    emitter.tryOnError(error);
+                }
+            });
+            operation.set(upstream);
         });
     }
 }

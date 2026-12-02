@@ -87,4 +87,6 @@
     <color name="streak_flame">#FFFFB867</color>
     <color name="streak_container">#FF5B3600</color>
     <color name="streak_on_container">#FFFFDDB8</color>
+    <color name="note_bubble_surface">#FF2C292D</color>
+    <color name="auth_mode_active_bg">#FF383337</color>
 </resources>

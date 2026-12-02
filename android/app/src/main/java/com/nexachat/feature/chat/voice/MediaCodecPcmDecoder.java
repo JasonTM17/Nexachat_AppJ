@@ -111,7 +111,7 @@ public final class MediaCodecPcmDecoder {
                         && written < target.length) {
                     target[written++] = currentOutput.getShort();
                 }
-                if (currentOutput != null && !currentOutput.hasRemaining()) {
+                if (currentOutput != null && currentOutput.remaining() < Short.BYTES) {
                     releaseCurrentOutput();
                 }
             }

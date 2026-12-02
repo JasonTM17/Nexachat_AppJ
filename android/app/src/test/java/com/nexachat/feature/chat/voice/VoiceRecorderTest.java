@@ -110,6 +110,7 @@ public class VoiceRecorderTest {
         assertFalse(recorder.start());
         assertFalse(recorder.isRecording());
         assertNull(recorder.getOutputFile());
+        verify(mockMediaRecorder).release();
     }
 
     @Test

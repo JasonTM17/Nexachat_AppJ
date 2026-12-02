@@ -264,6 +264,64 @@ public final class ChatViewModelTest {
         assertEquals("new response", vm.getTranslations().getValue().get("m-1").getText());
     }
 
+    @Test
+    public void staleAutoTranslateResponseDoesNotOverwriteAfterLanguageChange() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        com.nexachat.core.network.dto.TranslatePrefsDto enPrefs =
+                Mockito.mock(com.nexachat.core.network.dto.TranslatePrefsDto.class);
+        when(enPrefs.isAutoTranslate()).thenReturn(true);
+        when(enPrefs.getTargetLang()).thenReturn("en");
+        com.nexachat.core.network.dto.TranslatePrefsDto viPrefs =
+                Mockito.mock(com.nexachat.core.network.dto.TranslatePrefsDto.class);
+        when(viPrefs.isAutoTranslate()).thenReturn(true);
+        when(viPrefs.getTargetLang()).thenReturn("vi");
+        when(repository.getPrefs(CONVERSATION_ID))
+                .thenReturn(Single.just(new Result.Success<>(enPrefs)));
+        when(repository.setPrefs(eq(CONVERSATION_ID), eq(true), eq("vi")))
+                .thenReturn(Single.just(new Result.Success<>(viPrefs)));
+        when(repository.sweepExpired(anyLong())).thenReturn(Completable.complete());
+        when(repository.cachedTranslations(any(), anyString())).thenReturn(Single.just(List.of()));
+
+        SingleSubject<Result<com.nexachat.core.network.dto.TranslateBatchResponse>> enBatch =
+                SingleSubject.create();
+        SingleSubject<Result<com.nexachat.core.network.dto.TranslateBatchResponse>> viBatch =
+                SingleSubject.create();
+        when(repository.translateBatch(eq(CONVERSATION_ID), any(), eq("en"))).thenReturn(enBatch);
+        when(repository.translateBatch(eq(CONVERSATION_ID), any(), eq("vi"))).thenReturn(viBatch);
+
+        ChatViewModel vm = newTranslationViewModel(repository);
+        messagesFlow.onNext(List.of(message("m-1", 1L, false)));
+        vm.loadTranslatePrefs();
+
+        vm.setTranslateTargetLang("vi");
+
+        com.nexachat.core.network.dto.TranslateBatchResponse.Item staleItem =
+                Mockito.mock(com.nexachat.core.network.dto.TranslateBatchResponse.Item.class);
+        when(staleItem.getMessageId()).thenReturn("m-1");
+        when(staleItem.getSourceLang()).thenReturn("en");
+        when(staleItem.getText()).thenReturn("hello");
+        com.nexachat.core.network.dto.TranslateBatchResponse staleResponse =
+                Mockito.mock(com.nexachat.core.network.dto.TranslateBatchResponse.class);
+        when(staleResponse.getResults()).thenReturn(List.of(staleItem));
+        enBatch.onSuccess(new Result.Success<>(staleResponse));
+
+        assertFalse(vm.isTranslated("m-1"));
+
+        com.nexachat.core.network.dto.TranslateBatchResponse.Item freshItem =
+                Mockito.mock(com.nexachat.core.network.dto.TranslateBatchResponse.Item.class);
+        when(freshItem.getMessageId()).thenReturn("m-1");
+        when(freshItem.getSourceLang()).thenReturn("en");
+        when(freshItem.getText()).thenReturn("xin chao");
+        com.nexachat.core.network.dto.TranslateBatchResponse freshResponse =
+                Mockito.mock(com.nexachat.core.network.dto.TranslateBatchResponse.class);
+        when(freshResponse.getResults()).thenReturn(List.of(freshItem));
+        viBatch.onSuccess(new Result.Success<>(freshResponse));
+
+        TranslationUiState translated = vm.getTranslations().getValue().get("m-1");
+        assertEquals("vi", translated.getTargetLang());
+        assertEquals("xin chao", translated.getText());
+    }
+
     private static KeysetTrustStore.Record trustRecord(
             KeysetTrustStore.TrustState trustState) {
         return new KeysetTrustStore.Record(trustState, "00", new byte[] {1}, null, 1L);

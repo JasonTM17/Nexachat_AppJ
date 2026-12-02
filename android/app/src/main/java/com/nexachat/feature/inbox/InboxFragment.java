@@ -91,6 +91,9 @@ public final class InboxFragment extends Fragment {
     @Nullable private UserDto boundInboxUser;
     @Nullable private String identityLoadAttemptKey;
     @Nullable private ActiveNowStripBinder activeNowStripBinder;
+    @Nullable private NotesRail notesRail;
+    @Nullable private android.view.ViewTreeObserver.OnGlobalFocusChangeListener headerFocusListener;
+    @Nullable private View headerFocusRootView;
     private int lastPaginationErrorMessageId;
 
     @Nullable
@@ -149,6 +152,7 @@ public final class InboxFragment extends Fragment {
         };
         binding.conversationList.addOnScrollListener(paginationScrollListener);
         NotesRail notes = new NotesRail(this, binding.inboxNotes, notesRepository, R.id.inboxFragment);
+        notesRail = notes;
         binding.swipeRefresh.setOnRefreshListener(() -> {
             viewModel.refresh();
             notes.refresh();
@@ -204,6 +208,7 @@ public final class InboxFragment extends Fragment {
         binding.emptyState.setTitle(getString(R.string.inbox_empty));
         binding.emptyState.setMessage(getString(R.string.inbox_empty_hint));
         binding.emptyState.setIcon(R.drawable.ic_empty_chat);
+        binding.inboxUserAvatar.setAvatarInsetDp(7);
         viewModel.getUiState()
                 .observe(getViewLifecycleOwner(), this::render);
         viewModel.getComposerDrafts()
@@ -269,6 +274,11 @@ public final class InboxFragment extends Fragment {
         binding.inboxUserAvatar.setAvatarUrl(
                 boundInboxUser == null ? null : boundInboxUser.getAvatarUrl());
         binding.inboxUserAvatar.setOnlineStatus(null);
+        if (notesRail != null) {
+            notesRail.setSelfProfile(
+                    boundInboxUser == null ? null : boundInboxUser.getDisplayName(),
+                    boundInboxUser == null ? null : boundInboxUser.getAvatarUrl());
+        }
         ensureSessionIdentity();
         if (lastState != null) {
             renderActiveNowStrip(lastState.getConversations());
@@ -700,19 +710,20 @@ public final class InboxFragment extends Fragment {
      * visible instead of leaving a focused, clipped node in the tree.
      */
     private void expandAppBarForHeaderFocus() {
-        binding.getRoot().getViewTreeObserver().addOnGlobalFocusChangeListener(
-                (oldFocus, newFocus) -> {
-                    if (binding == null) {
-                        return;
-                    }
-                    for (View view = newFocus; view != null; ) {
-                        if (view == binding.appBar) {
-                            binding.appBar.setExpanded(true);
-                            return;
-                        }
-                        view = view.getParent() instanceof View parent ? parent : null;
-                    }
-                });
+        headerFocusRootView = binding.getRoot();
+        headerFocusListener = (oldFocus, newFocus) -> {
+            if (binding == null) {
+                return;
+            }
+            for (View view = newFocus; view != null; ) {
+                if (view == binding.appBar) {
+                    binding.appBar.setExpanded(true);
+                    return;
+                }
+                view = view.getParent() instanceof View parent ? parent : null;
+            }
+        };
+        headerFocusRootView.getViewTreeObserver().addOnGlobalFocusChangeListener(headerFocusListener);
     }
 
     /**
@@ -1172,6 +1183,14 @@ public final class InboxFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (headerFocusRootView != null && headerFocusListener != null) {
+            android.view.ViewTreeObserver vto = headerFocusRootView.getViewTreeObserver();
+            if (vto.isAlive()) {
+                vto.removeOnGlobalFocusChangeListener(headerFocusListener);
+            }
+        }
+        headerFocusListener = null;
+        headerFocusRootView = null;
         if (binding != null) {
             if (paginationScrollListener != null) {
                 binding.conversationList.removeOnScrollListener(paginationScrollListener);
@@ -1181,6 +1200,8 @@ public final class InboxFragment extends Fragment {
         paginationScrollListener = null;
         layoutManager = null;
         adapter = null;
+        activeNowStripBinder = null;
+        notesRail = null;
         boundUserId = null;
         boundInboxUser = null;
         identityLoadAttemptKey = null;

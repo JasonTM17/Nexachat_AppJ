@@ -44,6 +44,7 @@ final class ContactDetailBinder {
     @Nullable private TextInputEditText aliasInput;
     @Nullable private String boundUserId;
     @Nullable private String boundTitle;
+    @NonNull private String boundAliasValue = "";
     private boolean boundIsContact;
     private boolean renderingAlias;
 
@@ -121,6 +122,7 @@ final class ContactDetailBinder {
         }
         if (canReuseAliasField(boundUserId, boundIsContact, boundTitle, content, aliasInput != null)) {
             renderingAlias = true;
+            boundAliasValue = content.getAliasValue();
             if (!aliasInput.getText().toString().equals(content.getAliasValue())) {
                 aliasInput.setText(content.getAliasValue());
             }
@@ -130,6 +132,7 @@ final class ContactDetailBinder {
         boundUserId = content.getUserId();
         boundIsContact = content.isContact();
         boundTitle = content.getTitle();
+        boundAliasValue = content.getAliasValue();
         aliasInput = null;
         root.removeAllViews();
         int spaceSm = fragment.getResources().getDimensionPixelSize(R.dimen.space_sm);
@@ -198,8 +201,10 @@ final class ContactDetailBinder {
             alias.addTextChangedListener(new TextWatcher() {
                 @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
                 @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
-                    if (!renderingAlias && !s.toString().equals(content.getAliasValue())) {
-                        viewModel.onAliasChange(s.toString());
+                    String text = s.toString();
+                    if (!renderingAlias && !text.equals(boundAliasValue)) {
+                        boundAliasValue = text;
+                        viewModel.onAliasChange(text);
                     }
                 }
                 @Override public void afterTextChanged(Editable s) {}
