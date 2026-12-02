@@ -252,16 +252,17 @@
                     android:layout_height="wrap_content"
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="@string/settings_amoled_black_title"
-                    android:gravity="center_vertical"
+                    android:gravity="top"
                     android:minHeight="56dp"
                     android:orientation="horizontal"
-                    android:paddingHorizontal="@dimen/space_md"
+                    android:paddingHorizontal="@dimen/space_xs"
                     android:paddingVertical="@dimen/space_sm">
 
                     <FrameLayout
-                        android:layout_width="40dp"
-                        android:layout_height="40dp"
-                        android:layout_marginEnd="@dimen/space_md"
+                        android:id="@+id/amoledBlackIconTile"
+                        android:layout_width="28dp"
+                        android:layout_height="28dp"
+                        android:layout_marginEnd="@dimen/space_sm"
                         android:background="@drawable/bg_settings_tile_tint">
 
                         <ImageView
@@ -275,6 +276,7 @@
                     </FrameLayout>
 
                     <LinearLayout
+                        android:id="@+id/amoledBlackTextColumn"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
                         android:layout_weight="1"

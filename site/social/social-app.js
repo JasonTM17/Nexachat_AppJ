@@ -584,6 +584,8 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
   }
   const wasPaused = featureConfig?.shortVideosVisible === false;
   featureConfig = config;
+  socialAuth?.syncGoogleVisibility();
+  socialAccount?.syncGoogleVisibility();
   if (config && config.webEnabled && attemptRestore && !initialRestoreAttempted && !account) {
     initialRestoreAttempted = true;
     const restored = await client.restoreSession().catch(() => null);

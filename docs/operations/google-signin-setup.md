@@ -162,6 +162,27 @@ verify the registered fingerprint before assuming the account is the problem.
 Automated tests use a local JWKS and test client IDs (`GoogleTestKeys`); they do
 not call Google.
 
+
+## Browser Social sign-in owner switch
+
+Android Google sign-in and the server-side Google endpoints are controlled by
+`NEXACHAT_GOOGLE_SIGNIN_ENABLED` as before. The web Social Google button has a
+separate kill switch, `NEXACHAT_GOOGLE_WEB_SIGNIN_ENABLED` (default `false`),
+because Google OAuth must be configured for the browser redirect before the
+button can work.
+
+Before enabling it in production:
+
+1. In the Google Cloud web OAuth client used by `NEXACHAT_GOOGLE_WEB_CLIENT_ID`,
+   add `https://nexachat.io.vn/social/` as an **Authorized redirect URI**.
+2. Add `https://nexachat.io.vn` as an **Authorized JavaScript origin**.
+3. Set `NEXACHAT_GOOGLE_WEB_SIGNIN_ENABLED=true` on the Render service and
+   redeploy.
+
+Until then the server deliberately omits `googleWebClientId` from
+`/api/social/v1/config`, so the web client hides the Google controls even when
+Android sign-in is enabled.
+
 ## Production (Render)
 
 Blueprint keys live in [render.yaml](../../render.yaml). Private client IDs use

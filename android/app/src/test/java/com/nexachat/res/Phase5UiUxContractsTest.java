@@ -172,6 +172,70 @@ public final class Phase5UiUxContractsTest {
         }
     }
 
+    @Test
+    public void noteEditorInputIsMultilineAndTopAligned() throws Exception {
+        Element input = findById(parse("layout/dialog_note_form.xml"), "noteInput");
+        assertNotNull(input);
+        assertEquals("text|textCapSentences|textMultiLine",
+                input.getAttributeNS(NS_ANDROID, "inputType"));
+        assertEquals("4", input.getAttributeNS(NS_ANDROID, "maxLines"));
+        assertEquals("top|start", input.getAttributeNS(NS_ANDROID, "gravity"));
+    }
+
+    @Test
+    public void amoledSwitchRowGivesTextTheWeightedMiddleColumn() throws Exception {
+        Document doc = parse("layout/fragment_profile.xml");
+        Element row = findById(doc, "amoledBlackRow");
+        assertNotNull(row);
+        assertEquals("top", row.getAttributeNS(NS_ANDROID, "gravity"));
+        assertEquals("@dimen/space_xs", row.getAttributeNS(NS_ANDROID, "paddingHorizontal"));
+        Element iconTile = findById(doc, "amoledBlackIconTile");
+        assertNotNull(iconTile);
+        assertEquals("28dp", iconTile.getAttributeNS(NS_ANDROID, "layout_width"));
+        assertEquals("28dp", iconTile.getAttributeNS(NS_ANDROID, "layout_height"));
+        assertEquals("@dimen/space_sm", iconTile.getAttributeNS(NS_ANDROID, "layout_marginEnd"));
+        Element textColumn = findById(doc, "amoledBlackTextColumn");
+        assertNotNull(textColumn);
+        assertEquals("0dp", textColumn.getAttributeNS(NS_ANDROID, "layout_width"));
+        assertEquals("1", textColumn.getAttributeNS(NS_ANDROID, "layout_weight"));
+    }
+
+    @Test
+    public void shortVideoActionsStaySingleLineEllipsized() throws Exception {
+        Document doc = parse("layout/fragment_short_video.xml");
+        for (String id : List.of("clipShare", "clipOriginal")) {
+            Element button = findById(doc, id);
+            assertNotNull(id, button);
+            assertEquals(id + " must share the row equally",
+                    "0dp", button.getAttributeNS(NS_ANDROID, "layout_width"));
+            assertEquals(id + " must share the row equally",
+                    "1", button.getAttributeNS(NS_ANDROID, "layout_weight"));
+            assertEquals(id + " must not wrap",
+                    "1", button.getAttributeNS(NS_ANDROID, "maxLines"));
+            assertEquals(id + " must ellipsize only after autosizing",
+                    "end", button.getAttributeNS(NS_ANDROID, "ellipsize"));
+            assertEquals(id + " must autosize uniformly",
+                    "uniform", button.getAttributeNS(NS_ANDROID, "autoSizeTextType"));
+            assertEquals(id + " autosize minimum",
+                    "11sp", button.getAttributeNS(NS_ANDROID, "autoSizeMinTextSize"));
+            assertEquals(id + " autosize maximum",
+                    "14sp", button.getAttributeNS(NS_ANDROID, "autoSizeMaxTextSize"));
+            assertEquals(id + " autosize step",
+                    "1sp", button.getAttributeNS(NS_ANDROID, "autoSizeStepGranularity"));
+            assertEquals(id + " start padding",
+                    "12dp", button.getAttributeNS(NS_ANDROID, "paddingStart"));
+            assertEquals(id + " end padding",
+                    "12dp", button.getAttributeNS(NS_ANDROID, "paddingEnd"));
+        }
+    }
+
+    @Test
+    public void shortVideoShareUsesCompactIconSpacing() throws Exception {
+        Element button = findById(parse("layout/fragment_short_video.xml"), "clipShare");
+        assertNotNull(button);
+        assertEquals("6dp", button.getAttributeNS(NS_APP, "iconPadding"));
+    }
+
     private Document parse(String relative) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);

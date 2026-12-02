@@ -1,6 +1,7 @@
 package com.nexachat.firebase.projection;
 
 import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.firebase.client.FirebaseProviderException;
 import com.nexachat.firebase.client.FirebaseRtdbClient;
 import com.nexachat.user.UserRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
@@ -43,6 +44,22 @@ class FirebaseAuthorizationLeaseSweepJobTest {
                 new Sweep("typing/" + CONVERSATION_ID, "expiresAt", NOW.toEpochMilli(), 100),
                 new Sweep("sessions/" + USER_ID, "until", NOW.toEpochMilli(), 100),
                 new Sweep("presence/" + USER_ID, "leaseUntil", NOW.toEpochMilli(), 100));
+    }
+
+
+    @Test
+    void scheduledSweepSkipsProviderFailureWithoutPropagating() {
+        UserRepository users = mock(UserRepository.class);
+        ConversationRepository conversations = mock(ConversationRepository.class);
+        FirebaseRtdbClient client = mock(FirebaseRtdbClient.class);
+        when(conversations.findIdsAfter(null, PageRequest.of(0, FirebaseAuthorizationLeaseSweepJob.PAGE_SIZE)))
+                .thenReturn(List.of(CONVERSATION_ID));
+        when(client.deleteExpiredChildren("members/" + CONVERSATION_ID, "$value", NOW.toEpochMilli(), 100))
+                .thenThrow(new FirebaseProviderException("Firebase Realtime Database request failed"));
+        var job = new FirebaseAuthorizationLeaseSweepJob(users, conversations, client,
+                Clock.fixed(NOW, ZoneOffset.UTC), new FirebaseProjectionMetrics(new SimpleMeterRegistry()));
+
+        job.scheduledSweep();
     }
 
     private record Sweep(String path, String field, long cutoff, int limit) {

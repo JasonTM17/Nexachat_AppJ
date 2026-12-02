@@ -49,6 +49,17 @@ public final class ProfileThemeLayoutContractTest {
                 "false", chips.getAttributeNS(APP, "singleLine"));
     }
 
+    @Test
+    public void amoledRowUsesCompactXmlInsets() throws Exception {
+        Element row = requireId("fragment_profile.xml", "amoledBlackRow");
+        assertEquals("top", row.getAttributeNS(ANDROID, "gravity"));
+        assertEquals("@dimen/space_xs", row.getAttributeNS(ANDROID, "paddingHorizontal"));
+        Element tile = requireId("fragment_profile.xml", "amoledBlackIconTile");
+        assertEquals("28dp", tile.getAttributeNS(ANDROID, "layout_width"));
+        assertEquals("28dp", tile.getAttributeNS(ANDROID, "layout_height"));
+        assertEquals("@dimen/space_sm", tile.getAttributeNS(ANDROID, "layout_marginEnd"));
+    }
+
     private static Element requireId(String file, String id) throws Exception {
         Element element = view(file, id);
         assertNotNull(element);

@@ -24,7 +24,8 @@ class SocialConfigControllerTest {
                 300,
                 List.of("123456-android.apps.googleusercontent.com"),
                 true,
-                null);
+                null,
+                true);
         SocialConfigController controller = new SocialConfigController(settings, props);
 
         ResponseEntity<SocialSettingsService.PublicConfig> response = controller.config();
@@ -33,6 +34,26 @@ class SocialConfigControllerTest {
         assertThat(response.getBody()).isNotNull();
         assertThat(response.getBody().googleWebClientId())
                 .isEqualTo("123456-abc.apps.googleusercontent.com");
+    }
+
+
+    @Test
+    void configOmitsGoogleWebClientIdWhenBrowserSignInSwitchIsOff() {
+        SocialSettingsService settings = mock(SocialSettingsService.class);
+        when(settings.publicConfig()).thenReturn(
+                new SocialSettingsService.PublicConfig(true, true, true, null));
+        GoogleSignInProperties props = new GoogleSignInProperties(
+                true,
+                "123456-abc.apps.googleusercontent.com",
+                null,
+                300,
+                List.of("123456-android.apps.googleusercontent.com"),
+                true,
+                null,
+                false);
+
+        assertThat(new SocialConfigController(settings, props).config().getBody().googleWebClientId())
+                .isNull();
     }
 
     @Test

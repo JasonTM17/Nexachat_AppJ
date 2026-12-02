@@ -174,10 +174,10 @@ public final class AiConsentRepository {
                 summaryRepository.clearCache();
             }
             consent.setValue(value);
-            lastError.setValue(error);
             if (fromWrite) {
                 updateError.setValue(error);
             }
+            lastError.setValue(error);
         });
     }
 

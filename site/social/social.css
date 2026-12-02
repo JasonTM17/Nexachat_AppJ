@@ -628,8 +628,8 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
 }
 
 .settings-panel .lang-button {
-  min-inline-size: 40px;
-  min-height: 36px;
+  min-inline-size: 48px;
+  min-height: 48px;
   padding: 6px 10px;
   font-size: 0.8125rem;
 }
@@ -654,7 +654,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   align-items: center;
   gap: 6px;
   min-width: 48px;
-  min-height: 38px;
+  min-height: 48px;
   padding: 6px 12px;
   border: 1px solid var(--hairline);
   background: var(--surface-container);
@@ -1017,7 +1017,7 @@ h3 { margin: 0; font-size: 1rem; }
 }
 
 .auth-tab, .method-tab {
-  min-height: 44px;
+  min-height: 48px;
   border: 1px solid transparent;
   border-radius: 6px;
   background: transparent;
@@ -1059,7 +1059,7 @@ h3 { margin: 0; font-size: 1rem; }
 }
 
 .inline-text-link {
-  min-height: 36px;
+  min-height: 48px;
   padding: 4px 6px;
   border: 0;
   border-radius: 6px;
@@ -1094,8 +1094,8 @@ h3 { margin: 0; font-size: 1rem; }
   display: inline-flex;
   align-items: center;
   justify-content: center;
-  min-width: 44px;
-  min-height: 44px;
+  min-width: 48px;
+  min-height: 48px;
   padding: 0;
   border: 0;
   border-radius: 6px;
@@ -1346,7 +1346,7 @@ h3 { margin: 0; font-size: 1rem; }
 
 .button.google-auth-btn {
   width: 100%;
-  min-height: 46px;
+  min-height: 48px;
   display: inline-flex;
   align-items: center;
   justify-content: center;

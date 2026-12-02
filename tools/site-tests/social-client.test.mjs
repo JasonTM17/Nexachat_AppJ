@@ -35,6 +35,43 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
+function installFakeLocks(events = []) {
+  const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  let tail = Promise.resolve();
+  const locks = {
+    request(name, callback) {
+      events.push(`request:${name}`);
+      const run = tail.then(async () => {
+        events.push(`start:${name}`);
+        return callback();
+      });
+      tail = run.catch(() => {});
+      return run;
+    },
+  };
+  const originalNavigator = globalThis.navigator;
+  const fakeNavigator = originalNavigator ? Object.create(originalNavigator) : {};
+  Object.defineProperty(fakeNavigator, 'locks', { value: locks, configurable: true });
+  Object.defineProperty(globalThis, 'navigator', { value: fakeNavigator, configurable: true });
+  return () => {
+    if (originalDescriptor) {
+      Object.defineProperty(globalThis, 'navigator', originalDescriptor);
+    } else {
+      delete globalThis.navigator;
+    }
+  };
+}
+
+async function waitFor(condition, message) {
+  for (let attempt = 0; attempt < 100; attempt += 1) {
+    if (condition()) {
+      return;
+    }
+    await new Promise((resolve) => setTimeout(resolve, 5));
+  }
+  throw new Error(message);
+}
+
 async function signedInClient(fetchImpl) {
   const client = createSocialClient(fetchImpl);
   await client.login('user@example.com', 'correct horse battery staple');
@@ -121,7 +158,7 @@ test('simultaneous and delayed 401s share one refresh and replay each request on
   assert.equal(replays.length, 3);
   const refresh = calls.find((call) => call.url === '/api/social/v1/session/refresh');
   assert.match(refresh.init.headers['Idempotency-Key'], /^[0-9a-f-]{36}$/i);
-  assert.deepEqual(JSON.parse(refresh.init.body), { refreshToken: 'refresh-1' });
+  assert.deepEqual(JSON.parse(refresh.init.body), {});
 });
 
 test('logout during a deferred refresh signs out locally and prevents request resurrection', async () => {
@@ -169,7 +206,7 @@ test('logout during a deferred refresh signs out locally and prevents request re
   assert.equal(logoutResult.revoked, true);
   const logout = calls.find((call) => call.url === '/api/social/v1/session/logout');
   assert.equal(logout.init.headers.Authorization, 'Bearer access-1');
-  assert.deepEqual(JSON.parse(logout.init.body), { refreshToken: 'refresh-1' });
+  assert.deepEqual(JSON.parse(logout.init.body), {});
 });
 
 test('a write retried after one 401 preserves its JSON idempotency key and headers', async () => {
@@ -259,7 +296,7 @@ test('an ambiguous refresh transport failure fails closed once and does not reus
   await assert.rejects(() => client.request('/posts'), SocialSessionError);
 
   assert.equal(refreshCount, 1);
-  assert.deepEqual(refreshBodies, [{ refreshToken: 'refresh-1' }]);
+  assert.deepEqual(refreshBodies, [{}]);
 });
 
 test('a response body resolving after logout cannot escape the request boundary', async () => {
@@ -691,4 +728,126 @@ test('restoreSession silently ignores 204, establishes session on 200, and drops
   restoreGate.resolve();
   assert.equal(await pendingRestore, null);
   assert.equal((await raceClient.restoreSession()).user.displayName, 'Test User');
+});
+
+
+test('restoreSession runs through the cross-tab session lock and observes the rotated cookie', async () => {
+  const lockEvents = [];
+  const restoreNavigator = installFakeLocks(lockEvents);
+  const firstRestoreGate = deferred();
+  let cookie = 'rt-restore-1';
+  let inFlight = 0;
+  let maxInFlight = 0;
+  const seenCookies = [];
+  const bodies = [];
+
+  try {
+    const fetchImpl = async (url, init) => {
+      if (url !== '/api/social/v1/session/restore') {
+        throw new Error(`unexpected URL ${url}`);
+      }
+      inFlight += 1;
+      maxInFlight = Math.max(maxInFlight, inFlight);
+      const tokenAtStart = cookie;
+      seenCookies.push(tokenAtStart);
+      bodies.push(init.body === undefined ? undefined : JSON.parse(init.body));
+      const callNumber = seenCookies.length;
+      try {
+        if (callNumber === 1) {
+          await firstRestoreGate.promise;
+        }
+        cookie = `rt-restore-rotated-${callNumber}`;
+        return jsonResponse(200, authPayload(`access-restore-${callNumber}`, cookie));
+      } finally {
+        inFlight -= 1;
+      }
+    };
+    const clientA = createSocialClient(fetchImpl);
+    const clientB = createSocialClient(fetchImpl);
+
+    const restoreA = clientA.restoreSession();
+    const restoreB = clientB.restoreSession();
+    await waitFor(() => seenCookies.length === 1, 'first restore did not start');
+    await waitFor(() => lockEvents.filter((event) => event.startsWith('request:')).length === 2, 'second restore did not wait on the lock');
+    firstRestoreGate.resolve();
+    const [restoredA, restoredB] = await Promise.all([restoreA, restoreB]);
+
+    assert.equal(restoredA.user.displayName, 'Test User');
+    assert.equal(restoredB.user.displayName, 'Test User');
+    assert.deepEqual(seenCookies, ['rt-restore-1', 'rt-restore-rotated-1']);
+    assert.equal(maxInFlight, 1);
+    assert.deepEqual(bodies, [undefined, undefined]);
+    assert.ok(lockEvents.every((event) => event.endsWith(':nexachat-social-session')));
+  } finally {
+    restoreNavigator();
+  }
+});
+
+test('concurrent refreshes from separate clients are serialized and never send a refresh token body', async () => {
+  const lockEvents = [];
+  const restoreNavigator = installFakeLocks(lockEvents);
+  const firstRefreshGate = deferred();
+  let cookie = null;
+  let loginCount = 0;
+  let refreshInFlight = 0;
+  let maxRefreshInFlight = 0;
+  let unauthorizedCount = 0;
+  const seenCookies = [];
+  const refreshBodies = [];
+
+  try {
+    const fetchImpl = async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        loginCount += 1;
+        cookie = `rt-login-${loginCount}`;
+        return jsonResponse(200, authPayload(`access-login-${loginCount}`, cookie));
+      }
+      if (url === '/api/social/v1/session/refresh') {
+        refreshInFlight += 1;
+        maxRefreshInFlight = Math.max(maxRefreshInFlight, refreshInFlight);
+        const tokenAtStart = cookie;
+        seenCookies.push(tokenAtStart);
+        refreshBodies.push(JSON.parse(init.body));
+        const callNumber = seenCookies.length;
+        try {
+          if (callNumber === 1) {
+            await firstRefreshGate.promise;
+          }
+          cookie = `rt-refresh-${callNumber}`;
+          return jsonResponse(200, authPayload(`access-refresh-${callNumber}`, cookie));
+        } finally {
+          refreshInFlight -= 1;
+        }
+      }
+      if (url === '/api/social/v1/posts/a' || url === '/api/social/v1/posts/b') {
+        if (init.headers.Authorization.startsWith('Bearer access-login-')) {
+          unauthorizedCount += 1;
+          return jsonResponse(401, { error: { code: 'UNAUTHORIZED' } });
+        }
+        return jsonResponse(200, { ok: url });
+      }
+      throw new Error(`unexpected URL ${url}`);
+    };
+
+    const clientA = createSocialClient(fetchImpl);
+    await clientA.login('a@example.com', 'secret');
+    const clientB = createSocialClient(fetchImpl);
+    await clientB.login('b@example.com', 'secret');
+
+    const requestA = clientA.request('/posts/a');
+    const requestB = clientB.request('/posts/b');
+    await waitFor(() => unauthorizedCount === 2, 'both requests did not receive their initial 401');
+    await waitFor(() => seenCookies.length === 1, 'first refresh did not start');
+    await waitFor(() => lockEvents.filter((event) => event.startsWith('request:')).length === 2, 'second refresh did not wait on the lock');
+    firstRefreshGate.resolve();
+    await Promise.all([requestA, requestB]);
+
+    assert.deepEqual(seenCookies, ['rt-login-2', 'rt-refresh-1']);
+    assert.equal(maxRefreshInFlight, 1);
+    assert.deepEqual(refreshBodies, [{}, {}]);
+    assert.equal(refreshBodies.some((body) => Object.hasOwn(body, 'refreshToken')), false);
+    assert.ok(lockEvents.every((event) => event.endsWith(':nexachat-social-session')));
+  } finally {
+    restoreNavigator();
+  }
 });

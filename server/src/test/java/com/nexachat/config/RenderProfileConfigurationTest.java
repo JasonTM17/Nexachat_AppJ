@@ -60,8 +60,6 @@ class RenderProfileConfigurationTest {
     private static final Map<String, String> SCHEDULE_ALLOWLIST = Map.of(
             "FirebaseCallStatusProjectionService#renewActiveCallProjections",
             "Firebase bridge is disabled on Render (FIREBASE_REALTIME_ENABLED=false), so the bean is absent",
-            "FirebaseAuthorizationLeaseSweepJob#scheduledSweep",
-            "Firebase bridge is disabled on Render (FIREBASE_REALTIME_ENABLED=false), so the bean is absent",
             "FirebaseProjectionRetryQueue#retryDue",
             "Firebase bridge is disabled on Render (FIREBASE_REALTIME_ENABLED=false), so the bean is absent",
             "AlertScanQueue#drain",
@@ -114,6 +112,9 @@ class RenderProfileConfigurationTest {
         assertThat(resolveIntervalMs(render, "${nexachat.auth.refresh-replay.cleanup-interval-ms:60000}"))
                 .as("refresh-replay cleanup interval")
                 .isGreaterThanOrEqualTo(MIN_RENDER_INTERVAL_MS);
+        assertThat(resolveIntervalMs(render, "${nexachat.firebase.projection.lease-sweep-interval-ms:60000}"))
+                .as("Firebase lease garbage-collection interval")
+                .isEqualTo(1_800_000L);
     }
 
     @Test

@@ -352,9 +352,7 @@
             android:id="@+id/inboxListViewport"
             android:layout_width="match_parent"
             android:layout_height="0dp"
-            android:layout_weight="1"
-            android:clipToPadding="true"
-            android:paddingBottom="@dimen/fab_clearance">
+            android:layout_weight="1">
 
             <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
                 android:id="@+id/swipeRefresh"
@@ -367,8 +365,8 @@
                     android:contentDescription="@string/cd_conversation_list"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
-                    android:clipToPadding="true"
-                    android:paddingBottom="0dp"
+                    android:clipToPadding="false"
+                    android:paddingBottom="@dimen/fab_clearance"
                     android:paddingHorizontal="0dp"
                     android:paddingTop="0dp"
                     tools:listitem="@layout/item_inbox_conversation" />

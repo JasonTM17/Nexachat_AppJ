@@ -2,7 +2,8 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initSocialApp } from '../../site/social/social-app.js';
-import { acquireGoogleOidcToken } from '../../site/social/social-auth.js';
+import { acquireGoogleOidcToken, extractAuthApiError } from '../../site/social/social-auth.js';
+import { SocialApiError } from '../../site/social/social-client.js';
 import { buildQrSvg } from '../../site/social/social-qr.js';
 
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
@@ -336,6 +337,19 @@ function makeHarness({ hash = '', handler, acquireGoogleIdToken } = {}) {
   return { doc, requests, ready };
 }
 
+
+test('auth API error mapper covers Google account and password contract codes', () => {
+  const apiError = (code) => new SocialApiError(400, { error: { code, message: code, details: {} } });
+  assert.equal(extractAuthApiError(apiError('GOOGLE_ALREADY_LINKED')).key, 'errGoogleAlreadyLinked');
+  assert.equal(extractAuthApiError(apiError('GOOGLE_ACCOUNT_ALREADY_LINKED')).key, 'errGoogleAlreadyLinked');
+  assert.equal(extractAuthApiError(apiError('GOOGLE_ACCOUNT_NOT_LINKED')).key, 'errGoogleNotLinked');
+  assert.equal(extractAuthApiError(apiError('NO_PASSWORD_SET')).key, 'errGooglePasswordRequired');
+  assert.equal(extractAuthApiError(apiError('PASSWORD_REQUIRED')).key, 'errGooglePasswordRequired');
+  for (const key of ['errGoogleAlreadyLinked', 'errGoogleNotLinked', 'errGooglePasswordRequired']) {
+    assert.match(AUTH_JS, new RegExp(key + ": '[^']+"), `${key} must have dictionary copy`);
+  }
+});
+
 test('Social UI copy contains zero em-dashes and zero inline styles', () => {
   assert.equal(HTML.includes('\u2014'), false, 'HTML must not contain em-dash');
   assert.equal(AUTH_JS.includes('\u2014'), false, 'social-auth.js must not contain em-dash');
@@ -531,9 +545,34 @@ test('Basic Settings houses language & theme controls and Google Sign-In handles
   assert.ok(disclosure.querySelector('#lang-en-button'));
   assert.ok(disclosure.querySelector('#theme-toggle'));
 
+  assert.equal(hUnconfigured.doc.getElementById('login-google-btn').hidden, true);
+  assert.equal(hUnconfigured.doc.getElementById('login-google-divider').hidden, true);
+  assert.equal(hUnconfigured.doc.getElementById('register-google-btn').hidden, true);
+  assert.equal(hUnconfigured.doc.getElementById('register-google-divider').hidden, true);
+  assert.equal(hUnconfigured.doc.getElementById('register-google-status').hidden, true);
   hUnconfigured.doc.getElementById('login-google-btn').click();
   await flush();
   assert.equal(hUnconfigured.doc.getElementById('login-status').dataset.authStatusKey, 'errGoogleNotConfigured');
+
+  const hRuntimeConfigured = makeHarness({
+    handler: async (url) => {
+      if (url === '/api/social/v1/config') {
+        return jsonRes(200, {
+          webEnabled: true,
+          videoUploadsEnabled: true,
+          announcement: null,
+          googleWebClientId: 'runtime-client.apps.googleusercontent.com',
+        });
+      }
+      return null;
+    },
+  });
+  await hRuntimeConfigured.ready;
+  assert.equal(hRuntimeConfigured.doc.getElementById('login-google-btn').hidden, false);
+  assert.equal(hRuntimeConfigured.doc.getElementById('login-google-divider').hidden, false);
+  assert.equal(hRuntimeConfigured.doc.getElementById('register-google-btn').hidden, false);
+  assert.equal(hRuntimeConfigured.doc.getElementById('register-google-divider').hidden, false);
+  assert.equal(hRuntimeConfigured.doc.getElementById('register-google-status').hidden, false);
 
   const hGoogle = makeHarness({
     acquireGoogleIdToken: async (nonce) => {

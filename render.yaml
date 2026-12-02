@@ -165,6 +165,10 @@ services:
       # Account creation via Google (default off until server wiring lands).
       - key: NEXACHAT_GOOGLE_SIGNUP_ENABLED
         value: "false"
+      # Browser Social Google button stays hidden until the OAuth web client
+      # has the production redirect/origin configured and this is flipped true.
+      - key: NEXACHAT_GOOGLE_WEB_SIGNIN_ENABLED
+        value: "false"
       - key: NEXACHAT_GOOGLE_WEB_CLIENT_ID
         sync: false
       - key: NEXACHAT_GOOGLE_ANDROID_CLIENT_IDS

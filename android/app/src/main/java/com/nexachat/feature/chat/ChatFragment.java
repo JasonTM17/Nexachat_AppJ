@@ -467,8 +467,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     /**
      * MaterialToolbar creates its title view internally and exposes no line-limit attribute, so the
-     * title is wrapped here. Two lines with an end ellipsis keep long names readable at large font
-     * scales while the navigation icon and the scrollable action row stay reachable.
+     * title and subtitle are constrained here. One ellipsized line each keeps the peer presence
+     * readable beside the navigation icon and the scrollable action row.
      */
     private void applyChatTitleWrapping() {
         MaterialToolbar toolbar = binding.chatToolbar;
@@ -485,9 +485,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             boolean isSubtitle = !isTitle && !TextUtils.isEmpty(subtitle)
                     && TextUtils.equals(childText, subtitle);
             if (isTitle || isSubtitle) {
-                if (textView.getMaxLines() != 2) {
+                if (textView.getMaxLines() != 1) {
                     textView.setSingleLine(false);
-                    textView.setMaxLines(2);
+                    textView.setMaxLines(1);
                 }
                 if (textView.getEllipsize() != TextUtils.TruncateAt.END) {
                     textView.setEllipsize(TextUtils.TruncateAt.END);
@@ -1489,7 +1489,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         binding.videoCallButton.setVisibility(
                 calls && !compactActions ? View.VISIBLE : View.GONE);
         binding.askButton.setVisibility(
-                ChatToolbarPolicy.askAvailable(state.isE2eeEnabled()) ? View.VISIBLE : View.GONE);
+                ChatToolbarPolicy.askToolbarAvailable(state.isE2eeEnabled(), windowWidthDp())
+                        ? View.VISIBLE
+                        : View.GONE);
         applyLargeTypeToolbar();
         renderConversationState();
         binding.chatError.setVisibility(state.getError() == null ? View.GONE : View.VISIBLE);
@@ -3268,9 +3270,14 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             return true;
         }
 
-        /** Ask stays on the bar so it is not buried in overflow. Hidden only for E2EE. */
+        /** Ask stays available in the overflow even when narrow widths move it off the bar. */
         static boolean askAvailable(boolean e2ee) {
             return !e2ee;
+        }
+
+        /** On narrow phones the title needs the width occupied by the duplicate Ask shortcut. */
+        static boolean askToolbarAvailable(boolean e2ee, int widthDp) {
+            return askAvailable(e2ee) && widthDp >= 360;
         }
 
         /** Hide the header avatar only when large type would collide with the title. */
@@ -3283,7 +3290,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
          * Video moves into the overflow so the subtitle stays readable.
          */
         static boolean compactToolbarActions(int widthDp) {
-            return widthDp < 360;
+            return widthDp < 400;
         }
 
         /**

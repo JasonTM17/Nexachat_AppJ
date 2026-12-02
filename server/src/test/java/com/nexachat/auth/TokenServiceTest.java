@@ -172,10 +172,31 @@ class TokenServiceTest {
     }
 
     @Test
-    void rotate_revokedToken_throwsReusedWithUserId_andDoesNotRotate() {
+    void rotate_tokenRevokedWithoutSuccessor_throwsReusedWithoutUserId_andDoesNotRotate() {
         UUID userId = UUID.randomUUID();
         RefreshToken old = liveToken(userId, "rt-1");
         old.revoke(NOW.minusSeconds(10));
+        when(refreshTokenRepository.findUserIdByTokenHash(TokenService.sha256Hex("rt-1")))
+                .thenReturn(Optional.of(userId));
+        stubUserLock(userId);
+        when(refreshTokenRepository.findByTokenHashForUpdate(TokenService.sha256Hex("rt-1")))
+                .thenReturn(Optional.of(old));
+
+        RefreshTokenException ex = catchThrowableOfType(RefreshTokenException.class,
+                () -> tokenService.rotate("rt-1", null, null));
+
+        assertThat(ex.errorCode()).isEqualTo(ApiErrorCode.TOKEN_REUSED);
+        assertThat(ex.userId()).isNull();
+        verify(refreshTokenRepository, never()).save(any());
+        verify(refreshTokenRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void rotate_spentRotatedToken_throwsReusedWithUserId_andDoesNotRotate() {
+        UUID userId = UUID.randomUUID();
+        RefreshToken old = liveToken(userId, "rt-1");
+        old.revoke(NOW.minusSeconds(10));
+        old.markReplacedBy(UUID.randomUUID());
         when(refreshTokenRepository.findUserIdByTokenHash(TokenService.sha256Hex("rt-1")))
                 .thenReturn(Optional.of(userId));
         stubUserLock(userId);

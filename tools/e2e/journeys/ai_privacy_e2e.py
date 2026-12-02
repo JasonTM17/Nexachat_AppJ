@@ -721,7 +721,7 @@ def scenario_translate_refund_on_provider_failure(ctx: Context) -> None:
                  "a provider failure was cached instead of retried")
 
     # Per-item typed failures; the batch survives them.
-    failed = batch([english["id"], vietnamese["id"]])
+    failed = batch([english["id"], vietnamese["id"]], "vi")
     check(failed.status == 200, f"translate-batch expected 200, got {failed}")
     items = {item["messageId"]: item for item in failed.json()["results"]}
     check(batch_item_outcome(items[english["id"]]) == "refused:TRANSLATION_UNAVAILABLE",
@@ -753,7 +753,7 @@ def scenario_translate_refund_on_provider_failure(ctx: Context) -> None:
                  "refusal must repeat cleanly after the first one")
 
     # The batch latches to the refusal per item; the free lane keeps serving.
-    refused = batch([english["id"], vietnamese["id"]])
+    refused = batch([english["id"], vietnamese["id"]], "vi")
     check(refused.status == 200, f"translate-batch under the limit expected 200, got {refused}")
     items = {item["messageId"]: item for item in refused.json()["results"]}
     check(batch_item_outcome(items[english["id"]]) == "refused:RATE_LIMITED",

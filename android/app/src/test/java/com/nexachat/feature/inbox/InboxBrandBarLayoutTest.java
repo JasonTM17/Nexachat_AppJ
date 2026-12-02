@@ -47,15 +47,13 @@ public final class InboxBrandBarLayoutTest {
     }
 
     @Test
-    public void listViewportClearsTheComposeFab() throws Exception {
+    public void conversationListClearsTheComposeFab() throws Exception {
         Element viewport = requireId("fragment_inbox.xml", "inboxListViewport");
-        assertEquals("@dimen/fab_clearance", viewport.getAttributeNS(ANDROID, "paddingBottom"));
-        assertEquals("true", viewport.getAttributeNS(ANDROID, "clipToPadding"));
+        assertEquals("viewport padding cannot extend the RecyclerView scroll range",
+                "", viewport.getAttributeNS(ANDROID, "paddingBottom"));
         Element list = requireId("fragment_inbox.xml", "conversationList");
-        String listPadding = list.getAttributeNS(ANDROID, "paddingBottom");
-        assertTrue(
-                "list padding must not steal extra space under the already-padded viewport",
-                listPadding.isEmpty() || "0dp".equals(listPadding));
+        assertEquals("@dimen/fab_clearance", list.getAttributeNS(ANDROID, "paddingBottom"));
+        assertEquals("false", list.getAttributeNS(ANDROID, "clipToPadding"));
     }
 
     private static Element requireId(String file, String id) throws Exception {

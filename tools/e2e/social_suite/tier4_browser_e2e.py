@@ -59,6 +59,11 @@ def _tmp_file_path(ctx: SuiteContext, name: str, data: bytes) -> Path:
     return path
 
 
+def _open_social_settings(page: Any) -> None:
+    if page.locator("#settings-trigger").count() > 0 and not page.locator("#lang-en-button").first.is_visible():
+        page.click("#settings-trigger")
+
+
 def _social_login(page, recorder, ctx: SuiteContext, role_key: str) -> None:
     page.fill("#login-identifier", ctx.phone(role_key))
     page.fill("#login-password", FIXTURE_PASSWORD)
@@ -142,9 +147,11 @@ def _t4_s1_bilingual_web_social_lifecycle(ctx: SuiteContext) -> None:
                 check(draft["titleVi"] in page.inner_text("#announcement-title"), "VI announcement title missing")
 
                 # Toggle to EN and back to VI
+                _open_social_settings(page)
                 page.click("#lang-en-button")
                 check(page.get_attribute("html", "lang") == "en", "html[lang] did not switch to en")
                 check(draft["titleEn"] in page.inner_text("#announcement-title"), "EN announcement title missing")
+                _open_social_settings(page)
                 page.click("#lang-vi-button")
                 check(page.get_attribute("html", "lang") == "vi", "html[lang] did not switch back to vi")
 
@@ -316,6 +323,7 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
                 check(av_url.startswith("/api/v1/files/"), f"S1b unexpected author avatarUrl: {av_url!r}")
 
                 # Switch to VI and verify that browser login renders the new avatar.
+                _open_social_settings(page)
                 page.click("#lang-vi-button")
                 check("ảnh đã có" not in page.inner_text("#social-lead"), "stale VI lead text")
                 _social_login(page, rec, ctx, "author")
@@ -360,6 +368,7 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
                 ctx.capture_screenshot(page, "social-light-vi.png", full_page=False)
 
                 # Toggle Dark theme via #theme-toggle -> verify persistence & Dark tokens -> capture Dark VI
+                _open_social_settings(page)
                 page.click("#theme-toggle")
                 check(page.get_attribute("html", "data-theme") == "dark", "theme-toggle did not set data-theme=dark")
                 check(page.evaluate("() => localStorage.getItem('social.theme')") == "dark", "theme not persisted in localStorage")
@@ -665,6 +674,7 @@ def _t4_s2_admin_live_control_and_moderation(ctx: SuiteContext) -> None:
                     soc_page.goto(f"{ctx.proxy_base_url}/social/", wait_until="networkidle")
                     soc_page.wait_for_selector("#announcement-card:not([hidden])", timeout=15000)
                     check(vi_title in soc_page.inner_text("#announcement-title"), "published VI title missing on /social/")
+                    _open_social_settings(soc_page)
                     soc_page.click("#lang-en-button")
                     check(en_title in soc_page.inner_text("#announcement-title"), "published EN title missing on /social/")
                     soc_rec.assert_clean("S2 live announcement check")

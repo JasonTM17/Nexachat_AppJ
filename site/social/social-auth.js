@@ -73,6 +73,9 @@ const AUTH_TEXT = {
     errGoogleUnavailable: 'Đăng nhập Google hiện chưa được bật trên máy chủ.',
     errGoogleFailed: 'Không thể xác thực tài khoản Google. Vui lòng thử lại hoặc đăng nhập bằng email.',
     errGoogleEmailInUse: 'Email Google này đã được dùng bởi tài khoản NexaChat khác. Hãy đăng nhập và liên kết Google trong Cài đặt.',
+    errGoogleAlreadyLinked: 'Tài khoản Google này đã liên kết với tài khoản NexaChat khác.',
+    errGoogleNotLinked: 'Tài khoản Google này chưa được liên kết với tài khoản NexaChat nào.',
+    errGooglePasswordRequired: 'Nhập mật khẩu hiện tại để xác nhận.',
     errGoogleCancelled: 'Đã hủy đăng nhập Google.',
     errGooglePopupBlocked: 'Trình duyệt đang chặn cửa sổ bật lên. Hãy cho phép popup rồi thử lại.',
   },
@@ -146,6 +149,9 @@ const AUTH_TEXT = {
     errGoogleUnavailable: 'Google sign-in is currently disabled on the server.',
     errGoogleFailed: 'Could not verify your Google account. Try again or sign in with email.',
     errGoogleEmailInUse: 'This Google email belongs to another NexaChat account. Sign in there to link Google.',
+    errGoogleAlreadyLinked: 'This Google account is already linked to another NexaChat account.',
+    errGoogleNotLinked: 'This Google account is not linked to a NexaChat account yet.',
+    errGooglePasswordRequired: 'Enter your current password to confirm.',
     errGoogleCancelled: 'Google sign-in was cancelled.',
     errGooglePopupBlocked: 'Popup was blocked by the browser. Allow popups and try again.',
   },
@@ -190,7 +196,13 @@ export function extractAuthApiError(error) {
     case 'GOOGLE_EMAIL_IN_USE':
       return { key: 'errGoogleEmailInUse', values: {}, code };
     case 'GOOGLE_ALREADY_LINKED':
+    case 'GOOGLE_ACCOUNT_ALREADY_LINKED':
       return { key: 'errGoogleAlreadyLinked', values: {}, code };
+    case 'GOOGLE_ACCOUNT_NOT_LINKED':
+      return { key: 'errGoogleNotLinked', values: {}, code };
+    case 'NO_PASSWORD_SET':
+    case 'PASSWORD_REQUIRED':
+      return { key: 'errGooglePasswordRequired', values: {}, code };
     case 'LAST_SIGN_IN_METHOD':
       return { key: 'errGoogleLastMethod', values: {}, code };
     case 'WRONG_PASSWORD':
@@ -387,8 +399,21 @@ export function initSocialAuth({
     resetStep2Status: $('reset-step2-status'),
 
     loginGoogleBtn: $('login-google-btn'),
+    loginGoogleDivider: $('login-google-divider'),
     registerGoogleBtn: $('register-google-btn'),
+    registerGoogleDivider: $('register-google-divider'),
     registerGoogleStatus: $('register-google-status'),
+  };
+
+  const syncGoogleVisibility = () => {
+    const configuredClientId = (typeof getGoogleWebClientId === 'function' ? String(getGoogleWebClientId() || '').trim() : '')
+      || readGoogleWebClientId(doc);
+    const available = Boolean(configuredClientId) || typeof acquireGoogleIdToken === 'function';
+    if (els.loginGoogleBtn) els.loginGoogleBtn.hidden = !available;
+    if (els.loginGoogleDivider) els.loginGoogleDivider.hidden = !available;
+    if (els.registerGoogleBtn) els.registerGoogleBtn.hidden = !available;
+    if (els.registerGoogleDivider) els.registerGoogleDivider.hidden = !available;
+    if (els.registerGoogleStatus) els.registerGoogleStatus.hidden = !available;
   };
 
   const t = (key, values = {}) => {
@@ -949,11 +974,13 @@ export function initSocialAuth({
 
   bindPasswordToggles();
   renderMode();
+  syncGoogleVisibility();
 
   return {
     applyLanguage,
     resetFormStates,
     getAuthCopy: (key, values) => t(key, values),
     switchMode,
+    syncGoogleVisibility,
   };
 }
