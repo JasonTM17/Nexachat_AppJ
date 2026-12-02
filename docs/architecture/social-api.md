@@ -51,7 +51,17 @@ shortcuts; these are proxy mappings, not extra Spring controller prefixes:
 | `/api/social/v1/authors/:path*` | `/api/social/v1/authors/:path*` |
 | `/api/social/v1/notes` | `/api/social/v1/notes` |
 | `/api/social/v1/notes/:path*` | `/api/social/v1/notes/:path*` |
+| `/api/social/v1/chat/conversations` | `/api/v1/conversations` |
+| `/api/social/v1/chat/conversations/:path*` | `/api/v1/conversations/:path*` |
+| `/api/social/v1/chat/messages/:path*` | `/api/v1/messages/:path*` |
+| `/api/social/v1/chat/sync` | `/api/v1/sync` |
+| `/api/social/v1/chat/attachments` | `/api/v1/attachments` |
+| `/api/social/v1/chat/attachments/:path*` | `/api/v1/attachments/:path*` |
+| `/api/social/v1/chat/users/search` | `/api/v1/users/search` |
+| `/api/social/v1/chat/contacts` | `/api/v1/contacts` |
 | `/api/v1/files/:path*` | `/api/v1/files/:path*` |
+
+The browser Messenger view also connects over STOMP 1.2 WebSocket to `wss://api.nexachat.io.vn/ws` using the in-memory `Authorization: Bearer <accessToken>` STOMP `CONNECT` frame header (never a URL query parameter), backed by REST delta sync (`POST /api/social/v1/chat/sync`) and inbox reads. Conversations with end-to-end encryption (`e2eeEnabled: true`) display a clear lock notice directing the user to Android because device identity keys stay on-device.
 
 The proxy deliberately does **not** expose a catch-all
 `/api/social/v1/:path*` or `/api/v1/:path*` rewrite. It is limited to the public

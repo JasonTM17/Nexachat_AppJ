@@ -1,0 +1,145 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import {
+  createStompClient,
+  encodeStompFrame,
+  parseStompFrames,
+  resolveDefaultStompUrl,
+} from '../../site/social/social-stomp.js';
+
+test('encodeStompFrame and parseStompFrames round-trip headers, escaped delimiters, and split chunks', () => {
+  const frameA = encodeStompFrame('MESSAGE', {
+    subscription: 'sub-1',
+    destination: '/topic/conversations.abc',
+    'x-meta': 'a:b\\c\nd',
+  }, { ok: true });
+  const frameB = encodeStompFrame('CONNECTED', { version: '1.2', 'heart-beat': '10000,10000' }, '');
+
+  const combined = `\n${frameA}${frameB}`;
+  const mid = combined.indexOf('\0') + 3;
+
+  const first = parseStompFrames(combined.slice(0, mid), '');
+  assert.equal(first.frames.length >= 1, true);
+  const second = parseStompFrames(combined.slice(mid), first.rest);
+  const all = [...first.frames, ...second.frames];
+
+  assert.equal(all.length, 2);
+  assert.equal(all[0].command, 'MESSAGE');
+  assert.equal(all[0].headers['x-meta'], 'a:b\\c\nd');
+  assert.deepEqual(JSON.parse(all[0].body), { ok: true });
+  assert.equal(all[1].command, 'CONNECTED');
+  assert.equal(all[1].headers.version, '1.2');
+});
+
+test('resolveDefaultStompUrl prefers explicit meta tag and defaults to production host on nexachat.io.vn', () => {
+  const withMeta = {
+    querySelector: (sel) => (sel === 'meta[name="nexachat-ws-url"]'
+      ? { getAttribute: () => 'wss://staging.nexachat.io.vn/ws' }
+      : null),
+  };
+  assert.equal(resolveDefaultStompUrl(withMeta, { hostname: 'localhost' }), 'wss://staging.nexachat.io.vn/ws');
+  assert.equal(resolveDefaultStompUrl(null, { hostname: 'nexachat.io.vn' }), 'wss://api.nexachat.io.vn/ws');
+  assert.equal(resolveDefaultStompUrl(null, { hostname: 'localhost' }), '');
+});
+
+test('createStompClient sends Bearer token in CONNECT, subscribes fixed queues + active topic, and routes events', () => {
+  const sockets = [];
+  class MockWebSocket {
+    constructor(url) {
+      this.url = url;
+      this.readyState = 0;
+      this.sent = [];
+      sockets.push(this);
+    }
+    send(data) {
+      this.sent.push(data);
+    }
+    close() {
+      this.readyState = 3;
+      this.onclose?.();
+    }
+  }
+
+  let connectedCount = 0;
+  let disconnectedCount = 0;
+  const inboxEvents = [];
+  const topicEvents = [];
+  const presenceEvents = [];
+  const timers = [];
+
+  const stomp = createStompClient({
+    url: 'wss://api.nexachat.io.vn/ws',
+    getAccessToken: () => 'access-jwt-123',
+    WebSocketImpl: MockWebSocket,
+    setTimer: (fn, ms) => {
+      const id = timers.length + 1;
+      timers.push({ id, fn, ms, cleared: false });
+      return id;
+    },
+    clearTimer: (id) => {
+      const entry = timers.find((t) => t.id === id);
+      if (entry) entry.cleared = true;
+    },
+    setIntervalFn: () => 99,
+    clearIntervalFn: () => {},
+    onConnected: () => { connectedCount += 1; },
+    onDisconnected: () => { disconnectedCount += 1; },
+    onInboxEvent: (ev) => inboxEvents.push(ev),
+    onTopicEvent: (ev) => topicEvents.push(ev),
+    onPresenceEvent: (ev) => presenceEvents.push(ev),
+  });
+
+  assert.equal(stomp.connect(), true);
+  assert.equal(sockets.length, 1);
+  const ws = sockets[0];
+  ws.readyState = 1;
+  ws.onopen();
+
+  const connectFrame = parseStompFrames(ws.sent[0]).frames[0];
+  assert.equal(connectFrame.command, 'CONNECT');
+  assert.equal(connectFrame.headers.Authorization, 'Bearer access-jwt-123');
+  assert.equal(connectFrame.headers.host, 'api.nexachat.io.vn');
+
+  stomp.subscribeConversation('conv-1');
+  ws.onmessage({ data: encodeStompFrame('CONNECTED', { version: '1.2' }, '') });
+  assert.equal(connectedCount, 1);
+  assert.equal(stomp.isConnected(), true);
+
+  const subFrames = ws.sent.slice(1).map((raw) => parseStompFrames(raw).frames[0]);
+  const byDest = new Map(subFrames.map((f) => [f.headers.destination, f.headers.id]));
+  assert.ok(byDest.has('/user/queue/inbox'));
+  assert.ok(byDest.has('/user/queue/presence'));
+  assert.ok(byDest.has('/topic/conversations.conv-1'));
+
+  ws.onmessage({
+    data: encodeStompFrame('MESSAGE', { subscription: byDest.get('/user/queue/inbox') }, { eventType: 'MESSAGE_CREATED', conversationId: 'conv-1' }),
+  });
+  ws.onmessage({
+    data: encodeStompFrame('MESSAGE', { subscription: byDest.get('/user/queue/presence') }, { eventType: 'USER_ONLINE', payload: { userId: 'u2' } }),
+  });
+  ws.onmessage({
+    data: encodeStompFrame('MESSAGE', { subscription: byDest.get('/topic/conversations.conv-1') }, { eventType: 'USER_TYPING', conversationId: 'conv-1', payload: { userId: 'u2' } }),
+  });
+
+  assert.equal(inboxEvents.length, 1);
+  assert.equal(presenceEvents.length, 1);
+  assert.equal(topicEvents.length, 1);
+
+  assert.equal(stomp.sendTyping('conv-1', true), true);
+  assert.equal(stomp.sendRead('conv-1', 12), true);
+  assert.equal(stomp.sendDelivered('conv-1', 12), true);
+  const outbound = ws.sent.slice(-3).map((raw) => parseStompFrames(raw).frames[0]);
+  assert.equal(outbound[0].headers.destination, '/app/conversations/conv-1/typing');
+  assert.deepEqual(JSON.parse(outbound[0].body), { typing: true });
+  assert.equal(outbound[1].headers.destination, '/app/conversations/conv-1/read');
+  assert.deepEqual(JSON.parse(outbound[1].body), { upToSeq: 12 });
+  assert.equal(outbound[2].headers.destination, '/app/conversations/conv-1/delivered');
+
+  ws.close();
+  assert.equal(disconnectedCount, 1);
+  assert.equal(stomp.isConnected(), false);
+  assert.equal(timers.some((t) => !t.cleared && t.ms === 1500), true);
+
+  stomp.disconnect();
+  assert.equal(timers.every((t) => t.cleared), true);
+});

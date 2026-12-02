@@ -130,6 +130,38 @@
       "destination": "https://api.nexachat.io.vn/api/social/v1/notes/:path*"
     },
     {
+      "source": "/api/social/v1/chat/conversations",
+      "destination": "https://api.nexachat.io.vn/api/v1/conversations"
+    },
+    {
+      "source": "/api/social/v1/chat/conversations/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/conversations/:path*"
+    },
+    {
+      "source": "/api/social/v1/chat/messages/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/messages/:path*"
+    },
+    {
+      "source": "/api/social/v1/chat/sync",
+      "destination": "https://api.nexachat.io.vn/api/v1/sync"
+    },
+    {
+      "source": "/api/social/v1/chat/attachments",
+      "destination": "https://api.nexachat.io.vn/api/v1/attachments"
+    },
+    {
+      "source": "/api/social/v1/chat/attachments/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/attachments/:path*"
+    },
+    {
+      "source": "/api/social/v1/chat/users/search",
+      "destination": "https://api.nexachat.io.vn/api/v1/users/search"
+    },
+    {
+      "source": "/api/social/v1/chat/contacts",
+      "destination": "https://api.nexachat.io.vn/api/v1/contacts"
+    },
+    {
       "source": "/api/v1/files/:path*",
       "destination": "https://api.nexachat.io.vn/api/v1/files/:path*"
     },
@@ -241,7 +273,7 @@
       "headers": [
         {
           "key": "Content-Security-Policy",
-          "value": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self'; img-src 'self' blob:; font-src 'self'; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
+          "value": "default-src 'none'; style-src 'self'; script-src 'self'; connect-src 'self' wss://api.nexachat.io.vn; img-src 'self' blob:; font-src 'self'; media-src blob:; base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
         }
       ]
     },

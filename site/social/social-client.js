@@ -328,6 +328,132 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request('/account/identities/google', { method: 'DELETE', body: { password } });
   }
 
+  function getAccessToken() {
+    return session ? session.accessToken : null;
+  }
+
+  function safeSegment(value, name) {
+    const clean = typeof value === 'string' ? value.trim() : '';
+    if (!clean || clean.includes('/') || clean.includes('..') || /\s/.test(clean)) {
+      throw new TypeError(`${name} must be a non-empty identifier`);
+    }
+    return encodeURIComponent(clean);
+  }
+
+  async function listConversations({ limit, cursor, archived } = {}) {
+    const params = new URLSearchParams();
+    if (limit !== undefined && limit !== null) params.set('limit', String(limit));
+    if (cursor) params.set('cursor', String(cursor));
+    if (archived !== undefined && archived !== null) params.set('archived', String(Boolean(archived)));
+    const qs = params.toString();
+    return request(`/chat/conversations${qs ? `?${qs}` : ''}`, { method: 'GET' });
+  }
+
+  async function openDirectConversation(peerUserId) {
+    return request('/chat/conversations/direct', {
+      method: 'POST',
+      body: { peerUserId },
+    });
+  }
+
+  async function listMessages(conversationId, { beforeSeq, afterSeq, limit } = {}) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const params = new URLSearchParams();
+    if (beforeSeq !== undefined && beforeSeq !== null) params.set('beforeSeq', String(beforeSeq));
+    if (afterSeq !== undefined && afterSeq !== null) params.set('afterSeq', String(afterSeq));
+    if (limit !== undefined && limit !== null) params.set('limit', String(limit));
+    const qs = params.toString();
+    return request(`/chat/conversations/${conv}/messages${qs ? `?${qs}` : ''}`, { method: 'GET' });
+  }
+
+  async function sendMessage(conversationId, { clientMessageId, type = 'TEXT', content = '', replyToId = null, attachmentIds = [] } = {}) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const payload = { clientMessageId, type, content };
+    if (replyToId) payload.replyToId = replyToId;
+    if (Array.isArray(attachmentIds) && attachmentIds.length) payload.attachmentIds = attachmentIds;
+    return request(`/chat/conversations/${conv}/messages`, {
+      method: 'POST',
+      body: payload,
+    });
+  }
+
+  async function editMessage(conversationId, messageId, content) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const msg = safeSegment(messageId, 'messageId');
+    return request(`/chat/conversations/${conv}/messages/${msg}`, {
+      method: 'PATCH',
+      body: { content },
+    });
+  }
+
+  async function deleteMessage(conversationId, messageId) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const msg = safeSegment(messageId, 'messageId');
+    return request(`/chat/conversations/${conv}/messages/${msg}`, { method: 'DELETE' });
+  }
+
+  async function markConversationRead(conversationId, upToSeq) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    return request(`/chat/conversations/${conv}/read`, {
+      method: 'POST',
+      body: { upToSeq },
+    });
+  }
+
+  async function markConversationDelivered(conversationId, upToSeq) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    return request(`/chat/conversations/${conv}/delivered`, {
+      method: 'POST',
+      body: { upToSeq },
+    });
+  }
+
+  async function setMessageReaction(messageId, emoji, active) {
+    const msg = safeSegment(messageId, 'messageId');
+    const encodedEmoji = encodeURIComponent(String(emoji || '').trim());
+    if (!encodedEmoji) {
+      throw new TypeError('emoji is required');
+    }
+    return request(`/chat/messages/${msg}/reactions/${encodedEmoji}`, {
+      method: active ? 'PUT' : 'DELETE',
+    });
+  }
+
+  async function syncChatDelta({ since, conversations } = {}) {
+    const body = { conversations: Array.isArray(conversations) ? conversations : [] };
+    if (since) body.since = since;
+    return request('/chat/sync', { method: 'POST', body });
+  }
+
+  async function uploadChatAttachment(fileOrForm, { width, height } = {}) {
+    let form;
+    if (typeof FormData !== 'undefined' && fileOrForm instanceof FormData) {
+      form = fileOrForm;
+    } else {
+      form = new FormData();
+      form.append('file', fileOrForm);
+      if (Number.isInteger(width) && width > 0) form.append('width', String(width));
+      if (Number.isInteger(height) && height > 0) form.append('height', String(height));
+    }
+    return request('/chat/attachments', { method: 'POST', body: form });
+  }
+
+  async function fetchChatAttachmentBlob(attachmentIdOrPath, { signal } = {}) {
+    const raw = String(attachmentIdOrPath || '').trim();
+    const match = raw.match(/^\/api\/(?:social\/v1\/chat|v1)\/attachments\/([^/?#]+?)(?:\/content)?$/);
+    const id = safeSegment(match ? match[1] : raw, 'attachmentId');
+    return request(`/chat/attachments/${id}/content`, { method: 'GET', signal, asBlob: true });
+  }
+
+  async function searchChatUsers(q) {
+    const params = new URLSearchParams({ q: String(q || '').trim() });
+    return request(`/chat/users/search?${params.toString()}`, { method: 'GET' });
+  }
+
+  async function listChatContacts() {
+    return request('/chat/contacts', { method: 'GET' });
+  }
+
   async function refreshAccess(capturedAccessToken, activeGeneration) {
     assertFresh(activeGeneration);
     if (session.accessToken !== capturedAccessToken) {
@@ -510,5 +636,20 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     requestGoogleLinkNonce,
     linkGoogle,
     unlinkGoogle,
+    getAccessToken,
+    listConversations,
+    openDirectConversation,
+    listMessages,
+    sendMessage,
+    editMessage,
+    deleteMessage,
+    markConversationRead,
+    markConversationDelivered,
+    setMessageReaction,
+    syncChatDelta,
+    uploadChatAttachment,
+    fetchChatAttachmentBlob,
+    searchChatUsers,
+    listChatContacts,
   };
 }

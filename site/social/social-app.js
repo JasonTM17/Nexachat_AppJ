@@ -3,6 +3,7 @@ import { initSocialNotes } from './social-notes.js';
 import { initShortVideos, shortVideo } from './social-short-videos.js';
 import { initSocialAuth } from './social-auth.js';
 import { initSocialAccount } from './social-account.js';
+import { initSocialChat } from './social-chat.js';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   ALLOWED_VIDEO_MIME_TYPES,
@@ -151,6 +152,22 @@ const TEXT = {
     settingsTheme: 'Giao diện',
     themeDark: 'Tối',
     themeLight: 'Sáng',
+    navFeed: 'Bảng tin',
+    navMessages: 'Tin nhắn',
+    navShorts: 'Video ngắn',
+    messageAuthor: 'Nhắn tin',
+    chatInboxHeading: 'Tin nhắn',
+    chatNewChat: 'Nhắn mới',
+    chatFilterAll: 'Tất cả',
+    chatFilterUnread: 'Chưa đọc',
+    chatEmptyHeading: 'Chọn một cuộc trò chuyện',
+    chatEmptyBody: 'Tin nhắn được đồng bộ tức thì với ứng dụng NexaChat trên điện thoại.',
+    chatBackToInbox: 'Hộp thư',
+    chatLoadOlder: 'Tải tin nhắn cũ hơn',
+    chatAttach: 'Đính kèm',
+    chatSend: 'Gửi',
+    chatCancel: 'Hủy',
+    chatRemoveAttachment: 'Gỡ tệp',
     locale: 'vi-VN',
   },
   en: {
@@ -285,6 +302,22 @@ const TEXT = {
     settingsTheme: 'Appearance',
     themeDark: 'Dark',
     themeLight: 'Light',
+    navFeed: 'Feed',
+    navMessages: 'Messages',
+    navShorts: 'Short videos',
+    messageAuthor: 'Message',
+    chatInboxHeading: 'Messages',
+    chatNewChat: 'New chat',
+    chatFilterAll: 'All',
+    chatFilterUnread: 'Unread',
+    chatEmptyHeading: 'Select a conversation',
+    chatEmptyBody: 'Messages stay synchronized live with your NexaChat mobile app.',
+    chatBackToInbox: 'Inbox',
+    chatLoadOlder: 'Load older messages',
+    chatAttach: 'Attach',
+    chatSend: 'Send',
+    chatCancel: 'Cancel',
+    chatRemoveAttachment: 'Remove file',
     locale: 'en-US',
   },
 };
@@ -297,9 +330,13 @@ let notesPanel = null;
 let shortVideos = null;
 let socialAuth = null;
 let socialAccount = null;
+let socialChat = null;
 let els = {};
 let lang = 'vi';
 let account = null;
+let activeWorkspaceView = 'feed';
+let chatUnreadCount = 0;
+let pendingHashChat = null;
 let posts = [];
 let nextCursor = null;
 let feedLoading = false;
@@ -399,6 +436,57 @@ function postIdFromHash(hash) {
   return match ? match[1].toLowerCase() : null;
 }
 
+function chatTargetFromHash(hash) {
+  if (typeof hash !== 'string') return null;
+  if (hash === '#chat') return { open: true, conversationId: null };
+  const match = hash.match(/^#chat\/([0-9a-f]{8}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{4}-[0-9a-f]{12})$/i);
+  if (match) return { open: true, conversationId: match[1].toLowerCase() };
+  return null;
+}
+
+function updateChatUnreadChrome(count) {
+  chatUnreadCount = Math.max(0, Number(count || 0));
+  const label = chatUnreadCount > 99 ? '99+' : String(chatUnreadCount);
+  const hasUnread = chatUnreadCount > 0;
+  if (els.chatUnreadBadge) {
+    els.chatUnreadBadge.textContent = label;
+    els.chatUnreadBadge.hidden = !hasUnread;
+  }
+  if (els.headerChatBadge) {
+    els.headerChatBadge.textContent = label;
+    els.headerChatBadge.hidden = !hasUnread;
+  }
+  if (env?.document) {
+    env.document.title = hasUnread ? `(${label}) ${t('title')}` : t('title');
+  }
+}
+
+function applyWorkspaceViewChrome() {
+  const member = surfaceState === 'enabled' && Boolean(account);
+  const isChat = member && activeWorkspaceView === 'chat';
+  if (els.headerNavTabs) els.headerNavTabs.hidden = !member;
+  if (els.headerChatBtn) els.headerChatBtn.hidden = !member;
+  if (els.navTabFeed) {
+    els.navTabFeed.classList.toggle('is-active', !isChat);
+    els.navTabFeed.setAttribute('aria-pressed', String(!isChat));
+  }
+  if (els.navTabChat) {
+    els.navTabChat.classList.toggle('is-active', isChat);
+    els.navTabChat.setAttribute('aria-pressed', String(isChat));
+  }
+  if (els.navTabShorts) {
+    els.navTabShorts.hidden = !(member && featureConfig?.shortVideosVisible !== false);
+  }
+  if (els.workspace) {
+    els.workspace.dataset.activeView = isChat ? 'chat' : 'feed';
+  }
+  if (els.feedControls) els.feedControls.hidden = !member || isChat;
+  if (els.composer) els.composer.hidden = !member || isChat;
+  if (els.contextPanel) els.contextPanel.hidden = !member || isChat;
+  if (els.workspaceStream) els.workspaceStream.hidden = !member || isChat;
+  if (els.feedPanel) els.feedPanel.hidden = !member || isChat;
+}
+
 function scrollToLinkedPost() {
   if (!pendingHashPostId || !els.feedList) {
     return;
@@ -427,6 +515,7 @@ function applySurfaceState() {
   const loading = surfaceState === 'loading';
   notesPanel.setEnabled(member);
   shortVideos.setEnabled(member && featureConfig?.shortVideosVisible !== false);
+  socialChat?.setEnabled(member);
   els.welcome.hidden = member;
   els.welcomeLoading.hidden = !loading;
   els.workspace.hidden = !member;
@@ -435,6 +524,7 @@ function applySurfaceState() {
   els.session.hidden = !member;
   els.composer.hidden = !member;
   els.feedPanel.hidden = !member;
+  applyWorkspaceViewChrome();
   if (!enabled) {
     if (surfaceState === 'disabled') {
       editingPosts.clear();
@@ -597,6 +687,8 @@ function applyLanguage() {
   shortVideos.setLanguage(lang);
   socialAuth?.applyLanguage(lang);
   socialAccount?.applyLanguage(lang);
+  socialChat?.setLanguage(lang);
+  updateChatUnreadChrome(chatUnreadCount);
   applyVideoGate();
   for (const node of env.document.querySelectorAll('[data-i18n]')) {
     node.textContent = t(node.dataset.i18n);
@@ -1135,6 +1227,7 @@ function setSignedIn(user, options = {}) {
   account = user;
   applySurfaceState();
   socialAccount?.setSignedIn(user, options);
+  socialChat?.setSignedIn(user);
   els.refreshButton.hidden = false;
   updateUserIdentityChrome();
   els.loginIdentifier.value = '';
@@ -1142,12 +1235,20 @@ function setSignedIn(user, options = {}) {
   setStatus(els.loginStatus, '');
   setStatus(els.feedStatus, '');
   applyLanguage();
+  if (pendingHashChat?.open) {
+    const convId = pendingHashChat.conversationId || null;
+    pendingHashChat = null;
+    socialChat?.setActiveView('chat', { initialConversationId: convId });
+  }
 }
 
 function clearSocialState() {
   uiEpoch += 1;
   account = null;
+  activeWorkspaceView = 'feed';
+  pendingHashChat = null;
   socialAccount?.clear();
+  socialChat?.clear();
   socialAuth?.resetFormStates();
   posts = [];
   nextCursor = null;
@@ -2685,6 +2786,9 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl) {
   els.authorDialogTitle.textContent = fallbackName;
   els.authorDialogCount.textContent = t('loading');
   els.authorDialogFilter.hidden = true;
+  if (els.authorDialogMessage) {
+    els.authorDialogMessage.hidden = true;
+  }
   setStatus(els.authorDialogStatus, '');
 
   if (!els.authorDialog.open && typeof els.authorDialog.showModal === 'function') {
@@ -2708,6 +2812,10 @@ async function openAuthorProfile(authorId, fallbackName, triggerEl) {
       ? t('authorPostCountOne')
       : t('authorPostCount', { count });
     els.authorDialogFilter.hidden = false;
+    if (els.authorDialogMessage) {
+      const targetUserId = profile.userId || authorId;
+      els.authorDialogMessage.hidden = !targetUserId || targetUserId === account.id;
+    }
   } catch (error) {
     if (epoch !== uiEpoch || seq !== authorDialogSeq) {
       return;
@@ -3100,6 +3208,10 @@ function clearSearch() {
 export function initSocialApp(overrides = {}) {
   notesPanel?.setEnabled(false);
   shortVideos?.setEnabled(false);
+  socialChat?.clear();
+  activeWorkspaceView = 'feed';
+  chatUnreadCount = 0;
+  pendingHashChat = null;
   initialRestoreAttempted = false;
   surfaceState = 'loading';
   featureConfig = null;
@@ -3165,7 +3277,38 @@ export function initSocialApp(overrides = {}) {
       }
     },
   });
+  socialChat = initSocialChat({
+    document: env.document,
+    window: env.window,
+    client,
+    stompFactory: overrides.stompFactory,
+    makeAvatar: createAvatarNode,
+    makeId: () => env.crypto.randomUUID(),
+    URLImpl: env.URL,
+    FormDataImpl: env.FormData,
+    WebSocketImpl: overrides.WebSocket || (env.window && env.window.WebSocket),
+    onUnreadChange: updateChatUnreadChrome,
+    onViewChange: (view) => {
+      activeWorkspaceView = view;
+      applyWorkspaceViewChrome();
+      if (view === 'feed' && env.window?.location?.hash?.startsWith('#chat')) {
+        env.window.location.hash = lang === 'en' ? '#lang-en' : '';
+      }
+    },
+    onSessionExpired: expireSession,
+  });
   els = {
+    headerNavTabs: $('header-nav-tabs'),
+    navTabFeed: $('nav-tab-feed'),
+    navTabChat: $('nav-tab-chat'),
+    navTabShorts: $('nav-tab-shorts'),
+    chatUnreadBadge: $('chat-unread-badge'),
+    headerChatBtn: $('header-chat-btn'),
+    headerChatBadge: $('header-chat-badge'),
+    feedControls: $('feed-controls'),
+    contextPanel: $('context-panel'),
+    workspaceStream: $('workspace-stream'),
+    authorDialogMessage: $('author-dialog-message'),
     settingsDisclosure: $('settings-disclosure'),
     settingsTrigger: $('settings-trigger'),
     viButton: $('lang-vi-button'),
@@ -3246,6 +3389,7 @@ export function initSocialApp(overrides = {}) {
   authorFilter = null;
   focusedPostId = null;
   pendingHashPostId = postIdFromHash(env.window && env.window.location && env.window.location.hash);
+  pendingHashChat = chatTargetFromHash(env.window && env.window.location && env.window.location.hash);
   commentsState = new Map();
   commentDrafts = new Map();
   cardStatuses = new Map();
@@ -3298,9 +3442,21 @@ export function initSocialApp(overrides = {}) {
   if (env.window && typeof env.window.addEventListener === 'function') {
     env.window.addEventListener('hashchange', () => {
       const nextHash = env.window.location.hash;
+      const hashChat = chatTargetFromHash(nextHash);
+      if (hashChat) {
+        if (account) {
+          socialChat?.setActiveView('chat', { initialConversationId: hashChat.conversationId });
+        } else {
+          pendingHashChat = hashChat;
+        }
+        return;
+      }
       const hashPostId = postIdFromHash(nextHash);
       if (hashPostId) {
         pendingHashPostId = hashPostId;
+        if (account && activeWorkspaceView === 'chat') {
+          socialChat?.setActiveView('feed');
+        }
         if (account && posts.length) {
           scrollToLinkedPost();
         }
@@ -3316,13 +3472,29 @@ export function initSocialApp(overrides = {}) {
       notesPanel.setForeground(false);
       notesPanel.clear();
       shortVideos.clear();
+      socialChat?.setForeground(false);
     });
     env.window.addEventListener('pageshow', (event) => {
       if (event.persisted && !env.document.hidden) {
-        void bootstrapConfig().then(() => notesPanel.setForeground(true));
+        void bootstrapConfig().then(() => {
+          notesPanel.setForeground(true);
+          socialChat?.setForeground(true);
+        });
       }
     });
   }
+  els.navTabFeed?.addEventListener('click', () => {
+    socialChat?.setActiveView('feed');
+  });
+  els.navTabChat?.addEventListener('click', () => {
+    socialChat?.setActiveView('chat');
+  });
+  els.headerChatBtn?.addEventListener('click', () => {
+    socialChat?.setActiveView('chat');
+  });
+  els.navTabShorts?.addEventListener('click', () => {
+    $('shorts-button')?.click?.();
+  });
   els.loginForm.addEventListener('submit', (event) => void signIn(event));
   els.loginIdentifier.addEventListener('input', () => {
     els.loginIdentifier.removeAttribute('aria-invalid');
@@ -3392,6 +3564,13 @@ export function initSocialApp(overrides = {}) {
   });
   if (els.authorDialog) {
     els.authorDialogClose.addEventListener('click', closeAuthorDialog);
+    els.authorDialogMessage?.addEventListener('click', () => {
+      const targetUserId = authorDialogProfile?.userId;
+      closeAuthorDialog();
+      if (targetUserId) {
+        void socialChat?.openDirectWithUser(targetUserId);
+      }
+    });
     els.authorDialogFilter.addEventListener('click', () => void applyAuthorFilter(authorDialogProfile));
     els.authorDialog.addEventListener('cancel', () => {
       authorDialogSeq += 1;
@@ -3417,9 +3596,13 @@ export function initSocialApp(overrides = {}) {
     if (env.document.hidden) {
       notesPanel.setForeground(false);
       shortVideos.clear();
+      socialChat?.setForeground(false);
     } else {
       void bootstrapConfig().then(() => {
-        if (!env.document.hidden) notesPanel.setForeground(true);
+        if (!env.document.hidden) {
+          notesPanel.setForeground(true);
+          socialChat?.setForeground(true);
+        }
       });
     }
   });

@@ -500,6 +500,14 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
         ("/api/social/v1/authors/:path*", "https://api.nexachat.io.vn/api/social/v1/authors/:path*"),
         ("/api/social/v1/notes", "https://api.nexachat.io.vn/api/social/v1/notes"),
         ("/api/social/v1/notes/:path*", "https://api.nexachat.io.vn/api/social/v1/notes/:path*"),
+        ("/api/social/v1/chat/conversations", "https://api.nexachat.io.vn/api/v1/conversations"),
+        ("/api/social/v1/chat/conversations/:path*", "https://api.nexachat.io.vn/api/v1/conversations/:path*"),
+        ("/api/social/v1/chat/messages/:path*", "https://api.nexachat.io.vn/api/v1/messages/:path*"),
+        ("/api/social/v1/chat/sync", "https://api.nexachat.io.vn/api/v1/sync"),
+        ("/api/social/v1/chat/attachments", "https://api.nexachat.io.vn/api/v1/attachments"),
+        ("/api/social/v1/chat/attachments/:path*", "https://api.nexachat.io.vn/api/v1/attachments/:path*"),
+        ("/api/social/v1/chat/users/search", "https://api.nexachat.io.vn/api/v1/users/search"),
+        ("/api/social/v1/chat/contacts", "https://api.nexachat.io.vn/api/v1/contacts"),
     }
     expected_files_rewrite = (
         "/api/v1/files/:path*",
@@ -637,7 +645,7 @@ def test_vercel_headers(vercel_data):
         "default-src 'none'",
         "style-src 'self'",
         "script-src 'self'",
-        "connect-src 'self'",
+        "connect-src 'self' wss://api.nexachat.io.vn",
         "img-src 'self' blob:",
         "media-src blob:",
         "base-uri 'none'",
@@ -777,6 +785,8 @@ def test_no_external_urls():
                     if rel_path == DOWNLOAD_SCRIPT and m in (OFFICIAL_RELEASES_URL, OFFICIAL_LATEST_RELEASE_API_URL):
                         continue
                     if rel_path == os.path.join("social", "social-auth.js") and m == "https://accounts.google.com/o/oauth2/v2/auth":
+                        continue
+                    if rel_path == os.path.join("social", "social-stomp.js") and m == "wss://api.nexachat.io.vn/ws":
                         continue
                     if m == SUPPORT_ISSUES_URL:
                         continue
