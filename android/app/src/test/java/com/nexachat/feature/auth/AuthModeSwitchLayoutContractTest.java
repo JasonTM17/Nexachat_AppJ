@@ -66,18 +66,9 @@ public final class AuthModeSwitchLayoutContractTest {
                     "0dp", androidAttr(button, "layout_width"));
             assertEquals(layout + "#" + id + " must share the track equally",
                     "1", androidAttr(button, "layout_weight"));
-            assertEquals(layout + "#" + id + " must stay on one line",
-                    "1", androidAttr(button, "maxLines"));
-            assertEquals(layout + "#" + id + " must ellipsize only after autosizing",
-                    "end", androidAttr(button, "ellipsize"));
-            assertEquals(layout + "#" + id + " must autosize uniformly",
-                    "uniform", androidAttr(button, "autoSizeTextType"));
-            assertEquals(layout + "#" + id + " autosize minimum",
-                    "11sp", androidAttr(button, "autoSizeMinTextSize"));
-            assertEquals(layout + "#" + id + " autosize maximum",
-                    "14sp", androidAttr(button, "autoSizeMaxTextSize"));
-            assertEquals(layout + "#" + id + " autosize step",
-                    "1sp", androidAttr(button, "autoSizeStepGranularity"));
+            assertEquals("Labels must wrap at large font scales", "false", androidAttr(button, "singleLine"));
+            assertEquals("Both choices must fill the taller row", "match_parent", androidAttr(button, "layout_height"));
+            assertEquals("Labels must use the selected font scale", "14sp", androidAttr(button, "textSize"));
             assertEquals(layout + "#" + id + " start padding",
                     "12dp", androidAttr(button, "paddingStart"));
             assertEquals(layout + "#" + id + " end padding",
