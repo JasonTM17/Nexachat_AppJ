@@ -1430,6 +1430,7 @@ public final class MessageBubbleBinder {
                             ? com.google.android.material.R.attr.colorOnSecondaryContainer
                             : com.google.android.material.R.attr.colorOnSurfaceVariant));
             view.setChipStrokeWidth(0f);
+            view.setElevation(root.getResources().getDisplayMetrics().density * 1.5f);
             view.setChipBackgroundColorResource(
                     mineReaction ? R.color.colorSecondaryContainer : R.color.colorSurfaceContainerHigh
             );

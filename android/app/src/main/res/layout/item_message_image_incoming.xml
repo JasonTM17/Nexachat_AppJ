@@ -67,6 +67,14 @@
         </FrameLayout>
         <TextView android:id="@+id/fileName" android:layout_width="wrap_content" android:layout_height="wrap_content" app:drawableStartCompat="@drawable/ic_description" android:drawablePadding="10dp" app:drawableTint="?attr/colorPrimary" android:gravity="center_vertical" android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="?attr/colorOnSurface" android:visibility="gone"/>
         <TextView android:id="@+id/systemLabel" android:layout_width="wrap_content" android:layout_height="wrap_content" android:textAppearance="?attr/textAppearanceBodySmall" android:textColor="?attr/colorOnSurfaceVariant" android:visibility="gone"/>
-        <include android:id="@+id/reactionsRow" layout="@layout/include_message_reactions_row"/>
     </LinearLayout>
+    <include
+        android:id="@+id/reactionsRow"
+        layout="@layout/include_message_reactions_row"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_marginStart="@dimen/space_xs"
+        android:layout_marginTop="-6dp"
+        app:layout_constraintStart_toStartOf="@id/bubbleContainer"
+        app:layout_constraintTop_toBottomOf="@id/bubbleContainer" />
 </androidx.constraintlayout.widget.ConstraintLayout>

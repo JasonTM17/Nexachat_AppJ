@@ -65,6 +65,7 @@
                 android:layout_height="wrap_content"
                 android:layout_gravity="center_horizontal"
                 android:layout_marginTop="@dimen/space_sm"
+                android:gravity="center"
                 android:minHeight="@dimen/min_touch_target"
                 android:minWidth="@dimen/min_touch_target"
                 android:textAppearance="?attr/textAppearanceHeadlineSmall"
@@ -98,7 +99,7 @@
                     android:foreground="?attr/selectableItemBackground"
                     android:minHeight="@dimen/min_touch_target"
                     android:visibility="gone"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainer"
                     app:cardCornerRadius="@dimen/corner_xl"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">
@@ -146,7 +147,7 @@
                     android:focusable="true"
                     android:foreground="?attr/selectableItemBackground"
                     android:minHeight="@dimen/min_touch_target"
-                    app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+                    app:cardBackgroundColor="?attr/colorSurfaceContainer"
                     app:cardCornerRadius="@dimen/corner_xl"
                     app:cardElevation="0dp"
                     app:strokeWidth="0dp">
@@ -251,18 +252,21 @@
         android:id="@+id/loadingState"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone" />
+        android:visibility="gone"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
     <com.nexachat.core.ui.components.ErrorStateView
         android:id="@+id/errorState"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone" />
+        android:visibility="gone"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
     <com.nexachat.core.ui.components.EmptyStateView
         android:id="@+id/emptyState"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:visibility="gone" />
+        android:visibility="gone"
+        app:layout_behavior="@string/appbar_scrolling_view_behavior" />
 
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

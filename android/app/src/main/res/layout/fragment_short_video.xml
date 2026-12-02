@@ -174,19 +174,46 @@
                     android:visibility="gone" />
 
                 <LinearLayout
+                    android:id="@+id/clipStatusContainer"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:baselineAligned="false"
-                    android:gravity="center_vertical"
-                    android:orientation="horizontal">
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:paddingVertical="@dimen/space_sm">
+
+                    <FrameLayout
+                        android:id="@+id/clipEmptyIcon"
+                        android:layout_width="64dp"
+                        android:layout_height="64dp"
+                        android:layout_marginBottom="@dimen/space_md"
+                        android:background="@drawable/bg_media_play_button"
+                        android:importantForAccessibility="no"
+                        android:visibility="gone">
+
+                        <ImageView
+                            android:layout_width="32dp"
+                            android:layout_height="32dp"
+                            android:layout_gravity="center"
+                            android:importantForAccessibility="no"
+                            android:src="@drawable/ic_play_arrow"
+                            app:tint="@color/nexa_on_media_meta" />
+                    </FrameLayout>
+
+                    <ProgressBar
+                        android:id="@+id/clipStatusProgress"
+                        android:layout_width="@dimen/loading_indicator_size"
+                        android:layout_height="@dimen/loading_indicator_size"
+                        android:layout_marginBottom="@dimen/space_md"
+                        android:contentDescription="@string/loading_status"
+                        android:indeterminateTint="@color/nexa_on_media_meta"
+                        android:visibility="gone" />
 
                     <TextView
                         android:id="@+id/clipStatus"
-                        android:layout_width="0dp"
+                        android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:layout_marginEnd="@dimen/space_sm"
-                        android:layout_weight="1"
                         android:accessibilityLiveRegion="polite"
+                        android:gravity="center"
                         android:textAppearance="?attr/textAppearanceBodyMedium"
                         android:textColor="@color/nexa_on_media_meta" />
 
@@ -195,6 +222,7 @@
                         style="@style/Widget.NexaChat.Button.Tonal"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
+                        android:layout_marginTop="@dimen/space_md"
                         android:text="@string/action_retry"
                         android:visibility="gone" />
                 </LinearLayout>

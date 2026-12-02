@@ -191,21 +191,29 @@ public class SettingsRowView extends LinearLayout {
     public void setDestructive(boolean destructive) {
         if (!destructive) return;
         Context ctx = getContext();
+        TypedValue onErrorContainerVal = new TypedValue();
+        ctx.getTheme().resolveAttribute(
+                com.google.android.material.R.attr.colorOnErrorContainer, onErrorContainerVal, true);
+        int onErrorColor = onErrorContainerVal.data;
+
         TypedValue errorColorVal = new TypedValue();
         ctx.getTheme().resolveAttribute(com.google.android.material.R.attr.colorError, errorColorVal, true);
-        int errorColor = errorColorVal.data;
+        int errorTint = androidx.core.graphics.ColorUtils.setAlphaComponent(errorColorVal.data, 32);
 
         if (titleView != null) {
-            titleView.setTextColor(errorColor);
+            titleView.setTextColor(onErrorColor);
         }
         if (iconTileView != null) {
-            iconTileView.setBackgroundResource(R.drawable.bg_settings_tile_error);
+            android.graphics.drawable.GradientDrawable tileBg = new android.graphics.drawable.GradientDrawable();
+            tileBg.setShape(android.graphics.drawable.GradientDrawable.OVAL);
+            tileBg.setColor(errorTint);
+            iconTileView.setBackground(tileBg);
         }
         if (iconView != null) {
-            ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(errorColor));
+            ImageViewCompat.setImageTintList(iconView, ColorStateList.valueOf(onErrorColor));
         }
         if (chevronView != null) {
-            ImageViewCompat.setImageTintList(chevronView, ColorStateList.valueOf(errorColor));
+            ImageViewCompat.setImageTintList(chevronView, ColorStateList.valueOf(onErrorColor));
         }
     }
 

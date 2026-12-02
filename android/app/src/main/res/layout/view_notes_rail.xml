@@ -3,8 +3,8 @@
     android:layout_width="match_parent"
     android:layout_height="wrap_content"
     android:orientation="vertical"
-    android:paddingTop="@dimen/space_sm"
-    android:paddingBottom="@dimen/space_sm"
+    android:paddingTop="@dimen/space_xs"
+    android:paddingBottom="@dimen/space_xs"
     android:visibility="gone">
 
     <TextView
@@ -15,8 +15,8 @@
         android:layout_marginBottom="@dimen/space_xs"
         android:accessibilityHeading="true"
         android:text="@string/notes_title"
-        android:textAppearance="?attr/textAppearanceTitleSmall"
-        android:textColor="?attr/colorOnSurface" />
+        android:textAppearance="?attr/textAppearanceLabelLarge"
+        android:textColor="?attr/colorOnSurfaceVariant" />
 
     <HorizontalScrollView
         android:id="@+id/notesScroll"

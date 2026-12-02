@@ -57,12 +57,26 @@ public final class MediaPickerSheetFragment extends NexaBottomSheetFragment {
         if (sheet == null) {
             return;
         }
-        sheet.pickVisualRow.setOnClickListener(v ->
+        sheet.pickVisualRow.setOnClickListener(v -> {
+            try {
                 visualPicker.launch(new PickVisualMediaRequest.Builder()
                         .setMediaType(ActivityResultContracts.PickVisualMedia.ImageAndVideo.INSTANCE)
-                        .build()));
-        sheet.pickDocumentRow.setOnClickListener(v ->
-                documentPicker.launch(com.nexachat.data.AttachmentRepository.UPLOAD_ALLOWED_MIMES));
+                        .build());
+            } catch (android.content.ActivityNotFoundException ignored) {
+                android.widget.Toast.makeText(
+                        requireContext(), com.nexachat.R.string.error_attachment_open,
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
+        sheet.pickDocumentRow.setOnClickListener(v -> {
+            try {
+                documentPicker.launch(com.nexachat.data.AttachmentRepository.UPLOAD_ALLOWED_MIMES);
+            } catch (android.content.ActivityNotFoundException ignored) {
+                android.widget.Toast.makeText(
+                        requireContext(), com.nexachat.R.string.error_attachment_open,
+                        android.widget.Toast.LENGTH_SHORT).show();
+            }
+        });
     }
 
     private void deliverVisual(@Nullable Uri uri) {

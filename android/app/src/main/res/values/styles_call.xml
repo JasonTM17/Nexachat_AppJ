@@ -31,8 +31,8 @@
     </style>
 
     <style name="Widget.NexaChat.CallControl" parent="Widget.NexaChat.Button.Icon">
-        <item name="android:layout_width">@dimen/min_touch_target</item>
-        <item name="android:layout_height">@dimen/min_touch_target</item>
+        <item name="android:layout_width">52dp</item>
+        <item name="android:layout_height">52dp</item>
         <item name="android:layout_marginHorizontal">@dimen/space_xs</item>
         <item name="android:minWidth">@dimen/min_touch_target</item>
         <item name="android:minHeight">@dimen/min_touch_target</item>
@@ -46,6 +46,7 @@
         <item name="iconPadding">0dp</item>
         <item name="iconSize">24dp</item>
         <item name="iconTint">@color/call_icon_on_control</item>
+        <item name="shapeAppearance">@style/ShapeAppearance.NexaChat.Full</item>
     </style>
 
     <!-- The call scene is always dark; dialog actions use a light plum so they stay legible. -->

@@ -788,14 +788,17 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
         if (audioManager == null) return;
         CallAudioRoutePolicy.Route route = CallAudioRoutePolicy.routeFor(speakerOn);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-            int targetType = route == CallAudioRoutePolicy.Route.SPEAKER
-                    ? AudioDeviceInfo.TYPE_BUILTIN_SPEAKER
-                    : AudioDeviceInfo.TYPE_BUILTIN_EARPIECE;
-            for (AudioDeviceInfo device : audioManager.getAvailableCommunicationDevices()) {
-                if (device.getType() == targetType) {
-                    audioManager.setCommunicationDevice(device);
-                    return;
+            if (route == CallAudioRoutePolicy.Route.SPEAKER) {
+                for (AudioDeviceInfo device : audioManager.getAvailableCommunicationDevices()) {
+                    if (device.getType() == AudioDeviceInfo.TYPE_BUILTIN_SPEAKER) {
+                        audioManager.setCommunicationDevice(device);
+                        return;
+                    }
                 }
+            } else {
+                // Release explicit speaker override so Android routes to connected
+                // Bluetooth/USB/wired headsets automatically, falling back to earpiece.
+                audioManager.clearCommunicationDevice();
             }
         } else {
             setLegacySpeakerRoute(route == CallAudioRoutePolicy.Route.SPEAKER);
@@ -819,9 +822,20 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
                 }
             }
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.S) {
-                if (previousCommunicationDevice == null) audioManager.clearCommunicationDevice();
-                else audioManager.setCommunicationDevice(previousCommunicationDevice);
-                previousCommunicationDevice = null;
+                try {
+                    if (previousCommunicationDevice == null) {
+                        audioManager.clearCommunicationDevice();
+                    } else {
+                        audioManager.setCommunicationDevice(previousCommunicationDevice);
+                    }
+                } catch (RuntimeException ignored) {
+                    // Previous headset may have disconnected mid-call; still clear route and restore audio mode.
+                    try {
+                        audioManager.clearCommunicationDevice();
+                    } catch (RuntimeException ignoredClear) { }
+                } finally {
+                    previousCommunicationDevice = null;
+                }
             } else {
                 restoreLegacySpeakerRoute();
             }

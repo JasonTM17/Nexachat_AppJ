@@ -1,13 +1,9 @@
 <?xml version="1.0" encoding="utf-8"?>
-<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+<LinearLayout xmlns:android="http://schemas.android.com/apk/res/android"
     xmlns:app="http://schemas.android.com/apk/res-auto"
     android:layout_width="match_parent"
     android:layout_height="match_parent"
-    android:background="?android:attr/colorBackground">
-
-<LinearLayout
-    android:layout_width="match_parent"
-    android:layout_height="match_parent"
+    android:background="?android:attr/colorBackground"
     android:orientation="vertical">
 
         <com.google.android.material.appbar.MaterialToolbar
@@ -20,12 +16,16 @@
             app:navigationIcon="@drawable/ic_arrow_back"
             app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
 
+<FrameLayout
+    android:layout_width="match_parent"
+    android:layout_height="0dp"
+    android:layout_weight="1">
+
 <androidx.core.widget.NestedScrollView
     android:id="@+id/profileScroll"
     android:contentDescription="@string/cd_clickable_scrollable_content"
     android:layout_width="match_parent"
-    android:layout_height="0dp"
-    android:layout_weight="1">
+    android:layout_height="match_parent">
 
     <LinearLayout
         android:id="@+id/profileColumn"
@@ -65,7 +65,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_sm"
-            app:cardBackgroundColor="?attr/colorSurfaceContainerLow"
+            app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="@dimen/corner_xl"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">
@@ -96,7 +96,7 @@
                         android:contentDescription="@string/profile_change_avatar"
                         android:focusable="true"
                         android:foreground="?attr/selectableItemBackground"
-                        android:padding="@dimen/space_md"
+                        android:padding="15dp"
                         android:src="@drawable/ic_camera_alt"
                         app:tint="@color/brand_on_fill" />
                 </FrameLayout>
@@ -165,7 +165,10 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_sm"
                     android:minHeight="@dimen/min_touch_target"
-                    android:text="@string/cd_edit_name" />
+                    android:text="@string/cd_edit_name"
+                    app:icon="@drawable/ic_edit"
+                    app:iconPadding="@dimen/space_sm"
+                    app:iconSize="18dp" />
             </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
@@ -203,7 +206,7 @@
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginStart="56dp"
+                    android:layout_marginStart="72dp"
                     android:background="?attr/colorSurfaceContainerHighest" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
@@ -245,6 +248,12 @@
                         android:text="@string/theme_dark" />
                 </com.google.android.material.chip.ChipGroup>
 
+                <View
+                    android:layout_width="match_parent"
+                    android:layout_height="1dp"
+                    android:layout_marginStart="72dp"
+                    android:background="?attr/colorSurfaceContainerHighest" />
+
                 <!-- Pure black (AMOLED) dark theme row -->
                 <LinearLayout
                     android:id="@+id/amoledBlackRow"
@@ -271,7 +280,7 @@
                             android:layout_height="@dimen/icon_size"
                             android:layout_gravity="center"
                             android:importantForAccessibility="no"
-                            android:src="@drawable/ic_theme_mode"
+                            android:src="@drawable/ic_contrast"
                             app:tint="?attr/colorPrimary" />
                     </FrameLayout>
 
@@ -279,6 +288,7 @@
                         android:id="@+id/amoledBlackTextColumn"
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_marginEnd="@dimen/space_md"
                         android:layout_weight="1"
                         android:orientation="vertical">
 
@@ -307,7 +317,7 @@
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginStart="56dp"
+                    android:layout_marginStart="72dp"
                     android:background="?attr/colorSurfaceContainerHighest" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
@@ -597,10 +607,10 @@
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="@string/settings_ai_summary_consent_title"
                     android:gravity="center_vertical"
-                    android:minHeight="56dp"
+                    android:minHeight="@dimen/list_item_min_height"
                     android:orientation="horizontal"
                     android:paddingHorizontal="@dimen/space_md"
-                    android:paddingVertical="@dimen/space_sm">
+                    android:paddingVertical="@dimen/space_inset">
 
                     <FrameLayout
                         android:layout_width="40dp"
@@ -621,6 +631,7 @@
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_marginEnd="@dimen/space_md"
                         android:layout_weight="1"
                         android:text="@string/settings_ai_summary_consent_title"
                         android:textAppearance="?attr/textAppearanceBodyLarge"
@@ -636,7 +647,7 @@
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginStart="56dp"
+                    android:layout_marginStart="72dp"
                     android:background="?attr/colorSurfaceContainerHighest" />
 
                 <!-- Online presence row -->
@@ -647,10 +658,10 @@
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="@string/privacy_show_presence"
                     android:gravity="center_vertical"
-                    android:minHeight="56dp"
+                    android:minHeight="@dimen/list_item_min_height"
                     android:orientation="horizontal"
                     android:paddingHorizontal="@dimen/space_md"
-                    android:paddingVertical="@dimen/space_sm">
+                    android:paddingVertical="@dimen/space_inset">
 
                     <FrameLayout
                         android:layout_width="40dp"
@@ -671,6 +682,7 @@
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_marginEnd="@dimen/space_md"
                         android:layout_weight="1"
                         android:text="@string/privacy_show_presence"
                         android:textAppearance="?attr/textAppearanceBodyLarge"
@@ -686,7 +698,7 @@
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginStart="56dp"
+                    android:layout_marginStart="72dp"
                     android:background="?attr/colorSurfaceContainerHighest" />
 
                 <!-- Seen privacy row -->
@@ -697,10 +709,10 @@
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="@string/cd_show_seen"
                     android:gravity="center_vertical"
-                    android:minHeight="56dp"
+                    android:minHeight="@dimen/list_item_min_height"
                     android:orientation="horizontal"
                     android:paddingHorizontal="@dimen/space_md"
-                    android:paddingVertical="@dimen/space_sm">
+                    android:paddingVertical="@dimen/space_inset">
 
                     <FrameLayout
                         android:layout_width="40dp"
@@ -721,6 +733,7 @@
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_marginEnd="@dimen/space_md"
                         android:layout_weight="1"
                         android:text="@string/privacy_show_seen"
                         android:textAppearance="?attr/textAppearanceBodyLarge"
@@ -736,7 +749,7 @@
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginStart="56dp"
+                    android:layout_marginStart="72dp"
                     android:background="?attr/colorSurfaceContainerHighest" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
@@ -747,7 +760,7 @@
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginStart="56dp"
+                    android:layout_marginStart="72dp"
                     android:background="?attr/colorSurfaceContainerHighest" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
@@ -818,7 +831,7 @@
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginStart="56dp"
+                    android:layout_marginStart="72dp"
                     android:background="?attr/colorSurfaceContainerHighest" />
 
                 <LinearLayout
@@ -828,10 +841,10 @@
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="@string/streak_reminders_title"
                     android:gravity="center_vertical"
-                    android:minHeight="56dp"
+                    android:minHeight="@dimen/list_item_min_height"
                     android:orientation="horizontal"
                     android:paddingHorizontal="@dimen/space_md"
-                    android:paddingVertical="@dimen/space_sm">
+                    android:paddingVertical="@dimen/space_inset">
 
                     <FrameLayout
                         android:layout_width="40dp"
@@ -851,6 +864,7 @@
                     <TextView
                         android:layout_width="0dp"
                         android:layout_height="wrap_content"
+                        android:layout_marginEnd="@dimen/space_md"
                         android:layout_weight="1"
                         android:text="@string/streak_reminders_title"
                         android:textAppearance="?attr/textAppearanceBodyLarge"
@@ -900,7 +914,7 @@
                     android:id="@+id/signInMethodGoogleDivider"
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginStart="56dp"
+                    android:layout_marginStart="72dp"
                     android:background="?attr/colorSurfaceContainerHighest"
                     android:visibility="gone" />
 
@@ -915,7 +929,7 @@
                     android:id="@+id/signInMethodPhoneDivider"
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginStart="56dp"
+                    android:layout_marginStart="72dp"
                     android:background="?attr/colorSurfaceContainerHighest" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
@@ -943,7 +957,7 @@
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginStart="56dp"
+                    android:layout_marginStart="72dp"
                     android:background="?attr/colorSurfaceContainerHighest" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
@@ -987,7 +1001,7 @@
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
-                    android:layout_marginStart="56dp"
+                    android:layout_marginStart="72dp"
                     android:background="?attr/colorSurfaceContainerHighest" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
@@ -1002,7 +1016,7 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_lg"
-            app:cardBackgroundColor="?attr/colorErrorContainer"
+            app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="@dimen/corner_xl"
             app:cardElevation="0dp"
             app:strokeWidth="0dp">
@@ -1029,7 +1043,6 @@
             android:visibility="gone" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>
-</LinearLayout>
 
     <com.nexachat.core.ui.components.LoadingStateView
         android:id="@+id/loadingState"
@@ -1044,3 +1057,5 @@
         android:visibility="gone" />
 
 </FrameLayout>
+
+</LinearLayout>

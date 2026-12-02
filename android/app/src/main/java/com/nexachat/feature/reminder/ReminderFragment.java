@@ -86,6 +86,7 @@ public final class ReminderFragment extends Fragment {
         binding.reminderLoading.setVisibility(showLoading ? View.VISIBLE : View.GONE);
         binding.reminderError.setVisibility(showError ? View.VISIBLE : View.GONE);
         binding.reminderEmpty.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
+        binding.reminderAdd.setVisibility(blocked ? View.GONE : View.VISIBLE);
         if (showError) {
             binding.reminderError.setMessage(getString(ReminderText.loadError(loadError)));
             binding.reminderError.setOnRetry(BoardListRenderRules.offersRetry(loadError)

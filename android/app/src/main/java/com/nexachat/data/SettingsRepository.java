@@ -95,6 +95,7 @@ public final class SettingsRepository implements AutoCloseable {
                                 mutableShowPresence.onNext(Boolean.TRUE);
                                 mutableShowSeen.onNext(Boolean.TRUE);
                                 mutableStreakReminders.onNext(Boolean.FALSE);
+                                mutableTranslateTargetLang.onNext("");
                             }
                         },
                         ignored -> { });
@@ -105,6 +106,7 @@ public final class SettingsRepository implements AutoCloseable {
                         mutableShowPresence.onNext(Boolean.TRUE);
                         mutableShowSeen.onNext(Boolean.TRUE);
                         mutableStreakReminders.onNext(Boolean.FALSE);
+                        mutableTranslateTargetLang.onNext("");
                     }
                 },
                 ignored -> { }));

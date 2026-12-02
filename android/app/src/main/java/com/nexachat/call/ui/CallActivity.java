@@ -112,6 +112,7 @@ public class CallActivity extends ComponentActivity {
     private static final long BLACK_CHECK_MS = 1000L;
     private volatile boolean remoteFrameBlack;
     private volatile long remoteBlackCheckMs;
+    private boolean cameraSettingsOpened;
     private final org.webrtc.VideoSink remoteFlowSink = frame -> {
         long now = android.os.SystemClock.elapsedRealtime();
         if (now - remoteBlackCheckMs >= BLACK_CHECK_MS) {
@@ -298,6 +299,13 @@ public class CallActivity extends ComponentActivity {
     @Override protected void onResume() {
         super.onResume();
         updateProximityWakeLock();
+        if (cameraSettingsOpened) {
+            cameraSettingsOpened = false;
+            if (!isFinishing() && !startRequested
+                    && pendingOperation == PendingOperation.START_OUTGOING) {
+                requestCameraThenNotifications();
+            }
+        }
     }
 
     @Override protected void onStop() {
@@ -312,6 +320,7 @@ public class CallActivity extends ComponentActivity {
         }
         firebaseCallStatusDisplaySession.stop();
         mainHandler.removeCallbacks(remoteFlowWatcher);
+        detachVideoSinks();
         callManager.setCallVideoListener(null);
         if (listener != null) {
             callManager.removeListener(listener);
@@ -710,6 +719,7 @@ public class CallActivity extends ComponentActivity {
                             (dialog, which) -> requestMicrophonePermission())
                     .setNegativeButton(R.string.call_permission_cancel,
                             (dialog, which) -> denyPendingOperation())
+                    .setOnCancelListener(dialog -> denyPendingOperation())
                     .show();
         } else {
             requestMicrophonePermission();
@@ -744,6 +754,7 @@ public class CallActivity extends ComponentActivity {
                             (dialog, which) -> requestCameraPermission())
                     .setNegativeButton(R.string.call_permission_cancel,
                             (dialog, which) -> cancelPendingOperation())
+                    .setOnCancelListener(dialog -> cancelPendingOperation())
                     .show();
         } else if (decision == Decision.OPEN_SETTINGS) {
             showCameraFallbackDialog(true);
@@ -768,10 +779,13 @@ public class CallActivity extends ComponentActivity {
                     requestNotificationPermissionThenContinue();
                 })
                 .setNegativeButton(R.string.call_permission_cancel,
-                        (dialog, which) -> cancelPendingOperation());
+                        (dialog, which) -> cancelPendingOperation())
+                .setOnCancelListener(dialog -> cancelPendingOperation());
         if (permanentDeny) {
-            builder.setNeutralButton(R.string.call_open_settings,
-                    (dialog, which) -> openAppSettings());
+            builder.setNeutralButton(R.string.call_open_settings, (dialog, which) -> {
+                cameraSettingsOpened = true;
+                openAppSettings();
+            });
         }
         builder.show();
     }
@@ -821,6 +835,11 @@ public class CallActivity extends ComponentActivity {
                                     this, new String[] {Manifest.permission.POST_NOTIFICATIONS},
                                     REQUEST_NOTIFICATIONS))
                     .setNegativeButton(R.string.call_permission_cancel, (dialog, which) -> {
+                        Toast.makeText(this, R.string.call_notifications_permission_needed,
+                                Toast.LENGTH_LONG).show();
+                        continuePendingOperation();
+                    })
+                    .setOnCancelListener(dialog -> {
                         Toast.makeText(this, R.string.call_notifications_permission_needed,
                                 Toast.LENGTH_LONG).show();
                         continuePendingOperation();
@@ -933,8 +952,8 @@ public class CallActivity extends ComponentActivity {
 
     private void onLocalVideoTrack(@Nullable Object track, boolean frontFacing) {
         frontFacingCamera = frontFacing;
-        if (localVideoBound && localVideoTrack != track && localVideoTrack instanceof org.webrtc.VideoTrack) {
-            ((org.webrtc.VideoTrack) localVideoTrack).removeSink(localVideoView);
+        if (localVideoBound && localVideoTrack != track) {
+            safeRemoveSink(localVideoTrack, localVideoView);
             localVideoBound = false;
         }
         localVideoTrack = track;
@@ -952,9 +971,9 @@ public class CallActivity extends ComponentActivity {
     }
 
     private void onRemoteVideoTrack(@Nullable Object track) {
-        if (remoteVideoBound && remoteVideoTrack instanceof org.webrtc.VideoTrack) {
-            ((org.webrtc.VideoTrack) remoteVideoTrack).removeSink(remoteVideoView);
-            ((org.webrtc.VideoTrack) remoteVideoTrack).removeSink(remoteFlowSink);
+        if (remoteVideoBound) {
+            safeRemoveSink(remoteVideoTrack, remoteVideoView);
+            safeRemoveSink(remoteVideoTrack, remoteFlowSink);
             remoteVideoBound = false;
         }
         remoteFlow.reset();
@@ -990,14 +1009,12 @@ public class CallActivity extends ComponentActivity {
     }
 
     private void detachVideoSinks() {
-        if (localVideoBound && localVideoTrack instanceof org.webrtc.VideoTrack
-                && localVideoView != null) {
-            ((org.webrtc.VideoTrack) localVideoTrack).removeSink(localVideoView);
+        if (localVideoBound && localVideoView != null) {
+            safeRemoveSink(localVideoTrack, localVideoView);
         }
-        if (remoteVideoBound && remoteVideoTrack instanceof org.webrtc.VideoTrack
-                && remoteVideoView != null) {
-            ((org.webrtc.VideoTrack) remoteVideoTrack).removeSink(remoteVideoView);
-            ((org.webrtc.VideoTrack) remoteVideoTrack).removeSink(remoteFlowSink);
+        if (remoteVideoBound && remoteVideoView != null) {
+            safeRemoveSink(remoteVideoTrack, remoteVideoView);
+            safeRemoveSink(remoteVideoTrack, remoteFlowSink);
         }
         mainHandler.removeCallbacks(remoteFlowWatcher);
         remoteFlow.reset();
@@ -1007,6 +1024,16 @@ public class CallActivity extends ComponentActivity {
         remoteVideoBound = false;
         localVideoTrack = null;
         remoteVideoTrack = null;
+    }
+
+    private static void safeRemoveSink(
+            @Nullable Object track, @Nullable org.webrtc.VideoSink sink) {
+        if (!(track instanceof org.webrtc.VideoTrack) || sink == null) return;
+        try {
+            ((org.webrtc.VideoTrack) track).removeSink(sink);
+        } catch (IllegalStateException ignored) {
+            // MediaExecutor may dispose native MediaStreamTrack before UI detach runs.
+        }
     }
 
     private void releaseVideoRenderers() {

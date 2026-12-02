@@ -137,6 +137,7 @@ public final class ChatViewModel extends ViewModel {
     @Nullable private String accountTargetLang;
     /** Messages already submitted to auto-translate this session. */
     private final java.util.Set<String> autoTranslateRequested = new java.util.HashSet<>();
+    private int translationGeneration;
     private static final long TRANSLATION_CACHE_MAX_AGE_MILLIS = 30L * 24 * 60 * 60 * 1000;
     private boolean translationSweepDone;
     private final MutableLiveData<ChatSearchState> mutableSearchState =
@@ -973,6 +974,7 @@ public final class ChatViewModel extends ViewModel {
                                 translatePrefsState.setValue(state.withError(null));
                                 // Shown translations are in the old language: drop them and
                                 // load (or auto-translate) the new target.
+                                translationGeneration++;
                                 translationStates.setValue(java.util.Map.of());
                                 autoTranslateRequested.clear();
                                 seedCachedTranslations();
@@ -1010,6 +1012,7 @@ public final class ChatViewModel extends ViewModel {
                     if (result instanceof Result.Success<?>) {
                         // The server keys translations by glossary, so local copies made
                         // under the old glossary would keep serving stale wording.
+                        translationGeneration++;
                         translationStates.setValue(java.util.Map.of());
                         autoTranslateRequested.clear();
                         disposables.add(translationRepository.invalidateConversation(conversationId)
@@ -1029,6 +1032,7 @@ public final class ChatViewModel extends ViewModel {
             disposables.add(translationRepository.sweepExpired(TRANSLATION_CACHE_MAX_AGE_MILLIS)
                     .subscribe(() -> { }, ignored -> { }));
         }
+        int generation = translationGeneration;
         String target = effectiveTargetLang();
         UiState state = currentUiState();
         java.util.List<ChatMessage> messages = state.getMessages();
@@ -1042,6 +1046,9 @@ public final class ChatViewModel extends ViewModel {
         disposables.add(translationRepository.cachedTranslations(ids, target)
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(cached -> {
+                    if (generation != translationGeneration || !target.equals(effectiveTargetLang())) {
+                        return;
+                    }
                     for (com.nexachat.core.database.MessageTranslationEntity row : cached) {
                         TranslationUiState existing = translationStates.getValue() == null
                                 ? null : translationStates.getValue().get(row.getMessageId());
@@ -1061,6 +1068,7 @@ public final class ChatViewModel extends ViewModel {
     private void maybeAutoTranslate(@NonNull java.util.List<ChatMessage> messages) {
         if (translationRepository == null || conversationId.isBlank()) return;
         if (!currentTranslatePrefsState().getAutoTranslate()) return;
+        int generation = translationGeneration;
         String target = effectiveTargetLang();
         java.util.List<String> pendingIds = new java.util.ArrayList<>();
         Map<String, TranslationUiState> states = translationStates.getValue() == null
@@ -1100,6 +1108,10 @@ public final class ChatViewModel extends ViewModel {
                 })
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(byId -> {
+                    if (generation != translationGeneration
+                            || !target.equals(effectiveTargetLang())) {
+                        return;
+                    }
                     for (String id : pendingIds) {
                         com.nexachat.core.network.dto.TranslateBatchResponse.Item item =
                                 byId.get(id);
@@ -1114,7 +1126,12 @@ public final class ChatViewModel extends ViewModel {
                             autoTranslateRequested.remove(id);
                         }
                     }
-                }, ignored -> pendingIds.forEach(autoTranslateRequested::remove)));
+                }, ignored -> {
+                    if (generation == translationGeneration
+                            && target.equals(effectiveTargetLang())) {
+                        pendingIds.forEach(autoTranslateRequested::remove);
+                    }
+                }));
     }
 
     /**

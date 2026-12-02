@@ -106,6 +106,15 @@
         </LinearLayout>
     </HorizontalScrollView>
 
+    <View
+        android:layout_width="0dp"
+        android:layout_height="1dp"
+        android:alpha="0.4"
+        android:background="?attr/colorOutlineVariant"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/chatToolbar" />
+
     <include
         android:id="@+id/pinnedBanner"
         layout="@layout/include_chat_pinned_banner"
@@ -159,6 +168,7 @@
             android:id="@+id/chatSearchInput"
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_inset"
             android:layout_weight="1"
             android:background="@android:color/transparent"
             android:hint="@string/search_in_chat_placeholder"
@@ -217,7 +227,6 @@
         layout="@layout/include_chat_composer_bar"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
-        android:layout_marginBottom="@dimen/space_sm"
         app:layout_constraintBottom_toBottomOf="parent"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
@@ -239,6 +248,7 @@
         <TextView
             android:layout_width="0dp"
             android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/space_sm"
             android:layout_weight="1"
             android:text="@string/blocked_composer_banner"
             android:textAppearance="?attr/textAppearanceBodyMedium"
@@ -286,6 +296,7 @@
             android:layout_height="wrap_content"
             android:minHeight="@dimen/min_touch_target"
             android:text="@string/action_retry"
+            android:textColor="?attr/colorOnErrorContainer"
             android:visibility="gone" />
     </LinearLayout>
 
@@ -320,6 +331,6 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/chatSearchBar" />
 
-    <com.nexachat.core.ui.components.LoadingStateView android:id="@+id/loadingState" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent"/>
-    <com.nexachat.core.ui.components.ErrorStateView android:id="@+id/errorState" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toTopOf="parent"/>
+    <com.nexachat.core.ui.components.LoadingStateView android:id="@+id/loadingState" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/chatToolbar"/>
+    <com.nexachat.core.ui.components.ErrorStateView android:id="@+id/errorState" android:layout_width="0dp" android:layout_height="0dp" android:visibility="gone" app:layout_constraintBottom_toBottomOf="parent" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/chatToolbar"/>
 </androidx.constraintlayout.widget.ConstraintLayout>

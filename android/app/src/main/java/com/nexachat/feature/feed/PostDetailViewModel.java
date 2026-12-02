@@ -199,7 +199,7 @@ public final class PostDetailViewModel extends ViewModel {
 
     public void loadMoreComments() {
         UiState state = uiState.getValue();
-        if (state == null || state.loadingMore || state.getNextCursor() == null) {
+        if (state == null || state.loadingMore || state.commentsError || state.getNextCursor() == null) {
             return;
         }
         uiState.setValue(new UiState(state.post, state.comments, state.loading, state.error,
@@ -207,15 +207,16 @@ public final class PostDetailViewModel extends ViewModel {
         loadComments(state.nextCursor);
     }
 
-    /** Retries the first comment page after it failed; keeps the loaded post. */
+    /** Retries the failing comment page (or first page if none loaded); keeps the loaded post. */
     public void retryComments() {
         UiState state = uiState.getValue();
         if (state == null || state.loading || state.loadingMore || state.getPost() == null) {
             return;
         }
+        String retryCursor = !state.comments.isEmpty() ? state.nextCursor : null;
         uiState.setValue(new UiState(state.post, state.comments, false, false, true, false,
-                null, false, state.editingComment));
-        loadComments(null);
+                retryCursor, false, state.editingComment));
+        loadComments(retryCursor);
     }
 
     public void startEditComment(@NonNull FeedRepository.Comment comment) {
@@ -488,14 +489,19 @@ public final class PostDetailViewModel extends ViewModel {
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(page -> {
                     UiState state = uiState.getValue();
-                    List<FeedRepository.Comment> merged = new ArrayList<>();
+                    java.util.Map<String, FeedRepository.Comment> dedup =
+                            new java.util.LinkedHashMap<>();
                     if (cursor != null && state != null) {
-                        merged.addAll(state.comments);
+                        for (FeedRepository.Comment existing : state.comments) {
+                            dedup.put(existing.id(), existing);
+                        }
                     }
-                    merged.addAll(page.items());
+                    for (FeedRepository.Comment item : page.items()) {
+                        dedup.putIfAbsent(item.id(), item);
+                    }
                     uiState.setValue(new UiState(
                             state == null ? null : state.post,
-                            List.copyOf(merged),
+                            List.copyOf(dedup.values()),
                             false, false, false, false,
                             page.nextCursor(),
                             false,

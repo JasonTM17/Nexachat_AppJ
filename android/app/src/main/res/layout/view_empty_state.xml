@@ -25,9 +25,11 @@
         android:id="@+id/emptyMessage"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:layout_gravity="center_horizontal"
         android:accessibilityLiveRegion="polite"
         android:gravity="center"
-        android:textAppearance="?attr/textAppearanceBodyLarge"
+        android:maxWidth="300dp"
+        android:textAppearance="?attr/textAppearanceBodyMedium"
         android:textColor="?attr/colorOnSurfaceVariant" />
     <com.google.android.material.button.MaterialButton
         android:id="@+id/emptyAction"

@@ -111,6 +111,7 @@
             android:layout_height="@dimen/feed_image_height"
             android:layout_marginTop="@dimen/space_sm"
             android:background="@drawable/bg_message_image"
+            android:clipToOutline="true"
             android:contentDescription="@string/feed_post_image_cd"
             android:scaleType="centerCrop"
             android:visibility="gone" />
@@ -121,6 +122,7 @@
             android:layout_height="@dimen/feed_image_height"
             android:layout_marginTop="@dimen/space_sm"
             android:background="@drawable/bg_message_image"
+            android:clipToOutline="true"
             android:visibility="gone">
 
             <androidx.media3.ui.PlayerView
@@ -190,13 +192,26 @@
             </LinearLayout>
         </FrameLayout>
 
-        <LinearLayout
-            android:id="@+id/postReactions"
+        <HorizontalScrollView
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_sm"
-            android:gravity="center_vertical"
-            android:orientation="horizontal" />
+            android:scrollbars="none">
+
+            <LinearLayout
+                android:id="@+id/postReactions"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:gravity="center_vertical"
+                android:orientation="horizontal" />
+        </HorizontalScrollView>
+
+        <View
+            android:layout_width="match_parent"
+            android:layout_height="1dp"
+            android:layout_marginTop="@dimen/space_sm"
+            android:alpha="0.45"
+            android:background="?attr/colorOutlineVariant" />
 
         <androidx.constraintlayout.widget.ConstraintLayout
             android:layout_width="match_parent"
@@ -210,14 +225,18 @@
                 android:layout_height="wrap_content"
                 android:contentDescription="@string/feed_react_cd"
                 android:minHeight="@dimen/min_touch_target"
-                android:text="@string/feed_react_cd" />
+                android:text="@string/feed_react_cd"
+                app:icon="@drawable/ic_thumb_up_outline"
+                app:iconSize="18dp" />
 
             <com.google.android.material.button.MaterialButton
                 android:id="@+id/postComments"
                 style="@style/Widget.NexaChat.Button.Text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:minHeight="@dimen/min_touch_target" />
+                android:minHeight="@dimen/min_touch_target"
+                app:icon="@drawable/ic_chat_bubble_outline"
+                app:iconSize="18dp" />
 
             <androidx.constraintlayout.helper.widget.Flow
                 android:layout_width="0dp"

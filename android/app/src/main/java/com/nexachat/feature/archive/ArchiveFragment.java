@@ -80,6 +80,7 @@ public final class ArchiveFragment extends Fragment {
         configureAdapters();
         configureFilters();
         configurePaging();
+        reattachDatePickerListener();
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
         viewModel.loadCurrentPage();
     }
@@ -198,7 +199,8 @@ public final class ArchiveFragment extends Fragment {
 
     private void showDateFilter() {
         ArchiveUiState current = state;
-        if (current == null) {
+        androidx.fragment.app.FragmentManager fm = getChildFragmentManager();
+        if (current == null || fm.isStateSaved() || fm.findFragmentByTag(DATE_PICKER_TAG) != null) {
             return;
         }
         MaterialDatePicker.Builder<Pair<Long, Long>> builder =
@@ -210,6 +212,20 @@ public final class ArchiveFragment extends Fragment {
             builder.setSelection(new Pair<>(start, end));
         }
         MaterialDatePicker<Pair<Long, Long>> picker = builder.build();
+        attachDatePickerListener(picker);
+        picker.show(fm, DATE_PICKER_TAG);
+    }
+
+    @SuppressWarnings("unchecked")
+    private void reattachDatePickerListener() {
+        Fragment existing = getChildFragmentManager().findFragmentByTag(DATE_PICKER_TAG);
+        if (existing instanceof MaterialDatePicker<?> picker) {
+            attachDatePickerListener((MaterialDatePicker<Pair<Long, Long>>) picker);
+        }
+    }
+
+    private void attachDatePickerListener(@NonNull MaterialDatePicker<Pair<Long, Long>> picker) {
+        picker.clearOnPositiveButtonClickListeners();
         picker.addOnPositiveButtonClickListener(selection -> {
             if (viewModel != null && selection != null
                     && selection.first != null && selection.second != null) {
@@ -218,7 +234,6 @@ public final class ArchiveFragment extends Fragment {
                         ArchiveDateRange.endOfDay(selection.second));
             }
         });
-        picker.show(getParentFragmentManager(), DATE_PICKER_TAG);
     }
 
     private void render(@NonNull ArchiveUiState nextState) {
@@ -527,6 +542,12 @@ public final class ArchiveFragment extends Fragment {
     @Override
     public void onDestroyView() {
         disposables.clear();
+        if (binding != null) {
+            binding.archiveList.setAdapter(null);
+        }
+        mediaAdapter = null;
+        fileAdapter = null;
+        linkAdapter = null;
         state = null;
         adapterType = null;
         binding = null;

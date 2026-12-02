@@ -304,6 +304,7 @@ public final class GroupDetailFragment extends Fragment {
                 .setMessage(getString(R.string.group_remove_member_confirm, member.getDisplayName()))
                 .setNegativeButton(R.string.action_cancel, (d, w) -> viewModel.dismissRemoveMember())
                 .setPositiveButton(R.string.action_remove, (d, w) -> viewModel.confirmRemoveMember())
+                .setOnCancelListener(d -> viewModel.dismissRemoveMember())
                 .setOnDismissListener(d -> removeDialog = null)
                 .show());
     }
@@ -339,6 +340,7 @@ public final class GroupDetailFragment extends Fragment {
                 .setMessage(R.string.group_leave_confirm)
                 .setNegativeButton(R.string.action_cancel, (d, w) -> viewModel.dismissLeave())
                 .setPositiveButton(R.string.action_leave_group, (d, w) -> viewModel.confirmLeave())
+                .setOnCancelListener(d -> viewModel.dismissLeave())
                 .setOnDismissListener(d -> leaveDialog = null)
                 .show());
     }
@@ -372,6 +374,7 @@ public final class GroupDetailFragment extends Fragment {
                     .setView(container)
                     .setNegativeButton(R.string.action_cancel, (d, w) -> viewModel.dismissRename())
                     .setPositiveButton(R.string.action_save, (d, w) -> viewModel.confirmRename())
+                    .setOnCancelListener(d -> viewModel.dismissRename())
                     .setOnDismissListener(d -> {
                         renameDialog = null;
                         renameInput = null;

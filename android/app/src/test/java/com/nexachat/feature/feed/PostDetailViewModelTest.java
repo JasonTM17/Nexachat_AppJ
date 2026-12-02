@@ -92,6 +92,35 @@ public final class PostDetailViewModelTest {
         assertEquals(1, repository.listCommentsCalls.size());
     }
 
+    @Test public void loadMoreCommentsHaltsAfterErrorAndRetryPreservesCursorAndDeduplicates() {
+        loadPostWithComments("cursor-1");
+
+        viewModel.loadMoreComments();
+        assertEquals(2, repository.listCommentsCalls.size());
+        repository.listCommentsCalls.get(1).onError(new FeedApiException(500, "SERVER_ERROR"));
+        assertTrue(state().isCommentsError());
+
+        // Subsequent scroll calls do not spin an error loop while commentsError is active.
+        viewModel.loadMoreComments();
+        assertEquals(2, repository.listCommentsCalls.size());
+
+        // User sends a new comment while page 2 hasn't loaded yet.
+        viewModel.sendComment("new comment");
+        repository.addCommentCalls.get(0).onSuccess(comment("comment-new"));
+
+        // Retry resumes from cursor-1 rather than discarding loaded comments.
+        viewModel.retryComments();
+        assertEquals(3, repository.listCommentsCalls.size());
+        assertEquals("cursor-1", repository.listCommentsCursors.get(2));
+
+        // Final page also contains comment-new from server; deduplication prevents duplicates.
+        repository.listCommentsCalls.get(2).onSuccess(
+                new FeedRepository.CommentPage(
+                        List.of(comment("comment-2"), comment("comment-new")), null));
+        assertEquals(List.of("comment-1", "comment-new", "comment-2"),
+                commentIds(state().getComments()));
+    }
+
     @Test public void aBlankCommentIsNeverSent() {
         loadPostWithComments(null);
 

@@ -14,6 +14,8 @@ import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
 import com.nexachat.feature.streak.StreakCheckInCoordinator;
 import dagger.hilt.android.HiltAndroidApp;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.inject.Inject;
@@ -66,17 +68,24 @@ public final class NexaChatApp extends Application {
             }
         });
         new CallNotificationObserver(this, callManager).start();
+        ExecutorService lifecycleExecutor = Executors.newSingleThreadExecutor(r -> {
+            Thread t = new Thread(r, "nexachat-lifecycle");
+            t.setDaemon(true);
+            return t;
+        });
         ProcessLifecycleOwner.get().getLifecycle().addObserver(new DefaultLifecycleObserver() {
             @Override
             public void onStart(@NonNull LifecycleOwner owner) {
-                realtimeSession.onAppForeground();
-                ephemeralStateRouter.onAppForeground();
-                streakCheckIn.onAppForeground();
+                lifecycleExecutor.execute(() -> {
+                    realtimeSession.onAppForeground();
+                    ephemeralStateRouter.onAppForeground();
+                    streakCheckIn.onAppForeground();
+                });
             }
 
             @Override
             public void onStop(@NonNull LifecycleOwner owner) {
-                ephemeralStateRouter.onAppBackground();
+                lifecycleExecutor.execute(() -> ephemeralStateRouter.onAppBackground());
             }
         });
     }

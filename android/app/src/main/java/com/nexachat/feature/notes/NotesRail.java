@@ -34,6 +34,7 @@ import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.SerialDisposable;
 import java.util.Locale;
+import java.util.Objects;
 import java.util.UUID;
 import java.util.function.Consumer;
 import java.util.function.Function;
@@ -62,6 +63,8 @@ public final class NotesRail implements DefaultLifecycleObserver {
     @Nullable private DialogNoteFormBinding replyForm;
     @Nullable private String replyNoteId;
     @Nullable private String previewNoteId;
+    @Nullable private String selfDisplayName;
+    @Nullable private String selfAvatarUrl;
 
     public NotesRail(Fragment host, ViewGroup container, NotesRepository repository, int hostDestination) {
         this.host = host;
@@ -178,14 +181,34 @@ public final class NotesRail implements DefaultLifecycleObserver {
         return note == null || feed == null ? 0 : NoteExpiry.deadline(feed.serverNow, note.expiresAt, requestStart);
     }
 
+    /** Updates the signed-in user's name and avatar shown on the empty "Your note" card. */
+    public void setSelfProfile(@Nullable String displayName, @Nullable String avatarUrl) {
+        if (Objects.equals(selfDisplayName, displayName)
+                && Objects.equals(selfAvatarUrl, avatarUrl)) {
+            return;
+        }
+        selfDisplayName = displayName;
+        selfAvatarUrl = avatarUrl;
+        render();
+    }
+
     private void addCard(String title, @Nullable NotesApi.Note note, Runnable open) {
         ItemNoteCardBinding card = ItemNoteCardBinding.inflate(
                 LayoutInflater.from(host.requireContext()), view.noteCards, false);
         String text = note == null ? host.getString(R.string.notes_write) : note.text;
         card.noteCardText.setText(text);
         card.noteCardName.setText(title);
-        card.noteCardAvatar.setName(note == null ? title : note.displayName);
-        card.noteCardAvatar.setAvatarUrl(note == null ? null : note.avatarUrl);
+        if (note == null) {
+            String fallbackName = selfDisplayName != null && !selfDisplayName.isBlank()
+                    ? selfDisplayName : "+";
+            card.noteCardAvatar.setName(fallbackName);
+            card.noteCardAvatar.setAvatarUrl(selfAvatarUrl);
+            card.noteCardAddBadge.setVisibility(View.VISIBLE);
+        } else {
+            card.noteCardAvatar.setName(note.displayName);
+            card.noteCardAvatar.setAvatarUrl(note.avatarUrl);
+            card.noteCardAddBadge.setVisibility(View.GONE);
+        }
         card.getRoot().setContentDescription(note == null ? text
                 : host.getString(R.string.notes_card_description, title, text));
         card.getRoot().setOnClickListener(ignored -> open.run());

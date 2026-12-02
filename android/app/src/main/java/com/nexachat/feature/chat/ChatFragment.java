@@ -731,6 +731,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         micButton.setOnTouchListener((v, event) -> {
             switch (event.getAction()) {
                 case MotionEvent.ACTION_DOWN:
+                    if (state.isE2eeEnabled()) {
+                        e2eeMediaUnsupported();
+                        return true;
+                    }
                     if (!ensureRecordAudioPermission()) {
                         return false;
                     }
@@ -1188,9 +1192,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     /** Anchored feedback for composer-scoped events (voice, attachment open). */
     /** The glossary editor is a dialog, so its error is anchored to the dialog's own content. */
     private void showGlossaryError(@NonNull AlertDialog editor) {
-        View content = editor.findViewById(android.R.id.content);
+        View content = editor.isShowing() ? editor.findViewById(android.R.id.content) : null;
         if (content != null) {
             Snackbar.make(content, R.string.translation_error_generic, Snackbar.LENGTH_SHORT).show();
+        } else {
+            showComposerSnackbar(R.string.translation_error_generic);
         }
     }
 
@@ -2574,17 +2580,22 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             });
         };
         viewModel.getAiOptOutState().observe(getViewLifecycleOwner(), observer);
-        dialog.setOnDismissListener(ignored ->
-                viewModel.getAiOptOutState().removeObserver(observer));
+        androidx.lifecycle.Observer<ChatViewModel.TranslatePrefsState> translateObserver =
+                bindTranslateSettings(content);
+        dialog.setOnDismissListener(ignored -> {
+            viewModel.getAiOptOutState().removeObserver(observer);
+            viewModel.getTranslatePrefsState().removeObserver(translateObserver);
+        });
         row.setOnClickListener(v -> {
             if (toggle.isEnabled()) viewModel.setAiOptOut(!toggle.isChecked());
         });
-        bindTranslateSettings(content);
         dialog.show();
         viewModel.loadAiOptOut();
     }
 
-    private void bindTranslateSettings(@NonNull View content) {
+    @NonNull
+    private androidx.lifecycle.Observer<ChatViewModel.TranslatePrefsState> bindTranslateSettings(
+            @NonNull View content) {
         com.google.android.material.materialswitch.MaterialSwitch autoSwitch =
                 content.findViewById(R.id.autoTranslateSwitch);
         TextView translateStatus = content.findViewById(R.id.translateStatus);
@@ -2622,6 +2633,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         });
         langRow.setOnClickListener(v -> showTranslateLanguagePicker());
         glossaryRow.setOnClickListener(v -> showGlossaryEditor());
+        return observer;
     }
 
     /** Searchable target-language picker backed by the supported catalog. */
@@ -3094,12 +3106,20 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         viewModel.forwardMessage(messageId, targetId);
     }
     @Override public void onPickVisual() {
-        visualPicker.launch(new PickVisualMediaRequest.Builder()
-                .setMediaType(ActivityResultContracts.PickVisualMedia.ImageAndVideo.INSTANCE)
-                .build());
+        try {
+            visualPicker.launch(new PickVisualMediaRequest.Builder()
+                    .setMediaType(ActivityResultContracts.PickVisualMedia.ImageAndVideo.INSTANCE)
+                    .build());
+        } catch (android.content.ActivityNotFoundException ignored) {
+            showComposerSnackbar(R.string.error_attachment_open);
+        }
     }
     @Override public void onPickDocument() {
-        documentPicker.launch(com.nexachat.data.AttachmentRepository.UPLOAD_ALLOWED_MIMES);
+        try {
+            documentPicker.launch(com.nexachat.data.AttachmentRepository.UPLOAD_ALLOWED_MIMES);
+        } catch (android.content.ActivityNotFoundException ignored) {
+            showComposerSnackbar(R.string.error_attachment_open);
+        }
     }
     @Override public void onPickLocation() {
         if (ensureLocationPermission()) {

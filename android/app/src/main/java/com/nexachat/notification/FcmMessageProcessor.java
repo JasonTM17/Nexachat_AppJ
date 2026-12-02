@@ -20,6 +20,7 @@ import com.nexachat.data.TimeAndJwt;
 import com.nexachat.feature.reminder.ReminderPushEvents;
 import com.squareup.moshi.Moshi;
 import dagger.hilt.android.qualifiers.ApplicationContext;
+import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Scheduler;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
@@ -163,8 +164,19 @@ public final class FcmMessageProcessor {
     }
 
     public void processDataPayload(@Nullable Map<String, String> data) {
+        Disposable d = processDataPayloadCompletable(data).subscribe(() -> { }, ignored -> { });
+        subscriptions.add(d);
+    }
+
+    /**
+     * Reactive variant of {@link #processDataPayload(Map)} that completes only after the
+     * asynchronous admission and notification/call dispatch finishes, allowing
+     * {@link NexaFirebaseMessagingService} to retain its wake lock until work completes.
+     */
+    @NonNull
+    public Completable processDataPayloadCompletable(@Nullable Map<String, String> data) {
         if (data == null || data.isEmpty()) {
-            return;
+            return Completable.complete();
         }
         String type = data.get("type");
         int maxPayloadBytes = TYPE_REMINDER.equalsIgnoreCase(type)
@@ -172,17 +184,18 @@ public final class FcmMessageProcessor {
                 ? MAX_REMINDER_PAYLOAD_BYTES
                 : MAX_PAYLOAD_BYTES;
         if (exceedsPayloadLimit(data, maxPayloadBytes)) {
-            return;
+            return Completable.complete();
         }
         if (TYPE_CALL_INVITE.equalsIgnoreCase(type)) {
-            handleCallInvite(data);
+            return handleCallInvite(data).onErrorComplete();
         } else if (TYPE_NEW_MESSAGE.equalsIgnoreCase(type)) {
-            handleNewMessage(data);
+            return handleNewMessage(data).onErrorComplete();
         } else if (TYPE_REMINDER.equalsIgnoreCase(type)) {
-            handleReminder(data);
+            return handleReminder(data).onErrorComplete();
         } else if (TYPE_STREAK_REMINDER.equalsIgnoreCase(type)) {
-            handleStreakReminder(data);
+            return handleStreakReminder(data).onErrorComplete();
         }
+        return Completable.complete();
     }
 
     private static boolean exceedsPayloadLimit(
@@ -224,7 +237,7 @@ public final class FcmMessageProcessor {
         return count;
     }
 
-    private void handleCallInvite(@NonNull Map<String, String> data) {
+    private Completable handleCallInvite(@NonNull Map<String, String> data) {
         String callId = data.get("callId");
         String conversationId = data.get("conversationId");
         String callerId = data.get("callerId");
@@ -244,10 +257,10 @@ public final class FcmMessageProcessor {
             try {
                 serverTs = Long.parseLong(rawTs);
                 if (serverTs <= 0L) {
-                    return;
+                    return Completable.complete();
                 }
             } catch (NumberFormatException malformedTimestamp) {
-                return;
+                return Completable.complete();
             }
         }
 
@@ -256,7 +269,7 @@ public final class FcmMessageProcessor {
         try {
             ringExpiresAtMs = Long.parseLong(data.get("ringExpiresAt"));
         } catch (RuntimeException malformedExpiry) {
-            return;
+            return Completable.complete();
         }
         long now = clock.getAsLong();
         if (!hasText(callId)
@@ -266,54 +279,57 @@ public final class FcmMessageProcessor {
                 || serverTs <= 0L
                 || ringExpiresAtMs <= serverTs
                 || ringExpiresAtMs <= now) {
-            return;
+            return Completable.complete();
         }
 
         final long callStartedAtMs = serverTs;
         final String callCallerId = callerId;
         final String callCallerName = callerName;
         final CallMediaType callType = CallMediaType.parse(data.get("callType"));
-        Disposable credentialWait = currentSessionCredential()
-                .subscribeOn(ioScheduler).subscribe(credential -> {
-            String currentUserId = TimeAndJwt.userIdFromJwt(credential.accessToken, moshi);
-            if (!recipientId.equals(currentUserId)
-                    || !tokenRefresher.isSessionCurrent(credential.sessionEpoch)) {
-                return;
-            }
-            Disposable admission = callManager.admitIncomingPush(
-                            callId,
-                            conversationId,
-                            callCallerId,
-                            callCallerName,
-                            callStartedAtMs,
-                            recipientId,
-                            credential.sessionEpoch,
-                            ringExpiresAtMs,
-                            callType,
-                            () -> tokenRefresher.isSessionCurrent(credential.sessionEpoch))
-                    .subscribeOn(ioScheduler)
-                    .subscribe(session -> tokenRefresher.runIfSessionCurrent(
-                            credential.sessionEpoch,
-                            () -> {
-                                IncomingCallPushData pushData =
-                                        callManager.currentIncomingPushData(callId);
-                                if (pushData == null || !pushData.isValidAt(clock.getAsLong())) return;
-                                callLauncher.launch(
-                                        pushData.getCallId(),
-                                        pushData.getConversationId(),
-                                        pushData.getCallerId(),
-                                        pushData.getCallerName(),
-                                        pushData.getServerTs(),
-                                        pushData.getRecipientId(),
-                                        pushData.getRingExpiresAtMs(),
-                                        pushData.getSessionEpoch(),
-                                        pushData.getMediaType());
-                                try {
-                                    CallNotifications.showIncoming(context, session, pushData);
-                                } catch (Throwable ignored) {
-                                }
-                            }), ignored -> { });
-        }, ignored -> { });
+        return Completable.defer(() -> currentSessionCredential()
+                .subscribeOn(ioScheduler)
+                .flatMapCompletable(credential -> {
+                    String currentUserId = TimeAndJwt.userIdFromJwt(credential.accessToken, moshi);
+                    if (!recipientId.equals(currentUserId)
+                            || !tokenRefresher.isSessionCurrent(credential.sessionEpoch)) {
+                        return Completable.complete();
+                    }
+                    return callManager.admitIncomingPush(
+                                    callId,
+                                    conversationId,
+                                    callCallerId,
+                                    callCallerName,
+                                    callStartedAtMs,
+                                    recipientId,
+                                    credential.sessionEpoch,
+                                    ringExpiresAtMs,
+                                    callType,
+                                    () -> tokenRefresher.isSessionCurrent(credential.sessionEpoch))
+                            .subscribeOn(ioScheduler)
+                            .doOnSuccess(session -> tokenRefresher.runIfSessionCurrent(
+                                    credential.sessionEpoch,
+                                    () -> {
+                                        IncomingCallPushData pushData =
+                                                callManager.currentIncomingPushData(callId);
+                                        if (pushData == null || !pushData.isValidAt(clock.getAsLong())) return;
+                                        callLauncher.launch(
+                                                pushData.getCallId(),
+                                                pushData.getConversationId(),
+                                                pushData.getCallerId(),
+                                                pushData.getCallerName(),
+                                                pushData.getServerTs(),
+                                                pushData.getRecipientId(),
+                                                pushData.getRingExpiresAtMs(),
+                                                pushData.getSessionEpoch(),
+                                                pushData.getMediaType());
+                                        try {
+                                            CallNotifications.showIncoming(context, session, pushData);
+                                        } catch (Throwable ignored) {
+                                        }
+                                    }))
+                            .ignoreElement();
+                }))
+                .subscribeOn(ioScheduler);
     }
 
     private Maybe<SessionCredential> currentSessionCredential() {
@@ -346,21 +362,21 @@ public final class FcmMessageProcessor {
         }
     }
 
-    private void handleReminder(@NonNull Map<String, String> data) {
+    private Completable handleReminder(@NonNull Map<String, String> data) {
         String reminderId = data.get("reminderId");
         String conversationId = data.get("conversationId");
         String recipientId = data.get("recipientId");
         String occurrence = data.get("occurrence");
         if (!hasText(reminderId) || !hasText(conversationId)
                 || !hasText(recipientId) || !hasText(occurrence)) {
-            return;
+            return Completable.complete();
         }
         if (!NotificationWorkRequest.isOccurrenceKey(occurrence)) {
-            return;
+            return Completable.complete();
         }
-        Disposable admission = notificationAdmission.admitPush(recipientId, conversationId)
+        return notificationAdmission.admitPush(recipientId, conversationId)
                 .subscribeOn(ioScheduler)
-                .subscribe(session -> {
+                .doOnSuccess(session -> {
                     if (!recipientId.equals(session.recipientId())) return;
                     tokenRefresher.runIfSessionCurrent(session.sessionEpoch(), () -> {
                         reminderPushEvents.onReminderPush(conversationId);
@@ -369,26 +385,28 @@ public final class FcmMessageProcessor {
                                 recipientId, session.sessionEpoch(), conversationId,
                                 reminderId, occurrence));
                     });
-                }, ignored -> { });
+                })
+                .ignoreElement();
     }
 
-    private void handleStreakReminder(@NonNull Map<String, String> data) {
+    private Completable handleStreakReminder(@NonNull Map<String, String> data) {
         String conversationId = data.get("conversationId");
         if (!hasText(conversationId)) {
-            return;
+            return Completable.complete();
         }
         String peerName = data.get("peerName");
         int count = parseStreakCount(data.get("count"));
-        Disposable admission = notificationAdmission.admitCurrentSession(conversationId)
+        return notificationAdmission.admitCurrentSession(conversationId)
                 .subscribeOn(ioScheduler)
-                .subscribe(session -> {
+                .doOnSuccess(session -> {
                     if (foregroundConversationTracker.isForegroundConversation(conversationId)) {
                         return;
                     }
                     tokenRefresher.runIfSessionCurrent(session.sessionEpoch(), () ->
                             streakNotifications.show(session.recipientId(), session.sessionEpoch(),
                                     conversationId, peerName, count));
-                }, ignored -> { });
+                })
+                .ignoreElement();
     }
 
     private static int parseStreakCount(@Nullable String raw) {
@@ -400,27 +418,27 @@ public final class FcmMessageProcessor {
         }
     }
 
-    private void handleNewMessage(@NonNull Map<String, String> data) {
+    private Completable handleNewMessage(@NonNull Map<String, String> data) {
         String conversationId = data.get("conversationId");
         String messageId = data.get("messageId");
         String recipientId = data.get("recipientId");
         String rawSeq = data.get("seq");
         if (!hasText(conversationId) || !hasText(messageId)
                 || !hasText(recipientId) || !hasText(rawSeq)) {
-            return;
+            return Completable.complete();
         }
         final long sequence;
         try {
             sequence = Long.parseLong(rawSeq);
             if (sequence <= 0L) {
-                return;
+                return Completable.complete();
             }
         } catch (NumberFormatException malformedSequence) {
-            return;
+            return Completable.complete();
         }
-        Disposable admission = notificationAdmission.admitPush(recipientId, conversationId)
+        return notificationAdmission.admitPush(recipientId, conversationId)
                 .subscribeOn(ioScheduler)
-                .subscribe(session -> {
+                .doOnSuccess(session -> {
                     if (!recipientId.equals(session.recipientId())
                             || foregroundConversationTracker.isForegroundConversation(conversationId)) {
                         return;
@@ -429,7 +447,8 @@ public final class FcmMessageProcessor {
                             notificationWorkScheduler.enqueue(NotificationWorkRequest.message(
                                     recipientId, session.sessionEpoch(), conversationId,
                                     messageId, sequence)));
-                }, ignored -> { });
+                })
+                .ignoreElement();
     }
 
     private static boolean hasText(@Nullable String value) {

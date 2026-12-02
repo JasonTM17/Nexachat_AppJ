@@ -3,7 +3,10 @@ package com.nexachat.data;
 import static org.junit.Assert.assertEquals;
 
 import io.reactivex.rxjava3.core.Completable;
+import io.reactivex.rxjava3.observers.TestObserver;
+import io.reactivex.rxjava3.subjects.CompletableSubject;
 import io.reactivex.rxjava3.subjects.SingleSubject;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 
@@ -27,5 +30,23 @@ public final class SessionOperationTrackerTest {
 
         assertEquals(0, persistedAccountA.get());
         assertEquals(1, persistedAccountB.get());
+    }
+
+    @Test
+    public void invalidateTerminatesInFlightSingleAndCompletableDownstreamImmediately() {
+        SessionOperationTracker tracker = new SessionOperationTracker();
+        SingleSubject<String> pendingSingle = SingleSubject.create();
+        CompletableSubject pendingCompletable = CompletableSubject.create();
+
+        TestObserver<String> singleObserver = tracker.track(pendingSingle).test();
+        TestObserver<Void> completableObserver = tracker.track(pendingCompletable).test();
+
+        singleObserver.assertNotComplete();
+        completableObserver.assertNotComplete();
+
+        tracker.invalidate();
+
+        singleObserver.assertError(CancellationException.class);
+        completableObserver.assertComplete();
     }
 }

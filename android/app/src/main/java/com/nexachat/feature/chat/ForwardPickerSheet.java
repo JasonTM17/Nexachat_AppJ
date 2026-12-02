@@ -123,6 +123,7 @@ public final class ForwardPickerSheet extends NexaBottomSheetFragment {
                 callback.onForwardTarget(messageId, target);
             }
         });
+        applySheetInsets(binding.getRoot());
     }
 
     @Override

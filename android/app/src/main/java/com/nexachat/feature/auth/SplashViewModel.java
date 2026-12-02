@@ -1,6 +1,7 @@
 package com.nexachat.feature.auth;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
@@ -21,6 +22,7 @@ public final class SplashViewModel extends ViewModel {
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final OneShotLiveData<SplashNavEvent> navEvents = new OneShotLiveData<>();
     private final MutableLiveData<Boolean> serverStarting = new MutableLiveData<>(false);
+    @Nullable private SplashNavEvent deferredNav;
 
     @Inject
     public SplashViewModel(TokenStore tokenStore, AuthRepository authRepository) {
@@ -51,6 +53,17 @@ public final class SplashViewModel extends ViewModel {
     @NonNull
     public LiveData<Boolean> getServerStarting() {
         return serverStarting;
+    }
+
+    public void deferNav(@Nullable SplashNavEvent event) {
+        deferredNav = event;
+    }
+
+    @Nullable
+    public SplashNavEvent takeDeferredNav() {
+        SplashNavEvent event = deferredNav;
+        deferredNav = null;
+        return event;
     }
 
     @Override

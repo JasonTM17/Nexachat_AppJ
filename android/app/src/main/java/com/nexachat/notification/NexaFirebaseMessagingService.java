@@ -10,6 +10,7 @@ import dagger.hilt.InstallIn;
 import dagger.hilt.android.EntryPointAccessors;
 import dagger.hilt.components.SingletonComponent;
 import io.reactivex.rxjava3.disposables.Disposable;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Firebase Cloud Messaging service handling incoming lightweight push notifications.
@@ -20,6 +21,7 @@ public class NexaFirebaseMessagingService extends FirebaseMessagingService {
 
     private static final String WAKE_LOCK_TAG = "nexachat:fcm_wake_lock";
     private static final long WAKE_LOCK_TIMEOUT_MS = 15_000L;
+    private static final long PROCESSING_TIMEOUT_MS = 12_000L;
 
     @EntryPoint
     @InstallIn(SingletonComponent.class)
@@ -42,7 +44,10 @@ public class NexaFirebaseMessagingService extends FirebaseMessagingService {
         try {
             FcmMessageProcessor processor = resolveProcessor(this);
             if (processor != null && remoteMessage.getData() != null) {
-                processor.processDataPayload(remoteMessage.getData());
+                processor.processDataPayloadCompletable(remoteMessage.getData())
+                        .timeout(PROCESSING_TIMEOUT_MS, TimeUnit.MILLISECONDS)
+                        .onErrorComplete()
+                        .blockingAwait();
             }
         } finally {
             if (wakeLock != null && wakeLock.isHeld()) {

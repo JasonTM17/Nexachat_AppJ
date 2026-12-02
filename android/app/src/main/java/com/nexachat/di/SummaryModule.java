@@ -75,8 +75,9 @@ public final class SummaryModule {
     public static AiConsentRepository provideAiConsentRepository(
             AiConsentApi api,
             @Named("summary_main") Executor mainExecutor,
-            SummaryRepository summaryRepository) {
-        return new AiConsentRepository(api, mainExecutor, summaryRepository);
+            SummaryRepository summaryRepository,
+            SessionEvents sessionEvents) {
+        return new AiConsentRepository(api, mainExecutor, summaryRepository, sessionEvents);
     }
 
     @Provides

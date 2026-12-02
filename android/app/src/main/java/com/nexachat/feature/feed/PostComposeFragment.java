@@ -76,14 +76,10 @@ public final class PostComposeFragment extends Fragment {
         binding.composeToolbar.setNavigationOnClickListener(
                 ignored -> NavHostFragment.findNavController(this).navigateUp());
         binding.composeSubmit.setOnClickListener(ignored -> viewModel.submit());
-        binding.composeAddImage.setOnClickListener(ignored -> imagePicker.launch(
-                new PickVisualMediaRequest.Builder()
-                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
-                        .build()));
-        binding.composeAddVideo.setOnClickListener(ignored -> videoPicker.launch(
-                new PickVisualMediaRequest.Builder()
-                        .setMediaType(ActivityResultContracts.PickVisualMedia.VideoOnly.INSTANCE)
-                        .build()));
+        binding.composeAddImage.setOnClickListener(ignored -> launchVisualPicker(
+                imagePicker, ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE));
+        binding.composeAddVideo.setOnClickListener(ignored -> launchVisualPicker(
+                videoPicker, ActivityResultContracts.PickVisualMedia.VideoOnly.INSTANCE));
         binding.composeImageRemove.setOnClickListener(ignored -> viewModel.setImage(null));
         binding.composeVideoRemove.setOnClickListener(ignored -> viewModel.setVideo(null));
         binding.composeInput.addTextChangedListener(new TextWatcher() {
@@ -181,6 +177,16 @@ public final class PostComposeFragment extends Fragment {
             case VIDEO_INVALID_TYPE -> snackbar(R.string.feed_video_invalid_type);
             case VIDEO_FAILED -> snackbar(R.string.feed_video_failed);
             case FAILED -> snackbar(R.string.feed_post_failed);
+        }
+    }
+
+    private void launchVisualPicker(
+            @NonNull androidx.activity.result.ActivityResultLauncher<PickVisualMediaRequest> launcher,
+            @NonNull ActivityResultContracts.PickVisualMedia.VisualMediaType mediaType) {
+        try {
+            launcher.launch(new PickVisualMediaRequest.Builder().setMediaType(mediaType).build());
+        } catch (android.content.ActivityNotFoundException ignored) {
+            snackbar(R.string.error_attachment_open);
         }
     }
 

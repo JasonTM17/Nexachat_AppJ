@@ -102,6 +102,75 @@ public final class AiConsentRepositoryTest {
         }
     }
 
+    @Test
+    public void sessionBoundaryResetsConsentAndDoesNotShortCircuitOnUnconfirmedSetConsent()
+            throws Exception {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            java.util.concurrent.atomic.AtomicInteger patchCount =
+                    new java.util.concurrent.atomic.AtomicInteger();
+            com.nexachat.core.network.SessionEvents sessionEvents =
+                    new com.nexachat.core.network.SessionEvents();
+            try (SummaryTestServer server = new SummaryTestServer(exchange -> {
+                if ("GET".equals(exchange.getRequestMethod())) {
+                    SummaryTestServer.respond(exchange, 200,
+                            "{\"aiSummaryConsent\":true}");
+                    return;
+                }
+                patchCount.incrementAndGet();
+                SummaryTestServer.requestBody(exchange);
+                SummaryTestServer.respond(exchange, 200,
+                        "{\"aiSummaryConsent\":true}");
+            })) {
+                AiConsentRepository repository = new AiConsentRepository(
+                        consentApi(server.baseUrl()),
+                        new SummaryRepository(SummaryRepositoryTest.api(server.baseUrl())),
+                        sessionEvents);
+                repository.refresh();
+                awaitValue(repository, true);
+                assertTrue(repository.isConsentConfirmed());
+
+                sessionEvents.emitLoggedOut();
+                assertFalse(repository.aiSummaryConsent().getValue());
+                assertFalse(repository.isConsentConfirmed());
+
+                CountDownLatch confirmed = new CountDownLatch(1);
+                repository.setConsent(true, confirmed::countDown);
+                assertTrue(confirmed.await(5, TimeUnit.SECONDS));
+                assertEquals(1, patchCount.get());
+                assertTrue(repository.isConsentConfirmed());
+            }
+        }
+    }
+
+    @Test
+    public void sessionBoundaryClearsUpdateErrorBeforeNextAccount() throws Exception {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            com.nexachat.core.network.SessionEvents sessionEvents =
+                    new com.nexachat.core.network.SessionEvents();
+            try (SummaryTestServer server = new SummaryTestServer(exchange -> {
+                if ("PATCH".equals(exchange.getRequestMethod())) {
+                    SummaryTestServer.requestBody(exchange);
+                    SummaryTestServer.respond(exchange, 500,
+                            "{\"error\":{\"code\":\"INTERNAL_ERROR\",\"message\":\"down\"}}");
+                    return;
+                }
+                SummaryTestServer.respond(exchange, 200, "{\"aiSummaryConsent\":false}");
+            })) {
+                AiConsentRepository repository = new AiConsentRepository(
+                        consentApi(server.baseUrl()),
+                        new SummaryRepository(SummaryRepositoryTest.api(server.baseUrl())),
+                        sessionEvents);
+                repository.setConsent(true);
+                awaitError(repository, SummaryError.UNKNOWN);
+                assertEquals(SummaryError.UNKNOWN, repository.updateError().getValue());
+
+                sessionEvents.emitLoggedOut();
+                assertEquals(null, repository.updateError().getValue());
+                assertEquals(null, repository.error().getValue());
+            }
+        }
+    }
+
     private static AiConsentApi consentApi(String baseUrl) {
         return new Retrofit.Builder()
                 .baseUrl(baseUrl)

@@ -193,7 +193,7 @@ public final class EphemeralStateRouter implements AutoCloseable {
         }
     }
 
-    private synchronized void onStompPresence(EphemeralStateSource.Stamped<PresenceUpdate> event) {
+    private void onStompPresence(EphemeralStateSource.Stamped<PresenceUpdate> event) {
         tokenRefresher.runIfSessionCurrent(event.sessionEpoch(), () -> {
             synchronized (this) {
                 if (selected.getValue() == EphemeralTransport.STOMP
@@ -205,7 +205,7 @@ public final class EphemeralStateRouter implements AutoCloseable {
         });
     }
 
-    private synchronized void onStompTyping(EphemeralStateSource.Stamped<TypingEvent> event) {
+    private void onStompTyping(EphemeralStateSource.Stamped<TypingEvent> event) {
         tokenRefresher.runIfSessionCurrent(event.sessionEpoch(), () -> {
             synchronized (this) {
                 if (selected.getValue() == EphemeralTransport.STOMP
@@ -217,7 +217,7 @@ public final class EphemeralStateRouter implements AutoCloseable {
         });
     }
 
-    private synchronized void onFirebasePresence(
+    private void onFirebasePresence(
             EphemeralStateSource.Stamped<PresenceUpdate> event) {
         tokenRefresher.runIfSessionCurrent(event.sessionEpoch(), () -> {
             synchronized (this) {
@@ -229,7 +229,7 @@ public final class EphemeralStateRouter implements AutoCloseable {
         });
     }
 
-    private synchronized void onFirebaseTyping(
+    private void onFirebaseTyping(
             EphemeralStateSource.Stamped<TypingEvent> event) {
         tokenRefresher.runIfSessionCurrent(event.sessionEpoch(), () -> {
             synchronized (this) {

@@ -117,9 +117,9 @@ public final class ProfileFragment extends Fragment {
         // only surfaces an unlabeled node to the a11y sweep's flat dump (#254).
         com.nexachat.core.ui.components.A11yContainerRules.suppressFocusTarget(
                 binding.profileScroll);
-        binding.profileAvatar.setOnClickListener(v -> avatarPicker.launch("image/*"));
+        binding.profileAvatar.setOnClickListener(v -> launchAvatarPicker());
         if (binding.cameraBadge != null) {
-            binding.cameraBadge.setOnClickListener(v -> avatarPicker.launch("image/*"));
+            binding.cameraBadge.setOnClickListener(v -> launchAvatarPicker());
         }
         binding.editName.setOnClickListener(v -> viewModel.startEditName());
         binding.nameInput.addTextChangedListener(new SimpleTextWatcher(s -> viewModel.onNameInputChange(s)));
@@ -203,7 +203,7 @@ public final class ProfileFragment extends Fragment {
         });
         binding.showSeenRow.setOnClickListener(v -> binding.showSeen.toggle());
         binding.notificationRow.setTitle(getString(R.string.settings_notifications));
-        binding.notificationRow.setLeadingIcon(R.drawable.ic_chat_bubble_outline);
+        binding.notificationRow.setLeadingIcon(R.drawable.ic_notifications);
         binding.notificationRow.setOnClickListener(v -> openNotificationSettings());
         bindStreak();
         consentRepository.refresh();
@@ -225,7 +225,7 @@ public final class ProfileFragment extends Fragment {
         binding.logoutRow.setLeadingIcon(R.drawable.ic_logout);
         binding.logoutRow.setOnClickListener(v -> FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.action_logout).setMessage(R.string.action_logout_confirm).setNegativeButton(R.string.action_cancel, null).setPositiveButton(R.string.action_logout, (d, w) -> viewModel.logout()).show()));
         binding.logoutAllRow.setTitle(getString(R.string.action_logout_all));
-        binding.logoutAllRow.setLeadingIcon(R.drawable.ic_logout);
+        binding.logoutAllRow.setLeadingIcon(R.drawable.ic_logout_all);
         binding.logoutAllRow.setOnClickListener(v -> FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext()).setTitle(R.string.action_logout_all).setMessage(R.string.profile_logout_all_confirm).setNegativeButton(R.string.action_cancel, null).setPositiveButton(R.string.action_logout_all, (d, w) -> viewModel.logoutAll()).show()));
         binding.deleteAccountRow.setTitle(getString(R.string.action_delete_account));
         binding.deleteAccountRow.setLeadingIcon(R.drawable.ic_delete);
@@ -978,6 +978,17 @@ public final class ProfileFragment extends Fragment {
                 ? EditorInfo.IME_ACTION_DONE : EditorInfo.IME_ACTION_NEXT);
         layout.addView(input);
         return layout;
+    }
+
+    private void launchAvatarPicker() {
+        try {
+            avatarPicker.launch("image/*");
+        } catch (android.content.ActivityNotFoundException ignored) {
+            if (binding != null) {
+                Snackbar.make(binding.getRoot(), R.string.error_attachment_open,
+                        Snackbar.LENGTH_SHORT).show();
+            }
+        }
     }
 
     @Override public void onPause() {

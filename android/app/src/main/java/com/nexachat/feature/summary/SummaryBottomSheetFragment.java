@@ -270,7 +270,7 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
     }
 
     private void selectMode(Mode mode) {
-        if (mode == Mode.AI && !Boolean.TRUE.equals(consentRepository.aiSummaryConsent().getValue())) {
+        if (mode == Mode.AI && !consentRepository.isConsentConfirmed()) {
             awaitingAiConsent = true;
             updateModeSelection();
             updateConsentCard(true);
@@ -335,6 +335,9 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         if (binding == null) return;
         final int baseBottom = binding.summaryActions.getPaddingBottom();
         ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (view, windowInsets) -> {
+            if (binding == null) {
+                return windowInsets;
+            }
             Insets ime = windowInsets.getInsets(WindowInsetsCompat.Type.ime());
             Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
             binding.summaryActions.setPadding(

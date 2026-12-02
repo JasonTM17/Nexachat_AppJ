@@ -32,6 +32,7 @@ public final class ArchiveMediaAdapter
     private static final int BLUR_HASH_EDGE = 24;
     private static final BlurHashPlaceholderCache<Bitmap> PLACEHOLDERS =
             new BlurHashPlaceholderCache<>();
+    private static final Object PAYLOAD_SENDERS = new Object();
 
     private final Listener listener;
     @Nullable private ArchiveUiState state;
@@ -42,7 +43,12 @@ public final class ArchiveMediaAdapter
     }
 
     public void setState(@NonNull ArchiveUiState nextState) {
+        ArchiveUiState previous = state;
         state = nextState;
+        if (previous != null && !Objects.equals(previous.getSenders(), nextState.getSenders())
+                && getItemCount() > 0) {
+            notifyItemRangeChanged(0, getItemCount(), PAYLOAD_SENDERS);
+        }
     }
 
     @NonNull
@@ -51,6 +57,25 @@ public final class ArchiveMediaAdapter
         ItemArchiveMediaBinding binding = ItemArchiveMediaBinding.inflate(
                 LayoutInflater.from(parent.getContext()), parent, false);
         return new Holder(binding);
+    }
+
+    @Override
+    public void onBindViewHolder(
+            @NonNull Holder holder,
+            int position,
+            @NonNull java.util.List<Object> payloads) {
+        if (payloads.contains(PAYLOAD_SENDERS)) {
+            ArchiveUiState currentState = state;
+            if (currentState == null) {
+                return;
+            }
+            ArchivePage.Item item = getItem(position);
+            boolean video = "VIDEO".equals(item.getKind());
+            String title = titleOf(holder.binding, item.getAttachment(), video);
+            bindSenderDetails(holder.binding, currentState, item, title);
+            return;
+        }
+        super.onBindViewHolder(holder, position, payloads);
     }
 
     @Override
@@ -64,23 +89,39 @@ public final class ArchiveMediaAdapter
         ArchivePage.Attachment attachment = item.getAttachment();
         String kind = item.getKind();
         boolean video = "VIDEO".equals(kind);
-        String title = attachment == null || isBlank(attachment.getFileName())
-                ? video
-                        ? binding.getRoot().getContext().getString(R.string.archive_kind_video)
-                        : binding.getRoot().getContext().getString(R.string.archive_tab_media)
-                : attachment.getFileName();
+        String title = titleOf(binding, attachment, video);
         binding.archiveMediaTitle.setText(title);
-        binding.archiveMediaDetails.setText(
-                ArchiveText.details(binding.getRoot().getContext(), currentState, item));
         binding.archiveMediaKind.setText(R.string.archive_kind_video);
         binding.archiveMediaKind.setVisibility(video ? View.VISIBLE : View.GONE);
-        binding.getRoot().setContentDescription(ArchiveText.accessibilityDescription(
-                binding.getRoot().getContext(), currentState, title, item));
+        bindSenderDetails(binding, currentState, item, title);
         binding.archiveMediaOptions.setContentDescription(
                 binding.getRoot().getContext().getString(R.string.archive_item_options_for, title));
         bindThumbnail(binding, attachment);
         binding.getRoot().setOnClickListener(view -> listener.onOpen(item));
         binding.archiveMediaOptions.setOnClickListener(view -> listener.onOptions(item, view));
+    }
+
+    @NonNull
+    private static String titleOf(
+            @NonNull ItemArchiveMediaBinding binding,
+            @Nullable ArchivePage.Attachment attachment,
+            boolean video) {
+        if (attachment == null || isBlank(attachment.getFileName())) {
+            return binding.getRoot().getContext().getString(
+                    video ? R.string.archive_kind_video : R.string.archive_tab_media);
+        }
+        return attachment.getFileName();
+    }
+
+    private static void bindSenderDetails(
+            @NonNull ItemArchiveMediaBinding binding,
+            @NonNull ArchiveUiState currentState,
+            @NonNull ArchivePage.Item item,
+            @NonNull String title) {
+        binding.archiveMediaDetails.setText(
+                ArchiveText.details(binding.getRoot().getContext(), currentState, item));
+        binding.getRoot().setContentDescription(ArchiveText.accessibilityDescription(
+                binding.getRoot().getContext(), currentState, title, item));
     }
 
     private static void bindThumbnail(
