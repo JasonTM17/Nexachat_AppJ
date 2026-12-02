@@ -682,12 +682,12 @@ function applyLanguage() {
   shortVideos.setLanguage(lang);
   socialAuth?.applyLanguage(lang);
   socialAccount?.applyLanguage(lang);
-  socialChat?.setLanguage(lang);
   updateChatUnreadChrome(chatUnreadCount);
   applyVideoGate();
   for (const node of env.document.querySelectorAll('[data-i18n]')) {
     node.textContent = t(node.dataset.i18n);
   }
+  socialChat?.setLanguage(lang);
   for (const node of env.document.querySelectorAll('[data-status-key]')) {
     const key = node.dataset.statusKey;
     node.textContent = key ? t(key) : '';

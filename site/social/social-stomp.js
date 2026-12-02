@@ -99,6 +99,7 @@ export function createStompClient({
   clearIntervalFn = globalThis.clearInterval,
   onConnected,
   onDisconnected,
+  onConnectError,
   onInboxEvent,
   onTopicEvent,
   onPresenceEvent,
@@ -204,6 +205,8 @@ export function createStompClient({
     socket = null;
     if (wasConnected) {
       onDisconnected?.();
+    } else {
+      onConnectError?.();
     }
     if (active) {
       scheduleReconnect();
@@ -231,12 +234,14 @@ export function createStompClient({
     }
     const token = typeof getAccessToken === 'function' ? getAccessToken() : null;
     if (!token) {
+      onConnectError?.();
       scheduleReconnect();
       return;
     }
     try {
       socket = new WebSocketImpl(url);
     } catch {
+      onConnectError?.();
       scheduleReconnect();
       return;
     }

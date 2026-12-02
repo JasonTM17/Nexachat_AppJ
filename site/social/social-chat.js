@@ -294,6 +294,7 @@ export function initSocialChat({
   let stompClient = null;
   let syncPollTimer = null;
   let subscribedTopicId = null;
+  let lastAuthRefreshAttemptAt = 0;
   let typingByConv = new Map(); // convId -> { name, timerId }
   let readReceiptByConv = new Map(); // convId -> maxSeq
   let deliveredReceiptByConv = new Map(); // convId -> maxSeq
@@ -562,6 +563,17 @@ export function initSocialChat({
         // Calling refreshInbox() on disconnect also lets the HTTP client refresh an expired JWT before the next STOMP CONNECT.
         void refreshInbox();
         scheduleSyncPoll();
+      },
+      onConnectError: () => {
+        syncStatus = 'fallback';
+        subscribedTopicId = null;
+        updateSyncBadge();
+        scheduleSyncPoll();
+        const now = Date.now();
+        if (now - lastAuthRefreshAttemptAt >= 10000) {
+          lastAuthRefreshAttemptAt = now;
+          void refreshInbox();
+        }
       },
       onInboxEvent: (envelope) => handleEnvelope(envelope),
       onTopicEvent: (envelope) => handleEnvelope(envelope),
@@ -984,8 +996,14 @@ export function initSocialChat({
         ? page
         : (Array.isArray(page?.items) ? page.items : []);
       const existing = messagesByConv.get(convId) || [];
+      const incomingClientIds = new Set(items.map((m) => m?.clientMessageId).filter(Boolean));
       const mergedMap = new Map();
-      for (const m of existing) mergedMap.set(m.id, m);
+      for (const m of existing) {
+        if (m.optimistic && m.clientMessageId && incomingClientIds.has(m.clientMessageId)) {
+          continue;
+        }
+        mergedMap.set(m.id, m);
+      }
       for (const m of items) mergedMap.set(m.id, { ...m, optimistic: false, failed: false });
       const sorted = sortMessages([...mergedMap.values()]);
       messagesByConv.set(convId, sorted);
@@ -993,13 +1011,25 @@ export function initSocialChat({
       const pageHasMore = typeof page?.hasMore === 'boolean'
         ? page.hasMore
         : items.length >= PAGE_LIMIT;
-      hasOlderByConv.set(convId, pageHasMore);
+      const alreadyHadOlderState = hasOlderByConv.has(convId);
+      const prevHasOlder = hasOlderByConv.get(convId);
+      const prevCursor = nextBeforeSeqByConv.get(convId);
 
       const oldestInSorted = sorted.find((m) => Number.isFinite(m.seq))?.seq ?? null;
       const nextCursor = page && page.nextBeforeSeq !== undefined && page.nextBeforeSeq !== null
         ? page.nextBeforeSeq
         : oldestInSorted;
-      nextBeforeSeqByConv.set(convId, nextCursor);
+
+      if (beforeSeq || !alreadyHadOlderState || existing.length === 0) {
+        hasOlderByConv.set(convId, pageHasMore);
+        nextBeforeSeqByConv.set(convId, nextCursor);
+      } else {
+        hasOlderByConv.set(convId, Boolean(prevHasOlder && pageHasMore));
+        const preservedCursor = Number.isFinite(prevCursor) && Number.isFinite(nextCursor)
+          ? Math.min(prevCursor, nextCursor)
+          : (prevCursor ?? nextCursor);
+        nextBeforeSeqByConv.set(convId, preservedCursor);
+      }
 
       if (convId === activeConversationId) {
         renderMessages({ preserveScroll: Boolean(beforeSeq) });
@@ -1813,6 +1843,7 @@ export function initSocialChat({
     submitting.clear();
     newDmContacts = null;
     lastSyncIso = null;
+    lastAuthRefreshAttemptAt = 0;
     messagesByConv.clear();
     hasOlderByConv.clear();
     nextBeforeSeqByConv.clear();

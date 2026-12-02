@@ -6,6 +6,36 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.45] - 2026-12-02
+
+See [the release notes](docs/release-notes/v1.2.45.md).
+
+### Added
+
+- Synced Web Messenger with STOMP 1.2 real-time events, polling fallback,
+  typing indicators, read/delivered receipts, reactions, replies, edits, recalls,
+  and authenticated image, audio, video, and file attachments inside
+  `site/social/`.
+- Electron desktop application (`desktop/`) for macOS, Windows, and Linux with
+  origin/permission restrictions, system tray, unread badge sync, and strict
+  offline recovery.
+- Standalone iOS Web App (PWA) manifest and icons plus OS-aware platform
+  detection and verified checksum downloads on the download page.
+
+### Fixed
+
+- Web Messenger wire contracts for sync watermarks, user search (`email`,
+  `phone`, `q`), paginated message history, suggested contacts, per-thread draft
+  and composer state isolation, optimistic message deduplication, history cursor
+  preservation, and STOMP handshake error recovery.
+- Desktop Electron preload execution under `sandbox: true`, exact local offline
+  URL verification, dynamic Messenger labels across language switches, and
+  Render WebSocket CORS origin fallback.
+- Android lifecycle, FCM wake-lock, `AiConsentRepository` active-call visibility
+  sync, and readable login/register labels at large font sizes.
+- Desktop release workflow concurrency, version alignment from release tags, and
+  draft staging so public releases always include signed Android APK assets.
+
 ## [1.2.44] - 2026-12-02
 
 See [the release notes](docs/release-notes/v1.2.44.md).
