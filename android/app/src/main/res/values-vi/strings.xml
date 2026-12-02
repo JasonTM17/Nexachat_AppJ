@@ -401,6 +401,10 @@
     <string name="chat_color_slate">Xám xanh</string>
     <string name="privacy_show_presence">Hiện trạng thái hoạt động</string>
     <string name="privacy_show_seen">Hiện trạng thái đã xem</string>
+    <string name="privacy_setting_saving">Đang lưu…</string>
+    <string name="privacy_setting_save_failed">Lưu thất bại. Hãy thử lại.</string>
+    <string name="privacy_retry_presence">Thử lưu lại trạng thái hoạt động</string>
+    <string name="privacy_retry_seen">Thử lưu lại trạng thái đã xem</string>
     <string name="cd_show_seen">Hiện trạng thái đã xem</string>
 
     <!-- Voice Recording -->
