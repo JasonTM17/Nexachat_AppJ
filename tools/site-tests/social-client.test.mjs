@@ -877,14 +877,16 @@ test('social chat REST helpers call scoped /api/social/v1/chat/* endpoints with 
   await client.markConversationRead('33333333-3333-3333-3333-333333333333', 10);
   await client.setMessageReaction('msg-1', '👍', true);
   await client.setMessageReaction('msg-1', '👍', false);
-  await client.syncChatDelta({ conversations: [] });
+  await client.syncChatDelta({ watermarks: [{ conversationId: '33333333-3333-3333-3333-333333333333', lastSeq: 5 }] });
   await client.searchChatUsers('alice');
+  await client.searchChatUsers('0901234567');
+  await client.searchChatUsers('alice@example.com');
   await client.listChatContacts();
   await client.uploadChatAttachment({ name: 'pic.png' });
   await client.fetchChatAttachmentBlob('/api/v1/attachments/44444444-4444-4444-4444-444444444444');
 
   const chatCalls = calls.slice(1);
-  assert.equal(chatCalls.length, 14);
+  assert.equal(chatCalls.length, 16);
   for (const call of chatCalls) {
     assert.equal(call.url.startsWith('/api/social/v1/chat/'), true);
     assert.equal(call.init.credentials, 'omit');
@@ -895,6 +897,12 @@ test('social chat REST helpers call scoped /api/social/v1/chat/* endpoints with 
   assert.equal(chatCalls[2].url, '/api/social/v1/chat/conversations/33333333-3333-3333-3333-333333333333/messages?beforeSeq=50&limit=20');
   assert.equal(chatCalls[7].init.method, 'PUT');
   assert.equal(chatCalls[8].init.method, 'DELETE');
-  assert.equal(chatCalls[12].url, '/api/social/v1/chat/attachments');
-  assert.equal(chatCalls[13].url, '/api/social/v1/chat/attachments/44444444-4444-4444-4444-444444444444/content');
+  assert.deepEqual(JSON.parse(chatCalls[9].init.body), {
+    watermarks: [{ conversationId: '33333333-3333-3333-3333-333333333333', lastSeq: 5 }],
+  });
+  assert.equal(chatCalls[10].url, '/api/social/v1/chat/users/search?q=alice');
+  assert.equal(chatCalls[11].url, '/api/social/v1/chat/users/search?phone=%2B84901234567');
+  assert.equal(chatCalls[12].url, '/api/social/v1/chat/users/search?email=alice%40example.com');
+  assert.equal(chatCalls[14].url, '/api/social/v1/chat/attachments');
+  assert.equal(chatCalls[15].url, '/api/social/v1/chat/attachments/44444444-4444-4444-4444-444444444444/content');
 });

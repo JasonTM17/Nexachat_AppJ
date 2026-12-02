@@ -452,10 +452,6 @@ function updateChatUnreadChrome(count) {
     els.chatUnreadBadge.textContent = label;
     els.chatUnreadBadge.hidden = !hasUnread;
   }
-  if (els.headerChatBadge) {
-    els.headerChatBadge.textContent = label;
-    els.headerChatBadge.hidden = !hasUnread;
-  }
   if (env?.document) {
     env.document.title = hasUnread ? `(${label}) ${t('title')}` : t('title');
   }
@@ -465,7 +461,6 @@ function applyWorkspaceViewChrome() {
   const member = surfaceState === 'enabled' && Boolean(account);
   const isChat = member && activeWorkspaceView === 'chat';
   if (els.headerNavTabs) els.headerNavTabs.hidden = !member;
-  if (els.headerChatBtn) els.headerChatBtn.hidden = !member;
   if (els.navTabFeed) {
     els.navTabFeed.classList.toggle('is-active', !isChat);
     els.navTabFeed.setAttribute('aria-pressed', String(!isChat));
@@ -3303,8 +3298,6 @@ export function initSocialApp(overrides = {}) {
     navTabChat: $('nav-tab-chat'),
     navTabShorts: $('nav-tab-shorts'),
     chatUnreadBadge: $('chat-unread-badge'),
-    headerChatBtn: $('header-chat-btn'),
-    headerChatBadge: $('header-chat-badge'),
     feedControls: $('feed-controls'),
     contextPanel: $('context-panel'),
     workspaceStream: $('workspace-stream'),
@@ -3487,9 +3480,6 @@ export function initSocialApp(overrides = {}) {
     socialChat?.setActiveView('feed');
   });
   els.navTabChat?.addEventListener('click', () => {
-    socialChat?.setActiveView('chat');
-  });
-  els.headerChatBtn?.addEventListener('click', () => {
     socialChat?.setActiveView('chat');
   });
   els.navTabShorts?.addEventListener('click', () => {

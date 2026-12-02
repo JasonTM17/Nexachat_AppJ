@@ -11,6 +11,14 @@ const MAX_CHAT_ATTACHMENT_BYTES = 25 * 1024 * 1024;
 const UUID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
 
+function messageTypeForMime(mimeType) {
+  const mime = String(mimeType || '').toLowerCase();
+  if (mime.startsWith('image/')) return 'IMAGE';
+  if (mime.startsWith('video/')) return 'VIDEO';
+  if (mime.startsWith('audio/')) return 'AUDIO';
+  return 'FILE';
+}
+
 const LABELS = {
   vi: {
     inboxHeading: 'Tin nhắn',
@@ -269,6 +277,7 @@ export function initSocialChat({
   let searchTerm = '';
   let messagesByConv = new Map();
   let hasOlderByConv = new Map();
+  let nextBeforeSeqByConv = new Map();
   let loadingThread = false;
   let inboxLoaded = false;
   let loadingInbox = false;
@@ -319,6 +328,7 @@ export function initSocialChat({
     threadStatus: $('chat-thread-status'),
     e2eeBadge: $('chat-e2ee-badge'),
     loadOlderBtn: $('chat-load-older'),
+    messagesScroll: $('chat-messages-scroll'),
     messagesList: $('chat-messages-list'),
     e2eeNotice: $('chat-e2ee-notice'),
     contextBar: $('chat-context-bar'),
@@ -539,6 +549,8 @@ export function initSocialChat({
         syncStatus = 'fallback';
         subscribedTopicId = null;
         updateSyncBadge();
+        // Calling refreshInbox() on disconnect also lets the HTTP client refresh an expired JWT before the next STOMP CONNECT.
+        void refreshInbox();
         scheduleSyncPoll();
       },
       onInboxEvent: (envelope) => handleEnvelope(envelope),
@@ -639,7 +651,7 @@ export function initSocialChat({
   }
 
   function mergeMessageIntoList(convId, message) {
-    if (!convId || !message || !message.id) return;
+    if (!convId || !message || !message.id) return { inserted: false };
     const list = messagesByConv.get(convId) || [];
     const byId = list.findIndex((m) => m.id === message.id);
     const byClient = byId === -1 && message.clientMessageId
@@ -647,19 +659,22 @@ export function initSocialChat({
       : -1;
     const idx = byId !== -1 ? byId : byClient;
     let next;
+    let inserted = false;
     if (idx !== -1) {
       next = [...list];
       next[idx] = { ...list[idx], ...message, optimistic: false, failed: false };
     } else {
+      inserted = true;
       next = sortMessages([...list, { ...message, optimistic: false, failed: false }]);
     }
     messagesByConv.set(convId, next);
+    return { inserted };
   }
 
   function applyIncomingMessage(convId, message, isNew) {
     if (!convId || !message || !message.id) return;
     clearTypingState(convId);
-    mergeMessageIntoList(convId, message);
+    const { inserted } = mergeMessageIntoList(convId, message);
 
     const isOwn = account && message.senderId === account.id;
     const viewingThisThread = activeView === 'chat' && activeConversationId === convId;
@@ -668,7 +683,7 @@ export function initSocialChat({
       const conv = conversations[convIdx];
       const nextUnread = viewingThisThread || isOwn
         ? 0
-        : isNew
+        : (isNew && inserted)
           ? Math.max(0, Number(conv.unreadCount || 0)) + 1
           : Number(conv.unreadCount || 0);
       const prevSeq = conv.lastMessage?.seq || 0;
@@ -791,40 +806,68 @@ export function initSocialChat({
 
   async function runDeltaSync() {
     if (!enabled || !account || !inboxLoaded) return;
+    if (!conversations.length) return;
     const epoch = sessionEpoch;
-    const convCursors = [];
+    const watermarks = [];
     for (const conv of conversations) {
+      if (!conv?.id) continue;
       const cached = messagesByConv.get(conv.id) || [];
       const maxLocalSeq = cached.reduce((acc, m) => (Number.isFinite(m.seq) && m.seq > acc ? m.seq : acc), 0);
-      convCursors.push({
+      watermarks.push({
         conversationId: conv.id,
         lastSeq: Math.max(maxLocalSeq, Number(conv.lastMessage?.seq || 0)),
       });
     }
+    if (!watermarks.length) return;
     try {
       const res = await client.syncChatDelta({
         since: lastSyncIso || undefined,
-        conversations: convCursors,
+        watermarks,
       });
       if (epoch !== sessionEpoch || !account || !res) return;
       if (res.serverTime) lastSyncIso = res.serverTime;
       if (!Array.isArray(res.deltas)) return;
       let threadDirty = false;
       let inboxDirty = false;
+      let prefDirty = false;
       for (const delta of res.deltas) {
         const cid = delta.conversationId;
         if (!cid) continue;
+        if (typeof delta.muted === 'boolean' || typeof delta.archived === 'boolean' || typeof delta.pinned === 'boolean') {
+          conversations = conversations.map((c) => (c.id === cid
+            ? {
+                ...c,
+                muted: typeof delta.muted === 'boolean' ? delta.muted : c.muted,
+                mutedUntil: delta.mutedUntil !== undefined ? delta.mutedUntil : c.mutedUntil,
+                archived: typeof delta.archived === 'boolean' ? delta.archived : c.archived,
+                pinned: typeof delta.pinned === 'boolean' ? delta.pinned : c.pinned,
+                pinnedAt: delta.pinnedAt !== undefined ? delta.pinnedAt : c.pinnedAt,
+              }
+            : c));
+          prefDirty = true;
+        }
         if (Array.isArray(delta.newMessages)) {
           for (const msg of delta.newMessages) {
-            mergeMessageIntoList(cid, msg);
+            const { inserted } = mergeMessageIntoList(cid, msg);
             if (cid === activeConversationId) threadDirty = true;
-            inboxDirty = true;
+            if (inserted) inboxDirty = true;
           }
         }
         if (Array.isArray(delta.editedMessages)) {
           for (const msg of delta.editedMessages) {
             mergeMessageIntoList(cid, msg);
             if (cid === activeConversationId) threadDirty = true;
+          }
+        }
+        if (Array.isArray(delta.changes)) {
+          for (const msg of delta.changes) {
+            if (msg?.deletedAt) {
+              applyDeletedMessage(cid, { messageId: msg.id, deletedAt: msg.deletedAt, seq: msg.seq });
+            } else {
+              mergeMessageIntoList(cid, msg);
+            }
+            if (cid === activeConversationId) threadDirty = true;
+            inboxDirty = true;
           }
         }
         if (Array.isArray(delta.deletedMessageIds)) {
@@ -840,6 +883,11 @@ export function initSocialChat({
           }
         }
       }
+      if (prefDirty && !inboxDirty) {
+        conversations = sortConversations(conversations);
+        notifyUnreadCount();
+        renderInbox();
+      }
       if (inboxDirty) {
         await refreshInbox();
       }
@@ -854,13 +902,19 @@ export function initSocialChat({
 
   async function openConversation(convId) {
     if (!convId || !enabled || !account) return;
+    setActiveMobileView('thread');
+    if (convId === activeConversationId && els.threadActive && !els.threadActive.hidden && messagesByConv.has(convId)) {
+      if (els.messageInput && !els.messageInput.disabled) {
+        els.messageInput.focus?.();
+      }
+      return;
+    }
     const prevId = activeConversationId;
     activeConversationId = convId;
     contextMode = null;
     openReactionMessageId = null;
     clearContextBar();
     clearPendingAttachment();
-    setActiveMobileView('thread');
 
     if (stompClient && stompClient.isConnected()) {
       if (prevId && prevId !== convId) {
@@ -885,8 +939,9 @@ export function initSocialChat({
     if (maxSeq > 0) {
       void acknowledgeRead(convId, maxSeq);
     }
-    if (win?.location) {
-      win.location.hash = `chat/${encodeURIComponent(convId)}`;
+    const targetHash = `#chat/${encodeURIComponent(convId)}`;
+    if (win?.location && win.location.hash !== targetHash) {
+      win.location.hash = targetHash;
     }
     if (els.messageInput && !els.messageInput.disabled) {
       els.messageInput.focus?.();
@@ -903,13 +958,27 @@ export function initSocialChat({
     try {
       const page = await client.listMessages(convId, { beforeSeq, limit: PAGE_LIMIT });
       if (epoch !== sessionEpoch || !account) return;
-      const items = Array.isArray(page) ? page : [];
+      const items = Array.isArray(page)
+        ? page
+        : (Array.isArray(page?.items) ? page.items : []);
       const existing = messagesByConv.get(convId) || [];
       const mergedMap = new Map();
       for (const m of existing) mergedMap.set(m.id, m);
       for (const m of items) mergedMap.set(m.id, { ...m, optimistic: false, failed: false });
-      messagesByConv.set(convId, sortMessages([...mergedMap.values()]));
-      hasOlderByConv.set(convId, items.length >= PAGE_LIMIT);
+      const sorted = sortMessages([...mergedMap.values()]);
+      messagesByConv.set(convId, sorted);
+
+      const pageHasMore = typeof page?.hasMore === 'boolean'
+        ? page.hasMore
+        : items.length >= PAGE_LIMIT;
+      hasOlderByConv.set(convId, pageHasMore);
+
+      const oldestInSorted = sorted.find((m) => Number.isFinite(m.seq))?.seq ?? null;
+      const nextCursor = page && page.nextBeforeSeq !== undefined && page.nextBeforeSeq !== null
+        ? page.nextBeforeSeq
+        : oldestInSorted;
+      nextBeforeSeqByConv.set(convId, nextCursor);
+
       if (convId === activeConversationId) {
         renderMessages({ preserveScroll: Boolean(beforeSeq) });
       }
@@ -1101,13 +1170,33 @@ export function initSocialChat({
   function buildAttachmentView(att) {
     const wrap = el('div', 'chat-msg-attachment');
     const path = resolveAttachmentPath(att.url || att.id);
-    const isImg = IMAGE_MIME_TYPES.has(att.mimeType) || String(att.mimeType || '').startsWith('image/');
+    const mime = String(att.mimeType || '').toLowerCase();
+    const isImg = IMAGE_MIME_TYPES.has(mime) || mime.startsWith('image/');
+    const isAudio = mime.startsWith('audio/');
+    const isVideo = mime.startsWith('video/');
     if (isImg && path) {
       const img = el('img', 'chat-msg-image');
       img.alt = att.originalName || tr('attachmentImageAlt');
       img.loading = 'lazy';
       wrap.append(img);
       void populateAuthenticatedImage(path, img);
+      return wrap;
+    }
+    if (isAudio && path) {
+      const audio = el('audio', 'chat-msg-audio');
+      audio.controls = true;
+      audio.preload = 'metadata';
+      wrap.append(audio);
+      void populateAuthenticatedImage(path, audio);
+      return wrap;
+    }
+    if (isVideo && path) {
+      const video = el('video', 'chat-msg-video');
+      video.controls = true;
+      video.playsInline = true;
+      video.preload = 'metadata';
+      wrap.append(video);
+      void populateAuthenticatedImage(path, video);
       return wrap;
     }
     const label = att.originalName || tr('attachmentLabel');
@@ -1130,8 +1219,9 @@ export function initSocialChat({
       els.loadOlderBtn.hidden = !hasOlderByConv.get(activeConversationId);
     }
 
-    const prevScrollHeight = els.messagesList.scrollHeight || 0;
-    const prevScrollTop = els.messagesList.scrollTop || 0;
+    const scrollBox = els.messagesScroll || els.messagesList;
+    const prevScrollHeight = scrollBox.scrollHeight || 0;
+    const prevScrollTop = scrollBox.scrollTop || 0;
 
     els.messagesList.replaceChildren();
     if (!msgs.length) {
@@ -1144,6 +1234,13 @@ export function initSocialChat({
     const convDeliveredSeq = Math.max(deliveredReceiptByConv.get(activeConversationId) || 0);
 
     for (const msg of msgs) {
+      if (msg.type === 'SYSTEM') {
+        const sysRow = el('div', 'chat-msg-system', msg.content || '');
+        sysRow.dataset.messageId = msg.id;
+        els.messagesList.append(sysRow);
+        continue;
+      }
+
       const own = Boolean(account && msg.senderId === account.id);
       const row = el('article', `chat-msg-row ${own ? 'is-own' : 'is-peer'}`);
       row.dataset.messageId = msg.id;
@@ -1258,10 +1355,10 @@ export function initSocialChat({
     }
 
     if (preserveScroll) {
-      const nextHeight = els.messagesList.scrollHeight || 0;
-      els.messagesList.scrollTop = prevScrollTop + Math.max(0, nextHeight - prevScrollHeight);
-    } else if (typeof els.messagesList.scrollHeight === 'number') {
-      els.messagesList.scrollTop = els.messagesList.scrollHeight;
+      const nextHeight = scrollBox.scrollHeight || 0;
+      scrollBox.scrollTop = prevScrollTop + Math.max(0, nextHeight - prevScrollHeight);
+    } else if (typeof scrollBox.scrollHeight === 'number') {
+      scrollBox.scrollTop = scrollBox.scrollHeight;
     }
   }
 
@@ -1350,6 +1447,12 @@ export function initSocialChat({
     const conv = conversations.find((c) => c.id === activeConversationId);
     if (!conv || isEncryptedConversation(conv)) return;
 
+    function resetComposerHeight() {
+      if (els.messageInput && els.messageInput.style) {
+        els.messageInput.style.height = '';
+      }
+    }
+
     const text = (els.messageInput?.value || '').trim();
     if (contextMode?.kind === 'edit') {
       if (!text) {
@@ -1365,6 +1468,7 @@ export function initSocialChat({
           applyIncomingMessage(activeConversationId, updated, false);
         }
         if (els.messageInput) els.messageInput.value = '';
+        resetComposerHeight();
         clearContextBar();
       } catch (error) {
         if (!handleChatError(error)) {
@@ -1392,9 +1496,7 @@ export function initSocialChat({
       conversationId: activeConversationId,
       senderId: account.id,
       senderDisplayName: account.displayName || 'You',
-      type: fileToUpload
-        ? (IMAGE_MIME_TYPES.has(fileToUpload.type) ? 'IMAGE' : 'FILE')
-        : 'TEXT',
+      type: fileToUpload ? messageTypeForMime(fileToUpload.type) : 'TEXT',
       content: text,
       clientMessageId,
       replyToId,
@@ -1409,6 +1511,7 @@ export function initSocialChat({
     renderMessages();
 
     if (els.messageInput) els.messageInput.value = '';
+    resetComposerHeight();
     clearContextBar();
     clearPendingAttachment();
     clearStatus(els.composerStatus);
@@ -1422,7 +1525,7 @@ export function initSocialChat({
       if (fileToUpload) {
         const uploaded = await client.uploadChatAttachment(fileToUpload);
         if (uploaded?.id) attachmentIds.push(uploaded.id);
-        msgType = IMAGE_MIME_TYPES.has(fileToUpload.type) ? 'IMAGE' : 'FILE';
+        msgType = messageTypeForMime(uploaded?.mimeType || fileToUpload.type);
       }
       const sent = await client.sendMessage(convId, {
         type: msgType,
@@ -1452,6 +1555,11 @@ export function initSocialChat({
   }
 
   function handleComposerInput() {
+    if (els.messageInput && els.messageInput.style && typeof els.messageInput.scrollHeight === 'number') {
+      els.messageInput.style.height = 'auto';
+      const capped = Math.min(120, Math.max(44, els.messageInput.scrollHeight));
+      els.messageInput.style.height = `${capped}px`;
+    }
     if (!enabled || !account || !activeConversationId) return;
     const conv = conversations.find((c) => c.id === activeConversationId);
     if (!conv || isEncryptedConversation(conv)) return;
@@ -1481,14 +1589,17 @@ export function initSocialChat({
       }
       if (epoch !== sessionEpoch || seq !== newDmSeq || !els.newResults) return;
       els.newResults.replaceChildren();
-      const filtered = people.filter((p) => p && (p.userId || p.id) && (p.userId || p.id) !== account?.id);
+      const filtered = people.filter((p) => {
+        const uid = p && (p.contactUserId || p.userId || p.id);
+        return Boolean(uid) && uid !== account?.id;
+      });
       if (!filtered.length) {
         els.newResults.append(el('p', 'status-message', tr('noSearchUsers')));
         return;
       }
       for (const person of filtered) {
-        const uid = person.userId || person.id;
-        const name = person.displayName || person.phone || 'NexaChat';
+        const uid = person.contactUserId || person.userId || person.id;
+        const name = person.aliasName || person.displayName || person.phone || 'NexaChat';
         const row = el('button', 'chat-user-result');
         row.type = 'button';
         row.append(avatarNodeFor({ displayName: name, avatarUrl: person.avatarUrl }, 'avatar-sm'));
@@ -1528,8 +1639,10 @@ export function initSocialChat({
     try {
       const conv = await client.openDirectConversation(userId);
       if (!conv || !conv.id) return;
+      const existing = conversations.find((c) => c.id === conv.id);
+      const merged = existing ? { ...existing, ...conv } : conv;
       const others = conversations.filter((c) => c.id !== conv.id);
-      conversations = sortConversations([conv, ...others]);
+      conversations = sortConversations([merged, ...others]);
       inboxLoaded = true;
       renderInbox();
       await openConversation(conv.id);
@@ -1616,6 +1729,7 @@ export function initSocialChat({
     lastSyncIso = null;
     messagesByConv.clear();
     hasOlderByConv.clear();
+    nextBeforeSeqByConv.clear();
     readReceiptByConv.clear();
     deliveredReceiptByConv.clear();
     for (const key of [...typingByConv.keys()]) clearTypingState(key);
@@ -1697,8 +1811,9 @@ export function initSocialChat({
   });
   els.loadOlderBtn?.addEventListener('click', () => {
     if (!activeConversationId || loadingThread) return;
+    const cursor = nextBeforeSeqByConv.get(activeConversationId);
     const list = messagesByConv.get(activeConversationId) || [];
-    const firstSeq = list.find((m) => Number.isFinite(m.seq))?.seq;
+    const firstSeq = Number.isFinite(cursor) ? cursor : list.find((m) => Number.isFinite(m.seq))?.seq;
     if (firstSeq) {
       void loadThreadMessages(activeConversationId, { beforeSeq: firstSeq });
     }
@@ -1722,6 +1837,12 @@ export function initSocialChat({
   });
   els.attachmentRemove?.addEventListener('click', clearPendingAttachment);
   els.messageInput?.addEventListener('input', handleComposerInput);
+  els.messageInput?.addEventListener('keydown', (e) => {
+    if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
+      e.preventDefault?.();
+      void handleSubmitComposer(e);
+    }
+  });
   els.composerForm?.addEventListener('submit', (e) => void handleSubmitComposer(e));
 
   updateSyncBadge();

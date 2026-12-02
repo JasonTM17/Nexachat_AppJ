@@ -54,10 +54,6 @@
       </nav>
 
       <nav class="header-actions" aria-label="Cài đặt / Settings">
-        <button class="button button-secondary header-chat-btn" id="header-chat-btn" type="button" hidden>
-          <span data-i18n="navMessages">Tin nhắn</span>
-          <span class="nav-unread-badge" id="header-chat-badge" hidden>0</span>
-        </button>
         <details class="settings-disclosure" id="settings-disclosure">
           <summary class="settings-trigger" id="settings-trigger" aria-label="Cài đặt">
             <svg class="settings-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -478,7 +474,7 @@
             <form class="chat-composer-form" id="chat-composer-form">
               <label class="button button-secondary chat-attach-label" for="chat-file-input" data-i18n="chatAttach">Đính kèm</label>
               <input class="chat-file-input-hidden" id="chat-file-input" type="file">
-              <input class="text-input chat-message-input" id="chat-message-input" type="text" maxlength="10000" placeholder="Nhập tin nhắn…">
+              <textarea class="text-input chat-message-input" id="chat-message-input" rows="1" maxlength="10000" placeholder="Nhập tin nhắn…"></textarea>
               <button class="button button-primary chat-send-btn" id="chat-send-btn" type="submit" data-i18n="chatSend">Gửi</button>
             </form>
             <p class="status-message" id="chat-composer-status" aria-live="polite" hidden></p>

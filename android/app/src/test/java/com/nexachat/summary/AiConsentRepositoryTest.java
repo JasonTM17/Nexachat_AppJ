@@ -171,6 +171,26 @@ public final class AiConsentRepositoryTest {
         }
     }
 
+    @Test
+    public void isConsentConfirmedIsAlreadyTrueInsideRefreshObserver() throws Exception {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            try (SummaryTestServer server = new SummaryTestServer(exchange ->
+                    SummaryTestServer.respond(exchange, 200, "{\"aiSummaryConsent\":true}"))) {
+                AiConsentRepository repository = new AiConsentRepository(
+                        consentApi(server.baseUrl()),
+                        new SummaryRepository(SummaryRepositoryTest.api(server.baseUrl())));
+                CountDownLatch confirmedInsideObserver = new CountDownLatch(1);
+                repository.aiSummaryConsent().observeForever(value -> {
+                    if (Boolean.TRUE.equals(value) && repository.isConsentConfirmed()) {
+                        confirmedInsideObserver.countDown();
+                    }
+                });
+                repository.refresh();
+                assertTrue(confirmedInsideObserver.await(5, TimeUnit.SECONDS));
+            }
+        }
+    }
+
     private static AiConsentApi consentApi(String baseUrl) {
         return new Retrofit.Builder()
                 .baseUrl(baseUrl)
