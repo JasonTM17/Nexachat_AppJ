@@ -1,0 +1,144 @@
+name: Publish Unified Release
+
+on:
+  workflow_dispatch:
+    inputs:
+      tag:
+        description: Release tag to publish (for example v1.2.45)
+        required: true
+        type: string
+      android_run_id:
+        description: Workflow run ID of the successful Android APK Release run
+        required: true
+        type: string
+      desktop_run_id:
+        description: Workflow run ID of the Desktop Release run with built OS artifacts
+        required: true
+        type: string
+
+concurrency:
+  group: publish-release-${{ inputs.tag }}
+  cancel-in-progress: false
+
+permissions:
+  contents: write
+  actions: read
+
+jobs:
+  publish:
+    name: Publish Unified Release (${{ inputs.tag }})
+    runs-on: ubuntu-latest
+    steps:
+      - name: Validate dispatch inputs
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+          ANDROID_RUN_ID: ${{ inputs.android_run_id }}
+          DESKTOP_RUN_ID: ${{ inputs.desktop_run_id }}
+        run: |
+          set -euo pipefail
+          if [[ ! "$RELEASE_TAG" =~ ^v(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)\.(0|[1-9][0-9]*)$ ]]; then
+            echo "::error::Invalid tag '$RELEASE_TAG'. Expected vMAJOR.MINOR.PATCH."
+            exit 1
+          fi
+          if [[ ! "$ANDROID_RUN_ID" =~ ^[0-9]+$ || ! "$DESKTOP_RUN_ID" =~ ^[0-9]+$ ]]; then
+            echo "::error::Workflow run IDs must be numeric."
+            exit 1
+          fi
+
+      - name: Check out tagged release notes
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          ref: ${{ inputs.tag }}
+
+      - name: Download signed Android and Desktop build artifacts
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+          ANDROID_RUN_ID: ${{ inputs.android_run_id }}
+          DESKTOP_RUN_ID: ${{ inputs.desktop_run_id }}
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/android" "$RUNNER_TEMP/desktop" "$RUNNER_TEMP/all"
+          gh run download "$ANDROID_RUN_ID" -n "nexachat-${RELEASE_TAG}-signed" -D "$RUNNER_TEMP/android"
+          gh run download "$DESKTOP_RUN_ID" -n nexachat-desktop-macos -n nexachat-desktop-windows -n nexachat-desktop-linux -D "$RUNNER_TEMP/desktop"
+
+      - name: Verify Android & Desktop assets and compute checksums
+        shell: bash
+        env:
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          all_dir="$RUNNER_TEMP/all"
+          find "$RUNNER_TEMP/android" -type f -exec cp {} "$all_dir/" \;
+          for req in \
+            "nexachat-latest.apk" \
+            "nexachat-latest.apk.sha256" \
+            "nexachat-${RELEASE_TAG}.apk" \
+            "nexachat-${RELEASE_TAG}.apk.sha256" \
+            "nexachat-${RELEASE_TAG}.aab" \
+            "nexachat-${RELEASE_TAG}.aab.sha256"
+          do
+            if [[ ! -s "$all_dir/$req" ]]; then
+              echo "::error::Missing or empty Android release file: $req"
+              exit 1
+            fi
+          done
+
+          find "$RUNNER_TEMP/desktop" -type f \( -name '*.dmg' -o -name '*.zip' -o -name '*.exe' -o -name '*.AppImage' \) -exec cp {} "$all_dir/" \;
+          cd "$all_dir"
+          shopt -s nullglob
+          dmg_files=(*.dmg)
+          exe_files=(*.exe)
+          appimage_files=(*.AppImage)
+          if [[ ${#dmg_files[@]} -eq 0 || ${#exe_files[@]} -eq 0 || ${#appimage_files[@]} -eq 0 ]]; then
+            echo "::error::Missing expected macOS, Windows, or Linux desktop installers."
+            exit 1
+          fi
+          desktop_installers=(*.dmg *.zip *.exe *.AppImage)
+          for f in "${desktop_installers[@]}"; do
+            if [[ ! -s "$f" ]]; then
+              echo "::error::Empty desktop installer: $f"
+              exit 1
+            fi
+            sha256sum "$f" > "${f}.sha256"
+          done
+
+          notes_file="$GITHUB_WORKSPACE/docs/release-notes/${RELEASE_TAG}.md"
+          if [[ ! -s "$notes_file" ]]; then
+            echo "::error::Missing release notes file: $notes_file"
+            exit 1
+          fi
+          ls -la "$all_dir"
+
+      - name: Atomically create or publish GitHub Release
+        shell: bash
+        env:
+          GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          GH_REPO: ${{ github.repository }}
+          RELEASE_TAG: ${{ inputs.tag }}
+        run: |
+          set -euo pipefail
+          shopt -s nullglob
+          files=("$RUNNER_TEMP/all/"*)
+          if [[ ${#files[@]} -eq 0 ]]; then
+            echo "::error::No prepared release files to upload."
+            exit 1
+          fi
+          notes_file="$GITHUB_WORKSPACE/docs/release-notes/${RELEASE_TAG}.md"
+          if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
+            gh release edit "$RELEASE_TAG" \
+              --draft=false \
+              --latest \
+              --title "NexaChat $RELEASE_TAG" \
+              --notes-file "$notes_file"
+          else
+            gh release create "$RELEASE_TAG" "${files[@]}" \
+              --draft \
+              --title "NexaChat $RELEASE_TAG" \
+              --notes-file "$notes_file"
+            gh release edit "$RELEASE_TAG" --draft=false --latest
+          fi
