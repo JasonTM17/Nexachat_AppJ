@@ -1,0 +1,69 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { createRequire } from 'node:module';
+
+const require = createRequire(import.meta.url);
+const {
+  DEFAULT_START_ORIGIN,
+  resolveStartUrl,
+  isAllowedOrigin,
+  isAllowedPermission,
+  sanitizeExternalUrl,
+  parseUnreadCount,
+} = require('../security.js');
+
+const MAIN_JS = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
+const PRELOAD_JS = readFileSync(new URL('../preload.js', import.meta.url), 'utf8');
+const PKG_JSON = JSON.parse(readFileSync(new URL('../package.json', import.meta.url), 'utf8'));
+
+test('resolveStartUrl defaults to nexachat.io.vn/social/ and only honors valid local/https overrides', () => {
+  assert.equal(resolveStartUrl({}), `${DEFAULT_START_ORIGIN}/social/`);
+  assert.equal(resolveStartUrl({ NEXACHAT_DESKTOP_ORIGIN: 'https://staging.nexachat.io.vn/path' }), 'https://staging.nexachat.io.vn/social/');
+  assert.equal(resolveStartUrl({ NEXACHAT_DESKTOP_ORIGIN: 'http://127.0.0.1:8080' }), 'http://127.0.0.1:8080/social/');
+  assert.equal(resolveStartUrl({ NEXACHAT_DESKTOP_ORIGIN: 'http://evil.example.com' }), `${DEFAULT_START_ORIGIN}/social/`);
+  assert.equal(resolveStartUrl({ NEXACHAT_DESKTOP_ORIGIN: 'javascript:alert(1)' }), `${DEFAULT_START_ORIGIN}/social/`);
+});
+
+test('isAllowedOrigin restricts navigation strictly to official origins and denies credentials or foreign hosts', () => {
+  assert.equal(isAllowedOrigin('https://nexachat.io.vn/social/#chat', {}), true);
+  assert.equal(isAllowedOrigin('https://www.nexachat.io.vn/download.html', {}), true);
+  assert.equal(isAllowedOrigin('https://evil.com/', {}), false);
+  assert.equal(isAllowedOrigin('https://user:pass@nexachat.io.vn/social/', {}), false);
+  assert.equal(isAllowedOrigin('http://nexachat.io.vn/social/', {}), false);
+  assert.equal(isAllowedOrigin('file:///etc/passwd', {}), false);
+});
+
+test('isAllowedPermission denies sensitive capabilities and foreign origins', () => {
+  assert.equal(isAllowedPermission('notifications', 'https://nexachat.io.vn/social/', {}), true);
+  assert.equal(isAllowedPermission('media', 'https://nexachat.io.vn/social/', {}), true);
+  assert.equal(isAllowedPermission('geolocation', 'https://nexachat.io.vn/social/', {}), false);
+  assert.equal(isAllowedPermission('openExternal', 'https://nexachat.io.vn/social/', {}), false);
+  assert.equal(isAllowedPermission('notifications', 'https://evil.example.com/', {}), false);
+});
+
+test('sanitizeExternalUrl only passes credential-free https URLs', () => {
+  assert.equal(sanitizeExternalUrl('https://github.com/JasonTM17/Nexachat_AppJ/releases'), 'https://github.com/JasonTM17/Nexachat_AppJ/releases');
+  assert.equal(sanitizeExternalUrl('http://example.com'), null);
+  assert.equal(sanitizeExternalUrl('file:///C:/Windows/System32/calc.exe'), null);
+  assert.equal(sanitizeExternalUrl('javascript:alert(1)'), null);
+  assert.equal(sanitizeExternalUrl('https://user@example.com'), null);
+});
+
+test('parseUnreadCount bounds negative, NaN, and oversized values cleanly', () => {
+  assert.equal(parseUnreadCount(-5), 0);
+  assert.equal(parseUnreadCount('abc'), 0);
+  assert.equal(parseUnreadCount(3.9), 3);
+  assert.equal(parseUnreadCount(5000), 999);
+});
+
+test('BrowserWindow and preload enforce Electron security hardening flags and package includes offline assets', () => {
+  assert.match(MAIN_JS, /contextIsolation:\s*true/);
+  assert.match(MAIN_JS, /nodeIntegration:\s*false/);
+  assert.match(MAIN_JS, /sandbox:\s*true/);
+  assert.match(MAIN_JS, /webSecurity:\s*true/);
+  assert.match(MAIN_JS, /allowRunningInsecureContent:\s*false/);
+  assert.match(PRELOAD_JS, /contextBridge\.exposeInMainWorld\('nexachatDesktop'/);
+  assert.ok(PKG_JSON.build.files.includes('offline.css'));
+  assert.ok(PKG_JSON.build.files.includes('offline.js'));
+});

@@ -14,13 +14,13 @@ from typing import Dict, List, Optional, Tuple
 
 CSP_GLOBAL = (
     "default-src 'none'; style-src 'self'; script-src 'self'; "
-    "connect-src https://api.nexachat.io.vn; img-src 'self'; font-src 'self'; "
+    "connect-src https://api.nexachat.io.vn; img-src 'self'; font-src 'self'; manifest-src 'self'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
 CSP_SOCIAL = (
     "default-src 'none'; style-src 'self'; script-src 'self'; "
-    "connect-src 'self' wss://api.nexachat.io.vn; img-src 'self' blob:; font-src 'self'; media-src blob:; "
+    "connect-src 'self' wss://api.nexachat.io.vn; img-src 'self' blob:; font-src 'self'; media-src blob:; manifest-src 'self'; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 

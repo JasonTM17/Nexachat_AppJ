@@ -160,3 +160,97 @@ test('a slow request is aborted while both locales retain the latest download li
     assert.deepEqual(linkMap(locale), FALLBACK);
   }
 });
+
+test('download page detects iOS/Desktop OS, highlights platform card, and pins Electron installers when attached', async () => {
+  const html = readFileSync(new URL('download.html', SITE), 'utf8');
+  assert.match(html, /Desktop Electron/);
+  assert.match(html, /Add to Home Screen/);
+  assert.match(html, /Thêm vào Màn hình chính/);
+  assert.match(html, /data-platform-card="ios"/);
+
+  const script = readFileSync(new URL('download.js', SITE), 'utf8');
+  const tag = 'v2.1.0';
+  const release = {
+    tag_name: tag,
+    draft: false,
+    prerelease: false,
+    assets: [
+      APK,
+      CHECKSUM,
+      'NexaChat-2.1.0-mac-arm64.dmg',
+      'NexaChat-2.1.0-win-x64.exe',
+      'NexaChat-2.1.0-linux-x64.AppImage',
+    ].map((name) => ({
+      name,
+      state: 'uploaded',
+      size: 2048,
+      browser_download_url: `${RELEASES}/download/${tag}/${name}`,
+    })),
+  };
+
+  const makeCard = (name) => {
+    const classes = new Set();
+    const badge = { hidden: true };
+    return {
+      dataset: { platformCard: name },
+      classList: {
+        toggle: (cls, force) => (force ? classes.add(cls) : classes.delete(cls)),
+        contains: (cls) => classes.has(cls),
+      },
+      querySelector: (sel) => (sel === '[data-platform-badge]' ? badge : null),
+      badge,
+    };
+  };
+
+  const makeBanner = (lang) => {
+    const titleEl = { textContent: '' };
+    const bodyEl = { textContent: '' };
+    return {
+      dataset: { platformBanner: lang },
+      hidden: true,
+      querySelector: (sel) => (sel === '[data-platform-banner-title]' ? titleEl : bodyEl),
+      titleEl,
+      bodyEl,
+    };
+  };
+
+  const cards = ['android', 'desktop', 'ios'].map(makeCard);
+  const banners = ['vi', 'en'].map(makeBanner);
+  const desktopLinks = ['mac', 'win', 'linux'].map((os) => ({
+    dataset: { desktopLink: os },
+    href: `${RELEASES}/latest`,
+  }));
+
+  await runInNewContext(script, {
+    AbortController,
+    setTimeout,
+    clearTimeout,
+    navigator: {
+      userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)',
+      platform: 'iPhone',
+      maxTouchPoints: 5,
+    },
+    document: {
+      querySelectorAll: (sel) => ({
+        '[data-platform-card]': cards,
+        '[data-platform-banner]': banners,
+        '[data-desktop-link]': desktopLinks,
+        '[data-release-link]': [],
+        '[data-release-version]': [],
+        '[data-release-version-label]': [],
+      })[sel] || [],
+    },
+    fetch: async () => response(release),
+  });
+
+  const iosCard = cards.find((c) => c.dataset.platformCard === 'ios');
+  const androidCard = cards.find((c) => c.dataset.platformCard === 'android');
+  assert.equal(iosCard.classList.contains('is-recommended'), true);
+  assert.equal(iosCard.badge.hidden, false);
+  assert.equal(androidCard.classList.contains('is-recommended'), false);
+  assert.equal(banners[0].hidden, false);
+  assert.ok(banners[0].titleEl.textContent.includes('iOS'));
+  assert.equal(desktopLinks[0].href, `${RELEASES}/download/${tag}/NexaChat-2.1.0-mac-arm64.dmg`);
+  assert.equal(desktopLinks[1].href, `${RELEASES}/download/${tag}/NexaChat-2.1.0-win-x64.exe`);
+  assert.equal(desktopLinks[2].href, `${RELEASES}/download/${tag}/NexaChat-2.1.0-linux-x64.AppImage`);
+});

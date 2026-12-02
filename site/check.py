@@ -576,6 +576,7 @@ def test_vercel_headers(vercel_data):
         "style-src 'self'",
         "script-src 'self'",
         "img-src 'self'",
+        "manifest-src 'self'",
         "base-uri 'none'",
         "form-action 'none'",
         "frame-ancestors 'none'",
@@ -648,6 +649,7 @@ def test_vercel_headers(vercel_data):
         "connect-src 'self' wss://api.nexachat.io.vn",
         "img-src 'self' blob:",
         "media-src blob:",
+        "manifest-src 'self'",
         "base-uri 'none'",
         "form-action 'none'",
         "frame-ancestors 'none'",
@@ -998,6 +1000,31 @@ def test_site_pages_and_assets():
         failures.append("site/favicon-32x32.png must be a valid 32x32 PNG")
     else:
         log_pass("favicon-32x32.png is a valid 32x32 PNG")
+
+    for icon_name, dims in (
+        ("apple-touch-icon.png", (180, 180)),
+        ("icon-192.png", (192, 192)),
+        ("icon-512.png", (512, 512)),
+    ):
+        icon_path = os.path.join(SITE_DIR, icon_name)
+        if read_png_dimensions(icon_path) != dims:
+            failures.append(f"site/{icon_name} must be a valid {dims[0]}x{dims[1]} PNG")
+        else:
+            log_pass(f"{icon_name} is a valid {dims[0]}x{dims[1]} PNG")
+
+    manifest_path = os.path.join(SITE_DIR, "manifest.webmanifest")
+    if not os.path.isfile(manifest_path):
+        failures.append("Missing site/manifest.webmanifest")
+    else:
+        try:
+            with open(manifest_path, "r", encoding="utf-8") as f:
+                manifest_data = json.load(f)
+            if manifest_data.get("display") != "standalone" or manifest_data.get("start_url") != "/social/":
+                failures.append("manifest.webmanifest must configure standalone display and /social/ start_url")
+            else:
+                log_pass("manifest.webmanifest is valid standalone PWA config")
+        except (OSError, json.JSONDecodeError) as exc:
+            failures.append(f"Invalid manifest.webmanifest: {exc}")
 
     sitemap_path = os.path.join(SITE_DIR, "sitemap.xml")
     if not os.path.isfile(sitemap_path):

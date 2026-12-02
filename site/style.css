@@ -1160,3 +1160,77 @@ body:has(#lang-en :target) #lang-vi {
   padding: 1.25rem 1.5rem 2.5rem;
   border-top: 1px solid var(--border-color);
 }
+
+/* Multi-platform download cards & iOS/Desktop detection */
+.platform-banner {
+  margin: 1rem 0 1.25rem;
+  padding: 0.9rem 1.1rem;
+  border-radius: var(--control-radius);
+  border: 1px solid var(--primary);
+  background: color-mix(in srgb, var(--primary) 12%, var(--card-bg));
+}
+
+.platform-banner[hidden],
+.platform-badge[hidden] {
+  display: none;
+}
+
+.platform-banner strong {
+  display: block;
+  margin-bottom: 0.25rem;
+  color: var(--primary);
+}
+
+.platform-banner p {
+  margin: 0;
+}
+
+.platform-grid {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr);
+  gap: 1rem;
+  margin: 1.5rem 0 2rem;
+}
+
+.platform-card {
+  padding: 1.15rem 1.2rem;
+  border: 1px solid var(--border-color);
+  border-radius: var(--radius);
+  background: var(--card-bg);
+}
+
+.platform-card.is-recommended {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px color-mix(in srgb, var(--primary) 26%, transparent);
+}
+
+.platform-card__head {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 0.5rem;
+  margin-bottom: 0.5rem;
+}
+
+.platform-card__head h2 {
+  margin: 0;
+}
+
+.platform-badge {
+  display: inline-flex;
+  align-items: center;
+  padding: 0.2rem 0.6rem;
+  border-radius: 999px;
+  background: var(--btn-bg);
+  color: var(--logo-on-brand);
+  font-size: 0.78rem;
+  font-weight: 700;
+}
+
+.desktop-links {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 0.55rem;
+  margin-top: 0.75rem;
+}

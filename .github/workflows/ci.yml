@@ -341,10 +341,22 @@ jobs:
             echo "No secret patterns found"
           fi
 
+  desktop-test:
+    runs-on: ubuntu-latest
+    steps:
+      # Full commit SHA pins are paired with the upstream release tags.
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-node@949feb2413d6458794dcd2491c4babbbce0c15c1 # v7.1.0
+        with:
+          node-version: '22'
+      - name: Run Electron desktop security unit tests
+        working-directory: desktop
+        run: npm test
+
   publish-container:
     # Publishes the server image to GitHub Packages (ghcr.io) after all gates pass on main.
     if: github.event_name == 'push' && github.ref == 'refs/heads/main' && github.repository == 'JasonTM17/Nexachat_AppJ'
-    needs: [server-test, android-test, repo-hygiene, site-js-test, firebase-rules, admin-web, secret-scan]
+    needs: [server-test, android-test, repo-hygiene, site-js-test, firebase-rules, admin-web, secret-scan, desktop-test]
     runs-on: ubuntu-latest
     permissions:
       contents: read
