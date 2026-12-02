@@ -24,13 +24,6 @@ function applyUnreadBadge(count) {
     if (process.platform === 'darwin' && app.dock && typeof app.dock.setBadge === 'function') {
       app.dock.setBadge(safeCount > 0 ? String(safeCount > 99 ? '99+' : safeCount) : '');
     }
-    if (mainWindow && !mainWindow.isDestroyed()) {
-      const prefix = safeCount > 0 ? `(${safeCount > 99 ? '99+' : safeCount}) ` : '';
-      const baseTitle = 'NexaChat';
-      if (!mainWindow.getTitle().includes('NexaChat')) {
-        mainWindow.setTitle(`${prefix}${baseTitle}`);
-      }
-    }
     if (tray && !tray.isDestroyed()) {
       tray.setToolTip(safeCount > 0 ? `NexaChat (${safeCount})` : 'NexaChat');
     }
@@ -148,6 +141,7 @@ function createMainWindow() {
       webSecurity: true,
       allowRunningInsecureContent: false,
       spellcheck: true,
+      additionalArguments: [`--nexachat-version=${app.getVersion()}`],
     },
   });
 
@@ -234,7 +228,10 @@ if (!singleLock) {
       await shell.openExternal(safeUrl);
       return true;
     });
-    ipcMain.on('nexachat:retry-online', () => {
+    ipcMain.on('nexachat:retry-online', (event) => {
+      const senderUrl = String(event.senderFrame?.url || '');
+      const fromOffline = senderUrl.startsWith('file://') && senderUrl.endsWith('offline.html');
+      if (!fromOffline && !isAllowedOrigin(senderUrl, process.env)) return;
       if (mainWindow && !mainWindow.isDestroyed()) {
         void mainWindow.loadURL(resolveStartUrl(process.env));
       }

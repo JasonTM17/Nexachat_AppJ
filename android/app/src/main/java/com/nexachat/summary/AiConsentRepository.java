@@ -135,19 +135,19 @@ public final class AiConsentRepository {
                         && response.body().getAiSummaryConsent() != null) {
                     confirmedConsent = response.body().getAiSummaryConsent();
                     confirmedKnown = true;
-                    publish(token, confirmedConsent, null);
                     activeCall = null;
+                    publish(token, confirmedConsent, null);
                     return;
                 }
-                publish(token, confirmedConsent, mapResponseError(response));
                 activeCall = null;
+                publish(token, confirmedConsent, mapResponseError(response));
             }
 
             @Override
             public void onFailure(Call<AiSummaryConsentResponse> ignored, Throwable failure) {
                 if (token == generation.get()) {
-                    publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure));
                     activeCall = null;
+                    publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure));
                 }
             }
         });
@@ -188,22 +188,22 @@ public final class AiConsentRepository {
                         && response.body().getAiSummaryConsent() != null) {
                     confirmedConsent = response.body().getAiSummaryConsent();
                     confirmedKnown = true;
-                    publish(token, confirmedConsent, null, true);
                     activeCall = null;
+                    publish(token, confirmedConsent, null, true);
                     if (onConfirmed != null) {
                         mainExecutor.execute(onConfirmed);
                     }
                     return;
                 }
-                publish(token, confirmedConsent, mapResponseError(response), true);
                 activeCall = null;
+                publish(token, confirmedConsent, mapResponseError(response), true);
             }
 
             @Override
             public void onFailure(Call<AiSummaryConsentResponse> ignored, Throwable failure) {
                 if (token == generation.get()) {
-                    publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure), true);
                     activeCall = null;
+                    publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure), true);
                 }
             }
         });

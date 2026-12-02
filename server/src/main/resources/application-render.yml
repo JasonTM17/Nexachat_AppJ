@@ -37,6 +37,8 @@ spring:
 # not keep the Neon compute awake. RAG indexes lazily at query time; expired
 # refresh-replay payloads are already unusable.
 nexachat:
+  security:
+    cors-allowed-origins: ${NEXACHAT_CORS_ALLOWED_ORIGINS:https://nexachat.io.vn}
   admin:
     # The production admin console is served as static files from the public
     # site itself (site/admin/ bundle, PR #175), so its browser origin is the

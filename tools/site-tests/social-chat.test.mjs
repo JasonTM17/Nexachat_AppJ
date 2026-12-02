@@ -558,4 +558,159 @@ test('social-chat opens direct conversation from user ID and fetches delta sync'
   await flush();
   const texts = env.doc.getElementById('chat-messages-list').querySelectorAll('.chat-msg-text').map((n) => n.textContent);
   assert.ok(texts.includes('Synced from mobile'));
+  assert.deepEqual(env.calls.syncCalls[0].watermarks, [
+    { conversationId: '99999999-9999-9999-9999-999999999999', lastSeq: 0 },
+  ]);
+});
+
+test('social-chat handles MessagePageResponse, ContactResponse, SYSTEM pills, dedup unread, audio attachments, and Enter/Shift+Enter', async () => {
+  const convId = 'c-page-1';
+  const conv = {
+    id: convId,
+    type: 'GROUP',
+    title: 'Project Group',
+    unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }],
+    lastMessage: { seq: 12, type: 'TEXT', contentSnippet: 'Latest', senderId: 'u-peer', createdAt: '2026-12-01T12:00:00Z' },
+  };
+  const convOther = {
+    id: 'c-other',
+    type: 'DIRECT',
+    unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }],
+    lastMessage: { seq: 1, type: 'TEXT', contentSnippet: 'Yo', senderId: 'u-peer', createdAt: '2026-12-01T09:00:00Z' },
+  };
+
+  const doc = parseDocument(HTML);
+  const unreadCounts = [];
+  const pageRequests = [];
+  const sentBodies = [];
+  let openedContactId = null;
+  let stompHooks = null;
+
+  const client = {
+    getAccessToken: () => 'tok-2',
+    listConversations: async () => [conv, convOther],
+    openDirectConversation: async (uid) => {
+      openedContactId = uid;
+      return { id: convOther.id, type: 'DIRECT', members: convOther.members };
+    },
+    listMessages: async (_cid, { beforeSeq } = {}) => {
+      pageRequests.push(beforeSeq);
+      if (!beforeSeq) {
+        return {
+          items: [
+            { id: 'm-12', conversationId: convId, seq: 12, senderId: 'u-peer', type: 'TEXT', content: 'Latest', createdAt: '2026-12-01T12:00:00Z' },
+            { id: 'm-11', conversationId: convId, seq: 11, senderId: 'u-peer', type: 'SYSTEM', content: 'Peer renamed the group', createdAt: '2026-12-01T11:59:00Z' },
+          ],
+          nextBeforeSeq: 11,
+          hasMore: true,
+        };
+      }
+      return {
+        items: [
+          {
+            id: 'm-10',
+            conversationId: convId,
+            seq: 10,
+            senderId: 'u-peer',
+            type: 'AUDIO',
+            content: '',
+            attachments: [{ id: '55555555-5555-5555-5555-555555555555', url: '/api/v1/attachments/55555555-5555-5555-5555-555555555555', mimeType: 'audio/mp4', originalName: 'voice.m4a', sizeBytes: 512 }],
+            createdAt: '2026-12-01T11:58:00Z',
+          },
+        ],
+        nextBeforeSeq: null,
+        hasMore: false,
+      };
+    },
+    sendMessage: async (_cid, body) => {
+      sentBodies.push(body);
+      return { id: 'm-enter-1', conversationId: convId, seq: 13, senderId: 'u-me', type: body.type, content: body.content, clientMessageId: body.clientMessageId, createdAt: '2026-12-01T12:01:00Z' };
+    },
+    editMessage: async () => null,
+    deleteMessage: async () => {},
+    markConversationRead: async () => {},
+    setMessageReaction: async () => {},
+    syncChatDelta: async () => ({ deltas: [], serverTime: '2026-12-01T12:02:00Z' }),
+    uploadChatAttachment: async () => ({ id: 'att-vid', mimeType: 'video/mp4', originalName: 'clip.mp4', sizeBytes: 1024 }),
+    fetchChatAttachmentBlob: async () => new Blob(['av'], { type: 'audio/mp4' }),
+    searchChatUsers: async () => [],
+    listChatContacts: async () => [{ contactUserId: 'u-contact-42', displayName: 'Display', aliasName: 'Lan Anh (Work)', phone: '+84901112222' }],
+  };
+
+  let blobN = 0;
+  const chat = initSocialChat({
+    document: doc,
+    window: { location: { hostname: 'nexachat.io.vn', hash: '' } },
+    client,
+    stompFactory: (hooks) => {
+      stompHooks = hooks;
+      return {
+        connect: () => { hooks.onConnected?.(); return true; },
+        disconnect: () => {},
+        subscribeConversation: () => {},
+        unsubscribeConversation: () => {},
+        sendTyping: () => {},
+        sendRead: () => {},
+        sendDelivered: () => {},
+        isConnected: () => true,
+      };
+    },
+    makeId: () => 'cid-enter-1',
+    URLImpl: { createObjectURL: () => `blob:av-${++blobN}`, revokeObjectURL: () => {} },
+    onUnreadChange: (n) => unreadCounts.push(n),
+  });
+
+  const scrollBox = doc.getElementById('chat-messages-scroll');
+  scrollBox.scrollHeight = 420;
+  scrollBox.scrollTop = 0;
+
+  chat.setEnabled(true);
+  chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  chat.setActiveView('chat');
+  await flush();
+
+  await chat.openConversation(convId);
+  await flush();
+
+  assert.equal(doc.getElementById('chat-load-older').hidden, false);
+  assert.equal(doc.getElementById('chat-messages-list').querySelector('.chat-msg-system').textContent, 'Peer renamed the group');
+  assert.equal(scrollBox.scrollTop, 420);
+
+  // Load older page via nextBeforeSeq=11 -> renders inline audio tag and hides load-older button
+  doc.getElementById('chat-load-older').click();
+  await flush();
+  await flush();
+  assert.deepEqual(pageRequests, [null, 11]);
+  assert.equal(doc.getElementById('chat-load-older').hidden, true);
+  assert.ok(doc.getElementById('chat-messages-list').querySelector('audio.chat-msg-audio'));
+
+  // Duplicate delivery for c-other (inbox + topic) only increments unread by 1, not 2
+  const dupPayload = { id: 'm-dup', conversationId: 'c-other', seq: 2, senderId: 'u-peer', type: 'TEXT', content: 'Ping', createdAt: '2026-12-01T12:05:00Z' };
+  stompHooks.onInboxEvent({ eventType: 'MESSAGE_CREATED', conversationId: 'c-other', payload: dupPayload });
+  stompHooks.onTopicEvent({ eventType: 'MESSAGE_CREATED', conversationId: 'c-other', payload: dupPayload });
+  assert.equal(unreadCounts.at(-1), 1);
+
+  // Shift+Enter does not submit; Enter submits cleanly
+  const input = doc.getElementById('chat-message-input');
+  input.value = 'Line 1\nLine 2';
+  input.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: true, preventDefault() {} });
+  await flush();
+  assert.equal(sentBodies.length, 0);
+
+  input.dispatchEvent({ type: 'keydown', key: 'Enter', shiftKey: false, preventDefault() {} });
+  await flush();
+  assert.equal(sentBodies.length, 1);
+  assert.equal(sentBodies[0].content, 'Line 1\nLine 2');
+
+  // New DM lists ContactResponse aliasName + contactUserId cleanly
+  doc.getElementById('chat-new-btn').click();
+  await flush();
+  const contactBtn = doc.getElementById('chat-new-results').querySelector('.chat-user-result');
+  assert.ok(contactBtn);
+  assert.ok(contactBtn.textContent.includes('Lan Anh (Work)'));
+  contactBtn.click();
+  await flush();
+  assert.equal(openedContactId, 'u-contact-42');
 });

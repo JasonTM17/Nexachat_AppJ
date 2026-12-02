@@ -419,9 +419,25 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     });
   }
 
-  async function syncChatDelta({ since, conversations } = {}) {
-    const body = { conversations: Array.isArray(conversations) ? conversations : [] };
+  async function syncChatDelta({ watermarks, conversations, limitPerConv, since, syncVersion } = {}) {
+    const rawList = Array.isArray(watermarks) ? watermarks : (Array.isArray(conversations) ? conversations : []);
+    const normalized = rawList
+      .filter((entry) => entry && entry.conversationId)
+      .slice(0, 100)
+      .map((entry) => {
+        const item = {
+          conversationId: entry.conversationId,
+          lastSeq: Number.isFinite(entry.lastSeq) ? entry.lastSeq : 0,
+        };
+        if (Number.isFinite(entry.reactionCursor)) item.reactionCursor = entry.reactionCursor;
+        if (Number.isFinite(entry.changeCursor)) item.changeCursor = entry.changeCursor;
+        if (Number.isFinite(entry.generation) && entry.generation >= 1) item.generation = entry.generation;
+        return item;
+      });
+    const body = { watermarks: normalized };
     if (since) body.since = since;
+    if (Number.isInteger(limitPerConv) && limitPerConv > 0) body.limitPerConv = limitPerConv;
+    if (Number.isInteger(syncVersion)) body.syncVersion = syncVersion;
     return request('/chat/sync', { method: 'POST', body });
   }
 
@@ -445,8 +461,20 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request(`/chat/attachments/${id}/content`, { method: 'GET', signal, asBlob: true });
   }
 
-  async function searchChatUsers(q) {
-    const params = new URLSearchParams({ q: String(q || '').trim() });
+  async function searchChatUsers(rawQuery) {
+    const trimmed = String(rawQuery || '').trim();
+    const params = new URLSearchParams();
+    if (trimmed.includes('@')) {
+      params.set('email', trimmed);
+    } else if (/^\+?[0-9\s().-]{7,}$/.test(trimmed)) {
+      const compact = trimmed.replace(/[\s().-]/g, '');
+      const e164 = (compact.startsWith('0') && /^0\d{8,10}$/.test(compact))
+        ? `+84${compact.slice(1)}`
+        : (compact.startsWith('+') ? compact : `+${compact}`);
+      params.set('phone', e164);
+    } else {
+      params.set('q', trimmed);
+    }
     return request(`/chat/users/search?${params.toString()}`, { method: 'GET' });
   }
 
