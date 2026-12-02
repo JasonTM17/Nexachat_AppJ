@@ -90,6 +90,16 @@ class TestProxyRewritesAndHeaders(unittest.TestCase):
         self.assertEqual(rewrite_api_path("/api/social/v1/notes"), "/api/social/v1/notes")
         self.assertEqual(rewrite_api_path("/api/social/v1/notes/fixture/reply"),
                          "/api/social/v1/notes/fixture/reply")
+        self.assertEqual(rewrite_api_path("/api/social/v1/chat/conversations?limit=20"),
+                         "/api/v1/conversations?limit=20")
+        self.assertEqual(rewrite_api_path("/api/social/v1/chat/conversations/c1/messages"),
+                         "/api/v1/conversations/c1/messages")
+        self.assertEqual(rewrite_api_path("/api/social/v1/chat/sync"), "/api/v1/sync")
+        self.assertEqual(rewrite_api_path("/api/social/v1/chat/attachments/a1/content"),
+                         "/api/v1/attachments/a1/content")
+        self.assertEqual(rewrite_api_path("/api/social/v1/chat/users/search?q=an"),
+                         "/api/v1/users/search?q=an")
+        self.assertEqual(rewrite_api_path("/api/social/v1/chat/contacts"), "/api/v1/contacts")
         self.assertIsNone(rewrite_api_path("/api/social/v1/unknown/wildcard"))
 
     def test_csp_and_cache_headers_match_vercel_json(self) -> None:

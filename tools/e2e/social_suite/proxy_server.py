@@ -20,7 +20,7 @@ CSP_GLOBAL = (
 
 CSP_SOCIAL = (
     "default-src 'none'; style-src 'self'; script-src 'self'; "
-    "connect-src 'self'; img-src 'self' blob:; font-src 'self'; media-src blob:; "
+    "connect-src 'self' wss://api.nexachat.io.vn; img-src 'self' blob:; font-src 'self'; media-src blob:; "
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
@@ -79,9 +79,20 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
         "/api/social/v1/images": "/api/social/v1/images",
         "/api/social/v1/videos": "/api/social/v1/videos",
         "/api/social/v1/notes": "/api/social/v1/notes",
+        "/api/social/v1/chat/conversations": "/api/v1/conversations",
+        "/api/social/v1/chat/sync": "/api/v1/sync",
+        "/api/social/v1/chat/attachments": "/api/v1/attachments",
+        "/api/social/v1/chat/users/search": "/api/v1/users/search",
+        "/api/social/v1/chat/contacts": "/api/v1/contacts",
     }
     if path in exact_map:
         return exact_map[path] + query
+
+    chat_prefix = "/api/social/v1/chat/"
+    if path.startswith(chat_prefix):
+        rest = path[len(chat_prefix):]
+        if rest.startswith(("conversations/", "messages/", "attachments/")):
+            return "/api/v1/" + rest + query
 
     social_subtrees = (
         "/api/social/v1/posts/",

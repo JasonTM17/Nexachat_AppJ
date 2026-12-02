@@ -1,0 +1,1743 @@
+import { SocialApiError, SocialSessionError } from './social-client.js';
+import { createStompClient, resolveDefaultStompUrl } from './social-stomp.js';
+
+const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
+const SYNC_POLL_INTERVAL_MS = 8000;
+const TYPING_THROTTLE_MS = 2000;
+const TYPING_EXPIRE_MS = 4500;
+const PAGE_LIMIT = 40;
+const MAX_CHAT_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+
+const UUID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
+const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
+
+const LABELS = {
+  vi: {
+    inboxHeading: 'Tin nhắn',
+    newChat: 'Nhắn mới',
+    cancel: 'Hủy',
+    filterAll: 'Tất cả',
+    filterUnread: 'Chưa đọc',
+    searchPlaceholder: 'Tìm cuộc trò chuyện…',
+    newSearchPlaceholder: 'Tìm người theo tên hoặc số…',
+    loadingInbox: 'Đang tải hộp thư…',
+    inboxEmpty: 'Chưa có cuộc trò chuyện nào.',
+    unreadEmpty: 'Không có tin nhắn chưa đọc.',
+    inboxError: 'Không thể tải danh sách tin nhắn.',
+    contactsHeading: 'Danh bạ gợi ý',
+    noSearchUsers: 'Không tìm thấy người dùng phù hợp.',
+    backToInbox: 'Hộp thư',
+    emptyThreadHeading: 'Chọn một cuộc trò chuyện',
+    emptyThreadBody: 'Tin nhắn được đồng bộ tức thì với ứng dụng NexaChat trên điện thoại.',
+    loadOlder: 'Tải tin nhắn cũ hơn',
+    loadingMessages: 'Đang tải tin nhắn…',
+    noMessages: 'Chưa có tin nhắn. Hãy gửi lời chào!',
+    composerPlaceholder: 'Nhập tin nhắn…',
+    send: 'Gửi',
+    sending: 'Đang gửi…',
+    attachFile: 'Đính kèm',
+    removeAttachment: 'Gỡ tệp',
+    cancelContext: 'Hủy',
+    replyingTo: 'Đang trả lời {name}',
+    editingMessage: 'Đang sửa tin nhắn',
+    replyAction: 'Trả lời',
+    editAction: 'Sửa',
+    recallAction: 'Thu hồi',
+    reactAction: 'Thả cảm xúc',
+    downloadFile: 'Tải xuống {name}',
+    viewImage: 'Ảnh đính kèm',
+    attachmentImageAlt: 'Ảnh trong tin nhắn',
+    recalledMessage: 'Tin nhắn đã được thu hồi',
+    editedTag: 'đã sửa',
+    readTag: 'Đã xem',
+    deliveredTag: 'Đã nhận',
+    sentTag: 'Đã gửi',
+    online: 'Đang hoạt động',
+    offline: 'Ngoại tuyến',
+    typing: '{name} đang nhập…',
+    groupSubtitle: '{count} thành viên',
+    syncLive: 'Trực tuyến',
+    syncConnecting: 'Đang kết nối…',
+    syncFallback: 'Đang đồng bộ nền',
+    e2eeBadge: 'E2EE',
+    e2eeNotice: 'Cuộc trò chuyện này bật mã hóa đầu cuối (E2EE). Để bảo vệ khóa riêng tư, bạn chỉ có thể đọc thông tin đồng bộ cơ bản trên web và nhắn tin đầy đủ trên ứng dụng Android.',
+    e2eeSnippet: 'Tin nhắn được mã hóa đầu cuối',
+    emptyDraftError: 'Hãy nhập tin nhắn hoặc chọn tệp để gửi.',
+    fileTooLarge: 'Tệp vượt quá giới hạn 25 MB.',
+    sendFailed: 'Chưa gửi được tin nhắn. Hãy thử lại.',
+    editFailed: 'Chưa cập nhật được tin nhắn.',
+    recallFailed: 'Chưa thu hồi được tin nhắn.',
+    reactFailed: 'Chưa cập nhật được cảm xúc.',
+    openDmFailed: 'Không thể mở cuộc trò chuyện với người dùng này.',
+    pinnedTag: 'Ghim',
+    youPrefix: 'Bạn: ',
+    attachmentLabel: 'Tệp đính kèm',
+    photoLabel: 'Hình ảnh',
+    audioLabel: 'Tin nhắn thoại',
+    videoLabel: 'Video',
+    encryptedShort: 'Tin nhắn mã hóa',
+    justNow: 'Vừa xong',
+    minutesAgo: '{count} phút',
+    hoursAgo: '{count} giờ',
+    daysAgo: '{count} ngày',
+  },
+  en: {
+    inboxHeading: 'Messages',
+    newChat: 'New chat',
+    cancel: 'Cancel',
+    filterAll: 'All',
+    filterUnread: 'Unread',
+    searchPlaceholder: 'Search conversations…',
+    newSearchPlaceholder: 'Find someone by name or phone…',
+    loadingInbox: 'Loading conversations…',
+    inboxEmpty: 'No conversations yet.',
+    unreadEmpty: 'No unread messages.',
+    inboxError: 'Could not load conversations.',
+    contactsHeading: 'Suggested contacts',
+    noSearchUsers: 'No matching users found.',
+    backToInbox: 'Inbox',
+    emptyThreadHeading: 'Select a conversation',
+    emptyThreadBody: 'Messages stay synchronized live with your NexaChat mobile app.',
+    loadOlder: 'Load older messages',
+    loadingMessages: 'Loading messages…',
+    noMessages: 'No messages yet. Say hello!',
+    composerPlaceholder: 'Write a message…',
+    send: 'Send',
+    sending: 'Sending…',
+    attachFile: 'Attach',
+    removeAttachment: 'Remove file',
+    cancelContext: 'Cancel',
+    replyingTo: 'Replying to {name}',
+    editingMessage: 'Editing message',
+    replyAction: 'Reply',
+    editAction: 'Edit',
+    recallAction: 'Recall',
+    reactAction: 'React',
+    downloadFile: 'Download {name}',
+    viewImage: 'Attached image',
+    attachmentImageAlt: 'Image attachment',
+    recalledMessage: 'Message recalled',
+    editedTag: 'edited',
+    readTag: 'Seen',
+    deliveredTag: 'Delivered',
+    sentTag: 'Sent',
+    online: 'Active now',
+    offline: 'Offline',
+    typing: '{name} is typing…',
+    groupSubtitle: '{count} members',
+    syncLive: 'Live',
+    syncConnecting: 'Connecting…',
+    syncFallback: 'Sync fallback',
+    e2eeBadge: 'E2EE',
+    e2eeNotice: 'This conversation uses end-to-end encryption (E2EE). Web Messenger stays read-only to protect your device keys; send encrypted messages from the Android app.',
+    e2eeSnippet: 'End-to-end encrypted message',
+    emptyDraftError: 'Enter a message or attach a file before sending.',
+    fileTooLarge: 'File exceeds the 25 MB limit.',
+    sendFailed: 'Could not send message. Please try again.',
+    editFailed: 'Could not update message.',
+    recallFailed: 'Could not recall message.',
+    reactFailed: 'Could not toggle reaction.',
+    openDmFailed: 'Could not open direct conversation.',
+    pinnedTag: 'Pinned',
+    youPrefix: 'You: ',
+    attachmentLabel: 'Attachment',
+    photoLabel: 'Photo',
+    audioLabel: 'Voice message',
+    videoLabel: 'Video',
+    encryptedShort: 'Encrypted message',
+    justNow: 'Just now',
+    minutesAgo: '{count}m',
+    hoursAgo: '{count}h',
+    daysAgo: '{count}d',
+  },
+};
+
+function formatTemplate(template, vars = {}) {
+  return String(template || '').replace(/\{(\w+)\}/g, (_, key) => (
+    vars[key] === undefined || vars[key] === null ? '' : String(vars[key])
+  ));
+}
+
+function safeTimestampMs(isoOrNum) {
+  if (typeof isoOrNum === 'number' && Number.isFinite(isoOrNum)) {
+    return isoOrNum;
+  }
+  const parsed = Date.parse(isoOrNum);
+  return Number.isFinite(parsed) ? parsed : 0;
+}
+
+function sortConversations(items) {
+  return [...items].sort((a, b) => {
+    const aPinned = Boolean(a.pinned);
+    const bPinned = Boolean(b.pinned);
+    if (aPinned !== bPinned) {
+      return aPinned ? -1 : 1;
+    }
+    if (aPinned && bPinned) {
+      const pDiff = safeTimestampMs(b.pinnedAt) - safeTimestampMs(a.pinnedAt);
+      if (pDiff !== 0) return pDiff;
+    }
+    const aTime = safeTimestampMs(a.lastMessage?.createdAt || a.pinnedAt || 0);
+    const bTime = safeTimestampMs(b.lastMessage?.createdAt || b.pinnedAt || 0);
+    return bTime - aTime;
+  });
+}
+
+function sortMessages(messages) {
+  return [...messages].sort((a, b) => {
+    const aSeq = Number.isFinite(a.seq) ? a.seq : Number.MAX_SAFE_INTEGER;
+    const bSeq = Number.isFinite(b.seq) ? b.seq : Number.MAX_SAFE_INTEGER;
+    if (aSeq !== bSeq) return aSeq - bSeq;
+    const tDiff = safeTimestampMs(a.createdAt) - safeTimestampMs(b.createdAt);
+    if (tDiff !== 0) return tDiff;
+    return String(a.id || '').localeCompare(String(b.id || ''));
+  });
+}
+
+function isEncryptedConversation(conv) {
+  return Boolean(conv && (conv.e2eeEnabled === true || conv.encryption));
+}
+
+function isEncryptedMessage(msg) {
+  return Boolean(msg && (msg.encryption || (Array.isArray(msg.e2eeEnvelopes) && msg.e2eeEnvelopes.length > 0)));
+}
+
+function resolveAttachmentPath(url) {
+  const raw = String(url || '').trim();
+  if (!raw) return null;
+  if (raw.startsWith('/api/v1/attachments/')) {
+    return raw.replace('/api/v1/attachments/', '/api/social/v1/chat/attachments/');
+  }
+  if (raw.startsWith('/api/social/v1/chat/attachments/')) {
+    return raw;
+  }
+  if (UUID_RE.test(raw)) {
+    return `/api/social/v1/chat/attachments/${raw}`;
+  }
+  return null;
+}
+
+function normalizeReactions(rawReactions, currentUserId) {
+  if (!Array.isArray(rawReactions)) return [];
+  return rawReactions
+    .filter((entry) => entry && typeof entry.emoji === 'string' && Number(entry.count) > 0)
+    .map((entry) => {
+      const userIds = Array.isArray(entry.userIds) ? entry.userIds : null;
+      const byMe = typeof entry.byMe === 'boolean'
+        ? entry.byMe
+        : Boolean(currentUserId && userIds && userIds.includes(currentUserId));
+      return {
+        emoji: entry.emoji,
+        count: Number(entry.count),
+        byMe,
+      };
+    });
+}
+
+function formatBytes(size) {
+  const bytes = Number(size || 0);
+  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024 * 1024) return `${(bytes / 1024).toFixed(1)} KB`;
+  return `${(bytes / (1024 * 1024)).toFixed(1)} MB`;
+}
+
+export function initSocialChat({
+  document: doc,
+  window: win,
+  client,
+  stompFactory = createStompClient,
+  makeAvatar,
+  makeId = () => (globalThis.crypto?.randomUUID ? globalThis.crypto.randomUUID() : `msg-${Date.now()}-${Math.random().toString(16).slice(2)}`),
+  onUnreadChange = () => {},
+  onViewChange = () => {},
+  onSessionExpired = () => {},
+  URLImpl = (win && win.URL) || globalThis.URL,
+  FormDataImpl = (win && win.FormData) || globalThis.FormData,
+  WebSocketImpl = (win && win.WebSocket) || globalThis.WebSocket,
+  setTimer = (fn, ms) => setTimeout(fn, ms),
+  clearTimer = (id) => clearTimeout(id),
+} = {}) {
+  let lang = 'vi';
+  let account = null;
+  let enabled = false;
+  let activeView = 'feed'; // 'feed' | 'chat'
+  let sessionEpoch = 0;
+
+  let conversations = [];
+  let activeConversationId = null;
+  let filterMode = 'all'; // 'all' | 'unread'
+  let searchTerm = '';
+  let messagesByConv = new Map();
+  let hasOlderByConv = new Map();
+  let loadingThread = false;
+  let inboxLoaded = false;
+  let loadingInbox = false;
+  let lastSyncIso = null;
+
+  let syncStatus = 'connecting'; // 'live' | 'connecting' | 'fallback'
+  let stompClient = null;
+  let syncPollTimer = null;
+  let subscribedTopicId = null;
+  let typingByConv = new Map(); // convId -> { name, timerId }
+  let readReceiptByConv = new Map(); // convId -> maxSeq
+  let deliveredReceiptByConv = new Map(); // convId -> maxSeq
+  let lastTypingSentAt = 0;
+
+  let contextMode = null; // null | { kind: 'reply' | 'edit', message }
+  let pendingFile = null;
+  let openReactionMessageId = null;
+  let sending = false;
+  let newDmOpen = false;
+  let newDmTimer = null;
+  let newDmSeq = 0;
+  let newDmContacts = null;
+
+  const attachmentUrls = new Map(); // attachmentPath -> { promise, objectUrl }
+  const objectUrls = new Set();
+
+  const $ = (id) => (doc ? doc.getElementById(id) : null);
+
+  const els = {
+    workspaceSection: $('messenger-workspace'),
+    inboxPane: $('chat-inbox-pane'),
+    threadPane: $('chat-thread-pane'),
+    newBtn: $('chat-new-btn'),
+    syncStatus: $('chat-sync-status'),
+    filterAll: $('chat-filter-all'),
+    filterUnread: $('chat-filter-unread'),
+    searchInput: $('chat-search-input'),
+    newPanel: $('chat-new-panel'),
+    newSearchInput: $('chat-new-search-input'),
+    newResults: $('chat-new-results'),
+    inboxStatus: $('chat-inbox-status'),
+    inboxList: $('chat-inbox-list'),
+    threadEmpty: $('chat-thread-empty'),
+    threadActive: $('chat-thread-active'),
+    backBtn: $('chat-back-btn'),
+    threadAvatar: $('chat-thread-avatar'),
+    threadTitle: $('chat-thread-title'),
+    threadStatus: $('chat-thread-status'),
+    e2eeBadge: $('chat-e2ee-badge'),
+    loadOlderBtn: $('chat-load-older'),
+    messagesList: $('chat-messages-list'),
+    e2eeNotice: $('chat-e2ee-notice'),
+    contextBar: $('chat-context-bar'),
+    contextLabel: $('chat-context-label'),
+    contextCancel: $('chat-context-cancel'),
+    attachmentPreview: $('chat-attachment-preview'),
+    attachmentName: $('chat-attachment-name'),
+    attachmentRemove: $('chat-attachment-remove'),
+    composerForm: $('chat-composer-form'),
+    fileInput: $('chat-file-input'),
+    messageInput: $('chat-message-input'),
+    sendBtn: $('chat-send-btn'),
+    composerStatus: $('chat-composer-status'),
+  };
+
+  function tr(key, vars) {
+    const dict = LABELS[lang] || LABELS.vi;
+    return formatTemplate(dict[key] || LABELS.en[key] || key, vars);
+  }
+
+  function el(tag, className, text) {
+    const node = doc.createElement(tag);
+    if (className) node.className = className;
+    if (text !== undefined) node.textContent = text;
+    return node;
+  }
+
+  function avatarNodeFor(userLike, sizeClass = '') {
+    if (typeof makeAvatar === 'function') {
+      return makeAvatar(userLike, sizeClass);
+    }
+    const name = (userLike && userLike.displayName) || 'NexaChat';
+    const node = el('span', `avatar-initial ${sizeClass}`.trim(), name.slice(0, 2).toUpperCase());
+    return node;
+  }
+
+  function clearStatus(target) {
+    if (!target) return;
+    target.textContent = '';
+    target.hidden = true;
+  }
+
+  function showStatus(target, text) {
+    if (!target) return;
+    target.textContent = text || '';
+    target.hidden = !text;
+  }
+
+  function formatRelativeTime(iso) {
+    const ms = safeTimestampMs(iso);
+    if (!ms) return '';
+    const diffSec = Math.max(0, Math.floor((Date.now() - ms) / 1000));
+    if (diffSec < 60) return tr('justNow');
+    const diffMin = Math.floor(diffSec / 60);
+    if (diffMin < 60) return tr('minutesAgo', { count: diffMin });
+    const diffHour = Math.floor(diffMin / 60);
+    if (diffHour < 24) return tr('hoursAgo', { count: diffHour });
+    const diffDay = Math.floor(diffHour / 24);
+    return tr('daysAgo', { count: diffDay });
+  }
+
+  function peerMemberFor(conv) {
+    if (!conv || !Array.isArray(conv.members)) return null;
+    if (conv.type === 'DIRECT') {
+      return conv.members.find((m) => m && m.userId !== account?.id) || conv.members[0] || null;
+    }
+    return null;
+  }
+
+  function conversationTitle(conv) {
+    if (!conv) return 'NexaChat';
+    if (conv.title && conv.title.trim()) return conv.title.trim();
+    const peer = peerMemberFor(conv);
+    return (peer && peer.displayName) || 'NexaChat';
+  }
+
+  function conversationAvatarTarget(conv) {
+    const peer = peerMemberFor(conv);
+    return {
+      displayName: conversationTitle(conv),
+      avatarUrl: conv?.avatarUrl || peer?.avatarUrl || null,
+    };
+  }
+
+  function snippetForConversation(conv) {
+    if (!conv) return '';
+    if (conv.lastMessageEncrypted) {
+      return tr('e2eeSnippet');
+    }
+    const lm = conv.lastMessage;
+    if (!lm) return '';
+    if (lm.deletedAt) return tr('recalledMessage');
+    const prefix = account && lm.senderId === account.id ? tr('youPrefix') : '';
+    if (lm.contentSnippet && lm.contentSnippet.trim()) {
+      return `${prefix}${lm.contentSnippet.trim()}`;
+    }
+    if (lm.type === 'IMAGE') return `${prefix}${tr('photoLabel')}`;
+    if (lm.type === 'AUDIO') return `${prefix}${tr('audioLabel')}`;
+    if (lm.type === 'VIDEO') return `${prefix}${tr('videoLabel')}`;
+    return `${prefix}${tr('attachmentLabel')}`;
+  }
+
+  function computeTotalUnread() {
+    let total = 0;
+    for (const conv of conversations) {
+      if (!conv.muted && !conv.archived) {
+        total += Math.max(0, Number(conv.unreadCount || 0));
+      }
+    }
+    return total;
+  }
+
+  function notifyUnreadCount() {
+    const total = computeTotalUnread();
+    onUnreadChange(total);
+    try {
+      win?.nexachatDesktop?.setUnreadCount?.(total);
+    } catch {
+      // Ignore desktop bridge errors in standalone browser context.
+    }
+  }
+
+  function handleChatError(error) {
+    if (error instanceof SocialSessionError) {
+      onSessionExpired();
+      return true;
+    }
+    return false;
+  }
+
+  function revokeAttachmentUrls() {
+    for (const url of objectUrls) {
+      try {
+        URLImpl?.revokeObjectURL?.(url);
+      } catch {
+        // Ignore mock URL errors.
+      }
+    }
+    objectUrls.clear();
+    attachmentUrls.clear();
+  }
+
+  function updateSyncBadge() {
+    if (!els.syncStatus) return;
+    const key = syncStatus === 'live' ? 'syncLive'
+      : syncStatus === 'fallback' ? 'syncFallback'
+        : 'syncConnecting';
+    els.syncStatus.textContent = tr(key);
+    els.syncStatus.dataset.syncState = syncStatus;
+  }
+
+  function setActiveMobileView(view) {
+    if (!els.workspaceSection) return;
+    els.workspaceSection.dataset.chatView = view;
+  }
+
+  function stopSyncPoll() {
+    if (syncPollTimer !== null) {
+      clearTimer(syncPollTimer);
+      syncPollTimer = null;
+    }
+  }
+
+  function scheduleSyncPoll() {
+    stopSyncPoll();
+    if (!enabled || !account || activeView !== 'chat') return;
+    if (stompClient && stompClient.isConnected()) return;
+    syncPollTimer = setTimer(() => {
+      syncPollTimer = null;
+      void runDeltaSync().finally(() => {
+        if (enabled && account && activeView === 'chat' && (!stompClient || !stompClient.isConnected())) {
+          scheduleSyncPoll();
+        }
+      });
+    }, SYNC_POLL_INTERVAL_MS);
+  }
+
+  function disconnectStomp() {
+    subscribedTopicId = null;
+    if (stompClient) {
+      stompClient.disconnect();
+      stompClient = null;
+    }
+    stopSyncPoll();
+  }
+
+  function ensureStompConnected() {
+    if (!enabled || !account || activeView !== 'chat') return;
+    if (stompClient) {
+      if (activeConversationId && subscribedTopicId !== activeConversationId) {
+        if (subscribedTopicId) {
+          stompClient.unsubscribeConversation(subscribedTopicId);
+        }
+        subscribedTopicId = activeConversationId;
+        stompClient.subscribeConversation(activeConversationId);
+      }
+      return;
+    }
+    if (typeof stompFactory !== 'function') return;
+    syncStatus = 'connecting';
+    updateSyncBadge();
+    const wsUrl = resolveDefaultStompUrl(doc, win?.location);
+    stompClient = stompFactory({
+      url: wsUrl,
+      getAccessToken: () => client.getAccessToken?.(),
+      WebSocketImpl,
+      onConnected: () => {
+        syncStatus = 'live';
+        updateSyncBadge();
+        stopSyncPoll();
+        if (activeConversationId) {
+          subscribedTopicId = activeConversationId;
+          stompClient?.subscribeConversation(activeConversationId);
+        }
+        void runDeltaSync();
+      },
+      onDisconnected: () => {
+        syncStatus = 'fallback';
+        subscribedTopicId = null;
+        updateSyncBadge();
+        scheduleSyncPoll();
+      },
+      onInboxEvent: (envelope) => handleEnvelope(envelope),
+      onTopicEvent: (envelope) => handleEnvelope(envelope),
+      onPresenceEvent: (envelope) => handleEnvelope(envelope),
+    });
+    const started = stompClient.connect();
+    if (!started) {
+      syncStatus = 'fallback';
+      updateSyncBadge();
+      scheduleSyncPoll();
+    }
+  }
+
+  function clearTypingState(convId) {
+    const existing = typingByConv.get(convId);
+    if (existing && existing.timerId !== null) {
+      clearTimer(existing.timerId);
+    }
+    typingByConv.delete(convId);
+  }
+
+  function handleEnvelope(envelope) {
+    if (!enabled || !account || !envelope || !envelope.eventType) return;
+    const convId = envelope.conversationId;
+    const payload = envelope.payload || {};
+    switch (envelope.eventType) {
+      case 'MESSAGE_CREATED':
+        applyIncomingMessage(convId, payload, true);
+        break;
+      case 'MESSAGE_UPDATED':
+        applyIncomingMessage(convId, payload, false);
+        break;
+      case 'MESSAGE_DELETED':
+        applyDeletedMessage(convId, payload);
+        break;
+      case 'REACTION_UPDATED':
+        applyReactionUpdate(convId, payload);
+        break;
+      case 'MESSAGE_READ':
+        if (payload.userId && payload.userId !== account.id && Number.isFinite(payload.upToSeq)) {
+          const prev = readReceiptByConv.get(convId) || 0;
+          if (payload.upToSeq > prev) {
+            readReceiptByConv.set(convId, payload.upToSeq);
+            if (convId === activeConversationId) renderMessages();
+          }
+        }
+        break;
+      case 'MESSAGE_DELIVERED':
+        if (payload.userId && payload.userId !== account.id && Number.isFinite(payload.upToSeq)) {
+          const prev = deliveredReceiptByConv.get(convId) || 0;
+          if (payload.upToSeq > prev) {
+            deliveredReceiptByConv.set(convId, payload.upToSeq);
+            if (convId === activeConversationId) renderMessages();
+          }
+        }
+        break;
+      case 'USER_TYPING':
+        if (payload.userId && payload.userId !== account.id && convId) {
+          clearTypingState(convId);
+          const conv = conversations.find((c) => c.id === convId);
+          const member = conv?.members?.find((m) => m.userId === payload.userId);
+          const typerName = payload.displayName || member?.displayName || conversationTitle(conv);
+          const timerId = setTimer(() => {
+            typingByConv.delete(convId);
+            if (convId === activeConversationId) renderThreadHeader();
+          }, TYPING_EXPIRE_MS);
+          typingByConv.set(convId, { name: typerName, timerId });
+          if (convId === activeConversationId) renderThreadHeader();
+        }
+        break;
+      case 'USER_ONLINE':
+      case 'USER_OFFLINE': {
+        const targetUserId = payload.userId;
+        const online = envelope.eventType === 'USER_ONLINE';
+        const lastSeenAt = payload.lastSeenAt || envelope.serverTs || new Date().toISOString();
+        let changed = false;
+        conversations = conversations.map((conv) => {
+          const peer = peerMemberFor(conv);
+          if (conv.type === 'DIRECT' && peer && peer.userId === targetUserId) {
+            changed = true;
+            return { ...conv, peerPresence: { online, lastSeenAt } };
+          }
+          return conv;
+        });
+        if (changed) {
+          renderInbox();
+          renderThreadHeader();
+        }
+        break;
+      }
+      case 'CONVERSATION_UPDATED':
+        void refreshInbox();
+        break;
+      default:
+        break;
+    }
+  }
+
+  function mergeMessageIntoList(convId, message) {
+    if (!convId || !message || !message.id) return;
+    const list = messagesByConv.get(convId) || [];
+    const byId = list.findIndex((m) => m.id === message.id);
+    const byClient = byId === -1 && message.clientMessageId
+      ? list.findIndex((m) => m.clientMessageId && m.clientMessageId === message.clientMessageId)
+      : -1;
+    const idx = byId !== -1 ? byId : byClient;
+    let next;
+    if (idx !== -1) {
+      next = [...list];
+      next[idx] = { ...list[idx], ...message, optimistic: false, failed: false };
+    } else {
+      next = sortMessages([...list, { ...message, optimistic: false, failed: false }]);
+    }
+    messagesByConv.set(convId, next);
+  }
+
+  function applyIncomingMessage(convId, message, isNew) {
+    if (!convId || !message || !message.id) return;
+    clearTypingState(convId);
+    mergeMessageIntoList(convId, message);
+
+    const isOwn = account && message.senderId === account.id;
+    const viewingThisThread = activeView === 'chat' && activeConversationId === convId;
+    const convIdx = conversations.findIndex((c) => c.id === convId);
+    if (convIdx !== -1) {
+      const conv = conversations[convIdx];
+      const nextUnread = viewingThisThread || isOwn
+        ? 0
+        : isNew
+          ? Math.max(0, Number(conv.unreadCount || 0)) + 1
+          : Number(conv.unreadCount || 0);
+      const prevSeq = conv.lastMessage?.seq || 0;
+      const shouldReplaceLast = !conv.lastMessage || !Number.isFinite(message.seq) || message.seq >= prevSeq;
+      const updated = {
+        ...conv,
+        unreadCount: nextUnread,
+        lastMessage: shouldReplaceLast
+          ? {
+              seq: message.seq,
+              type: message.type,
+              contentSnippet: message.content || '',
+              senderId: message.senderId,
+              createdAt: message.createdAt,
+              deletedAt: message.deletedAt || null,
+            }
+          : conv.lastMessage,
+        lastMessageEncrypted: shouldReplaceLast ? isEncryptedMessage(message) : conv.lastMessageEncrypted,
+      };
+      const copy = [...conversations];
+      copy[convIdx] = updated;
+      conversations = sortConversations(copy);
+      notifyUnreadCount();
+      renderInbox();
+    } else if (isNew) {
+      void refreshInbox();
+    }
+
+    if (viewingThisThread) {
+      renderThreadHeader();
+      renderMessages();
+      if (!isOwn && Number.isFinite(message.seq)) {
+        void acknowledgeRead(convId, message.seq);
+      }
+    } else if (!isOwn && Number.isFinite(message.seq)) {
+      stompClient?.sendDelivered?.(convId, message.seq);
+    }
+  }
+
+  function applyDeletedMessage(convId, payload) {
+    const messageId = payload.messageId || payload.id;
+    if (!convId || !messageId) return;
+    const deletedAt = payload.deletedAt || new Date().toISOString();
+    const list = messagesByConv.get(convId);
+    if (list) {
+      messagesByConv.set(convId, list.map((m) => (
+        m.id === messageId
+          ? { ...m, deletedAt, content: '', attachments: [], reactions: [] }
+          : m
+      )));
+    }
+    const conv = conversations.find((c) => c.id === convId);
+    if (conv && conv.lastMessage && (!Number.isFinite(payload.seq) || conv.lastMessage.seq === payload.seq)) {
+      conv.lastMessage = { ...conv.lastMessage, deletedAt, contentSnippet: '' };
+      renderInbox();
+    }
+    if (convId === activeConversationId) renderMessages();
+  }
+
+  function applyReactionUpdate(convId, payload) {
+    const messageId = payload.messageId;
+    if (!convId || !messageId) return;
+    const list = messagesByConv.get(convId);
+    if (!list) return;
+    const normalized = normalizeReactions(payload.reactions, account?.id);
+    messagesByConv.set(convId, list.map((m) => (
+      m.id === messageId ? { ...m, reactions: normalized } : m
+    )));
+    if (convId === activeConversationId) renderMessages();
+  }
+
+  async function acknowledgeRead(convId, seq) {
+    if (!convId || !Number.isFinite(seq) || seq <= 0) return;
+    stompClient?.sendRead?.(convId, seq);
+    try {
+      await client.markConversationRead(convId, seq);
+      const conv = conversations.find((c) => c.id === convId);
+      if (conv && conv.unreadCount > 0) {
+        conv.unreadCount = 0;
+        conv.lastReadSeq = Math.max(Number(conv.lastReadSeq || 0), seq);
+        notifyUnreadCount();
+        renderInbox();
+      }
+    } catch (error) {
+      handleChatError(error);
+    }
+  }
+
+  async function refreshInbox() {
+    if (!enabled || !account || loadingInbox) return;
+    const epoch = sessionEpoch;
+    loadingInbox = true;
+    if (!inboxLoaded && els.inboxStatus) {
+      showStatus(els.inboxStatus, tr('loadingInbox'));
+    }
+    try {
+      const data = await client.listConversations();
+      if (epoch !== sessionEpoch || !account) return;
+      conversations = sortConversations(Array.isArray(data) ? data : []);
+      inboxLoaded = true;
+      lastSyncIso = new Date().toISOString();
+      clearStatus(els.inboxStatus);
+      notifyUnreadCount();
+      renderInbox();
+      if (activeConversationId) {
+        renderThreadHeader();
+        applyComposerAvailability();
+      }
+    } catch (error) {
+      if (epoch !== sessionEpoch) return;
+      if (!handleChatError(error)) {
+        showStatus(els.inboxStatus, tr('inboxError'));
+      }
+    } finally {
+      if (epoch === sessionEpoch) {
+        loadingInbox = false;
+      }
+    }
+  }
+
+  async function runDeltaSync() {
+    if (!enabled || !account || !inboxLoaded) return;
+    const epoch = sessionEpoch;
+    const convCursors = [];
+    for (const conv of conversations) {
+      const cached = messagesByConv.get(conv.id) || [];
+      const maxLocalSeq = cached.reduce((acc, m) => (Number.isFinite(m.seq) && m.seq > acc ? m.seq : acc), 0);
+      convCursors.push({
+        conversationId: conv.id,
+        lastSeq: Math.max(maxLocalSeq, Number(conv.lastMessage?.seq || 0)),
+      });
+    }
+    try {
+      const res = await client.syncChatDelta({
+        since: lastSyncIso || undefined,
+        conversations: convCursors,
+      });
+      if (epoch !== sessionEpoch || !account || !res) return;
+      if (res.serverTime) lastSyncIso = res.serverTime;
+      if (!Array.isArray(res.deltas)) return;
+      let threadDirty = false;
+      let inboxDirty = false;
+      for (const delta of res.deltas) {
+        const cid = delta.conversationId;
+        if (!cid) continue;
+        if (Array.isArray(delta.newMessages)) {
+          for (const msg of delta.newMessages) {
+            mergeMessageIntoList(cid, msg);
+            if (cid === activeConversationId) threadDirty = true;
+            inboxDirty = true;
+          }
+        }
+        if (Array.isArray(delta.editedMessages)) {
+          for (const msg of delta.editedMessages) {
+            mergeMessageIntoList(cid, msg);
+            if (cid === activeConversationId) threadDirty = true;
+          }
+        }
+        if (Array.isArray(delta.deletedMessageIds)) {
+          for (const mid of delta.deletedMessageIds) {
+            applyDeletedMessage(cid, { messageId: mid });
+            if (cid === activeConversationId) threadDirty = true;
+          }
+        }
+        if (Array.isArray(delta.reactionUpdates)) {
+          for (const r of delta.reactionUpdates) {
+            applyReactionUpdate(cid, r);
+            if (cid === activeConversationId) threadDirty = true;
+          }
+        }
+      }
+      if (inboxDirty) {
+        await refreshInbox();
+      }
+      if (threadDirty) {
+        renderMessages();
+      }
+    } catch (error) {
+      if (epoch !== sessionEpoch) return;
+      handleChatError(error);
+    }
+  }
+
+  async function openConversation(convId) {
+    if (!convId || !enabled || !account) return;
+    const prevId = activeConversationId;
+    activeConversationId = convId;
+    contextMode = null;
+    openReactionMessageId = null;
+    clearContextBar();
+    clearPendingAttachment();
+    setActiveMobileView('thread');
+
+    if (stompClient && stompClient.isConnected()) {
+      if (prevId && prevId !== convId) {
+        stompClient.unsubscribeConversation(prevId);
+      }
+      subscribedTopicId = convId;
+      stompClient.subscribeConversation(convId);
+    }
+
+    if (els.threadEmpty) els.threadEmpty.hidden = true;
+    if (els.threadActive) els.threadActive.hidden = false;
+    renderInbox();
+    renderThreadHeader();
+    applyComposerAvailability();
+    await loadThreadMessages(convId, { beforeSeq: null });
+    const conv = conversations.find((c) => c.id === convId);
+    const msgs = messagesByConv.get(convId) || [];
+    const maxSeq = Math.max(
+      Number(conv?.lastMessage?.seq || 0),
+      ...msgs.map((m) => (Number.isFinite(m.seq) ? m.seq : 0)),
+    );
+    if (maxSeq > 0) {
+      void acknowledgeRead(convId, maxSeq);
+    }
+    if (win?.location) {
+      win.location.hash = `chat/${encodeURIComponent(convId)}`;
+    }
+    if (els.messageInput && !els.messageInput.disabled) {
+      els.messageInput.focus?.();
+    }
+  }
+
+  async function loadThreadMessages(convId, { beforeSeq = null } = {}) {
+    if (!convId || !enabled || !account) return;
+    const epoch = sessionEpoch;
+    loadingThread = true;
+    if (!beforeSeq && els.messagesList) {
+      els.messagesList.replaceChildren(el('p', 'status-message', tr('loadingMessages')));
+    }
+    try {
+      const page = await client.listMessages(convId, { beforeSeq, limit: PAGE_LIMIT });
+      if (epoch !== sessionEpoch || !account) return;
+      const items = Array.isArray(page) ? page : [];
+      const existing = messagesByConv.get(convId) || [];
+      const mergedMap = new Map();
+      for (const m of existing) mergedMap.set(m.id, m);
+      for (const m of items) mergedMap.set(m.id, { ...m, optimistic: false, failed: false });
+      messagesByConv.set(convId, sortMessages([...mergedMap.values()]));
+      hasOlderByConv.set(convId, items.length >= PAGE_LIMIT);
+      if (convId === activeConversationId) {
+        renderMessages({ preserveScroll: Boolean(beforeSeq) });
+      }
+    } catch (error) {
+      if (epoch !== sessionEpoch) return;
+      if (!handleChatError(error) && convId === activeConversationId) {
+        showStatus(els.composerStatus, tr('inboxError'));
+      }
+    } finally {
+      if (epoch === sessionEpoch) {
+        loadingThread = false;
+      }
+    }
+  }
+
+  function renderInbox() {
+    if (!els.inboxList) return;
+    els.inboxList.replaceChildren();
+
+    if (els.filterAll) {
+      els.filterAll.classList.toggle('is-active', filterMode === 'all');
+      els.filterAll.setAttribute('aria-pressed', String(filterMode === 'all'));
+    }
+    if (els.filterUnread) {
+      els.filterUnread.classList.toggle('is-active', filterMode === 'unread');
+      els.filterUnread.setAttribute('aria-pressed', String(filterMode === 'unread'));
+    }
+
+    const q = searchTerm.trim().toLowerCase();
+    const visible = conversations.filter((conv) => {
+      if (conv.archived) return false;
+      if (filterMode === 'unread' && !(Number(conv.unreadCount || 0) > 0)) return false;
+      if (q) {
+        const title = conversationTitle(conv).toLowerCase();
+        const snippet = snippetForConversation(conv).toLowerCase();
+        if (!title.includes(q) && !snippet.includes(q)) return false;
+      }
+      return true;
+    });
+
+    if (!visible.length) {
+      if (inboxLoaded) {
+        showStatus(els.inboxStatus, filterMode === 'unread' ? tr('unreadEmpty') : tr('inboxEmpty'));
+      }
+      return;
+    }
+    clearStatus(els.inboxStatus);
+
+    for (const conv of visible) {
+      const btn = el('button', 'chat-inbox-row');
+      btn.type = 'button';
+      btn.dataset.conversationId = conv.id;
+      const isSelected = conv.id === activeConversationId;
+      if (isSelected) btn.classList.add('is-active');
+      if (Number(conv.unreadCount || 0) > 0) btn.classList.add('has-unread');
+      btn.setAttribute('aria-current', isSelected ? 'true' : 'false');
+
+      const avatarWrap = el('span', 'chat-row-avatar-wrap');
+      avatarWrap.append(avatarNodeFor(conversationAvatarTarget(conv), 'avatar-sm'));
+      if (conv.type === 'DIRECT' && conv.peerPresence?.online) {
+        const dot = el('span', 'chat-presence-dot');
+        dot.setAttribute('aria-hidden', 'true');
+        avatarWrap.append(dot);
+      }
+
+      const main = el('span', 'chat-row-main');
+      const top = el('span', 'chat-row-top');
+      const titleEl = el('span', 'chat-row-title', conversationTitle(conv));
+      top.append(titleEl);
+      if (conv.pinned) {
+        top.append(el('span', 'chat-pin-tag', tr('pinnedTag')));
+      }
+      const timeText = conv.lastMessage?.createdAt ? formatRelativeTime(conv.lastMessage.createdAt) : '';
+      if (timeText) {
+        top.append(el('span', 'chat-row-time', timeText));
+      }
+
+      const bottom = el('span', 'chat-row-bottom');
+      bottom.append(el('span', 'chat-row-snippet', snippetForConversation(conv)));
+      const unread = Math.max(0, Number(conv.unreadCount || 0));
+      if (unread > 0) {
+        bottom.append(el('span', 'chat-unread-pill', unread > 99 ? '99+' : String(unread)));
+      }
+
+      main.append(top, bottom);
+      btn.append(avatarWrap, main);
+      btn.addEventListener('click', () => void openConversation(conv.id));
+      els.inboxList.append(btn);
+    }
+  }
+
+  function renderThreadHeader() {
+    const conv = conversations.find((c) => c.id === activeConversationId);
+    if (!conv) return;
+    if (els.threadAvatar) {
+      els.threadAvatar.replaceChildren(avatarNodeFor(conversationAvatarTarget(conv), 'avatar-sm'));
+    }
+    if (els.threadTitle) {
+      els.threadTitle.textContent = conversationTitle(conv);
+    }
+    const encrypted = isEncryptedConversation(conv);
+    if (els.e2eeBadge) {
+      els.e2eeBadge.hidden = !encrypted;
+    }
+    if (els.e2eeNotice) {
+      els.e2eeNotice.hidden = !encrypted;
+      if (encrypted) els.e2eeNotice.textContent = tr('e2eeNotice');
+    }
+    if (els.threadStatus) {
+      const typing = typingByConv.get(conv.id);
+      if (typing) {
+        els.threadStatus.textContent = tr('typing', { name: typing.name });
+        els.threadStatus.dataset.online = '1';
+      } else if (conv.type === 'DIRECT') {
+        const online = Boolean(conv.peerPresence?.online);
+        els.threadStatus.textContent = online ? tr('online') : tr('offline');
+        els.threadStatus.dataset.online = online ? '1' : '0';
+      } else {
+        const count = Array.isArray(conv.members) ? conv.members.length : 0;
+        els.threadStatus.textContent = tr('groupSubtitle', { count });
+        els.threadStatus.dataset.online = '0';
+      }
+    }
+  }
+
+  function applyComposerAvailability() {
+    const conv = conversations.find((c) => c.id === activeConversationId);
+    const locked = !conv || isEncryptedConversation(conv) || sending;
+    if (els.messageInput) els.messageInput.disabled = locked;
+    if (els.fileInput) els.fileInput.disabled = locked;
+    if (els.sendBtn) {
+      els.sendBtn.disabled = locked;
+      els.sendBtn.textContent = sending ? tr('sending') : tr('send');
+    }
+  }
+
+  async function populateAuthenticatedImage(path, imgEl) {
+    const epoch = sessionEpoch;
+    let entry = attachmentUrls.get(path);
+    try {
+      let url = entry?.objectUrl;
+      if (!url) {
+        if (!entry) {
+          entry = { promise: null, objectUrl: null };
+          entry.promise = client.fetchChatAttachmentBlob(path)
+            .then((blob) => {
+              if (attachmentUrls.get(path) !== entry) {
+                throw new Error('stale attachment');
+              }
+              const objUrl = URLImpl.createObjectURL(blob);
+              objectUrls.add(objUrl);
+              entry.objectUrl = objUrl;
+              return objUrl;
+            })
+            .catch((err) => {
+              if (attachmentUrls.get(path) === entry) {
+                attachmentUrls.delete(path);
+              }
+              throw err;
+            });
+          attachmentUrls.set(path, entry);
+        }
+        url = await entry.promise;
+      }
+      if (epoch === sessionEpoch && imgEl.isConnected && url) {
+        imgEl.src = url;
+      }
+    } catch (error) {
+      handleChatError(error);
+    }
+  }
+
+  async function downloadAuthenticatedFile(path, filename) {
+    try {
+      const blob = await client.fetchChatAttachmentBlob(path);
+      const url = URLImpl.createObjectURL(blob);
+      objectUrls.add(url);
+      const link = doc.createElement('a');
+      link.href = url;
+      link.download = filename || 'attachment';
+      doc.body.appendChild(link);
+      link.click?.();
+      link.remove();
+    } catch (error) {
+      handleChatError(error);
+    }
+  }
+
+  function buildAttachmentView(att) {
+    const wrap = el('div', 'chat-msg-attachment');
+    const path = resolveAttachmentPath(att.url || att.id);
+    const isImg = IMAGE_MIME_TYPES.has(att.mimeType) || String(att.mimeType || '').startsWith('image/');
+    if (isImg && path) {
+      const img = el('img', 'chat-msg-image');
+      img.alt = att.originalName || tr('attachmentImageAlt');
+      img.loading = 'lazy';
+      wrap.append(img);
+      void populateAuthenticatedImage(path, img);
+      return wrap;
+    }
+    const label = att.originalName || tr('attachmentLabel');
+    const sizeLabel = att.sizeBytes ? ` (${formatBytes(att.sizeBytes)})` : '';
+    const btn = el('button', 'button button-secondary chat-file-download', `${tr('downloadFile', { name: label })}${sizeLabel}`);
+    btn.type = 'button';
+    btn.addEventListener('click', () => {
+      if (path) void downloadAuthenticatedFile(path, att.originalName || 'file');
+    });
+    wrap.append(btn);
+    return wrap;
+  }
+
+  function renderMessages({ preserveScroll = false } = {}) {
+    if (!els.messagesList || !activeConversationId) return;
+    const conv = conversations.find((c) => c.id === activeConversationId);
+    const msgs = messagesByConv.get(activeConversationId) || [];
+
+    if (els.loadOlderBtn) {
+      els.loadOlderBtn.hidden = !hasOlderByConv.get(activeConversationId);
+    }
+
+    const prevScrollHeight = els.messagesList.scrollHeight || 0;
+    const prevScrollTop = els.messagesList.scrollTop || 0;
+
+    els.messagesList.replaceChildren();
+    if (!msgs.length) {
+      els.messagesList.append(el('p', 'status-message', tr('noMessages')));
+      return;
+    }
+
+    const lastOwnMsg = [...msgs].reverse().find((m) => account && m.senderId === account.id && Number.isFinite(m.seq));
+    const convReadSeq = Math.max(readReceiptByConv.get(activeConversationId) || 0);
+    const convDeliveredSeq = Math.max(deliveredReceiptByConv.get(activeConversationId) || 0);
+
+    for (const msg of msgs) {
+      const own = Boolean(account && msg.senderId === account.id);
+      const row = el('article', `chat-msg-row ${own ? 'is-own' : 'is-peer'}`);
+      row.dataset.messageId = msg.id;
+
+      if (!own && conv?.type === 'GROUP') {
+        row.append(el('span', 'chat-msg-sender', msg.senderDisplayName || 'Member'));
+      }
+
+      const bubble = el('div', 'chat-msg-bubble');
+      if (msg.optimistic) bubble.classList.add('is-optimistic');
+      if (msg.deletedAt) bubble.classList.add('is-recalled');
+
+      if (!msg.deletedAt && msg.replyTo) {
+        const quote = el('div', 'chat-msg-quote');
+        quote.append(el('span', 'chat-quote-author', msg.replyTo.senderDisplayName || 'NexaChat'));
+        const qText = msg.replyTo.deletedAt
+          ? tr('recalledMessage')
+          : (msg.replyTo.contentSnippet || tr('attachmentLabel'));
+        quote.append(el('span', 'chat-quote-snippet', qText));
+        bubble.append(quote);
+      }
+
+      if (msg.deletedAt) {
+        bubble.append(el('p', 'chat-msg-text is-muted', tr('recalledMessage')));
+      } else if (isEncryptedMessage(msg)) {
+        bubble.append(el('p', 'chat-msg-text is-muted', tr('encryptedShort')));
+      } else {
+        if (msg.content) {
+          bubble.append(el('p', 'chat-msg-text', msg.content));
+        }
+        if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
+          for (const att of msg.attachments) {
+            bubble.append(buildAttachmentView(att));
+          }
+        }
+      }
+
+      const meta = el('div', 'chat-msg-meta');
+      if (msg.createdAt) {
+        meta.append(el('span', 'chat-msg-time', formatRelativeTime(msg.createdAt)));
+      }
+      if (msg.editedAt && !msg.deletedAt) {
+        meta.append(el('span', 'chat-msg-edited', tr('editedTag')));
+      }
+      if (own && lastOwnMsg && lastOwnMsg.id === msg.id && Number.isFinite(msg.seq)) {
+        const receiptKey = msg.seq <= convReadSeq ? 'readTag'
+          : msg.seq <= convDeliveredSeq ? 'deliveredTag'
+            : 'sentTag';
+        meta.append(el('span', 'chat-msg-receipt', tr(receiptKey)));
+      }
+      bubble.append(meta);
+      row.append(bubble);
+
+      const reactions = normalizeReactions(msg.reactions, account?.id);
+      if (reactions.length > 0 && !msg.deletedAt) {
+        const tray = el('div', 'chat-reactions-bar');
+        for (const r of reactions) {
+          const pill = el('button', `chat-reaction-pill ${r.byMe ? 'is-mine' : ''}`, `${r.emoji} ${r.count}`);
+          pill.type = 'button';
+          pill.addEventListener('click', () => void toggleReaction(msg, r.emoji, r.byMe));
+          tray.append(pill);
+        }
+        row.append(tray);
+      }
+
+      if (!msg.deletedAt && !msg.optimistic && !isEncryptedConversation(conv)) {
+        const actions = el('div', 'chat-msg-actions');
+        const replyBtn = el('button', 'chat-msg-action', tr('replyAction'));
+        replyBtn.type = 'button';
+        replyBtn.addEventListener('click', () => startReply(msg));
+        actions.append(replyBtn);
+
+        const reactBtn = el('button', 'chat-msg-action', tr('reactAction'));
+        reactBtn.type = 'button';
+        reactBtn.addEventListener('click', () => {
+          openReactionMessageId = openReactionMessageId === msg.id ? null : msg.id;
+          renderMessages({ preserveScroll: true });
+        });
+        actions.append(reactBtn);
+
+        if (own && msg.type === 'TEXT') {
+          const editBtn = el('button', 'chat-msg-action', tr('editAction'));
+          editBtn.type = 'button';
+          editBtn.addEventListener('click', () => startEdit(msg));
+          actions.append(editBtn);
+        }
+        if (own) {
+          const recallBtn = el('button', 'chat-msg-action is-danger', tr('recallAction'));
+          recallBtn.type = 'button';
+          recallBtn.addEventListener('click', () => void recallMessage(msg));
+          actions.append(recallBtn);
+        }
+        row.append(actions);
+
+        if (openReactionMessageId === msg.id) {
+          const picker = el('div', 'chat-reaction-picker');
+          for (const emoji of REACTION_EMOJIS) {
+            const mine = reactions.some((r) => r.emoji === emoji && r.byMe);
+            const eBtn = el('button', `chat-reaction-choice ${mine ? 'is-mine' : ''}`, emoji);
+            eBtn.type = 'button';
+            eBtn.addEventListener('click', () => {
+              openReactionMessageId = null;
+              void toggleReaction(msg, emoji, mine);
+            });
+            picker.append(eBtn);
+          }
+          row.append(picker);
+        }
+      }
+
+      els.messagesList.append(row);
+    }
+
+    if (preserveScroll) {
+      const nextHeight = els.messagesList.scrollHeight || 0;
+      els.messagesList.scrollTop = prevScrollTop + Math.max(0, nextHeight - prevScrollHeight);
+    } else if (typeof els.messagesList.scrollHeight === 'number') {
+      els.messagesList.scrollTop = els.messagesList.scrollHeight;
+    }
+  }
+
+  function startReply(msg) {
+    contextMode = { kind: 'reply', message: msg };
+    if (els.contextBar && els.contextLabel) {
+      els.contextBar.hidden = false;
+      els.contextLabel.textContent = tr('replyingTo', { name: msg.senderDisplayName || 'NexaChat' });
+    }
+    els.messageInput?.focus?.();
+  }
+
+  function startEdit(msg) {
+    contextMode = { kind: 'edit', message: msg };
+    if (els.contextBar && els.contextLabel) {
+      els.contextBar.hidden = false;
+      els.contextLabel.textContent = tr('editingMessage');
+    }
+    if (els.messageInput) {
+      els.messageInput.value = msg.content || '';
+      els.messageInput.focus?.();
+    }
+  }
+
+  function clearContextBar() {
+    contextMode = null;
+    if (els.contextBar) els.contextBar.hidden = true;
+    if (els.contextLabel) els.contextLabel.textContent = '';
+  }
+
+  function clearPendingAttachment() {
+    pendingFile = null;
+    if (els.fileInput) els.fileInput.value = '';
+    if (els.attachmentPreview) els.attachmentPreview.hidden = true;
+    if (els.attachmentName) els.attachmentName.textContent = '';
+  }
+
+  async function toggleReaction(msg, emoji, currentlyByMe) {
+    if (!activeConversationId || !msg?.id) return;
+    clearStatus(els.composerStatus);
+    try {
+      await client.setMessageReaction(msg.id, emoji, !currentlyByMe);
+      const list = messagesByConv.get(activeConversationId) || [];
+      messagesByConv.set(activeConversationId, list.map((m) => {
+        if (m.id !== msg.id) return m;
+        const current = normalizeReactions(m.reactions, account?.id);
+        let next;
+        if (currentlyByMe) {
+          next = current
+            .map((r) => (r.emoji === emoji ? { ...r, count: r.count - 1, byMe: false } : r))
+            .filter((r) => r.count > 0);
+        } else {
+          const found = current.find((r) => r.emoji === emoji);
+          if (found) {
+            next = current.map((r) => (r.emoji === emoji ? { ...r, count: r.count + 1, byMe: true } : r));
+          } else {
+            next = [...current, { emoji, count: 1, byMe: true }];
+          }
+        }
+        return { ...m, reactions: next };
+      }));
+      renderMessages({ preserveScroll: true });
+    } catch (error) {
+      if (!handleChatError(error)) {
+        showStatus(els.composerStatus, tr('reactFailed'));
+      }
+    }
+  }
+
+  async function recallMessage(msg) {
+    if (!activeConversationId || !msg?.id) return;
+    clearStatus(els.composerStatus);
+    try {
+      await client.deleteMessage(activeConversationId, msg.id);
+      applyDeletedMessage(activeConversationId, { messageId: msg.id, seq: msg.seq });
+    } catch (error) {
+      if (!handleChatError(error)) {
+        showStatus(els.composerStatus, tr('recallFailed'));
+      }
+    }
+  }
+
+  async function handleSubmitComposer(event) {
+    event?.preventDefault?.();
+    if (!enabled || !account || !activeConversationId || sending) return;
+    const conv = conversations.find((c) => c.id === activeConversationId);
+    if (!conv || isEncryptedConversation(conv)) return;
+
+    const text = (els.messageInput?.value || '').trim();
+    if (contextMode?.kind === 'edit') {
+      if (!text) {
+        showStatus(els.composerStatus, tr('emptyDraftError'));
+        return;
+      }
+      sending = true;
+      applyComposerAvailability();
+      clearStatus(els.composerStatus);
+      try {
+        const updated = await client.editMessage(activeConversationId, contextMode.message.id, text);
+        if (updated) {
+          applyIncomingMessage(activeConversationId, updated, false);
+        }
+        if (els.messageInput) els.messageInput.value = '';
+        clearContextBar();
+      } catch (error) {
+        if (!handleChatError(error)) {
+          showStatus(els.composerStatus, tr('editFailed'));
+        }
+      } finally {
+        sending = false;
+        applyComposerAvailability();
+      }
+      return;
+    }
+
+    if (!text && !pendingFile) {
+      showStatus(els.composerStatus, tr('emptyDraftError'));
+      return;
+    }
+
+    const fileToUpload = pendingFile;
+    const replyToId = contextMode?.kind === 'reply' ? contextMode.message.id : null;
+    const clientMessageId = makeId();
+    const optimisticId = `optimistic-${clientMessageId}`;
+
+    const optimisticMsg = {
+      id: optimisticId,
+      conversationId: activeConversationId,
+      senderId: account.id,
+      senderDisplayName: account.displayName || 'You',
+      type: fileToUpload
+        ? (IMAGE_MIME_TYPES.has(fileToUpload.type) ? 'IMAGE' : 'FILE')
+        : 'TEXT',
+      content: text,
+      clientMessageId,
+      replyToId,
+      attachments: [],
+      reactions: [],
+      createdAt: new Date().toISOString(),
+      optimistic: true,
+    };
+
+    const existing = messagesByConv.get(activeConversationId) || [];
+    messagesByConv.set(activeConversationId, [...existing, optimisticMsg]);
+    renderMessages();
+
+    if (els.messageInput) els.messageInput.value = '';
+    clearContextBar();
+    clearPendingAttachment();
+    clearStatus(els.composerStatus);
+
+    sending = true;
+    applyComposerAvailability();
+    const convId = activeConversationId;
+    try {
+      const attachmentIds = [];
+      let msgType = 'TEXT';
+      if (fileToUpload) {
+        const uploaded = await client.uploadChatAttachment(fileToUpload);
+        if (uploaded?.id) attachmentIds.push(uploaded.id);
+        msgType = IMAGE_MIME_TYPES.has(fileToUpload.type) ? 'IMAGE' : 'FILE';
+      }
+      const sent = await client.sendMessage(convId, {
+        type: msgType,
+        content: text || (fileToUpload ? fileToUpload.name : ''),
+        clientMessageId,
+        replyToId: replyToId || undefined,
+        attachmentIds: attachmentIds.length ? attachmentIds : undefined,
+      });
+      if (sent) {
+        applyIncomingMessage(convId, sent, false);
+      }
+    } catch (error) {
+      const list = messagesByConv.get(convId) || [];
+      messagesByConv.set(convId, list.filter((m) => m.id !== optimisticId));
+      renderMessages({ preserveScroll: true });
+      if (els.messageInput && text && !els.messageInput.value) {
+        els.messageInput.value = text;
+      }
+      if (!handleChatError(error)) {
+        const msgKey = error instanceof SocialApiError && error.status === 413 ? 'fileTooLarge' : 'sendFailed';
+        showStatus(els.composerStatus, tr(msgKey));
+      }
+    } finally {
+      sending = false;
+      applyComposerAvailability();
+    }
+  }
+
+  function handleComposerInput() {
+    if (!enabled || !account || !activeConversationId) return;
+    const conv = conversations.find((c) => c.id === activeConversationId);
+    if (!conv || isEncryptedConversation(conv)) return;
+    const now = Date.now();
+    if (now - lastTypingSentAt >= TYPING_THROTTLE_MS) {
+      lastTypingSentAt = now;
+      stompClient?.sendTyping?.(activeConversationId, true);
+    }
+  }
+
+  async function renderNewDmResults(query) {
+    if (!els.newResults) return;
+    const epoch = sessionEpoch;
+    const seq = ++newDmSeq;
+    const q = String(query || '').trim();
+    try {
+      let people;
+      if (q) {
+        const res = await client.searchChatUsers(q);
+        people = Array.isArray(res) ? res : (res?.items || []);
+      } else {
+        if (!newDmContacts) {
+          const res = await client.listChatContacts();
+          newDmContacts = Array.isArray(res) ? res : (res?.items || []);
+        }
+        people = newDmContacts;
+      }
+      if (epoch !== sessionEpoch || seq !== newDmSeq || !els.newResults) return;
+      els.newResults.replaceChildren();
+      const filtered = people.filter((p) => p && (p.userId || p.id) && (p.userId || p.id) !== account?.id);
+      if (!filtered.length) {
+        els.newResults.append(el('p', 'status-message', tr('noSearchUsers')));
+        return;
+      }
+      for (const person of filtered) {
+        const uid = person.userId || person.id;
+        const name = person.displayName || person.phone || 'NexaChat';
+        const row = el('button', 'chat-user-result');
+        row.type = 'button';
+        row.append(avatarNodeFor({ displayName: name, avatarUrl: person.avatarUrl }, 'avatar-sm'));
+        const info = el('span', 'chat-user-result-meta');
+        info.append(el('span', 'chat-user-result-name', name));
+        if (person.phone) {
+          info.append(el('span', 'chat-user-result-sub', person.phone));
+        }
+        row.append(info);
+        row.addEventListener('click', () => {
+          toggleNewDmPanel(false);
+          void openDirectWithUser(uid);
+        });
+        els.newResults.append(row);
+      }
+    } catch (error) {
+      if (epoch === sessionEpoch) handleChatError(error);
+    }
+  }
+
+  function toggleNewDmPanel(forceOpen) {
+    newDmOpen = typeof forceOpen === 'boolean' ? forceOpen : !newDmOpen;
+    if (els.newPanel) els.newPanel.hidden = !newDmOpen;
+    if (els.newBtn) els.newBtn.textContent = tr(newDmOpen ? 'cancel' : 'newChat');
+    if (newDmOpen) {
+      if (els.newSearchInput) {
+        els.newSearchInput.value = '';
+        els.newSearchInput.focus?.();
+      }
+      void renderNewDmResults('');
+    }
+  }
+
+  async function openDirectWithUser(userId) {
+    if (!enabled || !account || !userId) return;
+    setActiveView('chat');
+    try {
+      const conv = await client.openDirectConversation(userId);
+      if (!conv || !conv.id) return;
+      const others = conversations.filter((c) => c.id !== conv.id);
+      conversations = sortConversations([conv, ...others]);
+      inboxLoaded = true;
+      renderInbox();
+      await openConversation(conv.id);
+    } catch (error) {
+      if (!handleChatError(error)) {
+        showStatus(els.inboxStatus, tr('openDmFailed'));
+      }
+    }
+  }
+
+  function setActiveView(view, { initialConversationId = null } = {}) {
+    activeView = view === 'chat' ? 'chat' : 'feed';
+    if (els.workspaceSection) {
+      els.workspaceSection.hidden = !(enabled && Boolean(account) && activeView === 'chat');
+    }
+    onViewChange(activeView);
+    if (!enabled || !account) return;
+
+    if (activeView === 'chat') {
+      ensureStompConnected();
+      if (!inboxLoaded) {
+        void refreshInbox().then(() => {
+          if (initialConversationId) {
+            void openConversation(initialConversationId);
+          }
+        });
+      } else if (initialConversationId) {
+        void openConversation(initialConversationId);
+      } else {
+        void runDeltaSync();
+      }
+      if (!stompClient || !stompClient.isConnected()) {
+        scheduleSyncPoll();
+      }
+    } else {
+      stopSyncPoll();
+    }
+  }
+
+  function setSignedIn(user) {
+    account = user || null;
+    if (!account) {
+      clear();
+      return;
+    }
+    sessionEpoch += 1;
+    inboxLoaded = false;
+    newDmContacts = null;
+    if (enabled) {
+      void refreshInbox();
+      if (activeView === 'chat') {
+        ensureStompConnected();
+      }
+    }
+  }
+
+  function setEnabled(nextEnabled) {
+    enabled = Boolean(nextEnabled);
+    if (!enabled) {
+      disconnectStomp();
+      if (els.workspaceSection) els.workspaceSection.hidden = true;
+      return;
+    }
+    if (els.workspaceSection) {
+      els.workspaceSection.hidden = !(account && activeView === 'chat');
+    }
+    if (account && !inboxLoaded) {
+      void refreshInbox();
+    }
+    if (account && activeView === 'chat') {
+      ensureStompConnected();
+    }
+  }
+
+  function clear() {
+    sessionEpoch += 1;
+    account = null;
+    conversations = [];
+    activeConversationId = null;
+    inboxLoaded = false;
+    loadingInbox = false;
+    loadingThread = false;
+    newDmContacts = null;
+    lastSyncIso = null;
+    messagesByConv.clear();
+    hasOlderByConv.clear();
+    readReceiptByConv.clear();
+    deliveredReceiptByConv.clear();
+    for (const key of [...typingByConv.keys()]) clearTypingState(key);
+    if (newDmTimer !== null) {
+      clearTimer(newDmTimer);
+      newDmTimer = null;
+    }
+    disconnectStomp();
+    revokeAttachmentUrls();
+    clearContextBar();
+    clearPendingAttachment();
+    openReactionMessageId = null;
+    sending = false;
+    toggleNewDmPanel(false);
+    if (els.inboxList) els.inboxList.replaceChildren();
+    if (els.messagesList) els.messagesList.replaceChildren();
+    if (els.threadActive) els.threadActive.hidden = true;
+    if (els.threadEmpty) els.threadEmpty.hidden = false;
+    if (els.workspaceSection) els.workspaceSection.hidden = true;
+    clearStatus(els.inboxStatus);
+    clearStatus(els.composerStatus);
+    notifyUnreadCount();
+  }
+
+  function setLanguage(nextLang) {
+    lang = nextLang === 'en' ? 'en' : 'vi';
+    updateSyncBadge();
+    if (els.searchInput) els.searchInput.placeholder = tr('searchPlaceholder');
+    if (els.newSearchInput) els.newSearchInput.placeholder = tr('newSearchPlaceholder');
+    if (els.messageInput) els.messageInput.placeholder = tr('composerPlaceholder');
+    if (els.newBtn) els.newBtn.textContent = tr(newDmOpen ? 'cancel' : 'newChat');
+    if (els.workspaceSection && !els.workspaceSection.hidden) {
+      renderInbox();
+      if (activeConversationId) {
+        renderThreadHeader();
+        renderMessages({ preserveScroll: true });
+      }
+    }
+  }
+
+  function setForeground(isForeground) {
+    if (!enabled || !account) return;
+    if (!isForeground) {
+      stopSyncPoll();
+      return;
+    }
+    if (activeView === 'chat') {
+      ensureStompConnected();
+      void runDeltaSync();
+    } else {
+      void refreshInbox();
+    }
+  }
+
+  // Wire DOM event listeners.
+  els.filterAll?.addEventListener('click', () => {
+    filterMode = 'all';
+    renderInbox();
+  });
+  els.filterUnread?.addEventListener('click', () => {
+    filterMode = 'unread';
+    renderInbox();
+  });
+  els.searchInput?.addEventListener('input', () => {
+    searchTerm = els.searchInput.value || '';
+    renderInbox();
+  });
+  els.newBtn?.addEventListener('click', () => toggleNewDmPanel());
+  els.newSearchInput?.addEventListener('input', () => {
+    const q = els.newSearchInput.value || '';
+    if (newDmTimer !== null) clearTimer(newDmTimer);
+    newDmTimer = setTimer(() => {
+      newDmTimer = null;
+      void renderNewDmResults(q);
+    }, 220);
+  });
+  els.backBtn?.addEventListener('click', () => {
+    setActiveMobileView('inbox');
+  });
+  els.loadOlderBtn?.addEventListener('click', () => {
+    if (!activeConversationId || loadingThread) return;
+    const list = messagesByConv.get(activeConversationId) || [];
+    const firstSeq = list.find((m) => Number.isFinite(m.seq))?.seq;
+    if (firstSeq) {
+      void loadThreadMessages(activeConversationId, { beforeSeq: firstSeq });
+    }
+  });
+  els.contextCancel?.addEventListener('click', clearContextBar);
+  els.fileInput?.addEventListener('change', () => {
+    const file = els.fileInput.files?.[0] || null;
+    clearStatus(els.composerStatus);
+    if (!file) {
+      clearPendingAttachment();
+      return;
+    }
+    if (Number(file.size || 0) > MAX_CHAT_ATTACHMENT_BYTES) {
+      clearPendingAttachment();
+      showStatus(els.composerStatus, tr('fileTooLarge'));
+      return;
+    }
+    pendingFile = file;
+    if (els.attachmentPreview) els.attachmentPreview.hidden = false;
+    if (els.attachmentName) els.attachmentName.textContent = `${file.name} (${formatBytes(file.size)})`;
+  });
+  els.attachmentRemove?.addEventListener('click', clearPendingAttachment);
+  els.messageInput?.addEventListener('input', handleComposerInput);
+  els.composerForm?.addEventListener('submit', (e) => void handleSubmitComposer(e));
+
+  updateSyncBadge();
+
+  return {
+    setSignedIn,
+    setEnabled,
+    setLanguage,
+    setForeground,
+    setActiveView,
+    getActiveView: () => activeView,
+    getUnreadCount: () => computeTotalUnread(),
+    openConversation,
+    openDirectWithUser,
+    refreshInbox,
+    runDeltaSync,
+    clear,
+  };
+}

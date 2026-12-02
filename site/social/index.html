@@ -39,7 +39,20 @@
         <span class="brand__name">NexaChat <span class="brand__context">Social</span></span>
       </a>
 
+      <nav class="header-nav-tabs" id="header-nav-tabs" aria-label="Điều hướng chính / Main navigation" hidden>
+        <button class="header-nav-tab is-active" id="nav-tab-feed" type="button" aria-pressed="true" data-i18n="navFeed">Bảng tin</button>
+        <button class="header-nav-tab" id="nav-tab-chat" type="button" aria-pressed="false">
+          <span data-i18n="navMessages">Tin nhắn</span>
+          <span class="nav-unread-badge" id="chat-unread-badge" hidden>0</span>
+        </button>
+        <button class="header-nav-tab" id="nav-tab-shorts" type="button" data-i18n="navShorts">Video ngắn</button>
+      </nav>
+
       <nav class="header-actions" aria-label="Cài đặt / Settings">
+        <button class="button button-secondary header-chat-btn" id="header-chat-btn" type="button" hidden>
+          <span data-i18n="navMessages">Tin nhắn</span>
+          <span class="nav-unread-badge" id="header-chat-badge" hidden>0</span>
+        </button>
         <details class="settings-disclosure" id="settings-disclosure">
           <summary class="settings-trigger" id="settings-trigger" aria-label="Cài đặt">
             <svg class="settings-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -312,7 +325,7 @@
         </div>
       </section>
 
-      <header class="feed-controls">
+      <header class="feed-controls" id="feed-controls">
         <div class="feed-heading-row">
           <h1 id="feed-title" data-i18n="feedTitle" tabindex="-1">Bảng tin</h1>
           <div class="feed-heading-actions">
@@ -376,7 +389,7 @@
         <p class="status-message" id="composer-status" role="status" aria-live="polite"></p>
       </section>
 
-      <aside class="context-panel" aria-labelledby="notes-heading">
+      <aside class="context-panel" id="context-panel" aria-labelledby="notes-heading">
         <section class="card notes-panel" id="notes-panel" hidden>
           <div class="notes-heading-row">
             <h2 id="notes-heading">Ghi chú 24 giờ</h2>
@@ -388,13 +401,85 @@
         </section>
       </aside>
 
-      <div class="workspace-stream">
+      <div class="workspace-stream" id="workspace-stream">
         <section class="feed-panel" id="feed-panel" aria-labelledby="feed-title" hidden>
           <p class="status-message" id="feed-status" aria-live="polite"></p>
           <div id="feed-list" class="feed-list"></div>
           <button class="button button-secondary load-more" id="load-more-button" type="button" data-i18n="loadMore" hidden>Tải thêm</button>
         </section>
       </div>
+
+      <section class="messenger-workspace" id="messenger-workspace" data-chat-view="inbox" aria-label="Tin nhắn / Messenger" hidden>
+        <aside class="chat-inbox-pane" id="chat-inbox-pane" aria-label="Danh sách cuộc trò chuyện / Conversations">
+          <div class="chat-inbox-header">
+            <div class="chat-inbox-title-row">
+              <h2 class="chat-inbox-heading" data-i18n="chatInboxHeading">Tin nhắn</h2>
+              <span class="chat-sync-pill" id="chat-sync-status" data-sync-state="connecting">Đang kết nối…</span>
+            </div>
+            <button class="button button-secondary chat-new-btn" id="chat-new-btn" type="button" data-i18n="chatNewChat">Nhắn mới</button>
+          </div>
+
+          <div class="chat-inbox-controls">
+            <div class="chat-filter-tabs" role="group" aria-label="Lọc tin nhắn / Filter messages">
+              <button class="chat-filter-tab is-active" id="chat-filter-all" type="button" aria-pressed="true" data-i18n="chatFilterAll">Tất cả</button>
+              <button class="chat-filter-tab" id="chat-filter-unread" type="button" aria-pressed="false" data-i18n="chatFilterUnread">Chưa đọc</button>
+            </div>
+            <input class="text-input chat-search-input" id="chat-search-input" type="search" placeholder="Tìm cuộc trò chuyện…" aria-label="Tìm cuộc trò chuyện">
+          </div>
+
+          <div class="chat-new-panel" id="chat-new-panel" hidden>
+            <input class="text-input chat-new-search-input" id="chat-new-search-input" type="search" placeholder="Tìm người theo tên hoặc số…" aria-label="Tìm người dùng">
+            <div class="chat-new-results" id="chat-new-results"></div>
+          </div>
+
+          <p class="status-message" id="chat-inbox-status" aria-live="polite" hidden></p>
+          <div class="chat-inbox-list" id="chat-inbox-list"></div>
+        </aside>
+
+        <div class="chat-thread-pane" id="chat-thread-pane">
+          <div class="chat-thread-empty" id="chat-thread-empty">
+            <h3 data-i18n="chatEmptyHeading">Chọn một cuộc trò chuyện</h3>
+            <p class="subtle" data-i18n="chatEmptyBody">Tin nhắn được đồng bộ tức thì với ứng dụng NexaChat trên điện thoại.</p>
+          </div>
+
+          <div class="chat-thread-active" id="chat-thread-active" hidden>
+            <header class="chat-thread-header">
+              <button class="button button-secondary chat-back-btn" id="chat-back-btn" type="button" data-i18n="chatBackToInbox">Hộp thư</button>
+              <div class="chat-thread-avatar" id="chat-thread-avatar"></div>
+              <div class="chat-thread-identity">
+                <h3 class="chat-thread-title" id="chat-thread-title">NexaChat</h3>
+                <p class="chat-thread-status" id="chat-thread-status"></p>
+              </div>
+              <span class="chat-e2ee-badge" id="chat-e2ee-badge" hidden>E2EE</span>
+            </header>
+
+            <div class="chat-e2ee-notice" id="chat-e2ee-notice" hidden></div>
+
+            <div class="chat-messages-scroll" id="chat-messages-scroll">
+              <button class="button button-secondary chat-load-older" id="chat-load-older" type="button" data-i18n="chatLoadOlder" hidden>Tải tin nhắn cũ hơn</button>
+              <div class="chat-messages-list" id="chat-messages-list" aria-live="polite"></div>
+            </div>
+
+            <div class="chat-context-bar" id="chat-context-bar" hidden>
+              <span class="chat-context-label" id="chat-context-label"></span>
+              <button class="button button-secondary chat-context-cancel" id="chat-context-cancel" type="button" data-i18n="chatCancel">Hủy</button>
+            </div>
+
+            <div class="chat-attachment-preview" id="chat-attachment-preview" hidden>
+              <span class="chat-attachment-name" id="chat-attachment-name"></span>
+              <button class="button button-secondary chat-attachment-remove" id="chat-attachment-remove" type="button" data-i18n="chatRemoveAttachment">Gỡ tệp</button>
+            </div>
+
+            <form class="chat-composer-form" id="chat-composer-form">
+              <label class="button button-secondary chat-attach-label" for="chat-file-input" data-i18n="chatAttach">Đính kèm</label>
+              <input class="chat-file-input-hidden" id="chat-file-input" type="file">
+              <input class="text-input chat-message-input" id="chat-message-input" type="text" maxlength="10000" placeholder="Nhập tin nhắn…">
+              <button class="button button-primary chat-send-btn" id="chat-send-btn" type="submit" data-i18n="chatSend">Gửi</button>
+            </form>
+            <p class="status-message" id="chat-composer-status" aria-live="polite" hidden></p>
+          </div>
+        </div>
+      </section>
     </div>
   </main>
 
@@ -604,6 +689,7 @@
       <p class="status-message" id="author-dialog-status" role="alert"></p>
       <div class="dialog-actions">
         <button class="button button-secondary" id="author-dialog-close" type="button" data-i18n="close">Đóng</button>
+        <button class="button button-secondary" id="author-dialog-message" type="button" data-i18n="messageAuthor" hidden>Nhắn tin</button>
         <button class="button button-primary" id="author-dialog-filter" type="button" data-i18n="filterByAuthor" hidden>Xem bài viết của tác giả</button>
       </div>
     </section>

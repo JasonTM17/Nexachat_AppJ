@@ -851,3 +851,50 @@ test('concurrent refreshes from separate clients are serialized and never send a
     restoreNavigator();
   }
 });
+
+test('social chat REST helpers call scoped /api/social/v1/chat/* endpoints with same-origin Bearer auth', async () => {
+  const calls = [];
+  const client = await signedInClient(async (url, init) => {
+    calls.push({ url, init });
+    if (url === '/api/social/v1/session/login') {
+      return jsonResponse(200, authPayload('access-chat', 'refresh-chat'));
+    }
+    if (url.endsWith('/attachments')) {
+      return jsonResponse(201, { id: 'att-1' });
+    }
+    if (url.includes('/chat/attachments/')) {
+      return new Response(new Blob(['hello'], { type: 'text/plain' }), { status: 200 });
+    }
+    return jsonResponse(200, []);
+  });
+
+  await client.listConversations();
+  await client.openDirectConversation('22222222-2222-2222-2222-222222222222');
+  await client.listMessages('33333333-3333-3333-3333-333333333333', { beforeSeq: 50, limit: 20 });
+  await client.sendMessage('33333333-3333-3333-3333-333333333333', { type: 'TEXT', content: 'hi', clientMessageId: 'cid-1' });
+  await client.editMessage('33333333-3333-3333-3333-333333333333', 'msg-1', 'edited');
+  await client.deleteMessage('33333333-3333-3333-3333-333333333333', 'msg-1');
+  await client.markConversationRead('33333333-3333-3333-3333-333333333333', 10);
+  await client.setMessageReaction('msg-1', '👍', true);
+  await client.setMessageReaction('msg-1', '👍', false);
+  await client.syncChatDelta({ conversations: [] });
+  await client.searchChatUsers('alice');
+  await client.listChatContacts();
+  await client.uploadChatAttachment({ name: 'pic.png' });
+  await client.fetchChatAttachmentBlob('/api/v1/attachments/44444444-4444-4444-4444-444444444444');
+
+  const chatCalls = calls.slice(1);
+  assert.equal(chatCalls.length, 14);
+  for (const call of chatCalls) {
+    assert.equal(call.url.startsWith('/api/social/v1/chat/'), true);
+    assert.equal(call.init.credentials, 'omit');
+    assert.equal(call.init.cache, 'no-store');
+    assert.equal(call.init.headers.Authorization, 'Bearer access-chat');
+  }
+  assert.equal(client.getAccessToken(), 'access-chat');
+  assert.equal(chatCalls[2].url, '/api/social/v1/chat/conversations/33333333-3333-3333-3333-333333333333/messages?beforeSeq=50&limit=20');
+  assert.equal(chatCalls[7].init.method, 'PUT');
+  assert.equal(chatCalls[8].init.method, 'DELETE');
+  assert.equal(chatCalls[12].url, '/api/social/v1/chat/attachments');
+  assert.equal(chatCalls[13].url, '/api/social/v1/chat/attachments/44444444-4444-4444-4444-444444444444/content');
+});
