@@ -367,6 +367,28 @@ test('Self-contained SVG QR builder generates deterministic matrix without exter
   assert.ok(path && path.getAttribute('d').length > 100);
 });
 
+test('Android downloads and their QR stay inside Settings and follow the selected language', async () => {
+  const h = makeHarness();
+  await h.ready;
+
+  const settings = h.doc.getElementById('settings-panel');
+  const link = h.doc.getElementById('companion-download-btn');
+  const qr = h.doc.getElementById('companion-qr-slot');
+  assert.equal(settings.querySelector('#companion-download-btn'), link);
+  assert.equal(settings.querySelector('#companion-qr-slot'), qr);
+  assert.equal(h.doc.querySelectorAll('a').filter((el) =>
+    el.getAttribute('href')?.startsWith('/download.html')
+  ).length, 1);
+  assert.equal(h.doc.getElementById('companion-manage-btn').hidden, true);
+  assert.equal(link.href, '/download.html#lang-vi');
+  const viMatrix = qr.querySelector('svg.qr-svg path').getAttribute('d');
+
+  h.doc.getElementById('lang-en-button').click();
+
+  assert.equal(link.href, '/download.html#lang-en');
+  assert.notEqual(qr.querySelector('svg.qr-svg path').getAttribute('d'), viMatrix);
+});
+
 test('Email OTP 2-step registration signs in directly, shows post-signup banner, and opens Account Hub dialog', async () => {
   let profileData = {
     id: '11111111-1111-1111-1111-111111111111',
@@ -436,19 +458,22 @@ test('Email OTP 2-step registration signs in directly, shows post-signup banner,
   await flush();
   assert.equal(h.doc.getElementById('reg-email-step2').hidden, false);
 
-  // Step 2 verify -> signs in & shows post-signup banner + companion card with QR
+  // Step 2 verify signs in and enables account linking in Settings.
   h.doc.getElementById('reg-email-code').value = '123456';
   h.doc.getElementById('reg-email-form').dispatchEvent({ type: 'submit' });
   await flush();
 
   assert.equal(h.doc.getElementById('workspace').hidden, false);
   assert.equal(h.doc.getElementById('app-link-banner').hidden, false);
-  assert.equal(h.doc.getElementById('android-companion-card').hidden, false);
+  assert.equal(h.doc.getElementById('companion-manage-btn').hidden, false);
   assert.ok(h.doc.getElementById('companion-qr-slot').querySelector('svg.qr-svg'));
 
-  // Open Account & App Hub dialog from banner -> fetches profile & links phone
-  h.doc.getElementById('app-link-banner-open').click();
+  // The Android settings action opens the shared account profile and phone controls.
+  const settings = h.doc.getElementById('settings-disclosure');
+  settings.open = true;
+  h.doc.getElementById('companion-manage-btn').click();
   await flush();
+  assert.equal(settings.open, false);
   assert.equal(h.doc.getElementById('account-dialog').open, true);
   assert.equal(h.doc.getElementById('account-email-value').textContent, 'minh@example.com');
   assert.equal(h.doc.getElementById('account-phone-toggle').textContent, 'Thêm số');
