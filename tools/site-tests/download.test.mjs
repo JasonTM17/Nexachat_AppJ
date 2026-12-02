@@ -9,17 +9,17 @@ const API = 'https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/lates
 const APK = 'nexachat-latest.apk';
 const CHECKSUM = APK + '.sha256';
 const FALLBACK = {
-  apk: RELEASES + '/latest/download/' + APK,
-  checksum: RELEASES + '/latest/download/' + CHECKSUM,
+  apk: RELEASES + '/latest',
+  checksum: RELEASES + '/latest',
   notes: RELEASES + '/latest',
 };
 
-function stableRelease(tag) {
+function stableRelease(tag, names = [APK, CHECKSUM]) {
   return {
     tag_name: tag,
     draft: false,
     prerelease: false,
-    assets: [APK, CHECKSUM].map((name) => ({
+    assets: names.map((name) => ({
       name,
       state: 'uploaded',
       size: 128,
@@ -34,14 +34,17 @@ async function runDownloadPage(fetchRelease, scheduleTimeout = setTimeout) {
     version: { textContent: '' },
     label: { hidden: true },
     links: Object.entries(FALLBACK).map(([kind, href]) => ({
-      dataset: { releaseLink: kind },
+      dataset: { releaseLink: kind, releaseReadyLabel: kind === 'apk' ? 'Direct APK' : undefined },
       href,
+      textContent: 'Latest release',
     })),
   }));
+  const desktopLink = { dataset: { desktopLink: 'win' }, href: '', hidden: true };
   const selectors = {
     '[data-release-version]': locales.map(({ version }) => version),
     '[data-release-version-label]': locales.map(({ label }) => label),
     '[data-release-link]': locales.flatMap(({ links }) => links),
+    '[data-desktop-link]': [desktopLink],
   };
   const requests = [];
   await runInNewContext(script, {
@@ -54,7 +57,7 @@ async function runDownloadPage(fetchRelease, scheduleTimeout = setTimeout) {
       return fetchRelease(url, options);
     },
   });
-  return { locales, requests };
+  return { locales, requests, desktopLink };
 }
 
 function response(release) {
@@ -109,6 +112,38 @@ test('both locales show each stable tag and pin the official APK, checksum and n
         notes: RELEASES + '/tag/' + tag,
       });
     }
+  }
+});
+
+test('a stable release with only versioned Android files still offers both direct downloads', async () => {
+  const tag = 'v1.2.44';
+  const file = `nexachat-${tag}.apk`;
+  const { locales, desktopLink } = await runDownloadPage(async () => (
+    response(stableRelease(tag, [file, `${file}.sha256`]))
+  ));
+  assert.equal(desktopLink.hidden, true);
+  for (const locale of locales) {
+    assert.deepEqual(linkMap(locale), {
+      apk: `${RELEASES}/download/${tag}/${file}`,
+      checksum: `${RELEASES}/download/${tag}/${file}.sha256`,
+      notes: `${RELEASES}/tag/${tag}`,
+    });
+    assert.equal(locale.version.textContent, tag);
+    assert.equal(locale.links.find(({ dataset }) => dataset.releaseLink === 'apk').textContent, 'Direct APK');
+  }
+});
+
+test('a desktop installer is linked even when an Android APK and checksum pair is incomplete', async () => {
+  const tag = 'v2.1.0';
+  const installer = 'NexaChat-2.1.0-win-x64.exe';
+  const { locales, desktopLink } = await runDownloadPage(async () => (
+    response(stableRelease(tag, [APK, `nexachat-${tag}.apk.sha256`, installer]))
+  ));
+  assert.equal(desktopLink.href, `${RELEASES}/download/${tag}/${installer}`);
+  assert.equal(desktopLink.hidden, false);
+  for (const locale of locales) {
+    assert.deepEqual(linkMap(locale), FALLBACK);
+    assert.equal(locale.label.hidden, true);
   }
 });
 

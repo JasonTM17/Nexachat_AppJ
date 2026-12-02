@@ -319,6 +319,7 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     searchChatUsers: async (q) => [{ userId: 'u-found', displayName: `Found ${q}`, phone: '0901234567' }],
     listChatContacts: async () => [{ userId: 'u-contact', displayName: 'Alice Contact' }],
   };
+  Object.assign(client, overrides.client);
 
   class FakeFormData {
     constructor() { this.entries = []; }
@@ -368,6 +369,7 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
 
   return {
     doc,
+    win: fakeWin,
     chat,
     calls,
     unreadCounts,
@@ -713,4 +715,254 @@ test('social-chat handles MessagePageResponse, ContactResponse, SYSTEM pills, de
   contactBtn.click();
   await flush();
   assert.equal(openedContactId, 'u-contact-42');
+});
+
+function deferred() {
+  let resolve;
+  let reject;
+  const promise = new Promise((done, fail) => { resolve = done; reject = fail; });
+  return { promise, resolve, reject };
+}
+
+async function openMessengerFixture(client) {
+  const conversations = ['alice', 'bob'].map((id) => ({
+    id,
+    type: 'DIRECT',
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: `u-${id}`, displayName: id }],
+    lastMessage: {
+      seq: 4, type: 'TEXT', contentSnippet: `Latest ${id} message`, senderId: 'u-me', createdAt: '2026-12-01T12:00:00Z',
+    },
+  }));
+  const aliceMessage = {
+    id: 'm-alice', conversationId: 'alice', seq: 4, senderId: 'u-me', senderDisplayName: 'Me',
+    type: 'TEXT', content: 'Original Alice message', createdAt: '2026-12-01T12:00:00Z',
+  };
+  const env = makeMockChatEnv({ conversations, messagesByConv: { alice: [aliceMessage] }, overrides: { client } });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  return { ...env, aliceMessage, get: (id) => env.doc.getElementById(id) };
+}
+
+test('thread isolation keeps each draft, reply and attachment with its own conversation', async () => {
+  const { chat, get } = await openMessengerFixture();
+  const composer = get('chat-message-input');
+  await chat.openConversation('alice');
+  get('chat-messages-list').querySelectorAll('.chat-msg-action').find((node) => node.textContent === 'Reply').click();
+  composer.value = 'Draft to Alice';
+  const picker = get('chat-file-input');
+  picker.files = [{ name: 'alice.png', type: 'image/png', size: 25 }];
+  picker.dispatchEvent({ type: 'change' });
+
+  await chat.openConversation('bob');
+  assert.equal(composer.value, '');
+  assert.equal(get('chat-context-bar').hidden, true);
+  assert.equal(get('chat-attachment-preview').hidden, true);
+  composer.value = 'Draft to Bob';
+
+  await chat.openConversation('alice');
+  assert.equal(composer.value, 'Draft to Alice');
+  assert.equal(get('chat-context-bar').hidden, false);
+  assert.match(get('chat-context-label').textContent, /Replying to/);
+  assert.match(get('chat-attachment-name').textContent, /alice\.png/);
+  await chat.openConversation('bob');
+  assert.equal(composer.value, 'Draft to Bob');
+
+  chat.clear();
+  chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  await flush();
+  await chat.openConversation('bob');
+  assert.equal(composer.value, '');
+});
+
+test('thread isolation keeps a failed send with its original draft and attachment', async () => {
+  const send = deferred();
+  const { chat, get } = await openMessengerFixture({ sendMessage: () => send.promise });
+  const composer = get('chat-message-input');
+  await chat.openConversation('alice');
+  get('chat-messages-list').querySelectorAll('.chat-msg-action').find((node) => node.textContent === 'Reply').click();
+  composer.value = 'Please check the attachment';
+  const picker = get('chat-file-input');
+  picker.files = [{ name: 'retry.png', type: 'image/png', size: 25 }];
+  picker.dispatchEvent({ type: 'change' });
+  get('chat-composer-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+
+  await chat.openConversation('bob');
+  const couldComposeWhileSending = !composer.disabled;
+  send.reject(new Error('Temporary send failure'));
+  await flush();
+  assert.equal(composer.value, '');
+  assert.equal(get('chat-composer-status').textContent, '');
+  assert.equal(couldComposeWhileSending, true);
+
+  await chat.openConversation('alice');
+  assert.equal(composer.value, 'Please check the attachment');
+  assert.match(get('chat-attachment-name').textContent, /retry\.png/);
+  assert.match(get('chat-context-label').textContent, /Replying to/);
+  assert.match(get('chat-composer-status').textContent, /Could not send message/);
+});
+
+test('signing in as another account cannot finish a send started before its attachment uploaded', async () => {
+  const upload = deferred();
+  let uploadsStarted = 0;
+  const { chat, get, calls } = await openMessengerFixture({
+    uploadChatAttachment: () => {
+      uploadsStarted += 1;
+      return upload.promise;
+    },
+  });
+  await chat.openConversation('alice');
+  const picker = get('chat-file-input');
+  picker.files = [{ name: 'pending.png', type: 'image/png', size: 25 }];
+  picker.dispatchEvent({ type: 'change' });
+  get('chat-composer-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(uploadsStarted, 1);
+
+  chat.setSignedIn({ id: 'u-next', displayName: 'Next account' });
+  await flush();
+  await chat.openConversation('bob');
+  upload.resolve({ id: 'old-attachment' });
+  await flush();
+
+  assert.deepEqual(calls.sentMessages, []);
+  assert.equal(get('chat-message-input').value, '');
+  assert.equal(get('chat-attachment-preview').hidden, true);
+});
+
+test('an attachment response cannot start a download after the account is cleared', async () => {
+  const blob = deferred();
+  let requests = 0;
+  const attachment = { id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', originalName: 'alice.pdf', mimeType: 'application/pdf' };
+  const { chat, doc, get } = await openMessengerFixture({
+    listMessages: async (id) => ({ items: id === 'alice' ? [{
+      id: 'file', conversationId: id, seq: 4, senderId: 'u-me', type: 'FILE', content: 'Attachment',
+      attachments: [attachment], createdAt: '2026-12-01T12:00:00Z',
+    }] : [], hasMore: false }),
+    fetchChatAttachmentBlob: () => {
+      requests += 1;
+      return blob.promise;
+    },
+  });
+  const downloads = [];
+  const createElement = doc.createElement.bind(doc);
+  doc.createElement = (tag) => {
+    const node = createElement(tag);
+    if (tag === 'a') node.addEventListener('click', () => downloads.push(node.download));
+    return node;
+  };
+  await chat.openConversation('alice');
+  get('chat-messages-list').querySelector('.chat-file-download').click();
+  assert.equal(requests, 1);
+  chat.clear();
+  blob.resolve(new Blob(['synthetic attachment']));
+  await flush();
+  assert.deepEqual(downloads, []);
+});
+
+test('thread isolation applies an edit response to its original conversation', async () => {
+  const edit = deferred();
+  const { chat, get, aliceMessage } = await openMessengerFixture({ editMessage: () => edit.promise });
+  const composer = get('chat-message-input');
+  await chat.openConversation('alice');
+  get('chat-messages-list').querySelectorAll('.chat-msg-action').find((node) => node.textContent === 'Edit').click();
+  composer.value = 'Edited Alice message';
+  get('chat-composer-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await chat.openConversation('bob');
+  composer.value = 'Independent Bob draft';
+
+  edit.resolve({ ...aliceMessage, content: 'Edited Alice message', editedAt: '2026-12-01T12:01:00Z' });
+  await flush();
+  assert.doesNotMatch(get('chat-messages-list').textContent, /Edited Alice message/);
+  assert.equal(composer.value, 'Independent Bob draft');
+  const aliceRow = get('chat-inbox-list').querySelectorAll('.chat-inbox-row')
+    .find((node) => node.dataset.conversationId === 'alice');
+  assert.match(aliceRow.textContent, /Edited Alice message/);
+});
+
+test('thread isolation ignores navigation side effects of superseded history', async () => {
+  const oldHistory = deferred();
+  const { chat, get, win, calls, aliceMessage } = await openMessengerFixture({
+    listMessages: (id) => id === 'alice' ? oldHistory.promise : Promise.resolve([]),
+  });
+  const oldOpen = chat.openConversation('alice');
+  await chat.openConversation('bob');
+  assert.equal(win.location.hash, '#chat/bob');
+  get('chat-search-input').focus();
+
+  oldHistory.resolve([aliceMessage]);
+  await oldOpen;
+  assert.equal(win.location.hash, '#chat/bob');
+  assert.equal(get('chat-search-input').ownerDocument.activeElement, get('chat-search-input'));
+  assert.equal(calls.markedRead.some(({ convId }) => convId === 'alice'), false);
+});
+
+test('reselecting the current conversation cancels a pending direct-chat navigation', async () => {
+  const direct = deferred();
+  const { chat, win, get } = await openMessengerFixture({ openDirectConversation: () => direct.promise });
+  await chat.openConversation('alice');
+  const opening = chat.openDirectWithUser('u-third');
+  await chat.openConversation('alice');
+  direct.resolve({ id: 'third', type: 'DIRECT', title: 'New conversation', members: [] });
+  await opening;
+
+  assert.equal(win.location.hash, '#chat/alice');
+  assert.equal(get('chat-thread-title').textContent, 'alice');
+});
+
+test('failed initial history leaves an error and can be retried within the same conversation', async () => {
+  let historyReads = 0;
+  const { chat, get, aliceMessage } = await openMessengerFixture({
+    listMessages: async () => {
+      historyReads += 1;
+      if (historyReads === 1) throw new Error('Temporary history failure');
+      return { items: [aliceMessage], nextBeforeSeq: aliceMessage.seq, hasMore: false };
+    },
+  });
+  await chat.openConversation('alice');
+  const messages = get('chat-messages-list');
+  assert.match(messages.textContent, /Could not load messages/);
+  assert.doesNotMatch(messages.textContent, /Loading messages/);
+  messages.querySelector('.chat-history-retry').click();
+  await flush();
+  assert.equal(historyReads, 2);
+  assert.match(messages.textContent, /Original Alice message/);
+  assert.equal(messages.querySelector('.chat-history-retry'), null);
+});
+
+test('thread isolation applies a recall only to its original conversation at a shared sequence', async () => {
+  const recall = deferred();
+  const { chat, get } = await openMessengerFixture({ deleteMessage: () => recall.promise });
+  await chat.openConversation('alice');
+  get('chat-messages-list').querySelectorAll('.chat-msg-action').find((node) => node.textContent === 'Recall').click();
+  await chat.openConversation('bob');
+  recall.resolve();
+  await flush();
+  const rows = get('chat-inbox-list').querySelectorAll('.chat-inbox-row');
+  assert.match(rows.find((row) => row.dataset.conversationId === 'bob').textContent, /Latest bob message/);
+  assert.doesNotMatch(rows.find((row) => row.dataset.conversationId === 'alice').textContent, /Latest alice message/);
+});
+
+test('thread isolation returns a completed reaction to the thread where it started', async () => {
+  const update = deferred();
+  let aliceLoads = 0;
+  const original = {
+    id: 'm-alice', conversationId: 'alice', seq: 4, senderId: 'u-me', senderDisplayName: 'Me',
+    type: 'TEXT', content: 'Alice message', createdAt: '2026-12-01T12:00:00Z',
+    reactions: [{ emoji: '👍', count: 1, userIds: ['u-alice'] }],
+  };
+  const { chat, get } = await openMessengerFixture({
+    setMessageReaction: () => update.promise,
+    listMessages: async (id) => id === 'alice' && aliceLoads++ === 0 ? [original] : [],
+  });
+  await chat.openConversation('alice');
+  get('chat-messages-list').querySelector('.chat-reaction-pill').click();
+  await chat.openConversation('bob');
+  update.resolve();
+  await flush();
+  assert.equal(get('chat-messages-list').querySelector('.chat-reaction-pill'), null);
+  await chat.openConversation('alice');
+  assert.match(get('chat-messages-list').querySelector('.chat-reaction-pill').textContent, /2/);
 });
