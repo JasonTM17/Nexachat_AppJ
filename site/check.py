@@ -45,8 +45,6 @@ EXPECTED_UPLOAD_FINGERPRINT = (
 EXPECTED_PACKAGE_NAME = "com.nexachat"
 OFFICIAL_RELEASE_PAGE_URL = "https://github.com/JasonTM17/Nexachat_AppJ/releases/latest"
 OFFICIAL_RELEASES_URL = "https://github.com/JasonTM17/Nexachat_AppJ/releases"
-OFFICIAL_DIRECT_APK_URL = "https://github.com/JasonTM17/Nexachat_AppJ/releases/latest/download/nexachat-latest.apk"
-OFFICIAL_DIRECT_CHECKSUM_URL = f"{OFFICIAL_DIRECT_APK_URL}.sha256"
 OFFICIAL_LATEST_RELEASE_API_URL = "https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/latest"
 SUPPORT_ISSUES_URL = "https://github.com/JasonTM17/Nexachat_AppJ/issues"
 DOWNLOAD_PAGE = "download.html"
@@ -54,8 +52,6 @@ DOWNLOAD_SCRIPT = "download.js"
 DOWNLOAD_ALLOWED_EXTERNAL_URLS = frozenset({
     OFFICIAL_RELEASE_PAGE_URL,
     OFFICIAL_RELEASES_URL,
-    OFFICIAL_DIRECT_APK_URL,
-    OFFICIAL_DIRECT_CHECKSUM_URL,
 })
 ANDROID_API_TO_VERSION = {
     21: "5.0",
@@ -1758,18 +1754,24 @@ def test_download_page():
     if "noindex" in html.lower():
         failures.append(f"{DOWNLOAD_PAGE} must be indexable (no noindex robots meta)")
 
-    # Primary download button, secondary release/changelog links, and release version
-    btn_pattern = re.compile(
-        r'<a[^>]+class="[^"]*\bbtn\b[^"]*"[^>]+href="' + re.escape(OFFICIAL_DIRECT_APK_URL) + r'"'
-    )
-    if not btn_pattern.search(html):
-        failures.append(f"{DOWNLOAD_PAGE} missing primary .btn link to {OFFICIAL_DIRECT_APK_URL}")
-    if f'href="{OFFICIAL_RELEASE_PAGE_URL}"' not in html:
-        failures.append(f"{DOWNLOAD_PAGE} missing secondary link to {OFFICIAL_RELEASE_PAGE_URL}")
+    # The static page links to the release so it also works without metadata.
+    for lang, apk_label, checksum_label in (
+        ("vi", "Tải APK NexaChat", "Tải tệp SHA-256"),
+        ("en", "Download NexaChat APK", "Download SHA-256"),
+    ):
+        section = re.search(rf'<section[^>]+id="lang-{lang}"[^>]*>(.*?)</section>', html, re.DOTALL)
+        anchors = re.findall(r"<a\b[^>]*>", section.group(1)) if section else []
+        for role, ready_label in (("apk", apk_label), ("checksum", checksum_label), ("notes", None)):
+            links = [anchor for anchor in anchors if f'data-release-link="{role}"' in anchor]
+            if len(links) != 1 or f'href="{OFFICIAL_RELEASE_PAGE_URL}"' not in links[0]:
+                failures.append(f"{DOWNLOAD_PAGE} ({lang}) must have one {role} link to {OFFICIAL_RELEASE_PAGE_URL}")
+                continue
+            if ready_label and f'data-release-ready-label="{ready_label}"' not in links[0]:
+                failures.append(f"{DOWNLOAD_PAGE} ({lang}) missing direct-download label for {role}")
+            if role == "apk" and not re.search(r'class="[^"]*\bbtn\b[^"]*"', links[0]):
+                failures.append(f"{DOWNLOAD_PAGE} ({lang}) primary APK link must use .btn")
     if f'href="{OFFICIAL_RELEASES_URL}"' not in html:
         failures.append(f"{DOWNLOAD_PAGE} missing changelog link to {OFFICIAL_RELEASES_URL}")
-    if f'href="{OFFICIAL_DIRECT_CHECKSUM_URL}"' not in html:
-        failures.append(f"{DOWNLOAD_PAGE} missing direct checksum link to {OFFICIAL_DIRECT_CHECKSUM_URL}")
 
     release_workflow_path = os.path.join(REPO_DIR, ".github", "workflows", "android-release.yml")
     if not os.path.isfile(release_workflow_path):
@@ -1792,8 +1794,6 @@ def test_download_page():
     download_text = re.sub(r"<[^>]*>", " ", html)
     download_text = re.sub(r"\s+", " ", download_text).casefold()
     for needle, description in (
-        ("tải apk nexachat", "Vietnamese direct-download button label"),
-        ("download nexachat apk", "English direct-download button label"),
         ("phiên bản ổn định", "Vietnamese stable release label"),
         ("stable version", "English stable release label"),
         ("không được phân phối qua google play", "Vietnamese no-Google-Play statement"),

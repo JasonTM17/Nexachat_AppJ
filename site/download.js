@@ -3,8 +3,6 @@
 
   const releasesUrl = 'https://github.com/JasonTM17/Nexachat_AppJ/releases';
   const latestApi = 'https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/latest';
-  const apkName = 'nexachat-latest.apk';
-  const checksumName = apkName + '.sha256';
 
   function detectClientPlatform(nav) {
     const ua = String(nav?.userAgent || '').toLowerCase();
@@ -37,19 +35,19 @@
       },
       android: {
         title: 'Khuyên dùng cho thiết bị Android của bạn',
-        body: 'Nhấn "Tải APK NexaChat" bên dưới để cài ứng dụng Android chính thức.',
+        body: 'Dùng nút bên dưới để mở hoặc tải bản Android chính thức.',
       },
       macos: {
         title: 'Khuyên dùng cho máy Mac (Electron Desktop)',
-        body: 'Chọn gói macOS (.dmg) ở phần Máy tính để cài app NexaChat độc lập hoặc mở trực tiếp trên web.',
+        body: 'Mở NexaChat trên web hoặc chọn gói macOS (.dmg) khi có bản tải.',
       },
       windows: {
         title: 'Khuyên dùng cho Windows (Electron Desktop)',
-        body: 'Chọn gói Windows (.exe) ở phần Máy tính để cài app NexaChat trên desktop.',
+        body: 'Mở NexaChat trên web hoặc chọn gói Windows (.exe) khi có bản tải.',
       },
       linux: {
         title: 'Khuyên dùng cho Linux (Electron Desktop)',
-        body: 'Chọn gói Linux (.AppImage) ở phần Máy tính để chạy NexaChat Desktop.',
+        body: 'Mở NexaChat trên web hoặc chọn gói Linux (.AppImage) khi có bản tải.',
       },
     },
     en: {
@@ -59,19 +57,19 @@
       },
       android: {
         title: 'Recommended for your Android device',
-        body: 'Tap "Download NexaChat APK" below to install the official Android app.',
+        body: 'Use the button below to get the official Android app.',
       },
       macos: {
         title: 'Recommended for macOS (Electron Desktop)',
-        body: 'Choose the macOS (.dmg) Electron installer under Desktop below or use Web Messenger directly.',
+        body: 'Open NexaChat on the web or use the macOS (.dmg) installer when available.',
       },
       windows: {
         title: 'Recommended for Windows (Electron Desktop)',
-        body: 'Choose the Windows (.exe) Electron installer under Desktop below.',
+        body: 'Open NexaChat on the web or use the Windows (.exe) installer when available.',
       },
       linux: {
         title: 'Recommended for Linux (Electron Desktop)',
-        body: 'Choose the Linux (.AppImage) Electron build under Desktop below.',
+        body: 'Open NexaChat on the web or use the Linux (.AppImage) build when available.',
       },
     },
   };
@@ -134,22 +132,27 @@
     && Number.isInteger(asset.size) && asset.size > 0
     && asset.browser_download_url === assetBase + name
   );
-  if (!hasAsset(apkName) || !hasAsset(checksumName)) return;
-
-  const links = {
-    apk: assetBase + apkName,
-    checksum: assetBase + checksumName,
-    notes: releasesUrl + '/tag/' + tag,
-  };
-  // Pin both downloads to the displayed tag even if GitHub publishes a new release.
-  for (const link of document.querySelectorAll?.('[data-release-link]') || []) {
-    link.href = links[link.dataset.releaseLink];
-  }
-  for (const version of document.querySelectorAll?.('[data-release-version]') || []) {
-    version.textContent = tag;
-  }
-  for (const label of document.querySelectorAll?.('[data-release-version-label]') || []) {
-    label.hidden = false;
+  const apkName = ['nexachat-latest.apk', `nexachat-${tag}.apk`].find((name) =>
+    hasAsset(name) && hasAsset(name + '.sha256')
+  );
+  if (apkName) {
+    const links = {
+      apk: assetBase + apkName,
+      checksum: assetBase + apkName + '.sha256',
+      notes: releasesUrl + '/tag/' + tag,
+    };
+    // Pin both downloads to the displayed tag even if GitHub publishes a new release.
+    for (const link of document.querySelectorAll?.('[data-release-link]') || []) {
+      const { releaseLink, releaseReadyLabel } = link.dataset;
+      link.href = links[releaseLink];
+      if (releaseReadyLabel) link.textContent = releaseReadyLabel;
+    }
+    for (const version of document.querySelectorAll?.('[data-release-version]') || []) {
+      version.textContent = tag;
+    }
+    for (const label of document.querySelectorAll?.('[data-release-version-label]') || []) {
+      label.hidden = false;
+    }
   }
 
   const findDesktopAsset = (suffix) => release.assets.find((asset) =>
@@ -166,6 +169,9 @@
   };
   for (const link of document.querySelectorAll?.('[data-desktop-link]') || []) {
     const matched = desktopUrls[link.dataset?.desktopLink];
-    if (matched) link.href = matched;
+    if (matched) {
+      link.href = matched;
+      link.hidden = false;
+    }
   }
 })();
