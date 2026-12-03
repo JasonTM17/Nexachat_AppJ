@@ -19,12 +19,18 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <com.nexachat.core.ui.components.EmptyStateView
-        android:id="@+id/reminderEmpty"
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/reminderEmptyScroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:paddingBottom="@dimen/fab_clearance"
-        android:visibility="gone" />
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <com.nexachat.core.ui.components.EmptyStateView
+            android:id="@+id/reminderEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
+    </androidx.core.widget.NestedScrollView>
 
     <com.nexachat.core.ui.components.ErrorStateView
         android:id="@+id/reminderError"

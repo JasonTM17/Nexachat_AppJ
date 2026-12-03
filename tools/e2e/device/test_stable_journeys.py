@@ -5662,12 +5662,13 @@ class PollsRemindersExecutorTest(unittest.TestCase):
 
         def _reminders_tree(self):
             N = PollsRemindersExecutorTest.Node
-            nodes = [N(rid="reminderAdd")]
             rows = self.store.active_reminders()
             if not rows:
-                nodes.append(N(text="No reminders yet", rid="reminderEmpty"))
-                return nodes
-            nodes.append(N(rid="reminderList", box=(0, 300, 320, 620)))
+                return [
+                    N(text="No reminders yet", rid="reminderEmpty"),
+                    N(text="New reminder", rid="emptyAction"),
+                ]
+            nodes = [N(rid="reminderAdd"), N(rid="reminderList", box=(0, 300, 320, 620))]
             top = 310
             for row in rows:
                 nodes.append(N(text=row["title"], rid="reminderTitle",
@@ -5682,12 +5683,13 @@ class PollsRemindersExecutorTest(unittest.TestCase):
 
         def _polls_tree(self):
             N = PollsRemindersExecutorTest.Node
-            nodes = [N(rid="pollAdd")]
             poll = self.store.poll
             if poll is None:
-                nodes.append(N(text="No polls yet", rid="pollEmpty"))
-                return nodes
-            nodes.append(N(rid="pollList", box=(0, 300, 320, 620)))
+                return [
+                    N(text="No polls yet", rid="pollEmpty"),
+                    N(text="New poll", rid="emptyAction"),
+                ]
+            nodes = [N(rid="pollAdd"), N(rid="pollList", box=(0, 300, 320, 620))]
             nodes.append(N(text=poll["question"], rid="pollQuestion",
                            box=(60, 310, 260, 340)))
             nodes.append(N(rid="pollOptions", box=(0, 340, 320, 470)))
@@ -5904,7 +5906,8 @@ class PollsRemindersExecutorTest(unittest.TestCase):
                     w.tab = "polls"
                 elif desc == "Reminders":
                     w.tab = "reminders"
-                elif rid.endswith("pollAdd"):
+                elif rid.endswith("pollAdd") or (
+                        rid.endswith("emptyAction") and w.tab == "polls"):
                     w.poll_sheet = True
                     w.poll_q = ""
                     w.poll_opts = ["", ""]
@@ -5914,7 +5917,8 @@ class PollsRemindersExecutorTest(unittest.TestCase):
                     s.vote_labels("user-an", sorted(w.poll_selected))
                 elif rid.endswith("pollManage"):
                     w.poll_menu = True
-                elif rid.endswith("reminderAdd"):
+                elif rid.endswith("reminderAdd") or (
+                        rid.endswith("emptyAction") and w.tab == "reminders"):
                     w.open_editor(None)
                 elif rid.endswith("reminderMenu"):
                     active = s.active_reminders()
@@ -6144,6 +6148,26 @@ class PollsRemindersExecutorTest(unittest.TestCase):
             "reminder_clock": self.Clock(store),
         }
         return store, world, client, context, session
+
+    def test_empty_create_selector_requires_visible_text_for_the_selected_tab(self):
+        wrong_tab = self.Node(text="New reminder", rid="emptyAction")
+        old_icon = self.Node(desc="New poll", rid="pollAdd")
+        unlabeled = self.Node(desc="New poll", rid="emptyAction")
+        clipped = self.Node(text="New poll", rid="emptyAction", box=(0, 0, 0, 0))
+        disabled = self.Node(text="New poll", rid="emptyAction")
+        disabled.attrs["enabled"] = "false"
+        localized_action = self.Node(text="Bình chọn mới", rid="emptyAction")
+        rejected = [wrong_tab, old_icon, unlabeled, clipped, disabled]
+        context = {"ui_timeout": 0.01}
+        with mock.patch.object(journeys, "_ui_nodes", return_value=[*rejected, localized_action]):
+            self.assertIs(
+                journeys._wait_board_empty_action(context, ("New poll", "Bình chọn mới"), "create missing"),
+                localized_action,
+            )
+        with mock.patch.object(journeys, "_ui_nodes", return_value=rejected), \
+                mock.patch.object(journeys, "_deadline_dump"), \
+                self.assertRaisesRegex(journeys.ProductFailure, "create missing"):
+            journeys._wait_board_empty_action(context, ("New poll", "Bình chọn mới"), "create missing")
 
     def test_executor_drives_poll_votes_close_and_reminder_lifecycle(self):
         store, world, client, context, session = self._fixture()
