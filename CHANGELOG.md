@@ -6,6 +6,19 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+### Fixed
+
+- The download page opens NexaChat Web App from its primary action on iPhone
+  and iPad.
+- Social sign-up tabs work with arrow keys. Switching languages keeps the
+  current form draft and preserves shared links.
+- Android leaves rejected messages available for an explicit retry and waits
+  for a WebSocket response before attempting fallback delivery.
+- Android requests session revocation before clearing local credentials on
+  sign-out.
+- Android Feed can render the first reaction without closing, and Short
+  videos honor a reverse swipe while the next clip is loading.
+
 ## [1.2.46] - 2026-12-03
 
 See [the release notes](docs/release-notes/v1.2.46.md).

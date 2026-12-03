@@ -63,6 +63,7 @@ import io.reactivex.rxjava3.processors.BehaviorProcessor;
 import io.reactivex.rxjava3.processors.PublishProcessor;
 import io.reactivex.rxjava3.processors.FlowableProcessor;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import io.reactivex.rxjava3.subjects.CompletableSubject;
 import io.reactivex.rxjava3.subjects.SingleSubject;
 import java.io.IOException;
 import java.util.ArrayList;
@@ -137,6 +138,7 @@ public final class MessageRepository {
     private static final long NO_RECORD_EPISODE = -1L;
     public static final String ERROR_INTERNAL = "INTERNAL_ERROR";
     public static final long RATE_LIMIT_RETRY_DELAY_MS = 10_000L;
+    private static final long REALTIME_SEND_ACK_TIMEOUT_MS = 10_000L;
     /** Envelope keys that may wrap the id list returned by {@code GET /pins}. */
     private static final List<String> PIN_LIST_KEYS =
             List.of("items", "pins", "messageIds", "pinnedMessageIds");
@@ -190,6 +192,13 @@ public final class MessageRepository {
     private final ConcurrentHashMap<String, String> keysetPauseNotified = new ConcurrentHashMap<>();
     private final AtomicLong lastOutboxCreatedAt = new AtomicLong();
     private final OutboxWriteQueue outboxWrites = new OutboxWriteQueue();
+    private final ConcurrentHashMap<OutboxDispatchKey, CompletableSubject> outboxDispatches =
+            new ConcurrentHashMap<>();
+    private final ConcurrentHashMap<OutboxDispatchKey, RealtimeOutboxSend> realtimeOutboxSends =
+            new ConcurrentHashMap<>();
+
+    private record OutboxDispatchKey(String ownerUserId, String clientMessageId) { }
+    private record RealtimeOutboxSend(long createdAt, CompletableSubject finished) { }
     private final Map<String, AttachmentSendTicket> attachmentTickets = new ConcurrentHashMap<>();
     private final FlowableProcessor<TypingEvent> typingEvents = PublishProcessor.<TypingEvent>create().toSerialized();
     private final FlowableProcessor<ReadEvent> readEvents = PublishProcessor.<ReadEvent>create().toSerialized();
@@ -198,6 +207,10 @@ public final class MessageRepository {
             BehaviorProcessor.<Boolean>create().toSerialized();
     /** Permanent reaction and pin failures surfaced after the queued state rolls back. */
     private final FlowableProcessor<ApiError> interactionEvents = PublishProcessor.<ApiError>create().toSerialized();
+    private final FlowableProcessor<SendValidationFailure> sendValidationFailures =
+            PublishProcessor.<SendValidationFailure>create().toSerialized();
+
+    public record SendValidationFailure(String conversationId, String clientMessageId) { }
     @Nullable private volatile Disposable rateLimitRetry;
     @Nullable private volatile TokenUser tokenToUser;
     @Nullable private final SyncEngine syncEngine;
@@ -415,6 +428,11 @@ public final class MessageRepository {
 
     public Flowable<ApiError> getInteractionEvents() {
         return interactionEvents.onBackpressureBuffer(EVENT_BUFFER, () -> {},
+                io.reactivex.rxjava3.core.BackpressureOverflowStrategy.DROP_OLDEST);
+    }
+
+    public Flowable<SendValidationFailure> getSendValidationFailures() {
+        return sendValidationFailures.onBackpressureBuffer(EVENT_BUFFER, () -> {},
                 io.reactivex.rxjava3.core.BackpressureOverflowStrategy.DROP_OLDEST);
     }
 
@@ -1438,13 +1456,97 @@ public final class MessageRepository {
     private Completable dispatchOutbox(
             OutboxEntity entry, String ownerUserId, boolean workerAttempt) {
         if (!ownerUserId.equals(entry.getOwnerUserId())) return Completable.complete();
+        return waitForOutboxDispatch(entry, ownerUserId, workerAttempt, operationTracker.currentGeneration());
+    }
+
+    private Completable waitForOutboxDispatch(
+            OutboxEntity entry, String ownerUserId, boolean workerAttempt, long generation) {
+        OutboxDispatchKey key = new OutboxDispatchKey(ownerUserId, entry.getClientMessageId());
+        return Completable.defer(() -> {
+            if (!operationTracker.isCurrent(generation)) return Completable.complete();
+            CompletableSubject finished = CompletableSubject.create();
+            CompletableSubject active = outboxDispatches.putIfAbsent(key, finished);
+            if (active != null) {
+                return active.andThen(waitForOutboxDispatch(entry, ownerUserId, workerAttempt, generation));
+            }
+            // Both the foreground and WorkManager can hold stale SENDING snapshots.
+            // Re-read after acquiring the dispatch slot before using either transport.
+            return Completable.defer(() -> sendableOutboxRow(entry, ownerUserId)
+                            .flatMapCompletable(current -> dispatchWithRealtimeGrace(
+                                    current, key, workerAttempt, generation)))
+                    .doFinally(() -> {
+                        outboxDispatches.remove(key, finished);
+                        finished.onComplete();
+                    });
+        });
+    }
+
+    private Maybe<OutboxEntity> sendableOutboxRow(OutboxEntity attempt, String ownerUserId) {
+        return outboxDao.byId(attempt.getClientMessageId(), ownerUserId)
+                .filter(current -> OutboxState.SENDING.equals(current.getState())
+                        && current.getCreatedAt() == attempt.getCreatedAt());
+    }
+
+    private Completable dispatchWithRealtimeGrace(OutboxEntity entry, OutboxDispatchKey key,
+            boolean workerAttempt, long generation) {
+        if (!operationTracker.isCurrent(generation)) return Completable.complete();
+        RealtimeOutboxSend pending = realtimeOutboxSends.get(key);
+        if (pending == null || pending.createdAt() != entry.getCreatedAt()) {
+            return dispatchCurrentOutbox(entry, key.ownerUserId(), workerAttempt);
+        }
+        // An accepted WebSocket write has no server receipt yet. A foreground
+        // flush can continue to later messages while the worker waits for this one.
+        if (!workerAttempt) return Completable.complete();
+        Completable noLongerSending = outboxDao.pendingOrdered(key.ownerUserId())
+                .filter(rows -> rows.stream().noneMatch(row ->
+                        row.getClientMessageId().equals(key.clientMessageId())
+                                && row.getCreatedAt() == pending.createdAt()
+                                && OutboxState.SENDING.equals(row.getState())))
+                .firstElement().ignoreElement();
+        Completable disconnected = session.getIsOpen().filter(open -> !open)
+                .firstElement().ignoreElement();
+        return Completable.ambArray(pending.finished(), noLongerSending, disconnected)
+                .andThen(Completable.defer(() -> {
+                    finishRealtimeSend(key, pending);
+                    return sendableOutboxRow(entry, key.ownerUserId())
+                            .flatMapCompletable(current -> operationTracker.isCurrent(generation)
+                                    ? dispatchCurrentOutbox(current, key.ownerUserId(), true)
+                                    : Completable.complete());
+                }));
+    }
+
+    private boolean sendRealtime(OutboxEntity entry, String ownerUserId, SendMessageRequest request) {
+        OutboxDispatchKey key = new OutboxDispatchKey(ownerUserId, entry.getClientMessageId());
+        RealtimeOutboxSend pending = new RealtimeOutboxSend(entry.getCreatedAt(), CompletableSubject.create());
+        realtimeOutboxSends.put(key, pending);
+        boolean accepted = false;
+        try {
+            accepted = session.sendMessage(entry.getConversationId(), request);
+            if (accepted) {
+                timerScheduler.scheduleDirect(() -> finishRealtimeSend(key, pending),
+                        REALTIME_SEND_ACK_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+            }
+            return accepted;
+        } finally {
+            if (!accepted) finishRealtimeSend(key, pending);
+        }
+    }
+
+    private void finishRealtimeSend(OutboxDispatchKey key, @Nullable RealtimeOutboxSend pending) {
+        if (pending != null && realtimeOutboxSends.remove(key, pending)) {
+            pending.finished().onComplete();
+        }
+    }
+
+    private Completable dispatchCurrentOutbox(
+            OutboxEntity entry, String ownerUserId, boolean workerAttempt) {
         if (removedConversations.contains(entry.getConversationId())) {
             return outboxDao.delete(entry.getClientMessageId(), ownerUserId)
                     .andThen(Completable.fromAction(this::emitNotMember));
         }
         return Completable.fromAction(session::ensureConnected).andThen(Completable.defer(() ->
                 prepareSendRequest(entry, ownerUserId, false).flatMapCompletable(request -> {
-            if (!workerAttempt && session.sendMessage(entry.getConversationId(), request)) {
+            if (!workerAttempt && sendRealtime(entry, ownerUserId, request)) {
                 return Completable.complete();
             }
             if (!workerAttempt && session.isCurrentlyOpen()) {
@@ -1785,13 +1887,16 @@ public final class MessageRepository {
             return Completable.complete();
         }
         if (error instanceof ApiError.Unknown unknown
+                && ERROR_VALIDATION_FAILED.equals(unknown.getCode())) {
+            return rejectInvalidSend(entry, ownerUserId);
+        }
+        if (error instanceof ApiError.Unknown unknown
                 && (ERROR_NOT_MEMBER.equals(unknown.getCode())
                 || ERROR_CONVERSATION_NOT_FOUND.equals(unknown.getCode()))) {
             removedConversations.add(entry.getConversationId());
             interactionEvents.onNext(new ApiError.Unknown(ERROR_NOT_MEMBER));
         } else if (error instanceof ApiError.Unknown unknown
-                && (ERROR_VALIDATION_FAILED.equals(unknown.getCode())
-                || ERROR_NOT_ADMIN.equals(unknown.getCode())
+                && (ERROR_NOT_ADMIN.equals(unknown.getCode())
                 || ERROR_E2EE_MEDIA_UNSUPPORTED.equals(unknown.getCode())
                 || ERROR_E2EE_NOT_ENABLED.equals(unknown.getCode())
                 || ERROR_E2EE_KEYSET_CHANGED.equals(unknown.getCode())
@@ -1801,6 +1906,13 @@ public final class MessageRepository {
         }
         return outboxDao.updateState(entry.getClientMessageId(), ownerUserId,
                 OutboxState.FAILED);
+    }
+
+    private Completable rejectInvalidSend(OutboxEntity entry, String ownerUserId) {
+        String clientId = entry.getClientMessageId();
+        return outboxDao.updateState(clientId, ownerUserId, OutboxState.FAILED)
+                .andThen(Completable.fromAction(() -> sendValidationFailures.onNext(
+                        new SendValidationFailure(entry.getConversationId(), clientId))));
     }
 
     private List<String> attachmentIds(OutboxEntity entry) {
@@ -1962,7 +2074,14 @@ public final class MessageRepository {
                                         .andThen(ERROR_E2EE_REQUIRED.equals(rejected.getCode())
                                                 ? e2eeRefreshFlag(entry.getConversationId())
                                                 : Completable.complete())
-                                        .andThen(dispatchOutbox(entry, ownerUserId, true))));
+                                        .andThen(Completable.defer(() -> {
+                                            OutboxDispatchKey key = new OutboxDispatchKey(ownerUserId, clientId);
+                                            RealtimeOutboxSend pending = realtimeOutboxSends.get(key);
+                                            if (pending != null && pending.createdAt() == entry.getCreatedAt()) {
+                                                finishRealtimeSend(key, pending);
+                                            }
+                                            return dispatchOutbox(entry, ownerUserId, true);
+                                        }))));
             }
             if (ERROR_E2EE_NOT_ENABLED.equals(rejected.getCode())) {
                 return currentUserId().flatMapCompletable(ownerUserId ->
@@ -1974,11 +2093,15 @@ public final class MessageRepository {
                                 .andThen(outboxDao.updateState(clientId, ownerUserId,
                                         OutboxState.FAILED)));
             }
+            if (ERROR_VALIDATION_FAILED.equals(rejected.getCode())) {
+                return currentUserId().flatMapCompletable(ownerUserId ->
+                        outboxDao.byId(clientId, ownerUserId).flatMapCompletable(entry ->
+                                rejectInvalidSend(entry, ownerUserId)));
+            }
             if (ERROR_NOT_MEMBER.equals(rejected.getCode())
                     || ERROR_CONVERSATION_NOT_FOUND.equals(rejected.getCode())) {
                 interactionEvents.onNext(new ApiError.Unknown(ERROR_NOT_MEMBER));
-            } else if (ERROR_VALIDATION_FAILED.equals(rejected.getCode())
-                    || ERROR_NOT_ADMIN.equals(rejected.getCode())
+            } else if (ERROR_NOT_ADMIN.equals(rejected.getCode())
                     || ERROR_E2EE_KEYSET_CHANGED.equals(rejected.getCode())
                     || ERROR_E2EE_DOWNGRADE_BLOCKED.equals(rejected.getCode())
                     || ERROR_E2EE_KEYSET_INVALID.equals(rejected.getCode())) {

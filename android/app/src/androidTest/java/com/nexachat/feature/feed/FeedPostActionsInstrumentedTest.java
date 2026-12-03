@@ -10,11 +10,14 @@ import android.util.DisplayMetrics;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.FrameLayout;
+import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.R;
+import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -50,6 +53,43 @@ public final class FeedPostActionsInstrumentedTest {
             assertTrue(react.getRight() <= comments.getLeft());
             assertEquals(1, react.getLineCount());
             assertEquals(1, comments.getLineCount());
+            return null;
+        });
+        InstrumentationRegistry.getInstrumentation().runOnMainSync(check);
+        check.get(10, TimeUnit.SECONDS);
+    }
+
+    @Test
+    public void firstReactionBindsAndLastRemovalClearsTheReusedRow() throws Exception {
+        FutureTask<Void> check = new FutureTask<>(() -> {
+            Context context = new ContextThemeWrapper(ApplicationProvider.getApplicationContext(),
+                    R.style.Theme_NexaChat_Views);
+            PostAdapter adapter = new PostAdapter(new PostAdapter.Listener() {
+                @Override public void onOpenPost(FeedRepository.Post post) { }
+                @Override public void onReact(FeedRepository.Post post) { }
+                @Override public void onPostMenu(FeedRepository.Post post, View anchor) { }
+                @Override public void onReactionTap(FeedRepository.Post post, String emoji) { }
+            });
+            PostAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 0);
+            LinearLayout reactions = holder.itemView.findViewById(R.id.postReactions);
+            View strip = (View) reactions.getParent();
+
+            FeedRepository.Author author = new FeedRepository.Author("author", "Test author", null);
+            FeedRepository.Post withReaction = new FeedRepository.Post("post", author, "Test post",
+                    null, null, 0, List.of(new FeedRepository.Reaction("👍", 1, true)), true);
+            adapter.submitList(List.of(withReaction));
+            adapter.onBindViewHolder(holder, 0);
+            assertEquals(View.VISIBLE, strip.getVisibility());
+            assertEquals(1, reactions.getChildCount());
+            assertTrue(((TextView) reactions.getChildAt(0)).getText().toString().contains("👍"));
+
+            FeedRepository.Post noReactions = new FeedRepository.Post("post", author, "Test post",
+                    null, null, 0, List.of(), true);
+            adapter.submitList(null);
+            adapter.submitList(List.of(noReactions));
+            adapter.onBindViewHolder(holder, 0);
+            assertEquals(View.GONE, strip.getVisibility());
+            assertEquals(0, reactions.getChildCount());
             return null;
         });
         InstrumentationRegistry.getInstrumentation().runOnMainSync(check);

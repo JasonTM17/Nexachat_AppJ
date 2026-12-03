@@ -466,7 +466,7 @@
     <string name="mention_limit_exceeded">Chỉ nhắc tối đa 20 người mỗi tin nhắn. Nội dung đã được xóa.</string>
     <string name="message_mentions_you">Đã nhắc đến bạn</string>
     <string name="message_has_mentions">Có nhắc tên</string>
-    <string name="error_mention_validation">Lượt nhắc không hợp lệ. Hãy kiểm tra và thử lại.</string>
+    <string name="error_message_validation">Nội dung không hợp lệ. Hãy kiểm tra rồi thử lại.</string>
     <string name="error_mention_not_admin">Chỉ quản trị viên mới được nhắc @all.</string>
 
     <!-- Group board, reminders and polls -->

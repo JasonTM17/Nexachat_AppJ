@@ -76,6 +76,14 @@
 
   function applyDetectedPlatform(detected) {
     if (detected === 'unknown') return;
+    if (detected === 'ios') {
+      for (const link of document.querySelectorAll('[data-release-link="apk"]')) {
+        link.hidden = true;
+      }
+      for (const link of document.querySelectorAll('[data-ios-web-app]')) {
+        link.hidden = false;
+      }
+    }
     const cardTarget = (detected === 'macos' || detected === 'windows' || detected === 'linux')
       ? 'desktop'
       : detected;

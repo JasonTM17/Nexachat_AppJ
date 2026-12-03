@@ -357,9 +357,8 @@ function createStorage() {
   };
 }
 
-function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', handler } = {}) {
+function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', storage = createStorage(), handler } = {}) {
   const doc = buildDocumentFromHtml(HTML);
-  const storage = createStorage();
   const requests = [];
   const copied = [];
   const revokedUrls = [];
@@ -380,11 +379,13 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     return jsonRes(404, { error: { code: 'NOT_FOUND' } });
   };
 
+  const windowEvents = new EventTarget();
   const windowStub = {
     location: { origin: 'https://nexachat.io.vn', pathname: '/social/', hash, search },
     matchMedia: (q) => ({ matches: darkSystem && q.includes('dark') }),
     confirm: () => true,
-    addEventListener: () => {},
+    addEventListener: windowEvents.addEventListener.bind(windowEvents),
+    dispatchEvent: windowEvents.dispatchEvent.bind(windowEvents),
   };
 
   const historyStub = {
@@ -475,6 +476,100 @@ test('lead copy is updated and does not mention existing images in EN or VI', as
   assert.equal(h.doc.getElementById('social-lead').textContent.includes('ảnh đã có'), false);
 });
 
+test('changing language keeps the login draft and persists only the locale', async () => {
+  const h = makeHarness();
+  await h.ready;
+  const identifier = h.doc.getElementById('login-identifier');
+  const password = h.doc.getElementById('login-password');
+  identifier.value = 'preview@example.com';
+  password.value = 'a-local-preview-value';
+  h.doc.getElementById('lang-en-button').click();
+  assert.equal(h.doc.documentElement.lang, 'en');
+  assert.equal(identifier.value, 'preview@example.com');
+  assert.equal(password.value, 'a-local-preview-value');
+  assert.equal(h.storage.length, 1);
+  assert.equal(h.storage.getItem('social.language'), 'en');
+
+  const revisit = makeHarness({ storage: h.storage });
+  await revisit.ready;
+  assert.equal(revisit.doc.documentElement.lang, 'en');
+  assert.equal(revisit.doc.getElementById('login-identifier').value, '');
+  assert.equal(revisit.doc.getElementById('login-password').value, '');
+
+  const explicit = makeHarness({ storage: h.storage, hash: '#lang-vi' });
+  await explicit.ready;
+  assert.equal(explicit.doc.documentElement.lang, 'vi');
+  assert.equal(h.storage.getItem('social.language'), 'en', 'a link does not change the saved language');
+});
+
+test('language toggles leave shared post and conversation links intact', async () => {
+  const id = '1d72f33b-2cc3-4201-9f29-e8c8cd02be04';
+  for (const hash of [`#post-${id}`, `#chat/${id}`]) {
+    const h = makeHarness({ hash, search: '?utm=1' });
+    await h.ready;
+    h.doc.getElementById('lang-en-button').click();
+    assert.equal(h.doc.documentElement.lang, 'en');
+    assert.equal(h.windowStub.location.hash, hash);
+    h.doc.getElementById('lang-vi-button').click();
+    assert.equal(h.doc.documentElement.lang, 'vi');
+    assert.equal(h.windowStub.location.hash, hash);
+    assert.equal(h.historyStub.lastUrl, null);
+  }
+});
+
+test('leaving an opened conversation keeps an explicit language when storage differs', async () => {
+  const storage = createStorage();
+  storage.setItem('social.language', 'en');
+  const user = { id: '11111111-1111-4111-8111-111111111111', displayName: 'Minh Anh' };
+  const h = makeHarness({
+    hash: '#lang-vi',
+    storage,
+    handler: (url) => {
+      if (url === '/api/social/v1/session/restore') {
+        return jsonRes(200, {
+          user, accessToken: 'session-access', refreshToken: 'session-refresh', accessTokenExpiresIn: 900,
+        });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: [], nextCursor: null });
+      }
+      if (url === '/api/social/v1/notes') {
+        return jsonRes(200, { notesEnabled: false, selfNote: null, notes: [] });
+      }
+      if (url === '/api/social/v1/account/me') return jsonRes(200, user);
+      return null;
+    },
+  });
+  await h.ready;
+  assert.equal(h.doc.documentElement.lang, 'vi');
+  h.windowStub.location.hash = '#chat';
+  h.windowStub.dispatchEvent(new Event('hashchange'));
+  assert.equal(h.doc.getElementById('nav-tab-chat').getAttribute('aria-pressed'), 'true');
+  h.doc.getElementById('nav-tab-feed').click();
+  h.windowStub.dispatchEvent(new Event('hashchange'));
+  assert.equal(h.doc.getElementById('nav-tab-feed').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.doc.documentElement.lang, 'vi');
+  assert.equal(storage.getItem('social.language'), 'en');
+});
+
+test('restoring a prior page clears the login password and validation markers', async () => {
+  const h = makeHarness();
+  await h.ready;
+  const identifier = h.doc.getElementById('login-identifier');
+  const password = h.doc.getElementById('login-password');
+  identifier.value = 'preview@example.com';
+  password.value = 'a-local-preview-value';
+  identifier.setAttribute('aria-invalid', 'true');
+  password.setAttribute('aria-invalid', 'true');
+
+  h.windowStub.dispatchEvent(Object.assign(new Event('pageshow'), { persisted: true }));
+  await flush();
+  assert.equal(identifier.value, 'preview@example.com');
+  assert.equal(password.value, '');
+  assert.equal(identifier.hasAttribute('aria-invalid'), false);
+  assert.equal(password.hasAttribute('aria-invalid'), false);
+});
+
 test('signIn handles SOCIAL_FEATURE_DISABLED by switching to unavailable state', async () => {
   let webEnabled = true;
   const h = makeHarness({
@@ -500,6 +595,7 @@ test('signIn handles SOCIAL_FEATURE_DISABLED by switching to unavailable state',
   assert.equal(h.doc.getElementById('social-loading').hidden, true);
   assert.equal(h.doc.getElementById('workspace').hidden, true);
   assert.equal(h.doc.getElementById('unavailable-body').dataset.statusKey, 'socialDisabled');
+  assert.equal(h.doc.getElementById('login-password').value, '');
 });
 
 test('delayed sign-in preserves focus on a persistent header control', async () => {

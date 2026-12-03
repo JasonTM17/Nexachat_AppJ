@@ -120,8 +120,9 @@ public final class PostAdapterTest {
         int pauseCount;
 
         @Override public Player asMedia3Player() { return media3Player; }
-        @Override public void setMediaUrl(String url) { }
-        @Override public void setVolume(float volume) { }
+        @Override public void setMediaUrl(String url, String mediaId) { }
+        @Override public void setFirstFrameListener(java.util.function.Consumer<String> listener) { }
+        @Override public void setMuted(boolean muted) { }
         @Override public void setPlayWhenReady(boolean playWhenReady) { }
         @Override public void prepare() { }
         @Override public void play() { playing = true; }

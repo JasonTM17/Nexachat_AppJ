@@ -139,10 +139,10 @@
           <p class="status-message" id="unavailable-body" role="status"></p>
         </section>
 
-        <section class="card auth-card" id="signed-out-panel" aria-labelledby="signin-title" hidden>
-          <div class="auth-tabs" id="auth-tablist" role="tablist">
-            <button class="auth-tab" id="auth-tab-login" type="button" role="tab" aria-selected="true" aria-controls="auth-panel-login" data-auth-i18n="tabLogin">Đăng nhập</button>
-            <button class="auth-tab" id="auth-tab-register" type="button" role="tab" aria-selected="false" aria-controls="auth-panel-register" data-auth-i18n="tabRegister">Đăng ký</button>
+        <section class="card auth-card" id="signed-out-panel" aria-label="Tài khoản NexaChat" data-auth-aria-label="accountAccess" hidden>
+          <div class="auth-tabs" id="auth-tablist" role="tablist" aria-label="Đăng nhập và đăng ký" data-auth-aria-label="authTabs">
+            <button class="auth-tab" id="auth-tab-login" type="button" role="tab" aria-selected="true" aria-controls="auth-panel-login" tabindex="0" data-auth-i18n="tabLogin">Đăng nhập</button>
+            <button class="auth-tab" id="auth-tab-register" type="button" role="tab" aria-selected="false" aria-controls="auth-panel-register" tabindex="-1" data-auth-i18n="tabRegister">Đăng ký</button>
           </div>
 
           <div class="auth-panel" id="auth-panel-login" role="tabpanel" aria-labelledby="auth-tab-login">
@@ -176,86 +176,90 @@
             <h2 data-auth-i18n="registerTitle">Tạo tài khoản NexaChat</h2>
             <p class="muted auth-help" data-auth-i18n="registerHelp">Một tài khoản dùng chung cho NexaChat Social trên web và ứng dụng Android.</p>
 
-            <div class="method-tabs" role="tablist">
-              <button class="method-tab" id="reg-method-email" type="button" role="tab" aria-selected="true" data-auth-i18n="methodEmail">Email (Mã OTP)</button>
-              <button class="method-tab" id="reg-method-phone" type="button" role="tab" aria-selected="false" data-auth-i18n="methodPhone">Số điện thoại</button>
+            <div class="method-tabs" role="tablist" aria-label="Cách đăng ký" data-auth-aria-label="methodTabs">
+              <button class="method-tab" id="reg-method-email" type="button" role="tab" aria-selected="true" aria-controls="reg-panel-email" tabindex="0" data-auth-i18n="methodEmail">Email (Mã OTP)</button>
+              <button class="method-tab" id="reg-method-phone" type="button" role="tab" aria-selected="false" aria-controls="reg-panel-phone" tabindex="-1" data-auth-i18n="methodPhone">Số điện thoại</button>
             </div>
 
-            <form id="reg-email-form" method="post" novalidate>
-              <div id="reg-email-step1">
-                <label class="field-label" for="reg-email-name" data-auth-i18n="displayName">Tên hiển thị</label>
-                <input class="text-input" id="reg-email-name" type="text" maxlength="60" autocomplete="name" data-auth-placeholder="displayNamePlaceholder" required>
+            <div id="reg-panel-email" role="tabpanel" aria-labelledby="reg-method-email">
+              <form id="reg-email-form" method="post" novalidate>
+                <div id="reg-email-step1">
+                  <label class="field-label" for="reg-email-name" data-auth-i18n="displayName">Tên hiển thị</label>
+                  <input class="text-input" id="reg-email-name" type="text" maxlength="60" autocomplete="name" data-auth-placeholder="displayNamePlaceholder" required>
 
-                <label class="field-label" for="reg-email-address" data-auth-i18n="email">Địa chỉ email</label>
-                <input class="text-input" id="reg-email-address" type="email" maxlength="254" autocomplete="email" data-auth-placeholder="emailPlaceholder" required>
+                  <label class="field-label" for="reg-email-address" data-auth-i18n="email">Địa chỉ email</label>
+                  <input class="text-input" id="reg-email-address" type="email" maxlength="254" autocomplete="email" data-auth-placeholder="emailPlaceholder" required>
 
-                <label class="field-label" for="reg-email-password" data-auth-i18n="password">Mật khẩu</label>
+                  <label class="field-label" for="reg-email-password" data-auth-i18n="password">Mật khẩu</label>
+                  <div class="password-field-wrap">
+                    <input class="text-input" id="reg-email-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                    <button class="password-toggle" type="button" data-target="reg-email-password" aria-pressed="false" aria-label="Hiện mật khẩu">
+                      <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                      <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                    </button>
+                  </div>
+
+                  <label class="field-label" for="reg-email-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
+                  <div class="password-field-wrap">
+                    <input class="text-input" id="reg-email-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                    <button class="password-toggle" type="button" data-target="reg-email-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
+                      <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
+                      <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
+                    </button>
+                  </div>
+                  <p class="muted field-hint" data-auth-i18n="passwordRule">Từ 8 ký tự trở lên (tối đa 72 byte UTF-8).</p>
+
+                  <button class="button button-primary" id="reg-email-send" type="button" data-auth-i18n="sendCode">Gửi mã xác minh</button>
+                  <p class="status-message" id="reg-email-status" role="alert"></p>
+                  <button class="button button-secondary fallback-btn" id="reg-mail-fallback-btn" type="button" data-auth-i18n="switchToPhoneFallback" hidden>Đăng ký bằng số điện thoại</button>
+                </div>
+
+                <div id="reg-email-step2" hidden>
+                  <p class="otp-banner" id="reg-email-target"></p>
+                  <label class="field-label" for="reg-email-code" data-auth-i18n="otpLabel">Mã xác minh (OTP)</label>
+                  <input class="text-input otp-input" id="reg-email-code" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" data-auth-placeholder="otpPlaceholder" required>
+                  <button class="button button-primary" id="reg-email-submit" type="submit" data-auth-i18n="verifyAndRegister">Xác nhận và tạo tài khoản</button>
+                  <div class="auth-secondary-row">
+                    <button class="button button-secondary" id="reg-email-resend" type="button" data-auth-i18n="resendCode">Gửi lại mã</button>
+                    <button class="button button-secondary" id="reg-email-change" type="button" data-auth-i18n="changeEmail">Đổi email</button>
+                  </div>
+                  <p class="status-message" id="reg-email-step2-status" role="alert"></p>
+                </div>
+              </form>
+            </div>
+
+            <div id="reg-panel-phone" role="tabpanel" aria-labelledby="reg-method-phone" hidden>
+              <form id="reg-phone-form" method="post" novalidate>
+                <label class="field-label" for="reg-phone-name" data-auth-i18n="displayName">Tên hiển thị</label>
+                <input class="text-input" id="reg-phone-name" type="text" maxlength="60" autocomplete="name" data-auth-placeholder="displayNamePlaceholder" required>
+
+                <label class="field-label" for="reg-phone-number" data-auth-i18n="phone">Số điện thoại</label>
+                <input class="text-input" id="reg-phone-number" type="tel" maxlength="32" autocomplete="tel" data-auth-placeholder="phonePlaceholder" required>
+                <p class="muted field-hint" data-auth-i18n="phoneHint">Dùng số Việt Nam (09...) hoặc định dạng quốc tế (+84...).</p>
+
+                <label class="field-label" for="reg-phone-password" data-auth-i18n="password">Mật khẩu</label>
                 <div class="password-field-wrap">
-                  <input class="text-input" id="reg-email-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
-                  <button class="password-toggle" type="button" data-target="reg-email-password" aria-pressed="false" aria-label="Hiện mật khẩu">
+                  <input class="text-input" id="reg-phone-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <button class="password-toggle" type="button" data-target="reg-phone-password" aria-pressed="false" aria-label="Hiện mật khẩu">
                     <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
                     <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
                   </button>
                 </div>
 
-                <label class="field-label" for="reg-email-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
+                <label class="field-label" for="reg-phone-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
                 <div class="password-field-wrap">
-                  <input class="text-input" id="reg-email-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
-                  <button class="password-toggle" type="button" data-target="reg-email-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
+                  <input class="text-input" id="reg-phone-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
+                  <button class="password-toggle" type="button" data-target="reg-phone-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
                     <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
                     <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
                   </button>
                 </div>
                 <p class="muted field-hint" data-auth-i18n="passwordRule">Từ 8 ký tự trở lên (tối đa 72 byte UTF-8).</p>
 
-                <button class="button button-primary" id="reg-email-send" type="button" data-auth-i18n="sendCode">Gửi mã xác minh</button>
-                <p class="status-message" id="reg-email-status" role="alert"></p>
-                <button class="button button-secondary fallback-btn" id="reg-mail-fallback-btn" type="button" data-auth-i18n="switchToPhoneFallback" hidden>Đăng ký bằng số điện thoại</button>
-              </div>
-
-              <div id="reg-email-step2" hidden>
-                <p class="otp-banner" id="reg-email-target"></p>
-                <label class="field-label" for="reg-email-code" data-auth-i18n="otpLabel">Mã xác minh (OTP)</label>
-                <input class="text-input otp-input" id="reg-email-code" type="text" inputmode="numeric" maxlength="12" autocomplete="one-time-code" data-auth-placeholder="otpPlaceholder" required>
-                <button class="button button-primary" id="reg-email-submit" type="submit" data-auth-i18n="verifyAndRegister">Xác nhận và tạo tài khoản</button>
-                <div class="auth-secondary-row">
-                  <button class="button button-secondary" id="reg-email-resend" type="button" data-auth-i18n="resendCode">Gửi lại mã</button>
-                  <button class="button button-secondary" id="reg-email-change" type="button" data-auth-i18n="changeEmail">Đổi email</button>
-                </div>
-                <p class="status-message" id="reg-email-step2-status" role="alert"></p>
-              </div>
-            </form>
-
-            <form id="reg-phone-form" method="post" novalidate hidden>
-              <label class="field-label" for="reg-phone-name" data-auth-i18n="displayName">Tên hiển thị</label>
-              <input class="text-input" id="reg-phone-name" type="text" maxlength="60" autocomplete="name" data-auth-placeholder="displayNamePlaceholder" required>
-
-              <label class="field-label" for="reg-phone-number" data-auth-i18n="phone">Số điện thoại</label>
-              <input class="text-input" id="reg-phone-number" type="tel" maxlength="32" autocomplete="tel" data-auth-placeholder="phonePlaceholder" required>
-              <p class="muted field-hint" data-auth-i18n="phoneHint">Dùng số Việt Nam (09...) hoặc định dạng quốc tế (+84...).</p>
-
-              <label class="field-label" for="reg-phone-password" data-auth-i18n="password">Mật khẩu</label>
-              <div class="password-field-wrap">
-                <input class="text-input" id="reg-phone-password" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
-                <button class="password-toggle" type="button" data-target="reg-phone-password" aria-pressed="false" aria-label="Hiện mật khẩu">
-                  <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
-                  <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
-                </button>
-              </div>
-
-              <label class="field-label" for="reg-phone-confirm" data-auth-i18n="confirmPassword">Nhập lại mật khẩu</label>
-              <div class="password-field-wrap">
-                <input class="text-input" id="reg-phone-confirm" type="password" autocomplete="new-password" data-auth-placeholder="passwordPlaceholder" required>
-                <button class="password-toggle" type="button" data-target="reg-phone-confirm" aria-pressed="false" aria-label="Hiện mật khẩu">
-                  <svg class="eye-icon eye-open" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M12 5C7 5 2.7 8.1 1 12.5 2.7 16.9 7 20 12 20s9.3-3.1 11-7.5C21.3 8.1 17 5 12 5zm0 12a4.5 4.5 0 1 1 0-9 4.5 4.5 0 0 1 0 9zm0-7a2.5 2.5 0 1 0 0 5 2.5 2.5 0 0 0 0-5z"/></svg>
-                  <svg class="eye-icon eye-closed" viewBox="0 0 24 24" aria-hidden="true" focusable="false" hidden><path fill="currentColor" d="M2.1 3.5 3.5 2.1l18.4 18.4-1.4 1.4-2.9-2.9A11.4 11.4 0 0 1 12 20C7 20 2.7 16.9 1 12.5a12.3 12.3 0 0 1 4.4-5.7L2.1 3.5zm6.5 6.5 1.5 1.5a2.5 2.5 0 0 0 3.4 3.4l1.5 1.5a4.5 4.5 0 0 1-6.4-6.4zM12 5c5 0 9.3 3.1 11 7.5a12.3 12.3 0 0 1-2.8 4.4l-1.5-1.5A10.1 10.1 0 0 0 20.8 12.5C19.3 9.1 15.9 7 12 7c-1.1 0-2.1.2-3.1.5L7.3 5.9A11.3 11.3 0 0 1 12 5z"/></svg>
-                </button>
-              </div>
-              <p class="muted field-hint" data-auth-i18n="passwordRule">Từ 8 ký tự trở lên (tối đa 72 byte UTF-8).</p>
-
-              <button class="button button-primary" id="reg-phone-submit" type="submit" data-auth-i18n="createAccountPhone">Tạo tài khoản</button>
-              <p class="status-message" id="reg-phone-status" role="alert"></p>
-            </form>
+                <button class="button button-primary" id="reg-phone-submit" type="submit" data-auth-i18n="createAccountPhone">Tạo tài khoản</button>
+                <p class="status-message" id="reg-phone-status" role="alert"></p>
+              </form>
+            </div>
             <div class="auth-divider" id="register-google-divider"><span data-auth-i18n="orDivider">hoặc</span></div>
             <button class="button button-secondary google-auth-btn" id="register-google-btn" type="button">
               <svg class="google-g-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="#EA4335" d="M12 5c1.6 0 3 .6 4.1 1.6l3.1-3.1C17.3 1.7 14.8 1 12 1 7.4 1 3.5 3.6 1.6 7.4l3.7 2.9C6.2 7.2 8.9 5 12 5z"/><path fill="#4285F4" d="M23.5 12.3c0-.8-.1-1.6-.2-2.3H12v4.5h6.5c-.3 1.5-1.1 2.8-2.4 3.6l3.7 2.9c2.2-2 3.7-5 3.7-8.7z"/><path fill="#FBBC05" d="M5.3 14.7c-.2-.8-.4-1.7-.4-2.7s.2-1.9.4-2.7L1.6 6.4C.6 8.1 0 10 0 12s.6 3.9 1.6 5.6l3.7-2.9z"/><path fill="#34A853" d="M12 23c3.2 0 6-1.1 8-3l-3.7-2.9c-1.1.7-2.5 1.2-4.3 1.2-3.1 0-5.8-2.1-6.7-5l-3.7 2.9C3.5 20.4 7.4 23 12 23z"/></svg>

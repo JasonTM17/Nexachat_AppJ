@@ -72,6 +72,7 @@ public final class ChatEditRecoveryTest {
         when(messageRepository.getTypingEvents()).thenReturn(Flowable.never());
         when(messageRepository.pinsFlow(anyString())).thenReturn(Flowable.never());
         when(messageRepository.getInteractionEvents()).thenReturn(Flowable.never());
+        when(messageRepository.getSendValidationFailures()).thenReturn(Flowable.never());
         when(messageRepository.getRestReachability()).thenReturn(Flowable.never());
         when(messageRepository.openConversation(anyString())).thenReturn(Completable.complete());
         when(messageRepository.refreshHistory(anyString(), nullable(Long.class)))

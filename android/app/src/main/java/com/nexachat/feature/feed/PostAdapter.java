@@ -223,10 +223,10 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         holder.reactions.removeAllViews();
         List<FeedRepository.Reaction> reactions = post.reactions();
         if (reactions.isEmpty()) {
-            holder.reactions.setVisibility(View.GONE);
+            holder.reactionStrip.setVisibility(View.GONE);
             return;
         }
-        holder.reactions.setVisibility(View.VISIBLE);
+        holder.reactionStrip.setVisibility(View.VISIBLE);
         Context context = holder.itemView.getContext();
         int gap = context.getResources().getDimensionPixelSize(R.dimen.space_xs);
         int pillHeight = context.getResources()
@@ -234,11 +234,11 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         int touchTarget = context.getResources().getDimensionPixelSize(R.dimen.min_touch_target);
         int inset = FeedRules.reactionPillInset(touchTarget, pillHeight);
         // The tap area grows by the inset above the pill; take it from the row margin so the pill stays put.
-        LinearLayout.LayoutParams rowParams =
-                (LinearLayout.LayoutParams) holder.reactions.getLayoutParams();
+        ViewGroup.MarginLayoutParams rowParams =
+                (ViewGroup.MarginLayoutParams) holder.reactionStrip.getLayoutParams();
         rowParams.topMargin = Math.max(
                 0, context.getResources().getDimensionPixelSize(R.dimen.space_sm) - inset);
-        holder.reactions.setLayoutParams(rowParams);
+        holder.reactionStrip.setLayoutParams(rowParams);
         int horizontal = context.getResources().getDimensionPixelSize(R.dimen.space_sm);
         int mineColor = MaterialColors.getColor(
                 holder.itemView, com.google.android.material.R.attr.colorOnPrimaryContainer);
@@ -299,6 +299,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         final ImageButton videoMute;
         final View videoError;
         final MaterialButton videoRetry;
+        final View reactionStrip;
         final LinearLayout reactions;
         final MaterialButton react;
         final MaterialButton comments;
@@ -320,6 +321,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             videoMute = itemView.findViewById(R.id.postVideoMute);
             videoError = itemView.findViewById(R.id.postVideoError);
             videoRetry = itemView.findViewById(R.id.postVideoRetry);
+            reactionStrip = itemView.findViewById(R.id.postReactionStrip);
             reactions = itemView.findViewById(R.id.postReactions);
             react = itemView.findViewById(R.id.postReact);
             comments = itemView.findViewById(R.id.postComments);

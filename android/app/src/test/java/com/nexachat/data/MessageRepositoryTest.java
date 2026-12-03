@@ -57,6 +57,7 @@ import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.observers.TestObserver;
 import io.reactivex.rxjava3.subjects.CompletableSubject;
+import io.reactivex.rxjava3.subjects.SingleSubject;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.reactivex.rxjava3.schedulers.TestScheduler;
@@ -413,16 +414,37 @@ public class MessageRepositoryTest {
         assertTrue(captured.get(1).isMentionAll());
     }
 
-    @Test public void serverMentionErrorsSurfaceForRealtimeAndRestRejections() {
+    @Test public void realtimeValidationFailureIdentifiesOnlyTheRejectedOutboxRow() {
         TestSubscriber<ApiError> errors = repository.getInteractionEvents().test();
+        TestSubscriber<MessageRepository.SendValidationFailure> failures =
+                repository.getSendValidationFailures().test();
         await(repository.send(CONVERSATION_ID, "bad @mention"));
         String clientId = outbox.keySet().iterator().next();
+        events.onNext(new ChatEvent.SendRejected("VALIDATION_FAILED", "unknown-id"));
+        failures.assertNoValues();
         events.onNext(new ChatEvent.SendRejected("VALIDATION_FAILED", clientId));
         assertEquals(OutboxState.FAILED, outbox.get(clientId).getState());
-        errors.assertValue(error -> error instanceof ApiError.Unknown unknown
-                && "VALIDATION_FAILED".equals(unknown.getCode()));
+        failures.assertValue(new MessageRepository.SendValidationFailure(CONVERSATION_ID, clientId));
+        errors.assertNoValues();
+    }
 
-        errors = repository.getInteractionEvents().test();
+    @Test public void restValidationFailureIdentifiesOnlyTheRejectedOutboxRow() {
+        TestSubscriber<ApiError> errors = repository.getInteractionEvents().test();
+        TestSubscriber<MessageRepository.SendValidationFailure> failures =
+                repository.getSendValidationFailures().test();
+        isOpen.onNext(false);
+        when(session.sendMessage(anyString(), any())).thenReturn(false);
+        when(messageApi.sendMessage(anyString(), any())).thenReturn(responseCall(
+                Response.error(400, body("{\"error\":{\"code\":\"VALIDATION_FAILED\"}}"))));
+        await(repository.send(CONVERSATION_ID, "Plain text"));
+        String clientId = outbox.keySet().iterator().next();
+        assertEquals(OutboxState.FAILED, outbox.get(clientId).getState());
+        failures.assertValue(new MessageRepository.SendValidationFailure(CONVERSATION_ID, clientId));
+        errors.assertNoValues();
+    }
+
+    @Test public void restMentionPermissionFailureStillSurfaces() {
+        TestSubscriber<ApiError> errors = repository.getInteractionEvents().test();
         isOpen.onNext(false);
         when(session.sendMessage(anyString(), any())).thenReturn(false);
         when(messageApi.sendMessage(anyString(), any())).thenReturn(responseCall(
@@ -622,6 +644,132 @@ public class MessageRepositoryTest {
         when(messageApi.sendMessage(anyString(), any())).thenReturn(responseCall(Response.error(403, body(""))));
         await(repository.send(CONVERSATION_ID, "rejected"));
         assertEquals(OutboxState.FAILED, outbox.values().iterator().next().getState());
+    }
+
+    @Test public void workerCannotResendWhileForegroundRestRejectionIsInFlight() throws Exception {
+        RxJavaPlugins.setIoSchedulerHandler(scheduler -> scheduler);
+        isOpen.onNext(false);
+        when(session.sendMessage(anyString(), any())).thenReturn(false);
+        CountDownLatch foregroundStarted = new CountDownLatch(1);
+        CountDownLatch releaseRejection = new CountDownLatch(1);
+        CountDownLatch workerWaitingForSnapshot = new CountDownLatch(1);
+        SingleSubject<List<OutboxEntity>> workerSnapshot = SingleSubject.create();
+        when(outboxDao.pendingList(anyString())).thenReturn(
+                workerSnapshot.doOnSubscribe(ignored -> workerWaitingForSnapshot.countDown()));
+        List<String> attemptedIds = new java.util.concurrent.CopyOnWriteArrayList<>();
+        when(messageApi.sendMessage(anyString(), any())).thenAnswer(call -> {
+            SendMessageRequest request = call.getArgument(1);
+            String clientId = request.getClientMessageId();
+            attemptedIds.add(clientId);
+            if (attemptedIds.size() == 1) {
+                return responseCall(Response.error(400, body("{\"error\":{\"code\":\"VALIDATION_FAILED\"}}")),
+                        () -> {
+                            foregroundStarted.countDown();
+                            try {
+                                assertTrue("Timed out holding the first response",
+                                        releaseRejection.await(8, TimeUnit.SECONDS));
+                            } catch (InterruptedException interrupted) {
+                                Thread.currentThread().interrupt();
+                                throw new AssertionError(interrupted);
+                            }
+                        });
+            }
+            return responseCall(Response.success(dto("retry-ok", clientId, "me-1", 1L)));
+        });
+
+        TestObserver<Void> foreground = repository.send(CONVERSATION_ID, "terminal rejection").test();
+        TestObserver<Void> worker;
+        try {
+            assertTrue("Foreground REST send did not start", foregroundStarted.await(8, TimeUnit.SECONDS));
+            worker = repository.flushOutboxForWorker().test();
+            assertTrue("Worker did not ask for its queue snapshot", workerWaitingForSnapshot.await(8, TimeUnit.SECONDS));
+            workerSnapshot.onSuccess(List.copyOf(outbox.values()));
+            worker.assertNotComplete();
+            assertEquals("Worker sent a second request while the first response was held", 1, attemptedIds.size());
+        } finally {
+            releaseRejection.countDown();
+            foreground.awaitDone(8, TimeUnit.SECONDS);
+        }
+        foreground.assertComplete();
+        worker.awaitDone(8, TimeUnit.SECONDS).assertComplete();
+        assertEquals("Worker must leave a rejected row for an explicit Retry", 1, attemptedIds.size());
+        String clientId = attemptedIds.getFirst();
+        assertEquals(OutboxState.FAILED, outbox.get(clientId).getState());
+        when(outboxDao.pendingList(anyString())).thenReturn(
+                Single.fromCallable(() -> List.copyOf(outbox.values())));
+        repository.retry(clientId).test().awaitDone(8, TimeUnit.SECONDS).assertComplete();
+        assertEquals(List.of(clientId, clientId), attemptedIds);
+        assertTrue(outbox.isEmpty());
+    }
+
+    @Test public void workerWaitsForRealtimeValidationBeforeSendingOverRest() {
+        when(messageApi.sendMessage(anyString(), any()))
+                .thenReturn(responseCall(Response.error(400, body("{\"error\":{\"code\":\"VALIDATION_FAILED\"}}"))));
+        await(repository.send(CONVERSATION_ID, "invalid"));
+        String clientId = outbox.keySet().iterator().next();
+        TestObserver<Void> worker = repository.flushOutboxForWorker().test();
+        verify(messageApi, times(0)).sendMessage(anyString(), any());
+        worker.assertNotComplete();
+
+        events.onNext(new ChatEvent.SendRejected("VALIDATION_FAILED", clientId));
+
+        worker.assertComplete();
+        assertEquals(OutboxState.FAILED, outbox.get(clientId).getState());
+        verify(messageApi, times(0)).sendMessage(anyString(), any());
+    }
+
+    @Test public void workerFallsBackToRestWhenRealtimeSendDisconnects() {
+        await(repository.send(CONVERSATION_ID, "lost connection"));
+        String clientId = outbox.keySet().iterator().next();
+        when(messageApi.sendMessage(anyString(), any()))
+                .thenReturn(responseCall(Response.success(dto("fallback", clientId, "me-1", 1L))));
+        TestObserver<Void> worker = repository.flushOutboxForWorker().test();
+        verify(messageApi, times(0)).sendMessage(anyString(), any());
+        worker.assertNotComplete();
+
+        isOpen.onNext(false);
+
+        worker.assertComplete();
+        assertTrue(outbox.isEmpty());
+        verify(messageApi, times(1)).sendMessage(org.mockito.ArgumentMatchers.eq(CONVERSATION_ID),
+                org.mockito.ArgumentMatchers.argThat(request -> clientId.equals(request.getClientMessageId())));
+    }
+
+    @Test public void workerFallsBackToRestAfterRealtimeAcknowledgementTimeout() {
+        await(repository.send(CONVERSATION_ID, "missing receipt"));
+        String clientId = outbox.keySet().iterator().next();
+        when(messageApi.sendMessage(anyString(), any()))
+                .thenReturn(responseCall(Response.success(dto("fallback", clientId, "me-1", 1L))));
+        TestObserver<Void> worker = repository.flushOutboxForWorker().test();
+        verify(messageApi, times(0)).sendMessage(anyString(), any());
+        worker.assertNotComplete();
+
+        timer.advanceTimeBy(15, TimeUnit.SECONDS);
+
+        worker.assertComplete();
+        assertTrue(outbox.isEmpty());
+        verify(messageApi, times(1)).sendMessage(anyString(), any());
+    }
+
+    @Test public void workerCannotReplayAStaleSendingSnapshotAfterRejection() {
+        isOpen.onNext(false);
+        when(session.sendMessage(anyString(), any())).thenReturn(false);
+        String clientId = "rejected-client-id";
+        OutboxEntity staleRow = outbox(clientId, "terminal rejection", OutboxState.SENDING, 10L);
+        await(outboxDao.insert(staleRow));
+        SingleSubject<List<OutboxEntity>> delayedSnapshot = SingleSubject.create();
+        when(outboxDao.pendingList(anyString())).thenReturn(delayedSnapshot);
+        TestObserver<Void> worker = repository.flushOutboxForWorker().test();
+        assertTrue(delayedSnapshot.hasObservers());
+
+        await(outboxDao.updateState(clientId, "me-1", OutboxState.FAILED));
+        when(messageApi.sendMessage(anyString(), any()))
+                .thenReturn(responseCall(Response.success(dto("unexpected-delivery", clientId, "me-1", 1L))));
+        delayedSnapshot.onSuccess(List.of(staleRow));
+
+        worker.awaitDone(5, TimeUnit.SECONDS).assertComplete();
+        verify(messageApi, times(0)).sendMessage(anyString(), any());
+        assertEquals(OutboxState.FAILED, outbox.get(clientId).getState());
     }
 
     @Test public void restRateLimitRetriesAfterWindow() {

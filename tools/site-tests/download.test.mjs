@@ -28,14 +28,16 @@ function stableRelease(tag, names = [APK, CHECKSUM]) {
   };
 }
 
-async function runDownloadPage(fetchRelease, scheduleTimeout = setTimeout) {
+async function runDownloadPage(fetchRelease, scheduleTimeout = setTimeout, navigator) {
   const script = readFileSync(new URL('download.js', SITE), 'utf8');
   const locales = ['vi', 'en'].map(() => ({
     version: { textContent: '' },
     label: { hidden: true },
+    webAppLink: { hidden: true },
     links: Object.entries(FALLBACK).map(([kind, href]) => ({
       dataset: { releaseLink: kind, releaseReadyLabel: kind === 'apk' ? 'Direct APK' : undefined },
       href,
+      hidden: false,
       textContent: 'Latest release',
     })),
   }));
@@ -44,6 +46,8 @@ async function runDownloadPage(fetchRelease, scheduleTimeout = setTimeout) {
     '[data-release-version]': locales.map(({ version }) => version),
     '[data-release-version-label]': locales.map(({ label }) => label),
     '[data-release-link]': locales.flatMap(({ links }) => links),
+    '[data-release-link="apk"]': locales.map(({ links }) => links[0]),
+    '[data-ios-web-app]': locales.map(({ webAppLink }) => webAppLink),
     '[data-desktop-link]': [desktopLink],
   };
   const requests = [];
@@ -51,10 +55,11 @@ async function runDownloadPage(fetchRelease, scheduleTimeout = setTimeout) {
     AbortController,
     setTimeout: scheduleTimeout,
     clearTimeout,
+    navigator,
     document: { querySelectorAll: (selector) => selectors[selector] },
     fetch(url, options) {
       requests.push({ url, options });
-      return fetchRelease(url, options);
+      return fetchRelease(url, options, locales);
     },
   });
   return { locales, requests, desktopLink };
@@ -77,6 +82,53 @@ test('the bilingual download HTML provides latest links without hard-coded versi
     assert.match(section, /data-release-version-label hidden/);
     for (const [kind, url] of Object.entries(FALLBACK)) {
       assert.ok(section.includes('href="' + url + '" data-release-link="' + kind + '"'), lang + ' ' + kind);
+    }
+  }
+});
+
+test('the download hero has a localized Web App link for each iOS visitor, hidden without platform detection', () => {
+  const html = readFileSync(new URL('download.html', SITE), 'utf8');
+  for (const [lang, label] of [['vi', 'Mở NexaChat Web App'], ['en', 'Open NexaChat Web App']]) {
+    const section = html.split('<section id="lang-' + lang + '"')[1].split('</section>')[0];
+    const hero = section.match(/<div class="page-actions">([\s\S]*?)<\/div>/)[1];
+    assert.match(hero, new RegExp(`<a class="btn btn-lg" href="/social/#lang-${lang}" data-ios-web-app hidden>${label}</a>`));
+  }
+});
+
+test('iPhone and iPad choose the Web App before release metadata arrives and keep it after success or failure', async () => {
+  const iosDevices = [
+    { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5 },
+    { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)', platform: 'MacIntel', maxTouchPoints: 5 },
+  ];
+  for (const navigator of iosDevices) {
+    for (const getRelease of [() => response(stableRelease('v1.2.46')), () => { throw new TypeError('network unavailable'); }]) {
+      let beforeRelease;
+      const { locales } = await runDownloadPage((_url, _options, current) => {
+        beforeRelease = current.map(({ webAppLink, links }) => [webAppLink.hidden, links[0].hidden]);
+        return getRelease();
+      }, setTimeout, navigator);
+      assert.deepEqual(beforeRelease, [[false, true], [false, true]]);
+      for (const { webAppLink, links } of locales) {
+        assert.equal(webAppLink.hidden, false);
+        assert.equal(links[0].hidden, true);
+      }
+    }
+  }
+});
+
+test('Android and desktop retain the existing primary release link', async () => {
+  const otherDevices = [
+    { userAgent: 'Mozilla/5.0 (Linux; Android 14)', platform: 'Linux armv8l', maxTouchPoints: 5 },
+    { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)', platform: 'MacIntel', maxTouchPoints: 0 },
+    { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32', maxTouchPoints: 5 },
+  ];
+  for (const navigator of otherDevices) {
+    const tag = 'v1.2.46';
+    const { locales } = await runDownloadPage(() => response(stableRelease(tag)), setTimeout, navigator);
+    for (const { webAppLink, links } of locales) {
+      assert.equal(webAppLink.hidden, true);
+      assert.equal(links[0].hidden, false);
+      assert.equal(links[0].href, `${RELEASES}/download/${tag}/${APK}`);
     }
   }
 });

@@ -11,6 +11,7 @@
     <string name="short_video_send_chat">Gửi vào chat</string>
     <string name="short_video_original">Bài đăng gốc</string>
     <string name="short_video_loading">Đang tải video ngắn…</string>
+    <string name="short_video_load_failed">Không phát được video này.</string>
     <string name="short_video_empty">Chưa có video ngắn.</string>
     <string name="short_video_end">Bạn đã xem đến cuối danh sách.</string>
     <string name="short_video_paging_failed">Chưa kiểm tra được danh sách video.</string>

@@ -357,6 +357,56 @@ test('Social UI copy contains zero em-dashes and zero inline styles', () => {
   assert.equal(/\sstyle=/.test(HTML), false, 'HTML must not use inline style attributes');
 });
 
+test('auth tablists use one tab stop, arrow navigation, and linked panels', async () => {
+  const { doc, ready } = makeHarness();
+  await ready;
+  const get = (id) => doc.getElementById(id);
+  const signIn = get('auth-tab-login');
+  const register = get('auth-tab-register');
+  const email = get('reg-method-email');
+  const phone = get('reg-method-phone');
+
+  function checkTabs(selected, other) {
+    assert.equal(selected.getAttribute('aria-selected'), 'true');
+    assert.equal(selected.getAttribute('tabindex'), '0');
+    assert.equal(other.getAttribute('aria-selected'), 'false');
+    assert.equal(other.getAttribute('tabindex'), '-1');
+    const panel = get(selected.getAttribute('aria-controls'));
+    assert.equal(panel.getAttribute('role'), 'tabpanel');
+    assert.equal(panel.getAttribute('aria-labelledby'), selected.getAttribute('id'));
+    assert.equal(panel.hidden, false);
+    assert.equal(get(other.getAttribute('aria-controls')).hidden, true);
+  }
+
+  checkTabs(signIn, register);
+  signIn.focus();
+  assert.equal(signIn.dispatchEvent({ type: 'keydown', key: 'ArrowRight', altKey: true }), true);
+  assert.equal(doc.activeElement, signIn, 'browser shortcuts keep their default behavior');
+  assert.equal(signIn.dispatchEvent({ type: 'keydown', key: 'ArrowRight' }), false);
+  assert.equal(doc.activeElement, register);
+  checkTabs(register, signIn);
+  register.click();
+  assert.equal(doc.activeElement, get('reg-email-name'), 'native activation enters the form');
+
+  checkTabs(email, phone);
+  get('reg-email-name').value = 'Minh Anh';
+  email.focus();
+  email.dispatchEvent({ type: 'keydown', key: 'ArrowLeft' });
+  assert.equal(doc.activeElement, phone, 'the method tab can wrap without moving focus into the form');
+  checkTabs(phone, email);
+  assert.equal(get('reg-phone-name').value, 'Minh Anh');
+  phone.click();
+  assert.equal(doc.activeElement, get('reg-phone-number'));
+  phone.dispatchEvent({ type: 'keydown', key: 'Home' });
+  assert.equal(doc.activeElement, email);
+  checkTabs(email, phone);
+  email.dispatchEvent({ type: 'keydown', key: 'End' });
+  checkTabs(phone, email);
+  register.dispatchEvent({ type: 'keydown', key: 'ArrowRight' });
+  assert.equal(doc.activeElement, signIn);
+  checkTabs(signIn, register);
+});
+
 test('Self-contained SVG QR builder generates deterministic matrix without external URLs', () => {
   const doc = new DomDoc();
   const svg = buildQrSvg(doc, 'https://nexachat.io.vn/download.html#lang-vi', 'QR');
@@ -532,7 +582,7 @@ test('MAIL_UNAVAILABLE exposes phone signup fallback preserving draft, and passw
 
   // One-click fallback copies name & password to Phone tab
   h.doc.getElementById('reg-mail-fallback-btn').click();
-  assert.equal(h.doc.getElementById('reg-phone-form').hidden, false);
+  assert.equal(h.doc.getElementById('reg-panel-phone').hidden, false);
   assert.equal(h.doc.getElementById('reg-phone-name').value, 'Lan Pham');
   assert.equal(h.doc.getElementById('reg-phone-password').value, 'lan-secret-123');
   h.doc.getElementById('reg-phone-number').value = '0987654321';

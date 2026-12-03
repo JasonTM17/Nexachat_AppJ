@@ -104,6 +104,7 @@ public final class ChatViewModelTest {
     private BehaviorProcessor<Boolean> restReachabilityFlow;
     private BehaviorProcessor<List<ChatMessage>> pinsFlow;
     private PublishProcessor<ApiError> interactionFlow;
+    private PublishProcessor<MessageRepository.SendValidationFailure> sendValidationFailures;
     private ChatViewModel viewModel;
     private Uri uri;
 
@@ -125,12 +126,14 @@ public final class ChatViewModelTest {
         restReachabilityFlow = BehaviorProcessor.createDefault(false);
         pinsFlow = BehaviorProcessor.createDefault(List.of());
         interactionFlow = PublishProcessor.create();
+        sendValidationFailures = PublishProcessor.create();
         uri = Mockito.mock(Uri.class);
 
         when(messageRepository.messagesFlow(anyString())).thenReturn(messagesFlow);
         when(messageRepository.getTypingEvents()).thenReturn(typingFlow);
         when(messageRepository.pinsFlow(anyString())).thenReturn(pinsFlow);
         when(messageRepository.getInteractionEvents()).thenReturn(interactionFlow);
+        when(messageRepository.getSendValidationFailures()).thenReturn(sendValidationFailures);
         when(messageRepository.getRestReachability()).thenReturn(restReachabilityFlow);
         doNothing().when(messageRepository).closeConversation(anyString());
         when(messageRepository.openConversation(anyString())).thenReturn(Completable.complete());
@@ -1337,6 +1340,43 @@ public final class ChatViewModelTest {
         verify(messageRepository, times(2)).retry("cm-7");
         assertNull(state().getError());
         assertNull(state().getChatError());
+    }
+
+    @Test
+    public void sendValidationNoticeIsScopedAndClearsWithTheMatchingAcknowledgement() {
+        String clientId = "cm-7";
+        var failure = new MessageRepository.SendValidationFailure(CONVERSATION_ID, clientId);
+        sendValidationFailures.onNext(new MessageRepository.SendValidationFailure(
+                TARGET_CONVERSATION_ID, clientId));
+        assertNull(state().getChatError());
+
+        ChatMessage failed = message("failed", null, true, DeliveryStatus.FAILED, clientId);
+        messagesFlow.onNext(List.of(failed));
+        sendValidationFailures.onNext(failure);
+        assertEquals(clientId, state().getChatError().getClientMessageId());
+        assertTrue(state().canRetryError());
+
+        messagesFlow.onNext(List.of(failed, message("other", 8L, true, DeliveryStatus.SENT, "cm-8")));
+        assertEquals(clientId, state().getChatError().getClientMessageId());
+        messagesFlow.onNext(List.of(message("sent", 7L, true, DeliveryStatus.SENT, clientId)));
+        assertNull(state().getChatError());
+        sendValidationFailures.onNext(failure);
+        assertNull(state().getChatError());
+    }
+
+    @Test
+    public void repeatValidationFailureDuringRetrySurvivesDispatchCompletion() {
+        String clientId = "cm-7";
+        var failure = new MessageRepository.SendValidationFailure(CONVERSATION_ID, clientId);
+        messagesFlow.onNext(List.of(message("failed", null, true, DeliveryStatus.FAILED, clientId)));
+        sendValidationFailures.onNext(failure);
+        when(messageRepository.retry(clientId)).thenReturn(
+                Completable.fromAction(() -> sendValidationFailures.onNext(failure)));
+
+        viewModel.retryFailed(clientId);
+
+        assertEquals(clientId, state().getChatError().getClientMessageId());
+        assertTrue(state().canRetryError());
     }
 
     @Test

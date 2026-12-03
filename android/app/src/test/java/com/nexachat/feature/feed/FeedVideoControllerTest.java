@@ -1,7 +1,9 @@
 package com.nexachat.feature.feed;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.Mockito.atLeastOnce;
@@ -20,7 +22,9 @@ import androidx.media3.common.Player;
 import androidx.media3.ui.PlayerView;
 import com.google.android.material.button.MaterialButton;
 import com.nexachat.R;
+import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import org.junit.Before;
 import org.junit.Test;
 import org.mockito.ArgumentCaptor;
@@ -130,6 +134,45 @@ public final class FeedVideoControllerTest {
     }
 
     @Test
+    public void selectingAnotherShortReusesPlayerAfterClearingOldClip() {
+        AtomicInteger builds = new AtomicInteger();
+        controller = new FeedVideoController(context, listener -> {
+            playerListener = listener;
+            builds.incrementAndGet();
+            return fakePlayer;
+        });
+        SlotViews surface = new SlotViews();
+        when(surface.container.getContext()).thenReturn(context);
+        controller.setTapToPauseSurface(surface.container);
+        FeedVideoController.MediaAccessListener gate = mock(FeedVideoController.MediaAccessListener.class);
+        controller.setMediaAccessListener(gate);
+        controller.setMuted(true);
+        bindSlot(surface, "shorts", "post-1");
+        surface.playClick.get().onClick(surface.playPause);
+        String previousMedia = fakePlayer.mediaId;
+        clearInvocations(surface.playerView);
+
+        controller.prepareForNextShort();
+        playerListener.onPlaybackStateChanged(Player.STATE_READY);
+
+        assertNull(controller.getActivePostId());
+        assertEquals(1, fakePlayer.clearMediaItemsCount);
+        verify(gate, never()).onMediaReady(any());
+        bindSlot(surface, "shorts", "post-2");
+        verify(surface.playerView, never()).setPlayer(null);
+        surface.playClick.get().onClick(surface.playPause);
+        fakePlayer.firstFrame.accept(previousMedia);
+        verify(gate, never()).onMediaReady(any());
+        fakePlayer.firstFrame.accept(fakePlayer.mediaId);
+        fakePlayer.firstFrame.accept(fakePlayer.mediaId);
+        verify(gate).onMediaReady("post-2");
+        assertEquals("post-2", controller.getActivePostId());
+        assertTrue(fakePlayer.muted);
+        assertEquals(1, builds.get());
+        assertEquals(0, fakePlayer.releaseCount);
+    }
+
+    @Test
     public void releaseClearsPlayerAndActiveState() {
         SlotViews holder1 = new SlotViews();
         bindSlot(holder1, "holder-1", "post-1");
@@ -148,10 +191,30 @@ public final class FeedVideoControllerTest {
         bindSlot(slot, "holder-1", "post-1");
         controller.setMuted(true);
         slot.playClick.get().onClick(slot.playPause);
-        assertEquals(0f, fakePlayer.volume, 0f);
+        assertTrue(fakePlayer.muted);
         fakePlayer.playbackState = Player.STATE_BUFFERING;
         controller.pause();
         assertEquals(1, fakePlayer.pauseCount);
+    }
+
+    @Test
+    public void mutePreferenceAppliesOnPlaybackStartAndWhileTheClipIsPaused() {
+        SlotViews slot = new SlotViews();
+        bindSlot(slot, "shorts", "post-1");
+        controller.setMuted(true);
+        slot.playClick.get().onClick(slot.playPause);
+        assertTrue(fakePlayer.muted);
+
+        controller.pause();
+        controller.setMuted(false);
+        assertFalse(fakePlayer.muted);
+        assertFalse(fakePlayer.isPlaying());
+
+        controller.release();
+        SlotViews nextSlot = new SlotViews();
+        bindSlot(nextSlot, "shorts", "post-2");
+        nextSlot.playClick.get().onClick(nextSlot.playPause);
+        assertFalse(fakePlayer.muted);
     }
 
     @Test
@@ -239,7 +302,7 @@ public final class FeedVideoControllerTest {
         final Player media3Player = mock(Player.class);
         String mediaUrl;
         boolean playing;
-        float volume = 1f;
+        boolean muted;
         int playbackState = Player.STATE_IDLE;
         int pauseCount;
         int stopCount;
@@ -247,8 +310,11 @@ public final class FeedVideoControllerTest {
         int releaseCount;
 
         @Override public Player asMedia3Player() { return media3Player; }
-        @Override public void setMediaUrl(String url) { this.mediaUrl = url; }
-        @Override public void setVolume(float volume) { this.volume = volume; }
+        String mediaId;
+        Consumer<String> firstFrame;
+        @Override public void setMediaUrl(String url, String id) { this.mediaUrl = url; this.mediaId = id; }
+        @Override public void setFirstFrameListener(Consumer<String> listener) { firstFrame = listener; }
+        @Override public void setMuted(boolean muted) { this.muted = muted; }
         @Override public void setPlayWhenReady(boolean playWhenReady) { }
         @Override public void prepare() { }
         @Override public void play() { playing = true; }

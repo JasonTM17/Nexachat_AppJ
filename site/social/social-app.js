@@ -18,6 +18,7 @@ import {
 const HEART = '❤️';
 const REACTION_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
 const THEME_KEY = 'social.theme';
+const LANGUAGE_KEY = 'social.language';
 
 const TEXT = {
   vi: {
@@ -500,6 +501,12 @@ function scrollToLinkedPost() {
   }
 }
 
+function clearLoginPassword() {
+  els.loginPassword.value = '';
+  els.loginPassword.removeAttribute('aria-invalid');
+  els.loginIdentifier.removeAttribute('aria-invalid');
+}
+
 // Single arbiter of which coarse panels the surface state allows. When the
 // surface is not enabled the interactive panels hide and the localized
 // unavailable state shows instead; a published announcement stays visible
@@ -521,6 +528,7 @@ function applySurfaceState() {
   els.feedPanel.hidden = !member;
   applyWorkspaceViewChrome();
   if (!enabled) {
+    if (!loading) clearLoginPassword();
     if (surfaceState === 'disabled') {
       editingPosts.clear();
       editingComments.clear();
@@ -715,13 +723,6 @@ function applyLanguage() {
     els.settingsTrigger.setAttribute('aria-label', t('basicSettingsTitle'));
   }
   updateThemeToggleUi();
-  if (els.loginIdentifier) {
-    els.loginIdentifier.removeAttribute('aria-invalid');
-  }
-  if (els.loginPassword) {
-    els.loginPassword.value = '';
-    els.loginPassword.removeAttribute('aria-invalid');
-  }
   updatePostCounter();
   updateReportDetailsCounter();
   renderAuthorFilterChip();
@@ -732,15 +733,34 @@ function applyLanguage() {
   reconcileFeed();
 }
 
+function languageFromHash(hash) {
+  if (hash === '#lang-en') return 'en';
+  if (hash === '#lang-vi') return 'vi';
+  return null;
+}
+
+function preferredLanguage(hash) {
+  const explicit = languageFromHash(hash);
+  if (explicit) return explicit;
+  try {
+    if (env.localStorage?.getItem(LANGUAGE_KEY) === 'en') return 'en';
+  } catch {
+    // Storage can be unavailable in privacy mode.
+  }
+  return 'vi';
+}
+
 function setLanguage(next) {
   lang = next === 'en' ? 'en' : 'vi';
-  if (env.history && typeof env.history.replaceState === 'function') {
-    if (lang === 'en') {
-      env.history.replaceState(null, '', '#lang-en');
-    } else {
-      const search = (env.window && env.window.location && env.window.location.search) || '';
-      env.history.replaceState(null, '', `${env.window.location.pathname}${search}`);
-    }
+  try {
+    env.localStorage?.setItem(LANGUAGE_KEY, lang);
+  } catch {
+    // Still update the current view when the preference cannot be saved.
+  }
+  const location = env.window?.location;
+  if (location && (!location.hash || languageFromHash(location.hash))) {
+    const hash = lang === 'en' ? '#lang-en' : '';
+    env.history?.replaceState?.(null, '', `${location.pathname}${location.search || ''}${hash}`);
   }
   applyLanguage();
 }
@@ -1226,7 +1246,7 @@ function setSignedIn(user, options = {}) {
   els.refreshButton.hidden = false;
   updateUserIdentityChrome();
   els.loginIdentifier.value = '';
-  els.loginPassword.value = '';
+  clearLoginPassword();
   setStatus(els.loginStatus, '');
   setStatus(els.feedStatus, '');
   applyLanguage();
@@ -3287,7 +3307,7 @@ export function initSocialApp(overrides = {}) {
       activeWorkspaceView = view;
       applyWorkspaceViewChrome();
       if (view === 'feed' && env.window?.location?.hash?.startsWith('#chat')) {
-        env.window.location.hash = lang === 'en' ? '#lang-en' : '';
+        env.window.location.hash = '#lang-' + lang;
       }
     },
     onSessionExpired: expireSession,
@@ -3371,7 +3391,7 @@ export function initSocialApp(overrides = {}) {
     feedPanel: $('feed-panel'),
   };
 
-  lang = env.window && env.window.location && env.window.location.hash === '#lang-en' ? 'en' : 'vi';
+  lang = preferredLanguage(env.window?.location?.hash);
   account = null;
   posts = [];
   nextCursor = null;
@@ -3455,7 +3475,7 @@ export function initSocialApp(overrides = {}) {
         }
         return;
       }
-      const next = nextHash === '#lang-en' ? 'en' : 'vi';
+      const next = preferredLanguage(nextHash);
       if (next !== lang) {
         lang = next;
         applyLanguage();
@@ -3468,7 +3488,9 @@ export function initSocialApp(overrides = {}) {
       socialChat?.setForeground(false);
     });
     env.window.addEventListener('pageshow', (event) => {
-      if (event.persisted && !env.document.hidden) {
+      if (!event.persisted) return;
+      clearLoginPassword();
+      if (!env.document.hidden) {
         void bootstrapConfig().then(() => {
           notesPanel.setForeground(true);
           socialChat?.setForeground(true);

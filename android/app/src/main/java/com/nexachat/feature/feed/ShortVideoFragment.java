@@ -36,6 +36,7 @@ import com.nexachat.databinding.FragmentShortVideoBinding;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.ArrayList;
 import java.util.List;
@@ -56,6 +57,7 @@ public final class ShortVideoFragment extends Fragment {
     @Inject ConversationRepository conversationRepository;
 
     private final CompositeDisposable requests = new CompositeDisposable();
+    private final SerialDisposable selectionRequest = new SerialDisposable();
     private ClipHistory history;
     private FragmentShortVideoBinding binding;
     private FeedVideoController player;
@@ -66,6 +68,8 @@ public final class ShortVideoFragment extends Fragment {
     private FeedRepository.Post visible;
     private int index = -1;
     private boolean loading;
+    private boolean validatingSelection;
+    private long selectionGeneration;
     private boolean signedIn;
     private boolean immersiveMode;
 
@@ -89,11 +93,13 @@ public final class ShortVideoFragment extends Fragment {
             }
 
             @Override public void onMediaError(@NonNull String postId, boolean accessDenied) {
-                if (!postId.equalsIgnoreCase(selected)) return;
+                if (binding == null || validatingSelection || !postId.equalsIgnoreCase(selected)
+                        || (waitingForMedia == null && visible == null)) return;
                 if (accessDenied) {
-                    clearClip(R.string.short_video_unavailable);
+                    showUnavailableSelection();
                 } else {
-                    showStatus(R.string.feed_video_failed);
+                    clearClipMetadata();
+                    showSelectionRetry();
                 }
             }
         });
@@ -186,7 +192,7 @@ public final class ShortVideoFragment extends Fragment {
 
         float density = getResources().getDisplayMetrics().density;
         float mediaHeight = largeText ? Math.min(180f, heightDp / 3.4f) : heightDp / 2f;
-        arrangeCompactRow(binding.clipStage, Math.round(Math.max(96, mediaHeight) * density));
+        arrangeCompactRow(binding.clipStage, Math.round(Math.max(largeText ? 156f : 96f, mediaHeight) * density));
         configureClipSideDetailsPreview();
     }
 
@@ -284,6 +290,7 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     @Override public void onPause() {
+        cancelSelectionValidation();
         requests.clear();
         loading = false;
         loadingShareChats = false;
@@ -294,6 +301,7 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     @Override public void onDestroyView() {
+        cancelSelectionValidation();
         player.release();
         player = null;
         binding = null;
@@ -327,7 +335,11 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private boolean canMove(int direction) {
-        return signedIn && !loading && hasNeighbor(direction);
+        if (!signedIn || loading) return false;
+        if (!validatingSelection) return hasNeighbor(direction);
+        // A pending detail can be replaced by a known clip, but cannot start pagination.
+        int target = index + direction;
+        return target >= 0 && target < history.ids.size();
     }
 
     private boolean hasNeighbor(int direction) {
@@ -349,7 +361,7 @@ public final class ShortVideoFragment extends Fragment {
     private void loadPage() {
         loading = true;
         String cursor = history.nextCursor;
-        if (visible == null) clearClip(R.string.short_video_loading);
+        if (binding.clipStage.getVisibility() != View.VISIBLE) clearClip(R.string.short_video_loading);
         else showPagingStatus(R.string.short_video_loading);
         requests.add(repository.listShortVideos(PAGE_SIZE, cursor)
                 .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
@@ -367,9 +379,10 @@ public final class ShortVideoFragment extends Fragment {
                         selected = history.ids.get(index);
                         validateSelected();
                     } else if (!history.canLoadMore && selected != null) {
-                        if (visible == null) validateSelected();
-                        else confirmLastClip();
-                    } else if (visible == null) {
+                        if (visible != null) confirmLastClip();
+                        else if (binding.clipStage.getVisibility() != View.VISIBLE) validateSelected();
+                        else showPagingStatus(R.string.short_video_end);
+                    } else if (binding.clipStage.getVisibility() != View.VISIBLE) {
                         clearClip(R.string.short_video_empty);
                     } else {
                         showPagingStatus(0);
@@ -388,49 +401,130 @@ public final class ShortVideoFragment extends Fragment {
                     loading = false;
                     if (!ShortVideoLinks.eligible(post) || !playing.id().equalsIgnoreCase(post.id())
                             || !playing.video().url().equals(post.video().url())) {
-                        clearClip(R.string.short_video_unavailable);
+                        showUnavailableSelection();
                     } else if (visible != null) {
                         revealClip(post);
                         showPagingStatus(R.string.short_video_end);
                     } else {
                         renderPaging();
                     }
-                }, error -> requestFailed(error, this::confirmLastClip, true)));
+                }, error -> {
+                    loading = false;
+                    if (isSelectionUnavailable(error)) showUnavailableSelection();
+                    else requestFailed(error, this::confirmLastClip, true);
+                }));
     }
 
     private void validateSelected() {
         String id = selected;
-        if (id == null || loading) return;
-        loading = true;
-        clearClip(R.string.short_video_loading);
-        requests.add(repository.getPost(id).subscribeOn(Schedulers.io())
+        if (id == null || loading || !signedIn) return;
+        cancelSelectionValidation();
+        long generation = selectionGeneration;
+        validatingSelection = true;
+        boolean keepStage = binding.clipStage.getVisibility() == View.VISIBLE;
+        if (keepStage) {
+            showSelectionLoading();
+        } else {
+            clearClip(R.string.short_video_loading);
+        }
+        selectionRequest.set(repository.getPost(id).subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(post -> {
-                    loading = false;
+                    if (!isCurrentSelection(generation, id)) return;
+                    validatingSelection = false;
                     if (!id.equalsIgnoreCase(post.id()) || !ShortVideoLinks.eligible(post)) {
-                        clearClip(R.string.short_video_unavailable);
+                        showUnavailableSelection();
                         return;
                     }
                     showClip(post);
-                }, this::requestFailed));
+                }, error -> {
+                    if (!isCurrentSelection(generation, id)) return;
+                    validatingSelection = false;
+                    if (isSelectionUnavailable(error)) {
+                        showUnavailableSelection();
+                    } else if (keepStage && !(error instanceof FeedApiException failure && failure.getStatus() == 401)) {
+                        showSelectionRetry();
+                    } else {
+                        requestFailed(error);
+                    }
+                }));
+    }
+
+    private boolean isCurrentSelection(long generation, String id) {
+        return binding != null && signedIn && validatingSelection
+                && selectionGeneration == generation && id.equals(selected);
+    }
+
+    private void cancelSelectionValidation() {
+        selectionGeneration++;
+        validatingSelection = false;
+        selectionRequest.set(null);
+    }
+
+    private static boolean isSelectionUnavailable(Throwable error) {
+        return error instanceof FeedApiException failure && failure.getStatus() != 401
+                && (failure.isGone() || failure.getStatus() == 403);
+    }
+
+    // Keep the TextureView attached between validated clips. Stop and forget the previous
+    // media and actions before waiting for fresh access to the target clip.
+    private void showSelectionLoading() {
+        clearClipMetadata();
+        binding.clipTransitionCover.setVisibility(View.VISIBLE);
+        player.prepareForNextShort();
+        binding.clipStage.setOnClickListener(null);
+        binding.clipStage.setClickable(false);
+        binding.clipStage.setContentDescription(getString(R.string.short_video_loading));
+        binding.clipStatus.setVisibility(View.GONE);
+        binding.clipPlayPause.setVisibility(View.GONE);
+        binding.clipMute.setVisibility(View.GONE);
+        binding.clipPlaybackError.setVisibility(View.GONE);
+        binding.clipReload.setVisibility(View.GONE);
+        binding.clipBuffering.setVisibility(View.VISIBLE);
+        renderPaging();
+    }
+
+    private void showSelectionRetry() {
+        binding.clipTransitionCover.setVisibility(View.VISIBLE);
+        binding.clipBuffering.setVisibility(View.GONE);
+        binding.clipPlayPause.setVisibility(View.GONE);
+        binding.clipMute.setVisibility(View.GONE);
+        binding.clipStatus.setVisibility(View.GONE);
+        binding.clipPlaybackError.setVisibility(View.VISIBLE);
+        binding.clipPlaybackRetry.setOnClickListener(ignored -> validateSelected());
+        binding.clipStage.setContentDescription(getString(R.string.short_video_player));
+        binding.clipStage.setOnClickListener(null);
+        binding.clipStage.setClickable(false);
+        renderPaging();
+    }
+
+    private void showUnavailableSelection() {
+        if (!hasNeighbor(-1) && !hasNeighbor(1)) {
+            clearClip(R.string.short_video_unavailable);
+            return;
+        }
+        if (binding.clipStage.getVisibility() != View.VISIBLE) setEmptyStageMode(false);
+        showSelectionLoading();
+        binding.clipBuffering.setVisibility(View.GONE);
+        binding.clipStage.setContentDescription(getString(R.string.short_video_unavailable));
+        showStatus(R.string.short_video_unavailable);
     }
 
     private void showClip(FeedRepository.Post post) {
         String absolute = AppConfig.absoluteMediaUrl(post.video().url());
         if (absolute == null) {
-            clearClip(R.string.short_video_unavailable);
+            showUnavailableSelection();
             return;
         }
-        setEmptyStageMode(false);
+        if (binding.clipStage.getVisibility() != View.VISIBLE) setEmptyStageMode(false);
         waitingForMedia = post;
-        binding.clipMute.setVisibility(View.VISIBLE);
         player.bind(binding.clipStage, post.id(), absolute, binding.clipStage,
                 binding.clipPlayer, binding.clipPlayPause, binding.clipMute, binding.clipBuffering,
-                binding.clipPlaybackRetry, binding.clipPlaybackRetry);
+                binding.clipPlaybackError, binding.clipPlaybackRetry);
         binding.clipPlaybackRetry.setOnClickListener(ignored -> validateSelected());
         binding.clipStage.setOnClickListener(ignored -> {
-            if (binding.clipPlaybackRetry.getVisibility() == View.VISIBLE) validateSelected();
-            else if (binding.clipBuffering.getVisibility() != View.VISIBLE) binding.clipPlayPause.performClick();
+            if (binding.clipPlaybackError.getVisibility() != View.VISIBLE
+                    && binding.clipBuffering.getVisibility() != View.VISIBLE) binding.clipPlayPause.performClick();
         });
         binding.clipPlayPause.performClick();
         renderPaging();
@@ -444,6 +538,8 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipCaption.setText(post.body());
         binding.clipCaption.setVisibility(post.body() == null || post.body().isBlank() ? View.GONE : View.VISIBLE);
         binding.clipStatus.setVisibility(View.GONE);
+        binding.clipMute.setVisibility(View.VISIBLE);
+        binding.clipTransitionCover.setVisibility(View.GONE);
         binding.clipActions.setVisibility(View.VISIBLE);
         binding.clipShare.setEnabled(true);
         binding.clipOriginal.setEnabled(true);
@@ -451,28 +547,33 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void clearClip(int message) {
-        waitingForMedia = null;
-        visible = null;
+        clearClipMetadata();
         player.release();
         setEmptyStageMode(true);
         binding.clipStage.setOnClickListener(null);
         binding.clipStage.setClickable(false);
         binding.clipStage.setContentDescription(getString(R.string.short_video_player));
+        showStatus(message);
+        binding.clipPlayPause.setVisibility(View.GONE);
+        binding.clipMute.setVisibility(View.GONE);
+        binding.clipBuffering.setVisibility(View.GONE);
+        binding.clipPlaybackError.setVisibility(View.GONE);
+        binding.clipTransitionCover.setVisibility(View.GONE);
+        binding.clipReload.setVisibility(View.GONE);
+        renderPaging();
+    }
+
+    private void clearClipMetadata() {
+        waitingForMedia = null;
+        visible = null;
         binding.clipDetails.scrollTo(0, 0);
         binding.clipAuthor.setText(null);
         binding.clipAuthor.setVisibility(View.GONE);
         binding.clipCaption.setText(null);
         binding.clipCaption.setVisibility(View.GONE);
-        showStatus(message);
         binding.clipActions.setVisibility(View.GONE);
         binding.clipShare.setEnabled(false);
         binding.clipOriginal.setEnabled(false);
-        binding.clipPlayPause.setVisibility(View.GONE);
-        binding.clipMute.setVisibility(View.GONE);
-        binding.clipBuffering.setVisibility(View.GONE);
-        binding.clipPlaybackRetry.setVisibility(View.GONE);
-        binding.clipReload.setVisibility(View.GONE);
-        renderPaging();
     }
 
     private void setEmptyStageMode(boolean empty) {
@@ -535,8 +636,8 @@ public final class ShortVideoFragment extends Fragment {
 
     private void showPagingStatus(int message) {
         binding.clipReload.setVisibility(View.GONE);
-        if (binding.clipPlaybackRetry.getVisibility() == View.VISIBLE) {
-            showStatus(R.string.feed_video_failed);
+        if (binding.clipPlaybackError.getVisibility() == View.VISIBLE) {
+            binding.clipStatus.setVisibility(View.GONE);
         } else if (message == 0) {
             binding.clipStatus.setVisibility(View.GONE);
         } else {
@@ -561,12 +662,17 @@ public final class ShortVideoFragment extends Fragment {
                 return;
             }
         }
-        if (paging && visible != null) showPagingStatus(R.string.short_video_paging_failed);
-        else clearClip(R.string.feed_error);
+        if (paging && binding.clipStage.getVisibility() == View.VISIBLE) {
+            showPagingStatus(R.string.short_video_paging_failed);
+            if (binding.clipPlaybackError.getVisibility() == View.VISIBLE) return;
+        } else {
+            clearClip(R.string.feed_error);
+        }
         showAction(R.string.action_retry, retry);
     }
 
     private void requireSignIn() {
+        cancelSelectionValidation();
         signedIn = false;
         clearClip(R.string.short_video_sign_in);
         showAction(R.string.action_sign_in, () -> {

@@ -94,8 +94,11 @@ public final class AuthRepositoryDeviceTokenTest {
         ArgumentCaptor<LogoutRequest> request = ArgumentCaptor.forClass(LogoutRequest.class);
         verify(authApi).logout(request.capture());
         Assert.assertEquals("refresh-fixture", request.getValue().getRefreshToken());
-        verify(tokenStore).clear();
-        verify(sessionEvents).emitLoggedOut();
+        // RxDataStore starts the update when clear() is invoked, before subscription.
+        InOrder order = inOrder(call, tokenStore, sessionEvents);
+        order.verify(call).execute();
+        order.verify(tokenStore).clear();
+        order.verify(sessionEvents).emitLoggedOut();
     }
 
     @Test

@@ -4,6 +4,9 @@ const utf8Encoder = new TextEncoder();
 
 const AUTH_TEXT = {
   vi: {
+    accountAccess: 'Tài khoản NexaChat',
+    authTabs: 'Đăng nhập và đăng ký',
+    methodTabs: 'Cách đăng ký',
     tabLogin: 'Đăng nhập',
     tabRegister: 'Đăng ký',
     signinTitle: 'Đăng nhập NexaChat',
@@ -80,6 +83,9 @@ const AUTH_TEXT = {
     errGooglePopupBlocked: 'Trình duyệt đang chặn cửa sổ bật lên. Hãy cho phép popup rồi thử lại.',
   },
   en: {
+    accountAccess: 'NexaChat account',
+    authTabs: 'Sign in and registration',
+    methodTabs: 'Registration method',
     tabLogin: 'Sign in',
     tabRegister: 'Create account',
     signinTitle: 'Sign in to NexaChat',
@@ -360,6 +366,7 @@ export function initSocialAuth({
 
     methodEmailBtn: $('reg-method-email'),
     methodPhoneBtn: $('reg-method-phone'),
+    emailPanel: $('reg-panel-email'),
     emailForm: $('reg-email-form'),
     emailStep1: $('reg-email-step1'),
     emailStep2: $('reg-email-step2'),
@@ -377,6 +384,7 @@ export function initSocialAuth({
     emailChangeBtn: $('reg-email-change'),
     emailStep2Status: $('reg-email-step2-status'),
 
+    phonePanel: $('reg-panel-phone'),
     phoneForm: $('reg-phone-form'),
     phoneName: $('reg-phone-name'),
     phoneNumber: $('reg-phone-number'),
@@ -477,27 +485,28 @@ export function initSocialAuth({
     }, 1000);
   };
 
+  const setTabSelected = (tab, selected) => {
+    tab?.setAttribute('aria-selected', String(selected));
+    tab?.setAttribute('tabindex', selected ? '0' : '-1');
+  };
+
   const renderMode = () => {
     const isLogin = mode === 'login';
     const isRegister = mode === 'register';
     const isReset = mode === 'reset';
 
     if (els.tabBar) els.tabBar.hidden = isReset;
-    if (els.tabLogin) els.tabLogin.setAttribute('aria-selected', String(isLogin));
-    if (els.tabRegister) els.tabRegister.setAttribute('aria-selected', String(isRegister));
+    setTabSelected(els.tabLogin, isLogin);
+    setTabSelected(els.tabRegister, isRegister);
 
     if (els.panelLogin) els.panelLogin.hidden = !isLogin;
     if (els.panelRegister) els.panelRegister.hidden = !isRegister;
     if (els.panelReset) els.panelReset.hidden = !isReset;
 
-    if (els.methodEmailBtn) {
-      els.methodEmailBtn.setAttribute('aria-selected', String(registerMethod === 'email'));
-    }
-    if (els.methodPhoneBtn) {
-      els.methodPhoneBtn.setAttribute('aria-selected', String(registerMethod === 'phone'));
-    }
-    if (els.emailForm) els.emailForm.hidden = registerMethod !== 'email';
-    if (els.phoneForm) els.phoneForm.hidden = registerMethod !== 'phone';
+    setTabSelected(els.methodEmailBtn, registerMethod === 'email');
+    setTabSelected(els.methodPhoneBtn, registerMethod === 'phone');
+    if (els.emailPanel) els.emailPanel.hidden = registerMethod !== 'email';
+    if (els.phonePanel) els.phonePanel.hidden = registerMethod !== 'phone';
 
     if (els.emailStep1) els.emailStep1.hidden = emailStep !== 1;
     if (els.emailStep2) els.emailStep2.hidden = emailStep !== 2;
@@ -515,10 +524,16 @@ export function initSocialAuth({
     if (focusTarget) focusTarget.focus();
   };
 
-  const switchRegisterMethod = (method, preserveDraft = false) => {
+  const registerFocusTarget = () => {
+    if (registerMethod === 'email') return emailStep === 2 ? els.emailCode : els.emailName;
+    if (els.phoneNumber && (!els.phoneName || els.phoneName.value.trim())) return els.phoneNumber;
+    return els.phoneName;
+  };
+
+  const switchRegisterMethod = (method, focusPanel = true) => {
     const prevMethod = registerMethod;
-    registerMethod = method === 'phone' ? 'phone' : 'email';
-    if (preserveDraft && prevMethod === 'email' && registerMethod === 'phone') {
+    registerMethod = method;
+    if (prevMethod === 'email' && method === 'phone') {
       if (els.phoneName && els.emailName && !els.phoneName.value) {
         els.phoneName.value = els.emailName.value;
       }
@@ -530,15 +545,29 @@ export function initSocialAuth({
       }
     }
     renderMode();
-    if (registerMethod === 'phone') {
-      if (els.phoneNumber && (!els.phoneName || els.phoneName.value.trim())) {
-        els.phoneNumber.focus();
-      } else {
-        els.phoneName?.focus();
-      }
-    } else {
-      (emailStep === 2 ? els.emailCode : els.emailName)?.focus();
-    }
+    if (focusPanel) registerFocusTarget()?.focus();
+  };
+
+  const bindTabs = (entries) => {
+    const tabs = entries.filter(([button]) => button);
+    tabs.forEach(([button, activate], index) => {
+      button.addEventListener('click', () => activate(true));
+      button.addEventListener('keydown', (event) => {
+        if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+        let nextIndex;
+        switch (event.key) {
+          case 'ArrowLeft': nextIndex = (index - 1 + tabs.length) % tabs.length; break;
+          case 'ArrowRight': nextIndex = (index + 1) % tabs.length; break;
+          case 'Home': nextIndex = 0; break;
+          case 'End': nextIndex = tabs.length - 1; break;
+          default: return;
+        }
+        event.preventDefault();
+        const [nextButton, activateNext] = tabs[nextIndex];
+        activateNext(false);
+        nextButton.focus();
+      });
+    });
   };
 
   const bindPasswordToggles = () => {
@@ -907,6 +936,9 @@ export function initSocialAuth({
     for (const node of doc.querySelectorAll('[data-auth-i18n]')) {
       node.textContent = t(node.dataset.authI18n);
     }
+    for (const node of doc.querySelectorAll('[data-auth-aria-label]')) {
+      node.setAttribute('aria-label', t(node.dataset.authAriaLabel));
+    }
     for (const node of doc.querySelectorAll('[data-auth-placeholder]')) {
       node.placeholder = t(node.dataset.authPlaceholder);
     }
@@ -927,8 +959,10 @@ export function initSocialAuth({
   }
 
   // Wire UI listeners cleanly (guard missing nodes if rendered in partial DOM)
-  els.tabLogin?.addEventListener('click', () => switchMode('login', $('login-identifier')));
-  els.tabRegister?.addEventListener('click', () => switchMode('register', registerMethod === 'phone' ? els.phoneName : els.emailName));
+  bindTabs([
+    [els.tabLogin, (focusPanel) => switchMode('login', focusPanel && $('login-identifier'))],
+    [els.tabRegister, (focusPanel) => switchMode('register', focusPanel && registerFocusTarget())],
+  ]);
   els.forgotLink?.addEventListener('click', () => {
     const prefill = $('login-identifier')?.value?.trim();
     if (prefill && els.resetIdentifier && !els.resetIdentifier.value) {
@@ -940,8 +974,10 @@ export function initSocialAuth({
   });
   els.resetBackLogin?.addEventListener('click', () => switchMode('login', $('login-identifier')));
 
-  els.methodEmailBtn?.addEventListener('click', () => switchRegisterMethod('email'));
-  els.methodPhoneBtn?.addEventListener('click', () => switchRegisterMethod('phone', true));
+  bindTabs([
+    [els.methodEmailBtn, (focusPanel) => switchRegisterMethod('email', focusPanel)],
+    [els.methodPhoneBtn, (focusPanel) => switchRegisterMethod('phone', focusPanel)],
+  ]);
   els.emailSendBtn?.addEventListener('click', () => void handleRequestEmailCode());
   els.emailForm?.addEventListener('submit', (e) => void handleSubmitEmailRegister(e));
   els.emailResendBtn?.addEventListener('click', () => void handleResendEmailCode());
@@ -952,7 +988,7 @@ export function initSocialAuth({
     renderMode();
     els.emailAddress?.focus();
   });
-  els.mailFallbackBtn?.addEventListener('click', () => switchRegisterMethod('phone', true));
+  els.mailFallbackBtn?.addEventListener('click', () => switchRegisterMethod('phone'));
   els.phoneForm?.addEventListener('submit', (e) => void handleSubmitPhoneRegister(e));
 
   els.resetSendBtn?.addEventListener('click', () => void handleResetSend());

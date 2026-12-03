@@ -605,6 +605,12 @@ public final class ChatViewModel extends ViewModel {
                     updateUiState(state -> state.withError(error));
                 },
                         this::surfaceStreamFailure));
+        disposables.add(messageRepository.getSendValidationFailures()
+                .filter(failure -> conversationId.equals(failure.conversationId()))
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(failure -> updateUiState(state ->
+                                state.withSendValidationFailure(failure.clientMessageId())),
+                        this::surfaceStreamFailure));
         disposables.add(messageRepository.getTypingEvents()
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
@@ -1561,10 +1567,11 @@ public final class ChatViewModel extends ViewModel {
             // guards the chat-error retry path reaching the same refusal.
             return;
         }
+        clearUiError(ErrorOperation.SEND, null, clientMessageId);
         disposables.add(messageRepository.retry(clientMessageId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> clearUiError(ErrorOperation.SEND, null, clientMessageId),
+                .subscribe(() -> {},
                         error -> updateUiState(state -> state.withSendError(
                                 toApiError(error), clientMessageId))));
     }
@@ -2688,10 +2695,25 @@ public final class ChatViewModel extends ViewModel {
             List<ChatMessage> pending = nextMessages.stream()
                     .filter(message -> message.getStatus() != DeliveryStatus.SENT)
                     .collect(java.util.stream.Collectors.toList());
+            ChatError nextError = chatError;
+            if (chatError != null && chatError.getOperation() == ErrorOperation.SEND
+                    && hasAcknowledgedMessage(nextMessages, chatError.getClientMessageId())) {
+                nextError = null;
+            }
             return copy(loading, nextMessages, pending, input, peerTyping, peerName, group,
-                    canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
+                    canPin, connected, hasMore, nextError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
+        }
+
+        private static boolean hasAcknowledgedMessage(
+                List<ChatMessage> messages, @Nullable String clientMessageId) {
+            return clientMessageId != null && messages.stream().anyMatch(message ->
+                    message.getMine() && clientMessageId.equals(message.getClientMessageId())
+                            && switch (message.getStatus()) {
+                                case SENT, DELIVERED, READ -> true;
+                                case SENDING, FAILED -> false;
+                            });
         }
 
         private UiState withConversation(ConversationSummary conversation) {
@@ -2759,6 +2781,12 @@ public final class ChatViewModel extends ViewModel {
 
         private UiState withSendError(ApiError nextError, @Nullable String clientMessageId) {
             return withChatError(new ChatError(nextError, ErrorOperation.SEND, null, clientMessageId));
+        }
+
+        private UiState withSendValidationFailure(String clientMessageId) {
+            return hasAcknowledgedMessage(messages, clientMessageId) ? this
+                    : withSendError(new ApiError.Unknown(MessageRepository.ERROR_VALIDATION_FAILED),
+                            clientMessageId);
         }
 
         private UiState withChatError(@Nullable ChatError nextChatError) {

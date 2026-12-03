@@ -470,7 +470,7 @@
     <string name="mention_limit_exceeded">Mention up to 20 people per message. Message text was cleared.</string>
     <string name="message_mentions_you">You were mentioned.</string>
     <string name="message_has_mentions">This message includes mentions.</string>
-    <string name="error_mention_validation">The mentions in this message are no longer valid. Review them and try again.</string>
+    <string name="error_message_validation">The content isn’t valid. Check it and try again.</string>
     <string name="error_mention_not_admin">Only group admins can mention everyone.</string>
 
     <!-- Group board, reminders and polls -->

@@ -1,6 +1,7 @@
 package com.nexachat.feature.feed;
 
 import android.content.Context;
+import android.os.SystemClock;
 import android.view.View;
 import android.widget.ImageButton;
 import android.widget.ProgressBar;
@@ -13,12 +14,15 @@ import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
 import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
+import androidx.media3.common.Timeline;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.exoplayer.ExoPlayer;
+import androidx.media3.exoplayer.analytics.AnalyticsListener;
 import androidx.media3.exoplayer.source.DefaultMediaSourceFactory;
 import androidx.media3.ui.PlayerView;
 import com.google.android.material.button.MaterialButton;
 import com.nexachat.R;
+import java.util.function.Consumer;
 import okhttp3.OkHttpClient;
 
 /**
@@ -55,8 +59,9 @@ public final class FeedVideoController {
 
     interface PlayerGateway {
         @Nullable Player asMedia3Player();
-        void setMediaUrl(@NonNull String url);
-        void setVolume(float volume);
+        void setMediaUrl(@NonNull String url, @NonNull String mediaId);
+        void setFirstFrameListener(@NonNull Consumer<String> listener);
+        void setMuted(boolean muted);
         void setPlayWhenReady(boolean playWhenReady);
         void prepare();
         void play();
@@ -82,11 +87,14 @@ public final class FeedVideoController {
     private final PlayerFactory playerFactory;
     @Nullable private PlayerGateway player;
     @Nullable private String activePostId;
+    @Nullable private String activeMediaId;
     @Nullable private ActiveSlot activeSlot;
     @Nullable private MediaAccessListener mediaAccessListener;
     @Nullable private View tapToPauseSurface;
     private boolean muted;
     private boolean hasError;
+    private long playbackGeneration;
+    private boolean renderedFirstFrame;
 
     public FeedVideoController(@NonNull Context context, @NonNull OkHttpClient okHttpClient) {
         this(context.getApplicationContext(), createExoPlayerFactory(context.getApplicationContext(), okHttpClient));
@@ -110,7 +118,7 @@ public final class FeedVideoController {
                     .build();
             ExoPlayer exoPlayer = new ExoPlayer.Builder(appContext)
                     .setMediaSourceFactory(new DefaultMediaSourceFactory(dataSourceFactory))
-                    .setAudioAttributes(audioAttributes, true)
+                    .setAudioAttributes(audioAttributes, false)
                     .build();
             exoPlayer.addListener(listener);
             return new ExoPlayerGateway(exoPlayer);
@@ -119,14 +127,38 @@ public final class FeedVideoController {
 
     private static final class ExoPlayerGateway implements PlayerGateway {
         private final ExoPlayer exoPlayer;
+        private long mediaSelectedAtMs;
 
         ExoPlayerGateway(ExoPlayer exoPlayer) {
             this.exoPlayer = exoPlayer;
         }
 
         @Override public Player asMedia3Player() { return exoPlayer; }
-        @Override public void setMediaUrl(@NonNull String url) { exoPlayer.setMediaItem(MediaItem.fromUri(url)); }
-        @Override public void setVolume(float volume) { exoPlayer.setVolume(volume); }
+        @Override public void setMediaUrl(@NonNull String url, @NonNull String mediaId) {
+            mediaSelectedAtMs = SystemClock.elapsedRealtime();
+            exoPlayer.setMediaItem(new MediaItem.Builder().setUri(url).setMediaId(mediaId).build());
+        }
+        @Override public void setFirstFrameListener(@NonNull Consumer<String> listener) {
+            exoPlayer.addAnalyticsListener(new AnalyticsListener() {
+                @Override public void onRenderedFirstFrame(@NonNull EventTime time, @NonNull Object output,
+                                                           long renderTimeMs) {
+                    // Analytics may fall back to the current timeline for an untracked old renderer event.
+                    if (time.mediaPeriodId == null || renderTimeMs < mediaSelectedAtMs
+                            || time.windowIndex < 0 || time.windowIndex >= time.timeline.getWindowCount()) return;
+                    listener.accept(time.timeline.getWindow(time.windowIndex, new Timeline.Window()).mediaItem.mediaId);
+                }
+            });
+        }
+        @Override public void setMuted(boolean muted) {
+            // A silent autoplay must not interrupt audio from another app.
+            if (muted) {
+                exoPlayer.setVolume(0f);
+            }
+            exoPlayer.setAudioAttributes(exoPlayer.getAudioAttributes(), !muted);
+            if (!muted) {
+                exoPlayer.setVolume(1f);
+            }
+        }
         @Override public void setPlayWhenReady(boolean playWhenReady) { exoPlayer.setPlayWhenReady(playWhenReady); }
         @Override public void prepare() { exoPlayer.prepare(); }
         @Override public void play() { exoPlayer.play(); }
@@ -160,13 +192,15 @@ public final class FeedVideoController {
             playerView.setPlayer(player.asMedia3Player());
             syncActiveUi();
         } else {
-            if (activeSlot != null && activeSlot.holderKey == holderKey) {
+            boolean waitingOnSameSurface = tapToPauseSurface == container && activePostId == null
+                    && activeSlot != null && activeSlot.playerView == playerView;
+            if (!waitingOnSameSurface && activeSlot != null && activeSlot.holderKey == holderKey) {
                 if (player != null) {
                     player.pause();
                 }
                 activeSlot = null;
             }
-            playerView.setPlayer(null);
+            if (!waitingOnSameSurface) playerView.setPlayer(null);
             renderIdleUi(playPause, mute, buffering, errorOverlay);
         }
 
@@ -209,7 +243,19 @@ public final class FeedVideoController {
             player.clearMediaItems();
         }
         activePostId = null;
+        activeMediaId = null;
         hasError = false;
+    }
+
+    /** Drop the old short while retaining its player view and surface for the next authorized item. */
+    void prepareForNextShort() {
+        if (activePostId == null || player == null) return;
+        activePostId = null;
+        activeMediaId = null;
+        hasError = false;
+        player.pause();
+        player.stop();
+        player.clearMediaItems();
     }
 
     public void pause() {
@@ -229,6 +275,7 @@ public final class FeedVideoController {
             player = null;
         }
         activePostId = null;
+        activeMediaId = null;
         hasError = false;
     }
 
@@ -272,11 +319,14 @@ public final class FeedVideoController {
         }
         PlayerGateway exo = ensurePlayer();
         activePostId = postId;
+        String mediaId = Long.toString(++playbackGeneration);
+        activeMediaId = mediaId;
+        renderedFirstFrame = false;
         hasError = false;
         activeSlot = new ActiveSlot(holderKey, playerView, playPause, mute, buffering, errorOverlay);
         playerView.setPlayer(exo.asMedia3Player());
-        exo.setVolume(muted ? 0f : 1f);
-        exo.setMediaUrl(absoluteUrl);
+        exo.setMuted(muted);
+        exo.setMediaUrl(absoluteUrl, mediaId);
         exo.setPlayWhenReady(true);
         exo.prepare();
         syncActiveUi();
@@ -290,7 +340,7 @@ public final class FeedVideoController {
     public void setMuted(boolean enabled) {
         muted = enabled;
         if (player != null) {
-            player.setVolume(muted ? 0f : 1f);
+            player.setMuted(muted);
         }
     }
 
@@ -314,9 +364,6 @@ public final class FeedVideoController {
                     hasError = false;
                 }
                 syncActiveUi();
-                if (playbackState == Player.STATE_READY && mediaAccessListener != null && activePostId != null) {
-                    mediaAccessListener.onMediaReady(activePostId);
-                }
             }
 
             @Override
@@ -338,17 +385,26 @@ public final class FeedVideoController {
                 mediaAccessListener.onMediaError(activePostId, false);
             }
         });
+        if (mediaAccessListener != null) {
+            created.setFirstFrameListener(mediaId -> {
+                if (activePostId == null || !mediaId.equals(activeMediaId) || renderedFirstFrame || hasError) return;
+                renderedFirstFrame = true;
+                syncActiveUi();
+                mediaAccessListener.onMediaReady(activePostId);
+            });
+        }
         player = created;
         return created;
     }
 
     private void syncActiveUi() {
-        if (activeSlot == null || player == null) {
+        if (activeSlot == null || activePostId == null || player == null) {
             return;
         }
         int state = player.getPlaybackState();
         boolean playing = player.isPlaying();
-        boolean showBuffering = !hasError && state == Player.STATE_BUFFERING;
+        boolean waitingForFrame = mediaAccessListener != null && !renderedFirstFrame && state == Player.STATE_READY;
+        boolean showBuffering = !hasError && (state == Player.STATE_BUFFERING || waitingForFrame);
         activeSlot.errorOverlay.setVisibility(hasError ? View.VISIBLE : View.GONE);
         activeSlot.buffering.setVisibility(showBuffering ? View.VISIBLE : View.GONE);
         boolean hideCenterControl = hasError || showBuffering || (tapToPauseSurface != null && playing);

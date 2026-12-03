@@ -1,6 +1,8 @@
 package com.nexachat.data;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertTrue;
 
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.observers.TestObserver;
@@ -11,6 +13,24 @@ import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Test;
 
 public final class SessionOperationTrackerTest {
+    @Test
+    public void releasingAnOperationDuringLogoutCannotAuthorizeItsWaitingContinuation() {
+        SessionOperationTracker tracker = new SessionOperationTracker();
+        long original = tracker.currentGeneration();
+        AtomicInteger accepted = new AtomicInteger();
+        tracker.track(Completable.never().doFinally(() -> {
+            if (tracker.isCurrent(original)) accepted.incrementAndGet();
+        })).test();
+
+        assertTrue(tracker.isCurrent(original));
+        long next = tracker.invalidate();
+        assertEquals(0, accepted.get());
+        assertFalse(tracker.isCurrent(next));
+        assertTrue(tracker.activate(next));
+        assertFalse(tracker.isCurrent(original));
+        assertTrue(tracker.isCurrent(next));
+    }
+
     @Test
     public void delayedAccountAResponseCannotWriteAfterAccountBCanStart() {
         SessionOperationTracker tracker = new SessionOperationTracker();

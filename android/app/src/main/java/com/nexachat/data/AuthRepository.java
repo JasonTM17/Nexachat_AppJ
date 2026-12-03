@@ -382,7 +382,7 @@ public final class AuthRepository {
                             .andThen(clearAndFinishLogout(deviceTokenRegistrationManager.onLogout()
                                     .onErrorComplete()
                                     .andThen(revoke)
-                                    .andThen(tokenStore.clear())
+                                    .andThen(clearTokensAfterRevocation())
                                     .andThen(Completable.fromAction(sessionEvents::emitLoggedOut))))
                             .andThen(Single.<Result<Unit>>fromCallable(
                                     () -> new Result.Success<>(Unit.INSTANCE)));
@@ -407,12 +407,17 @@ public final class AuthRepository {
                                         })
                                         .doOnError(ignored -> markRemoteRevocationUnconfirmed())
                                         .ignoreElement().onErrorComplete())
-                                .andThen(tokenStore.clear())
+                                .andThen(clearTokensAfterRevocation())
                                 .andThen(Completable.fromAction(sessionEvents::emitLoggedOut)), true))
                         .andThen(Single.<Result<Unit>>fromCallable(
                                 () -> new Result.Success<>(Unit.INSTANCE)))
                 )
                 .subscribeOn(Schedulers.io());
+    }
+
+    private Completable clearTokensAfterRevocation() {
+        // RxDataStore starts updates when invoked. Defer clearing until revocation has used the stored bearer.
+        return Completable.defer(tokenStore::clear);
     }
 
     private void markRemoteRevocationUnconfirmed() {

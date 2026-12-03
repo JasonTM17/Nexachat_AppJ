@@ -193,10 +193,12 @@
         </FrameLayout>
 
         <HorizontalScrollView
+            android:id="@+id/postReactionStrip"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_sm"
-            android:scrollbars="none">
+            android:scrollbars="none"
+            android:visibility="gone">
 
             <LinearLayout
                 android:id="@+id/postReactions"
