@@ -319,10 +319,10 @@ When the feature flags are explicitly turned on, the following data reaches Fire
   Room database, including the outbox and offline outbox, clears the OkHttp/Glide/media
   caches, clears the pending device-unregister residue, and then clears the session
   tokens before returning to Login (`data/AuthRepository.java`; `core/media/MediaCacheCleaner.java`).
-- Ordinary logout (and logout-all) still does **not** clear the media caches in
-  `cacheDir`; downloaded attachments, thumbnails and HTTP cache entries can
-  outlive logout until Android evicts the cache or the user clears app data.
-  This is a product/privacy decision, not an implemented wipe.
+- Ordinary logout and logout-all remove decrypted attachment working copies and
+  attempt to revoke their FileProvider read grants. Encrypted attachment downloads and
+  thumbnails remain cached until Android evicts them or the user clears app data.
+  A viewer that already opened or copied a file can retain the data it received.
 - Uninstalling the app or clearing app data is the complete local wipe for a user
   who does not delete the account. Account deletion also wipes the app's local
   data as described above.
@@ -515,9 +515,9 @@ These are owner decisions; do not infer them from code:
     (`data/AttachmentRepository.java:132-135`), and the avatar path and video
     attachments store the selected file without a scrubber. Decide whether to
     scrub them or disclose the residual risk.
-12. **Post-logout media cache** — ordinary logout still does not evict
-    downloaded attachments and image caches; account deletion does. Decide
-    whether ordinary logout must also wipe them.
+12. **Post-logout media cache** — logout clears decrypted attachment working
+    copies. Encrypted attachment downloads and image caches can still outlive
+    logout. Account deletion clears both caches.
 13. **App Links / Play signing** — the release App Links fingerprint must match
     the Play App Signing certificate; this is tracked in
     `docs/quality/known-limitations.md:53` and is outside the Data safety form.

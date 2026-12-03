@@ -1,12 +1,14 @@
 package com.nexachat.data;
 
 import android.content.Context;
+import android.content.Intent;
 import android.database.Cursor;
 import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import android.provider.OpenableColumns;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.content.FileProvider;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.database.OutboxDao;
@@ -45,6 +47,7 @@ import javax.inject.Singleton;
 import okhttp3.MediaType;
 import okhttp3.MultipartBody;
 import okhttp3.RequestBody;
+import okhttp3.ResponseBody;
 
 /**
  * Attachment transport boundary: multipart upload with live progress and
@@ -108,11 +111,15 @@ public final class AttachmentRepository {
     private static final int READ_BUFFER = 64 * 1024;
     private static final String DEFAULT_FILENAME = "attachment";
     private static final int MAX_NAME_LENGTH = 80;
+    private static final long MAX_CIPHERTEXT_BYTES = MAX_DOWNLOAD_BYTES
+            + EncryptedAttachmentStore.IV_LENGTH + EncryptedAttachmentStore.GCM_TAG_BITS / Byte.SIZE;
 
     private final AttachmentApi attachmentApi;
     private final Context context;
     private final ImageCompressor imageCompressor;
     private final EncryptedAttachmentStore attachmentStore;
+    private final SessionOperationTracker sessionOperations;
+    private final Object workingCopiesLock = new Object();
     private final Object stagedUploadsLock = new Object();
     private final Set<File> activeUploadCopies = new HashSet<>();
 
@@ -120,6 +127,14 @@ public final class AttachmentRepository {
     public AttachmentRepository(
             @NonNull AttachmentApi attachmentApi,
             @ApplicationContext @NonNull Context context,
+            @NonNull ImageCompressor imageCompressor,
+            @NonNull SessionOperationTracker sessionOperations) {
+        this(attachmentApi, context, imageCompressor, new EncryptedAttachmentStore(), sessionOperations);
+    }
+
+    public AttachmentRepository(
+            @NonNull AttachmentApi attachmentApi,
+            @NonNull Context context,
             @NonNull ImageCompressor imageCompressor) {
         this(attachmentApi, context, imageCompressor, new EncryptedAttachmentStore());
     }
@@ -129,10 +144,20 @@ public final class AttachmentRepository {
             @ApplicationContext @NonNull Context context,
             @NonNull ImageCompressor imageCompressor,
             @NonNull EncryptedAttachmentStore attachmentStore) {
+        this(attachmentApi, context, imageCompressor, attachmentStore, new SessionOperationTracker());
+    }
+
+    AttachmentRepository(
+            @NonNull AttachmentApi attachmentApi,
+            @NonNull Context context,
+            @NonNull ImageCompressor imageCompressor,
+            @NonNull EncryptedAttachmentStore attachmentStore,
+            @NonNull SessionOperationTracker sessionOperations) {
         this.attachmentApi = Objects.requireNonNull(attachmentApi, "attachmentApi");
         this.context = Objects.requireNonNull(context, "context");
         this.imageCompressor = Objects.requireNonNull(imageCompressor, "imageCompressor");
         this.attachmentStore = Objects.requireNonNull(attachmentStore, "attachmentStore");
+        this.sessionOperations = Objects.requireNonNull(sessionOperations, "sessionOperations");
     }
 
     public AttachmentRepository(
@@ -368,23 +393,29 @@ public final class AttachmentRepository {
     public Single<Result<File>> downloadToCache(
             @NonNull String attachmentId,
             @Nullable String displayName) {
-        return Single.defer(() -> ApiResult.safeApiCall(attachmentApi.content(attachmentId))
-                    .map(result -> {
-                        if (result instanceof ApiResult.Success<?> success) {
-                            return saveBodyToCache((okhttp3.ResponseBody) success.getBody(),
-                                    attachmentId, displayName);
-                        }
-                        if (result instanceof ApiResult.NetworkError<?>) {
-                            // Offline or server unreachable: fall back to the local
-                            // encrypted store so re-viewing an attachment still works.
-                            Result<File> local = readLocalCopy(attachmentId, displayName);
-                            if (local != null) {
-                                return local;
-                            }
-                        }
-                        return attachmentFailure(result);
-                    }))
-                .subscribeOn(Schedulers.io());
+        long generation = sessionOperations.currentGeneration();
+        return Single.defer(() -> {
+            if (!sessionOperations.isCurrent(generation)) {
+                return Single.just(changedSession());
+            }
+            File encrypted = new File(MediaCacheConfig.attachmentDirectory(cacheDir()),
+                    cacheFileName(attachmentId, displayName));
+            return ApiResult.safeApiCall(attachmentApi.content(attachmentId)).<Result<File>>map(result -> {
+                if (result instanceof ApiResult.Success<?> success) {
+                    return success.getBody() instanceof ResponseBody body
+                            ? saveBodyToCache(body, encrypted, generation)
+                            : Result.failure(new ApiError.Network());
+                }
+                if (!sessionOperations.isCurrent(generation)) {
+                    return changedSession();
+                }
+                if (result instanceof ApiResult.NetworkError<?> && encrypted.isFile()) {
+                    // Re-view the locally encrypted copy when the network is unavailable.
+                    return decryptWorkingCopy(encrypted, generation);
+                }
+                return attachmentFailure(result);
+            });
+        }).subscribeOn(Schedulers.io());
     }
 
     private void emitFailure(
@@ -398,68 +429,108 @@ public final class AttachmentRepository {
      * Persists the response body as an AES/GCM-encrypted file under
      * {@code cacheDir/attachments} (keystore key, {@link EncryptedAttachmentStore})
      * and returns a decrypted working copy under {@code cacheDir/attachments-open}
-     * for viewers and share intents. The working copy is transient — wiped on app
-     * start and on account deletion — so cold at-rest storage holds ciphertext only.
+     * for viewers and share intents. The working copy is cleared at account boundaries
+     * and startup. The ciphertext remains available for offline viewing.
      *
      * <p>The download is capped at {@link #MAX_DOWNLOAD_BYTES}: a body that exceeds
      * it (declared up front or observed mid-stream) aborts, deletes the partial
-     * file, and fails with {@link #ERROR_TOO_LARGE}.
+     * file, and fails with {@link #ERROR_TOO_LARGE}. Network and ciphertext writes
+     * stay outside the lock used to publish and clear working copies.
      */
     @NonNull
     private Result<File> saveBodyToCache(
-            @NonNull okhttp3.ResponseBody body,
-            @NonNull String attachmentId,
-            @Nullable String displayName) {
-        if (body.contentLength() > MAX_DOWNLOAD_BYTES) {
-            return Result.failure(new ApiError.Unknown(ERROR_TOO_LARGE));
-        }
-        File storeDir = MediaCacheConfig.attachmentDirectory(cacheDir());
-        storeDir.mkdirs();
-        File encrypted = new File(storeDir, cacheFileName(attachmentId, displayName));
-        try (InputStream input = body.byteStream()) {
-            attachmentStore.writeEncrypted(encrypted, input, MAX_DOWNLOAD_BYTES);
+            @NonNull ResponseBody body, @NonNull File encrypted, long generation) {
+        File partial = null;
+        try (body) {
+            if (!sessionOperations.isCurrent(generation)) {
+                return changedSession();
+            }
+            if (body.contentLength() > MAX_DOWNLOAD_BYTES) {
+                return Result.failure(new ApiError.Unknown(ERROR_TOO_LARGE));
+            }
+            File storeDir = MediaCacheConfig.attachmentDirectory(cacheDir());
+            storeDir.mkdirs();
+            partial = File.createTempFile("download-", ".part", storeDir);
+            attachmentStore.writeEncrypted(partial, body.byteStream(), MAX_DOWNLOAD_BYTES);
+            if (!sessionOperations.isCurrent(generation)) {
+                return changedSession();
+            }
+            Files.move(partial.toPath(), encrypted.toPath(),
+                    StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
         } catch (EncryptedAttachmentStore.OversizeException exception) {
-            //noinspection ResultOfMethodCallIgnored
-            encrypted.delete();
             return Result.failure(new ApiError.Unknown(ERROR_TOO_LARGE));
         } catch (IOException | RuntimeException exception) {
-            // Never leave a truncated file that media viewers could open.
-            //noinspection ResultOfMethodCallIgnored
-            encrypted.delete();
-            return Result.failure(new ApiError.Network(exception.getMessage()));
+            return Result.failure(new ApiError.Network());
+        } finally {
+            deleteTemporaryAttachment(partial);
         }
-        return decryptWorkingCopy(encrypted, attachmentId, displayName);
-    }
-
-    /** Decrypts the local encrypted copy, or {@code null} when none exists. */
-    @Nullable
-    private Result<File> readLocalCopy(
-            @NonNull String attachmentId,
-            @Nullable String displayName) {
-        File encrypted = new File(MediaCacheConfig.attachmentDirectory(cacheDir()),
-                cacheFileName(attachmentId, displayName));
-        if (!encrypted.isFile()) {
-            return null;
-        }
-        return decryptWorkingCopy(encrypted, attachmentId, displayName);
+        return decryptWorkingCopy(encrypted, generation);
     }
 
     @NonNull
-    private Result<File> decryptWorkingCopy(
-            @NonNull File encrypted,
-            @NonNull String attachmentId,
-            @Nullable String displayName) {
-        File transientDir = MediaCacheConfig.transientAttachmentDirectory(cacheDir());
-        transientDir.mkdirs();
-        File working = new File(transientDir, cacheFileName(attachmentId, displayName));
-        try {
-            attachmentStore.decryptTo(encrypted, working);
-            return new Result.Success<>(working);
-        } catch (IOException | RuntimeException exception) {
-            //noinspection ResultOfMethodCallIgnored
-            working.delete();
-            return Result.failure(new ApiError.Network(exception.getMessage()));
+    private Result<File> decryptWorkingCopy(@NonNull File encrypted, long generation) {
+        synchronized (workingCopiesLock) {
+            if (!sessionOperations.isCurrent(generation)) {
+                return changedSession();
+            }
+            File partial = null;
+            try {
+                // The only bulk I/O under this lock is one local decrypt of at most 25 MiB.
+                if (Files.size(encrypted.toPath()) > MAX_CIPHERTEXT_BYTES) {
+                    return Result.failure(new ApiError.Unknown(ERROR_TOO_LARGE));
+                }
+                File transientDir = MediaCacheConfig.transientAttachmentDirectory(cacheDir());
+                transientDir.mkdirs();
+                partial = File.createTempFile("open-", ".part", transientDir);
+                attachmentStore.decryptTo(encrypted, partial);
+                if (!sessionOperations.isCurrent(generation)) {
+                    return changedSession();
+                }
+                File working = new File(transientDir, encrypted.getName());
+                Files.move(partial.toPath(), working.toPath(),
+                        StandardCopyOption.ATOMIC_MOVE, StandardCopyOption.REPLACE_EXISTING);
+                return sessionOperations.isCurrent(generation)
+                        ? new Result.Success<>(working) : changedSession();
+            } catch (IOException | RuntimeException exception) {
+                return Result.failure(new ApiError.Network());
+            } finally {
+                deleteTemporaryAttachment(partial);
+            }
         }
+    }
+
+    /** Called after the old session is invalidated and before the next one can publish. */
+    void clearWorkingCopies() {
+        synchronized (workingCopiesLock) {
+            File transientDir = MediaCacheConfig.transientAttachmentDirectory(cacheDir());
+            File[] copies = transientDir.listFiles();
+            if (copies != null) {
+                for (File copy : copies) {
+                    try {
+                        Uri uri = FileProvider.getUriForFile(context, context.getPackageName() + ".fileprovider", copy);
+                        context.revokeUriPermission(uri, Intent.FLAG_GRANT_READ_URI_PERMISSION);
+                    } catch (RuntimeException exception) {
+                        LOGGER.fine("Could not revoke a working attachment grant");
+                    }
+                    deleteTemporaryAttachment(copy);
+                }
+            }
+            deleteTemporaryAttachment(transientDir);
+        }
+    }
+
+    private static void deleteTemporaryAttachment(@Nullable File file) {
+        if (file == null) return;
+        try {
+            Files.deleteIfExists(file.toPath());
+        } catch (IOException | SecurityException exception) {
+            LOGGER.warning("Could not remove a temporary attachment");
+        }
+    }
+
+    @NonNull
+    private static Result<File> changedSession() {
+        return Result.failure(new ApiError.Unknown("ATTACHMENT_SESSION_CHANGED"));
     }
 
     @NonNull

@@ -22,11 +22,15 @@ import android.net.Uri;
 import android.os.ParcelFileDescriptor;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.crypto.E2eeSession;
+import com.nexachat.core.database.AppDatabase;
+import com.nexachat.core.database.OutboxDao;
 import com.nexachat.core.media.EncryptedAttachmentStore;
 import com.nexachat.core.media.ImageCompressor;
 import com.nexachat.core.media.MediaCacheConfig;
 import com.nexachat.core.network.AttachmentApi;
 import com.nexachat.core.network.dto.AttachmentDto;
+import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.subscribers.TestSubscriber;
 import java.io.ByteArrayInputStream;
 import java.io.File;
@@ -36,6 +40,7 @@ import java.nio.file.Files;
 import java.nio.charset.StandardCharsets;
 import java.util.Arrays;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
@@ -72,6 +77,7 @@ public final class AttachmentRepositoryTest {
     private final Uri uri = mock(Uri.class);
 
     private AttachmentRepository repository;
+    private ImageCompressor compressor;
     private SecretKey storeKey;
 
     private final AttachmentDto dto = new AttachmentDto("att-1", "pic.png", "image/png", 4L);
@@ -79,8 +85,7 @@ public final class AttachmentRepositoryTest {
     @Before
     public void setUp() throws Exception {
         File temporaryDirectory = Files.createTempDirectory("nexa-image-test").toFile();
-        ImageCompressor compressor = new ImageCompressor(
-                new FailingImageBackend(), temporaryDirectory);
+        compressor = new ImageCompressor(new FailingImageBackend(), temporaryDirectory);
         KeyGenerator generator = KeyGenerator.getInstance("AES");
         generator.init(256);
         storeKey = generator.generateKey();
@@ -482,6 +487,96 @@ public final class AttachmentRepositoryTest {
         assertEquals(EncryptedAttachmentStore.IV_LENGTH + payload.length + 16, stored.length);
         assertFalse(Arrays.equals(payload,
                 Arrays.copyOfRange(stored, EncryptedAttachmentStore.IV_LENGTH, stored.length)));
+    }
+
+    @Test
+    public void logoutDeletesDecryptedCopiesButPreservesEncryptedCache() throws Exception {
+        byte[] payload = "first-account-attachment".getBytes(StandardCharsets.UTF_8);
+        File cacheDir = Files.createTempDirectory("nexa-attachment-logout").toFile();
+        AccountDataCleaner cleaner = attachmentAccountCleaner(cacheDir, new SessionOperationTracker());
+        Call<ResponseBody> call = mock(Call.class);
+        when(attachmentApi.content("att-1")).thenReturn(call);
+        when(call.execute()).thenReturn(Response.success(body(payload.length, payload)));
+
+        Result<File> result = awaitDownload(repository.downloadToCache("att-1", "private.bin"));
+        assertTrue(result instanceof Result.Success<?>);
+        File working = (File) ((Result.Success<?>) result).getValue();
+        File encrypted = new File(MediaCacheConfig.attachmentDirectory(cacheDir), working.getName());
+        assertArrayEquals(payload, Files.readAllBytes(working.toPath()));
+        byte[] ciphertext = Files.readAllBytes(encrypted.toPath());
+
+        cleaner.clearForLogout(Completable.complete()).test()
+                .awaitDone(5, TimeUnit.SECONDS).assertComplete().assertNoErrors();
+
+        assertFalse("A decrypted copy survived sign-out", working.exists());
+        assertArrayEquals(ciphertext, Files.readAllBytes(encrypted.toPath()));
+    }
+
+    @Test
+    public void responseFromPreviousSessionCannotCreateADecryptedCopyAfterAccountSwitch()
+            throws Exception {
+        byte[] oldPayload = "first-account-attachment".getBytes(StandardCharsets.UTF_8);
+        byte[] newPayload = "second-account-attachment".getBytes(StandardCharsets.UTF_8);
+        File cacheDir = Files.createTempDirectory("nexa-attachment-switch").toFile();
+        SessionOperationTracker tracker = new SessionOperationTracker();
+        AccountDataCleaner cleaner = attachmentAccountCleaner(cacheDir, tracker);
+        CountDownLatch oldCallStarted = new CountDownLatch(1);
+        CountDownLatch releaseOldResponse = new CountDownLatch(1);
+        CountDownLatch oldResponseReturned = new CountDownLatch(1);
+        Call<ResponseBody> oldCall = mock(Call.class);
+        when(attachmentApi.content("att-a")).thenReturn(oldCall);
+        when(oldCall.execute()).thenAnswer(ignored -> {
+            oldCallStarted.countDown();
+            if (!releaseOldResponse.await(20, TimeUnit.SECONDS)) {
+                throw new IOException("The delayed attachment fixture was not released");
+            }
+            Response<ResponseBody> response = Response.success(body(oldPayload.length, oldPayload));
+            oldResponseReturned.countDown();
+            return response;
+        });
+        Call<ResponseBody> newCall = mock(Call.class);
+        when(attachmentApi.content("att-b")).thenReturn(newCall);
+        when(newCall.execute()).thenReturn(Response.success(body(newPayload.length, newPayload)));
+
+        var oldDownload = repository.downloadToCache("att-a", "private-a.bin").test();
+        try {
+            assertTrue("The old account did not enter the content request",
+                    oldCallStarted.await(5, TimeUnit.SECONDS));
+            cleaner.clearForLogout(Completable.complete()).test()
+                    .awaitDone(5, TimeUnit.SECONDS).assertComplete().assertNoErrors();
+            cleaner.startSession(Completable.complete(), Completable.complete()).test()
+                    .awaitDone(5, TimeUnit.SECONDS).assertComplete().assertNoErrors();
+
+            Result<File> current = awaitDownload(repository.downloadToCache("att-b", "private-b.bin"));
+            assertTrue(current instanceof Result.Success<?>);
+            File currentWorking = (File) ((Result.Success<?>) current).getValue();
+            assertArrayEquals(newPayload, Files.readAllBytes(currentWorking.toPath()));
+        } finally {
+            releaseOldResponse.countDown();
+        }
+
+        oldDownload.awaitDone(5, TimeUnit.SECONDS).assertComplete().assertNoErrors();
+        assertEquals("The mock must return a successful old HTTP response", 0L, oldResponseReturned.getCount());
+        oldDownload.assertValue(result -> result instanceof Result.Failure<?>);
+        File transientDir = MediaCacheConfig.transientAttachmentDirectory(cacheDir);
+        assertFalse("The obsolete response created a decrypted copy in the new session",
+                new File(transientDir, "att-a-private-a.bin").exists());
+    }
+
+    private AccountDataCleaner attachmentAccountCleaner(File cacheDir, SessionOperationTracker tracker) {
+        when(context.getCacheDir()).thenReturn(cacheDir);
+        when(context.getNoBackupFilesDir()).thenReturn(cacheDir);
+        repository = new AttachmentRepository(attachmentApi, context, compressor,
+                EncryptedAttachmentStore.withSecretKey(storeKey), tracker);
+        AppDatabase database = mock(AppDatabase.class);
+        OutboxDao outboxDao = mock(OutboxDao.class);
+        when(database.outboxDao()).thenReturn(outboxDao);
+        when(outboxDao.sealUnassignedLegacyOwners()).thenReturn(Completable.complete());
+        OfflineOutboxScheduler scheduler = mock(OfflineOutboxScheduler.class);
+        when(scheduler.cancelPending()).thenReturn(Completable.complete());
+        E2eeSession e2ee = mock(E2eeSession.class);
+        InboxReadWatermarkCache watermarks = mock(InboxReadWatermarkCache.class);
+        return new AccountDataCleaner(database, scheduler, tracker, () -> repository, () -> e2ee, () -> watermarks);
     }
 
     @Test
