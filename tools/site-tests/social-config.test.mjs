@@ -158,6 +158,32 @@ test('fetchSocialConfig propagates non-2xx and transport failures instead of ena
   );
 });
 
+test('the social page discovers every eager module before running the entry script', () => {
+  const directory = new URL('../../site/social/', import.meta.url);
+  const html = readFileSync(new URL('index.html', directory), 'utf8');
+  const head = html.slice(0, html.indexOf('</head>'));
+  const entry = head.match(/<script type="module" src="\/social\/([^"/]+\.js)"><\/script>/);
+  assert.ok(entry, 'Social must have a module script in the document head');
+
+  const imports = new Set();
+  const pending = [entry[1]];
+  while (pending.length > 0) {
+    const source = readFileSync(new URL(pending.pop(), directory), 'utf8');
+    for (const [, module] of source.matchAll(/^import\s+[^;]+?\sfrom\s+['"]\.\/([^/'"]+\.js)['"]/gm)) {
+      if (module !== entry[1] && !imports.has(module)) {
+        imports.add(module);
+        pending.push(module);
+      }
+    }
+  }
+
+  const beforeEntry = head.slice(0, entry.index);
+  const preload = [...beforeEntry.matchAll(/<link rel="modulepreload" href="\/social\/([^"/]+\.js)">/g)]
+    .map(([, module]) => module);
+  assert.ok(imports.size > 0, 'The module entry must have static imports');
+  assert.deepEqual(preload.sort(), [...imports].sort());
+});
+
 test('the social page keeps interactive panels behind the config arbiter and wires the video/language gates', () => {
   // tools/site-tests deliberately stays browser-free; the small DOM shim does
   // not implement the full app surface (classList, dialog, media nodes and
