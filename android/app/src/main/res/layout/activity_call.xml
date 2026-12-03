@@ -24,8 +24,9 @@
         android:layout_height="wrap_content"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="32dp">
+        android:paddingHorizontal="@dimen/space_sm"
+        android:paddingTop="@dimen/space_xl"
+        android:paddingBottom="@dimen/space_md">
 
         <View
             android:layout_width="match_parent"
@@ -61,6 +62,10 @@
                 android:textStyle="bold" />
         </FrameLayout>
 
+        <TextView
+            android:id="@+id/call_video_placeholder"
+            style="@style/Widget.NexaChat.CallVideoPlaceholder" />
+
         <!-- Peer Name -->
         <TextView
             android:id="@+id/call_peer_name"
@@ -90,7 +95,8 @@
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginTop="12dp"
-            android:accessibilityLiveRegion="polite"
+            android:accessibilityLiveRegion="none"
+            android:fontFeatureSettings="tnum"
             android:gravity="center"
             android:textAppearance="?attr/textAppearanceHeadlineLarge"
             android:textColor="@color/call_text_primary"
@@ -105,8 +111,7 @@
         <include
             layout="@layout/view_call_controls"
             android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginBottom="24dp" />
+            android:layout_height="wrap_content" />
     </LinearLayout>
     </ScrollView>
 
@@ -123,6 +128,7 @@
         android:background="@drawable/bg_call_local_preview"
         android:clipToOutline="true"
         android:importantForAccessibility="no"
+        android:padding="@dimen/space_xxs"
         android:visibility="gone">
 
         <org.webrtc.SurfaceViewRenderer

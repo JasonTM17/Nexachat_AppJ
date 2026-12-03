@@ -17,6 +17,7 @@ import android.util.DisplayMetrics;
 import android.view.ContextThemeWrapper;
 import android.view.LayoutInflater;
 import android.view.View;
+import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.TextView;
 import androidx.core.graphics.ColorUtils;
@@ -76,6 +77,9 @@ public final class CallVideoHeaderInstrumentedTest {
         String variant = language + " " + theme + " " + width + "x" + height;
         assertEquals(variant + " timer is not announced every second",
                 View.ACCESSIBILITY_LIVE_REGION_NONE, detail.getAccessibilityLiveRegion());
+        assertEquals(variant + " voice timer is not announced every second",
+                View.ACCESSIBILITY_LIVE_REGION_NONE,
+                root.findViewById(R.id.call_timer).getAccessibilityLiveRegion());
 
         for (String text : new String[] {"02:16", context.getString(R.string.call_state_reconnecting)}) {
             detail.setText(text);
@@ -100,6 +104,34 @@ public final class CallVideoHeaderInstrumentedTest {
             assertGradientContrast(variant, header, name, detail);
             assertCallControlGeometry(variant, root);
         }
+
+        TextView placeholder = root.findViewById(R.id.call_video_placeholder);
+        assertEquals(variant + " fallback is hidden until there is a video status", View.GONE,
+                placeholder.getVisibility());
+        assertEquals(variant + " announce meaningful video changes politely",
+                View.ACCESSIBILITY_LIVE_REGION_POLITE, placeholder.getAccessibilityLiveRegion());
+        root.findViewById(R.id.call_peer_name).setVisibility(View.GONE);
+        root.findViewById(R.id.call_status).setVisibility(View.GONE);
+        placeholder.setText(R.string.call_remote_video_waiting);
+        placeholder.setVisibility(View.VISIBLE);
+        root.measure(View.MeasureSpec.makeMeasureSpec(width, View.MeasureSpec.EXACTLY),
+                View.MeasureSpec.makeMeasureSpec(height, View.MeasureSpec.EXACTLY));
+        root.layout(0, 0, width, height);
+        Rect placeholderBounds = boundsIn((ViewGroup) root, placeholder);
+        Rect avatarBounds = boundsIn((ViewGroup) root, root.findViewById(R.id.call_avatar_wrap));
+        Rect dockBounds = boundsIn((ViewGroup) root, root.findViewById(R.id.call_controls_row));
+        assertTrue(variant + " fallback sits beneath the avatar and above the dock",
+                avatarBounds.bottom <= placeholderBounds.top && placeholderBounds.bottom <= dockBounds.top);
+        assertTrue(variant + " dock fits on the screen with the video status visible",
+                dockBounds.bottom <= height);
+        assertEquals(variant + " the video status is visible in full", placeholder.length(),
+                placeholder.getLayout().getLineEnd(placeholder.getLineCount() - 1));
+    }
+
+    private static Rect boundsIn(ViewGroup root, View view) {
+        Rect bounds = new Rect(0, 0, view.getWidth(), view.getHeight());
+        root.offsetDescendantRectToMyCoords(view, bounds);
+        return bounds;
     }
 
     private static void assertCallControlGeometry(String variant, View root) {
@@ -120,7 +152,27 @@ public final class CallVideoHeaderInstrumentedTest {
             double contrast = ColorUtils.calculateContrast(button.getIconTint().getDefaultColor(),
                     background.getColorForState(new int[] {android.R.attr.state_enabled}, background.getDefaultColor()));
             assertTrue(variant + " active control contrast " + contrast, contrast >= 4.5);
+            if (id == R.id.call_camera_switch) {
+                button.setEnabled(false);
+                assertControlStateTint(variant, button);
+                button.setEnabled(true);
+            } else if (id != R.id.call_hang_up) {
+                button.setSelected(true);
+                assertControlStateTint(variant, button);
+                button.setSelected(false);
+            }
         }
+    }
+
+    private static void assertControlStateTint(String variant, MaterialButton button) {
+        ColorStateList fill = button.getBackgroundTintList();
+        ColorStateList icon = button.getIconTint();
+        int[] state = button.getDrawableState();
+        int stateFill = fill.getColorForState(state, fill.getDefaultColor());
+        int stateIcon = icon.getColorForState(state, icon.getDefaultColor());
+        assertTrue(variant + " control state has a distinct fill", stateFill != fill.getDefaultColor());
+        assertTrue(variant + " control state icon contrast",
+                ColorUtils.calculateContrast(stateIcon, stateFill) >= 4.5);
     }
 
     private static void assertGradientContrast(

@@ -11,7 +11,7 @@ import static org.junit.Assert.assertTrue;
 
 /** Contrast against the actual fixed dark call surface in both app themes. */
 public final class CallContrastContractTest {
-    @Test public void materialMuteAndSpeakerTintIsExplicitAndContrasting() throws Exception {
+    @Test public void materialCallControlStatesUseExplicitContrastingTints() throws Exception {
         var builder = DocumentBuilderFactory.newInstance().newDocumentBuilder();
         for (String dir : new String[]{"layout", "layout-land"}) {
             Path layout = Path.of("src/main/res", dir, "activity_call.xml");
@@ -28,7 +28,8 @@ public final class CallContrastContractTest {
         Path controlsLayout = Path.of("src/main/res/layout/view_call_controls.xml");
         NodeList buttons = builder.parse(controlsLayout.toFile())
                 .getElementsByTagName("com.google.android.material.button.MaterialButton");
-        Set<String> expected = Set.of("@+id/call_mute", "@+id/call_speaker");
+        Set<String> expected = Set.of("@+id/call_mute", "@+id/call_speaker", "@+id/call_camera",
+                "@+id/call_camera_switch");
         Set<String> checked = new HashSet<>();
         for (int i = 0; i < buttons.getLength(); i++) {
             Element button = (Element) buttons.item(i);
@@ -53,13 +54,33 @@ public final class CallContrastContractTest {
                 callStyle.put(item.getAttribute("name"), item.getTextContent().trim());
             }
         }
-        assertEquals("@color/call_icon_on_control", callStyle.get("iconTint"));
-        assertEquals("@color/call_control_background", callStyle.get("backgroundTint"));
+        assertEquals("@color/call_control_button_icon_tint", callStyle.get("iconTint"));
+        assertEquals("@color/call_control_button_fill_tint", callStyle.get("backgroundTint"));
+        assertControlTint("call_control_button_icon_tint", "call_control_disabled_icon",
+                "call_control_selected_icon", "call_icon_on_control");
+        assertControlTint("call_control_button_fill_tint", "call_control_disabled_background",
+                "call_control_selected_background", "call_control_background");
         for (boolean night : new boolean[]{false, true}) {
             Map<String, String> colors = new HashMap<>();
             load(colors, "values");
             if (night) load(colors, "values-night");
             check(colors, "call_icon_on_control", "call_control_background", 4.5);
+            check(colors, "call_control_selected_icon", "call_control_selected_background", 4.5);
+            check(colors, "call_control_disabled_icon", "call_control_disabled_background", 4.5);
+        }
+    }
+
+    private static void assertControlTint(String selector, String disabled, String selected,
+                                          String normal) throws Exception {
+        Path path = Path.of("src/main/res/color", selector + ".xml");
+        NodeList states = DocumentBuilderFactory.newInstance().newDocumentBuilder()
+                .parse(path.toFile()).getElementsByTagName("item");
+        assertEquals(3, states.getLength());
+        assertEquals("false", ((Element) states.item(0)).getAttribute("android:state_enabled"));
+        assertEquals("true", ((Element) states.item(1)).getAttribute("android:state_selected"));
+        for (int index = 0; index < states.getLength(); index++) {
+            String expected = "@color/" + List.of(disabled, selected, normal).get(index);
+            assertEquals(expected, ((Element) states.item(index)).getAttribute("android:color"));
         }
     }
 
@@ -92,7 +113,6 @@ public final class CallContrastContractTest {
             check(colors, "call_icon_on_control", "call_accept_background", 4.5);
             check(colors, "call_icon_on_control", "call_decline_background", 4.5);
             check(colors, "call_icon_on_control", "call_end_background", 4.5);
-            check(colors, "call_icon_on_control", "call_camera_switch_fill", 4.5);
         }
     }
 

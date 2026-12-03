@@ -15,16 +15,23 @@ import android.os.Handler;
 import android.os.Looper;
 import android.os.PowerManager;
 import android.os.SystemClock;
+import android.text.TextUtils;
+import android.view.KeyEvent;
 import android.view.MotionEvent;
 import android.view.View;
+import android.view.ViewTreeObserver;
 import android.view.WindowManager;
 import android.view.accessibility.AccessibilityManager;
 import android.widget.Button;
 import android.widget.TextView;
 import android.widget.Toast;
 import androidx.annotation.Nullable;
+import androidx.annotation.StringRes;
+import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.app.ActivityCompat;
 import androidx.core.content.ContextCompat;
+import androidx.core.view.ViewCompat;
+import com.google.android.material.button.MaterialButton;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
 import com.nexachat.call.core.CallEndReason;
@@ -59,6 +66,9 @@ public class CallActivity extends ComponentActivity {
             java.util.concurrent.TimeUnit.HOURS.toMillis(8);
     private static final String STATE_PENDING_PERMISSION = "call.pendingPermission";
     private static final String STATE_CALL_ID = "call.callId";
+    private static final String STATE_REMOTE_VIDEO_SEEN = "call.remoteVideoSeen";
+    private static final long CONTROLS_HIDE_DELAY_MS = 5_000L;
+    private static final long CONTROLS_REVEAL_DURATION_MS = 150L;
 
     private enum PendingOperation { NONE, START_OUTGOING, ACCEPT_INCOMING }
 
@@ -84,6 +94,7 @@ public class CallActivity extends ComponentActivity {
     private View videoHeader;
     private TextView videoPeerName;
     private TextView videoDetail;
+    private TextView videoPlaceholder;
     private boolean videoHeaderInUse;
     private Button muteButton;
     private Button speakerButton;
@@ -98,17 +109,22 @@ public class CallActivity extends ComponentActivity {
     private Button switchCameraButton;
     private View controlsRow;
     private boolean controlsHidden;
+    private boolean touchInProgress;
     private boolean revealingControlsGesture;
     private boolean autoHideScheduled;
-    private static final long CONTROLS_HIDE_DELAY_MS = 5_000L;
+    private long controlsRevealedByKeyboardAtMs = -1L;
     private AccessibilityManager accessibilityManager;
-    private final AccessibilityManager.TouchExplorationStateChangeListener touchExplorationListener =
+    private final AccessibilityManager.AccessibilityStateChangeListener accessibilityStateListener =
             enabled -> syncAutoHide(this.currentSession);
+    private final ViewTreeObserver.OnTouchModeChangeListener touchModeListener =
+            this::onTouchModeChanged;
     private boolean renderersInitialized;
     private boolean localVideoBound;
     private boolean remoteVideoBound;
     private final RemoteVideoFlow remoteFlow = new RemoteVideoFlow();
     private boolean remoteFlowShowing;
+    private boolean remoteVideoShowing;
+    private boolean remoteVideoSeen;
     private static final long BLACK_CHECK_MS = 1000L;
     private volatile boolean remoteFrameBlack;
     private volatile long remoteBlackCheckMs;
@@ -179,6 +195,7 @@ public class CallActivity extends ComponentActivity {
                     PendingOperation.values().length - 1,
                     savedInstanceState.getInt(STATE_PENDING_PERMISSION, 0)))];
             requestedCallId = savedInstanceState.getString(STATE_CALL_ID);
+            remoteVideoSeen = savedInstanceState.getBoolean(STATE_REMOTE_VIDEO_SEEN);
         }
         callManager.attachMediaEngine(CallMediaEngineProvider.get(getApplicationContext()));
         if (requestedCallId == null) {
@@ -218,8 +235,9 @@ public class CallActivity extends ComponentActivity {
         super.onStart();
         if (launchDecision == CallActivityLaunchPolicy.Decision.FINISH || isFinishing()) return;
         if (accessibilityManager != null) {
-            accessibilityManager.addTouchExplorationStateChangeListener(touchExplorationListener);
+            accessibilityManager.addAccessibilityStateChangeListener(accessibilityStateListener);
         }
+        controlsRow.getViewTreeObserver().addOnTouchModeChangeListener(touchModeListener);
         setControlsHidden(false);
         startFirebaseCallStatusDisplay();
         if (remoteVideoBound) {
@@ -310,10 +328,13 @@ public class CallActivity extends ComponentActivity {
 
     @Override protected void onStop() {
         if (accessibilityManager != null) {
-            accessibilityManager.removeTouchExplorationStateChangeListener(touchExplorationListener);
+            accessibilityManager.removeAccessibilityStateChangeListener(accessibilityStateListener);
         }
+        controlsRow.getViewTreeObserver().removeOnTouchModeChangeListener(touchModeListener);
         cancelAutoHide();
+        touchInProgress = false;
         revealingControlsGesture = false;
+        controlsRevealedByKeyboardAtMs = -1L;
         if (firebaseStatusEvents != null) {
             firebaseStatusEvents.dispose();
             firebaseStatusEvents = null;
@@ -355,6 +376,7 @@ public class CallActivity extends ComponentActivity {
         CallSession session = callManager.session().getValue();
         if (CallActivityLaunchPolicy.isLive(session) && session.getCallId() != null) {
             outState.putString(STATE_CALL_ID, session.getCallId());
+            outState.putBoolean(STATE_REMOTE_VIDEO_SEEN, remoteVideoSeen);
         }
         outState.putInt(STATE_PENDING_PERMISSION, pendingOperation.ordinal());
         super.onSaveInstanceState(outState);
@@ -394,6 +416,7 @@ public class CallActivity extends ComponentActivity {
         videoHeader = findViewById(R.id.call_video_header);
         videoPeerName = findViewById(R.id.call_video_peer_name);
         videoDetail = findViewById(R.id.call_video_detail);
+        videoPlaceholder = findViewById(R.id.call_video_placeholder);
         muteButton = findViewById(R.id.call_mute);
         speakerButton = findViewById(R.id.call_speaker);
         hangUpButton = findViewById(R.id.call_hang_up);
@@ -441,6 +464,10 @@ public class CallActivity extends ComponentActivity {
             switchCameraButton.setOnClickListener(view -> callManager.switchCamera());
         }
         hangUpButton.setOnClickListener(view -> callManager.hangUp());
+        View.OnFocusChangeListener focusListener = (view, focused) -> syncAutoHide(currentSession);
+        for (View control : new View[]{muteButton, speakerButton, cameraButton, switchCameraButton, hangUpButton}) {
+            if (control != null) control.setOnFocusChangeListener(focusListener);
+        }
     }
 
     /** Controls and the elapsed-time header share the same inactivity deadline. */
@@ -450,12 +477,14 @@ public class CallActivity extends ComponentActivity {
     };
 
     private boolean canAutoHide(@Nullable CallSession session) {
-        return session != null && CallAutoHidePolicy.shouldAutoHide(session.getMediaType(), session.getState())
-                && (accessibilityManager == null || !accessibilityManager.isTouchExplorationEnabled());
+        return session != null && CallAutoHidePolicy.shouldAutoHide(
+                session.getMediaType(), session.getState(), remoteVideoShowing)
+                && (controlsRow.isInTouchMode() || !controlsRow.hasFocus())
+                && (accessibilityManager == null || !accessibilityManager.isEnabled());
     }
 
     private void scheduleAutoHide() {
-        if (autoHideScheduled) return;
+        if (autoHideScheduled || touchInProgress) return;
         autoHideScheduled = true;
         mainHandler.removeCallbacks(autoHideTick);
         long delay = CONTROLS_HIDE_DELAY_MS;
@@ -473,13 +502,24 @@ public class CallActivity extends ComponentActivity {
     }
 
     private void setControlsHidden(boolean hidden) {
+        if (controlsHidden == hidden) return;
         controlsHidden = hidden;
-        controlsRow.setVisibility(hidden ? View.INVISIBLE : View.VISIBLE);
+        setOverlayVisibility(controlsRow, hidden ? View.INVISIBLE : View.VISIBLE);
         updateVideoHeaderVisibility();
         if (!hidden && videoHeaderInUse && currentSession != null
                 && currentSession.getState() == CallState.ACTIVE) {
             renderTimer();
         }
+    }
+
+    private void setOverlayVisibility(View overlay, int visibility) {
+        if (overlay.getVisibility() == visibility) return;
+        overlay.animate().cancel();
+        boolean reveal = overlay.getVisibility() == View.INVISIBLE && visibility == View.VISIBLE
+                && android.animation.ValueAnimator.areAnimatorsEnabled();
+        overlay.setAlpha(reveal ? 0f : 1f);
+        overlay.setVisibility(visibility);
+        if (reveal) overlay.animate().alpha(1f).setDuration(CONTROLS_REVEAL_DURATION_MS).start();
     }
 
     /** Reconciles the auto-hide overlay with the latest session state. */
@@ -495,21 +535,64 @@ public class CallActivity extends ComponentActivity {
     @Override public boolean dispatchTouchEvent(MotionEvent event) {
         int action = event.getActionMasked();
         if (action == MotionEvent.ACTION_DOWN) {
+            touchInProgress = true;
+            cancelAutoHide();
             revealingControlsGesture = controlsHidden && canAutoHide(currentSession);
             if (revealingControlsGesture) setControlsHidden(false);
-            if (canAutoHide(currentSession)) {
-                cancelAutoHide();
-                scheduleAutoHide();
-            }
         }
-        if (revealingControlsGesture) {
-            // Consume the full gesture that exposed the controls.
-            if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
-                revealingControlsGesture = false;
-            }
+        // The first tap after hiding exposes the controls without triggering one.
+        boolean handled = revealingControlsGesture || super.dispatchTouchEvent(event);
+        if (action == MotionEvent.ACTION_UP || action == MotionEvent.ACTION_CANCEL) {
+            revealingControlsGesture = false;
+            touchInProgress = false;
+            syncAutoHide(currentSession);
+        }
+        return handled;
+    }
+
+    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+        int keyCode = event.getKeyCode();
+        boolean activationKey = isControlActivationKey(keyCode);
+        if (controlsHidden && event.getAction() == KeyEvent.ACTION_DOWN
+                && (activationKey || isFocusNavigationKey(keyCode))) {
+            revealControlsFromKeyboard();
+        }
+        if (activationKey && event.getDownTime() <= controlsRevealedByKeyboardAtMs) {
+            // The key that uncovered the controls cannot also activate a newly visible action.
             return true;
         }
-        return super.dispatchTouchEvent(event);
+        return super.dispatchKeyEvent(event);
+    }
+
+    private void onTouchModeChanged(boolean inTouchMode) {
+        // Android can consume the first navigation key to leave touch mode.
+        if (!inTouchMode && controlsHidden) {
+            revealControlsFromKeyboard();
+        }
+    }
+
+    private void revealControlsFromKeyboard() {
+        controlsRevealedByKeyboardAtMs = SystemClock.uptimeMillis();
+        setControlsHidden(false);
+        // Give the framework its first focus pass before targeting any call action.
+        controlsRow.post(() -> {
+            if (isResumed() && !controlsHidden && !controlsRow.isInTouchMode()
+                    && !controlsRow.hasFocus()) {
+                muteButton.requestFocus();
+            }
+        });
+        syncAutoHide(currentSession);
+    }
+
+    private static boolean isControlActivationKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_ENTER || keyCode == KeyEvent.KEYCODE_NUMPAD_ENTER
+                || keyCode == KeyEvent.KEYCODE_DPAD_CENTER || keyCode == KeyEvent.KEYCODE_SPACE;
+    }
+
+    private static boolean isFocusNavigationKey(int keyCode) {
+        return keyCode == KeyEvent.KEYCODE_TAB || keyCode == KeyEvent.KEYCODE_DPAD_UP
+                || keyCode == KeyEvent.KEYCODE_DPAD_DOWN || keyCode == KeyEvent.KEYCODE_DPAD_LEFT
+                || keyCode == KeyEvent.KEYCODE_DPAD_RIGHT;
     }
 
     private void renderCurrent() {
@@ -519,6 +602,8 @@ public class CallActivity extends ComponentActivity {
     private void render(CallSession session) {
         if (peerName == null) return;
         if (session == null || session.getState() == CallState.IDLE) {
+            remoteVideoShowing = false;
+            videoPlaceholder.setVisibility(View.GONE);
             setVideoHeaderInUse(false);
             syncAutoHide(null);
             timer.setVisibility(View.GONE);
@@ -540,7 +625,6 @@ public class CallActivity extends ComponentActivity {
                 || session.getState() == CallState.OUTGOING_RINGING
                 || session.getState() == CallState.CONNECTING
                 || session.getState() == CallState.RECONNECTING_NETWORK;
-        updatePulseAnimation(isLive);
         if (!isLive) detachVideoSinks();
 
         String name = session.getPeerDisplayName();
@@ -577,53 +661,79 @@ public class CallActivity extends ComponentActivity {
         muteButton.setVisibility(model.isShowMute() ? View.VISIBLE : View.GONE);
         speakerButton.setVisibility(model.isShowSpeaker() ? View.VISIBLE : View.GONE);
         hangUpButton.setVisibility(model.isShowHangUp() ? View.VISIBLE : View.GONE);
-        if (muteButton instanceof com.google.android.material.button.MaterialButton) {
-            ((com.google.android.material.button.MaterialButton) muteButton)
-                    .setIconResource(session.isMuted() ? R.drawable.ic_mic_off : R.drawable.ic_mic);
-        }
-        if (speakerButton instanceof com.google.android.material.button.MaterialButton) {
-            ((com.google.android.material.button.MaterialButton) speakerButton)
-                    .setIconResource(session.isSpeakerOn() ? R.drawable.ic_volume_up : R.drawable.ic_volume_down);
-        }
+        updateToggleControl(muteButton, session.isMuted(),
+                R.drawable.ic_mic_off, R.drawable.ic_mic,
+                R.string.call_unmute, R.string.call_mute,
+                R.string.call_mic_muted_state, R.string.call_mic_on_state);
+        updateToggleControl(speakerButton, session.isSpeakerOn(),
+                R.drawable.ic_volume_up, R.drawable.ic_volume_down,
+                R.string.call_earpiece, R.string.call_speaker,
+                R.string.call_speaker_on_state, R.string.call_speaker_off_state);
         if (model.getHangUpLabelRes() != 0) {
-            hangUpButton.setContentDescription(getString(model.getHangUpLabelRes()));
+            setControlLabel(hangUpButton, model.getHangUpLabelRes());
         }
-        muteButton.setContentDescription(getString(
-                session.isMuted() ? R.string.call_unmute : R.string.call_mute));
-        speakerButton.setContentDescription(getString(
-                session.isSpeakerOn() ? R.string.call_earpiece : R.string.call_speaker));
         remoteFlowShowing = remoteFlow.isFlowing(android.os.SystemClock.elapsedRealtime());
-        boolean remoteShowing = videoCall && remoteVideoBound && isLive && remoteFlowShowing;
+        remoteVideoShowing = videoCall && remoteVideoBound && isLive && remoteFlowShowing;
+        if (remoteVideoShowing) remoteVideoSeen = true;
+        // The scrim protects text over remote video. The fallback stage is already dark.
+        videoHeader.getBackground().mutate().setAlpha(remoteVideoShowing ? 255 : 0);
         if (remoteVideoView != null) {
-            remoteVideoView.setVisibility(remoteShowing ? View.VISIBLE : View.GONE);
+            remoteVideoView.setVisibility(remoteVideoShowing ? View.VISIBLE : View.GONE);
         }
         if (avatarWrap != null) {
-            avatarWrap.setVisibility(remoteShowing ? View.GONE : View.VISIBLE);
+            avatarWrap.setVisibility(remoteVideoShowing ? View.GONE : View.VISIBLE);
         }
-        boolean showLocalPreview = videoCall && localVideoBound && session.isCameraOn();
+        updatePulseAnimation(isLive && !remoteVideoShowing && (!videoCall || !active));
+        updateVideoPlaceholder(videoCall && active && answered && !remoteVideoShowing);
+        boolean showLocalPreview = videoCall && isLive && localVideoBound && session.isCameraOn();
         if (localPreviewCard != null) {
             localPreviewCard.setVisibility(showLocalPreview ? View.VISIBLE : View.GONE);
         }
         boolean showCameraControls = videoCall && isLive && deviceHasCamera;
         if (cameraButton != null) {
             cameraButton.setVisibility(showCameraControls ? View.VISIBLE : View.GONE);
-            int cameraIcon = session.isCameraOn() ? R.drawable.ic_videocam : R.drawable.ic_videocam_off;
-            int cameraLabelRes = session.isCameraOn() ? R.string.call_camera_off : R.string.call_camera_on;
-            if (cameraButton instanceof com.google.android.material.button.MaterialButton) {
-                ((com.google.android.material.button.MaterialButton) cameraButton)
-                        .setIconResource(cameraIcon);
-            }
-            cameraButton.setContentDescription(getString(cameraLabelRes));
+            updateToggleControl(cameraButton, !session.isCameraOn(),
+                    R.drawable.ic_videocam_off, R.drawable.ic_videocam,
+                    R.string.call_camera_on, R.string.call_camera_off,
+                    R.string.call_camera_off_state, R.string.call_camera_on_state);
         }
         if (switchCameraButton != null) {
             switchCameraButton.setVisibility(showCameraControls && canSwitchCamera ? View.VISIBLE : View.GONE);
             switchCameraButton.setEnabled(session.isCameraOn() && localVideoBound);
-            int label = frontFacingCamera ? R.string.call_switch_to_back_camera : R.string.call_switch_to_front_camera;
-            String description = getString(label);
-            switchCameraButton.setContentDescription(description);
-            androidx.appcompat.widget.TooltipCompat.setTooltipText(switchCameraButton, description);
+            setControlLabel(switchCameraButton, frontFacingCamera
+                    ? R.string.call_switch_to_back_camera : R.string.call_switch_to_front_camera);
         }
         syncAutoHide(session);
+    }
+
+    private void updateVideoPlaceholder(boolean showing) {
+        if (showing) {
+            String message = getString(remoteVideoSeen
+                    ? R.string.call_remote_video_unavailable : R.string.call_remote_video_waiting);
+            if (!TextUtils.equals(message, videoPlaceholder.getText())) videoPlaceholder.setText(message);
+        }
+        videoPlaceholder.setVisibility(showing ? View.VISIBLE : View.GONE);
+    }
+
+    private void updateToggleControl(Button button, boolean selected, int selectedIcon, int defaultIcon,
+            @StringRes int selectedAction, @StringRes int defaultAction,
+            @StringRes int selectedState, @StringRes int defaultState) {
+        if (button instanceof MaterialButton materialButton) {
+            materialButton.setIconResource(selected ? selectedIcon : defaultIcon);
+        }
+        button.setSelected(selected);
+        setControlLabel(button, selected ? selectedAction : defaultAction);
+        ViewCompat.setStateDescription(button, getString(selected ? selectedState : defaultState));
+    }
+
+    private void setControlLabel(Button button, @StringRes int label) {
+        String description = getString(label);
+        if (!TextUtils.equals(description, button.getContentDescription())) {
+            button.setContentDescription(description);
+        }
+        if (!TextUtils.equals(description, button.getTooltipText())) {
+            TooltipCompat.setTooltipText(button, description);
+        }
     }
 
     private void setVideoHeaderInUse(boolean inUse) {
@@ -635,7 +745,7 @@ public class CallActivity extends ComponentActivity {
     }
 
     private void updateVideoHeaderVisibility() {
-        videoHeader.setVisibility(!videoHeaderInUse ? View.GONE
+        setOverlayVisibility(videoHeader, !videoHeaderInUse ? View.GONE
                 : controlsHidden ? View.INVISIBLE : View.VISIBLE);
     }
 

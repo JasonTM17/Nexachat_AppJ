@@ -16,8 +16,8 @@
     <string name="call_failure_generic_reason">Không thể thực hiện cuộc gọi. Hãy thử lại.</string>
     <string name="call_mute">Tắt mic</string>
     <string name="call_unmute">Bật mic</string>
-    <string name="call_speaker">Loa ngoài</string>
-    <string name="call_earpiece">Loa trong</string>
+    <string name="call_speaker">Dùng loa ngoài</string>
+    <string name="call_earpiece">Dùng loa trong</string>
     <string name="call_hang_up">Kết thúc</string>
     <string name="call_cancel">Hủy cuộc gọi</string>
     <string name="call_accept">Trả lời</string>
@@ -52,6 +52,14 @@
     <string name="call_state_connected_video">Cuộc gọi video</string>
     <string name="call_camera_off">Tắt camera</string>
     <string name="call_camera_on">Bật camera</string>
+    <string name="call_remote_video_waiting">Đang chờ hình ảnh…</string>
+    <string name="call_remote_video_unavailable">Hình ảnh hiện không khả dụng</string>
+    <string name="call_mic_muted_state">Mic đang tắt</string>
+    <string name="call_mic_on_state">Mic đang bật</string>
+    <string name="call_speaker_on_state">Loa ngoài đang bật</string>
+    <string name="call_speaker_off_state">Loa ngoài đang tắt</string>
+    <string name="call_camera_off_state">Camera đang tắt</string>
+    <string name="call_camera_on_state">Camera đang bật</string>
     <string name="call_switch_to_back_camera">Đổi sang camera sau</string>
     <string name="call_switch_to_front_camera">Đổi sang camera trước</string>
     <string name="call_camera_rationale">Cần quyền camera để gọi video. Bạn cũng có thể trả lời bằng thoại.</string>

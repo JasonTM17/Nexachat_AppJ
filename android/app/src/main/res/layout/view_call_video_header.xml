@@ -25,6 +25,7 @@
         android:id="@+id/call_video_detail"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_xxs"
         android:accessibilityLiveRegion="none"
         android:fontFeatureSettings="tnum"
         android:textAppearance="@style/TextAppearance.NexaChat.BodySmall"

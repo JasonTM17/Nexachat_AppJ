@@ -6,6 +6,21 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.46] - 2026-12-03
+
+See [the release notes](docs/release-notes/v1.2.46.md).
+
+### Changed
+
+- Improved the Android video call screen with clearer waiting and unavailable
+  video states, visible controls while reconnecting, and accessible microphone,
+  speaker, and camera states.
+
+### Fixed
+
+- The first tap or Enter press that reveals hidden call controls leaves the
+  call settings intact. A focused control remains available for keyboard use.
+
 ## [1.2.45] - 2026-12-02
 
 See [the release notes](docs/release-notes/v1.2.45.md).

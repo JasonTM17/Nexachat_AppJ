@@ -31,8 +31,8 @@
     </style>
 
     <style name="Widget.NexaChat.CallControl" parent="Widget.NexaChat.Button.Icon">
-        <item name="android:layout_width">52dp</item>
-        <item name="android:layout_height">52dp</item>
+        <item name="android:layout_width">@dimen/min_touch_target</item>
+        <item name="android:layout_height">@dimen/min_touch_target</item>
         <item name="android:layout_marginHorizontal">@dimen/space_xs</item>
         <item name="android:minWidth">@dimen/min_touch_target</item>
         <item name="android:minHeight">@dimen/min_touch_target</item>
@@ -41,12 +41,25 @@
         <item name="android:insetRight">0dp</item>
         <item name="android:insetBottom">0dp</item>
         <item name="android:padding">0dp</item>
-        <item name="backgroundTint">@color/call_control_background</item>
+        <item name="backgroundTint">@color/call_control_button_fill_tint</item>
         <item name="iconGravity">textStart</item>
         <item name="iconPadding">0dp</item>
         <item name="iconSize">24dp</item>
-        <item name="iconTint">@color/call_icon_on_control</item>
+        <item name="iconTint">@color/call_control_button_icon_tint</item>
         <item name="shapeAppearance">@style/ShapeAppearance.NexaChat.Full</item>
+    </style>
+
+    <style name="Widget.NexaChat.CallVideoPlaceholder" parent="">
+        <item name="android:layout_width">wrap_content</item>
+        <item name="android:layout_height">wrap_content</item>
+        <item name="android:accessibilityLiveRegion">polite</item>
+        <item name="android:background">@drawable/bg_call_dock</item>
+        <item name="android:gravity">center</item>
+        <item name="android:paddingHorizontal">@dimen/space_inset</item>
+        <item name="android:paddingVertical">@dimen/space_sm</item>
+        <item name="android:textAppearance">@style/TextAppearance.NexaChat.BodyMedium</item>
+        <item name="android:textColor">@color/call_text_secondary</item>
+        <item name="android:visibility">gone</item>
     </style>
 
     <!-- The call scene is always dark; dialog actions use a light plum so they stay legible. -->

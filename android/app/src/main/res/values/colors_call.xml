@@ -19,7 +19,7 @@
     <color name="call_avatar_fg_6">#FFFFFCFF</color>
     <color name="call_avatar_bg_7">#FF654779</color>
     <color name="call_avatar_fg_7">#FFFFFCFF</color>
-    <color name="call_preview_background">#FF000000</color>
+    <color name="call_preview_background">#FF100C12</color>
     <color name="call_accept_background">#FF246B57</color>
     <color name="call_decline_background">#FFB3261E</color>
     <color name="call_end_background">#FFB3261E</color>
@@ -33,9 +33,13 @@
     <color name="call_action_decline_text">#FFFFB4AB</color>
     <color name="call_action_accept_text">#FF8CD6B7</color>
     <color name="call_control_background">#FF514655</color>
-    <color name="call_dock_background">#24FFFFFF</color>
-    <color name="call_dock_stroke">#1FFFFFFF</color>
-    <color name="call_camera_switch_fill">#FF286653</color>
+    <color name="call_control_selected_background">#FFF1D0E8</color>
+    <color name="call_control_selected_icon">#FF331B2F</color>
+    <color name="call_control_disabled_background">#FF342D38</color>
+    <color name="call_control_disabled_icon">#FFBDB0BF</color>
+    <color name="call_dock_background">#E6231C25</color>
+    <color name="call_dock_stroke">#4DDFC0DE</color>
+    <color name="call_preview_stroke">#91DFC0DE</color>
     <color name="call_pulse_ring_stroke">#40F4B2E2</color>
     <color name="call_pulse_ring_fill">#1AF4B2E2</color>
     <color name="call_dialog_action">#FFF4B2E2</color>

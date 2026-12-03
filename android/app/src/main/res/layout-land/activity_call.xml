@@ -24,8 +24,8 @@
         android:layout_height="wrap_content"
         android:gravity="center_horizontal"
         android:orientation="vertical"
-        android:paddingHorizontal="16dp"
-        android:paddingVertical="16dp">
+        android:paddingHorizontal="@dimen/space_sm"
+        android:paddingTop="@dimen/space_sm">
 
         <View
             android:layout_width="match_parent"
@@ -40,13 +40,13 @@
 
             <FrameLayout
                 android:id="@+id/call_avatar_wrap"
-                android:layout_width="168dp"
-                android:layout_height="168dp">
+                android:layout_width="144dp"
+                android:layout_height="144dp">
 
                 <View
                     android:id="@+id/call_pulse_ring"
-                    android:layout_width="140dp"
-                    android:layout_height="140dp"
+                    android:layout_width="116dp"
+                    android:layout_height="116dp"
                     android:layout_gravity="center"
                     android:alpha="0.35"
                     android:background="@drawable/bg_call_pulse_ring"
@@ -54,8 +54,8 @@
 
                 <TextView
                     android:id="@+id/call_peer_initials"
-                    android:layout_width="96dp"
-                    android:layout_height="96dp"
+                    android:layout_width="88dp"
+                    android:layout_height="88dp"
                     android:layout_gravity="center"
                     android:background="@drawable/bg_call_avatar"
                     android:gravity="center"
@@ -64,6 +64,10 @@
                     android:textColor="@color/call_avatar_foreground"
                     android:textStyle="bold" />
             </FrameLayout>
+
+            <TextView
+                android:id="@+id/call_video_placeholder"
+                style="@style/Widget.NexaChat.CallVideoPlaceholder" />
 
             <TextView
                 android:id="@+id/call_peer_name"
@@ -91,7 +95,8 @@
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="8dp"
-                android:accessibilityLiveRegion="polite"
+                android:accessibilityLiveRegion="none"
+                android:fontFeatureSettings="tnum"
                 android:gravity="center"
                 android:textAppearance="?attr/textAppearanceHeadlineMedium"
                 android:textColor="@color/call_text_primary"
@@ -125,6 +130,7 @@
         android:background="@drawable/bg_call_local_preview"
         android:clipToOutline="true"
         android:importantForAccessibility="no"
+        android:padding="@dimen/space_xxs"
         android:visibility="gone">
 
         <org.webrtc.SurfaceViewRenderer
