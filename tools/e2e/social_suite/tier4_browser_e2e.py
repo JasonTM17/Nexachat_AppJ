@@ -307,8 +307,8 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
         with BrowserDriver(ctx.proxy_base_url) as driver:
             with driver.new_page(width=1440, height=900, color_scheme="light", locale="en-US") as (page, rec):
                 page.goto(f"{ctx.proxy_base_url}/social/#lang-en", wait_until="networkidle")
-                lead = page.inner_text("#social-lead")
-                check("existing images" not in lead, f"stale EN lead text: {lead!r}")
+                check(page.locator("#social-title").is_visible(), "Social heading missing")
+                check(page.locator("#social-lead, .auth-help").count() == 0, "extra EN welcome explanations")
 
                 # Sign in again after S1 revoked the author's earlier access token.
                 # Provision the avatar before browser login so its response includes the updated URL.
@@ -325,7 +325,8 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
                 # Switch to VI and verify that browser login renders the new avatar.
                 _open_social_settings(page)
                 page.click("#lang-vi-button")
-                check("ảnh đã có" not in page.inner_text("#social-lead"), "stale VI lead text")
+                check(page.locator("html").get_attribute("lang") == "vi", "Social did not switch to Vietnamese")
+                check(page.locator("#social-lead, .auth-help").count() == 0, "extra VI welcome explanations")
                 _social_login(page, rec, ctx, "author")
                 check(page.locator("#session-panel .header-user-pill").is_visible(), "header user pill missing")
                 for avatar_sel in ("#session-avatar img.avatar-img", "#composer-avatar img.avatar-img"):

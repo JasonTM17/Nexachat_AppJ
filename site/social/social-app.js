@@ -24,9 +24,7 @@ const TEXT = {
   vi: {
     skip: 'Bỏ qua đến nội dung',
     title: 'NexaChat Social',
-    lead: 'Xem bảng tin, chia sẻ ghi chú 24 giờ và khám phá video ngắn bằng tài khoản NexaChat.',
     signinTitle: 'Đăng nhập',
-    signinHelp: 'Dùng số điện thoại hoặc email đã xác minh cùng mật khẩu NexaChat của bạn.',
     identifier: 'Số điện thoại hoặc email đã xác minh',
     password: 'Mật khẩu',
     signinButton: 'Đăng nhập',
@@ -174,9 +172,7 @@ const TEXT = {
   en: {
     skip: 'Skip to content',
     title: 'NexaChat Social',
-    lead: 'Catch up on the feed, share 24-hour notes and watch short videos with your NexaChat account.',
     signinTitle: 'Sign in',
-    signinHelp: 'Use your NexaChat phone number or verified email with your password.',
     identifier: 'Phone number or verified email',
     password: 'Password',
     signinButton: 'Sign in',

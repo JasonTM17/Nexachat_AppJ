@@ -468,12 +468,17 @@ test('theme toggle persists only on explicit user toggle and respects system def
   assert.equal(h.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'true');
 });
 
-test('lead copy is updated and does not mention existing images in EN or VI', async () => {
+test('the welcome screen keeps its title without extra explanations in either language', async () => {
   const h = makeHarness({ hash: '#lang-en' });
   await h.ready;
-  assert.equal(h.doc.getElementById('social-lead').textContent.includes('existing images'), false);
+  assert.equal(h.doc.getElementById('social-title').textContent, 'NexaChat Social');
+  assert.equal(h.doc.getElementById('social-lead'), null);
+  assert.equal(h.doc.querySelectorAll('.auth-help').length, 0);
   h.doc.getElementById('lang-vi-button').click();
-  assert.equal(h.doc.getElementById('social-lead').textContent.includes('ảnh đã có'), false);
+  assert.equal(h.doc.documentElement.lang, 'vi');
+  assert.equal(h.doc.getElementById('social-title').textContent, 'NexaChat Social');
+  assert.equal(h.doc.getElementById('social-lead'), null);
+  assert.equal(h.doc.querySelectorAll('.auth-help').length, 0);
 });
 
 test('changing language keeps the login draft and persists only the locale', async () => {
