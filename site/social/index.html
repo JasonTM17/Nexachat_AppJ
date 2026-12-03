@@ -135,9 +135,8 @@
         </div>
 
         <div class="welcome-preview-frame" aria-hidden="true">
-          <img class="welcome-preview-web" id="welcome-social-preview" src="/assets/social-preview-vi-dark.webp" width="960" height="690" alt="Xem trước bảng tin NexaChat Social">
+          <img class="welcome-preview-web" id="welcome-social-preview" src="/assets/social-preview-vi-dark.webp" width="960" height="690" loading="lazy" decoding="async" alt="Xem trước bảng tin NexaChat Social">
         </div>
-
       </section>
 
       <div class="welcome-auth-column">
@@ -158,10 +157,7 @@
             <form id="login-form" method="post" novalidate>
               <label class="field-label" for="login-identifier" data-i18n="identifier">Số điện thoại hoặc email đã xác minh</label>
               <input class="text-input" id="login-identifier" type="text" autocomplete="username" required>
-              <div class="field-label-row">
-                <label class="field-label" for="login-password" data-i18n="password">Mật khẩu</label>
-                <button class="inline-text-link" id="auth-forgot-link" type="button" data-auth-i18n="forgotLink">Quên mật khẩu?</button>
-              </div>
+              <label class="field-label" for="login-password" data-i18n="password">Mật khẩu</label>
               <div class="password-field-wrap">
                 <input class="text-input" id="login-password" type="password" autocomplete="current-password" required>
                 <button class="password-toggle" type="button" data-target="login-password" aria-pressed="false" aria-label="Hiện mật khẩu">
@@ -170,6 +166,7 @@
                 </button>
               </div>
               <button class="button button-primary" id="login-button" type="submit" data-i18n="signinButton">Đăng nhập</button>
+              <button class="inline-text-link" id="auth-forgot-link" type="button" data-auth-i18n="forgotLink">Quên mật khẩu?</button>
             </form>
             <div class="auth-divider" id="login-google-divider"><span data-auth-i18n="orDivider">hoặc</span></div>
             <button class="button button-secondary google-auth-btn" id="login-google-btn" type="button">
