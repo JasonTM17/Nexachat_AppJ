@@ -178,6 +178,7 @@ public class CallActivity extends ComponentActivity {
         super.onCreate(savedInstanceState);
         setContentView(R.layout.activity_call);
         bindViews();
+        getWindow().setCallback(new CallWindowCallback(getWindow().getCallback(), this::interceptCallKey));
         accessibilityManager = getSystemService(AccessibilityManager.class);
         firebaseCallStatusDisplaySession = new FirebaseCallStatusDisplaySession(
                 firebaseCallStatusDisplayAdapter,
@@ -550,18 +551,15 @@ public class CallActivity extends ComponentActivity {
         return handled;
     }
 
-    @Override public boolean dispatchKeyEvent(KeyEvent event) {
+    private boolean interceptCallKey(KeyEvent event) {
         int keyCode = event.getKeyCode();
         boolean activationKey = isControlActivationKey(keyCode);
         if (controlsHidden && event.getAction() == KeyEvent.ACTION_DOWN
                 && (activationKey || isFocusNavigationKey(keyCode))) {
             revealControlsFromKeyboard();
         }
-        if (activationKey && event.getDownTime() <= controlsRevealedByKeyboardAtMs) {
-            // The key that uncovered the controls cannot also activate a newly visible action.
-            return true;
-        }
-        return super.dispatchKeyEvent(event);
+        // The key that uncovered the controls cannot also activate a newly visible action.
+        return activationKey && event.getDownTime() <= controlsRevealedByKeyboardAtMs;
     }
 
     private void onTouchModeChanged(boolean inTouchMode) {
