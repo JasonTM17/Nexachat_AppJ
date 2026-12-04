@@ -327,6 +327,17 @@ public class AuthService {
         accessTokenRevocationService.revoke(userId);
     }
 
+    /** Ends a browser session only after the shared cookie's lineage has been confirmed. */
+    @Transactional
+    public boolean logoutSocialSession(UUID userId, String rawRefreshToken) {
+        revocationFence.holdWriteUntilTransactionCompletion(userId);
+        if (!tokenService.revokeIfOwned(rawRefreshToken, userId)) {
+            return false;
+        }
+        accessTokenRevocationService.revoke(userId);
+        return true;
+    }
+
     @Transactional
     public void logoutAll(UUID userId) {
         revocationFence.holdWriteUntilTransactionCompletion(userId);

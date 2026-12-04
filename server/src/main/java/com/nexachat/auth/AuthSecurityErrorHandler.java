@@ -3,8 +3,10 @@ package com.nexachat.auth;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.dto.ErrorResponse;
 import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.social.SocialSessionController;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.security.access.AccessDeniedException;
 import org.springframework.security.core.AuthenticationException;
@@ -37,6 +39,13 @@ public class AuthSecurityErrorHandler implements AuthenticationEntryPoint, Acces
                          AuthenticationException authException) throws IOException {
         Object code = request.getAttribute(JwtAuthFilter.AUTH_ERROR_ATTRIBUTE);
         if (code == ApiErrorCode.TOKEN_EXPIRED) {
+            // Legacy local sign-out when the bearer expires before the controller is reached.
+            if ("POST".equalsIgnoreCase(request.getMethod())
+                    && "/api/social/v1/session/logout".equals(request.getRequestURI())
+                    && SocialSessionController.CLIENT_HEADER_VALUE.equals(
+                            request.getHeader(SocialSessionController.CLIENT_HEADER))) {
+                response.setHeader(HttpHeaders.SET_COOKIE, SocialSessionController.clearRefreshCookieHeader(request));
+            }
             write(response, HttpServletResponse.SC_UNAUTHORIZED,
                     ApiErrorCode.TOKEN_EXPIRED, "Access token expired");
         } else if (code == ApiErrorCode.ACCOUNT_SUSPENDED) {

@@ -1859,7 +1859,7 @@ bootstrap route exists only under the canonical prefix:
 | `POST /api/social/v1/session/google` | public | `GoogleSignInRequest` | `200`/`201` `AuthResponse` + `Set-Cookie: nexachat_social_rt` | as `/api/v1/auth/google` · `SOCIAL_FEATURE_DISABLED` 403 |
 | `POST /api/social/v1/session/refresh` | public | `RefreshRequest?` or `nexachat_social_rt` cookie (`X-NexaChat-Social-Client: web`) | `200` `AuthResponse` + rotated `Set-Cookie` | as `/api/v1/auth/refresh` · `VALIDATION_FAILED` 400 · `SOCIAL_FEATURE_DISABLED` 403 |
 | `POST /api/social/v1/session/restore` | public + `X-NexaChat-Social-Client: web` | `nexachat_social_rt` cookie | `200` `AuthResponse` + rotated `Set-Cookie` or `204` empty (clears stale cookie) | `FORBIDDEN` 403 · `SOCIAL_FEATURE_DISABLED` 403 |
-| `POST /api/social/v1/session/logout` | Bearer | `LogoutRequest?` or `nexachat_social_rt` cookie | `204` empty + clears `nexachat_social_rt` (`Max-Age=0`) | `UNAUTHORIZED` 401 |
+| `POST /api/social/v1/session/logout` | Bearer | `LogoutRequest` or `nexachat_social_rt` cookie with `X-NexaChat-Social-Client: web` | `204` empty after revoking an owned refresh lineage. Clears the cookie when it contains the presented refresh token. | `UNAUTHORIZED` 401 when the refresh lineage cannot be confirmed. `TOKEN_EXPIRED` 401 may clear the legacy web cookie without server revocation. |
 
 Runtime gates are server-enforced rather than client-only. When the web Social
 switch is off, every `/api/social/v1/**` route except the public config route

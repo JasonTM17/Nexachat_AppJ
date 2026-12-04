@@ -182,9 +182,13 @@ curl -X POST https://nexachat.io.vn/api/social/v1/session/logout \
 ```
 
 Browser logout clears local session state immediately and does not refresh the
-access token first. If server revocation is not confirmed (including an invalid
-access token or network failure), the UI says local sign-out happened but server
-revocation was not confirmed.
+access token first. The server confirms logout only after matching the presented
+refresh lineage to the authenticated account. It clears the browser cookie if
+that cookie supplied the revoked token. If the request presents a different
+cookie alongside an owned token in the body, the server leaves that cookie intact.
+For a legacy browser request with an expired bearer, the server may clear the
+cookie while returning 401. When revocation is unconfirmed, the UI reports
+local sign-out and the lack of server confirmation.
 
 ### Posts
 

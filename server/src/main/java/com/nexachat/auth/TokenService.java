@@ -190,16 +190,16 @@ public class TokenService {
         return new RotationResult(userId, predecessor.getId(), response);
     }
 
-    /** Revokes only the presented session and its owner-scoped descendant chain. */
+    /** Revokes the presented lineage and reports whether it belonged to the caller. */
     @Transactional
-    public void revokeIfOwned(String rawToken, UUID userId) {
+    public boolean revokeIfOwned(String rawToken, UUID userId) {
         String tokenHash = sha256Hex(rawToken);
         if (refreshTokenRepository.findUserIdByTokenHash(tokenHash).filter(userId::equals).isEmpty()) {
-            return;
+            return false;
         }
         User user = lockUser(userId, RefreshReplayConfiguration.Operation.LOGOUT);
         if (user == null) {
-            return;
+            return false;
         }
         List<RefreshToken> ownedTokens = refreshTokenRepository.findAllByUserIdForUpdate(userId);
         Map<UUID, RefreshToken> byId = indexById(ownedTokens);
@@ -207,13 +207,14 @@ public class TokenService {
                 .filter(token -> tokenHash.equals(token.getTokenHash()))
                 .findFirst().orElse(null);
         if (start == null) {
-            return;
+            return false;
         }
         Instant now = databaseTime();
         for (RefreshToken token : lineage(start, byId)) {
             token.revoke(now);
             token.invalidateReplay();
         }
+        return true;
     }
 
     /** Revokes all live refresh tokens of the user under the owner lock. */

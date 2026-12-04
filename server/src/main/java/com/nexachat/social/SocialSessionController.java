@@ -169,15 +169,19 @@ public class SocialSessionController {
                        @RequestBody(required = false) LogoutRequest body,
                        HttpServletRequest httpRequest,
                        HttpServletResponse httpResponse) {
-        httpResponse.setHeader(HttpHeaders.SET_COOKIE, clearRefreshCookieHeader(httpRequest));
         if (principal == null) {
             throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
         }
+        String cookieToken = readCookieIfClientHeaderPresent(httpRequest);
         String refreshToken = (body != null && body.refreshToken() != null && !body.refreshToken().isBlank())
                 ? body.refreshToken()
-                : readCookieIfClientHeaderPresent(httpRequest);
-        if (refreshToken != null && !refreshToken.isBlank()) {
-            authService.logout(principal.userId(), refreshToken);
+                : cookieToken;
+        if (refreshToken == null || refreshToken.isBlank()
+                || !authService.logoutSocialSession(principal.userId(), refreshToken)) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Session could not be confirmed");
+        }
+        if (refreshToken.equals(cookieToken)) {
+            httpResponse.setHeader(HttpHeaders.SET_COOKIE, clearRefreshCookieHeader(httpRequest));
         }
     }
 

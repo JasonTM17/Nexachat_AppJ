@@ -205,13 +205,14 @@ class SocialSessionControllerTest {
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getCode())
                 .isEqualTo(ApiErrorCode.UNAUTHORIZED);
-        assertThat(unauthRes.getHeader(HttpHeaders.SET_COOKIE)).contains("Max-Age=0");
+        assertThat(unauthRes.getHeader(HttpHeaders.SET_COOKIE)).isNull();
 
         MockHttpServletResponse okRes = new MockHttpServletResponse();
         MockHttpServletRequest cookieReq = httpsRequest();
         cookieReq.setCookies(new Cookie(SocialSessionController.REFRESH_COOKIE_NAME, "rt-logout"));
+        when(authService.logoutSocialSession(userId, "rt-logout")).thenReturn(true);
         controller.logout(new JwtPrincipal(userId), null, cookieReq, okRes);
         assertThat(okRes.getHeader(HttpHeaders.SET_COOKIE)).contains("Max-Age=0");
-        verify(authService).logout(userId, "rt-logout");
+        verify(authService).logoutSocialSession(userId, "rt-logout");
     }
 }
