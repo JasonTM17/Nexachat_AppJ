@@ -210,16 +210,19 @@ Protected refresh and restore omit the credential even when replay returns an
 existing rotation. If the protected cookie is rejected as invalid, refresh or
 restore expires both cookie names without using a legacy cookie. An explicit body
 credential or duplicate protected cookies on a protected request are rejected.
-An authenticated logout expires both names after the server confirms ownership.
-An expired bearer receives 401 with the protected cookie intact.
+Logout expires both names after the server confirms ownership. For this action
+only, an access token that expired within five minutes can prove the account
+when its signature, claims and revocation version are valid and the protected
+cookie belongs to that account. It grants no access and issues no new token.
+If that proof fails, a 401 response leaves the protected cookie intact.
 
 Legacy and Android clients keep their existing refresh contract. Before enabling
 issuance, verify the compatible web client against the HTTPS proxy and verify that
 both `Set-Cookie` fields reach the browser independently. Existing legacy sessions
 remain legacy until a fresh authentication. For rollback, disable issuance while
 keeping support for issued protected cookies until those sessions expire or end.
-The browser needs a verified sign-out flow for an expired bearer before opt-in
-is enabled for users.
+Before enabling opt-in, verify sign-out behavior after longer idle periods and
+the deployed proxy's handling of both cookie headers.
 
 ### Posts
 

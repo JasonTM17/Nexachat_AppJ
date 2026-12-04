@@ -2,6 +2,7 @@ package com.nexachat.social;
 
 import com.nexachat.auth.AuthService;
 import com.nexachat.auth.JwtProperties;
+import com.nexachat.auth.JwtService;
 import com.nexachat.auth.dto.AuthResponse;
 import com.nexachat.auth.dto.EmailRegisterRequest;
 import com.nexachat.auth.dto.LoginRequest;
@@ -59,7 +60,8 @@ class SocialSessionControllerTest {
                                                             GoogleSignInService googleService,
                                                             boolean protectedIssuance) {
         JwtProperties jwtProperties = new JwtProperties("test-secret-012345678901234567890123456", 900, 14);
-        return new SocialSessionController(authService, googleService, jwtProperties, protectedIssuance);
+        return new SocialSessionController(authService, googleService, jwtProperties, mock(JwtService.class),
+                protectedIssuance);
     }
 
     private static MockHttpServletRequest httpsRequest() {

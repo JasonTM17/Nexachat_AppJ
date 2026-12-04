@@ -15,6 +15,7 @@ import com.nexachat.recovery.SignupEmailOtpService;
 import com.nexachat.user.PhoneService;
 import com.nexachat.user.User;
 import com.nexachat.user.UserAccountCreatedEvent;
+import com.nexachat.user.UserAuthValidity;
 import com.nexachat.user.UserRepository;
 import com.nexachat.ws.StompRevocationFence;
 import org.slf4j.Logger;
@@ -331,6 +332,24 @@ public class AuthService {
     @Transactional
     public boolean logoutSocialSession(UUID userId, String rawRefreshToken) {
         revocationFence.holdWriteUntilTransactionCompletion(userId);
+        if (!tokenService.revokeIfOwned(rawRefreshToken, userId)) {
+            return false;
+        }
+        accessTokenRevocationService.revoke(userId);
+        return true;
+    }
+
+    /** An expired Social proof can only revoke an owned browser session, once per access-token version. */
+    @Transactional
+    public boolean logoutExpiredSocialSession(JwtService.AccessTokenClaims proof, String rawRefreshToken) {
+        UUID userId = proof.userId();
+        revocationFence.holdWriteUntilTransactionCompletion(userId);
+        User user = userRepository.findByIdForUpdate(userId).orElse(null);
+        if (user == null || user.getDeletedAt() != null || user.isSuspended()
+                || !UserAuthValidity.matchesAccessToken(proof.issuedAt(), proof.accessTokenVersion(),
+                        user.getTokensValidAfter(), user.getAccessTokenVersion())) {
+            return false;
+        }
         if (!tokenService.revokeIfOwned(rawRefreshToken, userId)) {
             return false;
         }

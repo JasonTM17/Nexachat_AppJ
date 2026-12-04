@@ -1,10 +1,12 @@
 package com.nexachat.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.nexachat.user.UserRepository;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.test.context.DynamicPropertyRegistry;
@@ -13,12 +15,16 @@ import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
 import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -35,6 +41,9 @@ class SocialProtectedCookieIT extends SecurityITBase {
     private static final String LEGACY_COOKIE = "nexachat_social_rt";
 
     private boolean webWasEnabled;
+
+    @Autowired
+    private UserRepository userRepository;
 
     @DynamicPropertySource
     static void replayKey(DynamicPropertyRegistry registry) {
@@ -192,8 +201,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
         Registered other = register("+84905552810");
         Cookie otherLegacy = new Cookie(LEGACY_COOKIE, other.refreshToken());
 
-        String expiredBearer = accessTokenIssuedBeforeRevocation(
-                session.userId(), jwtProperties.accessTtlSeconds() + 5L);
+        String expiredBearer = expiredBearer(other.userId(), 5);
         mockMvc.perform(browserPost("/logout", otherLegacy, session.cookie())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + expiredBearer))
                 .andExpect(status().isUnauthorized())
@@ -216,16 +224,81 @@ class SocialProtectedCookieIT extends SecurityITBase {
                 .andExpect(jsonPath("$.user.id").value(other.userId().toString()));
     }
 
+    @Test
+    void recentlyExpiredOwnerCanRevokeProtectedCookieWhileOtherRoutesRejectIt() throws Exception {
+        String phone = "+84905552812";
+        BrowserSession owner = signInProtected(phone);
+        BrowserSession other = signInProtected("+84905552813");
+        String expired = expiredBearer(owner.userId(), 5);
+        Cookie rotated = sessionCookie(mockMvc.perform(browserPost("/refresh", owner.cookie()))
+                .andExpect(status().isOk()).andReturn(), PROTECTED_COOKIE);
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("TOKEN_EXPIRED"));
+
+        MvcResult logout = mockMvc.perform(browserPost("/logout", rotated)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + expired)
+                        .contentType(MediaType.APPLICATION_JSON).content("{}"))
+                .andExpect(status().isNoContent()).andReturn();
+        assertThat(logout.getResponse().getContentAsByteArray()).isEmpty();
+        assertExpiredCookie(logout, PROTECTED_COOKIE);
+        assertExpiredCookie(logout, LEGACY_COOKIE);
+        mockMvc.perform(browserPost("/restore", rotated)).andExpect(status().isNoContent());
+        mockMvc.perform(browserPost("/restore", other.cookie()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.user.id").value(other.userId().toString()));
+
+        BrowserSession replacement = loginProtected(phone, owner.userId());
+        mockMvc.perform(browserPost("/logout", replacement.cookie())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+                .andExpect(status().isUnauthorized())
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        mockMvc.perform(browserPost("/restore", replacement.cookie()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.user.id").value(owner.userId().toString()));
+    }
+
+    @Test
+    void expiredProofDoesNotRevokeWithoutTheProtectedBrowserContract() throws Exception {
+        BrowserSession owner = signInProtected("+84905552814");
+        String recent = expiredBearer(owner.userId(), 5);
+        String old = expiredBearer(owner.userId(), 301);
+
+        mockMvc.perform(browserPost("/logout", owner.cookie())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + old))
+                .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        mockMvc.perform(post(SESSION_PATH + "/logout").secure(true).cookie(owner.cookie())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + recent))
+                .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        mockMvc.perform(browserPost("/logout", owner.cookie()).secure(false)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + recent))
+                .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        mockMvc.perform(browserPost("/logout", owner.cookie())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + recent)
+                        .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"fixture-body\"}"))
+                .andExpect(status().isForbidden()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        mockMvc.perform(browserPost("/restore", owner.cookie()))
+                .andExpect(status().isOk()).andExpect(jsonPath("$.user.id").value(owner.userId().toString()));
+    }
+
+    private String expiredBearer(UUID userId, long expiredSecondsAgo) {
+        Instant issued = Instant.now().minusSeconds(jwtProperties.accessTtlSeconds() + expiredSecondsAgo);
+        return new JwtService(jwtProperties, Clock.fixed(issued, ZoneOffset.UTC))
+                .generateAccessToken(userRepository.findById(userId).orElseThrow());
+    }
+
     private BrowserSession signInProtected(String phone) throws Exception {
         Registered account = register(phone);
+        return loginProtected(phone, account.userId());
+    }
+
+    private BrowserSession loginProtected(String phone, UUID userId) throws Exception {
         MvcResult result = mockMvc.perform(browserPost("/login")
                         .header(MODE_HEADER, PROTECTED_MODE)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(credentials(phone)))
                 .andExpect(status().isOk()).andReturn();
-        JsonNode payload = assertProtectedPayload(result, account.userId());
+        JsonNode payload = assertProtectedPayload(result, userId);
         assertProtectedCookie(result);
-        return new BrowserSession(account.userId(), payload.path("accessToken").asText(),
+        return new BrowserSession(userId, payload.path("accessToken").asText(),
                 sessionCookie(result, PROTECTED_COOKIE));
     }
 

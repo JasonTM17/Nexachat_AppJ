@@ -1,7 +1,9 @@
 package com.nexachat.social;
 
 import com.nexachat.auth.AuthService;
+import com.nexachat.auth.JwtAuthFilter;
 import com.nexachat.auth.JwtProperties;
+import com.nexachat.auth.JwtService;
 import com.nexachat.auth.dto.AuthResponse;
 import com.nexachat.auth.dto.EmailRegisterRequest;
 import com.nexachat.auth.dto.LoginRequest;
@@ -14,6 +16,7 @@ import com.nexachat.auth.google.dto.GoogleSignInRequest;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -58,16 +61,19 @@ public class SocialSessionController {
     private final AuthService authService;
     private final GoogleSignInService googleSignInService;
     private final JwtProperties jwtProperties;
+    private final JwtService jwtService;
     private final boolean protectedCookieIssuance;
 
     public SocialSessionController(AuthService authService,
                                    GoogleSignInService googleSignInService,
                                    JwtProperties jwtProperties,
+                                   JwtService jwtService,
                                    @Value("${nexachat.social.protected-cookie-issuance:false}")
                                    boolean protectedCookieIssuance) {
         this.authService = authService;
         this.googleSignInService = googleSignInService;
         this.jwtProperties = jwtProperties;
+        this.jwtService = jwtService;
         this.protectedCookieIssuance = protectedCookieIssuance;
     }
 
@@ -166,7 +172,8 @@ public class SocialSessionController {
                        HttpServletRequest httpRequest,
                        HttpServletResponse httpResponse) {
         if (principal == null) {
-            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+            logoutWithExpiredProof(body, httpRequest, httpResponse);
+            return;
         }
         PresentedSession session = presentedSession(httpRequest, body == null ? null : body.refreshToken());
         if (!hasToken(session.token()) || !authService.logoutSocialSession(principal.userId(), session.token())) {
@@ -176,6 +183,38 @@ public class SocialSessionController {
             clearSessionCookies(session.mode(), httpRequest,
                     value -> httpResponse.addHeader(HttpHeaders.SET_COOKIE, value));
         }
+    }
+
+    private void logoutWithExpiredProof(LogoutRequest body, HttpServletRequest request, HttpServletResponse response) {
+        if (!isExpiredProtectedLogout(request)) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
+        PresentedSession session = presentedSession(request, body == null ? null : body.refreshToken());
+        JwtService.AccessTokenClaims proof;
+        try {
+            String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
+            proof = jwtService.verifyExpiredSocialLogoutProof(authorization.substring("Bearer ".length()));
+        } catch (JwtException | IllegalArgumentException exception) {
+            throw expiredLogoutProof();
+        }
+        if (!hasToken(session.token()) || !authService.logoutExpiredSocialSession(proof, session.token())) {
+            throw expiredLogoutProof();
+        }
+        clearSessionCookies(CookieMode.PROTECTED, request, value -> response.addHeader(HttpHeaders.SET_COOKIE, value));
+    }
+
+    private static ApiException expiredLogoutProof() {
+        return ApiException.of(ApiErrorCode.TOKEN_EXPIRED, "Access token expired");
+    }
+
+    public static boolean isExpiredProtectedLogout(HttpServletRequest request) {
+        String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
+        return "POST".equals(request.getMethod())
+                && (COOKIE_PATH + "/logout").equals(request.getRequestURI())
+                && ApiErrorCode.TOKEN_EXPIRED.equals(request.getAttribute(JwtAuthFilter.AUTH_ERROR_ATTRIBUTE))
+                && authorization != null && authorization.startsWith("Bearer ")
+                && CLIENT_HEADER_VALUE.equals(request.getHeader(CLIENT_HEADER))
+                && isSecureRequest(request) && hasProtectedRefreshCookie(request);
     }
 
     /** Legacy cookie expiry used by the expired-bearer compatibility response. */
