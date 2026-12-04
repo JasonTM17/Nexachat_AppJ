@@ -620,23 +620,21 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     if (!session) {
       return { local: true, revoked: false, status: 0 };
     }
-    const captured = {
-      accessToken: session.accessToken,
-    };
+    const accessToken = session.accessToken;
     clearSession();
     try {
-      const response = await fetchImpl(`${API}/session/logout`, {
+      const response = await withSessionLock(() => fetchImpl(`${API}/session/logout`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${captured.accessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           ...SOCIAL_CLIENT_HEADER,
         },
         body: JSON.stringify({}),
         credentials: 'same-origin',
         cache: 'no-store',
         redirect: 'error',
-      });
+      }));
       return { local: true, revoked: response.status === 204, status: response.status };
     } catch {
       return { local: true, revoked: false, status: 0, networkError: true };

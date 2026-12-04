@@ -168,10 +168,12 @@ curl -X POST https://nexachat.io.vn/api/social/v1/session/refresh \
 ```
 
 The browser uses one in-flight refresh, a refresh idempotency key, and replays
-a request once after a 401. Concurrent or delayed 401s compare the captured
-access token before refreshing again. If refresh transport/response outcome is
-uncertain, the client fails closed and requires sign-in rather than retrying a
-potentially rotated refresh token under a new idempotency key; a second 401 on
+a request once after a 401. Sign-in, restore, refresh and sign-out share a Web
+Lock so cookie changes are applied in request order. Concurrent or delayed 401s
+compare the captured access token before refreshing again. If refresh
+transport/response outcome is uncertain, the client fails closed and requires
+sign-in rather than retrying a potentially rotated refresh token under a new
+idempotency key; a second 401 on
 the replayed resource also expires the local session instead of looping.
 
 ```sh
