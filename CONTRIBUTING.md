@@ -108,10 +108,11 @@ tools/                                    release signing, link checks, E2E and 
 - Applied Flyway migrations are immutable: never edit a `V*.sql` file that has
   been merged. Ship schema changes as a new forward migration — `repo-hygiene`
   enforces this in CI (`tools/checks/check-migrations-immutable.py`).
-- Commit authorship is the repository owner only: do **not** add
-  `Co-authored-by`, `Generated with`, or any AI-tool attribution trailers.
-  Tool/bot co-author lines make the bot appear in GitHub Contributors and
-  cannot be removed later without rewriting history.
+- Maintainer commits use the repository owner identity. A reviewed commit
+  from an approved collaborator keeps its original author and is merged using
+  GitHub **Rebase and merge**. CI checks GitHub's account association for
+  each commit in the PR. Do **not** add `Co-authored-by`, `Generated with`,
+  or any AI-tool attribution trailers.
 
 ## Pull requests
 

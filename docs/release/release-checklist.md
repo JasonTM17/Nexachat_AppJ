@@ -23,6 +23,13 @@ repository alone.
 
 ## 1. Pre-push repository gates
 
+For approved collaborator contributions, preserve the original Git author through
+GitHub **Rebase and merge** under the normal protected-branch checks. The owner
+may submit reviewed collaborator commits without changing their author. The PR
+check verifies each commit's GitHub account against the approved Git identity,
+and rejects unapproved authors and attribution trailers. Maintenance commits
+created by the owner continue to use the owner identity.
+
 Verify release tooling:
 ```bash
 bash tools/release/test-release-version.sh
