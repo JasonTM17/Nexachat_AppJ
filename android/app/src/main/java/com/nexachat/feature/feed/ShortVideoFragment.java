@@ -645,7 +645,7 @@ public final class ShortVideoFragment extends Fragment {
         if (stageEmpty) {
             boolean isLoading = message == R.string.short_video_loading;
             binding.clipStatusProgress.setVisibility(isLoading ? View.VISIBLE : View.GONE);
-            binding.clipEmptyIcon.setVisibility(isLoading ? View.GONE : View.VISIBLE);
+            binding.clipEmptyIcon.setVisibility(message == R.string.short_video_empty ? View.VISIBLE : View.GONE);
             binding.clipStatus.setTextAppearance(isLoading
                     ? R.style.TextAppearance_NexaChat_BodyMedium
                     : R.style.TextAppearance_NexaChat_TitleMedium);
