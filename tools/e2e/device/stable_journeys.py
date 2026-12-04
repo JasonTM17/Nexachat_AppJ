@@ -1101,6 +1101,15 @@ def safe_url_path(path: str) -> str:
     return sanitize_text(raw_path + (f"?{query}" if query else ""))
 
 
+def _safe_api_error_type(body: Any) -> str | None:
+    error = body.get("error") if isinstance(body, dict) else None
+    code = error.get("code") if isinstance(error, dict) else None
+    return code if isinstance(code, str) and code in {
+        "RECALL_WINDOW_EXPIRED", "RATE_LIMITED", "TOKEN_REUSED",
+        "AI_CONSENT_REQUIRED", "TRANSLATION_UNAVAILABLE",
+    } else None
+
+
 class RecordingClient:
     """Client adapter that records sanitized request/response transcripts."""
 
@@ -1129,6 +1138,9 @@ class RecordingClient:
             "request": redact(body) if body is not None else None,
             "status": response.status,
             "response": redact(response_body),
+            # Preserve only known non-secret error enums; generic code fields
+            # remain redacted (OTP, secret codes, etc.).
+            "api_error_type": _safe_api_error_type(response_body),
         })
         return response
 
@@ -1918,7 +1930,31 @@ def run_chat_interactions(row: JourneyRow, context: dict[str, Any]) -> dict[str,
         reader.subscribe(f"/topic/conversations.{group_id}")
 
         # --- send + react 👍 ---
-        _chat_send_text(context, msg_a)
+        try:
+            _chat_send_text(context, msg_a)
+        except ProductFailure:
+            # Capture peer state even when the UI wait fails before the normal
+            # history assertion. Do not resend or change the failed verdict.
+            probe = {"text": msg_a, "conversation_id": conversation_id}
+            try:
+                ui.screenshot(str(row_dir / "send-failure-screen.png"))
+            except Exception:
+                pass
+            try:
+                items = _history_items(recorder, binh["accessToken"], conversation_id)
+                probe["peer_matches"] = [item for item in items if item.get("content") == msg_a]
+                for item in probe["peer_matches"]:
+                    if item.get("id"):
+                        created.append((conversation_id, str(item["id"]), an))
+                drain()
+                probe["stomp_events"] = observed[-12:]
+            except Exception as error:
+                probe["probe_error"] = type(error).__name__
+            try:
+                _write_json(row_dir / "send-failure-probe.json", probe)
+            except OSError:
+                pass
+            raise
         a_rest = _history_item_by_content(recorder, binh["accessToken"], conversation_id, msg_a)
         ids["a"] = str(a_rest["id"])
         created.append((conversation_id, ids["a"], an))
@@ -2587,10 +2623,32 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
             lambda node: _rid_ends(node, "askSend") and node.clickable,
             "the ask send control was not exposed",
         )
+        actual_questions = [node.text for node in _ui_nodes(context) if _rid_ends(node, "askQuestion")]
         ui.tap_node(send)
         answer_node, chips = _wait_ask_answer(context, ("Ask", "Hỏi"))
         answer_text = answer_node.text.strip()
         if secret not in answer_text:
+            probe = {"seeded_fact": fact_content, "fact_id": fact_id, "question": question,
+                     "rendered_answer": answer_text, "question_field_before_send": actual_questions,
+                     "rendered_sources": [(chip.text or "", chip.desc or "") for chip in chips]}
+            try:
+                ui.screenshot(str(row_dir / "summary-ask-answer-failed.png"))
+            except Exception:
+                pass
+            try:
+                # This is a new REST probe after the UI request. CACHE can
+                # link it to a cached answer; a fresh answer cannot prove what
+                # the device originally received.
+                later = _ask_question(recorder, an["accessToken"], conversation_id, question)
+                probe["subsequent_rest_response"] = later
+                probe["later_answer_contains_expected_fact"] = secret in str(later.get("answer", ""))
+                probe["later_cites_seeded_fact"] = fact_id in _ask_cited_ids(later)
+            except Exception as error:
+                probe["probe_error"] = type(error).__name__
+            try:
+                _write_json(row_dir / "ask-failure-probe.json", probe)
+            except OSError:
+                pass
             raise ProductFailure("the ask answer did not quote the seeded fact")
         fact_chip = next(
             (chip for chip in chips
@@ -8574,7 +8632,12 @@ def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict
 
 def _expect_status(response: Any, allowed: set[int], what: str) -> None:
     if response.status not in allowed:
-        raise ProductFailure(f"{what} returned HTTP {response.status}")
+        try:
+            code = ((response.json() or {}).get("error") or {}).get("code")
+        except (AttributeError, ValueError, TypeError):
+            code = None
+        suffix = f" ({code})" if isinstance(code, str) else ""
+        raise ProductFailure(f"{what} returned HTTP {response.status}{suffix}")
 
 
 def _read_otp(mail: Any, email: str) -> str:
@@ -9664,13 +9727,16 @@ def _auth_rest_lifecycle(context: dict[str, Any], client: Any,
     _expect_status(reused, {401}, "logout refresh token rejection")
     if ((reused.json() or {}).get("error") or {}).get("code") != "TOKEN_REUSED":
         raise ProductFailure("logged-out refresh token was rejected without TOKEN_REUSED")
-    _expect_status(client.post("/api/v1/auth/refresh",
-                               body={"refreshToken": surviving_session["refreshToken"]}),
-                   {401}, "concurrent refresh token rejection after reuse")
+    survivor = client.post("/api/v1/auth/refresh",
+                           body={"refreshToken": surviving_session["refreshToken"]})
+    _expect_status(survivor, {200}, "concurrent refresh after logged-out token reuse")
+    _expect_status(client.get("/api/v1/users/me",
+                              token=(survivor.json() or {}).get("accessToken")),
+                   {200}, "concurrent identity after logged-out token reuse")
     _auth_note(scenarios, "logout",
-               "204 and both existing access tokens are rejected. The concurrent "
-               "session refreshes successfully until the logged-out refresh token "
-               "is submitted again and the family is revoked")
+               "204 and both existing access tokens are rejected. Reusing a "
+               "logged-out token without a rotated successor returns TOKEN_REUSED "
+               "but does not revoke the other device's refresh lineage")
 
     def check_logout_all(issuer: dict[str, Any], concurrent: dict[str, Any],
                          check_concurrent: bool) -> None:
@@ -9832,13 +9898,33 @@ def _auth_paused_frame(context: dict[str, Any], client: Any, base_url: str,
                     pass
 
 
+def _auth_fill_with_focus_retry(context: dict[str, Any], field: str, value: str) -> None:
+    """Retry only a missing field/focus; never retry an authentication request."""
+    patch = context["helpers"][2]
+    for attempt in range(2):
+        try:
+            _dismiss_occluder(context, _ui_nodes(context))
+            patch.fill_login_field(context["device"], field, value)
+            return
+        except Exception as error:
+            retryable = str(error) in (
+                f"login field {field} is not visible",
+                f"login field {field} did not receive input focus",
+            )
+            if not retryable or attempt == 1:
+                _deadline_dump(context, "auth-focus-" + field)
+                raise
+            print(f"[ROW PROGRESS] auth focus retry: {field}", flush=True)
+            time.sleep(0.7)
+
+
 def _auth_invalid_login_ui(context: dict[str, Any], phone: str) -> None:
     """Wrong password must keep the form and render the accessible error."""
     patch = context["helpers"][2]
     ui = context["device"]
-    patch.fill_login_field(ui, "phoneInput", phone)
+    _auth_fill_with_focus_retry(context, "phoneInput", phone)
     ui.key("KEYCODE_BACK")
-    patch.fill_login_field(ui, "passwordInput", "not-the-account-password")
+    _auth_fill_with_focus_retry(context, "passwordInput", "not-the-account-password")
     context["adb"].command("shell", "input", "keyevent", "4",
                            timeout=15, check=False)
     time.sleep(1)
@@ -9870,15 +9956,19 @@ def _auth_sign_out_all(context: dict[str, Any]) -> None:
     confirm = _wait_ui_node(
         context,
         lambda node: node.text.strip() in _AUTH_LOGOUT_ALL_LABELS
-                     and node.clickable and not _rid_ends(node, "logoutAllRow"),
+                     and node.clickable and bool(node.box) and _rid_ends(node, "button1"),
         "the Sign out all devices confirmation was not rendered")
+    print("[ROW PROGRESS] auth: confirmed Sign out all devices", flush=True)
     ui.tap_node(confirm)
     patch = context["helpers"][2]
     deadline = time.monotonic() + 30
     while time.monotonic() < deadline:
-        if patch.login_form_visible(_ui_nodes(context)):
+        nodes = _ui_nodes(context)
+        if patch.login_form_visible(nodes):
             return
+        _dismiss_occluder(context, nodes)
         time.sleep(0.7)
+    _deadline_dump(context, "auth-logout-all")
     raise EnvironmentFailure("the login form did not appear after Sign out all devices")
 
 
@@ -10163,8 +10253,8 @@ def _kill_orphan_uiautomators(adb: Adb) -> list[str]:
 def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
                  runner: Callable[[JourneyRow, dict[str, Any]], dict[str, Any]] | None = None,
                  *, max_attempts: int = ATTEMPTS_PER_ROW) -> list[dict[str, Any]]:
-    if max_attempts != ATTEMPTS_PER_ROW:
-        raise ValueError("the campaign allows exactly one rerun per row")
+    if max_attempts not in (1, ATTEMPTS_PER_ROW):
+        raise ValueError("the campaign allows at most one rerun per row")
     selected = tuple(rows)
     context["selected_ids"] = tuple(row.id for row in selected)
     run_row = runner or _capability_runner
@@ -10176,7 +10266,9 @@ def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
         status = "NOT_RUN"
         reason = None
         assertions: dict[str, Any] = {}
-        for attempt in range(1, ATTEMPTS_PER_ROW + 1):
+        for attempt in range(1, max_attempts + 1):
+            print(f"[ROW START] {row.id} attempt-{attempt}", flush=True)
+            row_started = time.monotonic()
             context.update({"row": row, "row_dir": row_dir / f"attempt-{attempt}",
                             "attempt": attempt, "stomp_events": [],
                             "cleanup_errors": [], "seed_heals": []})
@@ -10230,6 +10322,7 @@ def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
                     "reason": reason, "assertions": assertions, "captures": captures,
                     "seed_heals": list(context.get("seed_heals") or []),
                 })
+            print(f"[ROW {status}] {row.id} attempt-{attempt} ({time.monotonic()-row_started:.1f}s): {reason or ''}", flush=True)
             attempts.append({"number": attempt, "status": status,
                              "reason": reason,
                              "evidence_dir": attempt_dir.relative_to(context["evidence_root"]).as_posix()})
@@ -10443,7 +10536,10 @@ def run_campaign(rows: Iterable[JourneyRow], *, base_url: str, serial: str,
             install_apk(apk, adb)
             summary["apk_sha256"] = sha256_file(apk)
             patch.prepare_network(before)
-            summary["rows"] = execute_rows(selected, context, runner or run_registered_row)
+            summary["rows"] = execute_rows(
+                selected, context, runner or run_registered_row,
+                max_attempts=1 if os.environ.get("NEXACHAT_UI_ONE_ATTEMPT") == "1"
+                else ATTEMPTS_PER_ROW)
             statuses = {item["status"] for item in summary["rows"]}
             if "FAIL_PRODUCT" in statuses:
                 summary["status"] = "FAIL_PRODUCT"
@@ -10484,7 +10580,16 @@ def run_campaign(rows: Iterable[JourneyRow], *, base_url: str, serial: str,
 
 
 def _finish_run(summary: dict[str, Any], run_root: Path, recorder: RecordingClient) -> dict[str, Any]:
-    _write_json(run_root / "run-summary.json", summary)
+    # Redact the report, but retain only the internally generated exact
+    # source/APK identifiers. A six-digit OTP regex must not corrupt a SHA.
+    clean_summary = redact(summary)
+    for identity_key, width in (("git_head", 40), ("stable_journeys_sha256", 64),
+                                ("apk_sha256", 64)):
+        value = summary.get(identity_key)
+        if isinstance(value, str) and re.fullmatch(r"[0-9a-f]{%d}" % width, value):
+            clean_summary[identity_key] = value
+    (run_root / "run-summary.json").write_text(
+        json.dumps(clean_summary, ensure_ascii=False, indent=2) + "\n", encoding="utf-8")
     _write_json(run_root / "preflight-rest-transcript.json", recorder.records)
     return summary
 

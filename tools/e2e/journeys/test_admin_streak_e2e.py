@@ -2,12 +2,14 @@
 
 from __future__ import annotations
 
+import json
 import sys
 import unittest
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import admin_streak_e2e as journey  # noqa: E402
+from e2e_common import E2EFailure, Response
 
 
 def page(items=None):
@@ -124,6 +126,51 @@ class StreakHelpersTest(unittest.TestCase):
         self.assertEqual(len(set(phones)), len(phones))
         self.assertTrue(all(p.startswith("+849000008") for p in phones))
         self.assertTrue(all(journey.NAMES[p].startswith("Admin E2E") for p in phones))
+
+
+class BuiltinRuleDisableTest(unittest.TestCase):
+    def test_delete_disables_and_finally_restores_builtin(self):
+        self.exercise()
+
+    def test_restore_even_when_rename_is_unexpectedly_accepted(self):
+        self.exercise(rename_status=200)
+
+    def exercise(self, rename_status=400):
+        class Client:
+            def __init__(self):
+                self.enabled = True
+                self.calls = []
+
+            def delete(self, path, *, token):
+                self.calls.append(("DELETE", path))
+                self.enabled = False
+                return Response(204, {}, b"")
+
+            def get(self, path, *, token, params=None):
+                self.calls.append(("GET", path))
+                return Response(200, {}, json.dumps([{"id": "r1", "builtIn": True,
+                    "enabled": self.enabled}]).encode())
+
+            def patch(self, path, *, token, body):
+                self.calls.append(("PATCH", dict(body)))
+                if "name" in body:
+                    return Response(rename_status, {}, b'{"error":{"code":"VALIDATION_FAILED"}}')
+                self.enabled = body["enabled"]
+                return Response(200, {}, json.dumps({"enabled": self.enabled}).encode())
+
+        client = Client()
+        ctx = journey.Context(client)
+        ctx.admin_token = lambda: "admin-fixture"
+        rule = {"id": "r1", "builtIn": True, "enabled": True}
+        if rename_status == 400:
+            journey.verify_builtin_delete_and_restore(ctx, "admin-fixture", rule)
+        else:
+            with self.assertRaises(E2EFailure):
+                journey.verify_builtin_delete_and_restore(ctx, "admin-fixture", rule)
+        self.assertTrue(client.enabled)
+        self.assertEqual(client.calls, [
+            ("DELETE", "/api/v1/admin/rules/r1"), ("GET", "/api/v1/admin/rules"),
+            ("PATCH", {"name": "renamed"}), ("PATCH", {"enabled": True})])
 
 
 if __name__ == "__main__":
