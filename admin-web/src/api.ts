@@ -33,6 +33,13 @@ const IDEMPOTENCY_KEY = 'admin.idempotencyKey';
 const REQUEST_TIMEOUT_MS = 15_000;
 const HEALTH_TIMEOUT_MS = 10_000;
 
+let sessionGeneration = 0;
+
+function writeTokens(access: string, refresh: string) {
+  sessionStorage.setItem(ACCESS_KEY, access);
+  sessionStorage.setItem(REFRESH_KEY, refresh);
+}
+
 export const tokenStore = {
   get access() {
     return sessionStorage.getItem(ACCESS_KEY);
@@ -40,15 +47,27 @@ export const tokenStore = {
   get refresh() {
     return sessionStorage.getItem(REFRESH_KEY);
   },
+  get generation() {
+    return sessionGeneration;
+  },
   set(access: string, refresh: string) {
-    sessionStorage.setItem(ACCESS_KEY, access);
-    sessionStorage.setItem(REFRESH_KEY, refresh);
+    sessionGeneration += 1;
+    sessionStorage.removeItem(IDEMPOTENCY_KEY);
+    writeTokens(access, refresh);
   },
   clear() {
+    sessionGeneration += 1;
     sessionStorage.removeItem(ACCESS_KEY);
     sessionStorage.removeItem(REFRESH_KEY);
+    sessionStorage.removeItem(IDEMPOTENCY_KEY);
   },
 };
+
+export function requireCurrentSession(generation: number) {
+  if (generation !== sessionGeneration) {
+    throw new ApiException(0, 'ABORTED', 'The request was cancelled');
+  }
+}
 
 // FNV-1a over the refresh token: enough to bind a reserved replay key to the
 // exact refresh it was minted for without storing a second copy of the token.
@@ -94,7 +113,7 @@ async function parseError(res: Response): Promise<ApiException> {
   }
 }
 
-let refreshing: Promise<boolean> | null = null;
+let refreshing: { generation: number; result: Promise<boolean> } | null = null;
 
 // A failed refresh means the session is gone, not merely one bad request:
 // clear the tokens and notify the app shell (auth.tsx drops to /login;
@@ -102,20 +121,22 @@ let refreshing: Promise<boolean> | null = null;
 export const SESSION_EXPIRED_EVENT = 'admin:session-expired';
 const SESSION_EXPIRED_KEY = 'admin.sessionExpired';
 
-function expireSession() {
+function expireSession(generation: number) {
+  if (generation !== sessionGeneration) return;
   tokenStore.clear();
-  sessionStorage.removeItem(IDEMPOTENCY_KEY);
   sessionStorage.setItem(SESSION_EXPIRED_KEY, '1');
   window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
 }
 
-async function tryRefresh(): Promise<boolean> {
+async function tryRefresh(generation: number): Promise<boolean> {
+  if (generation !== sessionGeneration) return false;
+  if (refreshing?.generation === generation) return refreshing.result;
   const refresh = tokenStore.refresh;
   if (!refresh) return false;
   // Reserve before dispatch: a reload mid-flight reuses this key instead of
   // letting the server treat the retried refresh as a new attempt.
   const idempotencyKey = idempotencyKeyFor(refresh);
-  refreshing ??= (async () => {
+  const result = (async () => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
@@ -129,23 +150,27 @@ async function tryRefresh(): Promise<boolean> {
         signal: controller.signal,
       });
       if (!res.ok) {
-        expireSession();
+        expireSession(generation);
         return false;
       }
+      if (generation !== sessionGeneration) return false;
       const body = await res.json();
-      tokenStore.set(body.accessToken, body.refreshToken);
+      if (generation !== sessionGeneration) return false;
+      // Rotation preserves the account binding of requests already in flight.
+      writeTokens(body.accessToken, body.refreshToken);
       // The attempt is answered; a later 401 mints its own key.
       sessionStorage.removeItem(IDEMPOTENCY_KEY);
       return true;
     } catch {
-      expireSession();
+      expireSession(generation);
       return false;
     } finally {
       clearTimeout(timer);
-      refreshing = null;
+      if (refreshing?.generation === generation) refreshing = null;
     }
   })();
-  return refreshing;
+  refreshing = { generation, result };
+  return result;
 }
 
 function timeoutFor(path: string): number {
@@ -159,6 +184,7 @@ export async function api<T>(
   options: { method?: string; body?: unknown; auth?: boolean; asBlob?: boolean; signal?: AbortSignal } = {},
 ): Promise<T> {
   const { method = 'GET', body, auth = true, asBlob = false, signal } = options;
+  const generation = auth ? sessionGeneration : null;
   const controller = new AbortController();
   // Bind a caller-supplied signal to the internal controller: aborting either
   // one stops the request, and an already-aborted caller signal aborts now.
@@ -187,16 +213,20 @@ export async function api<T>(
     });
   try {
     let res = await request();
+    if (generation !== null) requireCurrentSession(generation);
     // A caller abort must never start a refresh or a retry.
-    if (res.status === 401 && auth && !callerAborted() && (await tryRefresh())) {
+    if (res.status === 401 && generation !== null && !callerAborted() && (await tryRefresh(generation))) {
       if (callerAborted()) throw new ApiException(0, 'ABORTED', 'The request was cancelled');
+      requireCurrentSession(generation);
       res = await request();
+      requireCurrentSession(generation);
     }
     if (!res.ok) throw await parseError(res);
     if (res.status === 204) return undefined as T;
-    if (asBlob) return (await res.blob()) as T;
-    const text = await res.text();
-    return (text ? JSON.parse(text) : undefined) as T;
+    const value = await (asBlob ? res.blob() : res.text());
+    if (generation !== null) requireCurrentSession(generation);
+    if (typeof value !== 'string') return value as T;
+    return (value ? JSON.parse(value) : undefined) as T;
   } catch (err) {
     // A hung request is retryable, not a session failure: surface it like any
     // other API error so ErrorBlock offers the usual Retry.
@@ -214,6 +244,7 @@ export async function api<T>(
 }
 
 export async function login(identifier: string, password: string) {
+  const generation = sessionGeneration;
   const body = await api<{
     accessToken: string;
     refreshToken: string;
@@ -223,6 +254,7 @@ export async function login(identifier: string, password: string) {
     body: { identifier, password },
     auth: false,
   });
+  requireCurrentSession(generation);
   tokenStore.set(body.accessToken, body.refreshToken);
   return body;
 }

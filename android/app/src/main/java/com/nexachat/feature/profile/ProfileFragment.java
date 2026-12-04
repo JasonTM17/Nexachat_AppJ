@@ -74,6 +74,8 @@ public final class ProfileFragment extends Fragment {
     private ActivityResultLauncher<String> notificationPermissionRequest;
 
     private boolean syncingAiConsent;
+    @Nullable private AiConsentRepository.SessionScope consentSession;
+    @Nullable private AlertDialog aiConsentDialog;
     /** True while a switch shows a stored value, so the change is not saved back as a user edit. */
     private boolean syncingPrivacy;
     private boolean syncingAmoled;
@@ -206,15 +208,19 @@ public final class ProfileFragment extends Fragment {
         binding.notificationRow.setLeadingIcon(R.drawable.ic_notifications);
         binding.notificationRow.setOnClickListener(v -> openNotificationSettings());
         bindStreak();
-        consentRepository.refresh();
+        consentSession = consentRepository.currentSession();
+        consentRepository.refresh(consentSession);
         consentRepository.aiSummaryConsent().observe(getViewLifecycleOwner(), enabled -> {
+            if (!consentRepository.isCurrent(consentSession) && aiConsentDialog != null) {
+                aiConsentDialog.dismiss();
+            }
             syncingAiConsent = true;
-            binding.aiSummaryConsent.setChecked(Boolean.TRUE.equals(enabled));
+            binding.aiSummaryConsent.setChecked(consentRepository.visibleConsent(consentSession));
             syncingAiConsent = false;
         });
-        consentRepository.updateError().observe(getViewLifecycleOwner(), error -> {
-            if (error != null) {
-                consentRepository.clearUpdateError();
+        consentRepository.updateError().observe(getViewLifecycleOwner(), ignored -> {
+            if (consentRepository.visibleUpdateError(consentSession) != null) {
+                consentRepository.clearUpdateError(consentSession);
                 Snackbar.make(binding.getRoot(),
                         R.string.settings_consent_update_failed, Snackbar.LENGTH_SHORT).show();
             }
@@ -936,23 +942,33 @@ public final class ProfileFragment extends Fragment {
         if (syncingAiConsent) {
             return;
         }
+        if (!consentRepository.isCurrent(consentSession)) {
+            syncingAiConsent = true;
+            button.setChecked(false);
+            syncingAiConsent = false;
+            return;
+        }
         if (checked) {
             syncingAiConsent = true;
             button.setChecked(false);
             syncingAiConsent = false;
             showAiConsentDialog();
         } else {
-            consentRepository.setConsent(false);
+            consentRepository.setConsent(consentSession, false, null);
         }
     }
 
     private void showAiConsentDialog() {
-        new MaterialAlertDialogBuilder(requireContext())
+        if (aiConsentDialog != null) return;
+        AiConsentRepository.SessionScope origin = consentSession;
+        aiConsentDialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.dialog_ai_consent_title)
                 .setMessage(R.string.dialog_ai_consent_message)
                 .setNegativeButton(R.string.dialog_ai_consent_dismiss, null)
-                .setPositiveButton(R.string.dialog_ai_consent_confirm, (d, w) -> consentRepository.setConsent(true))
+                .setPositiveButton(R.string.dialog_ai_consent_confirm,
+                        (d, w) -> consentRepository.setConsent(origin, true, null))
                 .show();
+        aiConsentDialog.setOnDismissListener(dialog -> aiConsentDialog = null);
     }
 
     private TextInputLayout passwordInputLayout(int hint) {
@@ -999,6 +1015,10 @@ public final class ProfileFragment extends Fragment {
     }
 
     @Override public void onDestroyView() {
+        consentSession = null;
+        if (aiConsentDialog != null) {
+            aiConsentDialog.dismiss();
+        }
         if (passwordDialog != null) {
             passwordDialog.dismiss();
         }

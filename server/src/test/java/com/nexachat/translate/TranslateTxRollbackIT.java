@@ -17,19 +17,26 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.testcontainers.containers.PostgreSQLContainer;
 import org.testcontainers.junit.jupiter.Container;
 import org.testcontainers.junit.jupiter.Testcontainers;
 
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowable;
+import static org.awaitility.Awaitility.await;
 
 /**
  * Runtime proof of the translate transaction boundaries that
@@ -91,6 +98,8 @@ class TranslateTxRollbackIT {
     private TranslateRateLimiter rateLimiter;
     @Autowired
     private TranslateProperties translateProperties;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private User owner;
     private UUID conversationId;
@@ -164,10 +173,14 @@ class TranslateTxRollbackIT {
     void cacheSaveFailureMidFlowDropsTheUpsertAndKeepsThePriorRevisionRow() {
         // One cached row at an older revision: saving a newer revision must
         // try to trim it away — the failure lands on that second statement.
-        cacheRepository.save(messageId, 6L, "en", GlossaryHasher.EMPTY_HASH,
+        long oldVersion = currentVersion();
+        long nextVersion = oldVersion + 1;
+        cacheRepository.save(messageId, oldVersion, "en", GlossaryHasher.EMPTY_HASH,
                 new TranslationCacheRepository.CacheEntry("hello", "vi",
                         "it-rollback-model", "local"),
                 Instant.now().plusSeconds(3600), 8);
+        // Leave the old row in place to exercise the cache's own trim.
+        jdbcTemplate.update("UPDATE messages SET change_version = ? WHERE id = ?", nextVersion, messageId);
         jdbcTemplate.execute("""
                 CREATE FUNCTION ttx_trim_reject_fn() RETURNS trigger LANGUAGE plpgsql AS $$
                 BEGIN
@@ -180,7 +193,7 @@ class TranslateTxRollbackIT {
                 EXECUTE FUNCTION ttx_trim_reject_fn();
                 """).formatted(messageId));
 
-        Throwable failure = catchThrowable(() -> cacheRepository.save(messageId, 7L, "fr",
+        Throwable failure = catchThrowable(() -> cacheRepository.save(messageId, nextVersion, "fr",
                 GlossaryHasher.EMPTY_HASH,
                 new TranslationCacheRepository.CacheEntry("salut", "en",
                         "it-rollback-model", "local"),
@@ -188,11 +201,70 @@ class TranslateTxRollbackIT {
 
         assertThat(failure).as("the cap trim must surface as a SQL failure")
                 .hasStackTraceContaining("ttx cache trim rejected");
-        assertThat(cachedRows(7L, "fr"))
+        assertThat(cachedRows(nextVersion, "fr"))
                 .as("the upsert that ran before the failing trim rolled back").isZero();
-        assertThat(cachedRows(6L, "en"))
+        assertThat(cachedRows(oldVersion, "en"))
                 .as("the old-revision row the trim tried to delete survived the rollback")
                 .isEqualTo(1);
+    }
+
+    @Test
+    void lateTranslationOfEditedMessageCannotEvictTheCurrentRevision() {
+        long oldVersion = currentVersion();
+        messageService.edit(owner.getId(), conversationId, messageId, "updated translation source");
+        long newVersion = currentVersion();
+        assertThat(newVersion).isGreaterThan(oldVersion);
+
+        assertThat(saveTranslation(newVersion, "new translation")).isTrue();
+        assertThat(saveTranslation(oldVersion, "late translation")).isFalse();
+
+        assertThat(cachedRows(oldVersion, "en")).isZero();
+        assertThat(cacheRepository.find(messageId, newVersion, "en", GlossaryHasher.EMPTY_HASH))
+                .map(TranslationCacheRepository.CacheEntry::translatedText).contains("new translation");
+    }
+
+    @Test
+    void lateTranslationOfRecalledMessageCannotRecreateItsCache() {
+        long oldVersion = currentVersion();
+        assertThat(saveTranslation(oldVersion, "original translation")).isTrue();
+        messageService.delete(owner.getId(), conversationId, messageId);
+
+        assertThat(saveTranslation(oldVersion, "late translation")).isFalse();
+
+        assertThat(cachedRows(oldVersion, "en")).isZero();
+    }
+
+    @Test
+    void blockedSaveRechecksTheMessageRevisionAfterTheEditCommits() throws Exception {
+        long oldVersion = currentVersion();
+        try (var executor = Executors.newSingleThreadExecutor()) {
+            Future<Boolean> lateSave = new TransactionTemplate(transactionManager).execute(status -> {
+                messageService.edit(owner.getId(), conversationId, messageId, "updated while save is in flight");
+                int writerPid = jdbcTemplate.queryForObject("SELECT pg_backend_pid()", Integer.class);
+                Future<Boolean> future = executor.submit(() -> saveTranslation(oldVersion, "late translation"));
+                // The IT pool has two connections. Read lock state on the writer's connection.
+                await().pollInSameThread().atMost(Duration.ofSeconds(5)).until(() -> {
+                    jdbcTemplate.execute("SELECT pg_stat_clear_snapshot()");
+                    return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
+                            SELECT EXISTS (SELECT 1 FROM pg_stat_activity
+                                           WHERE ? = ANY(pg_blocking_pids(pid)))
+                            """, Boolean.class, writerPid));
+                });
+                return future;
+            });
+            assertThat(lateSave.get(5, TimeUnit.SECONDS)).isFalse();
+        }
+        assertThat(cachedRows(oldVersion, "en")).isZero();
+    }
+
+    private long currentVersion() {
+        return jdbcTemplate.queryForObject("SELECT change_version FROM messages WHERE id = ?", Long.class, messageId);
+    }
+
+    private boolean saveTranslation(long version, String text) {
+        return cacheRepository.save(messageId, version, "en", GlossaryHasher.EMPTY_HASH,
+                new TranslationCacheRepository.CacheEntry(text, "vi", "it-model", "local"),
+                Instant.now().plusSeconds(3600), 8);
     }
 
     @Test

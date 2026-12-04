@@ -1,11 +1,17 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiException, api, tokenStore } from '../../src/api';
+import { ApiException, api, login, tokenStore } from '../../src/api';
 
 const jsonResponse = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
     status,
     headers: { 'Content-Type': 'application/json' },
   });
+
+function deferred<T>() {
+  let resolve!: (value: T) => void;
+  const promise = new Promise<T>((resolvePromise) => { resolve = resolvePromise; });
+  return { promise, resolve };
+}
 
 afterEach(() => {
   vi.useRealTimers();
@@ -58,6 +64,121 @@ describe('api', () => {
     expect(out).toEqual({ me: true });
     expect(tokenStore.access).toBe('new-acc');
     expect(fetchMock).toHaveBeenCalledTimes(3);
+  });
+
+  it('discards refresh credentials received after signing out', async () => {
+    tokenStore.set('session-a', 'refresh-a');
+    const parsing = deferred<void>();
+    const body = deferred<{ accessToken: string; refreshToken: string }>();
+    const refreshed = jsonResponse(200, {});
+    vi.spyOn(refreshed, 'json').mockImplementation(() => {
+      parsing.resolve();
+      return body.promise;
+    });
+    const fetchMock = vi.fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+      .mockResolvedValueOnce(refreshed)
+      .mockResolvedValue(jsonResponse(200, { ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pending = api('/api/v1/admin/me');
+    await parsing.promise;
+    tokenStore.clear();
+    body.resolve({ accessToken: 'rotated-a', refreshToken: 'rotated-refresh-a' });
+
+    await expect(pending).rejects.toBeInstanceOf(ApiException);
+    expect(tokenStore.access).toBeNull();
+    expect(tokenStore.refresh).toBeNull();
+    expect(fetchMock).toHaveBeenCalledTimes(2);
+  });
+
+  it('never refreshes or retries a delayed 401 under a replacement session', async () => {
+    tokenStore.set('session-a', 'refresh-a');
+    const response = deferred<Response>();
+    const fetchMock = vi.fn()
+      .mockReturnValueOnce(response.promise)
+      .mockResolvedValueOnce(jsonResponse(200, { accessToken: 'rotated-b', refreshToken: 'rotated-refresh-b' }))
+      .mockResolvedValue(jsonResponse(200, { ok: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    const pending = api('/api/v1/admin/actions', { method: 'POST', body: { id: 'fixture' } });
+    tokenStore.set('session-b', 'refresh-b');
+    response.resolve(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }));
+
+    await expect(pending).rejects.toBeInstanceOf(ApiException);
+    expect(tokenStore.access).toBe('session-b');
+    expect(tokenStore.refresh).toBe('refresh-b');
+    expect(fetchMock).toHaveBeenCalledTimes(1);
+  });
+
+  it('ignores a delayed sign-in response after replacing the session', async () => {
+    const response = deferred<Response>();
+    vi.stubGlobal('fetch', vi.fn().mockReturnValueOnce(response.promise));
+
+    const pending = login('fixture-account', 'fixture-password');
+    tokenStore.set('session-b', 'refresh-b');
+    response.resolve(jsonResponse(200, { accessToken: 'session-a', refreshToken: 'refresh-a' }));
+
+    await expect(pending).rejects.toMatchObject({ code: 'ABORTED' });
+    expect(tokenStore.access).toBe('session-b');
+    expect(tokenStore.refresh).toBe('refresh-b');
+  });
+
+  it('keeps a replacement session and its refresh intact when the older refresh fails', async () => {
+    tokenStore.set('session-a', 'refresh-a');
+    const oldStarted = deferred<void>();
+    const oldRefresh = deferred<Response>();
+    const freshRefresh = deferred<Response>();
+    const refreshTokens: string[] = [];
+    const expired = vi.fn();
+    window.addEventListener('admin:session-expired', expired);
+    const fetchMock = vi.fn((url: string, init: RequestInit) => {
+      if (url.endsWith('/auth/refresh')) {
+        const { refreshToken } = JSON.parse(init.body as string) as { refreshToken: string };
+        refreshTokens.push(refreshToken);
+        if (refreshToken === 'refresh-a') {
+          oldStarted.resolve();
+          return oldRefresh.promise;
+        }
+        return freshRefresh.promise;
+      }
+      const headers = init.headers as Record<string, string>;
+      return Promise.resolve(headers.Authorization === 'Bearer rotated-b'
+        ? jsonResponse(200, { ok: true })
+        : jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }));
+    });
+    vi.stubGlobal('fetch', fetchMock);
+
+    const interrupted = api('/first');
+    const interruptedResult = interrupted.catch((error: unknown) => error);
+    await oldStarted.promise;
+    tokenStore.set('session-b', 'refresh-b');
+    const current = api('/second');
+    const currentResult = current.catch((error: unknown) => error);
+
+    try {
+      await vi.waitFor(() => expect(refreshTokens).toEqual(['refresh-a', 'refresh-b']), { timeout: 250 });
+      const currentKey = sessionStorage.getItem('admin.idempotencyKey');
+      expect(currentKey).not.toBeNull();
+      oldRefresh.resolve(jsonResponse(401, { error: { code: 'INVALID_REFRESH' } }));
+
+      expect(await interruptedResult).toBeInstanceOf(ApiException);
+      expect(expired).not.toHaveBeenCalled();
+      expect(tokenStore.access).toBe('session-b');
+      expect(sessionStorage.getItem('admin.idempotencyKey')).toBe(currentKey);
+
+      const joining = api('/third');
+      await Promise.resolve();
+      freshRefresh.resolve(jsonResponse(200, { accessToken: 'rotated-b', refreshToken: 'rotated-refresh-b' }));
+      await expect(Promise.all([current, joining])).resolves.toEqual([{ ok: true }, { ok: true }]);
+      expect(refreshTokens).toEqual(['refresh-a', 'refresh-b']);
+      expect(tokenStore.access).toBe('rotated-b');
+    } finally {
+      oldRefresh.resolve(jsonResponse(401, { error: { code: 'INVALID_REFRESH' } }));
+      freshRefresh.resolve(jsonResponse(401, { error: { code: 'INVALID_REFRESH' } }));
+      await Promise.all([interruptedResult, currentResult]);
+      window.removeEventListener('admin:session-expired', expired);
+    }
   });
 
   it('gives up when refresh fails', async () => {

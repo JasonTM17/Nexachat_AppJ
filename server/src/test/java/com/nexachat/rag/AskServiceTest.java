@@ -1209,13 +1209,12 @@ class AskServiceTest {
 
     @Test
     void anExactCacheKeyKeepsVietnameseWordsWithDifferentAccentsSeparate() {
-        String diagram = AskService.hashInput("Cho mình xem sơ đồ", List.of());
-        String number = AskService.hashInput("Cho mình xem số đồ", List.of());
+        String diagram = AskService.hashInput("Cho mình xem sơ đồ");
+        String number = AskService.hashInput("Cho mình xem số đồ");
 
         assertThat(diagram).isNotEqualTo(number);
         assertThat(diagram).isEqualTo(AskService.hashInput(
-                java.text.Normalizer.normalize("  CHO MÌNH XEM SƠ  ĐỒ  ", java.text.Normalizer.Form.NFD),
-                List.of()));
+                java.text.Normalizer.normalize("  CHO MÌNH XEM SƠ  ĐỒ  ", java.text.Normalizer.Form.NFD)));
     }
 
     @Test
@@ -1478,19 +1477,13 @@ class AskServiceTest {
     }
 
     @Test
-    void priorTurnsSkipSemanticCacheAndChangeTheQuestionHash() {
+    void legacyPriorTurnsAreDiscardedBeforeRetrievalCacheAndPrompt() {
         String question = "Summarize the Tuesday discussion.";
-        RagMessage fact = addMessage(conversationId, senderId, 1,
+        addMessage(conversationId, senderId, 1,
                 "The server migration is scheduled for March 14 at 02:00.");
-        RagQuestionCache.CachedAsk cached = new RagQuestionCache.CachedAsk(
-                "Unrelated cached answer about Tuesday lunch.",
-                List.of(new RagCitation(fact.id(), 1, fact.content())),
-                "LLM", List.of(fact.id()), "hash", SummaryLanguage.EN, 1);
         setConsent(true);
-        RagEmbeddingService.EmbeddingOutcome embedding = embeddings.embedQuestion(question, false);
         when(questionCache.findExact(any(), any(), any())).thenReturn(Optional.empty());
-        when(questionCache.findCandidates(any(), any())).thenReturn(List.of(
-                new RagQuestionCache.CachedQuestion(cached, embedding.vector(), "other-question")));
+        when(questionCache.findCandidates(any(), any())).thenReturn(List.of());
         when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(RagLlmOutcome.providerError(false));
 
@@ -1499,12 +1492,9 @@ class AskServiceTest {
                         List.of(new AskPriorTurn("When is the migration?", "March 14."))));
 
         assertThat(response.mode()).isNotEqualTo(AskMode.CACHE);
-        verify(questionCache, never()).findCandidates(any(), any());
-        String withPrior = AskService.hashInput(question,
-                List.of(new AskPriorTurn("When is the migration?", "March 14.")));
-        String withoutPrior = AskService.hashInput(question, List.of());
-        assertThat(withPrior).isNotEqualTo(withoutPrior);
-        verify(questionCache).findExact(any(), any(), eq(RagHashes.questionHash(withPrior)));
+        verify(questionCache).findCandidates(any(), any());
+        verify(questionCache).findExact(any(), any(), eq(RagHashes.questionHash(AskService.hashInput(question))));
+        verify(llmAnswerService).answerDetailed(any(), any(), any(), any(), any(), any(), eq(List.of()), any());
     }
 
     private RagMessage addMessage(UUID conversationId, UUID senderId, long seq, String content) {

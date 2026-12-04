@@ -28,10 +28,20 @@ public record AskResponse(
         boolean evidenceOmitted,
         boolean retrievalAffected,
         boolean sensitiveContentRedacted,
-        AskExtraction extraction) {
+        AskExtraction extraction,
+        @JsonInclude(JsonInclude.Include.NON_NULL) String historyReceipt) {
 
     public AskResponse {
         citations = citations == null ? List.of() : List.copyOf(citations);
+    }
+
+    public AskResponse(String answer, List<RagCitation> citations, AskMode mode, boolean contextOmitted,
+                       Usage usage, AskReason notFoundReason, AskReason degradationReason, boolean retryable,
+                       Integer retryAfterSeconds, AskProvenance provenance, boolean evidenceOmitted,
+                       boolean retrievalAffected, boolean sensitiveContentRedacted, AskExtraction extraction) {
+        this(answer, citations, mode, contextOmitted, usage, notFoundReason, degradationReason,
+                retryable, retryAfterSeconds, provenance, evidenceOmitted, retrievalAffected,
+                sensitiveContentRedacted, extraction, null);
     }
 
     /** Compatibility constructor for callers that do not report extended metadata. */
@@ -82,13 +92,19 @@ public record AskResponse(
     AskResponse withEvidenceOmission(boolean omittedEvidence) {
         return new AskResponse(answer, citations, mode, contextOmitted, usage,
                 notFoundReason, degradationReason, retryable, retryAfterSeconds, provenance,
-                omittedEvidence, omittedEvidence, sensitiveContentRedacted, extraction);
+                omittedEvidence, omittedEvidence, sensitiveContentRedacted, extraction, historyReceipt);
     }
 
     AskResponse withProvenance(AskProvenance updated) {
         return new AskResponse(answer, citations, mode, contextOmitted, usage,
                 notFoundReason, degradationReason, retryable, retryAfterSeconds, updated,
-                evidenceOmitted, retrievalAffected, sensitiveContentRedacted, extraction);
+                evidenceOmitted, retrievalAffected, sensitiveContentRedacted, extraction, historyReceipt);
+    }
+
+    AskResponse withHistoryReceipt(String receipt) {
+        return new AskResponse(answer, citations, mode, contextOmitted, usage,
+                notFoundReason, degradationReason, retryable, retryAfterSeconds, provenance,
+                evidenceOmitted, retrievalAffected, sensitiveContentRedacted, extraction, receipt);
     }
 
     public record Usage(int llmCalls, int inputChars, boolean cached, String provider) {

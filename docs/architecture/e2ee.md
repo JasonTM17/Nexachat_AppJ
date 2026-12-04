@@ -1,8 +1,9 @@
 # End-to-end encryption (v1)
 
-E2EE direct chats keep message plaintext on the devices only. The server
-stores public identity keys and opaque ciphertext; it never decrypts and never
-sees plaintext for rows where `messages.encryption IS NOT NULL`.
+E2EE v1 is an optional preview for text messages in one-to-one Android chats.
+Android encrypts text on the sending device and decrypts it on devices with
+a matching key. The server stores public device keys, opaque ciphertext,
+wrapped content keys, and message metadata.
 
 ## Trust model
 
@@ -10,19 +11,24 @@ sees plaintext for rows where `messages.encryption IS NOT NULL`.
   `e2ee1:` ciphertext and wrapped content keys, so reading the database alone
   does not reveal plaintext. The scheme has **no independent cryptographic
   audit or production certification**.
-- v1 still *trusts the authenticated server* for key-directory truth, sender
-  identity, and conversation toggle state. There are no sender signatures,
-  no persistent key pinning or verification, no key-change alerts, and no
-  ratchet. An actively malicious or compromised server could substitute
-  device keys, forge sender metadata, or downgrade the conversation flag.
-- Comparing the safety code is a *manual* out-of-band check, not enforced
-  verification: clients can compare the code (SHA-512 over sorted
-  `userId:deviceId:publicKey` lines of both members' active devices), but
-  nothing blocks a send when the code is never compared. Matching codes do
-  **not** authenticate device ownership: both clients hash a wholly
-  server-supplied directory, so an active malicious server can serve both
-  members the same manipulated list and matching codes. No independent
-  audit is claimed.
+- Before verification, Android can encrypt to the device directory supplied by
+  the authenticated server. A malicious server could present the same
+  substituted roster to both members and produce matching codes. Sender
+  attribution also relies on the server. Sender signatures and ratcheting are
+  outside the scope of v1.
+- Users can compare the safety code through a separate trusted channel and
+  confirm it in Android. The `NC1` code is the SHA-256 digest of a canonical
+  binary transcript containing the conversation ID and both members' device
+  rosters, sorted by user ID and then by device ID. It includes each device's
+  key algorithm and X25519 public key. Confirmation rereads the directory
+  and pins the exact displayed transcript and digest locally for that
+  account and conversation.
+- After verification, an unavailable or invalid device roster pauses encrypted
+  sending until a valid roster matching the confirmed keys is read. When Android
+  records a different set of keys, sending stays paused until the user verifies
+  the new roster, even if the old roster returns. With a stored trust record,
+  Android also refuses to send plaintext if the conversation's E2EE flag is off.
+  Signing out or clearing local account data removes the local trust record.
 - Device identity is per installation: an X25519 key pair whose private half
   never leaves the client (Android seals it with the Keystore-backed
   `AesGcmTokenCipher`; it is wiped on sign-out). `e2ee_devices` only stores
@@ -55,10 +61,10 @@ Experimental status: v1 is a rollout-gated preview, not a certified feature.
 (`NEXACHAT_E2EE_V1_ACTIVATION_ENABLED`, default `false`) controls whether a
 conversation may newly turn encryption on. The gate is deliberately narrow:
 it rejects only false→true transitions with `E2EE_V1_ACTIVATION_DISABLED`
-before any readiness check or write. It is **not** a kill switch — already
-enabled conversations keep sending, reading and turning off, device
-registration and encrypted sends are unaffected, and nothing is
-automatically rewritten when the flag flips. On Android, the compiled
+before any readiness check or write. Already enabled conversations can
+still send and read encrypted messages subject to the device and keyset
+checks. Users can turn encryption off, and existing ciphertext remains
+encrypted. Device registration stays available. On Android, the compiled
 `BuildConfig.E2EE_V1_ACTIVATION_ALLOWED` must also be true: it compiles
 `false` in every variant by default, with an explicit opt-in for
 `debug`/`localSmoke` via `-Pe2eeV1ActivationEnabled=true`, and stays
@@ -101,9 +107,10 @@ automatically rewritten when the flag flips. On Android, the compiled
 
 ## What the server deliberately does not see
 
-Encrypted rows are excluded from: message search, archive extraction, summary
-windows, RAG indexing/retrieval (both endpoints return `E2EE_AI_UNAVAILABLE`
-on enabled conversations), inbox snippets, and quote/pin previews. Push
+Encrypted rows are excluded from message search, archive extraction, inbox
+snippets, and quote/pin previews. Ask, Summary, and Translation reject
+conversations with E2EE enabled. Encrypted messages also stay out of their
+inputs after the conversation flag is turned off. Push
 payloads contain only ids and the sender name — never ciphertext or
 plaintext. Server logs mask `content` fields regardless.
 

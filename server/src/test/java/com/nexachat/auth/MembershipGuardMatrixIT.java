@@ -650,6 +650,9 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         ops.put("rest-063", member("rest-063", "POST",
                 "/api/v1/conversations/{conversationId}/ask",
                 Map.of("question", "membership probe")));
+        ops.put("rest-240", member("rest-240", "POST",
+                "/api/v1/conversations/{conversationId}/ask/history/validate",
+                Map.of("receipts", List.of("fixture"))));
         ops.put("rest-065", member("rest-065", "POST",
                 "/api/v1/conversations/{conversationId}/delivered",
                 Map.of("upToSeq", 0)));

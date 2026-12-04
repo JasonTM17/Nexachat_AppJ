@@ -1,7 +1,9 @@
 package com.nexachat.translate;
 
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import org.springframework.stereotype.Component;
 
 import java.util.Locale;
@@ -25,10 +27,12 @@ public final class TranslationOutputValidator {
     private static final Pattern LETTERS = Pattern.compile("\\p{L}");
     private static final Pattern ISO_639_1 = Pattern.compile("[a-z]{2,3}");
 
-    private final ObjectMapper objectMapper;
+    private final ObjectReader providerResponseReader;
 
     public TranslationOutputValidator(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper;
+        this.providerResponseReader = objectMapper.reader().with(
+                DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     }
 
     /**
@@ -67,11 +71,11 @@ public final class TranslationOutputValidator {
         }
         JsonNode root;
         try {
-            root = objectMapper.readTree(trimmed);
+            root = providerResponseReader.readTree(trimmed);
         } catch (Exception exception) {
             return null;
         }
-        if (!root.isObject()) {
+        if (root == null || !root.isObject() || root.size() != 2) {
             return null;
         }
         JsonNode textNode = root.get("text");

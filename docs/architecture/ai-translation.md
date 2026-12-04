@@ -48,7 +48,9 @@ flowchart TD
     P -- ok --> R[LLM translate with untrusted-JSON prompt]
     R --> S{strict output validation}
     S -- invalid --> T[503 TRANSLATION_UNAVAILABLE]
-    S -- valid --> U[store cache row, 200]
+    S -- valid --> V{source revision still current?}
+    V -- no --> W[404 MESSAGE_NOT_FOUND]
+    V -- yes --> U[store cache row, 200]
 ```
 
 Refusal order matters: membership, E2EE, message-shape, admission window,
@@ -92,6 +94,13 @@ making prior rows unreachable; a listener also deletes rows on edit/recall
 events, and glossary edits change the hash so old entries miss. Rate-limit
 tokens are consumed only when a provider call actually happens — cache hits
 and same-language short-circuits are free.
+
+Once the provider returns, the cache transaction locks the source message
+and checks its revision and availability before writing. If the source changed
+or became unavailable, the generated answer is discarded and its token is
+refunded. Manual translation returns `MESSAGE_NOT_FOUND`, and batch translation
+returns that code for the affected item. The provider call runs outside the
+cache transaction.
 
 Android mirrors this locally: Room table `message_translations` (schema 18)
 keys on `(messageId, changeVersion, targetLang)`; cache reads join against

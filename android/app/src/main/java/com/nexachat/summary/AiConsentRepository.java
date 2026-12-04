@@ -3,254 +3,308 @@ package com.nexachat.summary;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
+import com.nexachat.core.network.ApiResult;
+import com.nexachat.core.network.SessionBoundRequest;
 import com.nexachat.core.network.SessionEvents;
+import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.data.SessionOperationTracker;
+import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
-import java.io.IOException;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
+import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.Objects;
+import java.util.concurrent.CancellationException;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicLong;
-import javax.inject.Inject;
-import javax.inject.Named;
-import retrofit2.Call;
-import retrofit2.Callback;
-import retrofit2.Response;
+import java.util.function.LongSupplier;
 
 /** Account-level consent state with optimistic updates and rollback on failure. */
 public final class AiConsentRepository {
     private final AiConsentApi api;
     private final Executor mainExecutor;
     private final SummaryRepository summaryRepository;
+    private final SessionOperationTracker sessionOperations;
+    private final LongSupplier epoch;
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     private final MutableLiveData<Boolean> consent = new MutableLiveData<>(false);
     private final MutableLiveData<SummaryError> lastError = new MutableLiveData<>();
     private final MutableLiveData<SummaryError> updateError = new MutableLiveData<>();
 
-    private volatile boolean confirmedConsent;
-    private volatile boolean confirmedKnown;
-    private volatile boolean lastPublishedConsent;
     private final AtomicLong generation = new AtomicLong();
-    private volatile Call<AiSummaryConsentResponse> activeCall;
+    private long sessionGeneration;
+    private boolean sessionOpen = true;
+    @Nullable private Confirmed confirmed;
+    @Nullable private volatile Pending activeCall;
+    // Accessed by the main executor, alongside the LiveData it reflects.
+    private boolean lastPublishedConsent;
+    @Nullable private SessionScope publishedScope;
+    @Nullable private UpdateFailure publishedUpdateFailure;
 
-    @Inject
-    public AiConsentRepository(
-            AiConsentApi api,
-            @Named("summary_main") Executor mainExecutor,
-            SummaryRepository summaryRepository) {
-        this(api, mainExecutor, summaryRepository, null);
+    public AiConsentRepository(AiConsentApi api, Executor mainExecutor, SummaryRepository summaryRepository,
+            SessionEvents sessionEvents, SessionOperationTracker sessionOperations, TokenRefresher tokenRefresher) {
+        this(api, mainExecutor, summaryRepository, sessionEvents, sessionOperations, tokenRefresher::sessionEpoch);
     }
 
-    public AiConsentRepository(
-            AiConsentApi api,
-            @Named("summary_main") Executor mainExecutor,
-            SummaryRepository summaryRepository,
-            @Nullable SessionEvents sessionEvents) {
+    AiConsentRepository(AiConsentApi api, Executor mainExecutor, SummaryRepository summaryRepository,
+            @Nullable SessionEvents sessionEvents, SessionOperationTracker sessionOperations, LongSupplier epoch) {
         this.api = Objects.requireNonNull(api, "api");
         this.mainExecutor = Objects.requireNonNull(mainExecutor, "mainExecutor");
         this.summaryRepository = Objects.requireNonNull(summaryRepository, "summaryRepository");
+        this.sessionOperations = Objects.requireNonNull(sessionOperations, "sessionOperations");
+        this.epoch = Objects.requireNonNull(epoch, "epoch");
         if (sessionEvents != null) {
-            subscriptions.add(sessionEvents.getEvents().subscribe(event -> {
-                if (event instanceof SessionEvents.Event.LoggedOut
-                        || event instanceof SessionEvents.Event.ReauthenticationRequired) {
-                    resetForSessionBoundary();
-                }
-            }, ignored -> { }));
+            subscriptions.add(sessionEvents.getEvents().subscribe(this::onSessionEvent));
+            subscriptions.add(sessionEvents.getLifecycleEvents().subscribe(this::onSessionEvent));
         }
     }
 
-    AiConsentRepository(AiConsentApi api, SummaryRepository summaryRepository) {
-        this(api, Runnable::run, summaryRepository, null);
+    AiConsentRepository(AiConsentApi api, Executor mainExecutor, SummaryRepository summaryRepository,
+            @Nullable SessionEvents sessionEvents) {
+        this(api, mainExecutor, summaryRepository, sessionEvents, new SessionOperationTracker(), () -> 1L);
     }
 
-    AiConsentRepository(
-            AiConsentApi api,
-            SummaryRepository summaryRepository,
-            @Nullable SessionEvents sessionEvents) {
+    AiConsentRepository(AiConsentApi api, SummaryRepository summaryRepository) {
+        this(api, summaryRepository, null);
+    }
+
+    AiConsentRepository(AiConsentApi api, SummaryRepository summaryRepository, @Nullable SessionEvents sessionEvents) {
         this(api, Runnable::run, summaryRepository, sessionEvents);
     }
 
-    /** Clears account-scoped consent state on logout or re-authentication boundaries. */
-    public void resetForSessionBoundary() {
-        long token = generation.incrementAndGet();
-        cancelActiveCall();
-        confirmedConsent = false;
-        confirmedKnown = false;
+    private void onSessionEvent(SessionEvents.Event event) {
+        if (event instanceof SessionEvents.Event.SessionClosing
+                || event instanceof SessionEvents.Event.LoggedOut
+                || event instanceof SessionEvents.Event.ReauthenticationRequired
+                || event instanceof SessionEvents.Event.SessionAvailable) {
+            reset(event instanceof SessionEvents.Event.SessionAvailable);
+        }
+    }
+
+    private void reset(boolean open) {
+        Pending previous;
+        long resetGeneration;
+        synchronized (this) {
+            sessionOpen = open;
+            resetGeneration = ++sessionGeneration;
+            generation.incrementAndGet();
+            previous = activeCall;
+            activeCall = null;
+            confirmed = null;
+        }
+        if (previous != null) previous.work().dispose();
         mainExecutor.execute(() -> {
-            if (token != generation.get()) {
-                return;
+            synchronized (this) {
+                if (sessionGeneration != resetGeneration) return;
             }
+            if (publishedScope != null && publishedScope.generation() == resetGeneration) return;
+            long token = generation.get();
+            publishedScope = null;
             lastPublishedConsent = false;
             summaryRepository.clearCache();
             consent.setValue(false);
-            updateError.setValue(null);
-            lastError.setValue(null);
+            if (token != generation.get()) return;
+            publishUpdateError(null, null);
+            if (token == generation.get()) lastError.setValue(null);
         });
     }
 
-    public boolean isConsentConfirmed() {
-        return confirmedKnown && confirmedConsent && activeCall == null;
+    /** Capture when the view displaying or requesting consent is created. */
+    @Nullable
+    public SessionScope currentSession() {
+        long boundary = sessionOperations.currentGeneration();
+        SessionScope scope;
+        synchronized (this) {
+            scope = new SessionScope(boundary, sessionGeneration);
+        }
+        return isCurrent(scope) ? scope : null;
+    }
+
+    public boolean isCurrent(@Nullable SessionScope scope) {
+        if (scope == null || !sessionOperations.isCurrent(scope.boundary())) return false;
+        synchronized (this) {
+            return accepts(scope);
+        }
+    }
+
+    private boolean accepts(SessionScope scope) {
+        return sessionOpen && sessionGeneration == scope.generation();
+    }
+
+    boolean isConsentConfirmed() {
+        return isConsentConfirmed(currentSession());
+    }
+
+    public boolean isConsentConfirmed(@Nullable SessionScope scope) {
+        if (!isCurrent(scope)) return false;
+        synchronized (this) {
+            return activeCall == null && accepts(scope) && Boolean.TRUE.equals(confirmedValue(scope));
+        }
     }
 
     public LiveData<Boolean> aiSummaryConsent() {
         return consent;
     }
 
+    public boolean visibleConsent(@Nullable SessionScope scope) {
+        return isCurrent(scope) && scope.equals(publishedScope) && lastPublishedConsent;
+    }
+
     public LiveData<SummaryError> error() {
         return lastError;
     }
 
-    /**
-     * Error produced by explicit consent mutations ({@link #setConsent}), isolated
-     * from background {@link #refresh()} failures so passive listeners do not toast
-     * failed updates when opening settings.
-     */
+    /** Errors for explicit writes, separate from passive settings reads. */
     public LiveData<SummaryError> updateError() {
         return updateError;
     }
 
-    /** Clears the latest consent write error once handled by a UI observer. */
-    public void clearUpdateError() {
-        mainExecutor.execute(() -> updateError.setValue(null));
+    @Nullable
+    public SummaryError visibleUpdateError(@Nullable SessionScope scope) {
+        UpdateFailure failure = publishedUpdateFailure;
+        return isCurrent(scope) && failure != null && scope.equals(failure.scope()) ? failure.error() : null;
     }
 
-    public void refresh() {
-        long token = generation.incrementAndGet();
-        cancelActiveCall();
-        final Call<AiSummaryConsentResponse> call;
-        try {
-            call = api.getSettings();
-        } catch (RuntimeException failure) {
-            publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure));
-            return;
-        }
-        activeCall = call;
-        call.enqueue(new Callback<>() {
-            @Override
-            public void onResponse(
-                    Call<AiSummaryConsentResponse> ignored,
-                    Response<AiSummaryConsentResponse> response) {
-                if (token != generation.get()) {
-                    return;
-                }
-                if (response.isSuccessful() && response.body() != null
-                        && response.body().getAiSummaryConsent() != null) {
-                    confirmedConsent = response.body().getAiSummaryConsent();
-                    confirmedKnown = true;
-                    activeCall = null;
-                    publish(token, confirmedConsent, null);
-                    return;
-                }
-                activeCall = null;
-                publish(token, confirmedConsent, mapResponseError(response));
-            }
-
-            @Override
-            public void onFailure(Call<AiSummaryConsentResponse> ignored, Throwable failure) {
-                if (token == generation.get()) {
-                    activeCall = null;
-                    publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure));
-                }
+    public void clearUpdateError(@Nullable SessionScope scope) {
+        UpdateFailure expected = publishedUpdateFailure;
+        mainExecutor.execute(() -> {
+            if (expected != null && expected == publishedUpdateFailure
+                    && isCurrent(scope) && scope.equals(expected.scope())) {
+                publishUpdateError(null, null);
             }
         });
     }
 
-    public void setConsent(boolean value) {
+    void clearUpdateError() {
+        clearUpdateError(currentSession());
+    }
+
+    void refresh() {
+        refresh(currentSession());
+    }
+
+    public void refresh(@Nullable SessionScope scope) {
+        load(scope, null, null);
+    }
+
+    void setConsent(boolean value) {
         setConsent(value, null);
     }
 
-    public void setConsent(boolean value, @Nullable Runnable onConfirmed) {
-        if (confirmedKnown && confirmedConsent == value && activeCall == null) {
+    void setConsent(boolean value, @Nullable Runnable onConfirmed) {
+        setConsent(currentSession(), value, onConfirmed);
+    }
+
+    public void setConsent(@Nullable SessionScope scope, boolean value, @Nullable Runnable onConfirmed) {
+        load(scope, value, onConfirmed);
+    }
+
+    private void load(@Nullable SessionScope scope, @Nullable Boolean requested, @Nullable Runnable onConfirmed) {
+        if (!isCurrent(scope)) return;
+
+        Pending previous;
+        Pending request;
+        long token;
+        synchronized (this) {
+            if (!accepts(scope)) return;
+            previous = activeCall;
+            if (requested != null && requested.equals(confirmedValue(scope)) && previous == null) {
+                token = generation.get();
+                request = null;
+            } else {
+                token = generation.incrementAndGet();
+                activeCall = request = new Pending(scope, token, requested, onConfirmed, new SerialDisposable());
+            }
+        }
+        if (request == null) {
             if (onConfirmed != null) {
-                mainExecutor.execute(onConfirmed);
+                mainExecutor.execute(() -> {
+                    if (isLatest(scope, token)) onConfirmed.run();
+                });
             }
             return;
         }
-
-        long token = generation.incrementAndGet();
-        cancelActiveCall();
-        publish(token, value, null, true);
-        final Call<AiSummaryConsentResponse> call;
-        try {
-            call = api.updateSettings(new AiSummaryConsentRequest(value));
-        } catch (RuntimeException failure) {
-            publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure), true);
-            return;
+        if (previous != null) previous.work().dispose();
+        if (requested != null) {
+            mainExecutor.execute(() -> publish(scope, token, requested, null, true));
         }
-        activeCall = call;
-        call.enqueue(new Callback<>() {
-            @Override
-            public void onResponse(
-                    Call<AiSummaryConsentResponse> ignored,
-                    Response<AiSummaryConsentResponse> response) {
-                if (token != generation.get()) {
-                    return;
-                }
-                if (response.isSuccessful() && response.body() != null
-                        && response.body().getAiSummaryConsent() != null) {
-                    confirmedConsent = response.body().getAiSummaryConsent();
-                    confirmedKnown = true;
-                    activeCall = null;
-                    publish(token, confirmedConsent, null, true);
-                    if (onConfirmed != null) {
-                        mainExecutor.execute(onConfirmed);
-                    }
-                    return;
-                }
-                activeCall = null;
-                publish(token, confirmedConsent, mapResponseError(response), true);
-            }
-
-            @Override
-            public void onFailure(Call<AiSummaryConsentResponse> ignored, Throwable failure) {
-                if (token == generation.get()) {
-                    activeCall = null;
-                    publish(token, confirmedConsent, SummaryErrorMapper.fromFailure(failure), true);
-                }
-            }
-        });
+        request.work().set(sessionOperations.track(Single.defer(() -> {
+            if (!isLatest(scope, token)) return Single.error(new CancellationException("Consent session ended"));
+            long sessionEpoch = epoch.getAsLong();
+            if (!isLatest(scope, token)) return Single.error(new CancellationException("Consent session ended"));
+            SessionBoundRequest session = new SessionBoundRequest(sessionEpoch);
+            return ApiResult.safeApiCall(requested == null ? api.getSettings(session)
+                    : api.updateSettings(new AiSummaryConsentRequest(requested), session));
+        })).subscribeOn(Schedulers.io()).subscribe(
+                result -> mainExecutor.execute(() -> complete(request, result)),
+                error -> mainExecutor.execute(() -> complete(request, null, SummaryErrorMapper.fromFailure(error)))));
     }
 
-    private void publish(long token, boolean value, SummaryError error) {
-        publish(token, value, error, false);
+    private void complete(Pending request, ApiResult<AiSummaryConsentResponse> result) {
+        if (result instanceof ApiResult.Success<AiSummaryConsentResponse> success
+                && success.getBody() != null && success.getBody().getAiSummaryConsent() != null) {
+            complete(request, success.getBody().getAiSummaryConsent(), null);
+        } else if (result instanceof ApiResult.HttpError<AiSummaryConsentResponse> failure) {
+            complete(request, null, SummaryErrorMapper.fromHttpCode(failure.getStatus(), failure.getErrorCode(), false));
+        } else if (result instanceof ApiResult.NetworkError<AiSummaryConsentResponse> failure) {
+            complete(request, null, SummaryErrorMapper.fromFailure(failure.getCause()));
+        } else {
+            complete(request, null, SummaryError.UNKNOWN);
+        }
     }
 
-    private void publish(long token, boolean value, SummaryError error, boolean fromWrite) {
-        mainExecutor.execute(() -> {
-            if (token != generation.get()) {
-                return;
-            }
-            if (value != lastPublishedConsent) {
-                // A different consent generation means cached summaries were produced under
-                // other terms; drop them so the next request is answered fresh.
-                lastPublishedConsent = value;
-                summaryRepository.clearCache();
-            }
-            consent.setValue(value);
-            if (fromWrite) {
-                updateError.setValue(error);
-            }
-            lastError.setValue(error);
-        });
-    }
-
-    private void cancelActiveCall() {
-        if (activeCall != null) {
-            activeCall.cancel();
+    private void complete(Pending request, @Nullable Boolean value, @Nullable SummaryError error) {
+        SessionScope scope = request.scope();
+        if (!isLatest(scope, request.token())) return;
+        boolean published;
+        synchronized (this) {
+            if (!accepts(scope) || activeCall != request) return;
             activeCall = null;
+            if (value != null) confirmed = new Confirmed(scope, value);
+            published = Boolean.TRUE.equals(confirmedValue(scope));
+        }
+        boolean write = request.requested() != null;
+        if (write && value != null && !request.requested().equals(value)) error = SummaryError.UNKNOWN;
+        publish(scope, request.token(), published, error, write);
+        if (error == null && write && value != null && request.onConfirmed() != null
+                && isLatest(scope, request.token())) {
+            request.onConfirmed().run();
         }
     }
 
-    private static SummaryError mapResponseError(Response<?> response) {
-        if (response.isSuccessful()) {
-            return SummaryError.UNKNOWN;
-        }
-        String body = null;
-        if (response.errorBody() != null) {
-            try {
-                body = response.errorBody().string();
-            } catch (IOException ignored) {
-                body = null;
-            }
-        }
-        return SummaryErrorMapper.fromHttp(response.code(), body);
+    @Nullable
+    private Boolean confirmedValue(SessionScope scope) {
+        return confirmed != null && confirmed.scope().equals(scope) ? confirmed.value() : null;
     }
+
+    private boolean isLatest(@Nullable SessionScope scope, long token) {
+        return generation.get() == token && isCurrent(scope);
+    }
+
+    private void publish(SessionScope scope, long token, boolean value, @Nullable SummaryError error, boolean write) {
+        if (!isLatest(scope, token)) return;
+        publishedScope = scope;
+        if (value != lastPublishedConsent) {
+            lastPublishedConsent = value;
+            summaryRepository.clearCache();
+        }
+        if (!isLatest(scope, token)) return;
+        consent.setValue(value);
+        if (!isLatest(scope, token)) return;
+        if (write) publishUpdateError(scope, error);
+        if (isLatest(scope, token)) lastError.setValue(error);
+    }
+
+    private void publishUpdateError(@Nullable SessionScope scope, @Nullable SummaryError error) {
+        publishedUpdateFailure = scope == null || error == null ? null : new UpdateFailure(scope, error);
+        updateError.setValue(error);
+    }
+
+    public record SessionScope(long boundary, long generation) { }
+
+    private record Confirmed(SessionScope scope, boolean value) { }
+
+    private record UpdateFailure(SessionScope scope, SummaryError error) { }
+
+    private record Pending(SessionScope scope, long token, @Nullable Boolean requested,
+            @Nullable Runnable onConfirmed, SerialDisposable work) { }
 }

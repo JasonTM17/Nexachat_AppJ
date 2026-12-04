@@ -458,7 +458,11 @@
     <string name="ask_citations_label">Nguồn</string>
     <string name="ask_citation_label">Nguồn %1$s · %2$s</string>
     <string name="ask_citation_accessibility">Nguồn %1$s. Mở tin nhắn: %2$s</string>
-    <string name="ask_source_unavailable">Tin nhắn nguồn không còn khả dụng. Lượt hỏi đáp của bạn vẫn được giữ.</string>
+    <string name="ask_source_unavailable">Tin nhắn nguồn không còn khả dụng.</string>
+    <string name="ask_history_checking">Đang xác minh câu trả lời trước…</string>
+    <string name="ask_history_check_failed">Chưa xác minh được câu trả lời trước. Bạn có thể thử lại hoặc đặt câu hỏi mới.</string>
+    <string name="ask_history_unavailable">Các câu trả lời trước không còn khả dụng.</string>
+    <string name="ask_history_retry">Thử xác minh lại</string>
     <string name="ask_source_load_failed">Không mở được tin nhắn nguồn. Hãy thử lại.</string>
     <string name="ask_context_omitted">Một số tin nhắn trong trò chuyện này đã không được đưa vào.</string>
     <string name="mention_all_picker">@all · Mọi người</string>

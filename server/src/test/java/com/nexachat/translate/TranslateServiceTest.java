@@ -119,6 +119,8 @@ class TranslateServiceTest {
         lenient().when(glossaryRepository.findTerms(conversationId, userId)).thenReturn(List.of());
         lenient().when(cacheRepository.find(any(), anyLong(), anyString(), anyString()))
                 .thenReturn(Optional.empty());
+        lenient().when(cacheRepository.save(any(), anyLong(), anyString(), anyString(), any(), any(), anyInt()))
+                .thenReturn(true);
         lenient().when(contextRepository.findContextBefore(any(), any(), anyLong(), any(), anyInt(), anyInt()))
                 .thenReturn(List.of());
     }
@@ -297,6 +299,19 @@ class TranslateServiceTest {
                 eq(GlossaryHasher.EMPTY_HASH), any(), any(), anyInt());
     }
 
+    @Test
+    void changedSourceIsRefusedAfterGenerationAndRefunded() {
+        stubTarget(row("xin chào"));
+        when(provider.translate(any())).thenReturn(completion("hello", "vi"));
+        when(cacheRepository.save(eq(messageId), anyLong(), anyString(), anyString(), any(), any(), anyInt()))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
+                .isInstanceOfSatisfying(ApiException.class, error ->
+                        assertThat(error.getCode()).isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND));
+        verify(rateLimiter).refundOne(userId);
+    }
+
     // ------------------------------------------------- provider & guards
 
     @Test
@@ -465,6 +480,23 @@ class TranslateServiceTest {
         assertThat(results.get(1).error()).isEqualTo(ApiErrorCode.MESSAGE_DELETED.getCode());
         assertThat(results.get(2).text()).isEqualTo("tonight");
         verify(provider).translate(any());
+    }
+
+    @Test
+    void batchDoesNotReturnGeneratedTextForAnObsoleteSource() {
+        stubTarget(row("xin chào"));
+        when(provider.translate(any())).thenReturn(completion("hello", "vi"));
+        when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
+        when(cacheRepository.save(eq(messageId), anyLong(), anyString(), anyString(), any(), any(), anyInt()))
+                .thenReturn(false);
+
+        assertThat(service.translateBatch(userId, conversationId, List.of(messageId), "en"))
+                .singleElement().satisfies(item -> {
+                    assertThat(item.messageId()).isEqualTo(messageId);
+                    assertThat(item.error()).isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND.getCode());
+                    assertThat(item.text()).isNull();
+                });
+        verify(rateLimiter).refundOne(userId);
     }
 
     @Test

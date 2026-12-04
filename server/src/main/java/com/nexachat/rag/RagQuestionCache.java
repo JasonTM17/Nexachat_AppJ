@@ -32,7 +32,7 @@ public class RagQuestionCache {
 
     private static final int SEMANTIC_SCAN_LIMIT = 200;
     private static final String CONVERSATION_LOCK_PREFIX = "rag-question-cache:";
-    private static final String ANSWER_POLICY = "ask-grounding-v5:";
+    private static final String ANSWER_POLICY = "ask-grounding-v7:";
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -107,6 +107,7 @@ public class RagQuestionCache {
                 SELECT c.ai_context_version, (
                     SELECT MIN(m.expires_at) FROM messages m
                     WHERE m.conversation_id = c.id AND m.type = 'TEXT'
+                      AND NOT m.peer_suppressed
                       AND m.deleted_at IS NULL AND m.encryption IS NULL
                       AND m.content IS NOT NULL AND btrim(m.content) <> ''
                       AND m.expires_at > now()

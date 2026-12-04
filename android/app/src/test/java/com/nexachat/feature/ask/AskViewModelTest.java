@@ -16,6 +16,7 @@ import java.util.Map;
 import java.util.ArrayDeque;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.function.Consumer;
 import org.junit.Rule;
 import org.junit.Test;
 
@@ -75,12 +76,12 @@ public final class AskViewModelTest {
     }
 
     @Test
-    public void followUpKeepsPreviousAnswerAndSendsPriorTurns() {
+    public void followUpKeepsPreviousAnswerAndSendsOnlyProvedPriorTurns() {
         FakeAskApi api = new FakeAskApi();
         AskViewModel viewModel = createViewModel(api, new SessionEvents());
         viewModel.updateDraft("When is the migration?");
         viewModel.submit();
-        api.lastCall().succeed(response("Friday.", "LLM"));
+        api.lastCall().succeed(provedAnswer("Friday.", "receipt-friday"));
 
         viewModel.updateDraft("Who owns it?");
         assertEquals(AskUiState.Status.ANSWER, viewModel.state().getValue().getStatus());
@@ -88,14 +89,54 @@ public final class AskViewModelTest {
         assertFalse(viewModel.state().getValue().suggestionsVisible());
 
         viewModel.submit();
-        List<AskPriorTurn> prior = api.request.getPriorTurns();
+        assertNull(api.request.getPriorTurns());
+        List<AskVerifiedPriorTurn> prior = api.request.getVerifiedPriorTurns();
         assertEquals(1, prior.size());
         assertEquals("When is the migration?", prior.get(0).getQuestion());
         assertEquals("Friday.", prior.get(0).getAnswer());
+        assertEquals("receipt-friday", prior.get(0).getReceipt());
         api.lastCall().succeed(response("An owns it.", "LLM"));
 
         assertEquals(2, viewModel.state().getValue().getTurns().size());
         assertEquals("An owns it.", viewModel.state().getValue().getResponse().getAnswer());
+    }
+
+    @Test
+    public void askingTheSameQuestionDoesNotReuseAnAnswerThatIsNoLongerGrounded() {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel viewModel = createViewModel(api, new SessionEvents());
+        viewModel.submitSuggestion("Who owns the draft?");
+        api.lastCall().succeed(provedAnswer("An.", "receipt-owner"));
+        viewModel.submitSuggestion("When is the migration?");
+        api.lastCall().succeed(provedAnswer("Friday.", "receipt-friday"));
+
+        viewModel.submitSuggestion("When is the migration?");
+        assertEquals(1, api.request.getVerifiedPriorTurns().size());
+        assertEquals("Who owns the draft?", api.request.getVerifiedPriorTurns().get(0).getQuestion());
+        api.lastCall().succeed(noAnswer("NO_EVIDENCE", false));
+
+        List<AskTurn> turns = viewModel.state().getValue().getTurns();
+        assertEquals(2, turns.size());
+        assertEquals("Who owns the draft?", turns.get(0).getQuestion());
+        assertEquals(AskTurn.Status.NOT_FOUND, turns.get(1).getStatus());
+        assertNull(turns.get(1).getResponse());
+    }
+
+    @Test
+    public void operationalNoAnswerDoesNotEraseThePriorAnswer() {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel viewModel = createViewModel(api, new SessionEvents());
+        viewModel.submitSuggestion("When is the migration?");
+        api.lastCall().succeed(response("Friday.", "EXTRACTIVE"));
+
+        viewModel.submitSuggestion("When is the migration?");
+        assertNull(api.request.getPriorTurns());
+        api.lastCall().succeed(noAnswer("PROVIDER_ERROR", true));
+
+        List<AskTurn> turns = viewModel.state().getValue().getTurns();
+        assertEquals(2, turns.size());
+        assertEquals("Friday.", turns.get(0).getResponse().getAnswer());
+        assertEquals(AskTurn.Status.NOT_FOUND, turns.get(1).getStatus());
     }
 
     @Test
@@ -261,18 +302,24 @@ public final class AskViewModelTest {
         FakeAskApi api = new FakeAskApi();
         SessionEvents sessions = new SessionEvents();
         AskThreadStore store = new AskThreadStore(sessions);
-        AskViewModel first = new AskViewModel(conversationHandle(), new AskRepository(api),
-                store, Runnable::run, sessions);
+        AskViewModel first = new AskViewModel(conversationHandle(), api.repository(),
+                store, Runnable::run);
+        first.onHistoryVisible();
         first.updateDraft("When is the migration?");
         first.submit();
-        api.lastCall().succeed(response("Friday.", "LLM"));
+        api.lastCall().succeed(provedAnswer("Friday.", "receipt-friday"));
         assertEquals(1, first.state().getValue().getTurns().size());
 
         first.close();
         assertTrue(first.state().getValue().getTurns().isEmpty());
 
-        AskViewModel reopened = new AskViewModel(conversationHandle(), new AskRepository(api),
-                store, Runnable::run, sessions);
+        AskViewModel reopened = new AskViewModel(conversationHandle(), api.repository(),
+                store, Runnable::run);
+        assertTrue(reopened.state().getValue().getTurns().isEmpty());
+        reopened.onHistoryVisible();
+        assertEquals(AskViewModel.HistoryState.CHECKING, reopened.getHistoryState().getValue());
+        assertEquals(List.of("receipt-friday"), api.historyRequest.getReceipts());
+        api.lastHistoryCall().succeed(new AskHistoryValidation(List.of(true)));
         assertEquals(1, reopened.state().getValue().getTurns().size());
         assertEquals("When is the migration?",
                 reopened.state().getValue().getTurns().get(0).getQuestion());
@@ -280,12 +327,143 @@ public final class AskViewModelTest {
     }
 
     @Test
+    public void revokedHistoryStaysHiddenAndCannotSeedAFollowUp() {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel sheet = createViewModel(api, new SessionEvents());
+        sheet.submitSuggestion("Which room is booked?");
+        api.lastCall().succeed(provedAnswer("Room 12.", "room-proof"));
+        sheet.updateDraft("Keep my draft");
+        sheet.onHistoryHidden();
+        assertTrue(sheet.state().getValue().getTurns().isEmpty());
+
+        sheet.onHistoryVisible();
+        assertEquals(AskViewModel.HistoryState.CHECKING, sheet.getHistoryState().getValue());
+        api.lastHistoryCall().succeed(new AskHistoryValidation(List.of(false)));
+        assertEquals(AskViewModel.HistoryState.UNAVAILABLE, sheet.getHistoryState().getValue());
+        assertTrue(sheet.state().getValue().getTurns().isEmpty());
+        assertEquals("Keep my draft", sheet.state().getValue().getDraft());
+
+        sheet.submit();
+        assertTrue(api.request.getVerifiedPriorTurns().isEmpty());
+        assertNull(api.request.getPriorTurns());
+    }
+
+    @Test
+    public void offlineVerificationKeepsDraftAndASeparateRetryRestoresOnlyValidHistory() {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel sheet = createViewModel(api, new SessionEvents());
+        sheet.submitSuggestion("Which room is booked?");
+        api.lastCall().succeed(provedAnswer("Room 12.", "room-proof"));
+        sheet.updateDraft("And when?");
+        sheet.onHistoryHidden();
+        sheet.onHistoryVisible();
+        api.lastHistoryCall().fail(new java.io.IOException("offline"));
+
+        assertEquals(AskViewModel.HistoryState.ERROR, sheet.getHistoryState().getValue());
+        assertTrue(sheet.state().getValue().getTurns().isEmpty());
+        assertEquals("And when?", sheet.state().getValue().getDraft());
+        sheet.retryHistory();
+        api.lastHistoryCall().succeed(new AskHistoryValidation(List.of(true)));
+        assertEquals(1, api.calls.size());
+        assertEquals("Room 12.", sheet.state().getValue().getResponse().getAnswer());
+        assertEquals("And when?", sheet.state().getValue().getDraft());
+    }
+
+    @Test
+    public void receiptlessAnswerFromOldBackendIsVisibleOnlyUntilTheSheetIsHidden() {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel sheet = createViewModel(api, new SessionEvents());
+        sheet.submitSuggestion("Which room is booked?");
+        api.lastCall().succeed(response("Room 12.", "LLM"));
+        assertEquals("Room 12.", sheet.state().getValue().getResponse().getAnswer());
+
+        sheet.onHistoryHidden();
+        sheet.onHistoryVisible();
+        assertTrue(sheet.state().getValue().getTurns().isEmpty());
+        assertTrue(api.historyCalls.isEmpty());
+        sheet.submitSuggestion("And when?");
+        assertTrue(api.request.getVerifiedPriorTurns().isEmpty());
+    }
+
+    @Test
+    public void sourceClickRevalidatesTheExactTurnAndLateSuccessCannotNavigate() {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel sheet = createViewModel(api, new SessionEvents());
+        sheet.submitSuggestion("Which room is booked?");
+        AskResponse answer = provedAnswer("Room 12.", "room-proof");
+        api.lastCall().succeed(answer);
+        AskTurn turn = sheet.state().getValue().lastTurn();
+        AskCitationJump target = AskCitationJump.from(answer.getCitations().get(0));
+        AtomicInteger jumps = new AtomicInteger();
+
+        sheet.openCitation(turn, target, ignored -> jumps.incrementAndGet());
+        assertEquals(0, jumps.get());
+        assertTrue(sheet.state().getValue().getTurns().isEmpty());
+        api.lastHistoryCall().succeed(new AskHistoryValidation(List.of(true)));
+        assertEquals(1, jumps.get());
+        sheet.openCitation(turn, target, ignored -> jumps.incrementAndGet());
+        var late = api.lastHistoryCall();
+        sheet.onHistoryHidden();
+        late.succeed(new AskHistoryValidation(List.of(true)));
+        assertTrue(sheet.state().getValue().getTurns().isEmpty());
+        assertEquals(1, jumps.get());
+    }
+
+    @Test
+    public void permissionLossFromAskOrSourceValidationClearsEveryOldAnswer() {
+        for (boolean fromSourceCheck : List.of(false, true)) {
+            FakeAskApi api = new FakeAskApi();
+            AskViewModel sheet = createViewModel(api, new SessionEvents());
+            sheet.submitSuggestion("Which room is booked?");
+            api.lastCall().succeed(provedAnswer("Room 12.", "room-proof"));
+            sheet.submitSuggestion("Which day?");
+            AskResponse latest = provedAnswer("Wednesday.", "date-proof");
+            api.lastCall().succeed(latest);
+            sheet.updateDraft("Keep my draft");
+            if (fromSourceCheck) {
+                sheet.openCitation(sheet.state().getValue().lastTurn(),
+                        AskCitationJump.from(latest.getCitations().get(0)), ignored -> {
+                            throw new AssertionError("revoked source must not open");
+                        });
+                api.lastHistoryCall().fail(403, "{\"error\":{\"code\":\"NOT_MEMBER\"}}");
+            } else {
+                sheet.submit();
+                api.lastCall().fail(403, "{\"error\":{\"code\":\"NOT_MEMBER\"}}");
+            }
+            assertEquals(AskViewModel.HistoryState.UNAVAILABLE, sheet.getHistoryState().getValue());
+            assertTrue(sheet.state().getValue().getTurns().stream()
+                    .noneMatch(turn -> turn.getStatus() == AskTurn.Status.ANSWER));
+            assertEquals("Keep my draft", sheet.state().getValue().getDraft());
+        }
+    }
+
+    @Test
+    public void submittingAnotherQuestionSupersedesAnInFlightSourceClick() {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel sheet = createViewModel(api, new SessionEvents());
+        sheet.submitSuggestion("Which room is booked?");
+        AskResponse answer = provedAnswer("Room 12.", "room-proof");
+        api.lastCall().succeed(answer);
+        var turn = sheet.state().getValue().lastTurn();
+        AtomicInteger jumps = new AtomicInteger();
+        sheet.openCitation(turn, AskCitationJump.from(answer.getCitations().get(0)),
+                ignored -> jumps.incrementAndGet());
+        sheet.submitSuggestion("And when?");
+        api.lastHistoryCall().succeed(new AskHistoryValidation(List.of(true)));
+
+        assertEquals(0, jumps.get());
+        assertFalse(api.lastCall().isCanceled());
+        assertEquals("And when?", api.request.getQuestion());
+        assertTrue(api.request.getVerifiedPriorTurns().isEmpty());
+    }
+
+    @Test
     public void retainedThreadIsKeyedByConversation() {
         FakeAskApi api = new FakeAskApi();
         SessionEvents sessions = new SessionEvents();
         AskThreadStore store = new AskThreadStore(sessions);
-        AskViewModel first = new AskViewModel(conversationHandle(), new AskRepository(api),
-                store, Runnable::run, sessions);
+        AskViewModel first = new AskViewModel(conversationHandle(), api.repository(),
+                store, Runnable::run);
         first.updateDraft("When is the migration?");
         first.submit();
         api.lastCall().succeed(response("Friday.", "LLM"));
@@ -293,7 +471,7 @@ public final class AskViewModelTest {
 
         AskViewModel other = new AskViewModel(
                 new SavedStateHandle(Map.of(AskViewModel.ARG_CONVERSATION_ID, "conversation-2")),
-                new AskRepository(api), store, Runnable::run, sessions);
+                api.repository(), store, Runnable::run);
         assertTrue(other.state().getValue().getTurns().isEmpty());
         assertEquals(AskUiState.Status.IDLE, other.state().getValue().getStatus());
     }
@@ -303,8 +481,8 @@ public final class AskViewModelTest {
         FakeAskApi api = new FakeAskApi();
         SessionEvents sessions = new SessionEvents();
         AskThreadStore store = new AskThreadStore(sessions);
-        AskViewModel first = new AskViewModel(conversationHandle(), new AskRepository(api),
-                store, Runnable::run, sessions);
+        AskViewModel first = new AskViewModel(conversationHandle(), api.repository(),
+                store, Runnable::run);
         first.updateDraft("Private question");
         first.submit();
         api.lastCall().succeed(response("Private answer", "LLM"));
@@ -312,8 +490,8 @@ public final class AskViewModelTest {
 
         sessions.emitLoggedOut();
 
-        AskViewModel reopened = new AskViewModel(conversationHandle(), new AskRepository(api),
-                store, Runnable::run, sessions);
+        AskViewModel reopened = new AskViewModel(conversationHandle(), api.repository(),
+                store, Runnable::run);
         assertTrue(reopened.state().getValue().getTurns().isEmpty());
         assertEquals("", reopened.state().getValue().getDraft());
     }
@@ -323,8 +501,8 @@ public final class AskViewModelTest {
         FakeAskApi api = new FakeAskApi();
         SessionEvents sessions = new SessionEvents();
         AskThreadStore store = new AskThreadStore(sessions);
-        AskViewModel first = new AskViewModel(conversationHandle(), new AskRepository(api),
-                store, Runnable::run, sessions);
+        AskViewModel first = new AskViewModel(conversationHandle(), api.repository(),
+                store, Runnable::run);
         first.updateDraft("Question?");
         first.submit();
         api.lastCall().fail(403, "{\"error\":{\"code\":\"AI_SUMMARY_CONSENT_REQUIRED\"}}");
@@ -332,8 +510,8 @@ public final class AskViewModelTest {
 
         first.close();
 
-        AskViewModel reopened = new AskViewModel(conversationHandle(), new AskRepository(api),
-                store, Runnable::run, sessions);
+        AskViewModel reopened = new AskViewModel(conversationHandle(), api.repository(),
+                store, Runnable::run);
         assertTrue("a dangling consent turn would reopen a dialog that cannot retry",
                 reopened.state().getValue().getTurns().isEmpty());
         assertEquals(AskUiState.Status.IDLE, reopened.state().getValue().getStatus());
@@ -352,8 +530,8 @@ public final class AskViewModelTest {
     public void queuedSuccessCannotReplaceTheThreadAfterCancel() {
         FakeAskApi api = new FakeAskApi();
         QueuedExecutor main = new QueuedExecutor();
-        AskViewModel viewModel = new AskViewModel(conversationHandle(), new AskRepository(api),
-                new AskThreadStore(new SessionEvents()), main, new SessionEvents());
+        AskViewModel viewModel = new AskViewModel(conversationHandle(), api.repository(),
+                new AskThreadStore(new SessionEvents()), main);
         viewModel.submitSuggestion("First question?");
         api.lastCall().succeed(response("First answer", "LLM"));
         main.drain();
@@ -372,8 +550,8 @@ public final class AskViewModelTest {
     public void draftEditDuringLoadingKeepsTheInFlightAnswer() {
         FakeAskApi api = new FakeAskApi();
         QueuedExecutor main = new QueuedExecutor();
-        AskViewModel viewModel = new AskViewModel(conversationHandle(), new AskRepository(api),
-                new AskThreadStore(new SessionEvents()), main, new SessionEvents());
+        AskViewModel viewModel = new AskViewModel(conversationHandle(), api.repository(),
+                new AskThreadStore(new SessionEvents()), main);
         viewModel.submitSuggestion("First question?");
         api.lastCall().succeed(response("First answer", "LLM"));
         main.drain();
@@ -395,8 +573,8 @@ public final class AskViewModelTest {
         for (boolean clear : new boolean[] {false, true}) {
             FakeAskApi api = new FakeAskApi();
             QueuedExecutor main = new QueuedExecutor();
-            AskViewModel viewModel = new AskViewModel(conversationHandle(), new AskRepository(api),
-                    new AskThreadStore(new SessionEvents()), main, new SessionEvents());
+            AskViewModel viewModel = new AskViewModel(conversationHandle(), api.repository(),
+                    new AskThreadStore(new SessionEvents()), main);
             ViewModelStore store = new ViewModelStore();
             store.put("ask", viewModel);
             viewModel.submitSuggestion("Private question?");
@@ -420,8 +598,8 @@ public final class AskViewModelTest {
         FakeAskApi api = new FakeAskApi();
         QueuedExecutor main = new QueuedExecutor();
         SessionEvents sessions = new SessionEvents();
-        AskViewModel viewModel = new AskViewModel(conversationHandle(), new AskRepository(api),
-                new AskThreadStore(sessions), main, sessions);
+        AskViewModel viewModel = new AskViewModel(conversationHandle(), api.repository(),
+                new AskThreadStore(sessions), main);
         AtomicInteger answersShown = new AtomicInteger();
         viewModel.state().observeForever(value -> {
             if (value.getStatus() == AskUiState.Status.ANSWER) {
@@ -439,12 +617,115 @@ public final class AskViewModelTest {
     }
 
     @Test
+    public void sessionClosingFencesAnAlreadyQueuedAnswer() {
+        assertBoundaryFencesQueuedAnswer(SessionEvents::emitSessionClosing);
+    }
+
+    @Test
+    public void reauthenticationFencesAnAlreadyQueuedAnswer() {
+        assertBoundaryFencesQueuedAnswer(SessionEvents::emitReauthenticationRequired);
+    }
+
+    @Test
+    public void replacingTheSessionFencesAnAlreadyQueuedAnswer() {
+        assertBoundaryFencesQueuedAnswer(SessionEvents::emitSessionAvailable);
+    }
+
+    @Test
+    public void refreshingTheSameSessionKeepsAnAlreadyQueuedAnswer() {
+        FakeAskApi api = new FakeAskApi();
+        QueuedExecutor main = new QueuedExecutor();
+        SessionEvents sessions = new SessionEvents();
+        sessions.emitSessionAvailable();
+        AskViewModel sheet = new AskViewModel(conversationHandle(), api.repository(),
+                new AskThreadStore(sessions), main);
+        sheet.submitSuggestion("Which room is booked?");
+        api.lastCall().succeed(response("Room 12.", "LLM"));
+
+        sessions.emitSessionRefreshed();
+        main.drain();
+
+        assertEquals(AskUiState.Status.ANSWER, sheet.state().getValue().getStatus());
+        assertEquals("Room 12.", sheet.state().getValue().getResponse().getAnswer());
+    }
+
+    @Test
+    public void staleSheetCloseCannotOverwriteTheReplacementSessionsThread() {
+        FakeAskApi oldApi = new FakeAskApi();
+        QueuedExecutor oldMain = new QueuedExecutor();
+        SessionEvents sessions = new SessionEvents();
+        sessions.emitSessionAvailable();
+        AskThreadStore store = new AskThreadStore(sessions);
+        AskViewModel oldSheet = new AskViewModel(conversationHandle(), oldApi.repository(),
+                store, oldMain);
+        oldSheet.submitSuggestion("What was the first meeting room?");
+        oldApi.lastCall().succeed(response("Room 12.", "LLM"));
+        oldMain.drain();
+        oldSheet.updateDraft("First session draft");
+
+        sessions.emitSessionClosing();
+        sessions.emitSessionAvailable();
+
+        FakeAskApi newApi = new FakeAskApi();
+        AskViewModel newSheet = new AskViewModel(conversationHandle(), newApi.repository(),
+                store, Runnable::run);
+        newSheet.submitSuggestion("What is the next meeting room?");
+        assertNull(newApi.request.getPriorTurns());
+        newApi.lastCall().succeed(provedAnswer("Room 24.", "receipt-replacement"));
+        newSheet.updateDraft("Replacement session draft");
+        newSheet.close();
+
+        // The old sheet's main-thread cleanup is still queued when it closes.
+        oldSheet.close();
+        oldMain.drain();
+
+        AskViewModel reopened = new AskViewModel(conversationHandle(), newApi.repository(),
+                store, Runnable::run);
+        reopened.onHistoryVisible();
+        assertEquals("Replacement session draft", reopened.state().getValue().getDraft());
+        assertTrue(reopened.state().getValue().getTurns().isEmpty());
+        newApi.lastHistoryCall().succeed(new AskHistoryValidation(List.of(true)));
+        assertEquals(1, reopened.state().getValue().getTurns().size());
+        assertEquals("Room 24.", reopened.state().getValue().getResponse().getAnswer());
+        reopened.submitSuggestion("When does the next meeting start?");
+        List<AskVerifiedPriorTurn> prior = newApi.request.getVerifiedPriorTurns();
+        assertEquals(1, prior.size());
+        assertEquals("What is the next meeting room?", prior.get(0).getQuestion());
+        assertEquals("Room 24.", prior.get(0).getAnswer());
+    }
+
+    @Test
+    public void closingAfterAConversationIdChangeDoesNotSaveHistoryUnderTheNewChat() {
+        FakeAskApi api = new FakeAskApi();
+        SessionEvents sessions = new SessionEvents();
+        AskThreadStore store = new AskThreadStore(sessions);
+        SavedStateHandle saved = conversationHandle();
+        AskViewModel oldSheet = new AskViewModel(saved, api.repository(),
+                store, Runnable::run);
+        oldSheet.submitSuggestion("Which room is booked?");
+        api.lastCall().succeed(response("Room 12.", "LLM"));
+        oldSheet.updateDraft("First chat draft");
+
+        saved.set(AskViewModel.ARG_CONVERSATION_ID, "conversation-2");
+        oldSheet.close();
+
+        AskViewModel newSheet = new AskViewModel(saved, api.repository(),
+                store, Runnable::run);
+        assertTrue("First chat history must not appear in the second chat",
+                newSheet.state().getValue().getTurns().isEmpty());
+        assertEquals("", newSheet.state().getValue().getDraft());
+        newSheet.submitSuggestion("Which room is booked for this chat?");
+        assertEquals("conversation-2", api.conversationId);
+        assertNull(api.request.getPriorTurns());
+    }
+
+    @Test
     public void changingConversationRejectsQueuedCallbacksAndDropsOldPriorTurns() {
         FakeAskApi api = new FakeAskApi();
         QueuedExecutor main = new QueuedExecutor();
         SavedStateHandle saved = conversationHandle();
-        AskViewModel viewModel = new AskViewModel(saved, new AskRepository(api),
-                new AskThreadStore(new SessionEvents()), main, new SessionEvents());
+        AskViewModel viewModel = new AskViewModel(saved, api.repository(),
+                new AskThreadStore(new SessionEvents()), main);
         viewModel.submitSuggestion("First chat question?");
         api.lastCall().succeed(response("First chat answer", "LLM"));
         main.drain();
@@ -459,6 +740,27 @@ public final class AskViewModelTest {
         assertEquals("conversation-2", api.conversationId);
         assertNull(api.request.getPriorTurns());
         assertTrue(viewModel.state().getValue().getTurns().isEmpty());
+    }
+
+    @Test
+    public void changingConversationDoesNotSendTheOldDraftOrRetryQuestion() {
+        FakeAskApi api = new FakeAskApi();
+        SavedStateHandle saved = conversationHandle();
+        AskViewModel viewModel = new AskViewModel(saved, api.repository(),
+                new AskThreadStore(new SessionEvents()), Runnable::run);
+        viewModel.submitSuggestion("Question from the previous chat?");
+        api.lastCall().fail(new java.io.IOException("offline"));
+        viewModel.updateDraft("Draft from the previous chat");
+
+        saved.set(AskViewModel.ARG_CONVERSATION_ID, "conversation-2");
+        viewModel.retry();
+
+        assertEquals(1, api.calls.size());
+        assertEquals("", viewModel.state().getValue().getDraft());
+        viewModel.submitSuggestion("New chat question?");
+        assertEquals(2, api.calls.size());
+        assertEquals("conversation-2", api.conversationId);
+        assertEquals("New chat question?", api.request.getQuestion());
     }
 
     @Test
@@ -481,6 +783,31 @@ public final class AskViewModelTest {
         return new SavedStateHandle(Map.of(AskViewModel.ARG_CONVERSATION_ID, "conversation-1"));
     }
 
+    private static void assertBoundaryFencesQueuedAnswer(Consumer<SessionEvents> boundary) {
+        FakeAskApi api = new FakeAskApi();
+        QueuedExecutor main = new QueuedExecutor();
+        SessionEvents sessions = new SessionEvents();
+        sessions.emitSessionAvailable();
+        AskViewModel sheet = new AskViewModel(conversationHandle(), api.repository(),
+                new AskThreadStore(sessions), main);
+        AtomicInteger answersShown = new AtomicInteger();
+        sheet.state().observeForever(value -> {
+            if (value.getStatus() == AskUiState.Status.ANSWER) {
+                answersShown.incrementAndGet();
+            }
+        });
+        sheet.submitSuggestion("Which room is booked?");
+        api.lastCall().succeed(response("Room 12.", "LLM"));
+
+        boundary.accept(sessions);
+        main.drain();
+
+        assertEquals("The queued answer must never reach an observer", 0, answersShown.get());
+        assertEquals(AskUiState.Status.IDLE, sheet.state().getValue().getStatus());
+        assertEquals("", sheet.state().getValue().getDraft());
+        assertTrue(sheet.state().getValue().getTurns().isEmpty());
+    }
+
     private static final class QueuedExecutor implements Executor {
         private final ArrayDeque<Runnable> queued = new ArrayDeque<>();
         @Override public void execute(Runnable command) { queued.addLast(command); }
@@ -494,8 +821,15 @@ public final class AskViewModelTest {
     private static AskViewModel createViewModel(FakeAskApi api, SessionEvents sessionEvents) {
         SavedStateHandle savedStateHandle = new SavedStateHandle(
                 Map.of(AskViewModel.ARG_CONVERSATION_ID, "conversation-1"));
-        return new AskViewModel(savedStateHandle, new AskRepository(api),
-                new AskThreadStore(sessionEvents), Runnable::run, sessionEvents);
+        AskViewModel viewModel = new AskViewModel(savedStateHandle, api.repository(),
+                new AskThreadStore(sessionEvents), Runnable::run);
+        viewModel.onHistoryVisible();
+        return viewModel;
+    }
+
+    private static AskResponse provedAnswer(String answer, String receipt) {
+        return new AskResponse(answer, List.of(new AskCitation("message-1", 7L, "Synthetic source")), "EXTRACTIVE",
+                new AskUsage(0, 0, false), false, null, false, receipt);
     }
 
     private static AskResponse response(String answer, String mode) {
@@ -505,5 +839,9 @@ public final class AskViewModelTest {
     private static AskResponse response(String answer, String mode, boolean contextOmitted) {
         return new AskResponse(answer, Collections.emptyList(), mode,
                 new AskUsage(0, 0, false), contextOmitted);
+    }
+
+    private static AskResponse noAnswer(String reason, boolean retryable) {
+        return new AskResponse(null, List.of(), "NOT_FOUND", null, false, reason, retryable);
     }
 }

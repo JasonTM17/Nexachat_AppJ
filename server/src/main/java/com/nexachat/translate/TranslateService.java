@@ -191,10 +191,15 @@ public class TranslateService {
         }
         String text = target.code().equals(generation.output().sourceLang())
                 ? content : generation.output().text();
-        cacheRepository.save(messageId, row.changeVersion(), target.code(), glossaryHash,
+        boolean saved = cacheRepository.save(messageId, row.changeVersion(), target.code(), glossaryHash,
                 new TranslationCacheRepository.CacheEntry(text, generation.output().sourceLang(),
                         generation.model(), generation.providerLabel()),
                 expiresAt(), properties.getCacheMaxLangsPerMessage());
+        if (!saved) {
+            rateLimiter.refundOne(userId);
+            metrics.recordTranslateRequest("REFUSED", "none");
+            throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message changed or is no longer available");
+        }
         metrics.recordTranslateRequest("GENERATE", generation.providerLabel());
         return new TranslateResponse(text, generation.output().sourceLang(), target.code(),
                 false, generation.model());
@@ -299,10 +304,16 @@ public class TranslateService {
             }
             String text = target.code().equals(generation.output().sourceLang())
                     ? message.content() : generation.output().text();
-            cacheRepository.save(id, message.changeVersion(), target.code(), glossaryHash,
+            boolean saved = cacheRepository.save(id, message.changeVersion(), target.code(), glossaryHash,
                     new TranslationCacheRepository.CacheEntry(text, generation.output().sourceLang(),
                             generation.model(), generation.providerLabel()),
                     expiresAt(), properties.getCacheMaxLangsPerMessage());
+            if (!saved) {
+                rateLimiter.refundOne(userId);
+                metrics.recordTranslateRequest("REFUSED", "none");
+                items.add(TranslateBatchItem.failed(id, target.code(), ApiErrorCode.MESSAGE_NOT_FOUND.getCode()));
+                continue;
+            }
             metrics.recordTranslateRequest("GENERATE", generation.providerLabel());
             items.add(TranslateBatchItem.translated(id, text, generation.output().sourceLang(),
                     target.code(), false, generation.model()));

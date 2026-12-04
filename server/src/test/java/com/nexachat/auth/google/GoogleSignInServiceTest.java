@@ -14,6 +14,8 @@ import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.beans.factory.ObjectProvider;
@@ -32,6 +34,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -146,6 +149,39 @@ class GoogleSignInServiceTest {
                 () -> service.signIn(new GoogleSignInRequest("token", "nonce"), "device"));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.GOOGLE_EMAIL_IN_USE);
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void doesNotStartASessionIfTheLockedAccountLostItsGoogleLink(boolean linkedToAnotherAccount) {
+        UUID userId = UUID.randomUUID();
+        User user = User.createGoogleOnly("First account", EMAIL, Instant.now());
+        org.springframework.test.util.ReflectionTestUtils.setField(user, "id", userId);
+        UserIdentity initiallyLinked = UserIdentity.link(user, UserIdentity.PROVIDER_GOOGLE, SUBJECT, EMAIL);
+
+        Optional<UserIdentity> afterLock = Optional.empty();
+        if (linkedToAnotherAccount) {
+            User otherUser = User.createGoogleOnly("Second account", EMAIL, Instant.now());
+            org.springframework.test.util.ReflectionTestUtils.setField(otherUser, "id", UUID.randomUUID());
+            afterLock = Optional.of(UserIdentity.link(otherUser, UserIdentity.PROVIDER_GOOGLE, SUBJECT, EMAIL));
+        }
+
+        when(verifier.verify("token", "nonce")).thenReturn(
+                new GoogleIdTokenClaims(SUBJECT, EMAIL, true, "New User"));
+        when(identityRepository.findByProviderAndSubject(UserIdentity.PROVIDER_GOOGLE, SUBJECT))
+                .thenReturn(Optional.of(initiallyLinked)).thenReturn(afterLock);
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user));
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> service.signIn(new GoogleSignInRequest("token", "nonce"), "device"));
+
+        assertThat(ex).isNotNull();
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.GOOGLE_ACCOUNT_NOT_LINKED);
+        var order = inOrder(identityRepository, userRepository);
+        order.verify(identityRepository).findByProviderAndSubject(UserIdentity.PROVIDER_GOOGLE, SUBJECT);
+        order.verify(userRepository).findByIdForUpdate(userId);
+        order.verify(identityRepository).findByProviderAndSubject(UserIdentity.PROVIDER_GOOGLE, SUBJECT);
+        verify(tokenService, never()).issue(any(), any());
     }
 
     @Test

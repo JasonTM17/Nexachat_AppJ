@@ -45,6 +45,17 @@ class RagOutputValidatorTest {
         assertThat(validator.validate("{\"answer\":null,\"citations\":[1]}", prompt)).isNull();
     }
 
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"answer\":\"The migration is on March 14.\",\"citations\":[1]} {}",
+            "{\"answer\":null,\"answer\":\"The migration is on March 14.\",\"citations\":[1]}",
+            "{\"answer\":\"The migration is on March 14.\",\"citations\":[1],\"metadata\":{}}"
+    })
+    void rejectsAmbiguousOrUnexpectedProviderResponse(String completion) {
+        assertThat(validator.validateDetailed(completion, prompt).status())
+                .isEqualTo(RagOutputValidator.Status.INVALID);
+    }
+
     @Test
     void distinguishesAValidAbstentionFromInvalidOutput() {
         RagOutputValidator.Validation validation = validator.validateDetailed(

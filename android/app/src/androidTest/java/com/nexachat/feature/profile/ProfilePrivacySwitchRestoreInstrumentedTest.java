@@ -19,6 +19,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.MainActivity;
 import com.nexachat.R;
+import com.nexachat.core.network.SessionEvents;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.summary.AiConsentApi;
 import com.nexachat.summary.AiConsentRepository;
@@ -31,6 +32,7 @@ import java.lang.reflect.Field;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import okhttp3.MediaType;
@@ -142,6 +144,34 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
         }
     }
 
+    @Test
+    public void replacementSessionDismissesTheOldViewsConsentDialog() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            ProfileFragment profile = openProfile(scenario);
+            seedRepositoryState(scenario, profile);
+            awaitSwitchStates(scenario, profile, true);
+            clickRow(scenario, profile, R.id.aiConsentRow);
+            awaitSwitchState(scenario, profile, R.id.aiSummaryConsent, false);
+            await("disabling consent did not complete",
+                    () -> readField(fixtureRepository, "activeCall") == null, SETTLE_MS);
+            clickRow(scenario, profile, R.id.aiConsentRow);
+            assertConsentDialogShown();
+
+            scenario.onActivity(activity -> {
+                Object refresher = readField(activity.getApplicationContext(), "tokenRefresher");
+                SessionEvents events = readField(refresher, "sessionEvents");
+                events.emitSessionAvailable();
+            });
+            await("replacement did not dismiss the earlier consent prompt",
+                    () -> !consentDialogShowing(), SETTLE_MS);
+            long replacementGeneration = consentGenerations(scenario, profile);
+            clickRow(scenario, profile, R.id.aiConsentRow);
+            assertNoConsentDialog();
+            assertEquals("Old view must not start a consent request in the replacement session",
+                    replacementGeneration, consentGenerations(scenario, profile));
+        }
+    }
+
     private static ProfileFragment openProfile(ActivityScenario<MainActivity> scenario) {
         navigate(scenario, R.id.profileFragment);
         return awaitPrimaryProfile(scenario);
@@ -206,7 +236,7 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
             fixtureRepository = consentRepository(fragment);
             originalConsentApi = readField(fixtureRepository, "api");
             setConsentApi(fixtureRepository, consentFixture);
-            fixtureRepository.refresh();
+            fixtureRepository.refresh(fixtureRepository.currentSession());
             SettingsRepository settings = settingsRepository(fragment);
             processor(settings, "mutableShowPresence").onNext(Boolean.TRUE);
             processor(settings, "mutableShowSeen").onNext(Boolean.TRUE);
@@ -254,8 +284,10 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
     private static long consentGenerations(
             ActivityScenario<MainActivity> scenario, ProfileFragment fragment) {
         AtomicReference<Long> generations = new AtomicReference<>();
-        scenario.onActivity(activity -> generations.set(
-                readLongField(consentRepository(fragment), "generation")));
+        scenario.onActivity(activity -> {
+            AtomicLong generation = readField(consentRepository(fragment), "generation");
+            generations.set(generation.get());
+        });
         return generations.get();
     }
 
@@ -349,16 +381,6 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
             Field field = findField(target.getClass(), name);
             field.setAccessible(true);
             return (T) field.get(target);
-        } catch (ReflectiveOperationException failure) {
-            throw new AssertionError(failure);
-        }
-    }
-
-    private static long readLongField(Object target, String name) {
-        try {
-            Field field = findField(target.getClass(), name);
-            field.setAccessible(true);
-            return field.getLong(target);
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError(failure);
         }

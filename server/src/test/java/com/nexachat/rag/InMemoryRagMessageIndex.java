@@ -203,7 +203,7 @@ public class InMemoryRagMessageIndex implements RagMessageIndex {
     }
 
     @Override
-    public java.util.Set<UUID> optedOutMessageIds(Collection<UUID> messageIds) {
+    public java.util.Set<UUID> excludedEmbeddingMessageIds(Collection<UUID> messageIds) {
         java.util.Set<UUID> result = new java.util.LinkedHashSet<>();
         for (RagMessage message : messages) {
             if (messageIds.contains(message.id()) && optedOutMessages.contains(message.id())) {

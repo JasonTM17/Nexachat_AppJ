@@ -6,6 +6,22 @@ function page(path) {
   return readFileSync(new URL('../../site/' + path, import.meta.url), 'utf8');
 }
 
+test('Admin CSP limits connections to the site and the configured production API', () => {
+  const deployments = [
+    [JSON.parse(page('vercel.json')), '/admin(.*)'],
+    [JSON.parse(readFileSync(new URL('../../admin-web/vercel.json', import.meta.url), 'utf8')), '/(.*)']
+  ];
+  for (const [config, route] of deployments) {
+    const headers = config.headers.find(entry => entry.source === route)?.headers;
+    const policy = headers?.find(header => header.key.toLowerCase() === 'content-security-policy')?.value;
+    assert.ok(policy, route + ' must set a CSP');
+    const directives = policy.split(';').map(value => value.trim().split(/\s+/));
+    assert.deepEqual(directives.filter(([name]) => name === 'connect-src'), [
+      ['connect-src', "'self'", 'https://api.nexachat.io.vn']
+    ]);
+  }
+});
+
 function openingTags(html, element) {
   return html.match(new RegExp('<' + element + '\\b[^>]*>', 'g')) ?? [];
 }
