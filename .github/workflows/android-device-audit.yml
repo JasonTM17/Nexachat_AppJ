@@ -80,11 +80,40 @@ jobs:
           "$sdkmanager" --sdk_root="$sdk_root" --install "platforms;android-36"
       - name: Build one offline debug APK pair
         working-directory: android
+        env:
+          NEXA_VISUAL_003: ${{ contains(github.event.head_commit.message, '[visual003]') }}
         run: |
           set -euo pipefail
           # No staging/prod credentials, no real users, no Firebase app configuration.
           test ! -e app/google-services.json
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PapiBaseUrl=http://127.0.0.1:9 -PfirebaseRealtimeEnabled=false -PfirebaseCallStatusEnabled=false --no-daemon --max-workers=2
+          args=(:app:assembleDebug :app:assembleDebugAndroidTest -PapiBaseUrl=http://127.0.0.1:9 -PfirebaseRealtimeEnabled=false -PfirebaseCallStatusEnabled=false --no-daemon --max-workers=2)
+          if [[ "$NEXA_VISUAL_003" == true ]]; then
+            # Reuse the restored dependency cache; only a proven cache miss opens the network path.
+            # The previous first-attempt build failed specifically on Maven Central HTTP 429.
+            # Never retry compilation failures or physical device submissions.
+            logfile="$RUNNER_TEMP/nexa-visual003-build.log"
+            if timeout --kill-after=10s 6m ./gradlew "${args[@]}" --offline 2>&1 | tee "$logfile"; then
+              echo "VISUAL003_BUILD_CACHE_PASS"
+            elif grep -Eqi 'No cached version|not available for offline mode|No cached resource|not available in offline mode' "$logfile"; then
+              echo "VISUAL003_CACHE_MISS; waiting before one online build"
+              sleep 45
+              if timeout --kill-after=10s 8m ./gradlew "${args[@]}" 2>&1 | tee "$logfile"; then
+                echo "VISUAL003_BUILD_ONLINE_PASS"
+              elif grep -Eq 'Received status code 429|HTTP[^0-9]*429|Too Many Requests' "$logfile"; then
+                echo "VISUAL003_BUILD_RATE_LIMITED; one bounded retry after 60s"
+                sleep 60
+                timeout --kill-after=10s 8m ./gradlew "${args[@]}"
+              else
+                echo "::error::VISUAL003_BUILD_FAILED_NON_RETRYABLE"
+                exit 1
+              fi
+            else
+              echo "::error::VISUAL003_BUILD_FAILED_NON_RETRYABLE"
+              exit 1
+            fi
+          else
+            ./gradlew "${args[@]}"
+          fi
           mkdir -p "$RUNNER_TEMP/nexa-apks"
           cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/nexa-apks/app.apk"
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/nexa-apks/test.apk"
