@@ -205,24 +205,30 @@ cookie separately. A fresh legacy sign-in replaces any protected cookie.
 Refresh, restore and logout select the protected session from its cookie and
 continue to require HTTPS and the web client marker. The issuance header and
 switch apply to fresh authentication only. An already issued protected cookie
-keeps its mode when those requests omit the header or new issuance is disabled.
-Protected refresh and restore omit the credential even when replay returns an
-existing rotation. If the protected cookie is rejected as invalid, refresh or
-restore expires both cookie names without using a legacy cookie. An explicit body
-credential or duplicate protected cookies on a protected request are rejected.
-Logout expires both names after the server confirms ownership. For this action
-only, an access token that expired within five minutes can prove the account
-when its signature, claims and revocation version are valid and the protected
-cookie belongs to that account. It grants no access and issues no new token.
-If that proof fails, a 401 response leaves the protected cookie intact.
+keeps its mode when those requests omit the issuance header or new issuance is
+disabled. The cookie binds the refresh credential to a per-sign-in proof.
+Protected responses carry the proof in `X-NexaChat-Social-Logout-Proof` and omit
+the refresh credential from JSON, including when returning a rotation again.
+The browser holds the proof in memory and presents it on protected refresh and
+logout. Refresh preserves the proof, and a fresh sign-in issues a different one.
+A tab cannot continue a protected request when its stored proof no longer matches.
+
+Restore establishes a new tab's session from the current cookie. If the cookie
+is invalid, refresh or restore expires both cookie names without using a legacy
+cookie. The protected routes reject duplicate cookies and body credentials.
+Logout can revoke the matching refresh lineage after the access token expires.
+The proof and live cookie are both required for that action, which never issues
+a token or grants access. A failed proof leaves the cookie intact. A successful
+logout expires both cookie names and advances the account's access-token cutoff
+once. Other refresh lineages remain valid.
 
 Legacy and Android clients keep their existing refresh contract. Before enabling
 issuance, verify the compatible web client against the HTTPS proxy and verify that
 both `Set-Cookie` fields reach the browser independently. Existing legacy sessions
-remain legacy until a fresh authentication. For rollback, disable issuance while
-keeping support for issued protected cookies until those sessions expire or end.
-Before enabling opt-in, verify sign-out behavior after longer idle periods and
-the deployed proxy's handling of both cookie headers.
+remain legacy until a fresh authentication. Rollback disables issuance and keeps
+support for issued protected cookies and their verification key until those
+sessions expire or end. Before opt-in, verify the deployed HTTPS proxy's handling
+of both `Set-Cookie` fields and the proof header.
 
 ### Posts
 

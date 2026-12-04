@@ -39,7 +39,6 @@ public class JwtService {
     public static final String AUDIENCE = "nexachat-api";
 
     private static final int MIN_SECRET_BYTES = 32; // 256-bit minimum for HS256
-    private static final long EXPIRED_LOGOUT_GRACE_SECONDS = 300;
 
     private final SecretKey key;
     private final long accessTtlSeconds;
@@ -138,32 +137,7 @@ public class JwtService {
                 .build()
                 .parseSignedClaims(token)
                 .getPayload();
-        return readAccessClaims(claims);
-    }
 
-    /** Verifies an expired proof for the Social sign-out action only. */
-    public AccessTokenClaims verifyExpiredSocialLogoutProof(String token) {
-        Instant now = clock.instant();
-        Claims claims = Jwts.parser()
-                .verifyWith(key)
-                .clock(() -> Date.from(now))
-                .clockSkewSeconds(EXPIRED_LOGOUT_GRACE_SECONDS)
-                .build()
-                .parseSignedClaims(token)
-                .getPayload();
-        AccessTokenClaims verified = readAccessClaims(claims);
-        Date notBefore = claims.getNotBefore();
-        if (claims.getIssuedAt() == null || verified.accessTokenVersion() == null
-                || !verified.issuedAt().isBefore(verified.expiresAt())
-                || verified.expiresAt().isAfter(now)
-                || verified.expiresAt().isBefore(now.minusSeconds(EXPIRED_LOGOUT_GRACE_SECONDS))
-                || (notBefore != null && notBefore.toInstant().isAfter(now))) {
-            throw new JwtException("Token is not a recent expired logout proof");
-        }
-        return verified;
-    }
-
-    private static AccessTokenClaims readAccessClaims(Claims claims) {
         if (!TYPE_ACCESS.equals(claims.get(CLAIM_TYPE, String.class))) {
             throw new JwtException("Token is not an access token");
         }

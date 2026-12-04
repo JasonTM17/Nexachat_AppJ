@@ -100,8 +100,8 @@ public class SecurityConfig {
                                 "/v3/api-docs.yaml").permitAll();
                     }
                     auth
-                        // The exact Social logout action independently checks expired proof and cookie ownership.
-                        .requestMatchers(SocialSessionController::isExpiredProtectedLogout).permitAll()
+                        // The exact Social logout action independently verifies the browser session proof.
+                        .requestMatchers(SocialSessionController::isProtectedLogout).permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/register/email-code",

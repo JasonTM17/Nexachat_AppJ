@@ -1866,9 +1866,10 @@ The default-off issuance switch and both request headers apply only to fresh
 authentication. The protected cookie is the refresh credential for refresh,
 restore and logout. Responses on that path omit `refreshToken` from JSON, and
 require the Social client marker and HTTPS. See the [protected session contract](social-api.md#protected-browser-sessions).
-Protected logout can also revoke the presented lineage when a signed access
-token expired within five minutes and still proves the matching account and
-current access-token version. This proof is limited to logout.
+The protected response returns a per-session proof in `X-NexaChat-Social-Logout-Proof`.
+Protected refresh and logout require that proof together with the protected
+cookie. Logout revokes the corresponding refresh lineage even after the access
+token expires.
 
 Runtime gates are server-enforced rather than client-only. When the web Social
 switch is off, every `/api/social/v1/**` route except the public config route

@@ -17,7 +17,6 @@ import java.time.Instant;
 import java.time.temporal.ChronoUnit;
 import java.time.ZoneOffset;
 import java.util.Date;
-import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -86,49 +85,6 @@ class JwtServiceTest {
 
         assertThat(catchThrowableOfType(ExpiredJwtException.class, () -> jwtService.parseAccessToken(expired)))
                 .isNotNull();
-    }
-
-    @Test
-    void expiredLogoutProofIsRestrictedToTheGraceWindowAndNeverAuthenticates() {
-        Instant now = Instant.parse("2026-12-04T03:00:00Z");
-        User user = userWithId(UUID.randomUUID());
-        JwtProperties properties = new JwtProperties(SECRET, 900, 14);
-        JwtService verifier = new JwtService(properties, Clock.fixed(now, ZoneOffset.UTC));
-        String recent = new JwtService(properties, Clock.fixed(now.minusSeconds(905), ZoneOffset.UTC))
-                .generateAccessToken(user);
-        String stale = new JwtService(properties, Clock.fixed(now.minusSeconds(1201), ZoneOffset.UTC))
-                .generateAccessToken(user);
-        String active = verifier.generateAccessToken(user);
-
-        assertThat(verifier.verifyExpiredSocialLogoutProof(recent).userId()).isEqualTo(user.getId());
-        assertThat(catchThrowableOfType(ExpiredJwtException.class, () -> verifier.parseAccessTokenClaims(recent)))
-                .isNotNull();
-        for (String ineligible : List.of(stale, active)) {
-            assertThat(catchThrowableOfType(JwtException.class, () -> verifier.verifyExpiredSocialLogoutProof(ineligible)))
-                    .isNotNull();
-        }
-    }
-
-    @Test
-    void expiredLogoutProofStillRequiresTrustedClaimsAndAValidSignature() {
-        Instant now = Instant.parse("2026-12-04T03:00:00Z");
-        JwtService verifier = new JwtService(new JwtProperties(SECRET, 900, 14), Clock.fixed(now, ZoneOffset.UTC));
-        var builder = Jwts.builder()
-                .issuer(JwtService.ISSUER).audience().single(JwtService.AUDIENCE)
-                .subject(UUID.randomUUID().toString()).claim(JwtService.CLAIM_TYPE, JwtService.TYPE_ACCESS)
-                .claim("accessTokenVersion", 0L)
-                .issuedAt(Date.from(now.minusSeconds(905))).expiration(Date.from(now.minusSeconds(5)));
-        String futureNotBefore = builder.notBefore(Date.from(now.plusSeconds(20))).signWith(KEY).compact();
-        String wrongIssuer = builder.notBefore(null).issuer("fixture-other-issuer").signWith(KEY).compact();
-        String missingVersion = builder.issuer(JwtService.ISSUER).claim("accessTokenVersion", null).signWith(KEY).compact();
-        String missingIssuedAt = builder.claim("accessTokenVersion", 0L).issuedAt(null).signWith(KEY).compact();
-        SecretKey otherKey = Keys.hmacShaKeyFor("isolated-test-key-not-used-to-sign-access-tokens".getBytes(StandardCharsets.UTF_8));
-        String wrongSignature = builder.issuedAt(Date.from(now.minusSeconds(905))).signWith(otherKey).compact();
-
-        for (String ineligible : List.of(futureNotBefore, wrongIssuer, missingVersion, missingIssuedAt, wrongSignature)) {
-            assertThat(catchThrowableOfType(JwtException.class, () -> verifier.verifyExpiredSocialLogoutProof(ineligible)))
-                    .isNotNull();
-        }
     }
 
     @Test

@@ -15,7 +15,6 @@ import com.nexachat.recovery.SignupEmailOtpService;
 import com.nexachat.user.PhoneService;
 import com.nexachat.user.User;
 import com.nexachat.user.UserAccountCreatedEvent;
-import com.nexachat.user.UserAuthValidity;
 import com.nexachat.user.UserRepository;
 import com.nexachat.ws.StompRevocationFence;
 import org.slf4j.Logger;
@@ -339,21 +338,18 @@ public class AuthService {
         return true;
     }
 
-    /** An expired Social proof can only revoke an owned browser session, once per access-token version. */
+    /** The Social controller verifies the browser proof before calling this revocation-only path. */
     @Transactional
-    public boolean logoutExpiredSocialSession(JwtService.AccessTokenClaims proof, String rawRefreshToken) {
-        UUID userId = proof.userId();
-        revocationFence.holdWriteUntilTransactionCompletion(userId);
-        User user = userRepository.findByIdForUpdate(userId).orElse(null);
-        if (user == null || user.getDeletedAt() != null || user.isSuspended()
-                || !UserAuthValidity.matchesAccessToken(proof.issuedAt(), proof.accessTokenVersion(),
-                        user.getTokensValidAfter(), user.getAccessTokenVersion())) {
+    public boolean logoutProtectedSocialSession(UUID authenticatedUserId, String rawRefreshToken) {
+        UUID owner = tokenService.findRefreshOwner(rawRefreshToken).orElse(null);
+        if (owner == null || (authenticatedUserId != null && !owner.equals(authenticatedUserId))) {
             return false;
         }
-        if (!tokenService.revokeIfOwned(rawRefreshToken, userId)) {
+        revocationFence.holdWriteUntilTransactionCompletion(owner);
+        if (!tokenService.revokeLiveProtectedLineage(rawRefreshToken, owner)) {
             return false;
         }
-        accessTokenRevocationService.revoke(userId);
+        accessTokenRevocationService.revoke(owner);
         return true;
     }
 

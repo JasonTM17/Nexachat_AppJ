@@ -13,6 +13,7 @@ import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.TestPropertySource;
 import org.springframework.test.web.servlet.MvcResult;
+import org.springframework.test.web.servlet.ResultMatcher;
 import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
 
 import java.time.Clock;
@@ -22,11 +23,11 @@ import java.util.Base64;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.regex.Pattern;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
-import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -36,9 +37,11 @@ class SocialProtectedCookieIT extends SecurityITBase {
     private static final String SESSION_PATH = "/api/social/v1/session";
     private static final String CLIENT_HEADER = "X-NexaChat-Social-Client";
     private static final String MODE_HEADER = "X-NexaChat-Social-Session";
+    private static final String PROOF_HEADER = "X-NexaChat-Social-Logout-Proof";
     private static final String PROTECTED_MODE = "protected";
     private static final String PROTECTED_COOKIE = "__Secure-nexachat_social_rt_v2";
     private static final String LEGACY_COOKIE = "nexachat_social_rt";
+    private static final Pattern PROOF_FORMAT = Pattern.compile("[A-Za-z0-9_-]{43}");
 
     private boolean webWasEnabled;
 
@@ -76,6 +79,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
         assertProtectedPayload(result, nativeSession.userId());
         assertThat(result.getResponse().getHeaders(HttpHeaders.SET_COOKIE).size()).isEqualTo(2);
         assertProtectedCookie(result);
+        protectedProof(result);
         assertExpiredCookie(result, LEGACY_COOKIE);
     }
 
@@ -85,10 +89,10 @@ class SocialProtectedCookieIT extends SecurityITBase {
         long beforeRotation = refreshRowCount(session.userId());
         String key = UUID.randomUUID().toString();
 
-        MvcResult rotated = mockMvc.perform(browserPost("/refresh", session.cookie())
+        MvcResult rotated = mockMvc.perform(protectedPost("/refresh", session)
                         .header("Idempotency-Key", key))
                 .andExpect(status().isOk()).andReturn();
-        MvcResult recovered = mockMvc.perform(browserPost("/refresh", session.cookie())
+        MvcResult recovered = mockMvc.perform(protectedPost("/refresh", session)
                         .header("Idempotency-Key", key))
                 .andExpect(status().isOk()).andReturn();
 
@@ -96,6 +100,8 @@ class SocialProtectedCookieIT extends SecurityITBase {
         JsonNode replay = assertProtectedPayload(recovered, session.userId());
         assertProtectedCookie(rotated);
         assertProtectedCookie(recovered);
+        assertSameProof(rotated, session);
+        assertSameProof(recovered, session);
         assertThat(first.equals(replay)).as("replay returns the original session payload").isTrue();
         String successor = sessionCookie(rotated, PROTECTED_COOKIE).getValue();
         assertThat(successor.equals(session.cookie().getValue())).as("refresh rotates the cookie").isFalse();
@@ -115,6 +121,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
         assertProtectedPayload(restored, session.userId());
         assertProtectedCookie(restored);
+        assertSameProof(restored, session);
     }
 
     @Test
@@ -138,18 +145,28 @@ class SocialProtectedCookieIT extends SecurityITBase {
         BrowserSession session = signInProtected("+84905552806");
         Registered legacy = register("+84905552807");
 
-        mockMvc.perform(browserPost("/refresh", session.cookie())
+        mockMvc.perform(protectedPost("/refresh", session)
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("refreshToken", legacy.refreshToken()))))
                 .andExpect(status().isForbidden())
-                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
-        mockMvc.perform(post(SESSION_PATH + "/refresh").secure(true).cookie(session.cookie()))
+                .andExpect(noSetCookie());
+        mockMvc.perform(post(SESSION_PATH + "/refresh").secure(true).cookie(session.cookie())
+                        .header(PROOF_HEADER, session.proof()))
                 .andExpect(status().isForbidden())
-                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+                .andExpect(noSetCookie());
+        mockMvc.perform(browserPost("/refresh", session.cookie()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(noSetCookie());
 
-        MvcResult refreshed = mockMvc.perform(browserPost("/refresh", session.cookie()))
+        BrowserSession otherBrowser = loginProtected("+84905552806", session.userId());
+        mockMvc.perform(browserPost("/refresh", session.cookie()).header(PROOF_HEADER, otherBrowser.proof()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(noSetCookie());
+
+        MvcResult refreshed = mockMvc.perform(protectedPost("/refresh", session))
                 .andExpect(status().isOk()).andReturn();
         assertProtectedPayload(refreshed, session.userId());
+        assertSameProof(refreshed, session);
         postJson("/api/v1/auth/refresh", Map.of("refreshToken", legacy.refreshToken()))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.refreshToken").isString());
@@ -160,19 +177,20 @@ class SocialProtectedCookieIT extends SecurityITBase {
         BrowserSession session = signInProtected("+84905552811");
         Cookie conflicting = new Cookie(PROTECTED_COOKIE, "conflicting-fixture-credential");
 
-        mockMvc.perform(browserPost("/refresh", session.cookie()).secure(false))
+        mockMvc.perform(protectedPost("/refresh", session).secure(false))
                 .andExpect(status().isForbidden())
-                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+                .andExpect(noSetCookie());
         mockMvc.perform(browserPost("/restore").with(request -> {
                     request.setCookies(session.cookie(), conflicting);
                     return request;
                 }))
                 .andExpect(status().isForbidden())
-                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+                .andExpect(noSetCookie());
 
         MvcResult restored = mockMvc.perform(browserPost("/restore", session.cookie()))
                 .andExpect(status().isOk()).andReturn();
         assertProtectedPayload(restored, session.userId());
+        assertSameProof(restored, session);
     }
 
     @Test
@@ -193,6 +211,8 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
         assertThat(refreshed.getResponse().getHeaders(HttpHeaders.SET_COOKIE).size()).isEqualTo(1);
         sessionCookie(refreshed, LEGACY_COOKIE);
+        assertThat(signedIn.getResponse().containsHeader(PROOF_HEADER)).isFalse();
+        assertThat(refreshed.getResponse().containsHeader(PROOF_HEADER)).isFalse();
     }
 
     @Test
@@ -205,13 +225,15 @@ class SocialProtectedCookieIT extends SecurityITBase {
         mockMvc.perform(browserPost("/logout", otherLegacy, session.cookie())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + expiredBearer))
                 .andExpect(status().isUnauthorized())
-                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+                .andExpect(noSetCookie());
         mockMvc.perform(browserPost("/logout", otherLegacy, session.cookie())
+                        .header(PROOF_HEADER, session.proof())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + other.accessToken()))
                 .andExpect(status().isUnauthorized())
-                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+                .andExpect(noSetCookie());
 
         MvcResult loggedOut = mockMvc.perform(browserPost("/logout", otherLegacy, session.cookie())
+                        .header(PROOF_HEADER, session.proof())
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + session.accessToken()))
                 .andExpect(status().isNoContent()).andReturn();
 
@@ -225,22 +247,31 @@ class SocialProtectedCookieIT extends SecurityITBase {
     }
 
     @Test
-    void recentlyExpiredOwnerCanRevokeProtectedCookieWhileOtherRoutesRejectIt() throws Exception {
+    void longExpiredBearerCanRevokeOnlyTheProvenLineageWhileOtherRoutesRejectIt() throws Exception {
         String phone = "+84905552812";
         BrowserSession owner = signInProtected(phone);
         BrowserSession other = signInProtected("+84905552813");
-        String expired = expiredBearer(owner.userId(), 5);
-        Cookie rotated = sessionCookie(mockMvc.perform(browserPost("/refresh", owner.cookie()))
+        String expired = expiredBearer(owner.userId(), 24 * 60 * 60);
+        Cookie rotated = sessionCookie(mockMvc.perform(protectedPost("/refresh", owner))
                 .andExpect(status().isOk()).andReturn(), PROTECTED_COOKIE);
         mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("TOKEN_EXPIRED"));
+        mockMvc.perform(browserPost("/logout", rotated)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+                .andExpect(status().isUnauthorized())
+                .andExpect(noSetCookie());
+        mockMvc.perform(browserPost("/logout", rotated)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + expired)
+                        .header(PROOF_HEADER, other.proof()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(noSetCookie());
 
-        MvcResult logout = mockMvc.perform(browserPost("/logout", rotated)
+        MvcResult logout = mockMvc.perform(protectedPost("/logout", owner)
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + expired)
                         .contentType(MediaType.APPLICATION_JSON).content("{}"))
                 .andExpect(status().isNoContent()).andReturn();
-        assertThat(logout.getResponse().getContentAsByteArray()).isEmpty();
+        assertThat(logout.getResponse().getContentAsByteArray().length).isZero();
         assertExpiredCookie(logout, PROTECTED_COOKIE);
         assertExpiredCookie(logout, LEGACY_COOKIE);
         mockMvc.perform(browserPost("/restore", rotated)).andExpect(status().isNoContent());
@@ -248,33 +279,72 @@ class SocialProtectedCookieIT extends SecurityITBase {
                 .andExpect(status().isOk()).andExpect(jsonPath("$.user.id").value(other.userId().toString()));
 
         BrowserSession replacement = loginProtected(phone, owner.userId());
+        assertThat(replacement.proof().equals(owner.proof())).as("credential sign-in starts a new proof").isFalse();
         mockMvc.perform(browserPost("/logout", replacement.cookie())
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+                        .header(PROOF_HEADER, owner.proof())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + replacement.accessToken()))
                 .andExpect(status().isUnauthorized())
-                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
-        mockMvc.perform(browserPost("/restore", replacement.cookie()))
-                .andExpect(status().isOk()).andExpect(jsonPath("$.user.id").value(owner.userId().toString()));
+                .andExpect(noSetCookie());
+        MvcResult restored = mockMvc.perform(browserPost("/restore", replacement.cookie()))
+                .andExpect(status().isOk()).andReturn();
+        assertProtectedPayload(restored, replacement.userId());
+        assertSameProof(restored, replacement);
     }
 
     @Test
-    void expiredProofDoesNotRevokeWithoutTheProtectedBrowserContract() throws Exception {
-        BrowserSession owner = signInProtected("+84905552814");
-        String recent = expiredBearer(owner.userId(), 5);
-        String old = expiredBearer(owner.userId(), 301);
+    void protectedLogoutWithoutBearerPreservesAlternateBrowserAndDoesNotRevokeTwice() throws Exception {
+        String phone = "+84905552815";
+        BrowserSession owner = signInProtected(phone);
+        BrowserSession alternate = loginProtected(phone, owner.userId());
+        assertThat(alternate.proof().equals(owner.proof())).as("independent sign-ins have distinct proofs").isFalse();
 
-        mockMvc.perform(browserPost("/logout", owner.cookie())
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + old))
-                .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        mockMvc.perform(browserPost("/logout", owner.cookie()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(noSetCookie());
+        mockMvc.perform(browserPost("/logout").header(PROOF_HEADER, owner.proof()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(noSetCookie());
+        mockMvc.perform(browserPost("/logout", alternate.cookie()).header(PROOF_HEADER, owner.proof()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(noSetCookie());
+
+        MvcResult logout = mockMvc.perform(protectedPost("/logout", owner))
+                .andExpect(status().isNoContent()).andReturn();
+        assertExpiredCookie(logout, PROTECTED_COOKIE);
+        assertExpiredCookie(logout, LEGACY_COOKIE);
+
+        long versionAfterLogout = accessTokenVersion(owner.userId());
+        MvcResult restored = mockMvc.perform(browserPost("/restore", alternate.cookie()))
+                .andExpect(status().isOk()).andReturn();
+        JsonNode alternatePayload = assertProtectedPayload(restored, owner.userId());
+        assertSameProof(restored, alternate);
+        mockMvc.perform(protectedPost("/logout", owner))
+                .andExpect(status().isUnauthorized())
+                .andExpect(noSetCookie());
+        assertThat(accessTokenVersion(owner.userId())).isEqualTo(versionAfterLogout);
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION,
+                        "Bearer " + alternatePayload.path("accessToken").asText()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void matchingProofDoesNotRevokeWithoutTheProtectedBrowserContract() throws Exception {
+        BrowserSession owner = signInProtected("+84905552814");
+        String expired = expiredBearer(owner.userId(), 24 * 60 * 60);
+
         mockMvc.perform(post(SESSION_PATH + "/logout").secure(true).cookie(owner.cookie())
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + recent))
-                .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
-        mockMvc.perform(browserPost("/logout", owner.cookie()).secure(false)
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + recent))
-                .andExpect(status().isUnauthorized()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
-        mockMvc.perform(browserPost("/logout", owner.cookie())
-                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + recent)
+                        .header(PROOF_HEADER, owner.proof())
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+                .andExpect(status().isUnauthorized())
+                .andExpect(noSetCookie());
+        mockMvc.perform(protectedPost("/logout", owner).secure(false)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + expired))
+                .andExpect(status().isUnauthorized())
+                .andExpect(noSetCookie());
+        mockMvc.perform(protectedPost("/logout", owner)
                         .contentType(MediaType.APPLICATION_JSON).content("{\"refreshToken\":\"fixture-body\"}"))
-                .andExpect(status().isForbidden()).andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+                .andExpect(status().isForbidden())
+                .andExpect(noSetCookie());
         mockMvc.perform(browserPost("/restore", owner.cookie()))
                 .andExpect(status().isOk()).andExpect(jsonPath("$.user.id").value(owner.userId().toString()));
     }
@@ -299,7 +369,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
         JsonNode payload = assertProtectedPayload(result, userId);
         assertProtectedCookie(result);
         return new BrowserSession(userId, payload.path("accessToken").asText(),
-                sessionCookie(result, PROTECTED_COOKIE));
+                sessionCookie(result, PROTECTED_COOKIE), protectedProof(result));
     }
 
     private JsonNode assertProtectedPayload(MvcResult result, UUID userId) throws Exception {
@@ -309,6 +379,23 @@ class SocialProtectedCookieIT extends SecurityITBase {
         assertThat(payload.path("accessToken").isTextual() && !payload.path("accessToken").asText().isBlank())
                 .as("protected JSON contains an access token").isTrue();
         return payload;
+    }
+
+    private static String protectedProof(MvcResult result) {
+        List<String> headers = result.getResponse().getHeaders(PROOF_HEADER);
+        assertThat(headers.size()).as("one protected browser proof header").isEqualTo(1);
+        String proof = headers.getFirst();
+        assertThat(PROOF_FORMAT.matcher(proof).matches()).as("protected browser proof format").isTrue();
+        return proof;
+    }
+
+    private static void assertSameProof(MvcResult result, BrowserSession session) {
+        assertThat(protectedProof(result).equals(session.proof())).as("the protected browser proof is stable").isTrue();
+    }
+
+    private static ResultMatcher noSetCookie() {
+        return result -> assertThat(result.getResponse().containsHeader(HttpHeaders.SET_COOKIE))
+                .as("a rejected request cannot alter browser cookies").isFalse();
     }
 
     private static void assertProtectedCookie(MvcResult result) {
@@ -339,6 +426,10 @@ class SocialProtectedCookieIT extends SecurityITBase {
         return matching.getFirst();
     }
 
+    private static MockHttpServletRequestBuilder protectedPost(String endpoint, BrowserSession session) {
+        return browserPost(endpoint, session.cookie()).header(PROOF_HEADER, session.proof());
+    }
+
     private static MockHttpServletRequestBuilder browserPost(String endpoint, Cookie... cookies) {
         MockHttpServletRequestBuilder request = post(SESSION_PATH + endpoint).secure(true)
                 .header(CLIENT_HEADER, "web");
@@ -356,10 +447,14 @@ class SocialProtectedCookieIT extends SecurityITBase {
         return jdbcTemplate.queryForObject("SELECT count(*) FROM refresh_tokens WHERE user_id = ?", Long.class, userId);
     }
 
+    private long accessTokenVersion(UUID userId) {
+        return jdbcTemplate.queryForObject("SELECT access_token_version FROM users WHERE id = ?", Long.class, userId);
+    }
+
     private void setSocialWebEnabled(boolean enabled) {
         jdbcTemplate.update("UPDATE social_settings SET web_enabled = ? WHERE id = 1", enabled);
     }
 
-    private record BrowserSession(UUID userId, String accessToken, Cookie cookie) {
+    private record BrowserSession(UUID userId, String accessToken, Cookie cookie, String proof) {
     }
 }

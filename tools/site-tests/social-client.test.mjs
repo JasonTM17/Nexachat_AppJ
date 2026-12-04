@@ -4,13 +4,17 @@ import { readFileSync } from 'node:fs';
 import { createSocialClient, SocialApiError, SocialSessionError } from '../../site/social/social-client.js';
 import { canonicalImageRequestPath, canonicalVideoRequestPath, imageUuid, isMediaId, safeAvatarFilePath } from '../../site/social/social-media.js';
 
-function jsonResponse(status, payload) {
+const LOGOUT_PROOF_HEADER = 'X-NexaChat-Social-Logout-Proof';
+const ORIGINAL_LOGOUT_PROOF = 'A'.repeat(43);
+const REPLACEMENT_LOGOUT_PROOF = `${'B'.repeat(42)}A`;
+
+function jsonResponse(status, payload, headers = {}) {
   if (status === 204) {
     return new Response(null, { status });
   }
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
   });
 }
 
@@ -217,6 +221,7 @@ test('logout during a deferred refresh signs out locally and prevents request re
   assert.equal(client.getAccessToken(), 'access-3');
   const logout = calls.find((call) => call.url === '/api/social/v1/session/logout');
   assert.equal(logout.init.headers.Authorization, 'Bearer access-1');
+  assert.equal(logout.init.headers[LOGOUT_PROOF_HEADER], undefined);
   assert.deepEqual(JSON.parse(logout.init.body), {});
 });
 

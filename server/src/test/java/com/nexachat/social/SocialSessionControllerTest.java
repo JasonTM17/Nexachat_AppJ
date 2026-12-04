@@ -2,7 +2,6 @@ package com.nexachat.social;
 
 import com.nexachat.auth.AuthService;
 import com.nexachat.auth.JwtProperties;
-import com.nexachat.auth.JwtService;
 import com.nexachat.auth.dto.AuthResponse;
 import com.nexachat.auth.dto.EmailRegisterRequest;
 import com.nexachat.auth.dto.LoginRequest;
@@ -39,6 +38,9 @@ import static org.mockito.Mockito.when;
 
 class SocialSessionControllerTest {
 
+    private static final JwtProperties JWT_PROPERTIES =
+            new JwtProperties("test-secret-012345678901234567890123456", 900, 14);
+
     private static AuthResponse sampleAuth(String accessToken, String refreshToken, Boolean newAccount) {
         return new AuthResponse(
                 new UserResponse(UUID.fromString("11111111-1111-1111-1111-111111111111"),
@@ -59,8 +61,7 @@ class SocialSessionControllerTest {
     private static SocialSessionController createController(AuthService authService,
                                                             GoogleSignInService googleService,
                                                             boolean protectedIssuance) {
-        JwtProperties jwtProperties = new JwtProperties("test-secret-012345678901234567890123456", 900, 14);
-        return new SocialSessionController(authService, googleService, jwtProperties, mock(JwtService.class),
+        return new SocialSessionController(authService, googleService, JWT_PROPERTIES, new ProtectedSocialCookie(JWT_PROPERTIES),
                 protectedIssuance);
     }
 
@@ -153,7 +154,7 @@ class SocialSessionControllerTest {
     void protectedFreshCredentialsKeepStatusAndAccountPolicyWhileRemovingRefreshJson() {
         AuthService authService = mock(AuthService.class);
         GoogleSignInService googleService = mock(GoogleSignInService.class);
-        AuthResponse sample = sampleAuth("access-new", "cookie-token", true);
+        AuthResponse sample = sampleAuth("access-new", "A".repeat(64), true);
         AuthResponse issued = new AuthResponse(sample.user(), sample.accessToken(), sample.accessTokenExpiresIn(),
                 sample.refreshToken(), 7200, true, sample.newAccount());
         when(authService.register(any(), any())).thenReturn(issued);
@@ -170,8 +171,10 @@ class SocialSessionControllerTest {
             assertThat(response.getStatusCode()).isEqualTo(HttpStatus.CREATED);
             assertThat(response.getBody()).isEqualTo(new AuthResponse(issued.user(), issued.accessToken(),
                     issued.accessTokenExpiresIn(), null, 7200, true, true));
+            assertThat(response.getHeaders().getFirst(SocialSessionController.LOGOUT_PROOF_HEADER))
+                    .matches("[A-Za-z0-9_-]{43}");
             assertThat(response.getHeaders().get(HttpHeaders.SET_COOKIE)).satisfiesExactly(
-                    protectedCookie -> assertThat(protectedCookie).startsWith("__Secure-nexachat_social_rt_v2=cookie-token;")
+                    protectedCookie -> assertThat(protectedCookie).startsWith("__Secure-nexachat_social_rt_v2=v1." + "A".repeat(64) + ".")
                             .contains("Secure", "HttpOnly", "SameSite=Strict", "Path=/api/social/v1/session")
                             .doesNotContain("Domain="),
                     expiredLegacy -> assertThat(expiredLegacy).startsWith("nexachat_social_rt=;").contains("Max-Age=0"));
@@ -182,17 +185,23 @@ class SocialSessionControllerTest {
     void protectedRotationSurvivesIssuanceDisableAndPreservesCookiesOnRecoveryFailure() {
         AuthService authService = mock(AuthService.class);
         SocialSessionController controller = createController(authService, mock(GoogleSignInService.class));
+        ProtectedSocialCookie codec = new ProtectedSocialCookie(JWT_PROPERTIES);
+        String original = "A".repeat(64);
+        String successor = "B".repeat(64);
+        String proof = codec.newProof();
         MockHttpServletRequest request = httpsRequest();
-        request.setCookies(new Cookie(SocialSessionController.PROTECTED_COOKIE_NAME, "protected-original"),
+        request.addHeader(SocialSessionController.LOGOUT_PROOF_HEADER, proof);
+        request.setCookies(new Cookie(SocialSessionController.PROTECTED_COOKIE_NAME, codec.encode(original, proof)),
                 new Cookie(SocialSessionController.REFRESH_COOKIE_NAME, "legacy-other"));
-        when(authService.refresh(eq(new RefreshRequest("protected-original")), eq("UA"), isNull()))
-                .thenReturn(sampleAuth("access-updated", "protected-next", null))
+        when(authService.refresh(eq(new RefreshRequest(original)), eq("UA"), isNull()))
+                .thenReturn(sampleAuth("access-updated", successor, null))
                 .thenThrow(ApiException.of(ApiErrorCode.REFRESH_SERVICE_UNAVAILABLE, "Try again"));
 
         var response = new MockHttpServletResponse();
         assertThat(controller.refresh(null, "UA", null, request, response).refreshToken()).isNull();
+        assertThat(response.getHeader(SocialSessionController.LOGOUT_PROOF_HEADER)).isEqualTo(proof);
         assertThat(response.getHeaders(HttpHeaders.SET_COOKIE)).satisfiesExactly(
-                protectedCookie -> assertThat(protectedCookie).startsWith("__Secure-nexachat_social_rt_v2=protected-next;"),
+                protectedCookie -> assertThat(protectedCookie).startsWith("__Secure-nexachat_social_rt_v2=" + codec.encode(successor, proof) + ";"),
                 expiredLegacy -> assertThat(expiredLegacy).startsWith("nexachat_social_rt=;").contains("Max-Age=0"));
 
         var failed = new MockHttpServletResponse();

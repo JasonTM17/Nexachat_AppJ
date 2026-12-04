@@ -1,9 +1,7 @@
 package com.nexachat.social;
 
 import com.nexachat.auth.AuthService;
-import com.nexachat.auth.JwtAuthFilter;
 import com.nexachat.auth.JwtProperties;
-import com.nexachat.auth.JwtService;
 import com.nexachat.auth.dto.AuthResponse;
 import com.nexachat.auth.dto.EmailRegisterRequest;
 import com.nexachat.auth.dto.LoginRequest;
@@ -16,7 +14,6 @@ import com.nexachat.auth.google.dto.GoogleSignInRequest;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import io.jsonwebtoken.JwtException;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -36,6 +33,7 @@ import org.springframework.web.bind.annotation.RestController;
 
 import java.time.Duration;
 import java.util.UUID;
+import java.util.function.BiConsumer;
 import java.util.function.Consumer;
 
 /**
@@ -57,23 +55,24 @@ public class SocialSessionController {
     public static final String CLIENT_HEADER_VALUE = "web";
     public static final String SESSION_MODE_HEADER = "X-NexaChat-Social-Session";
     public static final String PROTECTED_MODE_VALUE = "protected";
+    public static final String LOGOUT_PROOF_HEADER = "X-NexaChat-Social-Logout-Proof";
 
     private final AuthService authService;
     private final GoogleSignInService googleSignInService;
     private final JwtProperties jwtProperties;
-    private final JwtService jwtService;
+    private final ProtectedSocialCookie protectedCookie;
     private final boolean protectedCookieIssuance;
 
     public SocialSessionController(AuthService authService,
                                    GoogleSignInService googleSignInService,
                                    JwtProperties jwtProperties,
-                                   JwtService jwtService,
+                                   ProtectedSocialCookie protectedCookie,
                                    @Value("${nexachat.social.protected-cookie-issuance:false}")
                                    boolean protectedCookieIssuance) {
         this.authService = authService;
         this.googleSignInService = googleSignInService;
         this.jwtProperties = jwtProperties;
-        this.jwtService = jwtService;
+        this.protectedCookie = protectedCookie;
         this.protectedCookieIssuance = protectedCookieIssuance;
     }
 
@@ -125,10 +124,11 @@ public class SocialSessionController {
             clearSessionCookies(session.mode(), httpRequest, setCookie);
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "refreshToken is required");
         }
+        requireSessionProof(session, httpRequest);
         try {
             AuthResponse refreshed = authService.refresh(
                     new RefreshRequest(session.token()), userAgent, parseIdempotencyKey(idempotencyKey));
-            return writeSession(refreshed, session.mode(), httpRequest, setCookie);
+            return writeSession(refreshed, session.mode(), session.proof(), httpRequest, httpResponse::addHeader);
         } catch (ApiException exception) {
             if (isInvalidSessionError(exception.getCode())) {
                 clearSessionCookies(session.mode(), httpRequest, setCookie);
@@ -156,7 +156,7 @@ public class SocialSessionController {
         try {
             AuthResponse restored = authService.refresh(
                     new RefreshRequest(session.token()), userAgent, parseIdempotencyKey(idempotencyKey));
-            return sessionResponse(HttpStatus.OK, restored, session.mode(), httpRequest);
+            return sessionResponse(HttpStatus.OK, restored, session.mode(), session.proof(), httpRequest);
         } catch (ApiException exception) {
             if (isInvalidSessionError(exception.getCode())) {
                 return expiredSessionResponse(session.mode(), httpRequest);
@@ -171,48 +171,45 @@ public class SocialSessionController {
                        @RequestBody(required = false) LogoutRequest body,
                        HttpServletRequest httpRequest,
                        HttpServletResponse httpResponse) {
-        if (principal == null) {
-            logoutWithExpiredProof(body, httpRequest, httpResponse);
+        PresentedSession session = presentedSession(httpRequest, body == null ? null : body.refreshToken());
+        requireSessionProof(session, httpRequest);
+        if (session.mode() == CookieMode.PROTECTED) {
+            UUID authenticatedUserId = principal == null ? null : principal.userId();
+            if (!isProtectedLogout(httpRequest) || !authService.logoutProtectedSocialSession(authenticatedUserId, session.token())) {
+                throw unconfirmedSession();
+            }
+            clearSessionCookies(CookieMode.PROTECTED, httpRequest,
+                    value -> httpResponse.addHeader(HttpHeaders.SET_COOKIE, value));
             return;
         }
-        PresentedSession session = presentedSession(httpRequest, body == null ? null : body.refreshToken());
-        if (!hasToken(session.token()) || !authService.logoutSocialSession(principal.userId(), session.token())) {
-            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Session could not be confirmed");
+        if (principal == null || !hasToken(session.token()) || !authService.logoutSocialSession(principal.userId(), session.token())) {
+            throw unconfirmedSession();
         }
-        if (session.mode() == CookieMode.PROTECTED || session.token().equals(readLegacyBrowserCookie(httpRequest))) {
+        if (session.token().equals(readLegacyBrowserCookie(httpRequest))) {
             clearSessionCookies(session.mode(), httpRequest,
                     value -> httpResponse.addHeader(HttpHeaders.SET_COOKIE, value));
         }
     }
 
-    private void logoutWithExpiredProof(LogoutRequest body, HttpServletRequest request, HttpServletResponse response) {
-        if (!isExpiredProtectedLogout(request)) {
-            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+    private static void requireSessionProof(PresentedSession session, HttpServletRequest request) {
+        var values = request.getHeaders(LOGOUT_PROOF_HEADER);
+        String proof = values.hasMoreElements() ? values.nextElement() : null;
+        boolean matches = session.mode() == CookieMode.PROTECTED
+                ? ProtectedSocialCookie.matches(session.proof(), proof)
+                : proof == null;
+        if (!matches || values.hasMoreElements()) {
+            throw unconfirmedSession();
         }
-        PresentedSession session = presentedSession(request, body == null ? null : body.refreshToken());
-        JwtService.AccessTokenClaims proof;
-        try {
-            String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
-            proof = jwtService.verifyExpiredSocialLogoutProof(authorization.substring("Bearer ".length()));
-        } catch (JwtException | IllegalArgumentException exception) {
-            throw expiredLogoutProof();
-        }
-        if (!hasToken(session.token()) || !authService.logoutExpiredSocialSession(proof, session.token())) {
-            throw expiredLogoutProof();
-        }
-        clearSessionCookies(CookieMode.PROTECTED, request, value -> response.addHeader(HttpHeaders.SET_COOKIE, value));
     }
 
-    private static ApiException expiredLogoutProof() {
-        return ApiException.of(ApiErrorCode.TOKEN_EXPIRED, "Access token expired");
+    private static ApiException unconfirmedSession() {
+        return ApiException.of(ApiErrorCode.UNAUTHORIZED, "Session could not be confirmed");
     }
 
-    public static boolean isExpiredProtectedLogout(HttpServletRequest request) {
-        String authorization = request.getHeader(HttpHeaders.AUTHORIZATION);
+    public static boolean isProtectedLogout(HttpServletRequest request) {
         return "POST".equals(request.getMethod())
                 && (COOKIE_PATH + "/logout").equals(request.getRequestURI())
-                && ApiErrorCode.TOKEN_EXPIRED.equals(request.getAttribute(JwtAuthFilter.AUTH_ERROR_ATTRIBUTE))
-                && authorization != null && authorization.startsWith("Bearer ")
+                && ProtectedSocialCookie.isProof(request.getHeader(LOGOUT_PROOF_HEADER))
                 && CLIENT_HEADER_VALUE.equals(request.getHeader(CLIENT_HEADER))
                 && isSecureRequest(request) && hasProtectedRefreshCookie(request);
     }
@@ -234,21 +231,28 @@ public class SocialSessionController {
         return CookieMode.PROTECTED;
     }
 
-    private static PresentedSession presentedSession(HttpServletRequest request, String bodyToken) {
-        Cookie protectedCookie = readProtectedBrowserCookie(request);
-        if (protectedCookie != null) {
+    private PresentedSession presentedSession(HttpServletRequest request, String bodyToken) {
+        Cookie browserCookie = readProtectedBrowserCookie(request);
+        if (browserCookie != null) {
             if (hasToken(bodyToken)) {
                 throw ApiException.of(ApiErrorCode.FORBIDDEN, "A protected session uses its browser cookie");
             }
-            return new PresentedSession(CookieMode.PROTECTED, protectedCookie.getValue());
+            ProtectedSocialCookie.Value verified = protectedCookie.decode(browserCookie.getValue());
+            return verified == null ? new PresentedSession(CookieMode.PROTECTED, null, null)
+                    : new PresentedSession(CookieMode.PROTECTED, verified.refreshToken(), verified.proof());
         }
-        return new PresentedSession(CookieMode.LEGACY, hasToken(bodyToken) ? bodyToken : readLegacyBrowserCookie(request));
+        return new PresentedSession(CookieMode.LEGACY, hasToken(bodyToken) ? bodyToken : readLegacyBrowserCookie(request), null);
     }
 
     private ResponseEntity<AuthResponse> sessionResponse(HttpStatus status, AuthResponse response,
                                                          CookieMode mode, HttpServletRequest request) {
+        return sessionResponse(status, response, mode, mode == CookieMode.PROTECTED ? protectedCookie.newProof() : null, request);
+    }
+
+    private ResponseEntity<AuthResponse> sessionResponse(HttpStatus status, AuthResponse response,
+                                                         CookieMode mode, String proof, HttpServletRequest request) {
         ResponseEntity.BodyBuilder builder = ResponseEntity.status(status);
-        return builder.body(writeSession(response, mode, request, value -> builder.header(HttpHeaders.SET_COOKIE, value)));
+        return builder.body(writeSession(response, mode, proof, request, (name, value) -> builder.header(name, value)));
     }
 
     private static ResponseEntity<AuthResponse> expiredSessionResponse(CookieMode mode, HttpServletRequest request) {
@@ -257,19 +261,21 @@ public class SocialSessionController {
         return builder.build();
     }
 
-    private AuthResponse writeSession(AuthResponse response, CookieMode mode, HttpServletRequest request,
-                                      Consumer<String> setCookie) {
+    private AuthResponse writeSession(AuthResponse response, CookieMode mode, String proof, HttpServletRequest request,
+                                      BiConsumer<String, String> header) {
         long maxAgeDays = jwtProperties != null && jwtProperties.refreshTtlDays() > 0
                 ? jwtProperties.refreshTtlDays()
                 : 14L;
-        setCookie.accept(cookieHeader(mode, response.refreshToken(), Duration.ofDays(maxAgeDays), request));
+        String value = mode == CookieMode.PROTECTED ? protectedCookie.encode(response.refreshToken(), proof) : response.refreshToken();
+        header.accept(HttpHeaders.SET_COOKIE, cookieHeader(mode, value, Duration.ofDays(maxAgeDays), request));
         if (mode == CookieMode.PROTECTED) {
-            setCookie.accept(clearRefreshCookieHeader(request));
+            header.accept(LOGOUT_PROOF_HEADER, proof);
+            header.accept(HttpHeaders.SET_COOKIE, clearRefreshCookieHeader(request));
             return new AuthResponse(response.user(), response.accessToken(), response.accessTokenExpiresIn(), null,
                     response.recallWindowSeconds(), response.groupAdminMayRecallAfterWindow(), response.newAccount());
         }
         if (hasProtectedRefreshCookie(request)) {
-            setCookie.accept(cookieHeader(CookieMode.PROTECTED, "", Duration.ZERO, request));
+            header.accept(HttpHeaders.SET_COOKIE, cookieHeader(CookieMode.PROTECTED, "", Duration.ZERO, request));
         }
         return response;
     }
@@ -301,7 +307,7 @@ public class SocialSessionController {
         }
     }
 
-    private record PresentedSession(CookieMode mode, String token) {}
+    private record PresentedSession(CookieMode mode, String token, String proof) {}
 
     private static void requireSocialClientHeader(HttpServletRequest request) {
         if (!CLIENT_HEADER_VALUE.equals(request.getHeader(CLIENT_HEADER))) {

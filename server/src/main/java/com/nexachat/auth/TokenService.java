@@ -193,6 +193,19 @@ public class TokenService {
     /** Revokes the presented lineage and reports whether it belonged to the caller. */
     @Transactional
     public boolean revokeIfOwned(String rawToken, UUID userId) {
+        return revokeLineage(rawToken, userId, false);
+    }
+
+    @Transactional
+    public boolean revokeLiveProtectedLineage(String rawToken, UUID userId) {
+        return revokeLineage(rawToken, userId, true);
+    }
+
+    public Optional<UUID> findRefreshOwner(String rawToken) {
+        return refreshTokenRepository.findUserIdByTokenHash(sha256Hex(rawToken));
+    }
+
+    private boolean revokeLineage(String rawToken, UUID userId, boolean requireLive) {
         String tokenHash = sha256Hex(rawToken);
         if (refreshTokenRepository.findUserIdByTokenHash(tokenHash).filter(userId::equals).isEmpty()) {
             return false;
@@ -210,7 +223,11 @@ public class TokenService {
             return false;
         }
         Instant now = databaseTime();
-        for (RefreshToken token : lineage(start, byId)) {
+        List<RefreshToken> chain = lineage(start, byId);
+        if (requireLive && chain.stream().noneMatch(token -> !token.isRevoked() && !token.isExpiredAt(now))) {
+            return false;
+        }
+        for (RefreshToken token : chain) {
             token.revoke(now);
             token.invalidateReplay();
         }
