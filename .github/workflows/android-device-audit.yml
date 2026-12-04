@@ -1,29 +1,54 @@
-name: Android device audit (API 36)
+name: NexaChat Cloud Audit V2 (physical Android)
 
-# Dedicated audit branches only. No main push, PR auto-trigger, release or deployment.
+# Only the existing isolated cloud audit branch. Cloud submission requires [ftl].
 on:
   push:
     branches:
-      - 'audit/cloud-device-*'
+      - audit/cloud-device-20261204-151304-10d559
 
 permissions:
   contents: read
 
 concurrency:
-  group: android-device-audit-${{ github.ref }}
-  cancel-in-progress: true
+  group: nexa-cloud-audit-${{ github.ref }}
+  cancel-in-progress: false
+
+env:
+  FTL_PROJECT: ${{ vars.NEXA_FTL_PROJECT }}
 
 jobs:
-  api36-device-regression:
+  plan:
     runs-on: ubuntu-24.04
-    timeout-minutes: 45
+    timeout-minutes: 5
     steps:
-      - name: Checkout exact audit revision
-        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-      - name: Set up Java 21
-        uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+      - name: Validate source, plan and evidence gates
+        env:
+          FTL_MODEL: ${{ vars.NEXA_FTL_MODEL }}
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          python3 -m unittest tools.e2e.device.test_verify_cloud_instrumentation tools.e2e.device.test_parallel_cloud_audit -v
+          mkdir -p "$RUNNER_TEMP/nexa-plan"
+          python3 tools/e2e/device/parallel_cloud_audit.py plan --out "$RUNNER_TEMP/nexa-plan/plan.json"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-plan/
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+
+  build:
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
         with:
           distribution: temurin
           java-version: '21'
@@ -33,131 +58,180 @@ jobs:
             android/gradle/wrapper/gradle-wrapper.properties
             android/build.gradle
             android/app/build.gradle
-      - name: Validate evidence verifier and pin source
-        shell: bash
-        run: |
-          mkdir -p "$RUNNER_TEMP/nexa-device"
-          git rev-parse HEAD | tee "$RUNNER_TEMP/nexa-device/commit.txt"
-          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          python3 -m unittest tools.e2e.device.test_verify_cloud_instrumentation
-          cp tools/e2e/device/cloud_expected_tests.json "$RUNNER_TEMP/nexa-device/expected-tests.json"
-      - name: Resolve Android SDK and export tool paths
-        shell: bash
+      - name: Prepare SDK only (no emulator or KVM)
         run: |
           set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           sdk_root=""
-          sdk_bin=""
           for root in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" /usr/local/lib/android/sdk; do
             [[ -n "$root" && -d "$root/cmdline-tools" ]] || continue
             for bin in "$root/cmdline-tools/latest/bin" "$root"/cmdline-tools/*/bin; do
-              if [[ -x "$bin/sdkmanager" && -x "$bin/avdmanager" ]]; then
+              if [[ -x "$bin/sdkmanager" ]]; then
                 sdk_root="$root"
-                sdk_bin="$bin"
+                sdkmanager="$bin/sdkmanager"
                 break 2
               fi
             done
           done
-          if [[ -z "$sdk_bin" ]]; then
-            echo "::error::Android command-line tools missing in documented SDK directories"
-            exit 127
-          fi
+          test -n "$sdk_root"
           export ANDROID_HOME="$sdk_root" ANDROID_SDK_ROOT="$sdk_root"
-          export PATH="$sdk_bin:$sdk_root/platform-tools:$sdk_root/emulator:$PATH"
-          {
-            printf 'ANDROID_HOME=%s\n' "$sdk_root"
-            printf 'ANDROID_SDK_ROOT=%s\n' "$sdk_root"
-            printf 'ANDROID_SDK_BIN=%s\n' "$sdk_bin"
-          } >> "$GITHUB_ENV"
-          printf '%s\n' "$sdk_bin" "$sdk_root/platform-tools" "$sdk_root/emulator" >> "$GITHUB_PATH"
-          printf 'SDK root: %s\nSDK tools: %s\n' "$sdk_root" "$sdk_bin"
-          "$sdk_bin/sdkmanager" --version
-      - name: Prepare Android SDK and hardware acceleration
-        shell: bash
-        run: |
-          set -euo pipefail
-          test -e /dev/kvm || { echo "::error::KVM unavailable on runner"; exit 1; }
-          sudo chmod 0666 /dev/kvm
-          "$ANDROID_SDK_BIN/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses < <(yes 2>/dev/null) >/dev/null
-          "$ANDROID_SDK_BIN/sdkmanager" --sdk_root="$ANDROID_HOME" --install "platform-tools" "emulator" "platforms;android-36" "system-images;android-36;google_apis;x86_64"
-          test -x "$ANDROID_HOME/platform-tools/adb"
-          test -x "$ANDROID_HOME/emulator/emulator"
-          "$ANDROID_HOME/platform-tools/adb" version
-          "$ANDROID_HOME/emulator/emulator" -accel-check
-          "$ANDROID_SDK_BIN/avdmanager" create avd --force --name nexa-api36-audit --package "system-images;android-36;google_apis;x86_64" <<< no
-      - name: Build both APKs from this exact checkout
-        shell: bash
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk_root" "$sdk_root" >> "$GITHUB_ENV"
+          "$sdkmanager" --sdk_root="$sdk_root" --licenses < <(yes 2>/dev/null) >/dev/null
+          "$sdkmanager" --sdk_root="$sdk_root" --install "platforms;android-36"
+      - name: Build one offline debug APK pair
         working-directory: android
         run: |
           set -euo pipefail
-          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PapiBaseUrl=http://10.0.2.2:8080 --no-daemon --max-workers=2
-          find app/build/outputs/apk -type f -name '*.apk' -print0 | sort -z | xargs -0 -r sha256sum > "$RUNNER_TEMP/nexa-device/apk-sha256.txt"
-          test "$(wc -l < "$RUNNER_TEMP/nexa-device/apk-sha256.txt")" -eq 2
-          cat "$RUNNER_TEMP/nexa-device/apk-sha256.txt"
-      - name: Boot dedicated headless Android 36 emulator
-        shell: bash
-        run: |
-          set -euo pipefail
-          evidence="$RUNNER_TEMP/nexa-device"
-          nohup "$ANDROID_HOME/emulator/emulator" -avd nexa-api36-audit -port 5554 -no-window -no-snapshot -no-boot-anim -noaudio -gpu swiftshader -accel on -memory 2048 -cores 2 > "$evidence/emulator.log" 2>&1 < /dev/null &
-          echo "$!" > "$evidence/emulator.pid"
-          ready=0
-          for i in $(seq 1 90); do
-            if ! kill -0 "$(cat "$evidence/emulator.pid")" 2>/dev/null; then
-              echo "::error::Emulator exited before boot"; exit 1
-            fi
-            boot="$(timeout 10 adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || true)"
-            if [[ "$boot" = 1 ]] && timeout 15 adb -s emulator-5554 shell cmd package list packages >/dev/null 2>&1; then
-              ready=1; break
-            fi
-            sleep 5
-          done
-          test "$ready" = 1
-          test "$(timeout 15 adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r')" = 36
-          test "$(adb devices | awk '$2 == "device" {print $1}')" = emulator-5554
-          timeout 15 adb -s emulator-5554 shell getprop > "$evidence/device-properties.txt"
-          timeout 15 adb -s emulator-5554 shell input keyevent 82
-          timeout 15 adb -s emulator-5554 shell settings put global window_animation_scale 0
-          timeout 15 adb -s emulator-5554 shell settings put global transition_animation_scale 0
-          timeout 15 adb -s emulator-5554 shell settings put global animator_duration_scale 0
-      - name: Run selected real-device instrumentation
-        shell: bash
-        working-directory: android
+          # No staging/prod credentials, no real users, no Firebase app configuration.
+          test ! -e app/google-services.json
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PapiBaseUrl=http://127.0.0.1:9 -PfirebaseRealtimeEnabled=false -PfirebaseCallStatusEnabled=false --no-daemon --max-workers=2
+          mkdir -p "$RUNNER_TEMP/nexa-apks"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/nexa-apks/app.apk"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/nexa-apks/test.apk"
+          python3 ../tools/e2e/device/parallel_cloud_audit.py seal --apks "$RUNNER_TEMP/nexa-apks"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-apks-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-apks/
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+
+  cloud-preflight:
+    if: contains(github.event.head_commit.message, '[ftl]')
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    permissions:
+      contents: read
+      id-token: write
+    outputs:
+      model: ${{ steps.catalog.outputs.model }}
+      bucket: ${{ steps.catalog.outputs.bucket }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Require explicit project/operator opt-in
         env:
-          ANDROID_SERIAL: emulator-5554
+          FTL_ENABLED: ${{ vars.NEXA_FTL_ENABLED }}
+          WIF: ${{ vars.NEXA_FTL_WIF_PROVIDER }}
+          SA: ${{ vars.NEXA_FTL_SERVICE_ACCOUNT }}
         run: |
           set -euo pipefail
-          evidence="$RUNNER_TEMP/nexa-device"
-          classes="$(python3 -c 'import json; print(",".join(json.load(open("../tools/e2e/device/cloud_expected_tests.json"))))')"
-          # An actual device result is required, not just Gradle's return code.
-          ./gradlew :app:connectedDebugAndroidTest "-Pandroid.testInstrumentationRunnerArguments.class=$classes" -PapiBaseUrl=http://10.0.2.2:8080 --no-daemon --max-workers=2 2>&1 | tee "$evidence/instrumentation.log"
-          sha256sum -c "$evidence/apk-sha256.txt"
-      - name: Check all expected JUnit results
-        if: always()
-        shell: bash
+          test "$FTL_ENABLED" = true || { echo "::error::Set NEXA_FTL_ENABLED=true only after approving cloud tests and costs"; exit 1; }
+          test -n "$FTL_PROJECT" && test -n "$WIF" && test -n "$SA" || { echo "::error::Missing dedicated project/WIF settings; see V2 README"; exit 1; }
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ vars.NEXA_FTL_WIF_PROVIDER }}
+          service_account: ${{ vars.NEXA_FTL_SERVICE_ACCOUNT }}
+          project_id: ${{ vars.NEXA_FTL_PROJECT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db
+      - name: Discover available physical phone and default result bucket
+        id: catalog
+        env:
+          FTL_MODEL: ${{ vars.NEXA_FTL_MODEL }}
+        run: python3 tools/e2e/device/parallel_cloud_audit.py preflight
+
+  device:
+    if: contains(github.event.head_commit.message, '[ftl]')
+    needs: [plan, build, cloud-preflight]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 40
+    permissions:
+      contents: read
+      id-token: write
+    strategy:
+      fail-fast: false
+      max-parallel: 3
+      matrix:
+        lane: [lane-1, lane-2, lane-3]
+    name: Physical ${{ matrix.lane }}
+    env:
+      FTL_MODEL: ${{ needs.cloud-preflight.outputs.model }}
+      FTL_BUCKET: ${{ needs.cloud-preflight.outputs.bucket }}
+      FTL_LANE: ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nexa-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-plan/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nexa-apks-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-apks/
+      - uses: google-github-actions/auth@7c6bc770dae815cd3e89ee6cdf493a5fab2cc093
+        with:
+          workload_identity_provider: ${{ vars.NEXA_FTL_WIF_PROVIDER }}
+          service_account: ${{ vars.NEXA_FTL_SERVICE_ACCOUNT }}
+          project_id: ${{ vars.NEXA_FTL_PROJECT }}
+      - uses: google-github-actions/setup-gcloud@aa5489c8933f4cc7a4f7d45035b3b1440c9c10db
+      - name: Require video validation tools before submitting
         run: |
-          evidence="$RUNNER_TEMP/nexa-device"
-          python3 tools/e2e/device/verify_cloud_instrumentation.py --manifest tools/e2e/device/cloud_expected_tests.json --xml-dir android/app/build/outputs/androidTest-results/connected --output "$evidence/proof.json"
-      - name: Collect device evidence and stop emulator
-        if: always()
-        shell: bash
-        run: |
-          set +e
-          evidence="$RUNNER_TEMP/nexa-device"
-          mkdir -p "$evidence"
-          timeout 20 adb -s emulator-5554 logcat -d -b crash > "$evidence/crash.log" 2>&1
-          timeout 15 adb -s emulator-5554 emu kill
-          if [[ -f "$evidence/emulator.pid" ]]; then
-            kill "$(cat "$evidence/emulator.pid")" 2>/dev/null || true
+          if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
+            sudo apt-get update && sudo apt-get install -y ffmpeg
           fi
-          exit 0
-      - name: Upload diagnostic evidence
+          command -v ffprobe
+          command -v ffmpeg
+      - name: Submit one physical device experiment and retrieve evidence
+        run: |
+          python3 tools/e2e/device/parallel_cloud_audit.py run \
+            --plan "$RUNNER_TEMP/nexa-plan/plan.json" \
+            --apks "$RUNNER_TEMP/nexa-apks" \
+            --lane "$FTL_LANE" --out "$RUNNER_TEMP/nexa-evidence"
+      - name: Preserve proof, logs and result files even on failure
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: android-api36-audit-${{ github.run_id }}
-          path: |
-            ${{ runner.temp }}/nexa-device/
-            android/app/build/outputs/androidTest-results/connected/
-            android/app/build/reports/androidTests/connected/
+          name: nexa-lane-${{ github.run_id }}-${{ matrix.lane }}
+          path: ${{ runner.temp }}/nexa-evidence/
           retention-days: 7
-          if-no-files-found: error
+          overwrite: true
+          if-no-files-found: warn
+
+  summary:
+    if: always()
+    needs: [plan, build, cloud-preflight, device]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    env:
+      FTL_MODEL: ${{ needs.cloud-preflight.outputs.model }}
+      CLOUD_REQUESTED: ${{ contains(github.event.head_commit.message, '[ftl]') }}
+      PREREQUISITES_OK: ${{ needs.plan.result == 'success' && needs.build.result == 'success' && (!contains(github.event.head_commit.message, '[ftl]') || needs.cloud-preflight.result == 'success') }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - if: needs.plan.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nexa-plan-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-plan/
+      - if: needs.build.result == 'success'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nexa-apks-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-apks/
+      - if: env.CLOUD_REQUESTED == 'true'
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          pattern: nexa-lane-${{ github.run_id }}-*
+          path: ${{ runner.temp }}/nexa-all/
+      - name: Merge exact scope; missing evidence never passes
+        if: always()
+        run: |
+          args=()
+          if [[ "$CLOUD_REQUESTED" == true ]]; then args+=(--requested); fi
+          python3 tools/e2e/device/parallel_cloud_audit.py summary "${args[@]}" \
+            --plan "$RUNNER_TEMP/nexa-plan/plan.json" --apks "$RUNNER_TEMP/nexa-apks" \
+            --evidence "$RUNNER_TEMP/nexa-all" --out "$RUNNER_TEMP/nexa-summary"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-summary-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-summary/
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: warn
