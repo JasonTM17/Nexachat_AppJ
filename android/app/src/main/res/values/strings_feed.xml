@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="feed_title">Public feed</string>
+    <string name="feed_post_detail_title">Post</string>
     <string name="feed_entry_cd">Public feed</string>
     <string name="feed_compose_title">New post</string>
     <string name="feed_edit_post_title">Edit post</string>

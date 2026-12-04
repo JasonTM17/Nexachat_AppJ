@@ -22,6 +22,17 @@ public final class ShortVideoStage extends FrameLayout {
     private static final int NEXT = 1;
     private static final float SWIPE_DISTANCE_DP = 48f;
     private static final long SETTLE_DURATION_MS = 150L;
+    private static final double MIN_RETAINED_FRAME = 0.85;
+
+    static boolean canFillPortrait(int viewWidth, int viewHeight, int videoWidth, int videoHeight,
+                                   float pixelAspectRatio) {
+        if (viewWidth <= 0 || viewHeight <= viewWidth || videoWidth <= 0 || videoHeight <= 0
+                || !Float.isFinite(pixelAspectRatio) || pixelAspectRatio <= 0f) return false;
+        double viewport = (double) viewWidth / viewHeight;
+        double video = (double) videoWidth / videoHeight * pixelAspectRatio;
+        // A uniform scale cuts only one axis. Keep at least 85% of that source dimension.
+        return video < 1 && Math.min(viewport / video, video / viewport) >= MIN_RETAINED_FRAME;
+    }
 
     private final int touchSlop;
     private final float swipeDistance;

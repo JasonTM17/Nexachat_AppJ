@@ -126,6 +126,14 @@
         <item name="shapeAppearance">@style/ShapeAppearance.NexaChat.Button</item>
     </style>
 
+    <style name="Widget.NexaChat.ShortVideo.Action" parent="Widget.NexaChat.Button.Text">
+        <item name="android:insetTop">@dimen/space_xs</item>
+        <item name="android:insetBottom">@dimen/space_xs</item>
+        <item name="android:textColor">@color/nexa_on_media_meta</item>
+        <item name="cornerRadius">24dp</item>
+        <item name="rippleColor">@color/nexa_short_video_action_ripple</item>
+    </style>
+
     <style name="Widget.NexaChat.Button.Tonal" parent="Widget.Material3.Button.TonalButton">
         <item name="android:minHeight">@dimen/min_touch_target</item>
         <item name="android:insetTop">0dp</item>

@@ -86,9 +86,12 @@
     <color name="nexa_media_viewer_scrim_clear">#00211E25</color>
     <color name="nexa_short_video_surface">#FF17131A</color>
     <color name="nexa_short_video_overlay">#E317131A</color>
+    <color name="nexa_short_video_scrim">#C217131A</color>
     <color name="nexa_short_video_overlay_clear">#0017131A</color>
     <color name="nexa_short_video_muted_text">#FFDDCFDD</color>
-    <color name="nexa_short_video_share">#FF593653</color>
+    <color name="nexa_short_video_share">#B84D3249</color>
+    <color name="nexa_short_video_action_stroke">#8AF9EEF9</color>
+    <color name="nexa_short_video_action_ripple">#33FFFCFF</color>
     <color name="nexa_call_surface">#FF1D1920</color>
     <color name="nexa_call_surface_end">#FF302333</color>
     <!-- Note mark. Night brand_indigo supplies the dark mark. The plate ink does not flip. -->
