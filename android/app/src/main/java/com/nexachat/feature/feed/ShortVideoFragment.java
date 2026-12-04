@@ -16,6 +16,7 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
 import androidx.appcompat.app.AlertDialog;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
@@ -23,6 +24,10 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.media3.common.Player;
+import androidx.media3.common.VideoSize;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
@@ -45,6 +50,7 @@ import okhttp3.OkHttpClient;
 
 /** Plays one published clip at a time and refreshes access whenever a clip is opened. */
 @AndroidEntryPoint
+@OptIn(markerClass = UnstableApi.class)
 public final class ShortVideoFragment extends Fragment {
     private static final int PAGE_SIZE = 12;
     private static final int COMPACT_WIDTH_DP = 360;
@@ -172,12 +178,17 @@ public final class ShortVideoFragment extends Fragment {
         FrameLayout canvas = new FrameLayout(requireContext());
         root.addView(canvas, new LinearLayout.LayoutParams(match, match));
         canvas.addView(binding.clipStage, new FrameLayout.LayoutParams(match, match));
+        View topScrim = new View(requireContext());
+        topScrim.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+        topScrim.setBackgroundResource(R.drawable.bg_short_video_top_fade);
+        canvas.addView(topScrim, new FrameLayout.LayoutParams(match,
+                getResources().getDimensionPixelSize(R.dimen.short_video_top_scrim_height), Gravity.TOP));
         canvas.addView(binding.clipSide, new FrameLayout.LayoutParams(match, wrap, Gravity.BOTTOM));
+        binding.clipHeader.setBackground(null);
         canvas.addView(binding.clipHeader, new FrameLayout.LayoutParams(match, wrap, Gravity.TOP));
 
         binding.clipStage.setBackgroundColor(requireContext().getColor(R.color.nexa_short_video_surface));
         binding.clipBottomFade.setVisibility(View.VISIBLE);
-        binding.clipChrome.setBackgroundColor(requireContext().getColor(R.color.nexa_short_video_overlay));
         arrangeCompactRow(binding.clipChrome, wrap);
         arrangeCompactRow(binding.clipDetails, wrap);
         binding.clipDetails.setHeightLimit(
@@ -471,11 +482,12 @@ public final class ShortVideoFragment extends Fragment {
     private void showSelectionLoading() {
         clearClipMetadata();
         binding.clipTransitionCover.setVisibility(View.VISIBLE);
+        binding.clipPlayer.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         player.prepareForNextShort();
         binding.clipStage.setOnClickListener(null);
         binding.clipStage.setClickable(false);
         binding.clipStage.setContentDescription(getString(R.string.short_video_loading));
-        binding.clipStatus.setVisibility(View.GONE);
+        binding.clipStatusContainer.setVisibility(View.GONE);
         binding.clipPlayPause.setVisibility(View.GONE);
         binding.clipMute.setVisibility(View.GONE);
         binding.clipPlaybackError.setVisibility(View.GONE);
@@ -489,7 +501,7 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipBuffering.setVisibility(View.GONE);
         binding.clipPlayPause.setVisibility(View.GONE);
         binding.clipMute.setVisibility(View.GONE);
-        binding.clipStatus.setVisibility(View.GONE);
+        binding.clipStatusContainer.setVisibility(View.GONE);
         binding.clipPlaybackError.setVisibility(View.VISIBLE);
         binding.clipPlaybackRetry.setOnClickListener(ignored -> validateSelected());
         binding.clipStage.setContentDescription(getString(R.string.short_video_player));
@@ -532,18 +544,29 @@ public final class ShortVideoFragment extends Fragment {
 
     private void revealClip(FeedRepository.Post post) {
         visible = post;
+        fitVideoToViewport();
         String author = post.author().displayName();
         binding.clipAuthor.setText(author);
         binding.clipAuthor.setVisibility(author == null || author.isBlank() ? View.GONE : View.VISIBLE);
         binding.clipCaption.setText(post.body());
         binding.clipCaption.setVisibility(post.body() == null || post.body().isBlank() ? View.GONE : View.VISIBLE);
-        binding.clipStatus.setVisibility(View.GONE);
+        binding.clipStatusContainer.setVisibility(View.GONE);
         binding.clipMute.setVisibility(View.VISIBLE);
         binding.clipTransitionCover.setVisibility(View.GONE);
         binding.clipActions.setVisibility(View.VISIBLE);
         binding.clipShare.setEnabled(true);
         binding.clipOriginal.setEnabled(true);
         renderPaging();
+    }
+
+    private void fitVideoToViewport() {
+        Player activePlayer = binding.clipPlayer.getPlayer();
+        if (!immersiveMode || activePlayer == null) return;
+        VideoSize size = activePlayer.getVideoSize();
+        boolean fill = ShortVideoStage.canFillPortrait(binding.clipPlayer.getWidth(), binding.clipPlayer.getHeight(),
+                size.width, size.height, size.pixelWidthHeightRatio);
+        binding.clipPlayer.setResizeMode(fill ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                : AspectRatioFrameLayout.RESIZE_MODE_FIT);
     }
 
     private void clearClip(int message) {
@@ -558,6 +581,7 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipMute.setVisibility(View.GONE);
         binding.clipBuffering.setVisibility(View.GONE);
         binding.clipPlaybackError.setVisibility(View.GONE);
+        binding.clipPlayer.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         binding.clipTransitionCover.setVisibility(View.GONE);
         binding.clipReload.setVisibility(View.GONE);
         renderPaging();
@@ -593,7 +617,7 @@ public final class ShortVideoFragment extends Fragment {
             }
             binding.clipChrome.setBackgroundColor(empty
                     ? android.graphics.Color.TRANSPARENT
-                    : requireContext().getColor(R.color.nexa_short_video_overlay));
+                    : requireContext().getColor(R.color.nexa_short_video_scrim));
         } else {
             binding.clipChrome.setGravity(empty ? Gravity.CENTER : Gravity.TOP);
         }
@@ -605,7 +629,7 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipStage.setDirections(previous, next);
         boolean hasPrevious = hasNeighbor(-1);
         boolean hasNext = hasNeighbor(1);
-        if (visible == null || (!hasPrevious && !hasNext)) {
+        if (immersiveMode || visible == null || (!hasPrevious && !hasNext)) {
             binding.clipSwipeHint.setVisibility(View.GONE);
         } else {
             binding.clipSwipeHint.setText(hasPrevious && hasNext ? R.string.short_video_swipe_hint
@@ -616,7 +640,7 @@ public final class ShortVideoFragment extends Fragment {
 
     private void showStatus(int message) {
         binding.clipStatus.setText(message);
-        binding.clipStatus.setVisibility(View.VISIBLE);
+        binding.clipStatusContainer.setVisibility(View.VISIBLE);
         boolean stageEmpty = binding.clipStage.getVisibility() != View.VISIBLE;
         if (stageEmpty) {
             boolean isLoading = message == R.string.short_video_loading;
@@ -636,10 +660,8 @@ public final class ShortVideoFragment extends Fragment {
 
     private void showPagingStatus(int message) {
         binding.clipReload.setVisibility(View.GONE);
-        if (binding.clipPlaybackError.getVisibility() == View.VISIBLE) {
-            binding.clipStatus.setVisibility(View.GONE);
-        } else if (message == 0) {
-            binding.clipStatus.setVisibility(View.GONE);
+        if (binding.clipPlaybackError.getVisibility() == View.VISIBLE || message == 0) {
+            binding.clipStatusContainer.setVisibility(View.GONE);
         } else {
             showStatus(message);
         }

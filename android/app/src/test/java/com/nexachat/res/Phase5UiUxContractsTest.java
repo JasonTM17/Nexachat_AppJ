@@ -201,39 +201,51 @@ public final class Phase5UiUxContractsTest {
     }
 
     @Test
-    public void shortVideoActionsStaySingleLineEllipsized() throws Exception {
+    public void shortVideoActionsKeepLocalizedLabelsAndTouchTargets() throws Exception {
         Document doc = parse("layout/fragment_short_video.xml");
         for (String id : List.of("clipShare", "clipOriginal")) {
             Element button = findById(doc, id);
             assertNotNull(id, button);
-            assertEquals(id + " must share the row equally",
-                    "0dp", button.getAttributeNS(NS_ANDROID, "layout_width"));
-            assertEquals(id + " must share the row equally",
-                    "1", button.getAttributeNS(NS_ANDROID, "layout_weight"));
-            assertEquals(id + " must not wrap",
-                    "1", button.getAttributeNS(NS_ANDROID, "maxLines"));
-            assertEquals(id + " must ellipsize only after autosizing",
-                    "end", button.getAttributeNS(NS_ANDROID, "ellipsize"));
-            assertEquals(id + " must autosize uniformly",
-                    "uniform", button.getAttributeNS(NS_ANDROID, "autoSizeTextType"));
-            assertEquals(id + " autosize minimum",
-                    "11sp", button.getAttributeNS(NS_ANDROID, "autoSizeMinTextSize"));
-            assertEquals(id + " autosize maximum",
-                    "14sp", button.getAttributeNS(NS_ANDROID, "autoSizeMaxTextSize"));
-            assertEquals(id + " autosize step",
-                    "1sp", button.getAttributeNS(NS_ANDROID, "autoSizeStepGranularity"));
-            assertEquals(id + " start padding",
-                    "12dp", button.getAttributeNS(NS_ANDROID, "paddingStart"));
-            assertEquals(id + " end padding",
-                    "12dp", button.getAttributeNS(NS_ANDROID, "paddingEnd"));
+            assertEquals("wrap_content", button.getAttributeNS(NS_ANDROID, "layout_width"));
+            assertEquals("wrap_content", button.getAttributeNS(NS_ANDROID, "layout_height"));
+            assertEquals("@dimen/min_touch_target", button.getAttributeNS(NS_ANDROID, "minWidth"));
+            assertEquals("@dimen/min_touch_target", button.getAttributeNS(NS_ANDROID, "minHeight"));
+            assertFalse(id + " must honor the system font scale",
+                    button.hasAttributeNS(NS_ANDROID, "autoSizeTextType"));
+            assertFalse(id + " must allow displayed labels to wrap",
+                    button.hasAttributeNS(NS_ANDROID, "maxLines"));
+            assertFalse(id + " must show the full label",
+                    button.hasAttributeNS(NS_ANDROID, "ellipsize"));
+        }
+        assertEquals("@string/short_video_send_chat",
+                findById(doc, "clipShare").getAttributeNS(NS_ANDROID, "text"));
+        assertEquals("@string/short_video_original",
+                findById(doc, "clipOriginal").getAttributeNS(NS_ANDROID, "text"));
+    }
+
+    @Test
+    public void shortVideoActionIconsUseMatchingSpacingAndReadableLabels() throws Exception {
+        Document doc = parse("layout/fragment_short_video.xml");
+        Element share = findById(doc, "clipShare");
+        Element original = findById(doc, "clipOriginal");
+        assertEquals("@drawable/ic_send", share.getAttributeNS(NS_APP, "icon"));
+        assertEquals("@drawable/ic_description", original.getAttributeNS(NS_APP, "icon"));
+        for (Element button : List.of(share, original)) {
+            assertEquals("@dimen/space_sm", button.getAttributeNS(NS_APP, "iconPadding"));
+            assertEquals("@color/nexa_on_media_meta", button.getAttributeNS(NS_APP, "iconTint"));
         }
     }
 
     @Test
-    public void shortVideoShareUsesCompactIconSpacing() throws Exception {
-        Element button = findById(parse("layout/fragment_short_video.xml"), "clipShare");
-        assertNotNull(button);
-        assertEquals("6dp", button.getAttributeNS(NS_APP, "iconPadding"));
+    public void shortVideoActionsUseCompactShapesAndAVideoSafeOutline() throws Exception {
+        Document doc = parse("layout/fragment_short_video.xml");
+        Element share = findById(doc, "clipShare");
+        Element original = findById(doc, "clipOriginal");
+        for (Element button : List.of(share, original)) {
+            assertEquals("@style/Widget.NexaChat.ShortVideo.Action", button.getAttribute("style"));
+        }
+        assertEquals("@color/nexa_short_video_share", share.getAttributeNS(NS_APP, "backgroundTint"));
+        assertEquals("@color/nexa_short_video_action_stroke", original.getAttributeNS(NS_APP, "strokeColor"));
     }
 
     private Document parse(String relative) throws Exception {

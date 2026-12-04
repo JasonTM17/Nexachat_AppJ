@@ -91,6 +91,18 @@ public final class TonalPlumAndFeedA11yContractTest {
     }
 
     @Test
+    public void postDetailUsesItsOwnTitleInTheToolbarAndNavigation() throws Exception {
+        Document detail = parse(new File(resDir, "layout/fragment_post_detail.xml"));
+        Document navigation = parse(new File(resDir, "navigation/nav_main.xml"));
+        Element toolbar = findById(detail.getDocumentElement(), "detailToolbar");
+        Element post = findById(navigation.getDocumentElement(), "postDetailFragment");
+        Element feed = findById(navigation.getDocumentElement(), "publicFeedFragment");
+        assertEquals("@string/feed_post_detail_title", toolbar.getAttributeNS(NS_APP, "title"));
+        assertEquals(toolbar.getAttributeNS(NS_APP, "title"), post.getAttributeNS(NS_ANDROID, "label"));
+        assertEquals("@string/feed_title", feed.getAttributeNS(NS_ANDROID, "label"));
+    }
+
+    @Test
     public void landscapeCallActivityUsesThemeTextAppearancesAndBottomMargin() throws Exception {
         Document doc = parse(new File(resDir, "layout-land/activity_call.xml"));
         for (String id : new String[] {"call_peer_initials", "call_peer_name", "call_status", "call_timer"}) {
