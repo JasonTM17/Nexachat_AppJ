@@ -881,8 +881,8 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             if (route.path().endsWith("/polls") && route.method().equals("POST")) return 201;
             if (route.path().endsWith("/reminders") && route.method().equals("POST")) return 201;
             if (route.path().endsWith("/scheduled-messages") && route.method().equals("POST")) return 201;
-            if (route.method().equals("POST") && !route.path().endsWith("/ask")) return 204;
-            if (route.path().endsWith("/ask")) return 200;
+            if (route.path().endsWith("/ask") || route.path().endsWith("/ask/history/validate")) return 200;
+            if (route.method().equals("POST")) return 204;
             if (route.path().endsWith("/ai-opt-out")) return 200;
             if (route.path().endsWith("/e2ee")) return 200;
         }
@@ -1020,6 +1020,9 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             return Map.of("emoji", "👍");
         }
         if (route.method().equals("POST") && path.endsWith("/ask")) return Map.of("question", "role probe");
+        if (route.method().equals("POST") && path.endsWith("/ask/history/validate")) {
+            return Map.of("receipts", List.of("fixture"));
+        }
         if (route.method().equals("POST") && isSummaryPath(path)) {
             return Map.of("scope", "LAST_N", "limit", 5);
         }

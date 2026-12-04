@@ -72,6 +72,7 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
     private final Map<String, Long> messageTimeMap = new HashMap<>();
     private boolean awaitingAiConsent;
     private boolean consentSavePending;
+    @Nullable private AiConsentRepository.SessionScope consentSession;
     private int selectedLimit = SummaryViewModel.DEFAULT_LAST_N;
 
     @NonNull
@@ -115,20 +116,26 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         viewModel = new ViewModelProvider(this).get(SummaryViewModel.class);
-        consentRepository.refresh();
+        consentSession = consentRepository.currentSession();
+        consentRepository.refresh(consentSession);
         setupScopeChips();
         setupLimitChips();
         setupModeChips();
         setupActions();
         applyFooterInsets();
         consentRepository.aiSummaryConsent().observe(getViewLifecycleOwner(), consent -> {
-            if (Boolean.TRUE.equals(consent)) {
+            if (!consentRepository.isCurrent(consentSession)) {
+                awaitingAiConsent = false;
+                consentSavePending = false;
+                updateConsentCard(false);
+            } else if (consentRepository.visibleConsent(consentSession)) {
                 updateConsentCard(false);
             }
             updateModeSelection();
         });
         viewModel.state().observe(getViewLifecycleOwner(), this::render);
-        consentRepository.error().observe(getViewLifecycleOwner(), this::onConsentError);
+        consentRepository.updateError().observe(getViewLifecycleOwner(),
+                ignored -> onConsentError(consentRepository.visibleUpdateError(consentSession)));
         SummaryUiState restored = viewModel.state().getValue();
         if (restored != null && restored.getLimit() != null) {
             selectedLimit = restored.getLimit();
@@ -252,13 +259,15 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         }
         binding.summaryModeLocal.setOnClickListener(v -> selectMode(Mode.LOCAL));
         binding.summaryModeAi.setOnClickListener(v -> selectMode(Mode.AI));
+        AiConsentRepository.SessionScope origin = consentSession;
         binding.summaryConsentConfirm.setOnClickListener(v -> {
+            if (!consentRepository.isCurrent(origin) || !origin.equals(consentSession)) return;
             updateConsentCard(false);
             consentSavePending = true;
-            consentRepository.setConsent(true, () -> {
-                consentSavePending = false;
-                if (binding != null && awaitingAiConsent) {
-                    applyMode(Mode.AI);
+            consentRepository.setConsent(origin, true, () -> {
+                if (binding != null && origin.equals(consentSession)) {
+                    consentSavePending = false;
+                    if (awaitingAiConsent) applyMode(Mode.AI);
                 }
             });
         });
@@ -270,7 +279,8 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
     }
 
     private void selectMode(Mode mode) {
-        if (mode == Mode.AI && !consentRepository.isConsentConfirmed()) {
+        if (mode == Mode.AI && !consentRepository.isCurrent(consentSession)) return;
+        if (mode == Mode.AI && !consentRepository.isConsentConfirmed(consentSession)) {
             awaitingAiConsent = true;
             updateModeSelection();
             updateConsentCard(true);
@@ -314,12 +324,10 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
 
     /**
      * Mirrors the ask sheet: a failed consent write rolls back to the last confirmed
-     * value, so the user must hear about it and get the consent card back to retry.
-     * Refresh errors also publish here, so the pending flag gates the snackbar to
-     * failures of a save this sheet actually started.
+     * value and restores the consent card for retry.
      */
     private void onConsentError(@Nullable SummaryError error) {
-        if (!consentSavePending || error == null) {
+        if (!consentSavePending || error == null || !consentRepository.isCurrent(consentSession)) {
             return;
         }
         consentSavePending = false;
@@ -602,6 +610,7 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         super.onDestroyView();
         awaitingAiConsent = false;
         consentSavePending = false;
+        consentSession = null;
         binding = null;
     }
 

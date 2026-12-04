@@ -72,6 +72,7 @@ POST	/api/v1/contacts	AUTHENTICATED	authenticated_self	rest-060
 POST	/api/v1/conversations/direct	AUTHENTICATED	authenticated_direct_open	rest-061
 POST	/api/v1/conversations/group	AUTHENTICATED	authenticated_self	rest-062
 POST	/api/v1/conversations/{conversationId}/ask	CONVERSATION_MEMBER	conversation_member	rest-063
+POST	/api/v1/conversations/{conversationId}/ask/history/validate	CONVERSATION_MEMBER	conversation_member	rest-240
 POST	/api/v1/conversations/{conversationId}/avatar	GROUP_ADMIN	group_admin	rest-064
 POST	/api/v1/conversations/{conversationId}/delivered	CONVERSATION_MEMBER	conversation_member	rest-065
 POST	/api/v1/conversations/{conversationId}/invite-link	GROUP_ADMIN	group_admin	rest-066

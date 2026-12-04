@@ -28,6 +28,7 @@ public class SummaryWindowRepository {
             JOIN users u ON u.id = m.sender_id
             WHERE m.conversation_id = ?
               AND m.type = 'TEXT'
+              AND NOT m.peer_suppressed
               AND m.deleted_at IS NULL
               AND (m.expires_at IS NULL OR m.expires_at > now())
               AND m.encryption IS NULL

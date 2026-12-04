@@ -184,12 +184,17 @@ rename can leave the message revision unchanged.
   out. It is a neutral flag and never identifies the member. The local
   extractive path honors the same exclusion because it is part of the RAG
   retrieval pipeline.
+- Sender-only messages are excluded from shared Ask evidence, embeddings,
+  citation hashes and summary windows. The sender can still read them in
+  chat. Changes confined to those messages do not advance the Ask context
+  revision. Moving a message into or out of the shared source set does.
 - Message text and the question are redacted (`Redactor`) before they leave
   the server: phone numbers, emails, URL paths and queries, long digit
   strings and token-like strings.
-- The prompt wraps the conversation in an explicit untrusted-data block and
-  instructs the model to treat it and the question as data. Prompt injection
-  in a message cannot redirect the model or leak another conversation.
+- The prompt labels the conversation and question as untrusted data. The
+  server limits which messages are supplied to the model and checks the
+  returned citations against that context. A model can still misinterpret
+  text within its supplied context.
 - Cached answers store the question hash and vector, the answer payload and
   the cited message ids/hashes. A cache hit is available only to a requester
   with account-level AI consent and is replayed only when every cited message
@@ -203,6 +208,31 @@ rename can leave the message revision unchanged.
   aggregate counters only. This endpoint is operator telemetry restricted
   to authorized administrator phone numbers (`NEXACHAT_ADMIN_PHONES`);
   non-admin authenticated callers receive `403 FORBIDDEN`.
+
+## Saved answers and follow-ups
+
+A successful Ask response can include a signed `historyReceipt` with a
+maximum lifetime of 15 minutes. It binds the exact question and answer to the
+requesting user, conversation, membership admission, consent epoch and
+source revision. Receipts contain no answer text or source messages. The
+source revision covers the full eligible conversation, so a new shared text
+message can invalidate an earlier receipt even if its citations remain.
+
+Confine saved answers and citation buttons to the original requester and
+show them only after `POST /api/v1/conversations/{conversationId}/ask/history/validate`
+returns the matching `valid` position as true. Send `{"receipts":["…"]}` with
+at most eight receipts. The response is private, uses `Cache-Control: no-store`
+and contains only the ordered boolean array. Validation uses a separate
+60/minute budget and does not contact an AI provider. Revalidate when resuming the sheet or opening
+a saved source. A missing or invalid receipt leaves the draft available for
+a new independent question.
+
+To attach explicit follow-up context, send up to three `verifiedPriorTurns`
+with `question`, `answer`, and `receipt` fields. Each pair must exactly match
+its receipt. The service rejects stale context with `CONTEXT_CHANGED` and
+checks permission again before provider attempts. Follow-up results are kept
+out of shared answer caches and inherit earlier expirations. The legacy
+`priorTurns` field still parses and its answer data is ignored.
 
 ## Cost controls
 

@@ -101,6 +101,28 @@ class LlmClientTest {
     }
 
     @Test
+    void slowPermissionCheckConsumesTheOutboundTimeBudget() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        startServer(exchange -> {
+            requests.incrementAndGet();
+            respond(exchange, 200, response("{\"ok\":true}"));
+        });
+        client = new LlmClient(properties(500), new ObjectMapper());
+
+        assertThatThrownBy(() -> client.completeWithTarget(prompt(), client.cloudTarget(), () -> {
+            try {
+                Thread.sleep(650);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted);
+            }
+            return true;
+        })).isInstanceOf(SummaryProviderException.class)
+                .extracting("fallbackReason").isEqualTo(SummaryFallbackReason.LLM_TIMEOUT);
+        assertThat(requests).hasValue(0);
+    }
+
+    @Test
     void doesNotRetryClientErrors() throws Exception {
         AtomicInteger requests = new AtomicInteger();
         startServer(exchange -> {

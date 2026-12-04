@@ -1,0 +1,194 @@
+package com.nexachat.rag;
+
+import com.nexachat.conversation.Conversation;
+import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.message.MessageRepository;
+import com.nexachat.message.dto.MessageRow;
+import com.nexachat.summary.ConversationAiOptOuts;
+import com.nexachat.summary.SummaryConsentRepository;
+import com.nexachat.summary.SummaryLanguage;
+import com.nexachat.summary.SummaryMessage;
+import com.nexachat.summary.SummaryRequest;
+import com.nexachat.summary.SummaryScope;
+import com.nexachat.summary.SummaryWindowRepository;
+import com.nexachat.testutil.FeatureItSupport;
+import com.nexachat.testutil.ItPhoneRanges;
+import com.nexachat.user.User;
+import org.junit.jupiter.api.AfterEach;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.data.domain.PageRequest;
+
+import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.junit.jupiter.api.Assertions.assertAll;
+
+/** Shared AI source queries must honor the recipient-visible scope of direct messages. */
+class RagSourceVisibilityIT extends FeatureItSupport {
+    private static final String EMBEDDING_MODEL = "source-visibility-fixture";
+    private static final List<String> TERMS = List.of("milestone");
+    private static final long SHARED_SEQ = 1;
+
+    @Autowired private ConversationRepository conversations;
+    @Autowired private RagMessageIndex index;
+    @Autowired private RagQuestionCache cache;
+    @Autowired private ConversationAiOptOuts optOuts;
+    @Autowired private SummaryWindowRepository summaries;
+    @Autowired private MessageRepository messages;
+
+    private User sender;
+    private User recipient;
+    private UUID conversationId;
+    private UUID sharedId;
+    private UUID senderOnlyId;
+
+    @BeforeEach
+    void setUpDirectConversation() {
+        sender = userRepository.saveAndFlush(User.create(ItPhoneRanges.nextPhone(getClass()),
+                "x".repeat(60), "Sender Fixture"));
+        recipient = userRepository.saveAndFlush(User.create(ItPhoneRanges.nextPhone(getClass()),
+                "x".repeat(60), "Recipient Fixture"));
+        String directKey = sender.getId() + ":" + recipient.getId();
+        conversationId = conversations.saveAndFlush(Conversation.direct(sender, directKey)).getId();
+        for (User member : List.of(sender, recipient)) {
+            jdbcTemplate.update("""
+                    INSERT INTO conversation_members (conversation_id, user_id, joined_at)
+                    VALUES (?, ?, ?)
+                    """, conversationId, member.getId(), OffsetDateTime.ofInstant(Instant.EPOCH, ZoneOffset.UTC));
+        }
+        sharedId = addText(recipient, SHARED_SEQ, "Shared milestone fixture.", false);
+        senderOnlyId = addText(sender, 2, "Sender-only milestone fixture.", true);
+    }
+
+    @AfterEach
+    void removeFixture() {
+        if (conversationId != null) {
+            jdbcTemplate.update("DELETE FROM conversations WHERE id = ?", conversationId);
+        }
+        if (sender != null) {
+            jdbcTemplate.update("DELETE FROM users WHERE id = ?", sender.getId());
+        }
+        if (recipient != null) {
+            jdbcTemplate.update("DELETE FROM users WHERE id = ?", recipient.getId());
+        }
+    }
+
+    @Test
+    void sharedAskRetrievalAndCitationInputsExcludeSenderOnlyText() {
+        assertAll(
+                () -> assertThat(index.recentMessages(conversationId, 10).stream().map(RagMessage::id))
+                        .containsExactly(sharedId),
+                () -> assertThat(index.lexicalCandidates(conversationId, TERMS, 10).stream().map(RagMessage::id))
+                        .containsExactly(sharedId),
+                () -> assertThat(index.recentMessagesBySpeaker(conversationId, sender.getId(), 10, Instant.EPOCH))
+                        .isEmpty(),
+                () -> assertThat(index.lexicalCandidatesBySpeaker(conversationId, sender.getId(), TERMS, 10,
+                        Instant.EPOCH)).isEmpty(),
+                () -> assertThat(index.messagesAroundSeq(conversationId, SHARED_SEQ, 2, Instant.EPOCH)
+                        .stream().map(RagMessage::id)).containsExactly(sharedId),
+                () -> assertThat(index.findMessage(conversationId, senderOnlyId)).isNull(),
+                () -> assertThat(index.findMessage(conversationId, sharedId)).isNotNull(),
+                () -> assertThat(index.findEligibleSpeakerIds(conversationId, Instant.EPOCH, sender.getDisplayName()))
+                        .isEmpty(),
+                () -> assertThat(index.findEligibleSpeakerIds(conversationId, Instant.EPOCH, recipient.getDisplayName()))
+                        .containsExactly(recipient.getId()),
+                () -> assertThat(index.loadMessageContentHashes(List.of(senderOnlyId, sharedId)))
+                        .containsOnlyKeys(sharedId));
+    }
+
+    @Test
+    void embeddingBackfillOmitsSenderOnlyText() {
+        assertAll(
+                () -> assertThat(index.findUnindexed(EMBEDDING_MODEL, 100).stream()
+                        .filter(message -> conversationId.equals(message.conversationId()))
+                        .map(RagMessage::id)).containsExactly(sharedId),
+                () -> assertThat(index.excludedEmbeddingMessageIds(List.of(senderOnlyId, sharedId)))
+                        .containsExactly(senderOnlyId));
+    }
+
+    @Test
+    void summaryUsesSharedTextAndChatRetainsTheSenderOwnRow() {
+        SummaryRequest request = new SummaryRequest(SummaryScope.LAST_N, 10, SummaryLanguage.EN, false);
+        assertAll(
+                () -> assertThat(summaries.findWindow(conversationId, request, null, null, null, Instant.EPOCH)
+                        .stream().map(SummaryMessage::id)).containsExactly(sharedId),
+                () -> assertThat(messages.findPageRows(sender.getId(), conversationId, null, PageRequest.of(0, 10)))
+                        .extracting(MessageRow::id).containsExactly(senderOnlyId, sharedId),
+                () -> assertThat(messages.findPageRows(recipient.getId(), conversationId, null, PageRequest.of(0, 10)))
+                        .extracting(MessageRow::id).containsExactly(sharedId));
+    }
+
+    @Test
+    void senderOnlyTextDoesNotCountAsOptedOutEvidence() {
+        optOut(sender);
+        assertAll(
+                () -> assertThat(index.hasOptedOutLexicalCandidates(conversationId, TERMS, Instant.EPOCH)).isFalse(),
+                () -> assertThat(index.hasOptedOutMessages(conversationId, Instant.EPOCH)).isFalse(),
+                () -> assertThat(optOuts.hasOptedOutMessages(conversationId)).isFalse());
+
+        optOut(recipient);
+        assertAll(
+                () -> assertThat(index.hasOptedOutLexicalCandidates(conversationId, TERMS, Instant.EPOCH)).isTrue(),
+                () -> assertThat(index.hasOptedOutMessages(conversationId, Instant.EPOCH)).isTrue(),
+                () -> assertThat(optOuts.hasOptedOutMessages(conversationId)).isTrue());
+    }
+
+    @Test
+    void contextRevisionTracksSharedChangesAndIgnoresSenderOnlyInserts() {
+        var initial = cache.contextSnapshot(conversationId);
+        addText(sender, 3, "Another sender-only fixture.", true);
+        var afterSenderOnlyInsert = cache.contextSnapshot(conversationId);
+        jdbcTemplate.update("UPDATE messages SET expires_at = now() + interval '1 hour' WHERE id = ?", senderOnlyId);
+        var afterSenderOnlyExpiryUpdate = cache.contextSnapshot(conversationId);
+        addText(sender, 4, "Another shared fixture.", false);
+        var afterSharedInsert = cache.contextSnapshot(conversationId);
+        // The visibility transition is synthetic. Normal send paths set this flag at insert.
+        jdbcTemplate.update("UPDATE messages SET peer_suppressed = TRUE WHERE id = ?", sharedId);
+        var afterEligibilityChange = cache.contextSnapshot(conversationId);
+
+        assertAll(
+                () -> assertThat(afterSenderOnlyInsert).isEqualTo(initial),
+                () -> assertThat(afterSenderOnlyExpiryUpdate).isEqualTo(afterSenderOnlyInsert),
+                () -> assertThat(afterSharedInsert.revision()).isGreaterThan(afterSenderOnlyInsert.revision()),
+                () -> assertThat(afterEligibilityChange.revision()).isGreaterThan(afterSharedInsert.revision()));
+    }
+
+    @Test
+    void exactAndSemanticCacheReadsIgnoreThePreviousSourcePolicy() {
+        jdbcTemplate.update("UPDATE users SET ai_summary_consent = TRUE WHERE id = ?", recipient.getId());
+        var snapshot = cache.contextSnapshot(conversationId);
+        RagMessage shared = index.findMessage(conversationId, sharedId);
+        var answer = new RagQuestionCache.CachedAsk("The shared milestone.",
+                List.of(new RagCitation(sharedId, shared.seq(), shared.content())), "LLM", List.of(sharedId),
+                RagHashes.citationsHash(List.of(shared)), SummaryLanguage.EN, snapshot.revision(), snapshot.expiresAt());
+        var consent = new SummaryConsentRepository.ConsentSnapshot(true, 0);
+        assertThat(cache.saveIfConsentSnapshotMatches(recipient.getId(), consent, conversationId, EMBEDDING_MODEL,
+                "question-fixture", new float[]{1, 0}, answer)).isTrue();
+        assertThat(jdbcTemplate.update("UPDATE rag_ask_cache SET model = ? WHERE conversation_id = ?",
+                RagHashes.sha256("ask-grounding-v5:" + EMBEDDING_MODEL), conversationId)).isEqualTo(1);
+
+        assertAll(
+                () -> assertThat(cache.findExact(conversationId, EMBEDDING_MODEL, "question-fixture")).isEmpty(),
+                () -> assertThat(cache.findCandidates(conversationId, EMBEDDING_MODEL)).isEmpty());
+    }
+
+    private UUID addText(User author, long seq, String content, boolean senderOnly) {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO messages (id, conversation_id, sender_id, client_message_id, type, content, seq, peer_suppressed)
+                VALUES (?, ?, ?, ?, 'TEXT', ?, ?, ?)
+                """, id, conversationId, author.getId(), UUID.randomUUID(), content, seq, senderOnly);
+        return id;
+    }
+
+    private void optOut(User author) {
+        jdbcTemplate.update("INSERT INTO conversation_ai_opt_outs (conversation_id, user_id) VALUES (?, ?)",
+                conversationId, author.getId());
+    }
+}

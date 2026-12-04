@@ -4,6 +4,7 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nimbusds.jose.jwk.RSAKey;
 import org.junit.jupiter.api.Test;
+import org.springframework.security.oauth2.jwt.Jwt;
 import org.springframework.security.oauth2.jwt.JwtDecoder;
 import org.springframework.security.oauth2.jwt.NimbusJwtDecoder;
 
@@ -143,6 +144,21 @@ class GoogleIdTokenVerifierTest {
         });
 
         assertFailed(token, NONCE);
+    }
+
+    @Test
+    void requiresAnExpirationClaim() {
+        Jwt claims = Jwt.withTokenValue("local validation fixture")
+                .header("alg", "RS256")
+                .issuer("https://accounts.google.com")
+                .audience(List.of(GoogleTestKeys.AUDIENCE))
+                .subject(GoogleTestKeys.SUBJECT)
+                .issuedAt(Instant.now().minusSeconds(5))
+                .build();
+
+        var result = GoogleIdTokenValidators.forAudience(GoogleTestKeys.AUDIENCE).validate(claims);
+
+        assertThat(result.hasErrors()).isTrue();
     }
 
     @Test

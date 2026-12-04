@@ -132,9 +132,15 @@ public class GoogleSignInService {
     }
 
     private GoogleSignInResult signInExisting(UserIdentity identity, String deviceLabel) {
-        User user = userRepository.findByIdForUpdate(identity.getUserId())
+        UUID userId = identity.getUserId();
+        User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(GoogleSignInService::notLinked);
-        if (user.getDeletedAt() != null) {
+        // Unlink takes the same user lock and can commit after the initial lookup.
+        if (user.getDeletedAt() != null || identityRepository
+                .findByProviderAndSubject(UserIdentity.PROVIDER_GOOGLE, identity.getSubject())
+                .map(UserIdentity::getUserId)
+                .filter(userId::equals)
+                .isEmpty()) {
             throw notLinked();
         }
         if (user.isSuspended()) {

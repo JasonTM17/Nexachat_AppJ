@@ -11,18 +11,23 @@ import com.nexachat.summary.llm.LlmFallbackProperties;
 import com.nexachat.summary.llm.LlmProperties;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Clock;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.assertj.core.api.SoftAssertions.assertSoftly;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -42,6 +47,7 @@ class RagLlmAnswerServiceFallbackTest {
     private UUID userId;
     private UUID messageId;
     private UUID conversationId;
+    private UUID senderId;
 
     @AfterEach
     void closeResources() {
@@ -355,6 +361,96 @@ class RagLlmAnswerServiceFallbackTest {
         assertThat(messagesOf(primaryBody)).isEqualTo(messagesOf(fallbackBody));
     }
 
+    @ParameterizedTest(name = "revoke caller consent: {0} (otherwise disable author sharing)")
+    @ValueSource(booleans = {true, false})
+    void stopsRetryAndOtherTiersAfterPermissionChanges(boolean revokeConsent) throws Exception {
+        startServers();
+        AtomicBoolean allowed = new AtomicBoolean(true);
+        SummaryConsentRepository consentRepository = mock(SummaryConsentRepository.class);
+        when(consentRepository.isConsented(userId)).thenAnswer(ignored -> !revokeConsent || allowed.get());
+        ConversationAiOptOuts optOuts = mock(ConversationAiOptOuts.class);
+        when(optOuts.optedOutUserIds(conversationId))
+                .thenAnswer(ignored -> revokeConsent || allowed.get() ? Set.of() : Set.of(senderId));
+        service = new RagLlmAnswerService(client, new RagPromptBuilder(new ObjectMapper(), new com.nexachat.summary.llm.Redactor()),
+                new RagOutputValidator(new ObjectMapper()), circuitBreaker, consentRepository, stats, optOuts);
+        primary.handle((exchange, body, authorization) -> {
+            allowed.set(false);
+            FakeOpenAiServer.respond(exchange, 500, "provider fixture unavailable");
+        });
+        fallback.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse("{\"answer\":\"The migration is on March 14.\",\"citations\":[1]}")));
+
+        RagLlmOutcome outcome = detailedAnswer("When is the migration?");
+
+        assertSoftly(softly -> {
+            softly.assertThat(primary.requestCount()).as("initial request only").isEqualTo(1);
+            softly.assertThat(fallback.requestCount()).as("no external fallback").isZero();
+            softly.assertThat(outcome.answer()).isNull();
+            softly.assertThat(outcome.llmAttempted()).isTrue();
+            softly.assertThat(outcome.consentRequired()).isEqualTo(revokeConsent);
+            softly.assertThat(outcome.contextSuppressed()).isEqualTo(!revokeConsent);
+            softly.assertThat(stats.snapshot().llmFailures()).as("policy block is not provider failure").isZero();
+        });
+    }
+
+    @Test
+    void rechecksConsentAfterPromptConstructionAndBeforeFirstSend() throws Exception {
+        startServers();
+        AtomicBoolean allowed = new AtomicBoolean(true);
+        SummaryConsentRepository consentRepository = mock(SummaryConsentRepository.class);
+        when(consentRepository.isConsented(userId)).thenAnswer(ignored -> allowed.get());
+        ObjectMapper mapper = new ObjectMapper();
+        RagPromptBuilder realBuilder = new RagPromptBuilder(mapper, new com.nexachat.summary.llm.Redactor());
+        RagPromptBuilder promptBuilder = mock(RagPromptBuilder.class);
+        when(promptBuilder.build(anyString(), any(SummaryLanguage.class), anyList(), anyList()))
+                .thenAnswer(invocation -> {
+                    RagPrompt prompt = realBuilder.build(invocation.getArgument(0), invocation.getArgument(1),
+                            invocation.getArgument(2), invocation.getArgument(3));
+                    allowed.set(false);
+                    return prompt;
+                });
+        service = new RagLlmAnswerService(client, promptBuilder, new RagOutputValidator(mapper),
+                circuitBreaker, consentRepository, stats);
+        primary.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse("{\"answer\":\"The migration is on March 14.\",\"citations\":[1]}")));
+
+        RagLlmOutcome outcome = detailedAnswer("When is the migration?");
+
+        assertSoftly(softly -> {
+            softly.assertThat(primary.requestCount()).isZero();
+            softly.assertThat(fallback.requestCount()).isZero();
+            softly.assertThat(outcome.llmAttempted()).isFalse();
+            softly.assertThat(outcome.consentRequired()).isTrue();
+            softly.assertThat(outcome.answer()).isNull();
+        });
+    }
+
+    @Test
+    void verifiedHistoryIsRecheckedBeforeProviderRetry() throws Exception {
+        startServers();
+        AtomicBoolean historyCurrent = new AtomicBoolean(true);
+        primary.handle((exchange, body, authorization) -> {
+            historyCurrent.set(false);
+            FakeOpenAiServer.respond(exchange, 503, "fixture unavailable");
+        });
+        fallback.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse("{\"answer\":\"The migration is on March 14.\",\"citations\":[1]}")));
+
+        RagLlmOutcome outcome = service.answerVerifiedHistory(userId, conversationId, "When is the migration?",
+                SummaryLanguage.EN, context(), contextMessages(),
+                List.of(new AskPriorTurn("Which project?", "The migration.")), AskDeadline.start(5_000),
+                historyCurrent::get);
+
+        assertSoftly(softly -> {
+            softly.assertThat(outcome.contextSuppressed()).isTrue();
+            softly.assertThat(outcome.llmAttempted()).isTrue();
+            softly.assertThat(outcome.answer()).isNull();
+            softly.assertThat(primary.requestCount()).isEqualTo(1);
+            softly.assertThat(fallback.requestCount()).isZero();
+            softly.assertThat(stats.snapshot().llmFailures()).isZero();
+        });
+    }
+
     @Test
     void concurrentFallbackCallsAllSucceed() throws Exception {
         startServers();
@@ -474,6 +570,7 @@ class RagLlmAnswerServiceFallbackTest {
         userId = UUID.randomUUID();
         messageId = UUID.randomUUID();
         conversationId = UUID.randomUUID();
+        senderId = UUID.randomUUID();
         rebuildService();
     }
 
@@ -507,7 +604,7 @@ class RagLlmAnswerServiceFallbackTest {
     }
 
     private java.util.Map<UUID, RagMessage> contextMessages() {
-        return java.util.Map.of(messageId, new RagMessage(messageId, conversationId, 1, UUID.randomUUID(),
+        return java.util.Map.of(messageId, new RagMessage(messageId, conversationId, 1, senderId,
                 "User", "The server migration is scheduled for March 14 at 02:00. Call 0912 345 678.",
                 java.time.Instant.EPOCH, null, null));
     }

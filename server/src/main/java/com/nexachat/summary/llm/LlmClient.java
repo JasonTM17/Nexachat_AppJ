@@ -201,9 +201,14 @@ public final class LlmClient {
     }
 
     public LlmCallResult completeTextWithTargetResult(String systemMessage, String userMessage, TargetConfig target) {
+        return completeTextWithTargetResult(systemMessage, userMessage, target, null);
+    }
+
+    public LlmCallResult completeTextWithTargetResult(
+            String systemMessage, String userMessage, TargetConfig target, BooleanSupplier outboundAllowed) {
         Prompt prompt = new Prompt(systemMessage, userMessage, java.util.Map.of(),
                 java.util.Map.of(), java.util.List.of(), com.nexachat.summary.SummaryLanguage.EN);
-        return completeWithTargetResult(prompt, target);
+        return completeWithTargetResult(prompt, target, outboundAllowed);
     }
 
     /**
@@ -239,8 +244,14 @@ public final class LlmClient {
             if (remaining <= 0) {
                 throw timeout();
             }
-            if (outboundAllowed != null && !outboundAllowed.getAsBoolean()) {
-                throw new SummaryProviderException(SummaryFallbackReason.NO_CONSENT);
+            if (outboundAllowed != null) {
+                if (!outboundAllowed.getAsBoolean()) {
+                    throw new SummaryProviderException(SummaryFallbackReason.NO_CONSENT);
+                }
+                remaining = deadline - System.nanoTime();
+                if (remaining <= 0) {
+                    throw timeout();
+                }
             }
             String key = target.apiKey() == null ? "" : target.apiKey().trim();
             if (key.isEmpty()) {

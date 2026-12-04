@@ -18,11 +18,12 @@ import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.Semaphore;
 import java.util.concurrent.TimeUnit;
+import java.util.function.BooleanSupplier;
 
 /**
  * Answer generation through the existing OpenAI-compatible LLM client. The
- * caller's persisted consent is re-checked immediately before the outbound
- * call. Outcomes are typed: a protocol-valid abstention is evidence-based, a
+ * caller's consent and the included authors' sharing settings are re-checked
+ * immediately before each outbound attempt. A protocol-valid abstention is evidence-based, a
  * provider/validation failure is a degradation, and a bulkhead rejection is a
  * retryable capacity result rather than a silent {@code null}.
  *
@@ -136,17 +137,27 @@ public class RagLlmAnswerService {
             Map<UUID, RagMessage> contextMessages,
             List<AskPriorTurn> priorTurns,
             AskDeadline deadline) {
-        return answerDetailed(userId, conversationId, question, language, context, contextMessages, priorTurns, deadline, false);
+        return answerDetailed(userId, conversationId, question, language, context, contextMessages,
+                priorTurns, deadline, false, null);
+    }
+
+    RagLlmOutcome answerVerifiedHistory(UUID userId, UUID conversationId, String question, SummaryLanguage language,
+                                        List<RagContextItem> context, Map<UUID, RagMessage> contextMessages,
+                                        List<AskPriorTurn> priorTurns, AskDeadline deadline, BooleanSupplier historyCurrent) {
+        return answerDetailed(userId, conversationId, question, language, context, contextMessages,
+                priorTurns, deadline, false, historyCurrent);
     }
 
     RagLlmOutcome answerSpeakerQuote(UUID userId, UUID conversationId, String question, SummaryLanguage language,
                                     List<RagContextItem> context, Map<UUID, RagMessage> contextMessages, AskDeadline deadline) {
-        return answerDetailed(userId, conversationId, question, language, context, contextMessages, List.of(), deadline, true);
+        return answerDetailed(userId, conversationId, question, language, context, contextMessages,
+                List.of(), deadline, true, null);
     }
 
     private RagLlmOutcome answerDetailed(UUID userId, UUID conversationId, String question, SummaryLanguage language,
                                          List<RagContextItem> context, Map<UUID, RagMessage> contextMessages,
-                                         List<AskPriorTurn> priorTurns, AskDeadline deadline, boolean speakerQuote) {
+                                         List<AskPriorTurn> priorTurns, AskDeadline deadline, boolean speakerQuote,
+                                         BooleanSupplier historyCurrent) {
         if (!consentRepository.isConsented(userId)) {
             return RagLlmOutcome.providerError(false, true, false, false);
         }
@@ -154,8 +165,8 @@ public class RagLlmAnswerService {
         if (externalContext.isEmpty()) {
             return RagLlmOutcome.providerError(false, false, true, false);
         }
-        // Re-check immediately before the outbound prompt is built: a consent
-        // revocation or an opt-out committed after retrieval must win the race.
+        // Avoid building a prompt after a consent revocation. The outbound
+        // check also runs after the bulkhead wait and before each retry.
         if (!consentRepository.isConsented(userId)) {
             return RagLlmOutcome.providerError(false, true, false, false);
         }
@@ -187,10 +198,26 @@ public class RagLlmAnswerService {
             }
             RagPrompt prompt = speakerQuote ? promptBuilder.buildSpeakerQuote(question, language, externalContext)
                     : promptBuilder.build(question, language, externalContext, priorTurns);
+            BooleanSupplier outboundAllowed = () -> {
+                if (!consentRepository.isConsented(userId)) {
+                    throw new OutboundPermissionChanged(true);
+                }
+                if (!externalContext(conversationId, externalContext, contextMessages).equals(externalContext)) {
+                    throw new OutboundPermissionChanged(false);
+                }
+                if (historyCurrent != null && !historyCurrent.getAsBoolean()) {
+                    throw new OutboundPermissionChanged(false);
+                }
+                if (deadline != null) {
+                    deadline.check();
+                }
+                providerAttempted[0] = true;
+                return true;
+            };
             try {
                 primaryAttempted = primary != null && breakerAllows;
                 TieredCompletion tiered = completeTiers(
-                        prompt, primary, fallback, secondary, breakerAllows, deadline, providerAttempted);
+                        prompt, primary, fallback, secondary, breakerAllows, deadline, outboundAllowed);
                 LlmClient.LlmCallResult completion = tiered.completion();
                 RagOutputValidator.Validation validation = outputValidator.validateDetailed(completion.content(), prompt);
                 // Validate before recording: a primary that answers 200 with an
@@ -221,6 +248,9 @@ public class RagLlmAnswerService {
                         validation.sensitiveContentRedacted());
             } catch (AskDeadlineExceededException deadlineExceeded) {
                 return RagLlmOutcome.providerError(providerAttempted[0], false, false, true);
+            } catch (OutboundPermissionChanged changed) {
+                return RagLlmOutcome.providerError(providerAttempted[0],
+                        changed.consentRequired, !changed.consentRequired, false);
             } catch (RuntimeException exception) {
                 if (primaryAttempted && !breakerRecorded) {
                     circuitBreaker.recordFailure();
@@ -250,7 +280,7 @@ public class RagLlmAnswerService {
             LlmClient.TargetConfig secondary,
             boolean breakerAllows,
             AskDeadline deadline,
-            boolean[] providerAttempted) {
+            BooleanSupplier outboundAllowed) {
         LlmClient.LlmCallResult completion = null;
         RuntimeException failure = null;
         boolean fallbackUsed = false;
@@ -259,25 +289,23 @@ public class RagLlmAnswerService {
 
         if (primary != null && breakerAllows) {
             try {
-                completion = invoke(prompt, primary, deadline, providerAttempted);
+                completion = invoke(prompt, primary, deadline, outboundAllowed);
                 primaryUsed = true;
+            } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
+                throw stop;
             } catch (RuntimeException primaryFailure) {
-                if (primaryFailure instanceof AskDeadlineExceededException deadlineExceeded) {
-                    throw deadlineExceeded;
-                }
                 primaryFailed = true;
                 failure = primaryFailure;
                 if (primaryFailure instanceof SummaryProviderException providerFailure
                         && providerFailure.isRetryable()
                         && fallback != null) {
                     try {
-                        completion = invoke(prompt, fallback, deadline, providerAttempted);
+                        completion = invoke(prompt, fallback, deadline, outboundAllowed);
                         fallbackUsed = true;
                         failure = null;
+                    } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
+                        throw stop;
                     } catch (RuntimeException fallbackFailure) {
-                        if (fallbackFailure instanceof AskDeadlineExceededException deadlineExceeded) {
-                            throw deadlineExceeded;
-                        }
                         completion = null;
                         failure = fallbackFailure;
                     }
@@ -285,12 +313,11 @@ public class RagLlmAnswerService {
             }
         } else if (primary != null && fallback != null) {
             try {
-                completion = invoke(prompt, fallback, deadline, providerAttempted);
+                completion = invoke(prompt, fallback, deadline, outboundAllowed);
                 fallbackUsed = true;
+            } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
+                throw stop;
             } catch (RuntimeException fallbackFailure) {
-                if (fallbackFailure instanceof AskDeadlineExceededException deadlineExceeded) {
-                    throw deadlineExceeded;
-                }
                 completion = null;
                 failure = fallbackFailure;
             }
@@ -298,12 +325,11 @@ public class RagLlmAnswerService {
 
         if (completion == null && secondary != null) {
             try {
-                completion = invoke(prompt, secondary, deadline, providerAttempted);
+                completion = invoke(prompt, secondary, deadline, outboundAllowed);
                 failure = null;
+            } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
+                throw stop;
             } catch (RuntimeException localFailure) {
-                if (localFailure instanceof AskDeadlineExceededException deadlineExceeded) {
-                    throw deadlineExceeded;
-                }
                 failure = localFailure;
             }
         }
@@ -320,11 +346,10 @@ public class RagLlmAnswerService {
             RagPrompt prompt,
             LlmClient.TargetConfig target,
             AskDeadline deadline,
-            boolean[] providerAttempted) {
+            BooleanSupplier outboundAllowed) {
         LlmClient.TargetConfig effective = targetWithinDeadline(target, deadline);
-        providerAttempted[0] = true;
         LlmClient.LlmCallResult result = llmClient.completeTextWithTargetResult(
-                prompt.systemMessage(), prompt.userMessage(), effective);
+                prompt.systemMessage(), prompt.userMessage(), effective, outboundAllowed);
         if (deadline != null) {
             deadline.check();
         }
@@ -385,5 +410,13 @@ public class RagLlmAnswerService {
             boolean fallbackUsed,
             boolean primaryUsed,
             boolean primaryFailed) {
+    }
+
+    private static final class OutboundPermissionChanged extends RuntimeException {
+        private final boolean consentRequired;
+
+        private OutboundPermissionChanged(boolean consentRequired) {
+            this.consentRequired = consentRequired;
+        }
     }
 }

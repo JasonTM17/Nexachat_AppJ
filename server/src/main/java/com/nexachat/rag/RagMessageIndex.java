@@ -34,8 +34,8 @@ public interface RagMessageIndex {
     /** Current message content hash for cache validation; absent when deleted or opted out. */
     Map<UUID, String> loadMessageContentHashes(Collection<UUID> messageIds);
 
-    /** Ids whose author opted out in the message's own conversation. */
-    Set<UUID> optedOutMessageIds(Collection<UUID> messageIds);
+    /** Sender-only or opted-out IDs that cannot be embedded for shared retrieval. */
+    Set<UUID> excludedEmbeddingMessageIds(Collection<UUID> messageIds);
 
     /**
      * Recent eligible messages created at or after {@code admittedFrom}; null means no bound.

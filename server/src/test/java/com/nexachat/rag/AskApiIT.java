@@ -4,6 +4,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.auth.JwtService;
 import com.nexachat.conversation.Conversation;
+import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.message.MessageService;
 import com.nexachat.message.dto.SendMessageRequest;
@@ -100,6 +101,8 @@ class AskApiIT {
     private UserRepository userRepository;
     @Autowired
     private ConversationRepository conversationRepository;
+    @Autowired
+    private ConversationMemberRepository memberRepository;
     @Autowired
     private JwtService jwtService;
     @Autowired
@@ -296,7 +299,7 @@ class AskApiIT {
         TestMessage first = addMessage(peer.getId(), firstClaim);
         addMessage(peer.getId(), "The Juniper hall can seat 62 people.");
         String question = "How many people can the Juniper hall seat?";
-        String key = RagHashes.questionHash(AskService.hashInput(question, List.of()));
+        String key = RagHashes.questionHash(AskService.hashInput(question));
         LocalLexicalEmbedding embedding = new LocalLexicalEmbedding();
         RagQuestionCache.ContextSnapshot context = questionCache.contextSnapshot(conversationId);
         String citedHash = RagHashes.combineHashes(Map.of(
@@ -573,7 +576,13 @@ class AskApiIT {
         boolean revocationFinishedWhileWriteBlocked = false;
         try {
             responseWrite = executor.submit(() -> {
-                responseWriter.write(caller.getId(), new AskExecution(snapshot, answer), response);
+                var context = questionCache.contextSnapshot(conversationId);
+                var scope = new AskHistoryReceiptCodec.Scope(caller.getId(), conversationId,
+                        memberRepository.findJoinedAt(conversationId, caller.getId()).orElseThrow(), context, snapshot);
+                var publication = new AskExecution.Publication(scope, "When is the migration?",
+                        AskHistoryService.VerifiedHistory.NONE);
+                responseWriter.write(caller.getId(),
+                        new AskExecution(snapshot, answer, conversationId, context, null, publication), response);
                 return null;
             });
             assertThat(responseWriteEntered.await(30, TimeUnit.SECONDS)).isTrue();

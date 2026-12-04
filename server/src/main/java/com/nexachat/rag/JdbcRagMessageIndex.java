@@ -33,6 +33,7 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
             JOIN users u ON u.id = m.sender_id
             WHERE m.conversation_id = ?
               AND m.type = 'TEXT'
+              AND NOT m.peer_suppressed
               AND m.deleted_at IS NULL
               AND (m.expires_at IS NULL OR m.expires_at > now())
               AND m.content IS NOT NULL
@@ -49,6 +50,7 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
             FROM messages m
             WHERE m.conversation_id = ?
               AND m.type = 'TEXT'
+              AND NOT m.peer_suppressed
               AND m.deleted_at IS NULL
               AND (m.expires_at IS NULL OR m.expires_at > now())
               AND m.content IS NOT NULL
@@ -290,6 +292,7 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
                 JOIN users u ON u.id = m.sender_id
                 LEFT JOIN message_embeddings e ON e.message_id = m.id AND e.model = ?
                 WHERE m.type = 'TEXT'
+                  AND NOT m.peer_suppressed
                   AND m.deleted_at IS NULL
                   AND (m.expires_at IS NULL OR m.expires_at > now())
                   AND m.content IS NOT NULL
@@ -315,6 +318,7 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
         String sql = """
                 SELECT m.id, m.content, m.edited_at FROM messages m
                 WHERE m.deleted_at IS NULL AND m.content IS NOT NULL
+                  AND NOT m.peer_suppressed
                   AND (m.expires_at IS NULL OR m.expires_at > now())
                   AND m.encryption IS NULL AND m.id = ANY(?)
                   AND NOT EXISTS (
@@ -339,16 +343,18 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
     }
 
     @Override
-    public Set<UUID> optedOutMessageIds(Collection<UUID> messageIds) {
+    public Set<UUID> excludedEmbeddingMessageIds(Collection<UUID> messageIds) {
         if (messageIds == null || messageIds.isEmpty()) {
             return Set.of();
         }
         String sql = """
                 SELECT m.id FROM messages m
-                JOIN conversation_ai_opt_outs o
-                  ON o.conversation_id = m.conversation_id
-                 AND o.user_id = m.sender_id
                 WHERE m.id = ANY(?)
+                  AND (m.peer_suppressed OR EXISTS (
+                      SELECT 1 FROM conversation_ai_opt_outs o
+                      WHERE o.conversation_id = m.conversation_id
+                        AND o.user_id = m.sender_id
+                  ))
                 """;
         List<UUID> ids = jdbcTemplate.query(sql,
                 statement -> statement.setArray(1, uuidArray(statement, messageIds)),

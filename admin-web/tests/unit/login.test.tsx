@@ -1,11 +1,11 @@
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import LoginPage from '../../src/pages/LoginPage';
 import { I18nProvider } from '../../src/i18n';
 import { SessionProvider } from '../../src/auth';
-import { ApiException } from '../../src/api';
+import { ApiException, tokenStore } from '../../src/api';
 
 vi.mock('../../src/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/api')>();
@@ -99,6 +99,23 @@ describe('LoginPage', () => {
     );
     // the flag is consumed, not shown again on the next visit
     expect(sessionStorage.getItem('admin.sessionExpired')).toBeNull();
+  });
+
+  it('leaves a replacement session intact when the old profile lookup fails', async () => {
+    let failLookup!: (reason: ApiException) => void;
+    vi.mocked(api).mockReturnValueOnce(new Promise((_resolve, reject) => {
+      failLookup = reject;
+    }));
+    tokenStore.set('session-a', 'refresh-a');
+    renderLogin();
+
+    tokenStore.set('session-b', 'refresh-b');
+    await act(async () => {
+      failLookup(new ApiException(403, 'FORBIDDEN', 'Fixture profile unavailable'));
+    });
+
+    expect(tokenStore.access).toBe('session-b');
+    expect(tokenStore.refresh).toBe('refresh-b');
   });
 
   it('escapes user input — phone typed stays a value, never HTML', async () => {

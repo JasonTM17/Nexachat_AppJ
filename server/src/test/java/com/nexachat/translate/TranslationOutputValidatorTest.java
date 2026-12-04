@@ -3,6 +3,8 @@ package com.nexachat.translate;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.summary.llm.Redactor;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import java.time.Instant;
 import java.util.List;
@@ -44,6 +46,18 @@ class TranslationOutputValidatorTest {
                 prompt, "xin chào", TranslationLanguage.EN)).isNull();
         assertThat(validator.validate("", prompt, "xin chào", TranslationLanguage.EN)).isNull();
         assertThat(validator.validate(null, prompt, "xin chào", TranslationLanguage.EN)).isNull();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "{\"text\":\"hello\",\"source_lang\":\"vi\"} {}",
+            "{\"text\":\"hello there\",\"text\":\"hello\",\"source_lang\":\"vi\"}",
+            "{\"text\":\"hello\",\"source_lang\":\"vi\",\"metadata\":{}}"
+    })
+    void rejectsAmbiguousOrUnexpectedProviderResponse(String completion) {
+        String source = "xin chào";
+        TranslationLanguage target = TranslationLanguage.EN;
+        assertThat(validator.validate(completion, prompt(source, target), source, target)).isNull();
     }
 
     @Test

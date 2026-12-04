@@ -11,7 +11,10 @@ final class SummaryErrorMapper {
     }
 
     static SummaryError fromHttp(int status, String errorBody, boolean localOnly) {
-        String code = ErrorResponse.errorCodeOf(errorBody);
+        return fromHttpCode(status, ErrorResponse.errorCodeOf(errorBody), localOnly);
+    }
+
+    static SummaryError fromHttpCode(int status, String code, boolean localOnly) {
         if (status == 429 || "RATE_LIMITED".equals(code)) {
             return SummaryError.RATE_LIMITED;
         }
