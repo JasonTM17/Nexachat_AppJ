@@ -303,6 +303,30 @@ class RedactionTest(unittest.TestCase):
         self.assertEqual(journeys.redact({"api_error_type": journeys._safe_api_error_type(body)})["api_error_type"], "RECALL_WINDOW_EXPIRED")
         self.assertIsNone(journeys._safe_api_error_type({"error": {"code": "123456"}}))
 
+    def test_expect_status_uses_same_error_type_allowlist_as_transcript(self):
+        fixtures = [
+            ({"error": {"code": "RECALL_WINDOW_EXPIRED"}}, " (RECALL_WINDOW_EXPIRED)"),
+            ({"error": {"code": "UNLISTED_TEST_MARKER"}}, ""),
+            ({"error": {"code": "123456"}}, ""),
+            ({"error": "malformed"}, ""),
+            ([], ""),
+            (None, ""),
+        ]
+        for index, (body, suffix) in enumerate(fixtures):
+            with self.subTest(fixture_index=index):
+                response = Response(409, {}, json.dumps(body).encode())
+                with self.assertRaises(journeys.ProductFailure) as caught:
+                    journeys._expect_status(response, {204}, "fixture request")
+                # Compare without exposing unknown values in assertion output.
+                expected = "fixture request returned HTTP 409" + suffix
+                self.assertTrue(str(caught.exception) == expected,
+                                "unexpected unallowlisted or malformed error-code suffix")
+
+    def test_expect_status_does_not_parse_success_response(self):
+        response = mock.Mock(status=204)
+        journeys._expect_status(response, {204}, "fixture request")
+        response.json.assert_not_called()
+
     def test_reminder_clock_uses_explicit_db_fixture_bindings(self):
         with mock.patch.dict(os.environ, {
             "NEXACHAT_E2E_DB_CONTAINER": "nexachat-audit-fixture-db-1",
