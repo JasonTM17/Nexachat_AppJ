@@ -192,6 +192,35 @@ For a legacy browser request with an expired bearer, the server may clear the
 cookie while returning 401. When revocation is unconfirmed, the UI reports
 local sign-out and the lack of server confirmation.
 
+#### Protected browser sessions
+
+`NEXACHAT_SOCIAL_PROTECTED_COOKIE_ISSUANCE` defaults to `false`. When enabled,
+fresh login, registration or Google sign-in can opt in over HTTPS with both
+`X-NexaChat-Social-Client: web` and `X-NexaChat-Social-Session: protected`.
+Successful protected authentication omits `refreshToken` from JSON and sets
+`__Secure-nexachat_social_rt_v2` with `Secure`, `HttpOnly`, `SameSite=Strict`,
+`Path=/api/social/v1/session` and no `Domain`. The response expires the legacy
+cookie separately. A fresh legacy sign-in replaces any protected cookie.
+
+Refresh, restore and logout select the protected session from its cookie and
+continue to require HTTPS and the web client marker. The issuance header and
+switch apply to fresh authentication only. An already issued protected cookie
+keeps its mode when those requests omit the header or new issuance is disabled.
+Protected refresh and restore omit the credential even when replay returns an
+existing rotation. If the protected cookie is rejected as invalid, refresh or
+restore expires both cookie names without using a legacy cookie. An explicit body
+credential or duplicate protected cookies on a protected request are rejected.
+An authenticated logout expires both names after the server confirms ownership.
+An expired bearer receives 401 with the protected cookie intact.
+
+Legacy and Android clients keep their existing refresh contract. Before enabling
+issuance, verify the compatible web client against the HTTPS proxy and verify that
+both `Set-Cookie` fields reach the browser independently. Existing legacy sessions
+remain legacy until a fresh authentication. For rollback, disable issuance while
+keeping support for issued protected cookies until those sessions expire or end.
+The browser needs a verified sign-out flow for an expired bearer before opt-in
+is enabled for users.
+
 ### Posts
 
 ```sh

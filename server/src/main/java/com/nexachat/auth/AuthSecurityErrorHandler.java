@@ -43,7 +43,8 @@ public class AuthSecurityErrorHandler implements AuthenticationEntryPoint, Acces
             if ("POST".equalsIgnoreCase(request.getMethod())
                     && "/api/social/v1/session/logout".equals(request.getRequestURI())
                     && SocialSessionController.CLIENT_HEADER_VALUE.equals(
-                            request.getHeader(SocialSessionController.CLIENT_HEADER))) {
+                            request.getHeader(SocialSessionController.CLIENT_HEADER))
+                    && !SocialSessionController.hasProtectedRefreshCookie(request)) {
                 response.setHeader(HttpHeaders.SET_COOKIE, SocialSessionController.clearRefreshCookieHeader(request));
             }
             write(response, HttpServletResponse.SC_UNAUTHORIZED,
