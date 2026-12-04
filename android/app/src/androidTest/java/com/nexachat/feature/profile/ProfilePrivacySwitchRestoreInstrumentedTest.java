@@ -31,6 +31,7 @@ import java.lang.reflect.Field;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import okhttp3.MediaType;
@@ -255,7 +256,7 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
             ActivityScenario<MainActivity> scenario, ProfileFragment fragment) {
         AtomicReference<Long> generations = new AtomicReference<>();
         scenario.onActivity(activity -> generations.set(
-                readLongField(consentRepository(fragment), "generation")));
+                readAtomicLongField(consentRepository(fragment), "generation")));
         return generations.get();
     }
 
@@ -354,11 +355,11 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
         }
     }
 
-    private static long readLongField(Object target, String name) {
+    private static long readAtomicLongField(Object target, String name) {
         try {
             Field field = findField(target.getClass(), name);
             field.setAccessible(true);
-            return field.getLong(target);
+            return ((AtomicLong) field.get(target)).get();
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError(failure);
         }
