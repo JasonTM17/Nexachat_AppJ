@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 import sys
 import unittest
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
+from unittest import mock
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import admin_streak_e2e as journey  # noqa: E402
@@ -32,6 +35,7 @@ class ArgsTest(unittest.TestCase):
         self.assertEqual(args.base_url, "http://127.0.0.1:8094")
         self.assertFalse(args.list)
         self.assertEqual(args.only, "")
+        self.assertFalse(args.disposable_fixture)
 
     def test_flags(self):
         args = journey.parse_args(["--base-url", "http://x:1", "--list", "--only", "a,b"])
@@ -129,6 +133,25 @@ class StreakHelpersTest(unittest.TestCase):
 
 
 class BuiltinRuleDisableTest(unittest.TestCase):
+    def test_default_cli_reports_mutating_scenario_separately_without_requests(self):
+        name = "admin_builtin_rule_disable_restore"
+        client = mock.Mock()
+        with mock.patch.object(journey, "Client", return_value=client), \
+                redirect_stdout(StringIO()) as output:
+            self.assertEqual(journey.main(["--only", name]), 0)
+        self.assertIn(f"NOT_RUN {name}:", output.getvalue())
+        self.assertEqual(client.mock_calls, [])
+
+    def test_opt_in_rejects_non_loopback_targets_before_any_request(self):
+        for url in ("https://remote.example", "http://127.0.0.1.example:8094",
+                    "http://localhost@remote.example", "http://[invalid"):
+            with self.subTest(url=url):
+                client = mock.Mock(base_url=url)
+                ctx = journey.Context(client, disposable_fixture=True)
+                with self.assertRaises(E2EFailure):
+                    journey.scenario_builtin_rule_disable_restore(ctx)
+                self.assertEqual(client.mock_calls, [])
+
     def test_delete_disables_and_finally_restores_builtin(self):
         self.exercise()
 
@@ -137,6 +160,8 @@ class BuiltinRuleDisableTest(unittest.TestCase):
 
     def exercise(self, rename_status=400):
         class Client:
+            base_url = "http://127.0.0.1:8094"
+
             def __init__(self):
                 self.enabled = True
                 self.calls = []
@@ -159,16 +184,16 @@ class BuiltinRuleDisableTest(unittest.TestCase):
                 return Response(200, {}, json.dumps({"enabled": self.enabled}).encode())
 
         client = Client()
-        ctx = journey.Context(client)
+        ctx = journey.Context(client, disposable_fixture=True)
         ctx.admin_token = lambda: "admin-fixture"
-        rule = {"id": "r1", "builtIn": True, "enabled": True}
         if rename_status == 400:
-            journey.verify_builtin_delete_and_restore(ctx, "admin-fixture", rule)
+            journey.scenario_builtin_rule_disable_restore(ctx)
         else:
             with self.assertRaises(E2EFailure):
-                journey.verify_builtin_delete_and_restore(ctx, "admin-fixture", rule)
+                journey.scenario_builtin_rule_disable_restore(ctx)
         self.assertTrue(client.enabled)
         self.assertEqual(client.calls, [
+            ("GET", "/api/v1/admin/rules"),
             ("DELETE", "/api/v1/admin/rules/r1"), ("GET", "/api/v1/admin/rules"),
             ("PATCH", {"name": "renamed"}), ("PATCH", {"enabled": True})])
 

@@ -42,6 +42,15 @@ python tools/e2e/perf_e2e.py             # ~2 min: 550-message corpus + latency
 python tools/e2e/summary/summary_e2e.py    # AI summary API (fixture +849000003xx)
 ```
 
+The admin journey reports `admin_builtin_rule_disable_restore` separately because
+the scenario temporarily changes a server-wide alert rule. It runs only when
+you explicitly confirm a disposable loopback backend.
+
+```bash
+python tools/e2e/journeys/admin_streak_e2e.py --base-url http://127.0.0.1:8094 \
+    --only admin_builtin_rule_disable_restore --disposable-fixture
+```
+
 ### Call media E2E (real WebRTC)
 
 `calls/call_e2e.py` verifies the signaling contract only. `calls/call_media_e2e.py`
