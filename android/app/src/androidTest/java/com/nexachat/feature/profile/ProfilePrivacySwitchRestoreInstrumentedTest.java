@@ -6,11 +6,13 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.UiAutomation;
 import android.content.Context;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.CompoundButton;
 import androidx.fragment.app.Fragment;
 import androidx.navigation.fragment.NavHostFragment;
@@ -135,6 +137,8 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
             assertEquals("Disabling consent issues exactly one consent update",
                     consentBefore + 1, consentGenerations(scenario, profile));
             awaitSwitchState(scenario, profile, R.id.aiSummaryConsent, false);
+            await("disabling consent did not complete",
+                    () -> readField(fixtureRepository, "activeCall") == null, SETTLE_MS);
 
             clickRow(scenario, profile, R.id.aiConsentRow);
             assertConsentDialogShown();
@@ -345,16 +349,46 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
     }
 
     private static boolean consentDialogShowing() {
-        AccessibilityNodeInfo root = uiAutomation().getRootInActiveWindow();
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String title = context.getString(R.string.dialog_ai_consent_title);
+        UiAutomation automation = uiAutomation();
+        AccessibilityServiceInfo service = automation.getServiceInfo();
+        if ((service.flags & AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) == 0) {
+            service.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+            automation.setServiceInfo(service);
+        }
+        for (AccessibilityWindowInfo window : automation.getWindows()) {
+            if (window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION
+                    && windowHasDialogTitle(window.getRoot(), title, context.getPackageName())) {
+                return true;
+            }
+        }
+        return windowHasDialogTitle(automation.getRootInActiveWindow(), title, context.getPackageName());
+    }
+
+    private static boolean windowHasDialogTitle(AccessibilityNodeInfo root, String title, String packageName) {
         if (root == null) {
             return false;
         }
-        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        List<AccessibilityNodeInfo> matches = root.findAccessibilityNodeInfosByText(
-                context.getString(R.string.dialog_ai_consent_title));
-        boolean found = matches != null && !matches.isEmpty();
-        root.recycle();
-        return found;
+        try {
+            CharSequence owner = root.getPackageName();
+            if (owner == null || !packageName.contentEquals(owner)) {
+                return false;
+            }
+            List<AccessibilityNodeInfo> matches = root.findAccessibilityNodeInfosByText(title);
+            if (matches == null) {
+                return false;
+            }
+            boolean found = false;
+            for (AccessibilityNodeInfo match : matches) {
+                found |= match.isVisibleToUser() && match.getText() != null
+                        && title.contentEquals(match.getText());
+                match.recycle();
+            }
+            return found;
+        } finally {
+            root.recycle();
+        }
     }
 
     private static UiAutomation uiAutomation() {
