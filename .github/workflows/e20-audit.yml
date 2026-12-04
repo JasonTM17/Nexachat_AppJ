@@ -1,0 +1,182 @@
+name: NexaChat E20 Independent Experiments
+on:
+  push:
+    branches: [audit/e20-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: nexa-e20-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  runtime:
+    name: E01-E12 / sustained isolated runtime
+    runs-on: ubuntu-24.04
+    timeout-minutes: 145
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build once and execute 12 sustained measurement windows
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/nexa-e20"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source-sha.txt"
+          python3 -m venv "$RUNNER_TEMP/ops-venv"
+          source "$RUNNER_TEMP/ops-venv/bin/activate"
+          pip install websocket-client==1.8.0
+          docker build -t nexa-e20:"$GITHUB_SHA" server 2>&1 | tee "$out/build.log"
+          image=$(docker image inspect --format '{{.Id}}' nexa-e20:"$GITHUB_SHA")
+          printf '%s\n' "$image" > "$out/image-id.txt"
+          java_opts=$(python -c 'import sys; from pathlib import Path; sys.path.insert(0,"tools/e2e/perf"); from reconnect_workload import render_java_opts; print(render_java_opts(Path("render.yaml")))')
+          net=nexa-e20-${GITHUB_RUN_ID}
+          app=$net-app
+          db=$net-db
+          docker network create "$net"
+          cleanup() {
+            docker rm -f -v "$app" "$db" >/dev/null 2>&1 || true
+          }
+          trap 'cleanup; docker network rm "$net" >/dev/null 2>&1 || true' EXIT
+          docker run -d --name "$db" --network "$net" --network-alias db \
+            -e POSTGRES_USER=nexachat -e POSTGRES_PASSWORD=isolated-ci-only \
+            -e POSTGRES_DB=nexachat_l1 \
+            postgres:16-alpine@sha256:ac838714b7d794185a866e5a6b479b954e7d8a070568aa0acac6fe07c3070bf5 \
+            -c shared_preload_libraries=pg_stat_statements
+          for n in $(seq 1 90); do
+            if docker exec "$db" pg_isready -U nexachat -d nexachat_l1 -h localhost >/dev/null; then break; fi
+            sleep 2
+          done
+          docker exec "$db" pg_isready -U nexachat -d nexachat_l1 -h localhost
+          docker exec "$db" psql -U nexachat -d nexachat_l1 -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
+          docker run -d --name "$app" --network "$net" --cpus=0.1 --memory=512m --memory-swap=512m \
+            -p 127.0.0.1:18093:8080 \
+            -e JAVA_OPTS="$java_opts" -e SPRING_PROFILES_ACTIVE=prod,render,json-logs \
+            -e SERVER_TOMCAT_THREADS_MAX=20 \
+            -e DATABASE_URL=jdbc:postgresql://db:5432/nexachat_l1 \
+            -e DATABASE_USER=nexachat -e DATABASE_PASSWORD=isolated-ci-only \
+            -e JWT_SECRET=isolated-ci-only-0000000000000000000000000000000000000000000000 \
+            -e NEXACHAT_REFRESH_REPLAY_KEY=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= \
+            -e STORAGE_ROOT=/app/data/uploads -e NEXACHAT_STORAGE_PROVIDER=local \
+            -e NEXACHAT_SUMMARY_LLM_ENABLED=false -e NEXACHAT_SUMMARY_LOCAL_LLM_ENABLED=false \
+            -e FCM_ENABLED=false "$image"
+          docker inspect --format 'CPU={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}} swap={{.HostConfig.MemorySwap}} image={{.Image}}' "$app" > "$out/container-limits.txt"
+          printf 'http_threads_max=%s\nhikari_max=5\n' 20 > "$out/variant.txt"
+          start=$(date +%s)
+          for n in $(seq 1 240); do
+            if curl --max-time 3 -fsS http://127.0.0.1:18093/actuator/health/readiness > "$out/readiness.json"; then break; fi
+            if [[ $(docker inspect --format '{{.State.Running}}' "$app") != true ]]; then exit 1; fi
+            sleep 2
+          done
+          curl --max-time 5 -fsS http://127.0.0.1:18093/actuator/health/readiness > "$out/readiness.json"
+          echo "$(($(date +%s)-start))" > "$out/startup-seconds.txt"
+          docker exec -i "$db" psql -U nexachat -d nexachat_l1 -v ON_ERROR_STOP=1 < demo/seed.sql > "$out/seed.log"
+          set +e
+          timeout --signal=TERM --kill-after=20s 135m python -u tools/e2e/perf/e20_probe.py runtime --app "$app" --db "$db" --out "$out" --seconds 630 2>&1 | tee "$out/workload.log"
+          rc=${PIPESTATUS[0]}
+          set -e
+          echo "$rc" > "$out/runtime-exit.txt"
+          docker logs "$app" > "$out/server.log" 2>&1 || true
+          docker logs "$db" > "$out/postgres.log" 2>&1 || true
+          exit "$rc"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-e20-runtime
+          path: ${{ runner.temp }}/nexa-e20/
+          retention-days: 7
+          if-no-files-found: warn
+  guard:
+    name: E${{ matrix.id }} / ${{ matrix.test }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        include:
+          - {id: 13, test: SyncCursorCompatibilityIT, kind: it}
+          - {id: 14, test: SyncMembershipCursorIT, kind: it}
+          - {id: 15, test: SyncLockOrderIT, kind: it}
+          - {id: 16, test: SyncMutationPagingIT, kind: it}
+          - {id: 17, test: ReactionDeltaIdempotencyIT, kind: it}
+          - {id: 18, test: StompRevocationRaceTest, kind: unit}
+          - {id: 19, test: MessageRateLimitFlowIT, kind: it}
+          - {id: 20, test: InboxAdmissionScopeIT, kind: it}
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: nexachat
+          POSTGRES_USER: nexachat
+          POSTGRES_PASSWORD: nexachat-ci-password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U nexachat -d nexachat"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Execute exact test class and verify JUnit evidence
+        shell: bash
+        env:
+          IT_DB_URL: jdbc:postgresql://localhost:5432/nexachat
+          IT_DB_USER: nexachat
+          IT_DB_PASSWORD: nexachat-ci-password
+          E20_ID: ${{ matrix.id }}
+          TEST_CLASS: ${{ matrix.test }}
+          TEST_KIND: ${{ matrix.kind }}
+        run: |
+          set -uo pipefail
+          out="$RUNNER_TEMP/guard"
+          mkdir -p "$out"
+          cd server
+          if [[ "$TEST_KIND" == unit ]]; then
+            timeout 25m mvn -B "-Dtest=$TEST_CLASS" test 2>&1 | tee "$out/maven.log"
+            rc=${PIPESTATUS[0]}
+          else
+            timeout 25m mvn -B "-Dit.test=$TEST_CLASS" test-compile failsafe:integration-test failsafe:verify 2>&1 | tee "$out/maven.log"
+            rc=${PIPESTATUS[0]}
+          fi
+          cd ..
+          find server/target -name "TEST-*$TEST_CLASS.xml" -exec cp {} "$out/" \; || true
+          python3 tools/e2e/perf/e20_probe.py guard --index "$E20_ID" --exit "$rc" --out "$out"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-e20-guard-${{ matrix.id }}
+          path: ${{ runner.temp }}/guard/
+          retention-days: 7
+          if-no-files-found: warn
+  summary:
+    name: E20 evidence gate / optimization map
+    needs: [runtime, guard]
+    if: always()
+    runs-on: ubuntu-24.04
+    timeout-minutes: 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        continue-on-error: true
+        with:
+          pattern: nexa-e20-*
+          path: ${{ runner.temp }}/e20-all
+      - name: Aggregate exactly 20 rows (missing or interrupted is not PASS)
+        run: python3 tools/e2e/perf/e20_probe.py aggregate --out "$RUNNER_TEMP/e20-all"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-e20-summary
+          path: |
+            ${{ runner.temp }}/e20-all/summary.json
+            ${{ runner.temp }}/e20-all/summary.md
+          retention-days: 7
+          if-no-files-found: warn
