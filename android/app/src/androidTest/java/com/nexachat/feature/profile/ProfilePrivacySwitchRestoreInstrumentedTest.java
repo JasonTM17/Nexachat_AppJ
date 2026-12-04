@@ -254,11 +254,9 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
     /** The repository bumps its generation once per refresh and once per consent update. */
     private static long consentGenerations(
             ActivityScenario<MainActivity> scenario, ProfileFragment fragment) {
-        AtomicLong generations = new AtomicLong();
-        scenario.onActivity(activity -> {
-            AtomicLong generation = readField(consentRepository(fragment), "generation");
-            generations.set(generation.get());
-        });
+        AtomicReference<Long> generations = new AtomicReference<>();
+        scenario.onActivity(activity -> generations.set(
+                readAtomicLongField(consentRepository(fragment), "generation")));
         return generations.get();
     }
 
@@ -352,6 +350,16 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
             Field field = findField(target.getClass(), name);
             field.setAccessible(true);
             return (T) field.get(target);
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
+    private static long readAtomicLongField(Object target, String name) {
+        try {
+            Field field = findField(target.getClass(), name);
+            field.setAccessible(true);
+            return ((AtomicLong) field.get(target)).get();
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError(failure);
         }
