@@ -15,7 +15,7 @@ concurrency:
 
 jobs:
   api36-device-regression:
-    runs-on: ubuntu-latest
+    runs-on: ubuntu-24.04
     timeout-minutes: 45
     steps:
       - name: Checkout exact audit revision
@@ -41,16 +41,49 @@ jobs:
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
           python3 -m unittest tools.e2e.device.test_verify_cloud_instrumentation
           cp tools/e2e/device/cloud_expected_tests.json "$RUNNER_TEMP/nexa-device/expected-tests.json"
+      - name: Resolve Android SDK and export tool paths
+        shell: bash
+        run: |
+          set -euo pipefail
+          sdk_root=""
+          sdk_bin=""
+          for root in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" /usr/local/lib/android/sdk; do
+            [[ -n "$root" && -d "$root/cmdline-tools" ]] || continue
+            for bin in "$root/cmdline-tools/latest/bin" "$root"/cmdline-tools/*/bin; do
+              if [[ -x "$bin/sdkmanager" && -x "$bin/avdmanager" ]]; then
+                sdk_root="$root"
+                sdk_bin="$bin"
+                break 2
+              fi
+            done
+          done
+          if [[ -z "$sdk_bin" ]]; then
+            echo "::error::Android command-line tools missing in documented SDK directories"
+            exit 127
+          fi
+          export ANDROID_HOME="$sdk_root" ANDROID_SDK_ROOT="$sdk_root"
+          export PATH="$sdk_bin:$sdk_root/platform-tools:$sdk_root/emulator:$PATH"
+          {
+            printf 'ANDROID_HOME=%s\n' "$sdk_root"
+            printf 'ANDROID_SDK_ROOT=%s\n' "$sdk_root"
+            printf 'ANDROID_SDK_BIN=%s\n' "$sdk_bin"
+          } >> "$GITHUB_ENV"
+          printf '%s\n' "$sdk_bin" "$sdk_root/platform-tools" "$sdk_root/emulator" >> "$GITHUB_PATH"
+          printf 'SDK root: %s\nSDK tools: %s\n' "$sdk_root" "$sdk_bin"
+          "$sdk_bin/sdkmanager" --version
       - name: Prepare Android SDK and hardware acceleration
         shell: bash
         run: |
           set -euo pipefail
-          test -e /dev/kvm
+          test -e /dev/kvm || { echo "::error::KVM unavailable on runner"; exit 1; }
           sudo chmod 0666 /dev/kvm
-          sdkmanager --licenses < <(yes) >/dev/null
-          sdkmanager --install "platform-tools" "emulator" "platforms;android-36" "system-images;android-36;google_apis;x86_64"
+          "$ANDROID_SDK_BIN/sdkmanager" --sdk_root="$ANDROID_HOME" --licenses < <(yes 2>/dev/null) >/dev/null
+          "$ANDROID_SDK_BIN/sdkmanager" --sdk_root="$ANDROID_HOME" --install "platform-tools" "emulator" "platforms;android-36" "system-images;android-36;google_apis;x86_64"
+          test -x "$ANDROID_HOME/platform-tools/adb"
+          test -x "$ANDROID_HOME/emulator/emulator"
+          "$ANDROID_HOME/platform-tools/adb" version
           "$ANDROID_HOME/emulator/emulator" -accel-check
-          echo no | avdmanager create avd --force --name nexa-api36-audit --package "system-images;android-36;google_apis;x86_64"
+          "$ANDROID_SDK_BIN/avdmanager" create avd --force --name nexa-api36-audit --package "system-images;android-36;google_apis;x86_64" <<< no
       - name: Build both APKs from this exact checkout
         shell: bash
         working-directory: android
