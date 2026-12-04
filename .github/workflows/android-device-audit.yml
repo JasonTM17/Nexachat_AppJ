@@ -43,7 +43,7 @@ jobs:
 
   build:
     runs-on: ubuntu-24.04
-    timeout-minutes: 25
+    timeout-minutes: 35
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -58,6 +58,26 @@ jobs:
             android/gradle/wrapper/gradle-wrapper.properties
             android/build.gradle
             android/app/build.gradle
+      - name: Restore dedicated verified dependency cache
+        if: contains(github.event.head_commit.message, '[cacheverify]')
+        id: instrumentation-cache
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/nexa-gradle-deps
+          key: nexa-android-instrumentation-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/settings.gradle', 'android/build.gradle', 'android/app/build.gradle', 'android/gradle.properties', 'android/**/gradle.lockfile', 'android/gradle/verification-metadata.xml') }}
+      - name: Import dependency cache without copying locks
+        if: contains(github.event.head_commit.message, '[cacheverify]')
+        run: |
+          set -euo pipefail
+          source_dir="$RUNNER_TEMP/nexa-gradle-deps/modules-2"
+          mkdir -p "$HOME/.gradle/caches/modules-2"
+          if [[ -d "$source_dir" ]]; then
+            rsync -a --exclude='*.lock' --exclude='gc.properties' "$source_dir/" "$HOME/.gradle/caches/modules-2/"
+          fi
+          if [[ -d "$RUNNER_TEMP/nexa-gradle-deps/wrapper/dists" ]]; then
+            mkdir -p "$HOME/.gradle/wrapper/dists"
+            rsync -a --exclude='*.lock' --exclude='*.lck' --exclude='*.part' "$RUNNER_TEMP/nexa-gradle-deps/wrapper/dists/" "$HOME/.gradle/wrapper/dists/"
+          fi
       - name: Prepare SDK only (no emulator or KVM)
         run: |
           set -euo pipefail
@@ -82,12 +102,40 @@ jobs:
         working-directory: android
         env:
           NEXA_VISUAL_003: ${{ contains(github.event.head_commit.message, '[visual003]') }}
+          NEXA_CACHE_VERIFY: ${{ contains(github.event.head_commit.message, '[cacheverify]') }}
+          NEXA_CACHE_HIT: ${{ steps.instrumentation-cache.outputs.cache-hit }}
         run: |
           set -euo pipefail
           # No staging/prod credentials, no real users, no Firebase app configuration.
           test ! -e app/google-services.json
           args=(:app:assembleDebug :app:assembleDebugAndroidTest -PapiBaseUrl=http://127.0.0.1:9 -PfirebaseRealtimeEnabled=false -PfirebaseCallStatusEnabled=false --no-daemon --max-workers=2)
-          if [[ "$NEXA_VISUAL_003" == true ]]; then
+          if [[ "$NEXA_CACHE_VERIFY" == true ]]; then
+            # Separate cache-generation stage. No Test Lab access here.
+            # Missing dependency is the only reason to switch from offline to network.
+            logfile="$RUNNER_TEMP/nexa-cache-build.log"
+            safe_args=("${args[@]}" --no-build-cache --no-configuration-cache)
+            if timeout --kill-after=10s 8m ./gradlew "${safe_args[@]}" --offline 2>&1 | tee "$logfile"; then
+              echo "CACHE_WARM_BUILD_OFFLINE_PASS"
+            elif [[ "$NEXA_CACHE_HIT" == true ]]; then
+              echo "::error::VERIFIED_CACHE_INCOMPLETE_OR_BUILD_FAILED; no retry of immutable exact key"
+              exit 1
+            elif grep -Eqi 'No cached version|not available for offline mode|No cached resource|not available in offline mode' "$logfile"; then
+              echo "CACHE_WARM_MISS; resolving only from configured official repositories"
+              if timeout --kill-after=10s 8m ./gradlew "${safe_args[@]}" 2>&1 | tee "$logfile"; then
+                echo "CACHE_WARM_BUILD_ONLINE_PASS"
+              elif grep -Eq 'Received status code 429|HTTP[^0-9]*429|Too Many Requests' "$logfile"; then
+                echo "CACHE_WARM_RATE_LIMIT; one retry after 180 seconds"
+                sleep 180
+                timeout --kill-after=10s 8m ./gradlew "${safe_args[@]}"
+              else
+                echo "::error::CACHE_WARM_BUILD_FAILED_NON_RETRYABLE"
+                exit 1
+              fi
+            else
+              echo "::error::CACHE_WARM_BUILD_FAILED_NON_RETRYABLE"
+              exit 1
+            fi
+          elif [[ "$NEXA_VISUAL_003" == true ]]; then
             # Reuse the restored dependency cache; only a proven cache miss opens the network path.
             # The previous first-attempt build failed specifically on Maven Central HTTP 429.
             # Never retry compilation failures or physical device submissions.
@@ -118,6 +166,101 @@ jobs:
           cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/nexa-apks/app.apk"
           cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/nexa-apks/test.apk"
           python3 ../tools/e2e/device/parallel_cloud_audit.py seal --apks "$RUNNER_TEMP/nexa-apks"
+      - name: Stage complete dependency cache
+        if: contains(github.event.head_commit.message, '[cacheverify]') && steps.instrumentation-cache.outputs.cache-hit != 'true'
+        working-directory: android
+        run: |
+          set -euo pipefail
+          ./gradlew --stop
+          source_dir="$HOME/.gradle/caches/modules-2"
+          dest="$RUNNER_TEMP/nexa-gradle-deps/modules-2"
+          test -d "$source_dir"
+          mkdir -p "$dest"
+          rsync -a --exclude='*.lock' --exclude='gc.properties' "$source_dir/" "$dest/"
+          test -d "$dest/files-2.1/com.squareup/kotlinpoet/1.11.0"
+          test -n "$(find "$dest/files-2.1/com.squareup/kotlinpoet/1.11.0" -type f -name '*.pom' -print -quit)"
+          test -n "$(find "$dest/files-2.1/com.squareup/kotlinpoet/1.11.0" -type f -name '*.jar' -print -quit)"
+          test -d "$HOME/.gradle/wrapper/dists"
+          mkdir -p "$RUNNER_TEMP/nexa-gradle-deps/wrapper/dists"
+          rsync -a --exclude='*.lock' --exclude='*.lck' --exclude='*.part' "$HOME/.gradle/wrapper/dists/" "$RUNNER_TEMP/nexa-gradle-deps/wrapper/dists/"
+      - name: Save new instrumentation dependency cache
+        if: contains(github.event.head_commit.message, '[cacheverify]') && steps.instrumentation-cache.outputs.cache-hit != 'true'
+        uses: actions/cache/save@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/nexa-gradle-deps
+          key: nexa-android-instrumentation-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/settings.gradle', 'android/build.gradle', 'android/app/build.gradle', 'android/gradle.properties', 'android/**/gradle.lockfile', 'android/gradle/verification-metadata.xml') }}
+      - if: "!contains(github.event.head_commit.message, '[cacheverify]')"
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-apks-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-apks/
+          retention-days: 7
+          overwrite: true
+          if-no-files-found: error
+
+  verify-cache:
+    if: contains(github.event.head_commit.message, '[cacheverify]')
+    needs: [plan, build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        with:
+          distribution: temurin
+          java-version: '21'
+      - name: Restore exact instrumentation dependency cache on fresh runner
+        uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/nexa-gradle-deps
+          key: nexa-android-instrumentation-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/settings.gradle', 'android/build.gradle', 'android/app/build.gradle', 'android/gradle.properties', 'android/**/gradle.lockfile', 'android/gradle/verification-metadata.xml') }}
+          fail-on-cache-miss: true
+      - name: Install cached modules into isolated Gradle home
+        run: |
+          set -euo pipefail
+          isolated="$RUNNER_TEMP/nexa-verified-gradle-home"
+          test ! -e "$isolated"
+          mkdir -p "$isolated/caches/modules-2" "$isolated/wrapper/dists"
+          test -d "$RUNNER_TEMP/nexa-gradle-deps/modules-2/files-2.1/com.squareup/kotlinpoet/1.11.0"
+          test -d "$RUNNER_TEMP/nexa-gradle-deps/wrapper/dists"
+          rsync -a --exclude='*.lock' --exclude='gc.properties' "$RUNNER_TEMP/nexa-gradle-deps/modules-2/" "$isolated/caches/modules-2/"
+          rsync -a --exclude='*.lock' --exclude='*.lck' --exclude='*.part' "$RUNNER_TEMP/nexa-gradle-deps/wrapper/dists/" "$isolated/wrapper/dists/"
+      - name: Prepare SDK only (no emulator or KVM)
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          sdk_root=""
+          for root in "${ANDROID_HOME:-}" "${ANDROID_SDK_ROOT:-}" /usr/local/lib/android/sdk; do
+            [[ -n "$root" && -d "$root/cmdline-tools" ]] || continue
+            for bin in "$root/cmdline-tools/latest/bin" "$root"/cmdline-tools/*/bin; do
+              if [[ -x "$bin/sdkmanager" ]]; then
+                sdk_root="$root"
+                sdkmanager="$bin/sdkmanager"
+                break 2
+              fi
+            done
+          done
+          test -n "$sdk_root"
+          export ANDROID_HOME="$sdk_root" ANDROID_SDK_ROOT="$sdk_root"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk_root" "$sdk_root" >> "$GITHUB_ENV"
+          "$sdkmanager" --sdk_root="$sdk_root" --licenses < <(yes 2>/dev/null) >/dev/null
+          "$sdkmanager" --sdk_root="$sdk_root" --install "platforms;android-36"
+      - name: Compile exact APK pair fully offline on fresh runner
+        working-directory: android
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test ! -e app/google-services.json
+          export GRADLE_USER_HOME="$RUNNER_TEMP/nexa-verified-gradle-home"
+          test -d "$GRADLE_USER_HOME/caches/modules-2"
+          timeout --kill-after=10s 12m ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest -PapiBaseUrl=http://127.0.0.1:9 -PfirebaseRealtimeEnabled=false -PfirebaseCallStatusEnabled=false --offline --no-daemon --max-workers=2 --no-build-cache --no-configuration-cache
+          mkdir -p "$RUNNER_TEMP/nexa-apks"
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/nexa-apks/app.apk"
+          cp app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/nexa-apks/test.apk"
+          python3 ../tools/e2e/device/parallel_cloud_audit.py seal --apks "$RUNNER_TEMP/nexa-apks"
+          echo "FRESH_RUNNER_OFFLINE_APK_PASS"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: nexa-apks-${{ github.run_id }}
@@ -162,7 +305,7 @@ jobs:
         run: python3 tools/e2e/device/parallel_cloud_audit.py preflight
 
   device:
-    if: contains(github.event.head_commit.message, '[ftl]')
+    if: contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[cacheverify]')
     needs: [plan, build, cloud-preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -222,7 +365,7 @@ jobs:
 
   summary:
     if: always() && !contains(github.event.head_commit.message, '[ui]')
-    needs: [plan, build, cloud-preflight, device]
+    needs: [plan, build, verify-cache, cloud-preflight, device]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     env:
@@ -238,7 +381,7 @@ jobs:
         with:
           name: nexa-plan-${{ github.run_id }}
           path: ${{ runner.temp }}/nexa-plan/
-      - if: needs.build.result == 'success'
+      - if: needs.build.result == 'success' && (!contains(github.event.head_commit.message, '[cacheverify]') || needs.verify-cache.result == 'success')
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: nexa-apks-${{ github.run_id }}
@@ -269,8 +412,8 @@ jobs:
   # Additional UI coverage only. Existing V2 [ftl] mode is unchanged.
   # WIF is scoped to this exact branch and workflow. Do not broaden its trust.
   ui-device:
-    if: contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[ftl]') && github.run_attempt == 1
-    needs: [build, cloud-preflight]
+    if: always() && contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[ftl]') && github.run_attempt == 1 && needs.plan.result == 'success' && needs.build.result == 'success' && needs.cloud-preflight.result == 'success' && (!contains(github.event.head_commit.message, '[cacheverify]') || needs.verify-cache.result == 'success')
+    needs: [plan, build, verify-cache, cloud-preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
     permissions:
