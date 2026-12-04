@@ -303,6 +303,18 @@ class RedactionTest(unittest.TestCase):
         self.assertEqual(journeys.redact({"api_error_type": journeys._safe_api_error_type(body)})["api_error_type"], "RECALL_WINDOW_EXPIRED")
         self.assertIsNone(journeys._safe_api_error_type({"error": {"code": "123456"}}))
 
+    def test_status_failure_reports_only_known_error_codes(self):
+        for code, expected in (
+            ("RATE_LIMITED", "request returned HTTP 429 (RATE_LIMITED)"),
+            ("fixture diagnostic detail", "request returned HTTP 429"),
+        ):
+            with self.subTest(code=code):
+                response = mock.Mock(status=429)
+                response.json.return_value = {"error": {"code": code}}
+                with self.assertRaises(journeys.ProductFailure) as caught:
+                    journeys._expect_status(response, {200}, "request")
+                self.assertEqual(str(caught.exception), expected)
+
     def test_reminder_clock_uses_explicit_db_fixture_bindings(self):
         with mock.patch.dict(os.environ, {
             "NEXACHAT_E2E_DB_CONTAINER": "nexachat-audit-fixture-db-1",
@@ -2934,6 +2946,7 @@ class SummaryAskExecutorTest(unittest.TestCase):
             self.ask_draft = ""
             self.ask_answered = False
             self.ask_errors = False   # failure variant: send surfaces NOT_FOUND text
+            self.ask_answer_override = None
             self.fact_visible = False
             self.returned_to_latest = False
 
@@ -2981,7 +2994,8 @@ class SummaryAskExecutorTest(unittest.TestCase):
                                    rid="askStatusMessage"))
                 elif self.ask_answered:
                     fact = self.store.fact()
-                    nodes.append(N(text=fact["content"], rid="askAnswer"))
+                    answer = self.ask_answer_override or fact["content"]
+                    nodes.append(N(text=answer, rid="askAnswer"))
                     nodes.append(N(text="Sources", rid="askCitationsLabel"))
                     nodes.append(N(text=fact["content"],
                                    desc="Open message: " + fact["content"],
@@ -3246,6 +3260,21 @@ class SummaryAskExecutorTest(unittest.TestCase):
         self.assertFalse(store.consent)
         self.assertFalse(store.binh_opt_out)
         self.assertFalse(world.ask_open)
+
+    def test_wrong_ui_answer_keeps_evidence_without_making_another_ask(self):
+        store, world, _, context, session = self._fixture()
+        world.ask_answer_override = "An unrelated answer"
+        with mock.patch.object(journeys, "_assert_device_account_an"), \
+                mock.patch.object(journeys, "_actor_session", side_effect=session):
+            with self.assertRaisesRegex(journeys.ProductFailure, "did not quote the seeded fact"):
+                journeys.run_summary_ask(journeys.ROW_BY_ID["summary-ask"], context)
+        self.assertEqual(store.asks, 0)
+        evidence = context["row_dir"]
+        self.assertTrue((evidence / "summary-ask-answer-failed.png").is_file())
+        probe = json.loads((evidence / "ask-failure-probe.json").read_text(encoding="utf-8"))
+        self.assertEqual(probe["rendered_answer"], world.ask_answer_override)
+        self.assertEqual(probe["question_field_before_send"], [probe["question"]])
+        self.assertTrue(probe["rendered_sources"])
 
 
 class ArchivePreferencesExecutorTest(unittest.TestCase):

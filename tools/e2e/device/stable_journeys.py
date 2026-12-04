@@ -2636,16 +2636,6 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
             except Exception:
                 pass
             try:
-                # This is a new REST probe after the UI request. CACHE can
-                # link it to a cached answer; a fresh answer cannot prove what
-                # the device originally received.
-                later = _ask_question(recorder, an["accessToken"], conversation_id, question)
-                probe["subsequent_rest_response"] = later
-                probe["later_answer_contains_expected_fact"] = secret in str(later.get("answer", ""))
-                probe["later_cites_seeded_fact"] = fact_id in _ask_cited_ids(later)
-            except Exception as error:
-                probe["probe_error"] = type(error).__name__
-            try:
                 _write_json(row_dir / "ask-failure-probe.json", probe)
             except OSError:
                 pass
@@ -8633,10 +8623,10 @@ def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict
 def _expect_status(response: Any, allowed: set[int], what: str) -> None:
     if response.status not in allowed:
         try:
-            code = ((response.json() or {}).get("error") or {}).get("code")
+            code = _safe_api_error_type(response.json())
         except (AttributeError, ValueError, TypeError):
             code = None
-        suffix = f" ({code})" if isinstance(code, str) else ""
+        suffix = f" ({code})" if code else ""
         raise ProductFailure(f"{what} returned HTTP {response.status}{suffix}")
 
 
