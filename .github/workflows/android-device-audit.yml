@@ -42,6 +42,7 @@ jobs:
           if-no-files-found: error
 
   build:
+    if: "!contains(github.event.head_commit.message, '[emulator003]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -199,7 +200,7 @@ jobs:
           if-no-files-found: error
 
   verify-cache:
-    if: contains(github.event.head_commit.message, '[cacheverify]')
+    if: contains(github.event.head_commit.message, '[cacheverify]') && !contains(github.event.head_commit.message, '[emulator003]')
     needs: [plan, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -270,7 +271,7 @@ jobs:
           if-no-files-found: error
 
   cloud-preflight:
-    if: contains(github.event.head_commit.message, '[ftl]') || contains(github.event.head_commit.message, '[ui]')
+    if: (contains(github.event.head_commit.message, '[ftl]') || contains(github.event.head_commit.message, '[ui]')) && !contains(github.event.head_commit.message, '[emulator003]')
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -364,7 +365,7 @@ jobs:
           if-no-files-found: warn
 
   summary:
-    if: always() && !contains(github.event.head_commit.message, '[ui]')
+    if: always() && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[emulator003]')
     needs: [plan, build, verify-cache, cloud-preflight, device]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -595,5 +596,70 @@ jobs:
         with:
           name: nexa-ui-summary-${{ github.run_id }}
           path: ${{ runner.temp }}/nexa-ui-summary/
+          retention-days: 7
+          if-no-files-found: warn
+
+  emulator003:
+    name: Android Emulator diagnostic (not physical)
+    if: contains(github.event.head_commit.message, '[emulator003]') && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[ftl]') && github.run_attempt == 1
+    needs: [plan]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 30
+    permissions:
+      contents: read
+      actions: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 2
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nexa-apks-47372340410
+          run-id: '47372340410'
+          repository: JasonTM17/Nexachat_AppJ
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nexa-apks
+      - name: Verify original sealed APK and identical Android tree
+        run: |
+          python3 - <<'PY'
+          import sys
+          sys.path.insert(0,'tools/e2e/device')
+          import emulator003_record as r
+          print(r.verify_apks())
+          PY
+      - name: Start bounded hardware-accelerated API 36 emulator
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nexa-emulator003"
+          test -e /dev/kvm || { echo "::error::BLOCKED_KVM"; exit 1; }
+          sudo chmod 0666 /dev/kvm
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          export ANDROID_HOME="$sdk" ANDROID_SDK_ROOT="$sdk"
+          export PATH="$sdk/emulator:$sdk/platform-tools:$sdk/cmdline-tools/latest/bin:$PATH"
+          printf '%s\n' "$sdk/emulator" "$sdk/platform-tools" "$sdk/cmdline-tools/latest/bin" >> "$GITHUB_PATH"
+          printf 'ANDROID_HOME=%s\nANDROID_SDK_ROOT=%s\n' "$sdk" "$sdk" >> "$GITHUB_ENV"
+          command -v sdkmanager; command -v avdmanager; command -v ffprobe; command -v ffmpeg
+          image='system-images;android-36;google_apis;x86_64'
+          timeout --kill-after=10s 10m sdkmanager --install "emulator" "platform-tools" "$image"
+          emulator -accel-check
+          echo no | avdmanager create avd --force --name nexa_api36 --package "$image"
+          emulator -avd nexa_api36 -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 -camera-back none -camera-front none -accel on > "$RUNNER_TEMP/nexa-emulator003/emulator.log" 2>&1 &
+          timeout --kill-after=5s 5m adb -s emulator-5554 wait-for-device
+          timeout --kill-after=5s 5m bash -c 'until [[ "$(adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d "\r")" == 1 ]]; do sleep 3; done'
+          adb -s emulator-5554 shell input keyevent 82
+          adb -s emulator-5554 shell wm size 1080x1920
+          adb -s emulator-5554 shell wm density 420
+      - name: Record separate raw BEFORE and AFTER sessions
+        run: python3 tools/e2e/device/emulator003_record.py
+      - name: Stop disposable emulator
+        if: always()
+        run: timeout 15s adb -s emulator-5554 emu kill || true
+      - name: Preserve raw evidence and failure details
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-emulator003-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-emulator003/
           retention-days: 7
           if-no-files-found: warn
