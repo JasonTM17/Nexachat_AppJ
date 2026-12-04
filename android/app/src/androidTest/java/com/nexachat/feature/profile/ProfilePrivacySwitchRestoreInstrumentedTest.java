@@ -143,6 +143,115 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
         }
     }
 
+    // Evidence-only demonstrations. Original three regression tests above are untouched:
+    // timing holds here must never mask a lifecycle race in the actual regression suite.
+    private static final long VISUAL_HOLD_MS = 4_000L;
+
+    @Test
+    public void visualEvidence003BeforeLegacyReflection() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            ProfileFragment profile = openProfile(scenario);
+            seedRepositoryState(scenario, profile);
+            awaitSwitchStates(scenario, profile, true);
+            revealConsentRow(scenario, profile);
+            visualHold("003 BEFORE: profile fixture");
+
+            AtomicReference<String> observed = new AtomicReference<>();
+            scenario.onActivity(activity -> {
+                AiConsentRepository repository = consentRepository(profile);
+                Object value = readField(repository, "generation");
+                assertTrue("Expected actual AtomicLong field", value instanceof AtomicLong);
+                try {
+                    readLegacyLongFieldForEvidence(repository, "generation");
+                    fail("Legacy Field.getLong unexpectedly succeeded");
+                } catch (IllegalArgumentException expected) {
+                    observed.set(expected.getClass().getSimpleName());
+                }
+            });
+            assertEquals("IllegalArgumentException", observed.get());
+            showVisualDiagnostic(scenario, "003 BEFORE - reproduced test helper fault",
+                    "Actual repository field: AtomicLong\n"
+                    + "Legacy Field.getLong: " + observed.get() + "\n"
+                    + "Harness defect, not a product UI failure");
+        }
+    }
+
+    @Test
+    public void visualEvidence003AfterAtomicLongReadAndToggle() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            ProfileFragment profile = openProfile(scenario);
+            seedRepositoryState(scenario, profile);
+            awaitSwitchStates(scenario, profile, true);
+            revealConsentRow(scenario, profile);
+            long before = consentGenerations(scenario, profile);
+            visualHold("003 AFTER: consent on, corrected read = " + before);
+
+            clickRow(scenario, profile, R.id.aiConsentRow);
+            long after = consentGenerations(scenario, profile);
+            assertEquals("Disabling consent issues exactly one consent update", before + 1, after);
+            awaitSwitchState(scenario, profile, R.id.aiSummaryConsent, false);
+            visualHold("003 AFTER: consent off, corrected read = " + after);
+
+            showVisualDiagnostic(scenario, "003 AFTER - corrected test helper",
+                    "AtomicLong.get(): " + before + " -> " + after + "\n"
+                    + "Actual consent switch: OFF\n"
+                    + "One toggle, exactly one generation increment");
+        }
+    }
+
+    private static void revealConsentRow(
+            ActivityScenario<MainActivity> scenario, ProfileFragment profile) {
+        scenario.onActivity(activity -> {
+            View row = profile.requireView().findViewById(R.id.aiConsentRow);
+            assertTrue("Consent row exists", row != null);
+            row.requestRectangleOnScreen(
+                    new android.graphics.Rect(0, 0, row.getWidth(), row.getHeight()), true);
+        });
+        InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+        scenario.onActivity(activity -> {
+            View row = profile.requireView().findViewById(R.id.aiConsentRow);
+            android.graphics.Rect visible = new android.graphics.Rect();
+            assertTrue("Consent row is in the visible window",
+                    row.isShown() && row.getGlobalVisibleRect(visible)
+                            && visible.height() >= row.getHeight() / 2);
+        });
+    }
+
+    private static void visualHold(String checkpoint) {
+        android.util.Log.i("NexaVisual003", "HOLD_START " + checkpoint);
+        // Instrumentation thread, not the main/UI thread.
+        SystemClock.sleep(VISUAL_HOLD_MS);
+        android.util.Log.i("NexaVisual003", "HOLD_END " + checkpoint);
+    }
+
+    private static void showVisualDiagnostic(
+            ActivityScenario<MainActivity> scenario, String title, String message) {
+        AtomicReference<android.app.AlertDialog> dialog = new AtomicReference<>();
+        scenario.onActivity(activity -> dialog.set(new android.app.AlertDialog.Builder(activity)
+                .setTitle(title)
+                .setMessage("TEST-ONLY DIAGNOSTIC (live assertion)\n\n" + message)
+                .setCancelable(false).show()));
+        try {
+            InstrumentationRegistry.getInstrumentation().waitForIdleSync();
+            visualHold(title + " | " + message.replace('\n', ' '));
+        } finally {
+            scenario.onActivity(activity -> {
+                if (dialog.get() != null) dialog.get().dismiss();
+            });
+        }
+    }
+
+    // Exact failing operation from the audited baseline (old helper renamed).
+    private static long readLegacyLongFieldForEvidence(Object target, String name) {
+        try {
+            Field field = findField(target.getClass(), name);
+            field.setAccessible(true);
+            return field.getLong(target);
+        } catch (ReflectiveOperationException failure) {
+            throw new AssertionError(failure);
+        }
+    }
+
     private static ProfileFragment openProfile(ActivityScenario<MainActivity> scenario) {
         navigate(scenario, R.id.profileFragment);
         return awaitPrimaryProfile(scenario);

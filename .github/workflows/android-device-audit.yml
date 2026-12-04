@@ -254,6 +254,7 @@ jobs:
         lane: [lane-1, lane-2]
     name: Physical UI ${{ matrix.lane }}
     env:
+      NEXA_VISUAL_003: ${{ contains(github.event.head_commit.message, '[visual003]') }}
       FTL_MODEL: ${{ needs.cloud-preflight.outputs.model }}
       FTL_BUCKET: ${{ needs.cloud-preflight.outputs.bucket }}
       FTL_LANE: ${{ matrix.lane }}
@@ -292,6 +293,13 @@ jobs:
               ["com.nexachat.feature.auth.AuthModeLabelsInstrumentedTest#phoneRendersBothModeLabelsAtLargeText","com.nexachat.feature.auth.AuthModeLabelsInstrumentedTest#tabletUsesOneLineForBothModeLabelsAtNormalText","com.nexachat.feature.chat.ChatGroupHeaderNavigationInstrumentedTest#rapidGroupHeaderActivationsOpenOneDestination","com.nexachat.feature.chat.ChatGroupHeaderNavigationInstrumentedTest#unchangedHeaderDoesNotRequestLayoutDuringChatUpdates","com.nexachat.feature.chat.ChatKeysetNoticeInstrumentedTest#keysetNoticeExistsHiddenInBothOrientationsAndThemes","com.nexachat.feature.chat.ChatKeysetNoticeInstrumentedTest#keysetNoticeShowsTheChangedCopyAndCompareAction","com.nexachat.feature.chat.ChatKeysetNoticeInstrumentedTest#keysetNoticeCopyIsLocalizedInVietnamese","com.nexachat.feature.chat.ChatKeysetNoticeInstrumentedTest#keysetNoticeLaysOutAtDoubleFontScaleInVietnamese","com.nexachat.feature.chat.adapter.ChatAndInboxLayoutInstrumentedTest#rowDividerClearsTallContentInBothLanguagesAndThemes","com.nexachat.feature.chat.adapter.ChatAndInboxLayoutInstrumentedTest#unmeasuredChatRowsRetainTheirXmlWidthLimits","com.nexachat.feature.chat.adapter.ChatAndInboxLayoutInstrumentedTest#textRowsCreateTranslationViewsOnDemandAndResetWhenRecycled","com.nexachat.feature.chat.adapter.ChatAndInboxLayoutInstrumentedTest#plainTextRowsDoNotInflateSharedCards","com.nexachat.feature.chat.adapter.ChatAndInboxLayoutInstrumentedTest#recycledTextRowsBindSharedCardContentAndActions","com.nexachat.feature.inbox.InboxRefreshLayoutInstrumentedTest#recoveryFitsNarrowScreensWithLargeTextInBothLanguagesAndThemes","com.nexachat.feature.inbox.InboxRefreshLayoutInstrumentedTest#recordingDecorationIsExcludedFromAccessibility","com.nexachat.feature.inbox.InboxRefreshRecoveryInstrumentedTest#keepsCachedThreadsVisibleAndProvidesAnInlineRetry","com.nexachat.feature.inbox.InboxRefreshRecoveryInstrumentedTest#anEmptyUnreadFilterDoesNotMaskARefreshFailure","com.nexachat.feature.inbox.adapter.ConversationListAdapterInstrumentedTest#invalidatesOnlyRowsWhoseDraftChanged","com.nexachat.feature.inbox.adapter.ConversationListAdapterInstrumentedTest#draftPayloadUpdatesPreviewAndAnnouncementWithoutRecreatingLabelChips","com.nexachat.feature.profile.ProfilePrivacySwitchRestoreInstrumentedTest#recreatedProfileDoesNotWriteBackRestoredSwitchState","com.nexachat.feature.profile.ProfilePrivacySwitchRestoreInstrumentedTest#returningFromDeleteAccountDoesNotWriteBackRestoredSwitchState","com.nexachat.feature.profile.ProfilePrivacySwitchRestoreInstrumentedTest#userToggleWritesExactlyOnce"],
               ["com.nexachat.feature.contacts.ContactSectionLabelInstrumentedTest#sectionLetterFitsAtNormalTextSize","com.nexachat.feature.contacts.ContactSectionLabelInstrumentedTest#sectionLetterFitsAtLargeTextSize","com.nexachat.feature.feed.FeedPostActionsInstrumentedTest#actionsWrapWithoutBreakingLabelsAtLargeVietnameseTextSize","com.nexachat.feature.feed.FeedPostActionsInstrumentedTest#actionsStayOnTheSameRowWhenLabelsFit","com.nexachat.feature.feed.FeedPostActionsInstrumentedTest#firstReactionBindsAndLastRemovalClearsTheReusedRow","com.nexachat.feature.feed.ShortVideoDetailsViewInstrumentedTest#compactPreviewShowsTwoLinesOfBothTextsAtLargeTextSize","com.nexachat.feature.feed.ShortVideoDetailsViewInstrumentedTest#longDetailsStayScrollableInsideTheCompactPreview","com.nexachat.feature.feed.ShortVideoStageInstrumentedTest#slowSwipesFromPlayerAndPlaybackControlMoveExactlyOneClip","com.nexachat.feature.feed.ShortVideoStageInstrumentedTest#tapsStillWorkAndHorizontalShortCancelledDragsDoNotNavigate","com.nexachat.feature.feed.ShortVideoStageInstrumentedTest#accessibilityNodeExposesAndPerformsOnlyAvailableDirections","com.nexachat.feature.feed.ShortVideoStageInstrumentedTest#directionalKeysRespectAvailabilityAndDoNotRepeat","com.nexachat.feature.invite.NavMainDeepLinkInstrumentedTest#navMainInflatesWithInviteDeepLinks","com.nexachat.feature.invite.NavMainDeepLinkInstrumentedTest#mainActivityLaunchesInviteDeepLinkWithoutCrashing","com.nexachat.feature.summary.SummaryFooterMeasureInstrumentedTest#narrowSheetDesiredFooterExceedsRowAtLargeType","com.nexachat.feature.ui.BoardFormActionsInstrumentedTest#englishBoardFormActionsFitAtLargeTextSize","com.nexachat.feature.ui.BoardFormActionsInstrumentedTest#vietnameseBoardFormActionsFitAtLargeTextSize"],
           ]
+          visual003=os.environ.get("NEXA_VISUAL_003")=="true"
+          if visual003:
+              cls="com.nexachat.feature.profile.ProfilePrivacySwitchRestoreInstrumentedTest#"
+              targets=[[cls+"visualEvidence003BeforeLegacyReflection"],
+                       [cls+"visualEvidence003AfterAtomicLongReadAndToggle"]]
+          expected_count=2 if visual003 else 38
+          assert sum(map(len,targets))==expected_count
           manifest=defaultdict(list)
           for lane in targets:
               for key in lane:
@@ -302,10 +310,10 @@ jobs:
                       raise ValueError("Missing pinned test "+key)
                   manifest[cls].append(method)
           audit.LANES=2
-          audit.EXPECTED_COUNT=38
+          audit.EXPECTED_COUNT=expected_count
           audit.MANIFEST=out/"expected.json"
           audit.write(audit.MANIFEST,manifest)
-          plan={"commit":os.environ["GITHUB_SHA"],"expected":38,"weight_unit":"test_count",
+          plan={"commit":os.environ["GITHUB_SHA"],"expected":expected_count,"weight_unit":"test_count",
                 "lanes":[{"id":f"lane-{i+1}","targets":l,"weight":len(l)} for i,l in enumerate(targets)]}
           audit.validate_plan(plan,manifest,os.environ["GITHUB_SHA"])
           path=out/"plan.json"
@@ -324,6 +332,27 @@ jobs:
                   full.append({"file":v["file"],"exit":"timeout"})
           proof["full_decode"]=full
           proof["full_decode_ok"]=bool(full) and all(v["exit"]==0 for v in full)
+          if visual003:
+              stream_durations=[]
+              for v in proof["videos"]:
+                  filepath=out/"raw"/v["file"]
+                  try:
+                      proc=subprocess.run(["ffprobe","-v","error","-select_streams","v:0",
+                          "-show_entries","stream=duration","-of","default=nw=1:nk=1",str(filepath)],
+                          capture_output=True,text=True,timeout=20,check=True)
+                      duration=float(proc.stdout.strip())
+                  except (subprocess.SubprocessError,ValueError):
+                      duration=0.0
+                  stream_durations.append({"file":v["file"],"video_stream_seconds":duration})
+              minimum=7.0 if os.environ["FTL_LANE"]=="lane-1" else 11.0
+              proof["visual003"]={"mode":"on-device diagnostic; not historical APK",
+                   "stream_durations":stream_durations,
+                   "min_stream_seconds":minimum,
+                   "duration_gate":any(v["video_stream_seconds"]>=minimum for v in stream_durations),
+                   "manual_visual_review":"REQUIRED"}
+              if not proof["visual003"]["duration_gate"] and proof["status"]=="PASS":
+                  proof["status"]="VIDEO_DURATION_NOT_PROVEN"
+                  rc=1
           if proof["status"]=="PASS" and not proof["full_decode_ok"]:
               proof["status"]="VIDEO_NOT_PROVEN"
               rc=1
@@ -340,6 +369,8 @@ jobs:
   ui-summary:
     if: always() && contains(github.event.head_commit.message, '[ui]')
     needs: [build, cloud-preflight, ui-device]
+    env:
+      NEXA_VISUAL_003: ${{ contains(github.event.head_commit.message, '[visual003]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     steps:
@@ -356,7 +387,9 @@ jobs:
           out=root/"nexa-ui-summary"
           out.mkdir(exist_ok=True)
           rows=[]
-          for lane,count in (("lane-1",22),("lane-2",16)):
+          visual003=os.environ.get("NEXA_VISUAL_003")=="true"
+          expected_counts=(1,1) if visual003 else (22,16)
+          for lane,count in zip(("lane-1","lane-2"),expected_counts):
               proofs=[p for p in (root/"nexa-ui-all").rglob("proof.json") if p.parent.name.endswith(lane)]
               row={"lane":lane,"expected":count,"status":"NOT_PROVEN","proven_pass":0}
               if len(proofs)==1:
@@ -365,15 +398,19 @@ jobs:
                   if valid:
                       row.update(status=p["status"],videos=len(p.get("videos",[])),results_url=p["results_url"],
                                  nonpass=p["nonpass"],missing=p["missing"],targets=p["targets"],plan_sha=p["plan_sha256"],apk_sha=p["apk_sha256"],model=p["model"])
-                      if p["status"]=="PASS" and p["complete_pass"] and p["full_decode_ok"] and p["gcloud_exit"]==0 and set(p["passed"])==set(p["targets"]):
+                      if p["status"]=="PASS" and p["complete_pass"] and p["full_decode_ok"] and p["gcloud_exit"]==0 and set(p["passed"])==set(p["targets"]) and (not visual003 or p.get("visual003",{}).get("duration_gate") is True):
                           row["proven_pass"]=count
                       elif row["status"]=="PASS":
                           row["status"]="NOT_PROVEN"
               rows.append(row)
           a,b=rows
-          valid=all(r["proven_pass"]==r["expected"] for r in rows) and a.get("plan_sha")==b.get("plan_sha") and a.get("apk_sha")==b.get("apk_sha") and a.get("model")==b.get("model") and len(set(a.get("targets",[])+b.get("targets",[])))==38
-          result={"status":"SCOPED_UI_PASS" if valid else "REVIEW_REQUIRED","expected":38,"proven_pass":sum(r["proven_pass"] for r in rows),"lanes":rows,
+          expected_total=sum(expected_counts)
+          valid=all(r["proven_pass"]==r["expected"] for r in rows) and a.get("plan_sha")==b.get("plan_sha") and a.get("apk_sha")==b.get("apk_sha") and a.get("model")==b.get("model") and len(set(a.get("targets",[])+b.get("targets",[])))==expected_total
+          status=("DIAGNOSTIC_ASSERTIONS_PASS_PENDING_VISUAL_REVIEW" if visual003 else "SCOPED_UI_PASS") if valid else "REVIEW_REQUIRED"
+          result={"status":status,"expected":expected_total,"proven_pass":sum(r["proven_pass"] for r in rows),"lanes":rows,
                   "scope":"Offline real-device instrumentation: layouts, gestures, recovery, navigation, recycling and privacy switches. No live peer communication, media picker/upload, microphone/audio, production latency, or issue closure claim."}
+          if visual003:
+              result["scope"]="ID003 only: actual legacy helper exception and corrected helper/toggle on real device. Same evidence APK, historical baseline separately verified. Duration gate is not visual acceptance; manual video review required."
           (out/"summary.json").write_text(json.dumps(result,indent=2))
           md=["## "+result["status"],"","| Lane | Result | Exact proven PASS | Videos |","|---|---|---:|---:|"]
           for r in rows: md.append(f"| {r['lane']} | {r['status']} | {r['proven_pass']}/{r['expected']} | {r.get('videos',0)} |")
