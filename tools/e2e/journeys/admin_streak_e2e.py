@@ -531,12 +531,29 @@ def scenario_alerts_and_rules(ctx: Context) -> None:
           "deleted rule still listed")
     check(audit_has(audit_entries(ctx, "RULE_DELETE", rule_id), "RULE_DELETE", rule_id),
           "audit lacks RULE_DELETE")
-    builtin_id = str(built_in[0]["id"])
-    assert_error(ctx.client.delete(f"/api/v1/admin/rules/{builtin_id}", token=admin),
-                 409, "RULE_IN_USE", "delete built-in rule")
-    assert_error(ctx.client.patch(f"/api/v1/admin/rules/{builtin_id}", token=admin,
-                                  body={"name": "renamed"}),
-                 400, "VALIDATION_FAILED", "rename built-in rule")
+    verify_builtin_delete_and_restore(ctx, admin, built_in[0])
+
+
+def verify_builtin_delete_and_restore(ctx: Context, admin: str, rule: dict) -> None:
+    builtin_id = str(rule["id"])
+    was_enabled = rule["enabled"]
+    try:
+        deleted_builtin = ctx.client.delete(f"/api/v1/admin/rules/{builtin_id}", token=admin)
+        check(deleted_builtin.status == 204,
+              f"disable built-in rule expected 204, got {deleted_builtin}")
+        retained = [r for r in admin_get(ctx, "/api/v1/admin/rules")
+                    if str(r["id"]) == builtin_id]
+        check(len(retained) == 1 and retained[0]["builtIn"] is True
+              and retained[0]["enabled"] is False,
+              "built-in rule must survive DELETE and be disabled")
+        assert_error(ctx.client.patch(f"/api/v1/admin/rules/{builtin_id}", token=admin,
+                                      body={"name": "renamed"}),
+                     400, "VALIDATION_FAILED", "rename built-in rule")
+    finally:
+        restored = ctx.client.patch(f"/api/v1/admin/rules/{builtin_id}", token=admin,
+                                    body={"enabled": was_enabled})
+        check(restored.status == 200 and restored.json()["enabled"] == was_enabled,
+              "built-in rule enabled state was not restored")
 
 
 def scenario_admin_reveal_cap(ctx: Context) -> None:
