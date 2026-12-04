@@ -142,8 +142,8 @@ nexachat:
     admin-emails: ${NEXACHAT_ADMIN_EMAILS:}
     # JSON request bodies above this size are rejected with 413.
     max-json-body-bytes: ${NEXACHAT_MAX_JSON_BODY_BYTES:1048576}
-    # How long the JWT filter caches a user's access-token cutoff. Never
-    # larger than the access-token lifetime.
+    # Validity cache duration in seconds, capped at the access-token lifetime.
+    # Set to 0 on each instance sharing the authoritative PostgreSQL primary.
     validity-cache-ttl-seconds: ${NEXACHAT_VALIDITY_CACHE_TTL_SECONDS:60}
     # Reverse-proxy CIDRs that may rewrite X-Forwarded-For (empty = never trust).
     trusted-proxy-cidrs: ${NEXACHAT_TRUSTED_PROXY_CIDRS:}

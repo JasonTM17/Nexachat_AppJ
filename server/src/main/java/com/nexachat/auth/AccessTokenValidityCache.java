@@ -26,9 +26,8 @@ import java.util.UUID;
  * password change also evict the entry explicitly, which makes revocation
  * immediate on a single-node deployment instead of waiting for the TTL.
  *
- * <p>Known limit: the cache is per instance. In a multi-node deployment every
- * node keeps its own entries, so revocation propagates within one TTL rather
- * than instantly. The documented deployment is single-node.
+ * <p>Cache entries are local to each instance. A TTL of zero disables reads
+ * and writes to this cache, so requests check the shared database projection.
  */
 @Component
 public class AccessTokenValidityCache {
@@ -97,7 +96,7 @@ public class AccessTokenValidityCache {
         // Never cache longer than the token can live: a stale "valid" answer
         // must not outlive the access token it was computed for.
         long capSeconds = jwtProperties.accessTtlSeconds();
-        long effectiveSeconds = Math.max(1, Math.min(ttlSeconds, capSeconds));
+        long effectiveSeconds = ttlSeconds == 0 ? 0 : Math.max(1, Math.min(ttlSeconds, capSeconds));
         if (maxEntries < 1) {
             throw new IllegalArgumentException("Validity cache bounds must be positive");
         }
@@ -108,6 +107,9 @@ public class AccessTokenValidityCache {
 
     /** @return the cached validity, or empty when absent or expired */
     public Optional<Validity> get(UUID userId) {
+        if (ttl.isZero()) {
+            return Optional.empty();
+        }
         Instant now = clock.instant();
         synchronized (lock) {
             Entry entry = entries.get(userId);
@@ -123,6 +125,9 @@ public class AccessTokenValidityCache {
     }
 
     public void put(UUID userId, Validity validity) {
+        if (ttl.isZero()) {
+            return;
+        }
         Instant now = clock.instant();
         synchronized (lock) {
             putLocked(userId, validity, now);
@@ -131,6 +136,9 @@ public class AccessTokenValidityCache {
 
     /** Snapshot used to prevent a stale in-flight database read from refilling after eviction. */
     public long generation() {
+        if (ttl.isZero()) {
+            return 0;
+        }
         synchronized (lock) {
             return generation;
         }
@@ -138,6 +146,9 @@ public class AccessTokenValidityCache {
 
     /** Stores only if no revocation eviction occurred after the caller's snapshot. */
     public boolean putIfGeneration(UUID userId, Validity validity, long expectedGeneration) {
+        if (ttl.isZero()) {
+            return false;
+        }
         synchronized (lock) {
             if (generation != expectedGeneration) {
                 return false;
@@ -149,6 +160,9 @@ public class AccessTokenValidityCache {
 
     /** Drops one user's entry so the next request reloads the authoritative value. */
     public void evict(UUID userId) {
+        if (ttl.isZero()) {
+            return;
+        }
         synchronized (lock) {
             generation++;
             entries.remove(userId);

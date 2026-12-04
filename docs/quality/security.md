@@ -87,10 +87,12 @@ the implementing source file.
   all other sessions except an explicitly supplied refresh token.
 - Access-token revocation (Flyway V11): `users.tokens_valid_after` stores the revocation
   cutoff timestamp stamped on logout, logout-all, or password change (`AuthService.java`).
-  Both `JwtAuthFilter` and `StompAuthChannelInterceptor` check `iat < cutoff` and reject stale
-  access tokens with `401 TOKEN_INVALID`. The lookup is served from an in-memory bounded LRU
-  cache (`AccessTokenValidityCache`, `nexachat.security.validity-cache-ttl-seconds`, default 60 s)
-  with a database projection fallback (`findAuthValidityById`).
+  REST and STOMP validate the signed token version and require the issue
+  time to be later than the cutoff when one exists. REST returns
+  `401 TOKEN_INVALID` for a revoked token. The bounded local validity cache
+  defaults to 60 seconds. Setting `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS=0`
+  makes REST read the current database projection on every request with a
+  valid bearer token.
 - Firebase bridge issuance and renewal do not trust that cache: each operation reads the current
   account and token cutoff from the database before signing or writing a lease. When enabled,
   `POST /api/v1/realtime/firebase-token` returns a no-store Firebase custom token whose Firebase
@@ -476,9 +478,11 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   requires paired backups of Neon database snapshots and Supabase S3 object
   storage; scripts like `demo/backup.sh` are strictly scoped to the local
   Docker Compose demo.
-- Access-token revocation is immediate on a single node and propagates across multiple
-  instances within the validity cache TTL (`nexachat.security.validity-cache-ttl-seconds`,
-  default 60 s). Refresh-token families rotate on use with reuse detection.
+- For post-commit REST revocation across instances, set
+  `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS=0` on every instance that reads the
+  shared PostgreSQL primary. Positive TTL leaves expiry of each remote cache
+  entry to that instance. WebSocket connection close remains process-local.
+  Refresh-token families rotate on use with reuse detection.
 - The prod profile fails fast when datasource or storage coordinates are
   missing or unresolved (`ProductionDataSourceConfiguration`); compose supplies
   `DATABASE_URL` / `DATABASE_USER` / `DATABASE_PASSWORD` and `STORAGE_ROOT` so a

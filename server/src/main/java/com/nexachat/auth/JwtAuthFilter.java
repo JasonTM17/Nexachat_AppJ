@@ -40,8 +40,8 @@ import java.util.UUID;
  * <p><b>Revocation:</b> after a logout, logout-all or password change the user
  * row carries a revocation version and cutoff. Tokens must match the current
  * version and postdate the cutoff. The validity lookup is
- * served from {@link AccessTokenValidityCache} so the hot path does no database
- * work, falling back to the database on a cache miss.
+ * served from {@link AccessTokenValidityCache} when enabled. A cache miss or
+ * a zero cache TTL reads the database projection.
  */
 @Component
 public class JwtAuthFilter extends OncePerRequestFilter {
@@ -102,9 +102,8 @@ public class JwtAuthFilter extends OncePerRequestFilter {
     }
 
     /**
-     * Resolves the account's revocation facts, served from the bounded cache
-     * first and falling back to the database on a miss so the hot path does no
-     * per-request SQL in the steady state.
+     * Resolves the account's revocation facts from the bounded cache when
+     * enabled, with a database projection on misses and in zero-TTL mode.
      */
     private Validity loadValidity(UUID userId) {
         Optional<Validity> cached = validityCache.get(userId);
