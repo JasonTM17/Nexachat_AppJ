@@ -1,0 +1,44 @@
+{
+  "com.nexachat.core.database.DatabaseEncryptionInstrumentedTest": [
+    "roomOpenedThroughTheFactoryWritesACiphertextFile",
+    "plaintextDatabaseIsConvertedWithRowsIntact",
+    "theFactoryMigratesAPlaintextFileBeforeRoomOpensIt"
+  ],
+  "com.nexachat.core.database.OutboxDaoOrderingInstrumentedTest": [
+    "pendingListReturnsOldestFirstForOutOfOrderInserts",
+    "pendingUploadBlocksTheNextSendAndPromotionKeepsItsOwnerAndPosition"
+  ],
+  "com.nexachat.core.database.RoomMigrationInstrumentedTest": [
+    "migrateV6ToV7PreservesRowsAndAddsExpectedDefaults",
+    "migrateV7ToV8PreservesRowsAndAddsExpectedDefaults",
+    "migrateV8ToV9PreservesRowsAndAddsSafePreferenceDefaults",
+    "migrateV9ToV10PreservesRowsAndAddsExpectedDefaults",
+    "migrateV10ToV11PreservesRowsAndAddsMentionDefaults",
+    "migrateV11ToV12PreservesPopulatedRowsAndAddsLabelCache",
+    "fullChainFromOldestExportedSchemaPreservesRows"
+  ],
+  "com.nexachat.core.database.RoomMigrationTest": [
+    "v7SchemaCreatesFromExportedJson",
+    "v8SchemaCreatesFromExportedJson",
+    "v12ToV13MigrationPreservesLegacyOutboxWithoutGuessingItsOwner",
+    "v12LegacyRowsSealedWithoutStoredIdentityCannotBeClaimedByLaterLogin",
+    "ownerScopedQueueSurvivesDatabaseReopenAndAccountCacheClear",
+    "v16ToV17MigrationCreatesKeysetTrustTable",
+    "v19ToV20MigrationAddsExpiryAndTimerColumns",
+    "v9SchemaCreatesFromExportedJson",
+    "v10SchemaCreatesFromExportedJson",
+    "v11SchemaCreatesFromExportedJson",
+    "migrateV1ToV7PreservesRowsAndBackfillsColumns",
+    "migrateV6ToV7AddsEditDeleteAndInboxColumns",
+    "migrateV5ToV6AddsNullableRoleWithoutTouchingTheRest",
+    "migrateV7ToV8AddsUsersCallLogsOfflineOutboxAndPeerDeliveredSeq",
+    "v22ToV23MigrationAddsTheReplyTargetIndex"
+  ],
+  "com.nexachat.core.database.RoomV14MigrationInstrumentedTest": [
+    "upgradePreservesHistoryAndBothOutboxesAndResetsLostCache",
+    "transactionFaultBeforeCommitReplaysAndAfterCommitResumes"
+  ],
+  "com.nexachat.call.ui.CallVideoHeaderInstrumentedTest": [
+    "largeTextFitsBesidePreviewInPortraitAndLandscape"
+  ]
+}
