@@ -18,6 +18,7 @@ env:
 
 jobs:
   plan:
+    if: "!contains(github.event.head_commit.message, '[fixture013]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 5
     steps:
@@ -42,7 +43,7 @@ jobs:
           if-no-files-found: error
 
   build:
-    if: "!contains(github.event.head_commit.message, '[emulator003]')"
+    if: "(!contains(github.event.head_commit.message, '[emulator003]')) && !contains(github.event.head_commit.message, '[fixture013]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 35
     steps:
@@ -200,7 +201,7 @@ jobs:
           if-no-files-found: error
 
   verify-cache:
-    if: contains(github.event.head_commit.message, '[cacheverify]') && !contains(github.event.head_commit.message, '[emulator003]')
+    if: "(contains(github.event.head_commit.message, '[cacheverify]') && !contains(github.event.head_commit.message, '[emulator003]')) && !contains(github.event.head_commit.message, '[fixture013]')"
     needs: [plan, build]
     runs-on: ubuntu-24.04
     timeout-minutes: 20
@@ -271,7 +272,7 @@ jobs:
           if-no-files-found: error
 
   cloud-preflight:
-    if: (contains(github.event.head_commit.message, '[ftl]') || contains(github.event.head_commit.message, '[ui]')) && !contains(github.event.head_commit.message, '[emulator003]')
+    if: "((contains(github.event.head_commit.message, '[ftl]') || contains(github.event.head_commit.message, '[ui]')) && !contains(github.event.head_commit.message, '[emulator003]')) && !contains(github.event.head_commit.message, '[fixture013]')"
     runs-on: ubuntu-24.04
     timeout-minutes: 10
     permissions:
@@ -306,7 +307,7 @@ jobs:
         run: python3 tools/e2e/device/parallel_cloud_audit.py preflight
 
   device:
-    if: contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[cacheverify]')
+    if: "(contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[cacheverify]')) && !contains(github.event.head_commit.message, '[fixture013]')"
     needs: [plan, build, cloud-preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -365,7 +366,7 @@ jobs:
           if-no-files-found: warn
 
   summary:
-    if: always() && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[emulator003]')
+    if: "(always() && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[emulator003]')) && !contains(github.event.head_commit.message, '[fixture013]')"
     needs: [plan, build, verify-cache, cloud-preflight, device]
     runs-on: ubuntu-24.04
     timeout-minutes: 10
@@ -413,7 +414,7 @@ jobs:
   # Additional UI coverage only. Existing V2 [ftl] mode is unchanged.
   # WIF is scoped to this exact branch and workflow. Do not broaden its trust.
   ui-device:
-    if: always() && contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[ftl]') && github.run_attempt == 1 && needs.plan.result == 'success' && needs.build.result == 'success' && needs.cloud-preflight.result == 'success' && (!contains(github.event.head_commit.message, '[cacheverify]') || needs.verify-cache.result == 'success')
+    if: "(always() && contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[ftl]') && github.run_attempt == 1 && needs.plan.result == 'success' && needs.build.result == 'success' && needs.cloud-preflight.result == 'success' && (!contains(github.event.head_commit.message, '[cacheverify]') || needs.verify-cache.result == 'success')) && !contains(github.event.head_commit.message, '[fixture013]')"
     needs: [plan, build, verify-cache, cloud-preflight]
     runs-on: ubuntu-24.04
     timeout-minutes: 40
@@ -540,7 +541,7 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
   ui-summary:
-    if: always() && contains(github.event.head_commit.message, '[ui]')
+    if: "(always() && contains(github.event.head_commit.message, '[ui]')) && !contains(github.event.head_commit.message, '[fixture013]')"
     needs: [build, cloud-preflight, ui-device]
     env:
       NEXA_VISUAL_003: ${{ contains(github.event.head_commit.message, '[visual003]') }}
@@ -601,7 +602,7 @@ jobs:
 
   emulator003:
     name: Android Emulator diagnostic (not physical)
-    if: contains(github.event.head_commit.message, '[emulator003]') && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[ftl]') && github.run_attempt == 1
+    if: "(contains(github.event.head_commit.message, '[emulator003]') && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[ftl]') && github.run_attempt == 1) && !contains(github.event.head_commit.message, '[fixture013]')"
     needs: [plan]
     runs-on: ubuntu-24.04
     timeout-minutes: 30
@@ -667,5 +668,129 @@ jobs:
         with:
           name: nexa-emulator003-${{ github.run_id }}
           path: ${{ runner.temp }}/nexa-emulator003/
+          retention-days: 7
+          if-no-files-found: warn
+
+  fixture013-build:
+    name: Fixture 013 - build pinned local-endpoint APK
+    if: contains(github.event.head_commit.message, '[fixture013]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[emulator003]') && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          fetch-depth: 2
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        with:
+          distribution: temurin
+          java-version: '21'
+      - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        with:
+          path: ${{ runner.temp }}/nexa-gradle-deps
+          key: nexa-android-instrumentation-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/settings.gradle', 'android/build.gradle', 'android/app/build.gradle', 'android/gradle.properties', 'android/**/gradle.lockfile', 'android/gradle/verification-metadata.xml') }}
+          fail-on-cache-miss: true
+      - name: Install exact cached Gradle dependencies and Android SDK
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD^:android)" = "$(git rev-parse HEAD:android)"
+          test "$(git rev-parse HEAD^:server)" = "$(git rev-parse HEAD:server)"
+          test ! -e android/app/google-services.json
+          isolated="$RUNNER_TEMP/nexa-fixture-gradle-home"
+          mkdir -p "$isolated/caches/modules-2" "$isolated/wrapper/dists"
+          test -d "$RUNNER_TEMP/nexa-gradle-deps/modules-2/files-2.1/com.squareup/kotlinpoet/1.11.0"
+          rsync -a --exclude='*.lock' --exclude='gc.properties' "$RUNNER_TEMP/nexa-gradle-deps/modules-2/" "$isolated/caches/modules-2/"
+          rsync -a --exclude='*.lock' --exclude='*.lck' --exclude='*.part' "$RUNNER_TEMP/nexa-gradle-deps/wrapper/dists/" "$isolated/wrapper/dists/"
+          printf 'GRADLE_USER_HOME=%s\n' "$isolated" >> "$GITHUB_ENV"
+          sdk="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-/usr/local/lib/android/sdk}}"
+          test -x "$sdk/cmdline-tools/latest/bin/sdkmanager"
+          timeout --kill-after=5s 5m "$sdk/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36'
+      - name: Build offline APK for the isolated emulator's host alias
+        working-directory: android
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nexa-fixture-apk"
+          timeout --kill-after=10s 12m ./gradlew :app:assembleDebug -PapiBaseUrl=http://10.0.2.2:8080 -PfirebaseRealtimeEnabled=false -PfirebaseCallStatusEnabled=false -PgoogleWebClientId= --offline --no-daemon --max-workers=2 --no-build-cache --no-configuration-cache
+          cp app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/nexa-fixture-apk/app.apk"
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'nexa-fixture-apk'
+          apk=out/'app.apk'
+          data={'commit':os.environ['GITHUB_SHA'],'android_tree':subprocess.check_output(['git','rev-parse','HEAD:android'],text=True).strip(),'server_tree':subprocess.check_output(['git','rev-parse','HEAD:server'],text=True).strip(),'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'api':'http://10.0.2.2:8080','fixture':'ID013'}
+          (out/'identity.json').write_text(json.dumps(data,indent=2))
+          PY
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-fixture013-apk-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-fixture-apk/
+          retention-days: 7
+          if-no-files-found: error
+
+  fixture013-device:
+    name: Fixture 013 - isolated real API36 emulator / seeded auth-login
+    if: github.run_attempt == 1 && needs.fixture013-build.result == 'success'
+    needs: [fixture013-build]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 65
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nexa-fixture013-apk-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-fixture-apk/
+      - name: Verify sealed APK build identity
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'nexa-fixture-apk'
+          d=json.loads((out/'identity.json').read_text()); apk=out/'app.apk'
+          assert d=={'commit':os.environ['GITHUB_SHA'],'android_tree':subprocess.check_output(['git','rev-parse','HEAD:android'],text=True).strip(),'server_tree':subprocess.check_output(['git','rev-parse','HEAD:server'],text=True).strip(),'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'api':'http://10.0.2.2:8080','fixture':'ID013'}
+          print('APK_LOCAL_ENDPOINT_SEAL_VERIFIED')
+          PY
+      - name: Prepare video tools and disposable local backend + dedicated API36 AVD
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nexa-fixture013"
+          cp "$RUNNER_TEMP/nexa-fixture-apk/identity.json" "$RUNNER_TEMP/nexa-fixture013/apk-identity.json"
+          # Match the exact pinned CI hermetic dependency. patch_window imports call_e2e.
+          timeout --kill-after=5s 30s python3 -m venv "$RUNNER_TEMP/nexa-fixture-venv"
+          timeout --kill-after=5s 120s "$RUNNER_TEMP/nexa-fixture-venv/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --disable-pip-version-check --no-deps websocket-client==1.9.2
+          "$RUNNER_TEMP/nexa-fixture-venv/bin/python" -c 'import websocket; assert websocket.__version__ == "1.9.2"'
+          printf '%s\n' "$RUNNER_TEMP/nexa-fixture-venv/bin" >> "$GITHUB_PATH"
+          if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
+            timeout --kill-after=10s 4m sudo apt-get update
+            timeout --kill-after=10s 4m sudo apt-get install -y ffmpeg
+          fi
+          bash tools/e2e/device/fixture013_stack.sh start 2>&1 | tee "$RUNNER_TEMP/nexa-fixture013/startup.log"
+      - name: Run one canonical seeded auth-login and record actual UI states
+        env:
+          NEXACHAT_UI_ONE_ATTEMPT: '1'
+        run: |
+          set -euo pipefail
+          apk="$RUNNER_TEMP/nexa-fixture-apk/app.apk"
+          sha=$(sha256sum "$apk" | awk '{print $1}')
+          python3 tools/e2e/device/fixture013_record.py \
+            --repo "$PWD" --expected-head "$GITHUB_SHA" --apk "$apk" --expected-apk-sha256 "$sha" \
+            --evidence-dir "$RUNNER_TEMP/nexa-fixture013/auth-evidence" --row auth-login --case-id 013 \
+            --stage baseline --category Frontend --class-name Auth --object-name Login --function-name fillLoginField \
+            --base-url http://127.0.0.1:8080 --reset-app-data --wall-seconds 900 \
+            2>&1 | tee "$RUNNER_TEMP/nexa-fixture013/recorder.log"
+      - name: Stop only the disposable owned AVD and Compose project
+        if: always()
+        run: bash tools/e2e/device/fixture013_stack.sh cleanup
+      - name: Preserve raw capture, manifest and diagnostics regardless of test outcome
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-fixture013-baseline-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-fixture013/
           retention-days: 7
           if-no-files-found: warn

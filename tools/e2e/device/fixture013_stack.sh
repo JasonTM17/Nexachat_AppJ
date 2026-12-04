@@ -1,0 +1,124 @@
+#!/usr/bin/env bash
+# Invoke only on an isolated GitHub hosted runner; one new disposable fixture & AVD.
+set -Eeuo pipefail
+[[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || { echo TERMINATION_TAG=BLOCKED_ENVIRONMENT; exit 2; }
+mode=${1:?start or cleanup}
+root=${RUNNER_TEMP:?}/nexa-fixture013-private
+out=${RUNNER_TEMP:?}/nexa-fixture013
+project=nexa_fixture_${GITHUB_RUN_ID:?}_${GITHUB_RUN_ATTEMPT:?}
+mkdir -p "$out"
+if [[ "$mode" == cleanup ]]; then
+  failed=0
+  if [[ -f "$root/emulator.pid" ]]; then
+    pid=$(cat "$root/emulator.pid")
+    if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
+      # Confirm exact owned AVD identity before emu kill; otherwise target host PID only.
+      if [[ $(timeout 5s adb -s emulator-5554 emu avd name 2>/dev/null | head -1 | tr -d '\r') == nexachat-audit ]]; then timeout 15s adb -s emulator-5554 emu kill || failed=1; fi
+      if kill -0 "$pid" 2>/dev/null; then
+        # Do not affect unrelated PID reuse. Verify the command line contains our unique AVD path/name.
+        if [[ -r "/proc/$pid/cmdline" ]] && tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q -- 'nexachat-audit'; then
+          kill -TERM "$pid" || failed=1
+          deadline=$((SECONDS+12))
+          while [[ -r "/proc/$pid/cmdline" ]] && kill -0 "$pid" 2>/dev/null && tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q -- 'nexachat-audit'; do
+            ((SECONDS<deadline)) || { failed=1; break; }
+            sleep 1
+          done
+        fi
+      fi
+    fi
+  fi
+  if [[ -f "$root/fixture.env" && -f "$root/compose.yml" ]]; then
+    timeout --kill-after=5s 80s env -i "PATH=$PATH" "HOME=$HOME" docker compose --project-name "$project" --project-directory "$GITHUB_WORKSPACE" --env-file "$root/fixture.env" -f "$root/compose.yml" down --volumes --remove-orphans --timeout 15 >/dev/null 2>&1 || failed=1
+  fi
+  # No secret-bearing config/artifact; isolated runner will be destroyed.
+  rm -rf -- "$root"
+  if ((failed)); then echo TERMINATION_TAG=CLEANUP_FAILED | tee -a "$out/cleanup.log"; exit 1; fi
+  echo TERMINATION_TAG=CLEANUP_COMPLETE | tee -a "$out/cleanup.log"; exit 0
+fi
+[[ "$mode" == start && ! -e "$root" ]] || { echo TERMINATION_TAG=FAIL_HARNESS; exit 2; }
+: "${ANDROID_HOME:?}"
+mkdir -m 700 "$root"
+trap 'echo "TERMINATION_TAG=BLOCKED_ENVIRONMENT step=fixture-start line=$LINENO" >&2' ERR
+# Exact original Compose file, only loopback bind changes. Never source .env.
+python3 - "$GITHUB_WORKSPACE/docker-compose.yml" "$root" <<'PY'
+import pathlib,sys,secrets,base64
+src=pathlib.Path(sys.argv[1]).read_text(); out=pathlib.Path(sys.argv[2]);
+for old,new in [('"5433:5432"','"127.0.0.1:5433:5432"'),('"8080:8080"','"127.0.0.1:8080:8080"')]:
+    if src.count(old)!=1: raise SystemExit('unexpected Compose port layout')
+    src=src.replace(old,new)
+(out/'compose.yml').write_text(src)
+values={'DATABASE_URL':'jdbc:postgresql://db:5432/nexachat','DATABASE_USER':'nexachat',
+'DATABASE_PASSWORD':secrets.token_hex(24),'JWT_SECRET':secrets.token_hex(48),
+'NEXACHAT_REFRESH_REPLAY_KEY':base64.b64encode(secrets.token_bytes(32)).decode(),
+'NEXACHAT_STORAGE_PROVIDER':'local','NEXACHAT_MAIL_PROVIDER':'',
+'NEXACHAT_GOOGLE_SIGNIN_ENABLED':'false','NEXACHAT_GOOGLE_SIGNUP_ENABLED':'false',
+'FCM_ENABLED':'false','FIREBASE_REALTIME_ENABLED':'false','FIREBASE_CALL_STATUS_ENABLED':'false',
+'NEXACHAT_SUMMARY_LLM_ENABLED':'false','NEXACHAT_SUMMARY_LLM_FALLBACK_ENABLED':'false','NEXACHAT_SUMMARY_LOCAL_LLM_ENABLED':'false',
+'NEXACHAT_AVATAR_SWEEP_ENABLED':'false','NEXACHAT_RETENTION_ENABLED':'false','NEXACHAT_STREAKS_REMINDERS_ENABLED':'false'}
+p=out/'fixture.env';p.write_text(''.join(k+'='+v+'\n' for k,v in values.items()));p.chmod(0o600)
+PY
+# timeout cannot invoke shell functions directly. Use an array of exact argv.
+C=(env -i "PATH=$PATH" "HOME=$HOME" docker compose --project-name "$project" --project-directory "$GITHUB_WORKSPACE" --env-file "$root/fixture.env" -f "$root/compose.yml")
+# Never echo this secret-bearing resolved config.
+timeout --kill-after=5s 30s "${C[@]}" config --format json > "$root/config.json"
+python3 - "$root/config.json" <<'PY'
+import json,sys
+config=json.load(open(sys.argv[1])); services=config['services'];
+assert set(services)=={'db','app'}
+for name,host,target in [('db','5433',5432),('app','8080',8080)]:
+    p=services[name]['ports']; assert len(p)==1 and p[0]['host_ip']=='127.0.0.1' and str(p[0]['published'])==host and int(p[0]['target'])==target
+app=services['app']['environment']; assert app['DATABASE_URL']=='jdbc:postgresql://db:5432/nexachat'
+assert app['NEXACHAT_STORAGE_PROVIDER']=='local'
+for k in ('FCM_ENABLED','FIREBASE_REALTIME_ENABLED','FIREBASE_CALL_STATUS_ENABLED','NEXACHAT_GOOGLE_SIGNIN_ENABLED','NEXACHAT_GOOGLE_SIGNUP_ENABLED','NEXACHAT_SUMMARY_LLM_ENABLED','NEXACHAT_SUMMARY_LLM_FALLBACK_ENABLED','NEXACHAT_SUMMARY_LOCAL_LLM_ENABLED','NEXACHAT_AVATAR_SWEEP_ENABLED','NEXACHAT_RETENTION_ENABLED','NEXACHAT_STREAKS_REMINDERS_ENABLED'):
+    assert app[k]=='false', k
+for k in ('FCM_SERVICE_ACCOUNT_JSON','NEXACHAT_STORAGE_S3_ACCESS_KEY_ID','NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY','NEXACHAT_SUMMARY_LLM_API_KEY','NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY','MAIL_SMTP_USERNAME','MAIL_SMTP_PASSWORD','RESEND_API_KEY','NEXACHAT_MAIL_PROVIDER'):
+    assert not app.get(k), k
+print('DISPOSABLE_COMPOSE_CONFIG_VERIFIED')
+PY
+# Prepare API36 first so backend does not consume resources during image download.
+[[ -e /dev/kvm ]] || { echo TERMINATION_TAG=BLOCKED_KVM; exit 2; }
+sudo chmod 0666 /dev/kvm
+sdk="$ANDROID_HOME"; export PATH="$sdk/emulator:$sdk/platform-tools:$sdk/cmdline-tools/latest/bin:$PATH"
+command -v sdkmanager; command -v avdmanager; command -v ffprobe
+image='system-images;android-36;google_apis;x86_64'
+timeout --kill-after=10s 10m sdkmanager --install emulator platform-tools "$image"
+timeout 30s emulator -accel-check
+export ANDROID_USER_HOME="$root/android-user"
+export ANDROID_AVD_HOME="$ANDROID_USER_HOME/avd"
+unset ANDROID_SDK_HOME
+mkdir -p "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME"
+printf 'ANDROID_AVD_HOME=%s\nANDROID_USER_HOME=%s\nANDROID_SDK_HOME=\n' "$ANDROID_AVD_HOME" "$ANDROID_USER_HOME" >> "$GITHUB_ENV"
+printf '%s\n' "$sdk/emulator" "$sdk/platform-tools" >> "$GITHUB_PATH"
+printf 'no\n' | timeout --kill-after=5s 90s avdmanager create avd --force --name nexachat-audit --package "$image" --path "$ANDROID_AVD_HOME/nexachat-audit.avd"
+test -s "$ANDROID_AVD_HOME/nexachat-audit.ini"
+test -s "$ANDROID_AVD_HOME/nexachat-audit.avd/config.ini"
+grep -Fx "path=$ANDROID_AVD_HOME/nexachat-audit.avd" "$ANDROID_AVD_HOME/nexachat-audit.ini"
+timeout 15s emulator -list-avds | grep -Fx nexachat-audit
+# Cold disposable DB/API; fail closed on bounded build.
+timeout --kill-after=15s 15m "${C[@]}" build app
+timeout --kill-after=10s 4m "${C[@]}" up -d --no-build db app
+# Wait for real Flyway migrated service and seed only this project database.
+deadline=$((SECONDS+180))
+until curl --silent --fail --max-time 4 http://127.0.0.1:8080/actuator/health/readiness >/dev/null; do ((SECONDS<deadline)) || { echo TERMINATION_TAG=BLOCKED_BACKEND_READINESS; exit 1; }; sleep 3; done
+timeout --kill-after=5s 60s "${C[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U nexachat -d nexachat < "$GITHUB_WORKSPACE/demo/seed.sql" > /dev/null
+# Require exact seeded count; no secret or production data logged.
+count=$(timeout 15s "${C[@]}" exec -T db psql -At -U nexachat -d nexachat -c "SELECT count(*) FROM users WHERE phone IN ('+84900000001','+84900000002','+84900000003','+84900000004')")
+[[ "$count" == 4 ]]
+echo DISPOSABLE_BACKEND_READY_SEEDED_4
+# Refuse any pre-existing serial/device; exact owned PID retained for cleanup.
+if timeout 10s adb -s emulator-5554 get-state >/dev/null 2>&1; then echo TERMINATION_TAG=RESOURCE_CONFLICT; exit 1; fi
+emulator -avd nexachat-audit -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 -camera-back none -camera-front none -accel on > "$out/emulator.log" 2>&1 &
+pid=$!; printf '%s\n' "$pid" > "$root/emulator.pid"
+deadline=$((SECONDS+240))
+while :; do
+  kill -0 "$pid" 2>/dev/null || { echo TERMINATION_TAG=BLOCKED_EMULATOR_EXITED; tail -40 "$out/emulator.log"; exit 1; }
+  state=$(timeout 5s adb -s emulator-5554 get-state 2>/dev/null || :)
+  if [[ "$state" == device ]] && [[ $(timeout 5s adb -s emulator-5554 shell getprop sys.boot_completed 2>/dev/null | tr -d '\r' || :) == 1 ]]; then break; fi
+  ((SECONDS<deadline)) || { echo TERMINATION_TAG=TIMEOUT_EMULATOR_BOOT; tail -40 "$out/emulator.log"; exit 1; }; sleep 3
+done
+[[ $(timeout 10s adb -s emulator-5554 emu avd name | head -1 | tr -d '\r') == nexachat-audit ]]
+[[ $(timeout 10s adb -s emulator-5554 shell getprop ro.build.version.sdk | tr -d '\r') == 36 ]]
+timeout 15s adb -s emulator-5554 shell input keyevent 82
+timeout 15s adb -s emulator-5554 shell wm size 1080x1920
+timeout 15s adb -s emulator-5554 shell wm density 420
+echo TERMINATION_TAG=FIXTURE_AND_EMULATOR_READY
