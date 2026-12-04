@@ -34,10 +34,10 @@ jobs:
           app=$net-app
           db=$net-db
           docker network create "$net"
-          cleanup() {
+          trap '
             docker rm -f -v "$app" "$db" >/dev/null 2>&1 || true
-          }
-          trap 'cleanup; docker network rm "$net" >/dev/null 2>&1 || true' EXIT
+            docker network rm "$net" >/dev/null 2>&1 || true
+          ' EXIT
           docker run -d --name "$db" --network "$net" --network-alias db \
             -e POSTGRES_USER=nexachat -e POSTGRES_PASSWORD=isolated-ci-only \
             -e POSTGRES_DB=nexachat_l1 \
