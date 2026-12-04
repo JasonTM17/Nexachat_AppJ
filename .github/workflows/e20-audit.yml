@@ -43,7 +43,7 @@ jobs:
             -e POSTGRES_DB=nexachat_l1 \
             postgres:16-alpine@sha256:ac838714b7d794185a866e5a6b479b954e7d8a070568aa0acac6fe07c3070bf5 \
             -c shared_preload_libraries=pg_stat_statements
-          for n in $(seq 1 90); do
+          for _ in $(seq 1 90); do
             if docker exec "$db" pg_isready -U nexachat -d nexachat_l1 -h localhost >/dev/null; then break; fi
             sleep 2
           done
@@ -63,7 +63,7 @@ jobs:
           docker inspect --format 'CPU={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}} swap={{.HostConfig.MemorySwap}} image={{.Image}}' "$app" > "$out/container-limits.txt"
           printf 'http_threads_max=%s\nhikari_max=5\n' 20 > "$out/variant.txt"
           start=$(date +%s)
-          for n in $(seq 1 240); do
+          for _ in $(seq 1 240); do
             if curl --max-time 3 -fsS http://127.0.0.1:18093/actuator/health/readiness > "$out/readiness.json"; then break; fi
             if [[ $(docker inspect --format '{{.State.Running}}' "$app") != true ]]; then exit 1; fi
             sleep 2
@@ -136,7 +136,7 @@ jobs:
           set -uo pipefail
           out="$RUNNER_TEMP/guard"
           mkdir -p "$out"
-          cd server
+          cd server || exit 1
           if [[ "$TEST_KIND" == unit ]]; then
             timeout 25m mvn -B "-Dtest=$TEST_CLASS" test 2>&1 | tee "$out/maven.log"
             rc=${PIPESTATUS[0]}
