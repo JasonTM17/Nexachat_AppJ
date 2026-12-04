@@ -8633,10 +8633,10 @@ def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict
 def _expect_status(response: Any, allowed: set[int], what: str) -> None:
     if response.status not in allowed:
         try:
-            code = ((response.json() or {}).get("error") or {}).get("code")
+            code = _safe_api_error_type(response.json())
         except (AttributeError, ValueError, TypeError):
             code = None
-        suffix = f" ({code})" if isinstance(code, str) else ""
+        suffix = f" ({code})" if code is not None else ""
         raise ProductFailure(f"{what} returned HTTP {response.status}{suffix}")
 
 
