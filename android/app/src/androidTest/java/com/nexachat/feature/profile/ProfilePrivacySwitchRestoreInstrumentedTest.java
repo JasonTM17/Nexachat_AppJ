@@ -31,6 +31,7 @@ import java.lang.reflect.Field;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import okhttp3.MediaType;
@@ -253,9 +254,11 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
     /** The repository bumps its generation once per refresh and once per consent update. */
     private static long consentGenerations(
             ActivityScenario<MainActivity> scenario, ProfileFragment fragment) {
-        AtomicReference<Long> generations = new AtomicReference<>();
-        scenario.onActivity(activity -> generations.set(
-                readLongField(consentRepository(fragment), "generation")));
+        AtomicLong generations = new AtomicLong();
+        scenario.onActivity(activity -> {
+            AtomicLong generation = readField(consentRepository(fragment), "generation");
+            generations.set(generation.get());
+        });
         return generations.get();
     }
 
@@ -349,16 +352,6 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
             Field field = findField(target.getClass(), name);
             field.setAccessible(true);
             return (T) field.get(target);
-        } catch (ReflectiveOperationException failure) {
-            throw new AssertionError(failure);
-        }
-    }
-
-    private static long readLongField(Object target, String name) {
-        try {
-            Field field = findField(target.getClass(), name);
-            field.setAccessible(true);
-            return field.getLong(target);
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError(failure);
         }
