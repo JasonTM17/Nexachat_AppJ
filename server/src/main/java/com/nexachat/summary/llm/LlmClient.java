@@ -6,19 +6,27 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.summary.SummaryFallbackReason;
 import com.nexachat.summary.SummaryProviderException;
 import jakarta.annotation.PreDestroy;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
+import javax.net.ssl.SSLException;
 import java.io.IOException;
 import java.io.InputStream;
+import java.net.ConnectException;
 import java.net.URI;
+import java.net.UnknownHostException;
 import java.net.http.HttpClient;
 import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
 import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
+import java.nio.channels.UnresolvedAddressException;
 import java.time.Duration;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadFactory;
@@ -30,9 +38,17 @@ import java.util.function.BooleanSupplier;
 @Component
 public final class LlmClient {
 
+    private static final Logger log = LoggerFactory.getLogger(LlmClient.class);
     private static final int MAX_RESPONSE_BYTES = 256 * 1024;
 
-    public record TargetConfig(URI endpoint, String apiKey, String model, int timeoutMs, int maxOutputTokens) {
+    public enum ProviderTier { PRIMARY, FALLBACK, LOCAL, UNSPECIFIED }
+
+    public record TargetConfig(URI endpoint, String apiKey, String model, int timeoutMs, int maxOutputTokens,
+                               ProviderTier tier) {
+
+        public TargetConfig(URI endpoint, String apiKey, String model, int timeoutMs, int maxOutputTokens) {
+            this(endpoint, apiKey, model, timeoutMs, maxOutputTokens, ProviderTier.UNSPECIFIED);
+        }
 
         @Override
         public String toString() {
@@ -101,7 +117,8 @@ public final class LlmClient {
                 properties.getApiKey(),
                 properties.getModel(),
                 properties.getTimeoutMs(),
-                properties.getMaxOutputTokens());
+                properties.getMaxOutputTokens(),
+                ProviderTier.PRIMARY);
     }
 
     public TargetConfig localTarget() {
@@ -113,7 +130,8 @@ public final class LlmClient {
                 properties.getLocalApiKey(),
                 properties.getLocalModel(),
                 properties.getLocalTimeoutMs(),
-                properties.getMaxOutputTokens());
+                properties.getMaxOutputTokens(),
+                ProviderTier.LOCAL);
     }
 
     /**
@@ -130,7 +148,8 @@ public final class LlmClient {
                 fallbackProperties.getApiKey(),
                 fallbackProperties.getModel(),
                 fallbackProperties.getTimeoutMs(),
-                properties.getMaxOutputTokens());
+                properties.getMaxOutputTokens(),
+                ProviderTier.FALLBACK);
     }
 
     String complete(Prompt prompt) {
@@ -240,6 +259,7 @@ public final class LlmClient {
         try {
             requestBody = requestBody(prompt, target.model(), target.maxOutputTokens());
         } catch (JsonProcessingException | RuntimeException exception) {
+            logFailure(target.tier(), "request_serialization");
             throw badOutput();
         }
 
@@ -248,14 +268,16 @@ public final class LlmClient {
         for (int attempt = 0; attempt < 2; attempt++) {
             long remaining = deadline - System.nanoTime();
             if (remaining <= 0) {
+                logFailure(target.tier(), "attempt_budget");
                 throw timeout();
             }
             if (outboundAllowed != null) {
-                if (!outboundAllowed.getAsBoolean()) {
+                if (!authorizeOutbound(outboundAllowed, target.tier())) {
                     throw new SummaryProviderException(SummaryFallbackReason.NO_CONSENT);
                 }
                 remaining = deadline - System.nanoTime();
                 if (remaining <= 0) {
+                    logFailure(target.tier(), "authorization_budget");
                     throw timeout();
                 }
             }
@@ -263,37 +285,47 @@ public final class LlmClient {
             if (key.isEmpty()) {
                 key = "local-key";
             }
-            HttpRequest request = HttpRequest.newBuilder(target.endpoint())
-                    .timeout(Duration.ofNanos(remaining))
-                    .header("Authorization", "Bearer " + key)
-                    .header("Content-Type", "application/json")
-                    .header("Accept", "application/json")
-                    .POST(HttpRequest.BodyPublishers.ofByteArray(requestBody))
-                    .build();
+            HttpRequest request;
+            try {
+                request = HttpRequest.newBuilder(target.endpoint())
+                        .timeout(Duration.ofNanos(remaining))
+                        .header("Authorization", "Bearer " + key)
+                        .header("Content-Type", "application/json")
+                        .header("Accept", "application/json")
+                        .POST(HttpRequest.BodyPublishers.ofByteArray(requestBody))
+                        .build();
+            } catch (RuntimeException exception) {
+                logFailure(target.tier(), "request_setup");
+                throw exception;
+            }
             try {
                 HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
                 int status = response.statusCode();
-                if (status >= 500 && status <= 599 && attempt == 0) {
-                    closeQuietly(response.body());
-                    if (deadline - System.nanoTime() > 0) {
-                        continue;
-                    }
-                    throw timeout();
-                }
                 if (status < 200 || status >= 300) {
                     closeQuietly(response.body());
+                    log.warn("LLM provider failure tier={} kind=http_status status={}", target.tier(), status);
+                    if (status >= 500 && status <= 599 && attempt == 0) {
+                        if (deadline - System.nanoTime() > 0) {
+                            continue;
+                        }
+                        throw timeout();
+                    }
                     throw httpError(isRetryableStatus(status));
                 }
-                byte[] responseBody = readResponse(response.body());
-                return parseCompletion(responseBody);
-            } catch (java.net.http.HttpTimeoutException exception) {
+                byte[] responseBody = readResponse(response.body(), target.tier());
+                return parseCompletion(responseBody, target.tier());
+            } catch (HttpTimeoutException exception) {
+                logFailure(target.tier(), exception instanceof HttpConnectTimeoutException
+                        ? "connect_timeout" : "response_timeout");
                 throw timeout();
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
+                logFailure(target.tier(), "interrupted");
                 throw timeout();
             } catch (SummaryProviderException exception) {
                 throw exception;
             } catch (IOException | RuntimeException exception) {
+                logFailure(target.tier(), transportFailureKind(exception));
                 throw httpError(true);
             }
         }
@@ -322,20 +354,22 @@ public final class LlmClient {
         return objectMapper.writeValueAsBytes(body);
     }
 
-    private static byte[] readResponse(InputStream body) throws IOException {
+    private static byte[] readResponse(InputStream body, ProviderTier tier) throws IOException {
         if (body == null) {
+            logFailure(tier, "empty_body");
             throw badOutput();
         }
         try (body) {
             byte[] bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1);
             if (bytes.length > MAX_RESPONSE_BYTES) {
+                logFailure(tier, "body_too_large");
                 throw badOutput();
             }
             return bytes;
         }
     }
 
-    private LlmCompletion parseCompletion(byte[] responseBody) {
+    private LlmCompletion parseCompletion(byte[] responseBody, ProviderTier tier) {
         try (JsonParser parser = objectMapper.getFactory().createParser(responseBody)) {
             if (parser.nextToken() != JsonToken.START_OBJECT) {
                 throw badOutput();
@@ -380,15 +414,21 @@ public final class LlmClient {
                     parser.skipChildren();
                 }
             }
-            if (content == null || content.isBlank()) {
-                throw badOutput();
+            if (content != null && !content.isBlank()) {
+                return new LlmCompletion(content, promptTokens, completionTokens);
             }
-            return new LlmCompletion(content, promptTokens, completionTokens);
         } catch (JsonProcessingException exception) {
+            logFailure(tier, "envelope_json");
             throw badOutput();
+        } catch (SummaryProviderException exception) {
+            logFailure(tier, "envelope_shape");
+            throw exception;
         } catch (IOException exception) {
+            logFailure(tier, "envelope_read");
             throw httpError(true);
         }
+        logFailure(tier, "missing_content");
+        throw badOutput();
     }
 
     private static String readChoice(JsonParser parser) throws IOException {
@@ -447,6 +487,38 @@ public final class LlmClient {
             thread.setDaemon(true);
             return thread;
         };
+    }
+
+    private static boolean authorizeOutbound(BooleanSupplier check, ProviderTier tier) {
+        try {
+            return check.getAsBoolean();
+        } catch (ApiException | SummaryProviderException exception) {
+            throw exception;
+        } catch (RuntimeException exception) {
+            logFailure(tier, "authorization_check");
+            throw exception;
+        }
+    }
+
+    private static String transportFailureKind(Exception failure) {
+        Throwable cause = failure;
+        for (int depth = 0; cause != null && depth < 8; depth++, cause = cause.getCause()) {
+            if (cause instanceof UnknownHostException || cause instanceof UnresolvedAddressException) {
+                return "dns";
+            }
+            if (cause instanceof SSLException) {
+                return "tls";
+            }
+        }
+        if (failure instanceof ConnectException) {
+            return "connect";
+        }
+        return failure instanceof IOException ? "transport_io" : "transport_runtime";
+    }
+
+    private static void logFailure(ProviderTier tier, String kind) {
+        // Fixed labels only. Provider and parser exceptions can contain endpoint or body text.
+        log.warn("LLM provider failure tier={} kind={}", tier, kind);
     }
 
     private static SummaryProviderException unavailable() {
