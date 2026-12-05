@@ -67,6 +67,6 @@ public final class SessionOperationTrackerTest {
         tracker.invalidate();
 
         singleObserver.assertError(CancellationException.class);
-        completableObserver.assertComplete();
+        completableObserver.assertError(CancellationException.class);
     }
 }
