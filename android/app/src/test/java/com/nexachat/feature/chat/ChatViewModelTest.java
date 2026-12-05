@@ -1454,6 +1454,18 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void refusedSendRestoresTheComposerText() {
+        when(messageRepository.send(anyString(), any(), any(), anyString(), any()))
+                .thenReturn(Completable.error(new IllegalStateException("offline")));
+        viewModel.onInputChange("keep me");
+
+        viewModel.send();
+
+        assertEquals("keep me", state().getInput());
+        assertEquals(ChatViewModel.ErrorOperation.SEND, state().getChatError().getOperation());
+    }
+
+    @Test
     public void otherErrorKindCannotBeRetried() {
         interactionFlow.onNext(new ApiError.Unknown("PIN_LIMIT"));
 
