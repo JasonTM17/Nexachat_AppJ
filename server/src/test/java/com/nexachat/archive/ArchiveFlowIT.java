@@ -126,6 +126,17 @@ class ArchiveFlowIT {
         return ItPhoneRanges.nextPhone(ArchiveFlowIT.class);
     }
 
+    private TestUser minimumRosterFixture;
+
+    // One passive user per suite: do not consume an auth-registration bucket
+    // for every test conversation.
+    private TestUser minimumRosterFixtureUser() throws Exception {
+        if (minimumRosterFixture == null) {
+            minimumRosterFixture = registerUser("Minimum-roster fixture");
+        }
+        return minimumRosterFixture;
+    }
+
     private TestUser registerUser(String displayName) throws Exception {
         String phone = randomPhone();
         MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
@@ -158,6 +169,9 @@ class ArchiveFlowIT {
         List<String> memberIds = new ArrayList<>();
         for (TestUser member : members) {
             memberIds.add(member.id().toString());
+        }
+        if (memberIds.size() == 1) {
+            memberIds.add(minimumRosterFixtureUser().id().toString());
         }
         MvcResult result = postJson("/api/v1/conversations/group", alice.accessToken(),
                 Map.of("title", "Archive " + System.nanoTime(),

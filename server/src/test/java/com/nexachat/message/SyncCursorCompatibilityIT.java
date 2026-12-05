@@ -61,12 +61,13 @@ class SyncCursorCompatibilityIT {
         String tag = "SYNCCOMPAT" + System.nanoTime();
         alice = register(tag + " Alice");
         TestUser bob = register(tag + " Bob");
+        TestUser spectator = register(tag + " minimum-roster fixture");
         JsonNode conversation = objectMapper.readTree(mockMvc.perform(post("/api/v1/conversations/group")
                         .header("Authorization", bearer(alice))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
                                 "title", "sync-compat-" + System.nanoTime(),
-                                "memberIds", List.of(bob.id().toString())))))
+                                "memberIds", List.of(bob.id().toString(), spectator.id().toString())))))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString());
         conversationId = UUID.fromString(conversation.get("id").asText());

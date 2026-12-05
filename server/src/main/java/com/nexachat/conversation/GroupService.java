@@ -152,13 +152,14 @@ public class GroupService {
     /**
      * Creates a GROUP conversation: creator becomes ADMIN, every listed member
      * becomes MEMBER, all in this one transaction. {@code memberIds} is
-     * deduped and the creator is dropped if listed; at least one other member
-     * must remain. A {@code SYSTEM} "created the group" line seeds the history
+     * deduped and the creator is dropped if listed; at least two other members
+     * must remain after block filtering (three distinct people including the
+     * creator). A {@code SYSTEM} "created the group" line seeds the history
      * (and the denormalized last-message pointer, so the group surfaces in
      * inboxes immediately).
      *
-     * @throws ApiException {@code VALIDATION_FAILED} (bad title / empty
-     *                      member list / roster over the member cap),
+     * @throws ApiException {@code VALIDATION_FAILED} (bad title /
+     *                      roster below 3 / roster over the member cap),
      *                      {@code USER_NOT_FOUND} (creator or a
      *                      listed member does not exist)
      */
@@ -175,9 +176,9 @@ public class GroupService {
         memberIds = memberIds.stream()
                 .filter(id -> !blockRelated.contains(id))
                 .toList();
-        if (memberIds.isEmpty()) {
+        if (memberIds.size() < 2) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "Group needs at least one other member");
+                    "Group needs at least two other members");
         }
         // The same member cap the join, admin-add and approval paths enforce,
         // applied to the initial roster (creator + listed members): without it

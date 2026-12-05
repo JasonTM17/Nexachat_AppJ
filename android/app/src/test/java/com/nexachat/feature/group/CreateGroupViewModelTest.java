@@ -96,6 +96,7 @@ public final class CreateGroupViewModelTest {
     @Test
     public void createIsBlockedWhileTitleIsBlank() {
         viewModel.toggleMember("u-1");
+        viewModel.toggleMember("u-2");
         assertFalse(state().getCanCreate());
         viewModel.create();
         verify(conversationRepository, never()).createGroup(anyString(), any());
@@ -110,10 +111,18 @@ public final class CreateGroupViewModelTest {
     }
 
     @Test
-    public void titlePlusSelectionEnablesCreate() {
+    public void createRequiresTwoOtherMembersAndRelocksAfterDeselect() {
         viewModel.onTitleChange("Weekend");
         viewModel.toggleMember("u-1");
+        assertFalse(state().getCanCreate());
+        viewModel.create();
+        verify(conversationRepository, never()).createGroup(anyString(), any());
+        viewModel.toggleMember("u-2");
         assertTrue(state().getCanCreate());
+        viewModel.toggleMember("u-2");
+        assertFalse(state().getCanCreate());
+        viewModel.create();
+        verify(conversationRepository, never()).createGroup(anyString(), any());
     }
 
     @Test
@@ -123,18 +132,19 @@ public final class CreateGroupViewModelTest {
         when(conversationRepository.createGroup(anyString(), any()))
                 .thenReturn(Single.just(new Result.Success<>("conv-9")));
         viewModel.toggleMember("u-1");
+        viewModel.toggleMember("u-2");
         viewModel.onTitleChange(tooLong);
 
         assertFalse(state().getCanCreate());
         viewModel.create();
         verify(conversationRepository, never()).createGroup(anyString(), any());
-        assertEquals(java.util.Set.of("u-1"), state().getSelectedIds());
+        assertEquals(java.util.Set.of("u-1", "u-2"), state().getSelectedIds());
         assertEquals(tooLong, state().getTitle());
 
         viewModel.onTitleChange(" " + atLimit + " ");
         assertTrue(state().getCanCreate());
         viewModel.create();
-        verify(conversationRepository).createGroup(" " + atLimit + " ", List.of("u-1"));
+        verify(conversationRepository).createGroup(" " + atLimit + " ", List.of("u-1", "u-2"));
     }
 
     @Test
@@ -163,6 +173,7 @@ public final class CreateGroupViewModelTest {
                 .thenReturn(Single.just(Result.failure(new ApiError.Network())));
         viewModel.onTitleChange("Weekend");
         viewModel.toggleMember("u-1");
+        viewModel.toggleMember("u-2");
         AtomicReference<GroupSingleLiveEvent.Event<CreateGroupEvent>> event = new AtomicReference<>();
         androidx.lifecycle.Observer<GroupSingleLiveEvent.Event<CreateGroupEvent>> observer = event::set;
         viewModel.getEvents().observeForever(observer);
@@ -191,6 +202,7 @@ public final class CreateGroupViewModelTest {
                 .thenReturn(Single.just(new Result.Success<>("conv-9")));
         viewModel.onTitleChange("Weekend");
         viewModel.toggleMember("u-1");
+        viewModel.toggleMember("u-2");
         AtomicReference<GroupSingleLiveEvent.Event<CreateGroupEvent>> first = new AtomicReference<>();
         androidx.lifecycle.Observer<GroupSingleLiveEvent.Event<CreateGroupEvent>> firstObserver = first::set;
         viewModel.getEvents().observeForever(firstObserver);
@@ -205,3 +217,4 @@ public final class CreateGroupViewModelTest {
         viewModel.getEvents().removeObserver(secondObserver);
     }
 }
+

@@ -52,8 +52,9 @@ class MultipartInputRobustnessIT extends RobustnessITBase {
         resetSharedFixtureDatabase();
         alice = register(ItPhoneRanges.phoneFor(MultipartInputRobustnessIT.class, "+84907500001"), "Multipart Fuzz");
         peer = register(ItPhoneRanges.phoneFor(MultipartInputRobustnessIT.class, "+84907500002"), "Multipart Peer");
+        Registered spectator = register(ItPhoneRanges.nextPhone(MultipartInputRobustnessIT.class), "Minimum-roster fixture");
         MvcResult group = postJson("/api/v1/conversations/group",
-                Map.of("title", "Avatar Matrix", "memberIds", List.of(peer.userId().toString())),
+                Map.of("title", "Avatar Matrix", "memberIds", List.of(peer.userId().toString(), spectator.userId().toString())),
                 alice.accessToken())
                 .andExpect(status().isCreated())
                 .andReturn();

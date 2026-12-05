@@ -112,6 +112,17 @@ class PollAdmissionScopeIT {
         carol = registerUser(tag + " Carol");
     }
 
+    private TestUser minimumRosterFixture;
+
+    // One passive user per suite: do not consume an auth-registration bucket
+    // for every test conversation.
+    private TestUser minimumRosterFixtureUser() throws Exception {
+        if (minimumRosterFixture == null) {
+            minimumRosterFixture = registerUser("Minimum-roster fixture");
+        }
+        return minimumRosterFixture;
+    }
+
     private TestUser registerUser(String displayName) throws Exception {
         String phone = ItPhoneRanges.nextPhone(PollAdmissionScopeIT.class);
         MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
@@ -149,6 +160,9 @@ class PollAdmissionScopeIT {
     }
 
     private UUID createGroup(TestUser creator, List<TestUser> members, String title) throws Exception {
+        if (members.size() == 1) {
+            members = List.of(members.get(0), minimumRosterFixtureUser());
+        }
         MvcResult result = postJson("/api/v1/conversations/group", creator.accessToken(),
                 Map.of("title", title,
                         "memberIds", members.stream().map(u -> u.id().toString()).toList()))

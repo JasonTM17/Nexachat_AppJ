@@ -499,6 +499,17 @@ class ScheduledMessageFlowIT {
 
     // ---------------------------------------------------------------- helpers
 
+    private TestUser minimumRosterFixture;
+
+    // One passive user per suite: do not consume an auth-registration bucket
+    // for every test conversation.
+    private TestUser minimumRosterFixtureUser() throws Exception {
+        if (minimumRosterFixture == null) {
+            minimumRosterFixture = registerUser("Minimum-roster fixture");
+        }
+        return minimumRosterFixture;
+    }
+
     private TestUser registerUser(String displayName) throws Exception {
         String phone = ItPhoneRanges.nextPhone(ScheduledMessageFlowIT.class);
         MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
@@ -518,6 +529,10 @@ class ScheduledMessageFlowIT {
         List<String> memberIds = new ArrayList<>();
         for (TestUser member : members) {
             memberIds.add(member.id().toString());
+        }
+        // The unrelated test starts with a valid new group and a passive fixture member.
+        if (memberIds.size() == 1) {
+            memberIds.add(minimumRosterFixtureUser().id().toString());
         }
         MvcResult result = mockMvc.perform(post("/api/v1/conversations/group")
                         .header("Authorization", "Bearer " + admin.accessToken())

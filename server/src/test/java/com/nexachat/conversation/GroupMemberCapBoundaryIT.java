@@ -235,10 +235,25 @@ class GroupMemberCapBoundaryIT {
     }
 
     private UUID createGroup(TestUser creator, List<UUID> memberIds) throws Exception {
-        return parseId(postJson("/api/v1/conversations/group", creator.accessToken(),
-                        Map.of("title", "Cap boundary group", "memberIds", asStrings(memberIds)))
+        // The join/add/approval tests also exercise pre-existing two-person
+        // groups, which remain reachable through lawful member departure.
+        // Seed a valid three-person group, then let a temporary member leave.
+        List<UUID> initial = new ArrayList<>(memberIds);
+        TestUser temporary = null;
+        if (initial.size() == 1) {
+            temporary = createUser("Temporary minimum-roster seed");
+            initial.add(temporary.id());
+        }
+        UUID groupId = parseId(postJson("/api/v1/conversations/group", creator.accessToken(),
+                        Map.of("title", "Cap boundary group", "memberIds", asStrings(initial)))
                 .andExpect(status().isCreated())
                 .andReturn());
+        if (temporary != null) {
+            postJson("/api/v1/conversations/" + groupId + "/leave",
+                    temporary.accessToken(), null).andExpect(status().isNoContent());
+        }
+        assertThat(memberCount(groupId)).isEqualTo(memberIds.size() + 1);
+        return groupId;
     }
 
     private Link createLink(TestUser admin, UUID groupId, boolean requiresApproval, Integer maxUses)

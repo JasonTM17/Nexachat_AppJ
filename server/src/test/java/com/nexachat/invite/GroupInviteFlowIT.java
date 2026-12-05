@@ -128,14 +128,32 @@ class GroupInviteFlowIT {
     }
 
     private UUID createGroup(TestUser creator, String title, List<UUID> memberIds) throws Exception {
-        List<String> ids = memberIds.stream().map(UUID::toString).toList();
+        // Preserve the invite/cap fixtures' initial two-person rosters by
+        // creating a valid three-person group and letting a temporary member
+        // leave. This is intentionally a legacy/departure scenario, not a
+        // request to create a group below the minimum.
+        List<UUID> initial = new ArrayList<>(memberIds);
+        TestUser temporary = null;
+        if (initial.size() == 1) {
+            temporary = createTestUser("Temporary minimum-roster seed " + System.nanoTime());
+            initial.add(temporary.id());
+        }
+        List<String> ids = initial.stream().map(UUID::toString).toList();
         MvcResult result = postJson("/api/v1/conversations/group", creator.accessToken(),
                 Map.of("title", title, "memberIds", ids))
                 .andExpect(status().isCreated())
                 .andReturn();
-        return UUID.fromString(objectMapper
+        UUID groupId = UUID.fromString(objectMapper
                 .readTree(result.getResponse().getContentAsString())
                 .get("id").asText());
+        if (temporary != null) {
+            postJson("/api/v1/conversations/" + groupId + "/leave",
+                    temporary.accessToken(), null).andExpect(status().isNoContent());
+        }
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ?",
+                Integer.class, groupId)).isEqualTo(memberIds.size() + 1);
+        return groupId;
     }
 
     private UUID createDirect(TestUser creator, UUID targetUserId) throws Exception {
@@ -314,7 +332,7 @@ class GroupInviteFlowIT {
 
     @Test
     void concurrentJoinsAtMemberCap_handledSafely() throws Exception {
-        // Create new group with Alice (1 member), cap is 5 (so only 4 can join)
+        // Create an existing two-person group via valid creation + departure; cap is 5.
         TestUser admin = createTestUser("AdminCap " + System.nanoTime());
         TestUser initial = createTestUser("Initial " + System.nanoTime());
         UUID groupId = createGroup(admin, "Cap Test Group", List.of(initial.id())); // 2 members now

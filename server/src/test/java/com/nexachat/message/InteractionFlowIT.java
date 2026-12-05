@@ -223,9 +223,10 @@ class InteractionFlowIT {
 
     @Test
     void nonAdminPinInGroupIsForbiddenButDirectMemberPins() throws Exception {
+        TestUser spectator = registerUser("Minimum-roster fixture");
         // GROUP: alice is creator (ADMIN), bob a plain MEMBER.
         MvcResult group = postJson("/api/v1/conversations/group", alice.accessToken(),
-                Map.of("title", "Pin team", "memberIds", List.of(bob.id().toString())))
+                Map.of("title", "Pin team", "memberIds", List.of(bob.id().toString(), spectator.id().toString())))
                 .andExpect(status().isCreated())
                 .andReturn();
         UUID groupId = UUID.fromString(objectMapper

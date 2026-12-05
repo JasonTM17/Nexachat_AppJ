@@ -172,6 +172,9 @@ class InviteJoinIpRateLimitIT {
     }
 
     private UUID createGroup(List<UUID> memberIds) throws Exception {
+        if (memberIds.size() == 1) {
+            memberIds = List.of(memberIds.get(0), createTestUser("Minimum-roster fixture").id());
+        }
         List<String> ids = memberIds.stream().map(UUID::toString).toList();
         MvcResult result = mockMvc.perform(post("/api/v1/conversations/group")
                         .header("Authorization", "Bearer " + alice.accessToken())

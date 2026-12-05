@@ -105,6 +105,17 @@ class ReactionDeltaIdempotencyIT {
         dave = registerUser("Delta Dave");
     }
 
+    private TestUser minimumRosterFixture;
+
+    // One passive user per suite: do not consume an auth-registration bucket
+    // for every test conversation.
+    private TestUser minimumRosterFixtureUser() throws Exception {
+        if (minimumRosterFixture == null) {
+            minimumRosterFixture = registerUser("Minimum-roster fixture");
+        }
+        return minimumRosterFixture;
+    }
+
     private TestUser registerUser(String displayName) throws Exception {
         String phone = ItPhoneRanges.nextPhone(ReactionDeltaIdempotencyIT.class);
         MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
@@ -151,9 +162,10 @@ class ReactionDeltaIdempotencyIT {
      * window; a GROUP is always a new row, which isolates the event stream.
      */
     private UUID openDeltaRoom(TestUser creator, TestUser member, String label) throws Exception {
+        TestUser spectator = minimumRosterFixtureUser();
         MvcResult result = postJson("/api/v1/conversations/group", creator.accessToken(),
                 Map.of("title", "delta-" + label + "-" + UUID.randomUUID(),
-                        "memberIds", List.of(member.id().toString())))
+                        "memberIds", List.of(member.id().toString(), spectator.id().toString())))
                 .andExpect(status().isCreated())
                 .andReturn();
         return UUID.fromString(objectMapper

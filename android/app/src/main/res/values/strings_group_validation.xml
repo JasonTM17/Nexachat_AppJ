@@ -4,4 +4,6 @@
         <item quantity="one">Use %1$d character or fewer for the group name.</item>
         <item quantity="other">Use %1$d characters or fewer for the group name.</item>
     </plurals>
+    <string name="group_members_minimum">Choose at least %1$d contacts (3 including you)</string>
 </resources>
+
