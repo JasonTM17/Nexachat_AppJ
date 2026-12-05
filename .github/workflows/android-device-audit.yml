@@ -1145,7 +1145,7 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 7f5748a666b300e423945a45cba2379fefd4207f
+          ref: a32157545e7b1126ddb1f62f0d0bbfe67c3af60d
           fetch-depth: 2
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
         with:
@@ -1159,10 +1159,11 @@ jobs:
       - name: Install exact cached Gradle dependencies and Android SDK
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 7f5748a666b300e423945a45cba2379fefd4207f
-          test "$(git rev-parse HEAD:android)" = ae8cbaac465e9ecc0d85bbe4063da5dea0c2dc6b
-          test "$(git rev-parse HEAD:server)" = b78f6916fee8b83205dfc7711bd3f1253596a8ae
-          test "$(git rev-parse HEAD^)" = 439c32e9adb63677a41cc4abf6f2c05359e7f468
+          test "$(git rev-parse HEAD)" = a32157545e7b1126ddb1f62f0d0bbfe67c3af60d
+          test "$(git rev-parse HEAD:android)" = 68e7537f202b6b53e2b1e2aca0a0da6fcfbb7df4
+          test "$(git rev-parse HEAD:server)" = 093e8c64c5ddf50ebea8306c8aa6617819aea5d8
+          test "$(git rev-parse HEAD^)" = 2b173383971fae7b8c67e77b7e4496a4a4e4cbf4
+          test "$(git rev-parse HEAD^2)" = a8b1f785faa6a55c7349bd79583b10f1e878f429
           test ! -e android/app/google-services.json
           isolated="$RUNNER_TEMP/nexa-fixture-gradle-home"
           mkdir -p "$isolated/caches/modules-2" "$isolated/wrapper/dists"
@@ -1184,7 +1185,7 @@ jobs:
           import hashlib,json,os,pathlib,subprocess
           out=pathlib.Path(os.environ['RUNNER_TEMP'])/'nexa-fixture-apk'
           apk=out/'app.apk'
-          data={'commit':'7f5748a666b300e423945a45cba2379fefd4207f','android_tree':subprocess.check_output(['git','rev-parse','HEAD:android'],text=True).strip(),'server_tree':subprocess.check_output(['git','rev-parse','HEAD:server'],text=True).strip(),'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'api':'http://10.0.2.2:8080','fixture':'ID013'}
+          data={'commit':'a32157545e7b1126ddb1f62f0d0bbfe67c3af60d','android_tree':subprocess.check_output(['git','rev-parse','HEAD:android'],text=True).strip(),'server_tree':subprocess.check_output(['git','rev-parse','HEAD:server'],text=True).strip(),'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'api':'http://10.0.2.2:8080','fixture':'ID013'}
           (out/'identity.json').write_text(json.dumps(data,indent=2))
           PY
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
@@ -1206,19 +1207,19 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: 7f5748a666b300e423945a45cba2379fefd4207f
+          ref: a32157545e7b1126ddb1f62f0d0bbfe67c3af60d
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: cc0b041c2ca1a497d0ef1977343e169a57a5a39e
+          ref: 35b9290e01d5a90e58cc046b478ea8067eb48268
           path: audit-harness
       - name: Attest exact harness and product trees
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = 7f5748a666b300e423945a45cba2379fefd4207f
-          test "$(git rev-parse HEAD:android)" = ae8cbaac465e9ecc0d85bbe4063da5dea0c2dc6b
-          test "$(git rev-parse HEAD:server)" = b78f6916fee8b83205dfc7711bd3f1253596a8ae
-          test "$(git -C audit-harness rev-parse HEAD)" = cc0b041c2ca1a497d0ef1977343e169a57a5a39e
+          test "$(git rev-parse HEAD)" = a32157545e7b1126ddb1f62f0d0bbfe67c3af60d
+          test "$(git rev-parse HEAD:android)" = 68e7537f202b6b53e2b1e2aca0a0da6fcfbb7df4
+          test "$(git rev-parse HEAD:server)" = 093e8c64c5ddf50ebea8306c8aa6617819aea5d8
+          test "$(git -C audit-harness rev-parse HEAD)" = 35b9290e01d5a90e58cc046b478ea8067eb48268
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
         with:
           name: nexa-group-integration-apk-${{ github.run_id }}
@@ -1232,13 +1233,16 @@ jobs:
           d=json.loads((out/'identity.json').read_text()); apk=out/'app.apk'
           event=json.loads(pathlib.Path(os.environ['GITHUB_EVENT_PATH']).read_text())
           assert '[group-integration]' in event['head_commit']['message'] and '[fixture013-reuse]' not in event['head_commit']['message']
-          origin='7f5748a666b300e423945a45cba2379fefd4207f'
+          origin='a32157545e7b1126ddb1f62f0d0bbfe67c3af60d'
           digest=hashlib.sha256(apk.read_bytes()).hexdigest()
           assert digest!='9b7787b99d0108b2eaa996abe858847e05afc056891aa25dffc5ddf923c8d861'
-          assert d['server_tree']=='b78f6916fee8b83205dfc7711bd3f1253596a8ae' and d['android_tree']=='ae8cbaac465e9ecc0d85bbe4063da5dea0c2dc6b'
+          assert d['server_tree']=='093e8c64c5ddf50ebea8306c8aa6617819aea5d8' and d['android_tree']=='68e7537f202b6b53e2b1e2aca0a0da6fcfbb7df4'
           assert d=={'commit':origin,'android_tree':subprocess.check_output(['git','rev-parse','HEAD:android'],text=True).strip(),'server_tree':subprocess.check_output(['git','rev-parse','HEAD:server'],text=True).strip(),'apk_sha256':digest,'api':'http://10.0.2.2:8080','fixture':'ID013'}
           print('APK_LOCAL_ENDPOINT_SEAL_VERIFIED')
           PY
+      - name: Run exact host recorder-storage regression before device startup
+        working-directory: audit-harness/tools/e2e/device
+        run: python3 -m unittest test_fixture013_storage test_fixture013_unpaced -v
       - name: Prepare video tools and disposable local backend + dedicated API36 AVD
         run: |
           set -euo pipefail
