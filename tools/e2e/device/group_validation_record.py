@@ -13,8 +13,8 @@ APK = pathlib.Path(os.environ['RUNNER_TEMP'])/'nexa-fixture-apk'/'app.apk'
 STAGE = sys.argv[1]
 assert STAGE in ('before','after')
 OUT.mkdir(parents=True, exist_ok=False)
-BASE = 'AuditGroup' + 'X'*70
-INVALID = BASE + 'Z'
+BASE = 'auditgroup' + '0123456789'*7
+INVALID = BASE + 'z'
 assert len(BASE)==80 and len(INVALID)==81
 def adb(*args, timeout=30):
     return subprocess.check_output(['adb','-s',SERIAL,*args], timeout=timeout,text=True).strip()
@@ -44,7 +44,7 @@ def inline_error(ns):
 def keyboard_hidden():
     return 'mInputShown=true' not in adb('shell','dumpsys','input_method',timeout=10)
 rec=ScreenRecording(OUT/(STAGE+'.mp4'))
-manifest={'stage':STAGE,'run_id':os.environ['GITHUB_RUN_ID'],'commit':os.environ['GITHUB_SHA'],'apk_sha256':hashlib.sha256(APK.read_bytes()).hexdigest(),'environment':'isolated fixture API36 emulator','status':'HOLD','checkpoints':[]}
+manifest={'stage':STAGE,'run_id':os.environ['GITHUB_RUN_ID'],'commit':os.environ['GITHUB_SHA'],'apk_sha256':hashlib.sha256(APK.read_bytes()).hexdigest(),'environment':'isolated fixture API36 emulator','status':'HOLD','checkpoints':[],'segments':[]}
 def save(): (OUT/'manifest.json').write_text(json.dumps(manifest,indent=2))
 def db_count(title):
     # All input constants are alphanumeric; use the isolated project's private env, never echo it.
@@ -58,7 +58,7 @@ def checkpoint(name, predicate, timeout=15):
         last_nodes=nodes()
         return predicate(last_nodes)
     observe(pacer,name,checked,timeout=timeout)
-    manifest['checkpoints']=pacer.events
+    manifest['checkpoints']=sum([seg['checkpoints'] for seg in manifest['segments']],[])+pacer.events
     save()
     ui.screenshot(str(OUT/(name+'.png')))
     print('OBSERVED',name,flush=True)
@@ -92,6 +92,12 @@ try:
             time.sleep(3.5);ui.tap_node(done);return False
         return patch.inbox_visible(ns) and byid(ns,'moreButton') is not None
     checkpoint('04-authenticated-inbox',inbox,55)
+    manifest['segments'].append({'name':'login','video':rec.finish(pacer.events),'checkpoints':list(pacer.events)})
+    save()
+    rec=ScreenRecording(OUT/(STAGE+'-target.mp4'))
+    rec.start()
+    pacer=Pacer(rec.ensure_live,rec.foreground)
+    checkpoint('04b-inbox-continuity',lambda ns:patch.inbox_visible(ns) and byid(ns,'moreButton') is not None)
     tap_id('moreButton')
     checkpoint('05-inbox-menu',lambda ns:named(ns,'New group','Nhóm mới') is not None)
     ui.tap_node(named(last_nodes,'New group','Nhóm mới'))
@@ -100,8 +106,19 @@ try:
     checkpoint('07-Binh-selected',selected)
     tap_id('groupNameInput')
     checkpoint('08-name-input-focused',lambda ns:(n:=byid(ns,'groupNameInput')) is not None and n.attrs.get('focused')=='true')
-    ui.type_text(INVALID)
-    checkpoint('09-81-char-input',lambda ns:input_is(ns,INVALID))
+    # One typing operation, smaller input batches to prevent dropped hardware key
+    # events seen in Run 21; no product state writes or replay.
+    for offset in range(0,len(INVALID),8):
+        ui.type_text(INVALID[offset:offset+8])
+        time.sleep(0.25)
+    def invalid_observed(ns):
+        n=byid(ns,'groupNameInput')
+        if n is not None:
+            manifest['observed_title_length']=len(n.text)
+            manifest['observed_fixture_title']=n.text
+            save()
+        return input_is(ns,INVALID)
+    checkpoint('09-81-char-input',invalid_observed,25)
     ui.key('KEYCODE_BACK')
     checkpoint('10-invalid-final',lambda ns:group_form(ns) and input_is(ns,INVALID) and selected(ns) and keyboard_hidden() and (btn_enabled(ns) and not inline_error(ns) if STAGE=='before' else not btn_enabled(ns) and inline_error(ns)))
     manifest['invalid_title_length']=len(INVALID)
@@ -124,11 +141,19 @@ try:
     checkpoint('15-created-group-final',lambda ns:not group_form(ns) and any(BASE[:16] in n.text or BASE[:16] in n.attrs.get('content-desc','') for n in ns),35)
     manifest['valid_persisted_count']=db_count(BASE)
     assert manifest['valid_persisted_count']==1
-    manifest['video']=rec.finish(pacer.events)
+    manifest['segments'].append({'name':'group-target','video':rec.finish(pacer.events),'checkpoints':list(pacer.events)})
     manifest['status']='REPRODUCED_PENDING_VISUAL_REVIEW' if STAGE=='before' else 'FIX_RETEST_PENDING_VISUAL_REVIEW'
 except BaseException as e:
     manifest['error']=str(e)
     traceback.print_exc()
+    try:
+        ui.screenshot(str(OUT/'failure-final.png'))
+        n=byid(nodes(),'groupNameInput')
+        if n is not None:
+            manifest['failure_group_title_length']=len(n.text)
+            manifest['failure_group_title']=n.text
+    except Exception:
+        pass
     try:
         if rec.process is not None and rec.process.poll() is None:
             manifest['diagnostic_video']=rec.finish_diagnostic()
