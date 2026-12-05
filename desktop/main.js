@@ -1,6 +1,6 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell, dialog } = require('electron');
 const {
   isAllowedOrigin,
   isAllowedPermission,
@@ -198,6 +198,40 @@ function createMainWindow() {
     if (!isMainFrame || errorCode === -3) return;
     if (validatedUrl && !isOfflinePageUrl(validatedUrl)) {
       void mainWindow.loadFile(OFFLINE_HTML);
+    }
+  });
+
+  // A crashed or killed renderer would otherwise leave a blank window. Route every
+  // unexpected renderer failure to the same recovery page used for network errors.
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    if (details && details.reason === 'clean-exit') return;
+    if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
+    console.error(`[nexachat] renderer gone (${(details && details.reason) || 'unknown'})`);
+    void mainWindow.loadFile(OFFLINE_HTML);
+  });
+
+  mainWindow.webContents.on('child-process-gone', (_event, details) => {
+    if (!details || details.reason === 'clean-exit' || details.type === 'Utility') return;
+    if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
+    console.error(`[nexachat] child process gone (${details.type || 'unknown'}:${details.reason || 'unknown'})`);
+    void mainWindow.loadFile(OFFLINE_HTML);
+  });
+
+  mainWindow.on('unresponsive', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning',
+      buttons: ['Reload', 'Quit'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'NexaChat is not responding',
+      message: 'NexaChat is not responding. Reload the app or quit?',
+    });
+    if (choice === 1) {
+      isQuitting = true;
+      app.quit();
+    } else {
+      mainWindow.webContents.reload();
     }
   });
 
