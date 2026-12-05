@@ -90,6 +90,7 @@ class TranslateServiceTest {
             rateLimiter, promptBuilder, outputValidator, provider, metrics, properties, clock);
 
     private UUID userId;
+    private TranslateRateLimiter.Charge charge;
     private UUID senderId;
     private UUID conversationId;
     private UUID messageId;
@@ -99,6 +100,9 @@ class TranslateServiceTest {
     @BeforeEach
     void setUp() {
         userId = UUID.randomUUID();
+        charge = new TranslateRateLimiter.Charge(userId,
+                Instant.parse("2026-11-16T10:00:00Z"), Instant.parse("2026-11-16T00:00:00Z"));
+        lenient().when(rateLimiter.consumeOne(userId)).thenReturn(charge);
         senderId = UUID.randomUUID();
         conversationId = UUID.randomUUID();
         messageId = UUID.randomUUID();
@@ -352,7 +356,7 @@ class TranslateServiceTest {
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .isInstanceOfSatisfying(ApiException.class, error ->
                         assertThat(error.getCode()).isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND));
-        verify(rateLimiter).refundOne(userId);
+        verify(rateLimiter).refundOne(charge);
     }
 
     @Test
@@ -368,7 +372,7 @@ class TranslateServiceTest {
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .isInstanceOfSatisfying(ApiException.class,
                         error -> assertThat(error.getCode()).isEqualTo(ApiErrorCode.AI_CONSENT_REQUIRED));
-        verify(rateLimiter).refundOne(userId);
+        verify(rateLimiter).refundOne(charge);
     }
 
     // ------------------------------------------------- provider & guards
@@ -387,7 +391,7 @@ class TranslateServiceTest {
         verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(),
                 any(), any(), anyInt());
         // The revoke, not the caller's budget, pays for the refused generation.
-        verify(rateLimiter).refundOne(userId);
+        verify(rateLimiter).refundOne(charge);
     }
 
     @Test
@@ -404,7 +408,7 @@ class TranslateServiceTest {
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .isInstanceOfSatisfying(ApiException.class,
                         error -> assertThat(error.getCode()).isEqualTo(ApiErrorCode.AI_OPTED_OUT));
-        verify(rateLimiter).refundOne(userId);
+        verify(rateLimiter).refundOne(charge);
         verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(), any(), any(), anyInt());
     }
 
@@ -415,7 +419,7 @@ class TranslateServiceTest {
                 "hẹn ngày mai", 0L, JOINED_AT);
         when(contextRepository.findContextBefore(eq(conversationId), eq(42L), eq(JOINED_AT), anyInt(), anyInt()))
                 .thenReturn(List.of(neighbor));
-        when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
+        when(rateLimiter.tryConsumeOne(userId)).thenReturn(charge);
         when(provider.translate(any(), any())).thenAnswer(invocation -> {
             BooleanSupplier permitted = invocation.getArgument(1);
             assertThat(permitted.getAsBoolean()).isTrue();
@@ -429,7 +433,7 @@ class TranslateServiceTest {
                     assertThat(item.error()).isEqualTo(ApiErrorCode.TRANSLATION_UNAVAILABLE.getCode());
                     assertThat(item.text()).isNull();
                 });
-        verify(rateLimiter).refundOne(userId);
+        verify(rateLimiter).refundOne(charge);
         verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(), any(), any(), anyInt());
     }
 
@@ -469,7 +473,7 @@ class TranslateServiceTest {
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
                         .isEqualTo(ApiErrorCode.TRANSLATION_UNAVAILABLE));
         // The token bought no generation, so it goes back to the budget.
-        verify(rateLimiter).refundOne(userId);
+        verify(rateLimiter).refundOne(charge);
         verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(),
                 any(), any(), anyInt());
     }
@@ -483,7 +487,7 @@ class TranslateServiceTest {
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
                         .isEqualTo(ApiErrorCode.TRANSLATION_UNAVAILABLE));
-        verify(rateLimiter).refundOne(userId);
+        verify(rateLimiter).refundOne(charge);
         verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(),
                 any(), any(), anyInt());
     }
@@ -497,7 +501,7 @@ class TranslateServiceTest {
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
                         .isEqualTo(ApiErrorCode.TRANSLATION_UNAVAILABLE));
-        verify(rateLimiter).refundOne(userId);
+        verify(rateLimiter).refundOne(charge);
         verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(),
                 any(), any(), anyInt());
     }
@@ -514,7 +518,7 @@ class TranslateServiceTest {
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
                         .isEqualTo(ApiErrorCode.TRANSLATION_UNAVAILABLE));
-        verify(rateLimiter).refundOne(userId);
+        verify(rateLimiter).refundOne(charge);
         verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(),
                 any(), any(), anyInt());
     }
@@ -571,7 +575,7 @@ class TranslateServiceTest {
                 .thenReturn(Optional.of(new TranslationCacheRepository.CacheEntry(
                         "hello", "vi", "m", "cloud")));
         when(provider.translate(any(), any())).thenReturn(completion("tonight", "vi"));
-        when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
+        when(rateLimiter.tryConsumeOne(userId)).thenReturn(charge);
 
         List<TranslateBatchItem> results = service.translateBatch(
                 userId, conversationId, List.of(cached, deleted, fresh), "en");
@@ -588,7 +592,7 @@ class TranslateServiceTest {
     void batchDoesNotReturnGeneratedTextForAnObsoleteSource() {
         stubTarget(row("xin chào"));
         when(provider.translate(any(), any())).thenReturn(completion("hello", "vi"));
-        when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
+        when(rateLimiter.tryConsumeOne(userId)).thenReturn(charge);
         when(cacheRepository.save(eq(messageId), anyLong(), anyString(), anyString(), any(), any(), anyInt()))
                 .thenReturn(false);
 
@@ -598,7 +602,7 @@ class TranslateServiceTest {
                     assertThat(item.error()).isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND.getCode());
                     assertThat(item.text()).isNull();
                 });
-        verify(rateLimiter).refundOne(userId);
+        verify(rateLimiter).refundOne(charge);
     }
 
     @Test
@@ -618,7 +622,7 @@ class TranslateServiceTest {
             return rows.stream().filter(target -> requested.contains(target.id())
                     && !removed.get().contains(target.id())).toList();
         });
-        when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
+        when(rateLimiter.tryConsumeOne(userId)).thenReturn(charge);
         when(provider.translate(any(), any())).thenAnswer(invocation -> {
             removed.set(Set.of(staleEarlier, staleLater));
             return completion("hello", "vi");
@@ -631,7 +635,7 @@ class TranslateServiceTest {
         assertThat(result).extracting(TranslateBatchItem::error).containsExactly(
                 ApiErrorCode.MESSAGE_NOT_FOUND.getCode(), null, null, ApiErrorCode.MESSAGE_NOT_FOUND.getCode());
         verify(provider).translate(any(), any());
-        verify(rateLimiter, never()).refundOne(userId);
+        verify(rateLimiter, never()).refundOne(charge);
     }
 
     @Test
@@ -643,12 +647,12 @@ class TranslateServiceTest {
                 .thenReturn(List.of(
                         new TargetRow(a, 1L, senderId, "A", "tối nay", 0L, created, "TEXT", null, null, false),
                         new TargetRow(b, 2L, senderId, "A", "mai nhé", 0L, created, "TEXT", null, null, false)));
-        when(rateLimiter.tryConsume(userId, 1)).thenReturn(false);
+        when(rateLimiter.tryConsumeOne(userId)).thenReturn(null);
         lenient().when(provider.translate(any(), any())).thenReturn(completion("x", "vi"));
 
         List<TranslateBatchItem> results = service.translateBatch(
                 userId, conversationId, List.of(a, b), "en");
-        verify(rateLimiter, times(1)).tryConsume(userId, 1);
+        verify(rateLimiter, times(1)).tryConsumeOne(userId);
 
         assertThat(results).allSatisfy(item -> assertThat(item.error())
                 .isEqualTo(ApiErrorCode.RATE_LIMITED.getCode()));
@@ -687,7 +691,7 @@ class TranslateServiceTest {
                 userId, conversationId, List.of(a), "en");
 
         assertThat(results.get(0).error()).isEqualTo(ApiErrorCode.AI_CONSENT_REQUIRED.getCode());
-        verify(rateLimiter, never()).tryConsume(any(), anyInt());
+        verify(rateLimiter, never()).tryConsumeOne(any());
         verify(rateLimiter, never()).refundOne(any());
     }
 
@@ -701,7 +705,7 @@ class TranslateServiceTest {
                         new TargetRow(a, 1L, senderId, "A", "tối nay", 0L, created, "TEXT", null, null, false),
                         new TargetRow(b, 2L, senderId, "A", "mai nhé", 0L, created, "TEXT", null, null, false)));
         when(provider.translate(any(), any())).thenReturn(completion("tonight", "vi"));
-        when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
+        when(rateLimiter.tryConsumeOne(userId)).thenReturn(charge);
         // Item a's entry check consents and its post-generation re-check sees
         // the revoke; item b's own per-item entry check then refuses without
         // consuming a token or contacting the provider.
@@ -713,9 +717,9 @@ class TranslateServiceTest {
         assertThat(results).allSatisfy(item -> assertThat(item.error())
                 .isEqualTo(ApiErrorCode.AI_CONSENT_REQUIRED.getCode()));
         verify(provider, times(1)).translate(any(), any());
-        verify(rateLimiter, times(1)).tryConsume(userId, 1);
+        verify(rateLimiter, times(1)).tryConsumeOne(userId);
         // Only item a consumed; its token is refunded because the revoke won.
-        verify(rateLimiter, times(1)).refundOne(userId);
+        verify(rateLimiter, times(1)).refundOne(charge);
         verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(),
                 any(), any(), anyInt());
     }
@@ -729,7 +733,9 @@ class TranslateServiceTest {
                 .thenReturn(List.of(
                         new TargetRow(a, 1L, senderId, "A", "tối nay", 0L, created, "TEXT", null, null, false),
                         new TargetRow(b, 2L, senderId, "A", "mai nhé", 0L, created, "TEXT", null, null, false)));
-        when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
+        TranslateRateLimiter.Charge later = new TranslateRateLimiter.Charge(userId,
+                Instant.parse("2026-11-16T10:01:00Z"), Instant.parse("2026-11-16T00:00:00Z"));
+        when(rateLimiter.tryConsumeOne(userId)).thenReturn(charge, later);
         when(provider.translate(any(), any())).thenThrow(new TranslationUnavailableException("down"));
 
         List<TranslateBatchItem> results = service.translateBatch(
@@ -739,7 +745,8 @@ class TranslateServiceTest {
                 .isEqualTo(ApiErrorCode.TRANSLATION_UNAVAILABLE.getCode()));
         verify(provider, times(2)).translate(any(), any());
         // Every consumed token is returned: a failed generation bills no one.
-        verify(rateLimiter, times(2)).refundOne(userId);
+        verify(rateLimiter).refundOne(charge);
+        verify(rateLimiter).refundOne(later);
         verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(),
                 any(), any(), anyInt());
     }
@@ -835,3 +842,4 @@ class TranslateServiceTest {
         verify(prefsRepository).upsert(conversationId, userId, true, "en");
     }
 }
+
