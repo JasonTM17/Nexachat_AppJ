@@ -39,6 +39,8 @@ public final class LlmClient {
 
     private static final Logger log = LoggerFactory.getLogger(LlmClient.class);
     private static final int MAX_RESPONSE_BYTES = 256 * 1024;
+    /** Pause before the one permitted 5xx retry, capped by the request deadline. */
+    private static final long RETRY_BACKOFF_MS = 250;
 
     public enum ProviderTier { PRIMARY, FALLBACK, LOCAL, UNSPECIFIED }
 
@@ -316,6 +318,7 @@ public final class LlmClient {
                     log.warn("LLM provider failure tier={} kind=http_status status={}", target.tier(), status);
                     if (status >= 500 && status <= 599 && attempt == 0) {
                         if (deadline - System.nanoTime() > 0) {
+                            backoffBeforeRetry(target.tier(), deadline);
                             continue;
                         }
                         throw timeout();
@@ -351,6 +354,26 @@ public final class LlmClient {
     @PreDestroy
     public void close() {
         executor.shutdownNow();
+    }
+
+    /**
+     * Bounded pause before the single 5xx retry so a struggling provider is
+     * not hit again immediately. The sleep never outlives the request
+     * deadline; an interrupt during the pause is reported as a timeout.
+     */
+    private static void backoffBeforeRetry(ProviderTier tier, long deadlineNanos) {
+        long remainingMs = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+        long sleepMs = Math.min(RETRY_BACKOFF_MS, remainingMs);
+        if (sleepMs <= 0) {
+            return;
+        }
+        try {
+            Thread.sleep(sleepMs);
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+            logFailure(tier, "retry_interrupted");
+            throw timeout();
+        }
     }
 
     private byte[] requestBody(Prompt prompt, String modelName, int maxTokens) throws JsonProcessingException {

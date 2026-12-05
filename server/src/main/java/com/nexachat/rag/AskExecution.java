@@ -4,7 +4,7 @@ import com.nexachat.summary.SummaryConsentRepository;
 import java.util.UUID;
 
 /** Internal response and consent snapshot kept out of the public JSON shape. */
-record AskExecution(SummaryConsentRepository.ConsentSnapshot consentSnapshot, AskResponse response,
+public record AskExecution(SummaryConsentRepository.ConsentSnapshot consentSnapshot, AskResponse response,
                     UUID conversationId, RagQuestionCache.ContextSnapshot contextSnapshot,
                     AskSpeakerLookup.Binding speaker, Publication publication) {
     AskExecution(SummaryConsentRepository.ConsentSnapshot consentSnapshot, AskResponse response,
