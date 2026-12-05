@@ -131,6 +131,7 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.scheduled.ScheduledMessageDispatchIT", "+84767"),
             Map.entry("com.nexachat.translate.TranslationSuppressionIT", "+84892"),
             Map.entry("com.nexachat.translate.TranslateRequestLimitRepositoryIT", "+84893"),
+            Map.entry("com.nexachat.translate.TranslateConcurrentRefundIT", "+84721"),
             Map.entry("com.nexachat.conversation.GroupMemberCapBoundaryIT", "+84894"),
             Map.entry("com.nexachat.translate.TranslateTxRollbackIT", "+84895"),
             // Brief 375 owns these two suites. AskApiIT inserts "+849" + 9 digits, and
