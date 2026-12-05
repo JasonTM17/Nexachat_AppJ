@@ -227,10 +227,25 @@ public class AccountDeletionService {
 
     private void deleteStorageKeys(String avatarKey, List<String> unboundKeys) {
         if (avatarKey != null) {
-            avatarReferenceCoordinator.deleteIfUnreferenced(avatarKey);
+            deleteKeySafely(avatarKey, () -> avatarReferenceCoordinator.deleteIfUnreferenced(avatarKey));
         }
         for (String key : unboundKeys) {
-            storageService.deleteIfExists(key);
+            deleteKeySafely(key, () -> storageService.deleteIfExists(key));
+        }
+    }
+
+    /**
+     * The account transaction has already committed here, so a storage failure
+     * must not surface as a failed deletion or stop the remaining keys; each
+     * object is attempted independently and logged for operator cleanup.
+     */
+    static boolean deleteKeySafely(String storageKey, Runnable delete) {
+        try {
+            delete.run();
+            return true;
+        } catch (RuntimeException | Error ex) {
+            log.warn("Could not delete stored object {} after account deletion commit", storageKey, ex);
+            return false;
         }
     }
 }
