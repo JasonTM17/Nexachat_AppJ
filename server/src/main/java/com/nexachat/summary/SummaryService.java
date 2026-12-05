@@ -199,7 +199,7 @@ public class SummaryService {
         if (request.refresh()) {
             // An explicit refresh always regenerates: it neither replays nor waits on a flight.
             GeneratePreparation gen = preparedForGenerate(userId, readContext, prepared, window, true);
-            SummaryGeneration generated = providerSelector.generate(gen.prepared(), window, request.language());
+            SummaryGeneration generated = generate(userId, readContext, gen.prepared(), request.language(), optedOut);
             return generateAndStore(userId, conversationId, window, request, readContext, gen, generated, optedOut);
         }
         String flightKey = flightKey(conversationId, window, request, readContext.period(), prepared,
@@ -230,7 +230,7 @@ public class SummaryService {
                     if (winner == null) {
                         GeneratePreparation gen = preparedForGenerate(
                                 userId, readContext, prepared, window, false);
-                        SummaryGeneration generated = providerSelector.generate(gen.prepared(), window, request.language());
+                        SummaryGeneration generated = generate(userId, readContext, gen.prepared(), request.language(), optedOut);
                         winner = generateAndStore(userId, conversationId, window, request, readContext, gen,
                                 generated, optedOut);
                     }
@@ -262,8 +262,16 @@ public class SummaryService {
         // No usable winner after the bounded rounds or once the shared wait
         // deadline ran out: answer on our own.
         GeneratePreparation gen = preparedForGenerate(userId, readContext, prepared, window, false);
-        SummaryGeneration generated = providerSelector.generate(gen.prepared(), window, request.language());
+        SummaryGeneration generated = generate(userId, readContext, gen.prepared(), request.language(), optedOut);
         return generateAndStore(userId, conversationId, window, request, readContext, gen, generated, optedOut);
+    }
+
+    private SummaryGeneration generate(UUID userId, SummaryReadContext context, PreparedSummaryProvider prepared,
+            SummaryLanguage language, Set<UUID> optedOut) {
+        return context.admittedFrom() == null
+                ? providerSelector.generate(prepared, context.window(), language)
+                : providerSelector.generate(prepared, context.window(), language,
+                        () -> windowService.requireCurrentSources(userId, context), optedOut);
     }
 
     /** The provider preparation plus the consent snapshot it was authorized under. */
@@ -430,6 +438,9 @@ public class SummaryService {
             SummaryReadContext readContext,
             PreparedSummaryProvider prepared,
             Set<UUID> optedOut) {
+        if (readContext.admittedFrom() != null) {
+            windowService.requireCurrentSources(userId, readContext);
+        }
         SummaryGeneration generation = forRequest(entry.payload().toGeneration(), prepared, null);
         consentRecheck.verifyUnchanged(userId, generation.generatedBy(),
                 new SummaryConsentRepository.ConsentSnapshot(
@@ -437,7 +448,7 @@ public class SummaryService {
         Set<UUID> currentOptedOut = verifyExclusionsUnchanged(
                 window.conversationId(), generation.generatedBy(), optedOut);
         return new SummaryExecution(new SummaryConsentRepository.ConsentSnapshot(
-                readContext.aiSummaryConsent(), readContext.consentEpoch()), optedOut,
+                readContext.aiSummaryConsent(), readContext.consentEpoch()), optedOut, readContext,
                 SummaryResponse.create(entry.id(), window, generation, true,
                         contextOmitted(generation, window, currentOptedOut), entry.createdAt(), request, readContext.period()));
     }
@@ -457,6 +468,16 @@ public class SummaryService {
             SummaryGeneration generated,
             Set<UUID> optedOut) {
         consentRecheck.verifyUnchanged(userId, generated.generatedBy(), preparation.snapshot());
+        if (readContext.admittedFrom() != null) {
+            return windowService.withCurrentSources(userId, readContext, current -> {
+                if ("LLM".equals(generated.generatedBy()) && !preparation.snapshot().equals(current)) {
+                    throw ApiException.of(ApiErrorCode.AI_CONSENT_REQUIRED,
+                            "AI summary consent changed while the summary was being generated");
+                }
+                return storeGenerated(userId, conversationId, window, request, readContext, preparation.prepared(),
+                        generated, optedOut, preparation.snapshot());
+            });
+        }
         return storeGenerated(userId, conversationId, window, request, readContext, preparation.prepared(),
                 generated, optedOut, preparation.snapshot());
     }
@@ -483,9 +504,11 @@ public class SummaryService {
         String storeHash = contentHash(window, request, readContext.period(),
                 "LLM".equals(generated.generatedBy()) ? generationConsentSnapshot.epoch() : -1L,
                 "LLM".equals(generated.generatedBy()) ? optedOut : Set.of());
-        // The provider re-reads opt-outs at prompt time. If it observed a different set,
-        // suppress its output rather than publishing it under this request's old identity.
-        verifyExclusionsUnchanged(conversationId, generated.generatedBy(), optedOut);
+        Set<UUID> exclusionsBeforeStore = verifyExclusionsUnchanged(conversationId, generated.generatedBy(), optedOut);
+        if (!externalContentAllowed(generated.generatedBy(), generated.content(), window, exclusionsBeforeStore)) {
+            throw ApiException.of(ApiErrorCode.AI_CONSENT_REQUIRED,
+                    "AI summary contains sources excluded from external processing");
+        }
         SummaryCacheEntry entry;
         boolean cached;
         if (request.refresh()) {
@@ -520,7 +543,7 @@ public class SummaryService {
         consentRecheck.verifyUnchanged(userId, responseGeneration.generatedBy(), generationConsentSnapshot);
         Set<UUID> currentOptedOut = verifyExclusionsUnchanged(
                 conversationId, responseGeneration.generatedBy(), optedOut);
-        return new SummaryExecution(generationConsentSnapshot, optedOut,
+        return new SummaryExecution(generationConsentSnapshot, optedOut, readContext,
                 SummaryResponse.create(entry.id(), window, responseGeneration, cached,
                         contextOmitted(responseGeneration, window, currentOptedOut), entry.createdAt(),
                         request, readContext.period()));
@@ -569,10 +592,14 @@ public class SummaryService {
             SummaryCacheEntry entry,
             SummaryWindow window,
             Set<UUID> optedOut) {
-        if (optedOut.isEmpty() || !"LLM".equals(entry.payload().generatedBy())) {
+        return externalContentAllowed(entry.payload().generatedBy(), entry.payload().content(), window, optedOut);
+    }
+
+    static boolean externalContentAllowed(String generatedBy, SummaryContent content, SummaryWindow window,
+            Set<UUID> optedOut) {
+        if (optedOut.isEmpty() || !"LLM".equals(generatedBy)) {
             return true;
         }
-        SummaryContent content = entry.payload().content();
         Map<UUID, UUID> senderByMessage = new HashMap<>();
         for (SummaryMessage message : window.messages()) {
             if (message.id() != null) {
