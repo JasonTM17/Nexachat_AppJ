@@ -1493,7 +1493,8 @@ public final class ChatViewModel extends ViewModel {
                     })));
             return;
         }
-        MentionDraft draft = getMentionDraft().trimmed();
+        MentionDraft original = getMentionDraft();
+        MentionDraft draft = original.trimmed();
         String text = draft.getContent();
         if (text.isEmpty()) {
             clearOwnTypingSignal();
@@ -1513,7 +1514,21 @@ public final class ChatViewModel extends ViewModel {
         disposables.add(send
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(() -> clearUiError(ErrorOperation.SEND, null, null),
-                        error -> updateUiState(current -> current.withSendError(toApiError(error), null))));
+                        error -> {
+                            // A refused send wrote no outbox row, so put the user's
+                            // text, mentions and reply target back in the composer.
+                            restoreComposerDraft(original, replyTarget);
+                            updateUiState(current -> current.withSendError(toApiError(error), null));
+                        }));
+    }
+
+    private void restoreComposerDraft(@NonNull MentionDraft draft, @Nullable ReplyTarget replyTarget) {
+        savedState().set(KEY_INPUT, draft.getContent());
+        savedStateHandle.set(KEY_MENTIONS, MessageMentionCodec.encode(draft.getMentions()));
+        savedStateHandle.set(KEY_MENTION_ALL_OFFSET, draft.getMentionAllOffset());
+        savedStateHandle.set(KEY_MENTION_ALL_LENGTH, draft.getMentionAllLength());
+        updateUiState(current -> current.withInput(draft.getContent()).withReplyTarget(replyTarget));
+        persistComposerDraftDebounced(draft);
     }
 
     /**
