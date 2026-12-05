@@ -50,9 +50,11 @@ export function shortVideo(post) {
 export function initShortVideos({ document, window, client, openOriginal, onError, beforeOpen }) {
   const byId = (id) => document.getElementById(id);
   const entry = byId('shorts-button');
+  const navEntry = byId('nav-tab-shorts');
   const dialog = byId('shorts-dialog');
   if (!entry || !dialog) return { setEnabled() {}, setLanguage() {}, clear() {} };
   const player = byId('shorts-player');
+  const stage = byId('shorts-stage');
   const previous = byId('shorts-previous');
   const next = byId('shorts-next');
   const share = byId('shorts-share');
@@ -65,19 +67,23 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   let language = 'vi';
   let enabled = false;
   let active = false;
+  let opener = null;
   let deepLink = clipIdFromPath(window.location.pathname);
   let deepLinkAnchor = null;
   let alignedBuffer = [];
   let userMuted = true;
   let pending = null;
+  let queuedDirection = 0;
   let objectUrl = null;
   let clipIds = [];
+  const mediaHints = new Map();
   let visibleClip = null;
   let cursor = null;
   let canLoadMore = true;
   let index = -1;
   let retryAction = null;
   let message = '';
+  let latestShareAttempt = null;
   let touchStart = null;
 
   function render() {
@@ -92,6 +98,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     const status = byId('shorts-status');
     status.textContent = words[message] || '';
     status.setAttribute('data-tone', ['loading', 'empty', 'end', 'copied'].includes(message) ? 'info' : 'error');
+    stage.setAttribute('aria-busy', String(Boolean(pending)));
     player.setAttribute('aria-label', words.playback);
     const hasPrevious = index > 0;
     const hasNext = index + 1 < clipIds.length || canLoadMore;
@@ -130,6 +137,11 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     releaseVideo();
     visibleClip = null;
     details.scrollTop = 0;
+    clearShare();
+  }
+
+  function clearShare() {
+    latestShareAttempt = null;
     link.value = '';
     link.hidden = true;
   }
@@ -137,10 +149,12 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   function clear(returnFocus = false) {
     pending?.abort();
     pending = null;
+    queuedDirection = 0;
     active = false;
     deepLinkAnchor = null;
     alignedBuffer = [];
     clipIds = [];
+    mediaHints.clear();
     index = -1;
     cursor = null;
     canLoadMore = true;
@@ -149,7 +163,11 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     touchStart = null;
     clearClip();
     if (dialog.open) dialog.close();
-    if (returnFocus && enabled) entry.focus();
+    if (returnFocus && enabled) {
+      opener?.focus();
+      if (document.activeElement !== opener) (opener === navEntry ? entry : navEntry)?.focus();
+    }
+    opener = null;
     render();
   }
 
@@ -181,22 +199,49 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     } finally {
       if (pending === gate) pending = null;
       render();
+      if (!pending) {
+        const direction = queuedDirection;
+        queuedDirection = 0;
+        if (!message && direction) step(direction);
+      }
+    }
+  }
+
+  async function loadClip(id, signal) {
+    const post = client.request(`/posts/${id}`, { signal });
+    const hint = mediaHints.get(id);
+    const hintGate = hint ? new AbortController() : null;
+    const abortHint = () => hintGate?.abort();
+    let hintedMedia;
+    if (hintGate) {
+      signal.addEventListener('abort', abortHint, { once: true });
+      hintedMedia = client.request(hint, { signal: hintGate.signal, asBlob: true });
+      // A hinted media failure can arrive before the post says whether this path is current.
+      void hintedMedia.catch(() => {});
+    }
+    try {
+      const clip = shortVideo(await post);
+      if (signal.aborted || clip?.id !== id) return null;
+      if (clip.media === hint) return { clip, blob: await hintedMedia };
+
+      mediaHints.delete(id);
+      abortHint();
+      const blob = await client.request(clip.media, { signal, asBlob: true });
+      return { clip, blob };
+    } finally {
+      signal.removeEventListener('abort', abortHint);
+      abortHint();
     }
   }
 
   function show(position) {
-    clearClip();
+    clearShare();
     index = position;
     const id = clipIds[position];
     const reload = () => show(position);
-    void request(async (signal) => {
-      const post = await client.request(`/posts/${id}`, { signal });
-      const clip = shortVideo(post);
-      if (clip?.id !== id || signal.aborted) return null;
-      const blob = await client.request(clip.media, { signal, asBlob: true });
-      return { clip, blob };
-    }, (result) => {
+    void request((signal) => loadClip(id, signal), (result) => {
       if (!result) {
+        clearClip();
         message = 'unavailable';
         return;
       }
@@ -206,11 +251,14 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
         retryAction = reload;
         return;
       }
+      const previousUrl = objectUrl;
       objectUrl = window.URL.createObjectURL(blob);
       visibleClip = clip;
+      details.scrollTop = 0;
       player.muted = userMuted;
       player.src = objectUrl;
       player.hidden = false;
+      if (previousUrl) window.URL.revokeObjectURL(previousUrl);
       void player.play().catch(() => {}); // Native controls remain usable if autoplay is blocked.
     }, 'failed', reload);
   }
@@ -241,7 +289,10 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       const pageRows = [];
       for (const row of Array.isArray(page?.items) ? page.items : []) {
         const clip = shortVideo(row);
-        if (clip && !pageRows.includes(clip.id)) pageRows.push(clip.id);
+        if (clip && !pageRows.includes(clip.id)) {
+          pageRows.push(clip.id);
+          if (!mediaHints.has(clip.id)) mediaHints.set(clip.id, clip.media);
+        }
       }
       const after = typeof page?.nextCursor === 'string' && page.nextCursor !== cursor ? page.nextCursor : null;
       cursor = after;
@@ -295,10 +346,11 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     }, 'pageFailed', () => loadPage(stepDirection));
   }
 
-  function open(postId = null) {
+  function open(postId = null, trigger = entry) {
     if (!enabled || active) return;
     beforeOpen();
     active = true;
+    opener = trigger;
     dialog.showModal();
     closeButton.focus();
     if (!postId) {
@@ -314,7 +366,12 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   }
 
   function step(direction) {
-    if (!active || pending) return;
+    if (!active) return;
+    if (pending) {
+      // Keep one swipe or keyboard direction while the visible clip is being replaced.
+      if (visibleClip) queuedDirection = direction;
+      return;
+    }
     const target = index + direction;
     if (deepLinkAnchor) {
       if (direction > 0 && canLoadMore) loadPage(direction);
@@ -325,6 +382,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   }
 
   entry.addEventListener('click', () => open());
+  navEntry?.addEventListener('click', () => open(null, navEntry));
   closeButton.addEventListener('click', () => clear(true));
   previous.addEventListener('click', () => step(-1));
   next.addEventListener('click', () => step(1));
@@ -339,7 +397,6 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   dialog.addEventListener('touchstart', (event) => {
     if (event.touches.length > 1) touchStart = null;
   }, { capture: true, passive: true });
-  const stage = byId('shorts-stage');
   stage.addEventListener('touchstart', (event) => {
     const touch = event.touches.length === 1 ? event.touches[0] : null;
     touchStart = touch ? { id: touch.identifier, x: touch.clientX, y: touch.clientY } : null;
@@ -363,6 +420,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   player.addEventListener('error', () => {
     if (!active || !objectUrl) return;
     releaseVideo();
+    if (pending) return;
     message = 'failed';
     retryAction = () => show(index);
     render();
@@ -375,16 +433,21 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   share.addEventListener('click', async () => {
     const url = clipShareUrl(visibleClip?.id);
     if (!url) return;
+    const attempt = Symbol();
+    latestShareAttempt = attempt;
+    const focusedElement = document.activeElement;
     try {
       if (window.navigator.share) await window.navigator.share({ url });
       else {
         await window.navigator.clipboard.writeText(url);
-        if (visibleClip && clipShareUrl(visibleClip.id) === url) { message = 'copied'; render(); }
+        if (latestShareAttempt === attempt) { message = 'copied'; render(); }
       }
     } catch (error) {
-      if (visibleClip && clipShareUrl(visibleClip.id) === url && error.name !== 'AbortError') {
-        link.value = url;
-        link.hidden = false;
+      if (latestShareAttempt !== attempt || error?.name === 'AbortError') return;
+      link.value = url;
+      link.hidden = false;
+      if (document.activeElement === focusedElement) {
+        link.focus();
         link.select();
       }
     }

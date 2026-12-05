@@ -43,6 +43,29 @@ test('home highlights both products in each language and Social applies small co
   assert.match(SOCIAL_CSS, /\.search-input\s*\{[^}]*border-radius:\s*var\(--control-radius\);/);
 });
 
+test('Social keeps readable system font weights across signed-out and signed-in screens', () => {
+  const social = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
+  assert.match(SOCIAL_CSS, /--social-font:\s*system-ui,/);
+  assert.match(SOCIAL_CSS, /body\s*\{[^}]*font-family:\s*var\(--social-font\);/);
+  assert.doesNotMatch(SOCIAL_CSS, /var\(--(?:welcome-font|nexa-font-[\w-]+)\)/);
+  assert.doesNotMatch(social, /\/assets\/fonts\/nexa-fonts\.css/);
+});
+
+test('Shorts keep the split viewer out of compact landscape and let long captions scroll', () => {
+  assert.match(SOCIAL_CSS, /@media \(min-width: 48rem\) and \(min-height: 30rem\) and \(orientation: landscape\)\s*\{[^@]*grid-template-areas:\s*"toolbar toolbar" "stage side";/);
+  assert.match(SOCIAL_CSS, /\.shorts-details\s*\{[^}]*overflow:\s*auto;/);
+});
+
+test('Shorts overlay the portrait toolbar only when there is room at the current text size', () => {
+  const viewport = SOCIAL_CSS.indexOf('@container shorts-viewport (min-width: 22rem) and (min-height: 42rem)');
+  assert.ok(viewport >= 0, 'the overlay must use a container query with text-relative limits');
+  const portrait = SOCIAL_CSS.slice(viewport, SOCIAL_CSS.indexOf('@media (prefers-color-scheme: dark)', viewport));
+  assert.match(portrait, /grid-template-areas:\s*"stage" "meta" "actions";/);
+  assert.match(portrait, /\.shorts-toolbar\s*\{[^}]*grid-area:\s*stage;/);
+  assert.match(SOCIAL_CSS, /--viewer-safe-bottom:\s*env\(safe-area-inset-bottom, 0px\)/);
+  assert.match(portrait, /\.shorts-actions\s*\{[^}]*var\(--viewer-safe-bottom\)/);
+});
+
 test('Vietnamese font faces take precedence over overlapping Latin Extended ranges', () => {
   const fonts = readFileSync(new URL('../../site/assets/fonts/nexa-fonts.css', import.meta.url), 'utf8');
   for (const family of ['manrope', 'source-sans-3']) {

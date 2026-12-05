@@ -89,13 +89,13 @@
               <div class="form-actions">
                 <button type="button" class="btn" id="btn-send-code-vi">Gửi mã</button>
               </div>
-              <p class="form-error" id="web-deletion-send-error-vi" role="alert" tabindex="-1" hidden>Không gửi được mã. Thử lại sau.</p>
-              <p class="deletion-web__neutral" id="request-feedback-vi" hidden aria-live="polite">Nếu số này có email khôi phục đã xác minh, chúng tôi đã gửi mã.</p>
+              <p class="form-error" id="web-deletion-send-error-vi" role="alert" tabindex="-1" hidden>Chưa xác nhận được yêu cầu gửi mã. Kiểm tra kết nối rồi chọn Gửi mã.</p>
+              <p class="deletion-web__neutral" id="request-feedback-vi" hidden aria-live="polite">Nếu số này có email khôi phục đã xác minh, chúng tôi đã gửi mã. Hãy kiểm tra hộp thư đến và thư rác.</p>
               <div id="post-send-fields-vi" hidden>
                 <div class="form-field">
                   <label class="form-label" for="deletion-code-vi">Mã 6 chữ số</label>
                   <input class="form-input" type="text" id="deletion-code-vi" name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" enterkeyhint="go" autocomplete="one-time-code" aria-describedby="deletion-code-error-vi">
-                  <p class="form-error" id="deletion-code-error-vi" role="alert" hidden>Mã không hợp lệ hoặc đã hết hạn.</p>
+                  <p class="form-error" id="deletion-code-error-vi" role="alert" hidden>Nhập mã 6 chữ số mới nhất trong email hoặc chọn Gửi mã để nhận mã mới.</p>
                 </div>
                 <div class="form-field form-field--checkbox">
                   <label class="form-label form-label--checkbox" for="deletion-confirm-vi">
@@ -107,8 +107,8 @@
                   <button type="button" class="btn btn-danger" id="btn-delete-account-vi" disabled>Xóa tài khoản</button>
                 </div>
               </div>
-              <p class="form-error" id="web-deletion-rate-error-vi" role="alert" tabindex="-1" hidden>Quá nhiều lần thử. Đợi một phút rồi thử lại.</p>
-              <p class="form-error form-error--global" id="web-deletion-form-error-vi" role="alert" tabindex="-1" hidden>Không thực hiện được. Kiểm tra mã hoặc thử lại sau.</p>
+              <p class="form-error" id="web-deletion-rate-error-vi" role="alert" tabindex="-1" hidden>Đã có quá nhiều lần thử. Vui lòng đợi vài phút rồi thử lại.</p>
+              <p class="form-error form-error--global" id="web-deletion-form-error-vi" role="alert" tabindex="-1" hidden>Chưa thể xác nhận việc xóa tài khoản. Kiểm tra xem bạn còn đăng nhập được vào NexaChat trước khi gửi yêu cầu khác.</p>
             </form>
             <div id="web-deletion-success-vi" hidden aria-live="polite" tabindex="-1">
               <p class="lead">Tài khoản đã được xóa.</p>
@@ -177,20 +177,20 @@
                 <button type="button" class="btn" id="btn-send-code">Send code</button>
               </div>
               <p class="form-error" id="web-deletion-send-error" role="alert" tabindex="-1" hidden>
-                <span lang="vi">Không gửi được mã. Thử lại sau.</span>
-                <span lang="en">Could not send a code. Try again later.</span>
+                <span lang="vi">Chưa xác nhận được yêu cầu gửi mã. Kiểm tra kết nối rồi chọn Gửi mã.</span>
+                <span lang="en">We couldn't confirm your code request. Check your connection, then select Send code.</span>
               </p>
               <p class="deletion-web__neutral" id="request-feedback" hidden aria-live="polite">
-                <span lang="vi">Nếu số này có email khôi phục đã xác minh, chúng tôi đã gửi mã.</span>
-                <span lang="en">If this number has a verified recovery email, we sent a code.</span>
+                <span lang="vi">Nếu số này có email khôi phục đã xác minh, chúng tôi đã gửi mã. Hãy kiểm tra hộp thư đến và thư rác.</span>
+                <span lang="en">If this number has a verified recovery email, we sent a code. Check your inbox and spam folder.</span>
               </p>
               <div id="post-send-fields" hidden>
                 <div class="form-field">
                   <label class="form-label" for="deletion-code">6-digit code</label>
                   <input class="form-input" type="text" id="deletion-code" name="code" inputmode="numeric" pattern="\d{6}" maxlength="6" enterkeyhint="go" autocomplete="one-time-code" aria-describedby="deletion-code-error">
                   <p class="form-error" id="deletion-code-error" role="alert" hidden>
-                    <span lang="vi">Mã không hợp lệ hoặc đã hết hạn.</span>
-                    <span lang="en">Invalid or expired code.</span>
+                    <span lang="vi">Nhập mã 6 chữ số mới nhất trong email hoặc chọn Gửi mã để nhận mã mới.</span>
+                    <span lang="en">Enter the latest 6-digit code from your email, or select Send code to get a new one.</span>
                   </p>
                 </div>
                 <div class="form-field form-field--checkbox">
@@ -204,12 +204,12 @@
                 </div>
               </div>
               <p class="form-error" id="web-deletion-rate-error" role="alert" tabindex="-1" hidden>
-                <span lang="vi">Quá nhiều lần thử. Đợi một phút rồi thử lại.</span>
-                <span lang="en">Too many attempts. Wait a minute and try again.</span>
+                <span lang="vi">Đã có quá nhiều lần thử. Vui lòng đợi vài phút rồi thử lại.</span>
+                <span lang="en">Too many attempts. Wait a few minutes and try again.</span>
               </p>
               <p class="form-error form-error--global" id="web-deletion-form-error" role="alert" tabindex="-1" hidden>
-                <span lang="vi">Không thực hiện được. Kiểm tra mã hoặc thử lại sau.</span>
-                <span lang="en">Could not complete deletion. Check the code or try again later.</span>
+                <span lang="vi">Chưa thể xác nhận việc xóa tài khoản. Kiểm tra xem bạn còn đăng nhập được vào NexaChat trước khi gửi yêu cầu khác.</span>
+                <span lang="en">We couldn't confirm that your account was deleted. Check whether you can still sign in to NexaChat before submitting another request.</span>
               </p>
             </form>
             <div id="web-deletion-success" hidden aria-live="polite" tabindex="-1">
