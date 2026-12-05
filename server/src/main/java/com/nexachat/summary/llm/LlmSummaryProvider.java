@@ -1,6 +1,7 @@
 package com.nexachat.summary.llm;
 
 import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.summary.ProviderResult;
 import com.nexachat.summary.SummaryFallbackReason;
 import com.nexachat.summary.SummaryLanguage;
@@ -16,6 +17,7 @@ import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.stereotype.Component;
 
+import java.util.Collections;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -80,6 +82,11 @@ public final class LlmSummaryProvider implements SummaryProvider {
 
     @Override
     public ProviderResult summarize(SummaryWindow window, SummaryLanguage language) {
+        return summarize(window, language, () -> {});
+    }
+
+    @Override
+    public ProviderResult summarize(SummaryWindow window, SummaryLanguage language, Runnable requireCurrentSources) {
         if (!properties.isUsable() && !properties.isLocalUsable()) {
             throw new SummaryProviderException(SummaryFallbackReason.LLM_DISABLED);
         }
@@ -128,14 +135,16 @@ public final class LlmSummaryProvider implements SummaryProvider {
         boolean primaryAttempted = false;
         boolean breakerRecorded = false;
         try {
-            // Re-read consent before the prompt is built and again immediately
-            // before every outbound attempt, including a fallback or local-server
-            // model. A revocation cancels the next call and is not a provider failure.
-            BooleanSupplier outboundAllowed = this::isConsentedCaller;
-            if (!outboundAllowed.getAsBoolean()) {
+            if (!isConsentedCaller()) {
                 throw new SummaryProviderException(SummaryFallbackReason.NO_CONSENT);
             }
             Prompt prompt = promptBuilder.build(externalWindow, language, properties.getMaxInputChars());
+            // The same serialized prompt can be sent to multiple targets. Check
+            // the rights of its actual authors before each attempt.
+            BooleanSupplier outboundAllowed = () -> {
+                requireCurrentSources.run();
+                return maySend(window.conversationId(), prompt);
+            };
             LlmClient.LlmCallResult completion;
             LlmClient.TargetConfig usedTarget;
             boolean primaryFailed = false;
@@ -146,12 +155,14 @@ public final class LlmSummaryProvider implements SummaryProvider {
                 usedTarget = completion.fallbackUsed() ? fallback : primary;
                 primaryFailed = breakerAllows && completion.fallbackUsed();
             } catch (SummaryProviderException ex) {
-                if (ex.fallbackReason() == SummaryFallbackReason.NO_CONSENT || secondary == null) {
+                if (authorizationDenied(ex) || secondary == null) {
                     throw ex;
                 }
                 primaryFailed = breakerAllows;
                 completion = client.completeWithTargetResult(prompt, secondary, outboundAllowed);
                 usedTarget = secondary;
+            } catch (ApiException ex) {
+                throw ex;
             } catch (RuntimeException ex) {
                 primaryFailed = breakerAllows;
                 if (secondary == null) {
@@ -174,10 +185,11 @@ public final class LlmSummaryProvider implements SummaryProvider {
                     : (usedTarget == primary ? "primary" : null);
             return new ProviderResult(result.content(), result.language(), result.model(), provider);
         } catch (SummaryProviderException exception) {
-            if (exception.fallbackReason() != SummaryFallbackReason.NO_CONSENT
-                    && primaryAttempted && !breakerRecorded) {
+            if (!authorizationDenied(exception) && primaryAttempted && !breakerRecorded) {
                 circuitBreaker.recordFailure();
             }
+            throw exception;
+        } catch (ApiException exception) {
             throw exception;
         } catch (RuntimeException exception) {
             if (primaryAttempted && !breakerRecorded) {
@@ -190,6 +202,21 @@ public final class LlmSummaryProvider implements SummaryProvider {
     @Override
     public String id() {
         return PROVIDER_ID;
+    }
+
+    private boolean maySend(UUID conversationId, Prompt prompt) {
+        if (!isConsentedCaller()) {
+            return false;
+        }
+        if (!Collections.disjoint(prompt.senderIdsByLabel().values(), aiOptOuts.optedOutUserIds(conversationId))) {
+            throw new SummaryProviderException(SummaryFallbackReason.NO_EXTERNAL_CONTEXT);
+        }
+        return true;
+    }
+
+    private static boolean authorizationDenied(SummaryProviderException exception) {
+        return exception.fallbackReason() == SummaryFallbackReason.NO_CONSENT
+                || exception.fallbackReason() == SummaryFallbackReason.NO_EXTERNAL_CONTEXT;
     }
 
     /**

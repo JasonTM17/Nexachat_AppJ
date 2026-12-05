@@ -1,5 +1,6 @@
 package com.nexachat.summary;
 
+import com.nexachat.common.error.ApiException;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
@@ -95,34 +96,51 @@ public class SummaryProviderSelector {
             PreparedSummaryProvider prepared,
             SummaryWindow window,
             SummaryLanguage requestedLanguage) {
+        return generate(prepared, window, requestedLanguage, null);
+    }
+
+    public SummaryGeneration generate(
+            PreparedSummaryProvider prepared,
+            SummaryWindow window,
+            SummaryLanguage requestedLanguage,
+            Runnable requireCurrentSources) {
         SummaryProvider provider = prepared.provider();
         if (!provider.id().equals("LLM")) {
-            ProviderResult result = provider.summarize(window, requestedLanguage);
+            ProviderResult result = generate(provider, window, requestedLanguage, requireCurrentSources);
             validate(result, window);
             return generation(result, provider.id(), prepared.fallbackReason());
         }
 
         try {
-            ProviderResult result = provider.summarize(window, requestedLanguage);
+            ProviderResult result = generate(provider, window, requestedLanguage, requireCurrentSources);
             validate(result, window);
             return generation(result, provider.id(), null);
+        } catch (ApiException ex) {
+            throw ex;
         } catch (SummaryProviderException ex) {
-            return fallback(window, requestedLanguage, ex.fallbackReason());
+            return fallback(window, requestedLanguage, ex.fallbackReason(), requireCurrentSources);
         } catch (IllegalArgumentException | NullPointerException ex) {
-            return fallback(window, requestedLanguage, SummaryFallbackReason.LLM_BAD_OUTPUT);
+            return fallback(window, requestedLanguage, SummaryFallbackReason.LLM_BAD_OUTPUT, requireCurrentSources);
         } catch (RuntimeException ex) {
-            return fallback(window, requestedLanguage, SummaryFallbackReason.LLM_HTTP_ERROR);
+            return fallback(window, requestedLanguage, SummaryFallbackReason.LLM_HTTP_ERROR, requireCurrentSources);
         }
     }
 
     private SummaryGeneration fallback(
             SummaryWindow window,
             SummaryLanguage requestedLanguage,
-            SummaryFallbackReason reason) {
+            SummaryFallbackReason reason,
+            Runnable requireCurrentSources) {
         SummaryProvider local = requireLocalProvider();
-        ProviderResult result = local.summarize(window, requestedLanguage);
+        ProviderResult result = generate(local, window, requestedLanguage, requireCurrentSources);
         validate(result, window);
         return generation(result, local.id(), reason);
+    }
+
+    private static ProviderResult generate(SummaryProvider provider, SummaryWindow window,
+            SummaryLanguage language, Runnable requireCurrentSources) {
+        return requireCurrentSources == null ? provider.summarize(window, language)
+                : provider.summarize(window, language, requireCurrentSources);
     }
 
     private static SummaryGeneration generation(

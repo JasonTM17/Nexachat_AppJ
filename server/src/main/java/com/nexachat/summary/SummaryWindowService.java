@@ -14,6 +14,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.function.Function;
 
 @Service
 @Profile("!test")
@@ -70,6 +71,44 @@ public class SummaryWindowService {
                 new SummaryWindow(conversationId, 0, 0, messages),
                 consent.consented(),
                 consent.epoch(),
-                period);
+                period,
+                member.getJoinedAt());
+    }
+
+    @Transactional(readOnly = true)
+    public void requireCurrentSources(UUID userId, SummaryReadContext context) {
+        requireCurrentSources(userId, context, false);
+    }
+
+    /** Holds no locks across provider I/O. Use only for cache writes and JSON serialization. */
+    @Transactional
+    public <T> T withCurrentSources(UUID userId, SummaryReadContext context,
+            Function<SummaryConsentRepository.ConsentSnapshot, T> action) {
+        SummaryConsentRepository.ConsentSnapshot consent = consentRepository.lockForResponse(userId);
+        if (consent.epoch() < 0) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        UUID conversationId = context.window().conversationId();
+        if (!windowRepository.lockConversation(conversationId)) {
+            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
+        }
+        requireCurrentSources(userId, context, true);
+        return action.apply(consent);
+    }
+
+    private void requireCurrentSources(UUID userId, SummaryReadContext context, boolean lockMembership) {
+        UUID conversationId = context.window().conversationId();
+        SummaryWindowRepository.WindowAccess access = windowRepository.currentAccess(conversationId, userId, lockMembership)
+                .filter(current -> current.admittedFrom().equals(context.admittedFrom()))
+                .orElseThrow(() -> windowRepository.requesterIsActive(userId)
+                        ? ApiException.of(ApiErrorCode.NOT_MEMBER, "Conversation membership changed")
+                        : ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (access.e2eeEnabled()) {
+            throw ApiException.of(ApiErrorCode.E2EE_AI_UNAVAILABLE,
+                    "AI features are unavailable in encrypted conversations");
+        }
+        if (!windowRepository.sourcesUnchanged(userId, context)) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Summary sources changed; refresh the summary");
+        }
     }
 }
