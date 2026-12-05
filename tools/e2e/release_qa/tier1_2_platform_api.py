@@ -2137,13 +2137,16 @@ def _t2_f9_02_non_member_ai_endpoints_denied(ctx: ReleaseQaContext) -> None:
 
 
 def _t2_f9_03_encryption_release_policy_gate(ctx: ReleaseQaContext) -> None:
-    test_file = REPO_ROOT / "android" / "app" / "src" / "test" / "java" / "com" / "nexachat" / "e2ee" / "EncryptionReleasePolicyTest.kt"
-    if not test_file.is_file():
-        matches = list((REPO_ROOT / "android").rglob("*EncryptionReleasePolicyTest*"))
-        check(bool(matches), "EncryptionReleasePolicyTest missing from android/app/src/test")
-        test_file = matches[0]
+    test_file = (
+        REPO_ROOT / "android" / "app" / "src" / "testRelease" / "java" / "com"
+        / "nexachat" / "feature" / "encryption" / "EncryptionReleasePolicyTest.java"
+    )
+    check(test_file.is_file(), "EncryptionReleasePolicyTest missing from android/app/src/testRelease")
     src = test_file.read_text(encoding="utf-8")
-    check("e2ee" in src.lower() or "encryption" in src.lower(), "EncryptionReleasePolicyTest content invalid")
+    check(
+        "assertFalse" in src and "E2EE_V1_ACTIVATION_ALLOWED" in src,
+        "EncryptionReleasePolicyTest does not assert the release E2EE flag is off",
+    )
 
 
 def _t2_f9_04_pr384_vietnamese_ask_rag_abstentions(ctx: ReleaseQaContext) -> None:
