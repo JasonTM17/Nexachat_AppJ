@@ -93,9 +93,12 @@ class TranslateRateLimiterTest {
         TranslateRequestLimitRepository repository = mock(TranslateRequestLimitRepository.class);
         UUID userId = UUID.randomUUID();
 
-        new TranslateRateLimiter(repository, properties,
-                Clock.fixed(Instant.parse("2026-11-16T23:59:45Z"), ZoneOffset.UTC))
-                .refundOne(userId);
+        when(repository.tryConsume(eq(userId), eq("DAY"), any(), anyInt(), eq(1))).thenReturn(true);
+        when(repository.tryConsume(eq(userId), eq("MINUTE"), any(), anyInt(), eq(1))).thenReturn(true);
+        TranslateRateLimiter limiter = new TranslateRateLimiter(repository, properties,
+                Clock.fixed(Instant.parse("2026-11-16T23:59:45Z"), ZoneOffset.UTC));
+        TranslateRateLimiter.Charge charge = limiter.consumeOne(userId);
+        limiter.refundOne(charge);
 
         // A generation that never happened must bill neither window.
         verify(repository).refund(userId, "MINUTE",
@@ -116,3 +119,4 @@ class TranslateRateLimiterTest {
         verify(repository).tryConsume(eq(userId), eq("DAY"), any(), anyInt(), eq(5));
     }
 }
+

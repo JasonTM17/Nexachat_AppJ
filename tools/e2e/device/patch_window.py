@@ -35,6 +35,7 @@ sys.path.insert(0, str(CALLS_DIR))
 from adb_ui import Device, Node  # noqa: E402
 from call_e2e import StompConnection, history_item, signal  # noqa: E402
 from e2e_common import Client, E2EFailure, PASSWORD, check, direct_conversation  # noqa: E402
+from fixture_db import attest_fixture_db  # noqa: E402
 
 SERIAL = "emulator-5554"
 PACKAGE = "com.nexachat.debug"
@@ -678,6 +679,7 @@ def query_room_messages(contents: list[str]) -> list[dict[str, str]] | None:
 
 def wait_server_rows(db_container: str, db_name: str, contents: list[str], timeout: float = 40
                      ) -> list[dict[str, Any]]:
+    target = attest_fixture_db(db_container, db_name)
     values = ",".join("'" + item.replace("'", "''") + "'" for item in contents)
     sql = (
         "SELECT content, client_message_id::text, count(*)::text FROM messages "
@@ -686,10 +688,12 @@ def wait_server_rows(db_container: str, db_name: str, contents: list[str], timeo
     deadline = time.monotonic() + timeout
     last_rows: list[dict[str, Any]] = []
     while time.monotonic() < deadline:
-        result = run([
-            "docker", "exec", "-i", db_container, "psql", "-U", "nexachat", "-d", db_name,
+        result = subprocess.run(target.exec_args(
+            "psql", "-U", "nexachat", "-d", db_name,
             "-tA", "-F", "|", "-v", "ON_ERROR_STOP=1", "-c", sql,
-        ], check_result=True, timeout=20)
+        ), env=target.environment, capture_output=True, text=True, timeout=20, check=False)
+        if result.returncode != 0:
+            raise RuntimeError("fixture DB read failed")
         last_rows = []
         for line in result.stdout.splitlines():
             fields = line.strip().split("|")
