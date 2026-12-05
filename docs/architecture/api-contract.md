@@ -1549,19 +1549,24 @@ Request:
 {
   "question": "When is the server migration?",
   "language": "AUTO",
-  "priorTurns": [
-    { "question": "What did we decide?", "answer": "Ship on Friday." }
+  "verifiedPriorTurns": [
+    {
+      "question": "What did we decide?",
+      "answer": "Ship on Friday.",
+      "receipt": "opaque-server-receipt"
+    }
   ]
 }
 ```
 
 `question` is trimmed, 1–500 characters; `language` is `AUTO|VI|EN`
-(default `AUTO`, detected from the question). `priorTurns` is optional, at most
-3 `{question, answer}` pairs from this sheet; missing or empty is a first-shot
-ask. Retrieval still uses the current question. The LLM prompt may include the
-redacted prior turns only to resolve follow-up references. Semantic cache
-replay is skipped when `priorTurns` is present so a vague follow-up cannot
-reuse an unrelated cached answer.
+(default `AUTO`, detected from the question). `verifiedPriorTurns` accepts up
+to three prior `{question, answer, receipt}` entries. A receipt must cover the
+exact question and answer and be valid for the caller's current conversation
+context. The server accepts the legacy `priorTurns` field for compatibility
+and disregards its unverified content. Retrieval uses the current question.
+Verified history may resolve follow-up references. Requests using verified
+history bypass the shared answer cache.
 
 Response `200` (new fields are additive; older clients may ignore them):
 
@@ -1662,6 +1667,16 @@ Errors use the standard envelope: `400 VALIDATION_FAILED`, `403 NOT_MEMBER`,
 mirrored in the `Retry-After` header. Provider failures degrade to typed
 `NOT_FOUND` or an explicitly marked extractive degradation; the endpoint never
 answers `503` for a provider problem.
+
+`POST /api/v1/conversations/{conversationId}/ask/history/validate` (Bearer,
+conversation member) checks Ask receipts before a client restores older
+turns or opens their sources. An answer may include an opaque optional
+`historyReceipt`. Send `{"receipts":["opaque-server-receipt"]}` with one to
+eight nonblank receipts of up to 2,048 characters each. The response is
+`200` with `Cache-Control: no-store` and `{"valid":[true]}`, one verdict
+per receipt in request order. Validation omits answer text, citations and
+the reason for an invalid receipt. The route uses the standard error envelope
+for invalid requests, unauthenticated callers and missing membership.
 
 `GET /api/v1/rag/stats` (Bearer) returns aggregate RAG counters only:
 `{requests, cacheHits, notFound, extractive, llmCalls, llmFallbackCalls,

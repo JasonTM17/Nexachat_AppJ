@@ -27,7 +27,7 @@ CSP_SOCIAL = (
 CSP_ADMIN = (
     "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; "
     "img-src 'self' data:; media-src blob:; font-src 'self'; "
-    "connect-src 'self' https:; frame-ancestors 'none'; base-uri 'self'; "
+    "connect-src 'self' https://api.nexachat.io.vn; frame-ancestors 'none'; base-uri 'self'; "
     "form-action 'self'"
 )
 
