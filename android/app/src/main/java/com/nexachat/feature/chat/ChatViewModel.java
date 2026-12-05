@@ -471,8 +471,8 @@ public final class ChatViewModel extends ViewModel {
                 .subscribe(this::refreshPeerBlocked, error -> surfaceStreamFailure(error)));
     }
 
-    /** Blocks the direct peer, then re-probes so the banner state stays truthful. */
-    public void blockPeer() {
+    /** Blocks the direct peer; the callback runs only after the server confirms. */
+    public void blockPeer(@Nullable Runnable onBlocked) {
         UiState state = currentUiState();
         String otherUserId = state == null ? null : state.getOtherUserId();
         if (safetyRepository == null || otherUserId == null || otherUserId.isBlank()) {
@@ -481,7 +481,12 @@ public final class ChatViewModel extends ViewModel {
         disposables.add(safetyRepository.blockUser(otherUserId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(this::refreshPeerBlocked, error -> surfaceStreamFailure(error)));
+                .subscribe(() -> {
+                    refreshPeerBlocked();
+                    if (onBlocked != null) {
+                        onBlocked.run();
+                    }
+                }, error -> surfaceStreamFailure(error)));
     }
 
     /** Live per-conversation AI opt-out state used by the settings dialog. */
