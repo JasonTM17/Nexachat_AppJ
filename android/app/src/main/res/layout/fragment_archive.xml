@@ -106,7 +106,6 @@
 
         <androidx.recyclerview.widget.RecyclerView
             android:id="@+id/archiveList"
-            android:contentDescription="@string/cd_archive_list"
             android:layout_width="match_parent"
             android:layout_height="match_parent"
             android:clipToPadding="false"
