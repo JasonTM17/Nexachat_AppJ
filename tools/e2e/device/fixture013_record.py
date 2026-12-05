@@ -338,7 +338,9 @@ class ScreenRecording:
         self.dest = dest
         self.partial = dest.with_name(dest.stem + ".unverified.mp4")
         tag = uuid.uuid4().hex
-        self.remote = "/sdcard/Download/nexa-audit-" + tag + ".mp4"
+        # Shell-owned storage is available before shared emulated storage mounts.
+        # /sdcard/Download can be absent on a freshly booted disposable AVD.
+        self.remote = "/data/local/tmp/nexa-audit-" + tag + ".mp4"
         self.remote_pidfile = "/data/local/tmp/nexa-audit-" + tag + ".pid"
         self.process = None
         self.pid = None
@@ -358,6 +360,8 @@ class ScreenRecording:
         self.dest.parent.mkdir(parents=True, exist_ok=True)
         if self.dest.exists() or self.partial.exists():
             raise EvidenceError("refusing to overwrite an earlier recording")
+        # Fail before starting a recorder if shell-owned storage is not ready.
+        adb_run("shell", "test", "-w", "/data/local/tmp", timeout=5)
         # All remote tokens generated here, not supplied by operator.
         remote_cmd = (
             f"screenrecord --time-limit {MAX_RECORD_SECONDS} --bit-rate 4000000 "

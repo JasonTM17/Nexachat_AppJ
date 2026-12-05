@@ -159,6 +159,15 @@ try:
         checkpoint('12-two-other-members',lambda ns:form(ns) and checked(ns,'Binh') and checked(ns,'Chi') and enabled(ns))
         tap_id('createButton')
         checkpoint('13-created-three-member-group',lambda ns:final(ns,3),35)
+    # The final in-app state has already been held 3.5s. Exit to the launcher
+    # as a real end-of-session action, so the encoder emits a later frame instead
+    # of dropping the terminal static hold. Do not change playback timestamps.
+    manifest['natural_exit_started_s']=round(time.monotonic()-pacer.start,3)
+    adb('shell','input','keyevent','KEYCODE_HOME')
+    time.sleep(1.2)
+    assert rec.foreground()!=PKG
+    rec.ensure_live()
+    manifest['natural_exit_completed_s']=round(time.monotonic()-pacer.start,3)
     manifest['segments'].append({'name':'uncut','video':rec.finish(pacer.events),'checkpoints':list(pacer.events)})
     manifest['ui_roster']=roster(TITLE)
     assert manifest['ui_roster']==([AN,BINH] if STAGE=='before' else [AN,BINH,CHI])
