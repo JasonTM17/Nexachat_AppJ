@@ -678,21 +678,51 @@ jobs:
     timeout-minutes: 25
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
           fetch-depth: 2
+      - name: Host regression for password checkpoint
+        run: python3 -m unittest tools.e2e.device.test_fixture013_password_checkpoint -v
+      - name: Reuse original Run 13 fixture APK
+        if: contains(github.event.head_commit.message, '[fixture013-reuse]')
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nexa-fixture013-apk-47377992235
+          run-id: '47377992235'
+          repository: JasonTM17/Nexachat_AppJ
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nexa-fixture-apk/
+      - name: Verify byte-identical Run 13 APK and unchanged product trees
+        if: contains(github.event.head_commit.message, '[fixture013-reuse]')
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'nexa-fixture-apk'
+          d=json.loads((out/'identity.json').read_text())
+          expected={'commit':'8948ea1bd2f0946e336b4f44918073b32b211024','android_tree':'f705104a4c92943010324419f20f2d66ee624a76','server_tree':'4219bcb26c92c7ba0b883c7d0d27ac9b03b22d49','apk_sha256':'21acbff2e668d883b7e7f63a52b18c7c8b82b0bf4625fcdc93956cc7194b72cd','api':'http://10.0.2.2:8080','fixture':'ID013'}
+          assert d==expected
+          assert hashlib.sha256((out/'app.apk').read_bytes()).hexdigest()==expected['apk_sha256']
+          for tree in ('android','server'):
+              assert subprocess.check_output(['git','rev-parse','HEAD:'+tree],text=True).strip()==expected[tree+'_tree']
+          print('RUN13_EXACT_APK_AND_PRODUCT_TREES_VERIFIED')
+          PY
       - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        if: "!contains(github.event.head_commit.message, '[fixture013-reuse]')"
         with:
           distribution: temurin
           java-version: '21'
       - uses: actions/cache/restore@5a3ec84eff668545956fd18022155c47e93e2684
+        if: "!contains(github.event.head_commit.message, '[fixture013-reuse]')"
         with:
           path: ${{ runner.temp }}/nexa-gradle-deps
           key: nexa-android-instrumentation-v1-${{ runner.os }}-${{ runner.arch }}-jdk21-${{ hashFiles('android/gradle/libs.versions.toml', 'android/gradle/wrapper/gradle-wrapper.properties', 'android/settings.gradle', 'android/build.gradle', 'android/app/build.gradle', 'android/gradle.properties', 'android/**/gradle.lockfile', 'android/gradle/verification-metadata.xml') }}
           fail-on-cache-miss: true
       - name: Install exact cached Gradle dependencies and Android SDK
+        if: "!contains(github.event.head_commit.message, '[fixture013-reuse]')"
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
@@ -709,6 +739,7 @@ jobs:
           test -x "$sdk/cmdline-tools/latest/bin/sdkmanager"
           timeout --kill-after=5s 5m "$sdk/cmdline-tools/latest/bin/sdkmanager" --install 'platforms;android-36'
       - name: Build offline APK for the isolated emulator's host alias
+        if: "!contains(github.event.head_commit.message, '[fixture013-reuse]')"
         working-directory: android
         run: |
           set -euo pipefail
@@ -752,7 +783,13 @@ jobs:
           import hashlib,json,os,pathlib,subprocess
           out=pathlib.Path(os.environ['RUNNER_TEMP'])/'nexa-fixture-apk'
           d=json.loads((out/'identity.json').read_text()); apk=out/'app.apk'
-          assert d=={'commit':os.environ['GITHUB_SHA'],'android_tree':subprocess.check_output(['git','rev-parse','HEAD:android'],text=True).strip(),'server_tree':subprocess.check_output(['git','rev-parse','HEAD:server'],text=True).strip(),'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'api':'http://10.0.2.2:8080','fixture':'ID013'}
+          event=json.loads(pathlib.Path(os.environ['GITHUB_EVENT_PATH']).read_text())
+          reuse='[fixture013-reuse]' in event['head_commit']['message']
+          origin='8948ea1bd2f0946e336b4f44918073b32b211024' if reuse else os.environ['GITHUB_SHA']
+          digest=hashlib.sha256(apk.read_bytes()).hexdigest()
+          if reuse:
+              assert digest=='21acbff2e668d883b7e7f63a52b18c7c8b82b0bf4625fcdc93956cc7194b72cd'
+          assert d=={'commit':origin,'android_tree':subprocess.check_output(['git','rev-parse','HEAD:android'],text=True).strip(),'server_tree':subprocess.check_output(['git','rev-parse','HEAD:server'],text=True).strip(),'apk_sha256':digest,'api':'http://10.0.2.2:8080','fixture':'ID013'}
           print('APK_LOCAL_ENDPOINT_SEAL_VERIFIED')
           PY
       - name: Prepare video tools and disposable local backend + dedicated API36 AVD
@@ -794,3 +831,4 @@ jobs:
           path: ${{ runner.temp }}/nexa-fixture013/
           retention-days: 7
           if-no-files-found: warn
+

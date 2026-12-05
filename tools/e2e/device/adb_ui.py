@@ -93,10 +93,15 @@ class Node:
 
     def describe(self) -> str:
         parts = [self.cls.rsplit(".", 1)[-1]]
+        # Accessibility XML can expose raw password text while the screen
+        # renders bullets. Keep the actual attributes available for assertions,
+        # but never serialize credentials through this diagnostic description.
+        secret = (self.attrs.get("password") == "true" or
+                  self.attrs.get("resource-id", "").endswith("/passwordInput"))
         if self.text:
-            parts.append(f"text={self.text!r}")
+            parts.append("text='[REDACTED]'" if secret else f"text={self.text!r}")
         if self.desc:
-            parts.append(f"desc={self.desc!r}")
+            parts.append("desc='[REDACTED]'" if secret else f"desc={self.desc!r}")
         if self.box:
             parts.append(f"bounds={self.box}")
         parts.append("clickable" if self.clickable else "static")
@@ -314,3 +319,4 @@ def main(argv=None) -> int:
 
 if __name__ == "__main__":
     sys.exit(main())
+
