@@ -673,7 +673,7 @@ jobs:
 
   fixture013-build:
     name: Fixture 013 - build pinned local-endpoint APK
-    if: contains(github.event.head_commit.message, '[fixture013]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[emulator003]') && github.run_attempt == 1
+    if: contains(github.event.head_commit.message, '[fixture013]') && !contains(github.event.head_commit.message, '[backend-contracts]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[emulator003]') && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -841,3 +841,41 @@ jobs:
           retention-days: 7
           if-no-files-found: warn
 
+
+  backend-contracts:
+    name: Isolated live backend P0 and AI contracts
+    if: contains(github.event.head_commit.message, '[fixture013]') && contains(github.event.head_commit.message, '[backend-contracts]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[emulator003]') && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify product source identity and prepare bounded live test client
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:android)" = f705104a4c92943010324419f20f2d66ee624a76
+          test "$(git rev-parse HEAD:server)" = 4219bcb26c92c7ba0b883c7d0d27ac9b03b22d49
+          mkdir -p "$RUNNER_TEMP/nexa-fixture013"
+          python3 -m venv "$RUNNER_TEMP/nexa-contract-venv"
+          "$RUNNER_TEMP/nexa-contract-venv/bin/pip" install --disable-pip-version-check --timeout 20 --retries 2 websocket-client==1.8.0
+          printf 'commit=%s\nandroid_tree=%s\nserver_tree=%s\n' "$GITHUB_SHA" "$(git rev-parse HEAD:android)" "$(git rev-parse HEAD:server)" > "$RUNNER_TEMP/nexa-fixture013/identity.txt"
+      - name: Start isolated loopback backend and four fixture accounts (no AVD)
+        run: |
+          set -euo pipefail
+          bash tools/e2e/device/fixture013_stack.sh start-backend 2>&1 | tee "$RUNNER_TEMP/nexa-fixture013/startup.log"
+      - name: Run independent live backend contracts; retain result per case
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/nexa-contract-venv/bin/python" tools/e2e/device/backend_contracts.py
+      - name: Destroy only owned disposable Compose project
+        if: always()
+        run: bash tools/e2e/device/fixture013_stack.sh cleanup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: nexa-live-backend-contracts-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-fixture013/
+          retention-days: 7
+          if-no-files-found: error

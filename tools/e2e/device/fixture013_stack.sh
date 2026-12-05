@@ -2,7 +2,7 @@
 # Invoke only on an isolated GitHub hosted runner; one new disposable fixture & AVD.
 set -Eeuo pipefail
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || { echo TERMINATION_TAG=BLOCKED_ENVIRONMENT; exit 2; }
-mode=${1:?start or cleanup}
+mode=${1:?start, start-backend or cleanup}
 root=${RUNNER_TEMP:?}/nexa-fixture013-private
 out=${RUNNER_TEMP:?}/nexa-fixture013
 project=nexa_fixture_${GITHUB_RUN_ID:?}_${GITHUB_RUN_ATTEMPT:?}
@@ -44,8 +44,8 @@ if [[ "$mode" == cleanup ]]; then
   if ((failed)); then echo TERMINATION_TAG=CLEANUP_FAILED | tee -a "$out/cleanup.log"; exit 1; fi
   echo TERMINATION_TAG=CLEANUP_COMPLETE | tee -a "$out/cleanup.log"; exit 0
 fi
-[[ "$mode" == start && ! -e "$root" ]] || { echo TERMINATION_TAG=FAIL_HARNESS; exit 2; }
-: "${ANDROID_HOME:?}"
+[[ ( "$mode" == start || "$mode" == start-backend ) && ! -e "$root" ]] || { echo TERMINATION_TAG=FAIL_HARNESS; exit 2; }
+if [[ "$mode" == start ]]; then : "${ANDROID_HOME:?}"; fi
 mkdir -m 700 "$root"
 trap 'echo "TERMINATION_TAG=BLOCKED_ENVIRONMENT step=fixture-start line=$LINENO" >&2' ERR
 # Exact original Compose file, only loopback bind changes. Never source .env.
@@ -84,7 +84,8 @@ for k in ('FCM_SERVICE_ACCOUNT_JSON','NEXACHAT_STORAGE_S3_ACCESS_KEY_ID','NEXACH
     assert not app.get(k), k
 print('DISPOSABLE_COMPOSE_CONFIG_VERIFIED')
 PY
-# Prepare API36 first so backend does not consume resources during image download.
+# Prepare API36 first only for the device lane.
+if [[ "$mode" == start ]]; then
 [[ -e /dev/kvm ]] || { echo TERMINATION_TAG=BLOCKED_KVM; exit 2; }
 sudo chmod 0666 /dev/kvm
 sdk="$ANDROID_HOME"; export PATH="$sdk/emulator:$sdk/platform-tools:$sdk/cmdline-tools/latest/bin:$PATH"
@@ -103,6 +104,7 @@ test -s "$ANDROID_AVD_HOME/nexachat-audit.ini"
 test -s "$ANDROID_AVD_HOME/nexachat-audit.avd/config.ini"
 grep -Fx "path=$ANDROID_AVD_HOME/nexachat-audit.avd" "$ANDROID_AVD_HOME/nexachat-audit.ini"
 timeout 15s emulator -list-avds | grep -Fx nexachat-audit
+fi
 # Cold disposable DB/API; fail closed on bounded build.
 timeout --kill-after=15s 15m "${C[@]}" build app
 timeout --kill-after=10s 4m "${C[@]}" up -d --no-build db app
@@ -114,6 +116,10 @@ timeout --kill-after=5s 60s "${C[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U nexa
 count=$(timeout 15s "${C[@]}" exec -T db psql -At -U nexachat -d nexachat -c "SELECT count(*) FROM users WHERE phone IN ('+84900000001','+84900000002','+84900000003','+84900000004')")
 [[ "$count" == 4 ]]
 echo DISPOSABLE_BACKEND_READY_SEEDED_4
+if [[ "$mode" == start-backend ]]; then
+  echo TERMINATION_TAG=FIXTURE_BACKEND_READY
+  exit 0
+fi
 # Refuse any pre-existing serial/device; exact owned PID retained for cleanup.
 if timeout 10s adb -s emulator-5554 get-state >/dev/null 2>&1; then echo TERMINATION_TAG=RESOURCE_CONFLICT; exit 1; fi
 emulator -avd nexachat-audit -port 5554 -no-window -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 -camera-back none -camera-front none -accel on > "$out/emulator.log" 2>&1 &
