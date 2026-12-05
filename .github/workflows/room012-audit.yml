@@ -11,7 +11,7 @@ concurrency:
 jobs:
   room012-build:
     name: ID012 - audit-only encrypted Room APK
-    if: github.ref == 'refs/heads/audit/cloud-device-20261204-151304-10d559' && contains(github.event.head_commit.message, '[fixture013]') && !contains(github.event.head_commit.message, '[fixture013-reuse]') && contains(github.event.head_commit.message, '[room012]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]') && github.run_attempt == 1
+    if: github.ref == 'refs/heads/audit/cloud-device-20261204-151304-10d559' && contains(github.event.head_commit.message, '[fixture013]') && !contains(github.event.head_commit.message, '[fixture013-reuse]') && contains(github.event.head_commit.message, '[room012]') && !contains(github.event.head_commit.message, '[room012-retry]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]') && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -86,7 +86,7 @@ jobs:
 
   room012-device:
     name: ID012 - real pre-cleanup evidence / isolated API36
-    if: github.run_attempt == 1 && needs.room012-build.result == 'success'
+    if: always() && github.run_attempt == 1 && (needs.room012-build.result == 'success' || (needs.room012-build.result == 'skipped' && github.ref == 'refs/heads/audit/cloud-device-20261204-151304-10d559' && contains(github.event.head_commit.message, '[fixture013]') && contains(github.event.head_commit.message, '[room012]') && contains(github.event.head_commit.message, '[room012-retry]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]')))
     needs: [room012-build]
     env:
       NEXA_GROUP12_MODE: normal
@@ -94,6 +94,7 @@ jobs:
     timeout-minutes: 65
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -112,8 +113,17 @@ jobs:
           test "$(git rev-parse HEAD:server)" = 093e8c64c5ddf50ebea8306c8aa6617819aea5d8
           test "$(git -C audit-harness rev-parse HEAD)" = "$GITHUB_SHA"
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: "!contains(github.event.head_commit.message, '[room012-retry]')"
         with:
           name: nexa-room012-apk-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-fixture-apk/
+      - name: Reuse previously verified exact 012 APK
+        if: contains(github.event.head_commit.message, '[room012-retry]')
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nexa-room012-apk-47512520762
+          run-id: '47512520762'
+          github-token: ${{ github.token }}
           path: ${{ runner.temp }}/nexa-fixture-apk/
       - name: Verify sealed APK build identity
         run: |
@@ -126,6 +136,8 @@ jobs:
           assert '[room012]' in event['head_commit']['message'] and '[fixture013-reuse]' not in event['head_commit']['message']
           origin='aee6937b591f0bd00084a0df408471efc16dd432'
           digest=hashlib.sha256(apk.read_bytes()).hexdigest()
+          if '[room012-retry]' in event['head_commit']['message']:
+              assert digest=='5ba1d294ab8705a256594181220bfe32a6a1008d224d409e427c4bc71a5f8741'
           assert digest!='9b7787b99d0108b2eaa996abe858847e05afc056891aa25dffc5ddf923c8d861'
           assert d['server_tree']=='093e8c64c5ddf50ebea8306c8aa6617819aea5d8' and d['android_tree']=='c17fc535814e7d465cb73b9f5860ec390238d851'
           assert d=={'commit':origin,'android_tree':subprocess.check_output(['git','rev-parse','HEAD:android'],text=True).strip(),'server_tree':subprocess.check_output(['git','rev-parse','HEAD:server'],text=True).strip(),'apk_sha256':digest,'api':'http://10.0.2.2:8080','fixture':'ID013'}

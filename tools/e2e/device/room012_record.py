@@ -306,12 +306,15 @@ try:
                lambda ns: chat(ns) and text_is(ns, ORIGINAL) and keyboard_hidden())
     ui.key('KEYCODE_BACK')
     checkpoint('09-inbox-draft-preview', draft_inbox, 25)
-    # Capture an actual snapshot of the draft screen before invoking a controlled failure.
-    # The raw video is complete through this visible state; cleanup artifacts are independent.
-    manifest['segments'].append({'name':'uncut-pre-cleanup','video':rec.finish(pacer.events),
-                                 'checkpoints':list(pacer.events)})
-    save()
+    # Preserve independent pre-cleanup evidence even if the video gate subsequently fails.
+    # Record through the controlled cleanup and real launcher transition, with the
+    # screen recorder still running; a static ending can have a short encoded PTS.
     capture_and_cleanup()
+    save()
+    adb('shell', 'input', 'keyevent', 'KEYCODE_HOME')
+    time.sleep(4.0)
+    manifest['segments'].append({'name':'uncut-through-controlled-cleanup','video':rec.finish(pacer.events),
+                                 'checkpoints':list(pacer.events)})
     save()
     manifest['server_after'] = server_counts()
     assert manifest['server_after'] == manifest['server_before']
