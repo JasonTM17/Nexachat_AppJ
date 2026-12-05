@@ -198,8 +198,10 @@ public final class NewScreensAccessibilityUnitTest {
         assertEquals("Phiên đã hết hạn, hãy đăng nhập lại.", map.get("session_expired_sign_in_again"));
         assertEquals("Mã 6 chữ số", map.get("recovery_email_otp_label"));
         assertEquals("Mã không đúng hoặc đã hết hạn", map.get("recovery_email_code_invalid"));
-        assertEquals("Mã không đúng hoặc đã hết hạn", map.get("forgot_password_code_invalid"));
-        assertEquals("Đổi", map.get("forgot_password_change_phone"));
+        assertEquals("Nếu tài khoản có email đã xác minh, hãy kiểm tra hộp thư để lấy mã mới nhất.",
+                map.get("forgot_password_neutral_sent"));
+        assertEquals("Hãy kiểm tra mã 6 chữ số hoặc yêu cầu mã mới.", map.get("forgot_password_code_invalid"));
+        assertEquals("Đổi email hoặc số điện thoại", map.get("forgot_password_change_phone"));
         assertEquals("Hãy đặt mật khẩu trước khi gỡ phương thức đăng nhập này.", map.get("error_last_sign_in_method"));
     }
 }

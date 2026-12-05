@@ -53,6 +53,7 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
         void reply(@NonNull ChatMessage message);
         void edit(@NonNull ChatMessage message);
         void delete(@NonNull ChatMessage message, @NonNull RecallWindowRules.DeleteAction action);
+        void discardRejectedAttachment(@NonNull ChatMessage message);
         void react(@NonNull ChatMessage message, @NonNull String emoji);
         void pin(@NonNull ChatMessage message);
         void star(@NonNull ChatMessage message);
@@ -228,7 +229,11 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
                     getString(R.string.action_edit_desc),
                     () -> callbacks.edit(message), MessageActionKind.EDIT));
         }
-        if (deleteAction != RecallWindowRules.DeleteAction.NONE) {
+        if (ChatBubbleRules.canDiscardRejectedAttachment(message)) {
+            entries.add(new MessageActionEntry(getString(R.string.action_discard_unsent_attachment),
+                    getString(R.string.action_discard_unsent_attachment_desc),
+                    () -> confirmDiscardRejectedAttachment(message, callbacks), MessageActionKind.DELETE));
+        } else if (deleteAction != RecallWindowRules.DeleteAction.NONE) {
             int actionLabel;
             int actionCaption;
             switch (deleteAction) {
@@ -400,6 +405,16 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
                 // is null by the time the dialog button fires.
                 .setPositiveButton(R.string.action_delete,
                         (dialog, which) -> callbacks.delete(message, action))
+                .show());
+    }
+
+    private void confirmDiscardRejectedAttachment(ChatMessage message, Actions callbacks) {
+        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.action_discard_unsent_attachment)
+                .setMessage(R.string.dialog_discard_unsent_attachment_body)
+                .setNegativeButton(R.string.action_cancel, null)
+                .setPositiveButton(R.string.action_remove,
+                        (dialog, which) -> callbacks.discardRejectedAttachment(message))
                 .show());
     }
 

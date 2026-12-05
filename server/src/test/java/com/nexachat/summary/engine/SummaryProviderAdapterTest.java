@@ -1,6 +1,8 @@
 package com.nexachat.summary.engine;
 
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 
 import java.util.HashSet;
 import java.util.List;
@@ -48,6 +50,35 @@ class SummaryProviderAdapterTest {
         assertTrue(inputIds.containsAll(citations));
         assertTrue(result.content().decisions().stream().anyMatch(item -> item.messageIds().contains(firstId)));
         assertTrue(result.content().actionItems().stream().anyMatch(item -> item.messageIds().contains(secondId)));
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "EN | The launch room for Thursday is %s. | Please print badges for volunteers.",
+            "VI | Nhóm chốt diễn tập chiều thứ Năm ở phòng %s. | Nhờ nhóm thiết kế in thẻ cho tình nguyện viên."
+    })
+    void preservesDifferentRoomNumbersButDeduplicatesTheSameValue(
+            com.nexachat.summary.SummaryLanguage language, String roomTemplate, String otherPoint) {
+        UUID firstId = UUID.randomUUID();
+        UUID updatedId = UUID.randomUUID();
+        UUID repeatedId = UUID.randomUUID();
+        UUID otherId = UUID.randomUUID();
+        UUID senderA = UUID.randomUUID();
+        UUID senderB = UUID.randomUUID();
+        var window = new com.nexachat.summary.SummaryWindow(UUID.randomUUID(), 1, 5, List.of(
+                new com.nexachat.summary.SummaryMessage(firstId, 1, senderA, "A", roomTemplate.formatted("301"), null, null),
+                new com.nexachat.summary.SummaryMessage(updatedId, 2, senderB, "B", roomTemplate.formatted("303"), null, null),
+                new com.nexachat.summary.SummaryMessage(repeatedId, 3, senderB, "B", roomTemplate.formatted("303"), null, null),
+                new com.nexachat.summary.SummaryMessage(otherId, 4, senderA, "A", otherPoint, null, null),
+                new com.nexachat.summary.SummaryMessage(UUID.randomUUID(), 5, senderA, "A", "ok", null, null)));
+
+        var content = new LocalExtractiveSummaryProvider().summarize(window, language).content();
+
+        Set<UUID> citations = new HashSet<>();
+        content.keyPoints().forEach(item -> citations.addAll(item.messageIds()));
+        assertEquals(Set.of(firstId, updatedId, otherId), citations);
+        assertTrue(content.overview().contains(roomTemplate.formatted("301")));
+        assertTrue(content.overview().contains(roomTemplate.formatted("303")));
     }
 
     @Test

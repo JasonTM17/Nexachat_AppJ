@@ -2,18 +2,18 @@ package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.common.BoundedHttpResponse;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.http.HttpClient;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
@@ -122,7 +122,7 @@ public final class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvide
     @Override
     public List<float[]> embedAll(List<String> texts, long timeoutBudgetMs) {
         long deadlineNanos = System.nanoTime()
-                + java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.max(1, timeoutBudgetMs));
+                + TimeUnit.MILLISECONDS.toNanos(Math.max(1, timeoutBudgetMs));
         return embedAllInternal(texts, deadlineNanos);
     }
 
@@ -161,7 +161,7 @@ public final class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvide
         if (deadlineNanos <= 0) {
             return timeoutMs;
         }
-        long remaining = java.util.concurrent.TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
+        long remaining = TimeUnit.NANOSECONDS.toMillis(deadlineNanos - System.nanoTime());
         if (remaining <= 0) {
             throw new EmbeddingProviderException("embedding request timed out");
         }
@@ -179,8 +179,10 @@ public final class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvide
     }
 
     private JsonNode execute(byte[] body, URI target, long timeoutBudgetMs) {
+        long timeout = Math.max(1, timeoutBudgetMs);
+        long deadlineNanos = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(timeout);
         HttpRequest.Builder request = HttpRequest.newBuilder(target)
-                .timeout(Duration.ofMillis(Math.max(1, timeoutBudgetMs)))
+                .timeout(Duration.ofMillis(timeout))
                 .header("Content-Type", "application/json")
                 .header("Accept", "application/json")
                 .POST(HttpRequest.BodyPublishers.ofByteArray(body));
@@ -190,14 +192,15 @@ public final class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvide
             request.header("Authorization", "Bearer " + (apiKey.isEmpty() ? "missing-key" : apiKey));
         }
         try {
-            HttpResponse<InputStream> response = httpClient.send(
-                    request.build(), HttpResponse.BodyHandlers.ofInputStream());
+            var response = BoundedHttpResponse.send(
+                    httpClient, request.build(), deadlineNanos, MAX_RESPONSE_BYTES);
             if (response.statusCode() < 200 || response.statusCode() >= 300) {
-                closeQuietly(response.body());
                 throw new EmbeddingProviderException(
                         "embedding endpoint returned HTTP " + response.statusCode(), response.statusCode());
             }
-            return objectMapper.readTree(readResponse(response.body()));
+            return objectMapper.readTree(response.body());
+        } catch (BoundedHttpResponse.BodyTooLargeException exception) {
+            throw new EmbeddingProviderException("embedding response exceeds its size limit");
         } catch (IOException | InterruptedException exception) {
             if (exception instanceof InterruptedException) {
                 Thread.currentThread().interrupt();
@@ -314,29 +317,6 @@ public final class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvide
             vector[index] = numbers.get(index);
         }
         return vector;
-    }
-
-    private static byte[] readResponse(InputStream body) throws IOException {
-        if (body == null) {
-            throw new EmbeddingProviderException("embedding response body is missing");
-        }
-        try (body) {
-            byte[] bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1);
-            if (bytes.length > MAX_RESPONSE_BYTES) {
-                throw new EmbeddingProviderException("embedding response exceeds its size limit");
-            }
-            return bytes;
-        }
-    }
-
-    private static void closeQuietly(InputStream body) {
-        if (body != null) {
-            try {
-                body.close();
-            } catch (IOException ignored) {
-                // The response is discarded; its body is never logged or retained.
-            }
-        }
     }
 
     private static URI batchEndpoint(URI endpoint, boolean geminiMode) {

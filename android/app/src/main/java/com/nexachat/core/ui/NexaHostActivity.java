@@ -6,6 +6,8 @@ import android.graphics.Color;
 import android.os.Build;
 import android.os.Bundle;
 import android.view.View;
+import android.view.Window;
+import android.view.WindowManager;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
@@ -25,6 +27,7 @@ import com.nexachat.core.network.SessionEventsEntryPoint;
 import com.nexachat.core.network.SettingsRepositoryEntryPoint;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.data.ThemeMode;
+import com.nexachat.feature.feed.ShortVideoLayoutPolicy;
 import com.nexachat.feature.profile.AppSettingsViewModel;
 import dagger.hilt.android.AndroidEntryPoint;
 import dagger.hilt.android.EntryPointAccessors;
@@ -40,6 +43,10 @@ public class NexaHostActivity extends AppCompatActivity {
     private final CompositeDisposable disposables = new CompositeDisposable();
     private boolean pendingLogoutNavigation;
     private boolean shortVideoBars;
+    private boolean shortVideoEdgeToEdge;
+    private boolean previousStatusBarContrastEnforced;
+    private boolean previousNavigationBarContrastEnforced;
+    private int previousCutoutMode;
     private boolean pendingSessionExpired;
     @Nullable private ThemeMode currentThemeMode;
     private boolean amoledBlackApplied;
@@ -69,6 +76,10 @@ public class NexaHostActivity extends AppCompatActivity {
         View navHost = findViewById(R.id.nav_host);
         if (navHost != null) {
             ViewCompat.setOnApplyWindowInsetsListener(navHost, (view, windowInsets) -> {
+                if (shortVideoEdgeToEdge) {
+                    view.setPadding(0, 0, 0, 0);
+                    return windowInsets;
+                }
                 Insets insets = windowInsets.getInsets(
                         WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
                 view.setPadding(insets.left, insets.top, insets.right, insets.bottom);
@@ -146,16 +157,55 @@ public class NexaHostActivity extends AppCompatActivity {
 
     @SuppressWarnings("deprecation") // Android 14 and earlier use the window's explicit bar colors.
     private void updateShortVideoBars(View host, boolean enabled) {
-        if (shortVideoBars == enabled) return;
+        Configuration config = getResources().getConfiguration();
+        boolean edgeToEdge = enabled && ShortVideoLayoutPolicy.useOverlay(
+                config.screenWidthDp,
+                config.screenHeightDp,
+                config.fontScale,
+                config.orientation == Configuration.ORIENTATION_LANDSCAPE);
+        if (shortVideoBars == enabled && shortVideoEdgeToEdge == edgeToEdge) return;
         shortVideoBars = enabled;
+        if (shortVideoEdgeToEdge != edgeToEdge) {
+            shortVideoEdgeToEdge = edgeToEdge;
+            updateShortVideoEdgeToEdge(edgeToEdge);
+        }
         int background = getColor(R.color.nexa_short_video_surface);
         if (enabled) host.setBackgroundColor(background);
         else host.setBackground(null);
-        if (Build.VERSION.SDK_INT < 35) {
-            getWindow().setStatusBarColor(enabled ? background : Color.TRANSPARENT);
-            getWindow().setNavigationBarColor(enabled ? background : Color.TRANSPARENT);
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            int barColor = enabled && !edgeToEdge ? background : Color.TRANSPARENT;
+            getWindow().setStatusBarColor(barColor);
+            getWindow().setNavigationBarColor(barColor);
         }
         updateSystemBarAppearance();
+        ViewCompat.requestApplyInsets(host);
+    }
+
+    @SuppressWarnings("deprecation") // The overlay draws its own contrast behind the system bars.
+    private void updateShortVideoEdgeToEdge(boolean enabled) {
+        Window window = getWindow();
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
+            WindowCompat.setDecorFitsSystemWindows(window, !enabled);
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
+                WindowManager.LayoutParams attributes = window.getAttributes();
+                if (enabled) {
+                    previousCutoutMode = attributes.layoutInDisplayCutoutMode;
+                    attributes.layoutInDisplayCutoutMode =
+                            WindowManager.LayoutParams.LAYOUT_IN_DISPLAY_CUTOUT_MODE_SHORT_EDGES;
+                } else {
+                    attributes.layoutInDisplayCutoutMode = previousCutoutMode;
+                }
+                window.setAttributes(attributes);
+            }
+        }
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            if (enabled) {
+                previousStatusBarContrastEnforced = window.isStatusBarContrastEnforced();
+                previousNavigationBarContrastEnforced = window.isNavigationBarContrastEnforced();
+            }
+            window.setStatusBarContrastEnforced(!enabled && previousStatusBarContrastEnforced);
+            window.setNavigationBarContrastEnforced(!enabled && previousNavigationBarContrastEnforced);
+        }
     }
 
     private void updateSystemBarAppearance() {

@@ -45,6 +45,17 @@ public final class ChatBubbleRules {
         return status == DeliveryStatus.FAILED && !sendingPaused;
     }
 
+    public static boolean isRetryAffordanceVisible(ChatMessage message, boolean sendingPaused) {
+        return message.getAttachmentRejection() == null
+                && isRetryAffordanceVisible(message.getStatus(), sendingPaused);
+    }
+
+    public static boolean canDiscardRejectedAttachment(@Nullable ChatMessage message) {
+        return message != null && message.getMine() && message.getClientMessageId() != null
+                && message.getStatus() == DeliveryStatus.FAILED && !message.isDeleted()
+                && message.getAttachmentRejection() != null;
+    }
+
     /**
      * The FAILED meta label must agree with the tap: while sends are paused
      * the retry affordance is off for every failed row, so an ordinary
@@ -64,6 +75,18 @@ public final class ChatBubbleRules {
             return pausedRefusal ? pausedReasonRes : R.string.message_not_sent;
         }
         return R.string.action_retry;
+    }
+
+    @StringRes
+    public static int failedRowLabelRes(ChatMessage message, @StringRes int pausedReasonRes) {
+        ChatMessage.AttachmentRejection rejection = message.getAttachmentRejection();
+        if (message.getStatus() == DeliveryStatus.FAILED && rejection != null) {
+            return switch (rejection) {
+                case FILE_TOO_LARGE -> R.string.error_staged_attachment_too_large;
+                case MIME_NOT_ALLOWED -> R.string.error_attachment_mime_not_allowed;
+            };
+        }
+        return failedRowLabelRes(message.getStatus(), message.isPausedRefusal(), pausedReasonRes);
     }
 
     public static int resolveSenderPaletteIndex(String senderId) {

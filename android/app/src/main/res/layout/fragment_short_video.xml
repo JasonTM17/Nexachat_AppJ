@@ -145,14 +145,6 @@
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <View
-                android:id="@+id/clipBottomFade"
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/min_touch_target"
-                android:background="@drawable/bg_short_video_bottom_fade"
-                android:importantForAccessibility="no"
-                android:visibility="gone" />
-
             <LinearLayout
                 android:id="@+id/clipChrome"
                 android:layout_width="match_parent"

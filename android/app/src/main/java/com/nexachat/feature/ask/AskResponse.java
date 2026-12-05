@@ -14,6 +14,7 @@ public final class AskResponse {
     private final boolean contextOmitted;
     @Nullable private final String notFoundReason;
     private final boolean retryable;
+    @Nullable private final Long retryAfterSeconds;
     @Nullable private final String historyReceipt;
 
     AskResponse() {
@@ -66,6 +67,7 @@ public final class AskResponse {
         this.contextOmitted = contextOmitted;
         this.notFoundReason = notFoundReason;
         this.retryable = retryable;
+        this.retryAfterSeconds = null;
         this.historyReceipt = historyReceipt;
     }
 
@@ -94,7 +96,21 @@ public final class AskResponse {
     }
 
     boolean isContextChanged() {
-        return "CONTEXT_CHANGED".equals(notFoundReason);
+        return "NOT_FOUND".equals(mode) && "CONTEXT_CHANGED".equals(notFoundReason);
+    }
+
+    boolean requiresExternalConsent() {
+        return "NOT_FOUND".equals(mode) && "CONSENT_REQUIRED".equals(notFoundReason);
+    }
+
+    @Nullable String getNotFoundReason() { return notFoundReason; }
+
+    boolean isRetryable() { return retryable; }
+
+    @Nullable
+    Long getRetryAfterSeconds() {
+        return retryAfterSeconds != null && retryAfterSeconds > 0
+                && retryAfterSeconds <= Integer.MAX_VALUE ? retryAfterSeconds : null;
     }
 
     /**

@@ -122,22 +122,15 @@ public final class ForgotPasswordViewModel extends ViewModel {
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
-                        result -> updateState(current -> {
+                        result -> {
                             if (result instanceof Result.Success<?>) {
-                                long until = clock.millis()
-                                        + TimeUnit.SECONDS.toMillis(RESEND_COOLDOWN_SECONDS);
                                 savedState.set(KEY_CODE_REQUESTED, true);
-                                savedState.set(KEY_RESEND_UNTIL_MS, until);
-                                armTickerIfNeeded();
-                                events.postValue(Event.CodeSent);
-                                return current
-                                        .withSending(false)
-                                        .withCodeRequested(true)
-                                        .withResendSecondsRemaining(RESEND_COOLDOWN_SECONDS);
+                                onCodeRequestAccepted(false);
+                            } else {
+                                updateState(current -> current.withSending(false).withError(
+                                        ((Result.Failure<?>) result).getError()));
                             }
-                            return current.withSending(false).withError(
-                                    ((Result.Failure<?>) result).getError());
-                        }),
+                        },
                         error -> updateState(current -> current.withSending(false).withError(
                                 new ApiError.Network(error.getMessage())))));
     }
@@ -250,20 +243,27 @@ public final class ForgotPasswordViewModel extends ViewModel {
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
-                        result -> updateState(current -> {
+                        result -> {
                             if (result instanceof Result.Success<?>) {
-                                long until = clock.millis()
-                                        + TimeUnit.SECONDS.toMillis(RESEND_COOLDOWN_SECONDS);
-                                savedState.set(KEY_RESEND_UNTIL_MS, until);
-                                armTickerIfNeeded();
-                                return current.withResending(false)
-                                        .withResendSecondsRemaining(RESEND_COOLDOWN_SECONDS);
+                                onCodeRequestAccepted(true);
+                            } else {
+                                updateState(current -> current.withResending(false).withError(
+                                        ((Result.Failure<?>) result).getError()));
                             }
-                            return current.withResending(false).withError(
-                                    ((Result.Failure<?>) result).getError());
-                        }),
+                        },
                         error -> updateState(current -> current.withResending(false).withError(
                                 new ApiError.Network(error.getMessage())))));
+    }
+
+    private void onCodeRequestAccepted(boolean resent) {
+        long until = clock.millis() + TimeUnit.SECONDS.toMillis(RESEND_COOLDOWN_SECONDS);
+        savedState.set(KEY_RESEND_UNTIL_MS, until);
+        updateState(current -> (resent
+                ? current.withResending(false).withOtp("")
+                : current.withSending(false).withCodeRequested(true))
+                .withResendSecondsRemaining(RESEND_COOLDOWN_SECONDS));
+        armTickerIfNeeded();
+        events.postValue(Event.CodeSent);
     }
 
     private void armTickerIfNeeded() {

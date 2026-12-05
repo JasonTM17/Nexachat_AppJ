@@ -10,7 +10,6 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
-import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.List;
 import java.util.Map;
@@ -18,6 +17,9 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doReturn;
+import static org.mockito.Mockito.spy;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /** C5-07: storage health measures the configured storage root, not the process CWD. */
@@ -37,23 +39,18 @@ class AdminSystemControllerTest {
     }
 
     @Test
-    void storageStatusReportsTheUsableSpaceOfTheConfiguredStorageRoot() throws Exception {
+    void storageStatusReportsTheUsableSpaceOfTheConfiguredStorageRoot() {
         signInAsAdmin();
         stubUpstreamServiceChecks();
-        Path root = Files.createTempDirectory("nexachat-storage-status");
-        AdminSystemController controller = controller(root.toString());
+        Path root = Path.of("configured-uploads");
+        AdminSystemController controller = spy(controller(root.toString()));
+        doReturn(63L * 1024 * 1024 + 2048).when(controller).usableSpace(root);
 
-        long expectedBytes = root.toFile().getUsableSpace();
         AdminSystemController.ServiceStatus storage = storageService(controller.health());
 
         assertThat(storage.status()).isEqualTo("UP");
-        assertThat(storage.detail()).startsWith("usable=").endsWith("MiB");
-        long reportedBytes = Long.parseLong(
-                storage.detail().substring("usable=".length(), storage.detail().length() - "MiB".length()))
-                * 1024 * 1024;
-        assertThat(Math.abs(reportedBytes - expectedBytes))
-                .as("the reported usable space must come from the configured root")
-                .isLessThan(1024 * 1024);
+        assertThat(storage.detail()).isEqualTo("usable=63MiB");
+        verify(controller).usableSpace(root);
     }
 
     @Test

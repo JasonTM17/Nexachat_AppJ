@@ -218,6 +218,32 @@ public final class ChatBubbleRulesTest {
     }
 
     @Test
+    public void stagedUploadRejectionHasItsOwnLabelAndNoRetryAffordance() {
+        ChatMessage tooLarge = failedAttachment(ChatMessage.AttachmentRejection.FILE_TOO_LARGE);
+        ChatMessage format = failedAttachment(ChatMessage.AttachmentRejection.MIME_NOT_ALLOWED);
+        ChatMessage legacy = failedAttachment(null);
+        assertFalse(ChatBubbleRules.isRetryAffordanceVisible(tooLarge, false));
+        assertFalse(ChatBubbleRules.isRetryAffordanceVisible(format, false));
+        assertTrue(ChatBubbleRules.isRetryAffordanceVisible(legacy, false));
+        assertTrue(ChatBubbleRules.canDiscardRejectedAttachment(tooLarge));
+        assertTrue(ChatBubbleRules.canDiscardRejectedAttachment(format));
+        assertFalse(ChatBubbleRules.canDiscardRejectedAttachment(legacy));
+        assertFalse(ChatBubbleRules.canDiscardRejectedAttachment(testMessage("sent")));
+        assertEquals(R.string.error_staged_attachment_too_large,
+                ChatBubbleRules.failedRowLabelRes(tooLarge, 0));
+        assertEquals(R.string.error_attachment_mime_not_allowed,
+                ChatBubbleRules.failedRowLabelRes(format, R.string.e2ee_failed_keyset_changed));
+        assertEquals(R.string.action_retry, ChatBubbleRules.failedRowLabelRes(legacy, 0));
+    }
+
+    private static ChatMessage failedAttachment(ChatMessage.AttachmentRejection rejection) {
+        return new ChatMessage("staged", "c1", null, "", null, "TEXT", "clip.mp4",
+                null, null, null, 100L, "staged", DeliveryStatus.FAILED, true,
+                List.of(), List.of(), null, null, List.of(), false, false, false, false,
+                false, null, rejection);
+    }
+
+    @Test
     public void actionMessageResolvesFromRetainedStateWhileRenderedListIsEmpty() {
         // Recreation restores the child sheet before the host view lifecycle
         // republishes its mirror: the rendered list is still the initial

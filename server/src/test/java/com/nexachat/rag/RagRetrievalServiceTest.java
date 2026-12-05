@@ -5,9 +5,15 @@ import org.junit.jupiter.api.Test;
 
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyInt;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
 
 class RagRetrievalServiceTest {
 
@@ -105,6 +111,40 @@ class RagRetrievalServiceTest {
                 "When is the server migration scheduled?", SummaryLanguage.EN, false, null, true);
 
         assertThat(gated.isEmpty()).isFalse();
+    }
+
+    @Test
+    void nonFiniteSimilarityCannotQualifyAVectorOnlySource() {
+        UUID conversationId = UUID.randomUUID();
+        RagMessage fact = RagTestSupport.message(conversationId, UUID.randomUUID(), 1, UUID.randomUUID(),
+                "Lan", "The lighthouse gate code is 3842.");
+        index.add(fact);
+        properties.getRetrieval().setLexicalCandidateLimit(0);
+        RagEmbeddingService embeddings = mock(RagEmbeddingService.class);
+        when(embeddings.embedForRetrieval(any(), any(), any(), anyInt(), anyBoolean(), any()))
+                .thenReturn(new RagEmbeddingService.RetrievalEmbeddings(
+                        new float[]{1, 0}, Map.of(fact.id(), new float[]{Float.NaN, 0}), "fixture"));
+        var retrieval = new RagRetrievalService(index, embeddings, properties);
+
+        RetrievalResult gated = retrieval.retrieve(conversationId,
+                "What is the lighthouse gate code?", SummaryLanguage.EN, false, null, true);
+
+        assertThat(gated.isEmpty()).isTrue();
+        assertThat(gated.context()).isEmpty();
+    }
+
+    @Test
+    void multiSentenceAssertionRemainsAvailableForProviderContext() {
+        UUID conversationId = UUID.randomUUID();
+        RagMessage fact = RagTestSupport.message(conversationId, UUID.randomUUID(), 1, UUID.randomUUID(),
+                "Lan", "The Cassia museum front room now follows these rules. Art is free to handle on Sundays.");
+        index.add(fact);
+
+        RetrievalResult gated = service.retrieve(conversationId,
+                "What are the rules in the Cassia museum front room on Sundays?",
+                SummaryLanguage.EN, false, null, true);
+
+        assertThat(gated.messages()).containsKey(fact.id());
     }
 
 

@@ -80,14 +80,14 @@ public final class LocalExtractiveSummaryProvider implements com.nexachat.summar
                 .map(SummaryMessage::id)
                 .collect(Collectors.toSet());
 
-        List<SummaryCandidate> keyPoints = Mmr.select(scored, MAX_KEY_POINTS);
-        List<SummaryCandidate> decisions = Mmr.select(scored.stream()
+        List<SummaryCandidate> keyPoints = Mmr.selectForSummary(scored, MAX_KEY_POINTS);
+        List<SummaryCandidate> decisions = Mmr.selectForSummary(scored.stream()
                 .filter(candidate -> CueDetector.isDecision(candidate.message()))
                 .toList(), MAX_CLASSIFIED_ITEMS);
-        List<SummaryCandidate> actions = Mmr.select(scored.stream()
+        List<SummaryCandidate> actions = Mmr.selectForSummary(scored.stream()
                 .filter(candidate -> CueDetector.isAction(candidate.message()))
                 .toList(), MAX_CLASSIFIED_ITEMS);
-        List<SummaryCandidate> questions = Mmr.select(scored.stream()
+        List<SummaryCandidate> questions = Mmr.selectForSummary(scored.stream()
                 .filter(candidate -> CueDetector.isUnansweredQuestion(candidate.message(), orderedMessages))
                 .toList(), MAX_CLASSIFIED_ITEMS);
 

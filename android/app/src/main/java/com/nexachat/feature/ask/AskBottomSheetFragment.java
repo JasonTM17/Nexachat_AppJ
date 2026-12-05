@@ -58,6 +58,8 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
     @Nullable private AskCitationJump selectedSource;
     /** References of the turns currently inflated in the thread; compared by identity. */
     private final List<AskTurn> renderedTurnRefs = new ArrayList<>();
+    private final Runnable updateRetryWait = this::renderCurrentState;
+    private boolean showingRetryWait;
 
     @NonNull
     public static AskBottomSheetFragment newInstance(@NonNull String conversationId) {
@@ -143,6 +145,7 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
     }
 
     private void submitQuestion() {
+        if (viewModel == null || !viewModel.canStartQuestion()) return;
         if (binding != null) {
             InputMethodManager inputMethod = (InputMethodManager)
                     requireContext().getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -150,9 +153,7 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
                 inputMethod.hideSoftInputFromWindow(binding.askQuestion.getWindowToken(), 0);
             }
         }
-        if (viewModel != null) {
-            viewModel.submit();
-        }
+        viewModel.submit();
     }
 
     private void render(@NonNull AskUiState state) {
@@ -171,12 +172,19 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
                 : getString(R.string.ask_follow_up_hint));
 
         boolean loading = state.getStatus() == AskUiState.Status.LOADING;
+        long retryWait = viewModel.remainingRetryMillis();
+        boolean canStartQuestion = viewModel.canStartQuestion();
+        binding.getRoot().removeCallbacks(updateRetryWait);
+        if (retryWait > 0 && isResumed()) {
+            long unit = retryWait > 60_000 ? 60_000 : 1000;
+            binding.getRoot().postDelayed(updateRetryWait, (retryWait - 1) % unit + 1);
+        }
         boolean suggestions = state.suggestionsVisible();
         binding.askEmptyHelper.setVisibility(suggestions ? View.VISIBLE : View.GONE);
         binding.askSuggestionsLabel.setVisibility(suggestions ? View.VISIBLE : View.GONE);
         binding.askSuggestions.setVisibility(suggestions ? View.VISIBLE : View.GONE);
         binding.askQuestion.setEnabled(!loading);
-        binding.askSend.setEnabled(!loading
+        binding.askSend.setEnabled(canStartQuestion
                 && !state.getDraft().trim().isEmpty()
                 && state.getDraft().trim().length() <= 500);
         binding.askSkeleton.setVisibility(loading ? View.VISIBLE : View.GONE);
@@ -193,14 +201,18 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
 
         AskTurn lastTurn = state.lastTurn();
         CharSequence status = !loading && lastTurn != null && hasInlineStatus(lastTurn)
-                ? turnStatusMessage(lastTurn) : null;
+                ? inlineStatusMessage(lastTurn, retryWait, canStartQuestion) : null;
+        boolean waiting = retryWait > 0;
+        binding.askStatusMessage.setAccessibilityLiveRegion(waiting && showingRetryWait
+                ? View.ACCESSIBILITY_LIVE_REGION_NONE : View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        showingRetryWait = waiting;
         if (status != null && !TextUtils.equals(binding.askStatusMessage.getText(), status)) {
             binding.askStatusMessage.setText(status);
         }
         binding.askStatusMessage.setVisibility(status == null ? View.GONE : View.VISIBLE);
-        boolean retryVisible = state.getStatus() == AskUiState.Status.ERROR
-                || state.getStatus() == AskUiState.Status.RATE_LIMITED;
+        boolean retryVisible = !loading && lastTurn != null && lastTurn.canRetry();
         binding.askRetry.setVisibility(retryVisible ? View.VISIBLE : View.GONE);
+        binding.askRetry.setEnabled(retryVisible && canStartQuestion);
         binding.askContextOmitted.setVisibility(
                 state.isContextOmitted() ? View.VISIBLE : View.GONE);
         if (state.getStatus() == AskUiState.Status.CONSENT_REQUIRED) {
@@ -276,6 +288,12 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
         binding.askHistoryMessage.setVisibility(message == 0 ? View.GONE : View.VISIBLE);
         binding.askHistoryRetry.setVisibility(
                 state == AskViewModel.HistoryState.ERROR ? View.VISIBLE : View.GONE);
+        renderCurrentState();
+    }
+
+    private void renderCurrentState() {
+        AskUiState current = viewModel == null ? null : viewModel.state().getValue();
+        if (current != null) render(current);
     }
 
     private static boolean sameTurnElements(
@@ -296,12 +314,22 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
         if (turn.getStatus() == AskTurn.Status.ANSWER) {
             return null;
         }
-        return resolveStatusMessage(
-                turn.getStatus() == AskTurn.Status.NOT_FOUND,
-                turn.getStatus() == AskTurn.Status.RATE_LIMITED,
-                turn.getStatus() == AskTurn.Status.CONSENT_REQUIRED,
-                turn.getRetryAfterSeconds(),
-                turn.getError());
+        AskError error = turn.getError();
+        if (error == null) return getString(R.string.ask_not_found);
+        return getString(switch (error) {
+            case RATE_LIMITED -> R.string.ask_rate_limited;
+            case CONSENT_REQUIRED -> R.string.ask_consent_required;
+            case CHAT_UNAVAILABLE -> R.string.ask_chat_unavailable;
+            case VALIDATION -> R.string.ask_invalid_question;
+            case NETWORK -> R.string.ask_error_offline;
+            case E2EE_UNAVAILABLE -> R.string.ask_e2ee_unavailable;
+            case TIMED_OUT -> R.string.ask_error_timed_out;
+            case TEMPORARILY_UNAVAILABLE -> R.string.ask_error_temporarily_unavailable;
+            case CONTEXT_CHANGED -> R.string.ask_error_context_changed;
+            case EXTERNAL_AI_UNAVAILABLE -> R.string.ask_error_external_ai_unavailable;
+            case FEATURE_UNAVAILABLE -> R.string.ask_service_unavailable;
+            case UNKNOWN -> R.string.ask_error_generic;
+        });
     }
 
     private static boolean hasInlineStatus(@NonNull AskTurn turn) {
@@ -311,38 +339,23 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
         };
     }
 
-    @NonNull
-    private CharSequence resolveStatusMessage(
-            boolean notFound,
-            boolean rateLimited,
-            boolean consentRequired,
-            @Nullable Long retryAfterSeconds,
-            @Nullable AskError error) {
-        if (notFound) {
-            return getString(R.string.ask_not_found);
+    private CharSequence inlineStatusMessage(AskTurn turn, long retryWait, boolean canStartQuestion) {
+        if (turn.getRetryAfterSeconds() == null || retryWait == 0 && !canStartQuestion) {
+            return turnStatusMessage(turn);
         }
-        if (rateLimited) {
-            return retryAfterSeconds == null
-                    ? getString(R.string.ask_rate_limited)
-                    : com.nexachat.res.QuantityStrings.askRateLimitedRetry(
-                            getResources(), retryAfterSeconds.intValue());
+        CharSequence retryHint;
+        if (retryWait == 0) {
+            retryHint = getString(R.string.ask_retry_available);
+        } else if (retryWait > 60_000) {
+            int minutes = (int) ((retryWait + 59_999) / 60_000);
+            retryHint = getResources().getQuantityString(R.plurals.ask_rate_limited_retry_minutes, minutes, minutes);
+        } else {
+            retryHint = com.nexachat.res.QuantityStrings.askRateLimitedRetry(
+                    getResources(), (int) ((retryWait + 999) / 1000));
         }
-        if (consentRequired || error == AskError.CONSENT_REQUIRED) {
-            return getString(R.string.ask_consent_required);
-        }
-        if (error == AskError.CHAT_UNAVAILABLE) {
-            return getString(R.string.ask_chat_unavailable);
-        }
-        if (error == AskError.VALIDATION) {
-            return getString(R.string.ask_invalid_question);
-        }
-        if (error == AskError.NETWORK) {
-            return getString(R.string.ask_error_offline);
-        }
-        if (error == AskError.E2EE_UNAVAILABLE) {
-            return getString(R.string.ask_e2ee_unavailable);
-        }
-        return getString(R.string.ask_error_generic);
+        CharSequence reason = turn.getStatus() == AskTurn.Status.RATE_LIMITED
+                ? getString(R.string.ask_rate_limit_reached) : turnStatusMessage(turn);
+        return getString(R.string.ask_error_with_retry_hint, reason, retryHint);
     }
 
     private void updateCounter(int length) {
@@ -453,6 +466,18 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        renderCurrentState();
+    }
+
+    @Override
+    public void onPause() {
+        if (binding != null) binding.getRoot().removeCallbacks(updateRetryWait);
+        super.onPause();
+    }
+
+    @Override
     public void onStop() {
         historyVisible = false;
         if (viewModel != null) {
@@ -488,6 +513,8 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
 
     @Override
     public void onDestroyView() {
+        if (binding != null) binding.getRoot().removeCallbacks(updateRetryWait);
+        showingRetryWait = false;
         consentSession = null;
         consentSavePending = false;
         if (consentDialog != null) {

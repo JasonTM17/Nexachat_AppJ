@@ -11,6 +11,7 @@ import androidx.lifecycle.ViewModel;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.crypto.KeysetTrustStore;
+import com.nexachat.core.media.EncryptedAttachmentStore;
 import com.nexachat.core.network.MessageApi;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
@@ -1863,6 +1864,15 @@ public final class ChatViewModel extends ViewModel {
                 .subscribe(() -> {}, this::surfaceStreamFailure));
     }
 
+    public void discardRejectedAttachment(ChatMessage message) {
+        if (!ChatBubbleRules.canDiscardRejectedAttachment(message)
+                || !conversationId.equals(message.getConversationId())) return;
+        disposables.add(messageRepository.discardRejectedAttachment(message)
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(() -> {}, this::surfaceStreamFailure));
+    }
+
     public void forwardMessage(String messageId, String targetConversationId) {
         ChatMessage message = null;
         for (ChatMessage candidate : currentUiState().getMessages()) {
@@ -2089,8 +2099,9 @@ public final class ChatViewModel extends ViewModel {
                     uploadDisposables.remove(localId);
                     consumeReplyTarget(replyToId);
                 },
-                        error -> markUploadFailed(localId,
-                                new ApiError.Network(error.getMessage()))));
+                error -> markUploadFailed(localId, error instanceof EncryptedAttachmentStore.OversizeException
+                        ? new ApiError.Unknown(AttachmentRepository.ERROR_TOO_LARGE)
+                        : new ApiError.Network(error.getMessage()))));
     }
 
     private void consumeReplyTarget(@Nullable String replyToId) {
@@ -2143,13 +2154,20 @@ public final class ChatViewModel extends ViewModel {
                 break;
             }
         }
-        if (row == null || row.getState() != PendingAttachment.PendingState.FAILED) {
+        if (row == null || !canRetryPendingAttachment(row)) {
             return;
         }
         AttachmentSelection selection = attachmentSelections.remove(localId);
         updatePending(rows -> filterPending(rows, localId));
         startUpload(row.getUri(), row.getDisplayName(), selection == null ? null : selection.durationMs(),
                 selection == null ? null : selection.replyToId());
+    }
+
+    static boolean canRetryPendingAttachment(PendingAttachment row) {
+        if (row.getState() != PendingAttachment.PendingState.FAILED) return false;
+        return !(row.getError() instanceof ApiError.Unknown unknown
+                && (AttachmentRepository.ERROR_TOO_LARGE.equals(unknown.getCode())
+                || AttachmentRepository.ERROR_MIME_NOT_ALLOWED.equals(unknown.getCode())));
     }
 
     private record AttachmentSelection(AttachmentSendTicket ticket, @Nullable Long durationMs,

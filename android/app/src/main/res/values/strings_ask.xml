@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_error_timed_out">Ask took too long to respond.</string>
+    <string name="ask_error_temporarily_unavailable">Ask is temporarily unavailable.</string>
+    <string name="ask_error_context_changed">This chat changed while Ask was looking for an answer.</string>
+    <string name="ask_error_external_ai_unavailable">External AI is unavailable for this question with the current permissions.</string>
+    <string name="ask_service_unavailable">Ask is unavailable on this server.</string>
+    <string name="ask_error_with_retry_hint">%1$s %2$s</string>
+    <string name="ask_retry_available">You can try asking again now.</string>
+    <string name="ask_rate_limit_reached">You\'ve reached the Ask AI limit.</string>
+    <plurals name="ask_rate_limited_retry_minutes">
+        <item quantity="one">Try again in about %d minute.</item>
+        <item quantity="other">Try again in about %d minutes.</item>
+    </plurals>
+</resources>

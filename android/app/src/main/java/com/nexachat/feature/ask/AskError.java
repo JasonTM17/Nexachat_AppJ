@@ -8,5 +8,14 @@ public enum AskError {
     CONSENT_REQUIRED,
     NETWORK,
     E2EE_UNAVAILABLE,
-    UNKNOWN
+    TIMED_OUT,
+    TEMPORARILY_UNAVAILABLE,
+    CONTEXT_CHANGED,
+    EXTERNAL_AI_UNAVAILABLE,
+    FEATURE_UNAVAILABLE,
+    UNKNOWN;
+
+    boolean isTransientNoAnswer() {
+        return this == TIMED_OUT || this == TEMPORARILY_UNAVAILABLE || this == CONTEXT_CHANGED;
+    }
 }

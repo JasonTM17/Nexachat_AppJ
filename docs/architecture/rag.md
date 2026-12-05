@@ -11,15 +11,22 @@ four modes:
 | Mode | Meaning | LLM call |
 |---|---|---|
 | `CACHE` | The same normalized question was already answered, or an aggregation request matches a cached LLM response and its cited messages are unchanged | no |
-| `NOT_FOUND` | The best retrieval score is below the answerability threshold | no |
+| `NOT_FOUND` | The server found insufficient evidence, encountered a temporary failure, or could not use the current context. See `notFoundReason`. | may have been attempted |
 | `EXTRACTIVE` | A lookup-like question is answered by one high-scoring message, returned verbatim with its citation | no |
 | `LLM` | The retrieved, redacted, budgeted context is sent to the configured LLM | yes (only with consent) |
 
 The route is `POST /api/v1/conversations/{id}/ask`; see
 [`docs/architecture/api-contract.md`](api-contract.md) for the wire format.
-The Android Ask sheet keeps an in-memory follow-up thread and may send up to
-three `priorTurns`. Older servers ignore the unknown field; current servers
-use it only in the LLM prompt and the question-cache key.
+The Android Ask sheet can attach up to three `verifiedPriorTurns` from
+earlier answers. The server verifies each receipt and its current source
+permissions before using those turns. The legacy `priorTurns` field is accepted
+for compatibility and its answer text is ignored.
+
+Android keeps the question when the server returns a retryable temporary
+failure. The **Retry** action respects `retryAfterSeconds` when supplied. An
+answerability failure suggests adding a name, topic, or time. A response
+indicating that conversation context or permission changed hides older
+answers pending the receipt handling described below.
 
 ## Retrieval pipeline
 
@@ -154,8 +161,11 @@ rename can leave the message revision unchanged.
 ## Consent and privacy
 
 - The external embedding provider and the LLM tier are used only when the
-  requesting user has `users.ai_summary_consent = true`. The LLM adapter
-  re-checks the persisted flag immediately before the outbound call.
+  requesting user has `users.ai_summary_consent = true`. Before each HTTP
+  attempt, the LLM answer adapter rechecks requester consent, the authors of
+  the prepared excerpts, and any verified follow-up dependencies. This also
+  applies to retries and fallback. A failed permission check stops the
+  prepared request without recording a provider failure.
 - Without consent, retrieval and extractive answers still work using the
   offline lexical provider; no external call is made.
 - The requester’s consent is checked before reading the shared ask-answer cache
@@ -188,9 +198,10 @@ rename can leave the message revision unchanged.
   citation hashes and summary windows. The sender can still read them in
   chat. Changes confined to those messages do not advance the Ask context
   revision. Moving a message into or out of the shared source set does.
-- Message text and the question are redacted (`Redactor`) before they leave
-  the server: phone numbers, emails, URL paths and queries, long digit
-  strings and token-like strings.
+- `Redactor` masks selected details in message excerpts, the question, and
+  verified recent questions and answers before they are sent to an external
+  answer model. It covers patterns such as phone numbers, email addresses,
+  URL paths and queries, long digit strings, and token-like strings.
 - The prompt labels the conversation and question as untrusted data. The
   server limits which messages are supplied to the model and checks the
   returned citations against that context. A model can still misinterpret
@@ -270,6 +281,10 @@ already-redacted prompt and the same output validation; a primary 4xx other
 than 429 (bad request, auth) is not retried against the fallback, and the
 provider error body is never leaked. If both providers fail, the ask router
 degrades to `EXTRACTIVE` or `NOT_FOUND` as before.
+
+Successful response bodies are read under the original request deadline and
+byte cap. Error bodies are discarded after reading the status, so a slow
+response body cannot hold a retry or fallback indefinitely.
 
 `usage.provider` is `primary` or `fallback` for an `LLM` answer and `null`
 otherwise. `GET /api/v1/rag/stats` exposes `llmFallbackCalls` next to

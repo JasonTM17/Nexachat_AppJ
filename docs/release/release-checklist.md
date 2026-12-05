@@ -99,9 +99,10 @@ python tools/checks/check-release-r8-mapping.py
 
 ## 3. Roll out the database migration and server
 
-Flyway runs on application startup and is forward-only: `V1`–`V20`, `V22`, and
-`V24`–`V51` are the current files (`server/src/main/resources/db/migration/`);
-`V21` and `V23` are reserved and have no files. There is no down-migration.
+Flyway applies forward-only migrations bundled with the target revision on
+application startup. Check the [migration sources](../../server/src/main/resources/db/migration/)
+and [migration history](../architecture/api-contract.md#migration-history)
+against that revision. `V21` and `V23` are reserved.
 For schema changes that rebuild primary keys or indexes (such as `V48` on
 `message_embeddings` and `V51` `idx_public_posts_body_trgm` on `public_posts`),
 verify no concurrent backfill or embedding writer is mutating the table before

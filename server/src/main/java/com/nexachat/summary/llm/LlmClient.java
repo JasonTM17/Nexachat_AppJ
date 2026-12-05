@@ -6,6 +6,7 @@ import com.fasterxml.jackson.core.JsonToken;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.node.ArrayNode;
 import com.fasterxml.jackson.databind.node.ObjectNode;
+import com.nexachat.common.BoundedHttpResponse;
 import com.nexachat.summary.SummaryFallbackReason;
 import com.nexachat.summary.SummaryProviderException;
 import jakarta.annotation.PreDestroy;
@@ -13,12 +14,10 @@ import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 import java.io.IOException;
-import java.io.InputStream;
 import java.net.URI;
 import java.net.http.HttpClient;
-import java.net.http.HttpConnectTimeoutException;
 import java.net.http.HttpRequest;
-import java.net.http.HttpResponse;
+import java.net.http.HttpTimeoutException;
 import java.time.Duration;
 import java.util.concurrent.ArrayBlockingQueue;
 import java.util.concurrent.ThreadFactory;
@@ -206,9 +205,16 @@ public final class LlmClient {
 
     public LlmCallResult completeTextWithTargetResult(
             String systemMessage, String userMessage, TargetConfig target, BooleanSupplier outboundAllowed) {
+        return completeTextWithTargetResult(systemMessage, userMessage, target, outboundAllowed, null);
+    }
+
+    /** Checks outbound policy and reports each permitted HTTP attempt after the deadline check. */
+    public LlmCallResult completeTextWithTargetResult(
+            String systemMessage, String userMessage, TargetConfig target,
+            BooleanSupplier outboundAllowed, Runnable beforeSend) {
         Prompt prompt = new Prompt(systemMessage, userMessage, java.util.Map.of(),
                 java.util.Map.of(), java.util.List.of(), com.nexachat.summary.SummaryLanguage.EN);
-        return completeWithTargetResult(prompt, target, outboundAllowed);
+        return toResult(completeWithTarget(prompt, target, outboundAllowed, beforeSend), target, false);
     }
 
     /**
@@ -227,6 +233,11 @@ public final class LlmClient {
     }
 
     public LlmCompletion completeWithTarget(Prompt prompt, TargetConfig target, BooleanSupplier outboundAllowed) {
+        return completeWithTarget(prompt, target, outboundAllowed, null);
+    }
+
+    private LlmCompletion completeWithTarget(
+            Prompt prompt, TargetConfig target, BooleanSupplier outboundAllowed, Runnable beforeSend) {
         if (target == null || target.endpoint() == null || target.model() == null) {
             throw unavailable();
         }
@@ -265,23 +276,22 @@ public final class LlmClient {
                     .POST(HttpRequest.BodyPublishers.ofByteArray(requestBody))
                     .build();
             try {
-                HttpResponse<InputStream> response = httpClient.send(request, HttpResponse.BodyHandlers.ofInputStream());
+                var response = BoundedHttpResponse.send(httpClient, request, deadline, MAX_RESPONSE_BYTES, beforeSend);
                 int status = response.statusCode();
                 if (status >= 500 && status <= 599 && attempt == 0) {
-                    closeQuietly(response.body());
                     if (deadline - System.nanoTime() > 0) {
                         continue;
                     }
                     throw timeout();
                 }
                 if (status < 200 || status >= 300) {
-                    closeQuietly(response.body());
                     throw httpError(isRetryableStatus(status));
                 }
-                byte[] responseBody = readResponse(response.body());
-                return parseCompletion(responseBody);
-            } catch (java.net.http.HttpTimeoutException exception) {
+                return parseCompletion(response.body());
+            } catch (HttpTimeoutException exception) {
                 throw timeout();
+            } catch (BoundedHttpResponse.BodyTooLargeException exception) {
+                throw badOutput();
             } catch (InterruptedException exception) {
                 Thread.currentThread().interrupt();
                 throw timeout();
@@ -314,19 +324,6 @@ public final class LlmClient {
         user.put("role", "user");
         user.put("content", prompt.userMessage());
         return objectMapper.writeValueAsBytes(body);
-    }
-
-    private static byte[] readResponse(InputStream body) throws IOException {
-        if (body == null) {
-            throw badOutput();
-        }
-        try (body) {
-            byte[] bytes = body.readNBytes(MAX_RESPONSE_BYTES + 1);
-            if (bytes.length > MAX_RESPONSE_BYTES) {
-                throw badOutput();
-            }
-            return bytes;
-        }
     }
 
     private LlmCompletion parseCompletion(byte[] responseBody) {
@@ -422,16 +419,6 @@ public final class LlmClient {
             }
         }
         return content;
-    }
-
-    private static void closeQuietly(InputStream body) {
-        if (body != null) {
-            try {
-                body.close();
-            } catch (IOException ignored) {
-                // The response is discarded; its body is never logged or retained.
-            }
-        }
     }
 
     private static ThreadFactory daemonThreads() {

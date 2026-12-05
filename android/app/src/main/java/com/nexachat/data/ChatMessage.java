@@ -11,6 +11,9 @@ import java.util.Objects;
  * outbox row (SENDING or FAILED) into one shape with {@code mine} resolved.
  */
 public final class ChatMessage {
+    /** A staged upload the server will reject again if the same file is sent. */
+    public enum AttachmentRejection { FILE_TOO_LARGE, MIME_NOT_ALLOWED }
+
     /** Server message id, or clientMessageId while pending. */
     private final String id;
     private final String conversationId;
@@ -47,6 +50,7 @@ public final class ChatMessage {
     private final boolean pausedRefusal;
     /** Disappearing deadline in epoch ms; null for non-expiring messages. */
     @Nullable private final Long expiresAtEpochMs;
+    @Nullable private final AttachmentRejection attachmentRejection;
 
     public ChatMessage(String id, String conversationId, @Nullable Long seq, String senderId,
             @Nullable String senderDisplayName, String type, @Nullable String content,
@@ -115,7 +119,26 @@ public final class ChatMessage {
             List<MessageMention> mentions, boolean mentionAll,
             boolean encrypted, boolean decryptFailed, boolean replyToEncrypted,
             boolean pausedRefusal, @Nullable Long expiresAtEpochMs) {
+        this(id, conversationId, seq, senderId, senderDisplayName, type, content, replyToId,
+                replyToSenderName, replyToSnippet, createdAtEpochMs, clientMessageId, status,
+                mine, attachments, reactions, editedAtEpochMs, deletedAtEpochMs, mentions,
+                mentionAll, encrypted, decryptFailed, replyToEncrypted, pausedRefusal,
+                expiresAtEpochMs, null);
+    }
+
+    public ChatMessage(String id, String conversationId, @Nullable Long seq, String senderId,
+            @Nullable String senderDisplayName, String type, @Nullable String content,
+            @Nullable String replyToId, @Nullable String replyToSenderName,
+            @Nullable String replyToSnippet, long createdAtEpochMs,
+            @Nullable String clientMessageId, DeliveryStatus status, boolean mine,
+            List<AttachmentDto> attachments, List<ReactionChip> reactions,
+            @Nullable Long editedAtEpochMs, @Nullable Long deletedAtEpochMs,
+            List<MessageMention> mentions, boolean mentionAll,
+            boolean encrypted, boolean decryptFailed, boolean replyToEncrypted,
+            boolean pausedRefusal, @Nullable Long expiresAtEpochMs,
+            @Nullable AttachmentRejection attachmentRejection) {
         this.expiresAtEpochMs = expiresAtEpochMs;
+        this.attachmentRejection = attachmentRejection;
         this.encrypted = encrypted;
         this.decryptFailed = decryptFailed;
         this.replyToEncrypted = replyToEncrypted;
@@ -174,6 +197,7 @@ public final class ChatMessage {
     public boolean isPausedRefusal() { return pausedRefusal; }
     /** Disappearing deadline in epoch ms; null for non-expiring messages. */
     @Nullable public Long getExpiresAtEpochMs() { return expiresAtEpochMs; }
+    @Nullable public AttachmentRejection getAttachmentRejection() { return attachmentRejection; }
     /** True while a live disappearing countdown applies to this bubble. */
     public boolean isExpiring() { return expiresAtEpochMs != null && deletedAtEpochMs == null; }
 
@@ -194,12 +218,13 @@ public final class ChatMessage {
                 && Objects.equals(deletedAtEpochMs, that.deletedAtEpochMs)
                 && Objects.equals(mentions, that.mentions)
                 && mentionAll == that.mentionAll && pausedRefusal == that.pausedRefusal
+                && attachmentRejection == that.attachmentRejection
                 && Objects.equals(expiresAtEpochMs, that.expiresAtEpochMs);
     }
     @Override public int hashCode() {
         return Objects.hash(id, conversationId, seq, senderId, senderDisplayName, type, content,
                 replyToId, replyToSenderName, replyToSnippet, createdAtEpochMs, clientMessageId,
                 status, mine, attachments, reactions, editedAtEpochMs, deletedAtEpochMs,
-                mentions, mentionAll, pausedRefusal, expiresAtEpochMs);
+                mentions, mentionAll, pausedRefusal, expiresAtEpochMs, attachmentRejection);
     }
 }

@@ -1,0 +1,14 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="ask_error_timed_out">Hỏi AI chưa phản hồi kịp.</string>
+    <string name="ask_error_temporarily_unavailable">Hỏi AI tạm thời không khả dụng.</string>
+    <string name="ask_error_context_changed">Cuộc trò chuyện đã thay đổi khi Hỏi AI đang tìm câu trả lời.</string>
+    <string name="ask_error_external_ai_unavailable">Quyền hiện tại chưa cho phép AI bên ngoài trả lời câu hỏi này.</string>
+    <string name="ask_service_unavailable">Hỏi AI không khả dụng trên máy chủ này.</string>
+    <string name="ask_error_with_retry_hint">%1$s %2$s</string>
+    <string name="ask_retry_available">Bạn có thể hỏi lại ngay bây giờ.</string>
+    <string name="ask_rate_limit_reached">Bạn đã đạt giới hạn Hỏi AI.</string>
+    <plurals name="ask_rate_limited_retry_minutes">
+        <item quantity="other">Thử lại sau khoảng %d phút.</item>
+    </plurals>
+</resources>

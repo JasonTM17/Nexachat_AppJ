@@ -124,6 +124,11 @@ Android client can consume the API but no dedicated screen is merged into
 | V49 | `V49__access_token_version.sql` | Adds a per-user version for access-token revocation. |
 | V50 | `V50__social_feature_controls.sql` | Singleton Social runtime switches and bilingual draft/published announcement state with revision-based optimistic concurrency. |
 | V51 | `V51__feed_edit_and_search.sql` | Adds nullable `edited_at` columns on `public_posts` and `public_comments` and the `public.f_unaccent(body) gin_trgm_ops` index for accent- and case-insensitive feed search. |
+| V52 | `V52__ephemeral_notes.sql` | Adds expiring account notes and close-friend selections tied to mutual contacts. |
+| V53 | `V53__notes_everyone_audience.sql` | Adds `EVERYONE` to the account-note audience constraint. |
+| V54 | `V54__feed_video_duration.sql` | Stores verified MP4 durations. Older assets can have a null duration. |
+| V55 | `V55__social_moderation.sql` | Adds note moderation and revision-bound report evidence, report assignment, Shorts visibility controls, and report classification. |
+| V56 | `V56__rag_shared_text_context.sql` | Tracks the source revision for shared text used by Hỏi AI and excludes sender-only text from that revision. |
 
 ## Operational notes
 
