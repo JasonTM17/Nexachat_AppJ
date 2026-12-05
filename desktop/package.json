@@ -29,6 +29,7 @@
       "main.js",
       "preload.js",
       "security.js",
+      "menu-labels.js",
       "offline.html",
       "offline.css",
       "offline.js",
