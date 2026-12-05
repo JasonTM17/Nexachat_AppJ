@@ -297,7 +297,7 @@ def pace_existing_helpers(context, pacer: Pacer):
         )
 
 
-def validate_video_metadata(meta: dict, events: list[dict]) -> float:
+def validate_raw_video_metadata(meta: dict) -> float:
     streams = [s for s in meta.get("streams", []) if s.get("codec_type") == "video"]
     if not streams or not any(int(s.get("width") or 0) >= 64 and
                               int(s.get("height") or 0) >= 64 for s in streams):
@@ -311,6 +311,11 @@ def validate_video_metadata(meta: dict, events: list[dict]) -> float:
         raise EvidenceError("video duration missing") from e
     if not math.isfinite(duration) or duration <= 0:
         raise EvidenceError("invalid video duration")
+    return duration
+
+
+def validate_video_metadata(meta: dict, events: list[dict]) -> float:
+    duration = validate_raw_video_metadata(meta)
     if not events or not any(e.get("foreground_package") == PACKAGE for e in events):
         raise EvidenceError("no observed NexaChat foreground checkpoint; reject Device Details-only evidence")
     for event in events:
@@ -444,6 +449,13 @@ class ScreenRecording:
         return True
 
     def finish(self, events: list[dict]) -> dict:
+        return self._finish(events, diagnostic=False)
+
+    def finish_diagnostic(self) -> dict:
+        """Raw unpaced footage; never allow it to satisfy the visible-hold gate."""
+        return self._finish([], diagnostic=True)
+
+    def _finish(self, events: list[dict], *, diagnostic: bool) -> dict:
         was_live = self.process is not None and self.process.poll() is None and self._owned()
         stopped_cleanly = self.close_process()
         if not was_live or not stopped_cleanly:
@@ -464,11 +476,13 @@ class ScreenRecording:
                 meta = json.loads(p.stdout)
             except json.JSONDecodeError as e:
                 raise EvidenceError("ffprobe returned invalid metadata") from e
-            duration = validate_video_metadata(meta, events)
+            duration = (validate_raw_video_metadata(meta) if diagnostic
+                        else validate_video_metadata(meta, events))
             if not self.cleanup_remote():
                 raise EvidenceTimeout("remote recorder exit or cleanup unconfirmed")
             self.partial.replace(self.dest)
-            return {"status": "READY_FOR_VISUAL_REVIEW", "file": self.dest.name,
+            return {"status": "DIAGNOSTIC_ONLY" if diagnostic else "READY_FOR_VISUAL_REVIEW",
+                    "file": self.dest.name,
                     "sha256": sha256(self.dest), "duration_s": duration,
                     "event_count": len(events)}
         except subprocess.TimeoutExpired as error:
@@ -528,10 +542,42 @@ def parser():
     p.add_argument("--before-manifest", type=Path)
     p.add_argument("--before-reviewed", action="store_true", help="operator attestation: independent reviewer accepted baseline failure evidence")
     p.add_argument("--reset-app-data", action="store_true")
+    p.add_argument("--unpaced-timing-diagnostic", action="store_true",
+                   help="record canonical auth-login without audit per-action or semantic holds; never visual acceptance")
     p.add_argument("--wall-seconds", type=int, default=900,
                    help="whole worker wall deadline, 30–1800 seconds; default 900")
     p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     return p
+
+
+def capture_unpaced(sj, row, context, recorder, capture, attempt_dir):
+    """Call the original row exactly once; keep capture errors distinct."""
+    started = time.monotonic()
+    primary_error = None
+    try:
+        return sj.run_registered_row(row, context)
+    except BaseException as error:
+        primary_error = error
+        capture["runner_error_type"] = type(error).__name__
+        raise
+    finally:
+        elapsed = round(time.monotonic() - started, 3)
+        try:
+            capture.update(recorder.finish_diagnostic())
+        except EvidenceError as error:
+            capture["status"] = "FAIL"
+            capture["capture_error_type"] = type(error).__name__
+            capture["capture_error"] = str(error)
+            capture["termination_tag"] = ("TIMEOUT" if isinstance(error, EvidenceTimeout) else "FAIL_HARNESS")
+            if primary_error is None:
+                raise
+        finally:
+            write_json(attempt_dir / "action-evidence.json", {
+                "events": [], "hold_seconds": None,
+                "canonical_elapsed_s": elapsed,
+                "policy": "UNPACED_TIMING_DIAGNOSTIC_ONLY",
+                "capture": capture
+            })
 
 
 def execute(args) -> int:
@@ -540,6 +586,11 @@ def execute(args) -> int:
             args.function_name != "fillLoginField" or not args.reset_app_data or
             args.base_url != "http://127.0.0.1:8080" or os.environ.get("NEXACHAT_UI_ONE_ATTEMPT") != "1"):
         raise EvidenceError("fixture013 is restricted to one fresh, local seeded auth-login BASELINE; no fix or retry")
+    timing = args.unpaced_timing_diagnostic
+    if timing and (os.environ.get("GITHUB_ACTIONS") != "true" or
+                   os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
+        raise EvidenceError("unpaced timing diagnostic restricted to the disposable hosted fixture")
+    capture_target = "DIAGNOSTIC_ONLY" if timing else "READY_FOR_VISUAL_REVIEW"
     identity = {
         "case_id": args.case_id, "category": args.category, "class": args.class_name,
         "object": args.object_name, "function": args.function_name, "row": args.row,
@@ -562,7 +613,9 @@ def execute(args) -> int:
     attempts = []
     manifest = {"identity": identity, "stage": args.stage, "status": "NOT_RUN",
                 "capture_gate": "FAIL", "attempts": attempts,
-                "review_note": "No visual acceptance implied; only READY_FOR_VISUAL_REVIEW indicates a completed technical capture gate."}
+                "capture_policy": "UNPACED_TIMING_DIAGNOSTIC_ONLY" if timing else "PACED_SEMANTIC_BASELINE",
+                "review_note": ("No added action/semantic holds; diagnostic only; cannot satisfy visual acceptance."
+                                if timing else "No visual acceptance implied; only READY_FOR_VISUAL_REVIEW indicates a completed technical capture gate.")}
     write_json(manifest_path, manifest)
     lease = contextlib.ExitStack()
     try:
@@ -597,6 +650,8 @@ def execute(args) -> int:
             number = int(context["attempt"])
             name = safe_filename(args.case_id, args.stage, args.category, args.class_name,
                                  args.object_name, args.function_name, number)
+            if timing:
+                name = name.removesuffix(".mp4") + "_UNPACED_TIMING_DIAGNOSTIC_ONLY.mp4"
             attempt_dir = Path(context["row_dir"])
             clip = attempt_dir / name
             recorder = ScreenRecording(clip)
@@ -606,6 +661,9 @@ def execute(args) -> int:
             try:
                 lease_state.track(recorder)
                 recorder.start()
+                if timing:
+                    # No Pacer or semantic observer; retain native waits.
+                    return capture_unpaced(sj, row, context, recorder, capture, attempt_dir)
                 pacer = Pacer(recorder.ensure_live, recorder.foreground)
                 try:
                     with pace_existing_helpers(context, pacer), fixture013_semantics.observe_auth_journey(sj, context, pacer):
@@ -660,11 +718,11 @@ def execute(args) -> int:
         manifest["run_id"] = summary.get("run_id")
         manifest["row_status"] = rows[0].get("status") if rows else summary.get("status", "NOT_RUN")
         manifest["status"] = summary.get("status", "NOT_RUN")
-        if attempts and all(x["status"] == "READY_FOR_VISUAL_REVIEW" for x in attempts):
-            manifest["capture_gate"] = "READY_FOR_VISUAL_REVIEW"
+        if attempts and all(x["status"] == capture_target for x in attempts):
+            manifest["capture_gate"] = capture_target
         else:
             manifest["status"] = "FAIL_HARNESS_OR_ENVIRONMENT"
-        if manifest["capture_gate"] != "READY_FOR_VISUAL_REVIEW":
+        if manifest["capture_gate"] != capture_target:
             tags = {a.get("termination_tag") for a in attempts}
             if "TIMEOUT" in tags:
                 manifest["termination_tag"] = "TIMEOUT"
@@ -674,7 +732,8 @@ def execute(args) -> int:
                 manifest["termination_tag"] = "FAIL_HARNESS"
         else:
             manifest["termination_tag"] = (
-                "ASSERTIONS_PASS_PENDING_VISUAL_REVIEW" if manifest["status"] == "PASS" else manifest["status"]
+                ("TIMING_DIAGNOSTIC_ASSERTIONS_PASS" if timing else "ASSERTIONS_PASS_PENDING_VISUAL_REVIEW")
+                if manifest["status"] == "PASS" else manifest["status"]
             )
         if args.stage == "before" and manifest.get("row_status") == "PASS":
             manifest["review_note"] = "No failure observed on this run; not authorization for a fix."
@@ -705,12 +764,13 @@ def execute(args) -> int:
         manifest["completed_utc"] = datetime.now(timezone.utc).isoformat()
         write_json(manifest_path, manifest)
     print(f"TERMINATION_TAG={manifest.get('termination_tag', 'FAIL_HARNESS')}")
-    visual = "PENDING_REVIEW" if manifest["capture_gate"] == "READY_FOR_VISUAL_REVIEW" else "NOT_AVAILABLE"
+    visual = ("DIAGNOSTIC_ONLY" if timing else
+              "PENDING_REVIEW" if manifest["capture_gate"] == "READY_FOR_VISUAL_REVIEW" else "NOT_AVAILABLE")
     print(f"Evidence gate: {manifest['capture_gate']}; visual acceptance={visual}")
     print(f"Manifest: {manifest_path}")
     if manifest.get("termination_tag") == "INTERRUPTED":
         return 130
-    return 0 if manifest["capture_gate"] == "READY_FOR_VISUAL_REVIEW" and manifest["status"] == "PASS" else 1
+    return 0 if manifest["capture_gate"] == capture_target and manifest["status"] == "PASS" else 1
 
 
 def supervise_worker(args, argv):
@@ -743,9 +803,12 @@ def supervise_worker(args, argv):
             print("TERMINATION_TAG=INTERRUPTED" if code < 0 else "TERMINATION_TAG=FAIL_HARNESS", file=sys.stderr)
             print("Worker stopped unexpectedly; verify device lease and restore state before reuse.", file=sys.stderr)
             return 130 if code < 0 else 2
+        expected_tag = ("TIMING_DIAGNOSTIC_ASSERTIONS_PASS" if args.unpaced_timing_diagnostic
+                        else "ASSERTIONS_PASS_PENDING_VISUAL_REVIEW")
+        expected_gate = "DIAGNOSTIC_ONLY" if args.unpaced_timing_diagnostic else "READY_FOR_VISUAL_REVIEW"
         if code == 0 and (
-            observed.get("termination_tag") != "ASSERTIONS_PASS_PENDING_VISUAL_REVIEW" or
-            observed.get("capture_gate") != "READY_FOR_VISUAL_REVIEW"
+            observed.get("termination_tag") != expected_tag or
+            observed.get("capture_gate") != expected_gate
         ):
             print("TERMINATION_TAG=FAIL_HARNESS: missing/invalid terminal manifest", file=sys.stderr)
             return 2
@@ -801,3 +864,4 @@ if __name__ == "__main__":
     except EvidenceError as error:
         print("TERMINATION_TAG=FAIL_HARNESS: " + str(error), file=sys.stderr)
         raise SystemExit(2)
+
