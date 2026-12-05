@@ -6,7 +6,6 @@
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/pollList"
-        android:contentDescription="@string/cd_clickable_list_of_poll_options"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipToPadding="false"
