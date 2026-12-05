@@ -198,8 +198,10 @@ Follow the verified sequence:
 - [ ] **10. Release workflow signs the assets** — Confirm the GitHub Actions release
   workflow (`.github/workflows/android-release.yml`) succeeds on the exact tagged
   commit. Download the signed APK, AAB and checksums from the workflow artifact.
-  Confirm `.github/workflows/desktop-release.yml` and the unified
-  `.github/workflows/publish-release.yml` also succeed on the same tag.
+  Supply the successful `.github/workflows/desktop-release.yml` run ID at the
+  tagged commit when dispatching `.github/workflows/publish-release.yml`.
+  Confirm unified publication succeeds. The publisher verifies the run and
+  checks every desktop installer filename against the tag version.
 - [ ] **11. Verify signed files** — From the artifact directory, run
   `sha256sum -c nexachat-vX.Y.Z.apk.sha256 nexachat-vX.Y.Z.aab.sha256 nexachat-latest.apk.sha256`.
   Use `cmp nexachat-vX.Y.Z.apk nexachat-latest.apk` to match the stable alias.
