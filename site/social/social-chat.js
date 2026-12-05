@@ -50,6 +50,7 @@ const LABELS = {
     emptyThreadBody: 'Tin nhắn được đồng bộ tức thì với ứng dụng NexaChat trên điện thoại.',
     loadOlder: 'Tải tin nhắn cũ hơn',
     loadingMessages: 'Đang tải tin nhắn…',
+    newMessage: 'Tin nhắn mới',
     historyError: 'Không thể tải tin nhắn.',
     retryHistory: 'Tải lại tin nhắn',
     noMessages: 'Chưa có tin nhắn. Hãy gửi lời chào!',
@@ -135,6 +136,7 @@ const LABELS = {
     emptyThreadBody: 'Messages stay synchronized live with your NexaChat mobile app.',
     loadOlder: 'Load older messages',
     loadingMessages: 'Loading messages…',
+    newMessage: 'New message',
     historyError: 'Could not load messages.',
     retryHistory: 'Retry loading messages',
     noMessages: 'No messages yet. Say hello!',
@@ -373,6 +375,7 @@ export function initSocialChat({
     loadOlderBtn: $('chat-load-older'),
     messagesScroll: $('chat-messages-scroll'),
     messagesList: $('chat-messages-list'),
+    newMessageStatus: $('chat-new-message-status'),
     e2eeNotice: $('chat-e2ee-notice'),
     contextBar: $('chat-context-bar'),
     contextLabel: $('chat-context-label'),
@@ -637,6 +640,7 @@ export function initSocialChat({
     switch (envelope.eventType) {
       case 'MESSAGE_CREATED':
         applyIncomingMessage(convId, payload, true);
+        announceNewMessage(convId, payload);
         break;
       case 'MESSAGE_UPDATED':
         applyIncomingMessage(convId, payload, false);
@@ -798,6 +802,16 @@ export function initSocialChat({
       renderInbox();
     }
     if (convId === activeConversationId) renderMessages();
+  }
+
+  function announceNewMessage(convId, message) {
+    if (!els.newMessageStatus || convId !== activeConversationId) return;
+    const senderId = message?.senderId ?? message?.sender?.id;
+    if (senderId && senderId === account?.id) return;
+    els.newMessageStatus.textContent = '';
+    requestAnimationFrame(() => {
+      if (els.newMessageStatus) els.newMessageStatus.textContent = tr('newMessage');
+    });
   }
 
   function applyReactionUpdate(convId, payload) {

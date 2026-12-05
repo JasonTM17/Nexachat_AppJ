@@ -33,6 +33,11 @@ p {
   line-height: 1.5;
 }
 
+.status {
+  min-height: 1.2em;
+  font-size: 0.92rem;
+}
+
 h1, p {
   overflow-wrap: anywhere;
 }
@@ -55,4 +60,21 @@ button:hover {
 button:focus-visible {
   outline: 2px solid #f4b2e2;
   outline-offset: 3px;
+}
+
+@media (prefers-color-scheme: light) {
+  body {
+    background: #f5f1f3;
+    color: #241f23;
+  }
+  .card {
+    background: #ffffff;
+    border-color: #d9cfd6;
+  }
+  p, .status {
+    color: #5c5058;
+  }
+  button:focus-visible {
+    outline-color: #733f68;
+  }
 }

@@ -17,12 +17,14 @@ services:
     plan: free
     region: singapore
     branch: main
-    # autoDeployTrigger applies only to a Blueprint-managed service. Production was
-    # created via Render API with auto-deploy off (see docs/operations/deploy-render.md).
-    autoDeployTrigger: commit
+    # autoDeployTrigger applies only to a Blueprint-managed service. Production is
+    # deployed manually (see docs/operations/deploy-render.md), so keep auto-deploy off.
+    autoDeployTrigger: 'off'
     dockerfilePath: ./server/Dockerfile
     dockerContext: ./server
-    healthCheckPath: /actuator/health/liveness
+    # Readiness includes db, flyway, diskSpace and refreshReplay probes; a deploy that
+    # cannot serve traffic must not be marked healthy.
+    healthCheckPath: /actuator/health/readiness
     maxShutdownDelaySeconds: 30
     # Rebuild only when the server image or this Blueprint can change.
     buildFilter:

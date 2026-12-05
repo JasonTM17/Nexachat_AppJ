@@ -1,7 +1,9 @@
 # Keeps the Render Free instance warm so users never pay the ~15-minute idle
 # spin-down / cold-start tax documented in application-render.yml.
-# Pings liveness (cheap, no DB) every 10 minutes — well under Render's
-# 15-minute idle window. Failures are reported but never block other work.
+# Pings readiness through the public custom domain every 10 minutes — well under
+# Render's 15-minute idle window — so the check also exercises the real entry
+# path (Cloudflare/domain, DB, Flyway, disk space). Failures are reported but
+# never block other work.
 name: prod-keep-warm
 
 on:
@@ -19,11 +21,11 @@ jobs:
     permissions:
       issues: write
     steps:
-      - name: Ping liveness
+      - name: Ping readiness
         run: |
           code=$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 20 \
-            https://nexachat-api-rl1v.onrender.com/actuator/health/liveness || echo "000")
-          echo "liveness=$code"
+            https://api.nexachat.io.vn/actuator/health/readiness || echo "000")
+          echo "readiness=$code"
           test "$code" = "200"
       - name: Alert on cold prod
         if: failure()

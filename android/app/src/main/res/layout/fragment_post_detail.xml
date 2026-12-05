@@ -25,7 +25,6 @@
         android:layout_width="0dp"
         android:layout_height="0dp"
         android:clipToPadding="false"
-        android:contentDescription="@string/cd_clickable_list_of_posts"
         android:paddingTop="@dimen/space_sm"
         android:paddingBottom="@dimen/space_sm"
         app:layout_constraintBottom_toTopOf="@id/detailEditBanner"
