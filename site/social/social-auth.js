@@ -65,6 +65,7 @@ const AUTH_TEXT = {
     errSignInLocked: 'Tài khoản tạm khóa đăng nhập do thử sai nhiều lần. Vui lòng thử lại sau.',
     errSuspended: 'Tài khoản này đang bị tạm khóa.',
     errWrongPassword: 'Mật khẩu chưa đúng. Hãy kiểm tra rồi thử lại.',
+    errGoogleLastMethod: 'Không thể bỏ phương thức đăng nhập duy nhất.',
     errValidation: 'Thông tin chưa hợp lệ. Kiểm tra lại các trường bên trên.',
     errGeneric: 'Không hoàn tất được yêu cầu. Kiểm tra kết nối rồi thử lại.',
     codeResent: 'Đã gửi lại mã xác minh mới.',
@@ -143,6 +144,7 @@ const AUTH_TEXT = {
     errSignInLocked: 'Sign-in is temporarily locked after too many attempts. Try again later.',
     errSuspended: 'This account is suspended.',
     errWrongPassword: 'Incorrect password. Check it and try again.',
+    errGoogleLastMethod: 'The last sign-in method cannot be removed.',
     errValidation: 'Check the information you entered and try again.',
     errGeneric: 'Could not complete the request. Check your connection and try again.',
     codeResent: 'Sent a fresh verification code.',
@@ -436,7 +438,7 @@ export function initSocialAuth({
     if (els.registerGoogleStatus) els.registerGoogleStatus.hidden = !available;
   };
 
-  const t = (key, values = {}) => formatAuthCopy(lang, key, values) ?? key;
+  const t = (key, values = {}) => formatAuthCopy(lang, key, values) ?? formatAuthCopy(lang, 'errGeneric') ?? key;
 
   const setMsg = (el, key, values = {}, info = false) => {
     if (!el) return;

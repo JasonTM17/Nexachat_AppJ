@@ -141,7 +141,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
   let draft = null;
 
   function t(key, values = {}) {
-    let result = labels[lang][key];
+    let result = labels[lang]?.[key] ?? labels.vi?.[key] ?? key;
     for (const [name, value] of Object.entries(values)) {
       result = result.replaceAll('{' + name + '}', () => String(value));
     }
