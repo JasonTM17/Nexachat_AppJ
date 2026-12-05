@@ -9,6 +9,7 @@ helper functions touch the real filesystem (temp run dirs).
 from __future__ import annotations
 
 import base64
+import errno
 import io
 import json
 import os
@@ -20,7 +21,7 @@ import tempfile
 import time
 import unittest
 from pathlib import Path
-from unittest.mock import patch
+from unittest.mock import Mock, call, patch
 
 # Ensure tools/e2e is on sys.path regardless of execution working directory
 _DIR = Path(__file__).resolve().parent
@@ -200,6 +201,9 @@ class TempRunDirMixin:
     def setUp(self):
         self.run_dir = tempfile.mkdtemp(prefix="disposable_stack_test_")
         self.addCleanup(shutil.rmtree, self.run_dir, True)
+        port_probe = patch.object(disposable_stack, "socket_bind_probe", return_value=True)
+        self.port_probe = port_probe.start()
+        self.addCleanup(port_probe.stop)
 
 
 def make_stack(run_dir, runner=None, process=None, probe=None, port_picker=None,
@@ -357,9 +361,12 @@ class TestSecretGeneration(unittest.TestCase):
 
 
 class TestPortPicking(unittest.TestCase):
-    def test_find_free_port_skips_busy_ports(self):
-        picked = find_free_port(probe=lambda host, port: port != 18000)
-        self.assertEqual(picked, 18001)
+    def test_find_free_port_starts_at_random_offset_and_wraps(self):
+        probe = Mock(side_effect=[False, True])
+        with patch.object(disposable_stack.secrets, "randbelow", return_value=2):
+            picked = find_free_port(port_range=(18000, 18002), probe=probe)
+        self.assertEqual(picked, 18000)
+        self.assertEqual(probe.call_args_list, [call("127.0.0.1", 18002), call("127.0.0.1", 18000)])
 
     def test_find_free_port_all_busy_raises(self):
         with self.assertRaises(PortUnavailableError) as ctx:
@@ -391,7 +398,8 @@ class TestPortPicking(unittest.TestCase):
             self.skipTest("no bindable 18xxx port on this machine")
         sock, port = held
         try:
-            picked = find_free_port()
+            with patch.object(disposable_stack.secrets, "randbelow", return_value=port - DEFAULT_PORT_RANGE[0]):
+                picked = find_free_port()
             self.assertTrue(DEFAULT_PORT_RANGE[0] <= picked <= DEFAULT_PORT_RANGE[1])
             self.assertNotEqual(picked, port)
         finally:
@@ -802,6 +810,56 @@ class TestStart(TempRunDirMixin, unittest.TestCase):
         expected = find_newest_jar(target)
         self.assertEqual(process.spawned[0]["command"][2], expected)
         self.assertEqual(state["jar_path"], expected)
+
+    def test_start_retries_when_child_reports_a_port_collision(self):
+        process = FakeProcessController()
+        spawn = process.spawn
+
+        def collide_first(command, env, log_file):
+            pid = spawn(command, env, log_file)
+            if env["SERVER_PORT"] == "18042":
+                Path(log_file).write_text("Port 18042 was already in use.\n", encoding="utf-8")
+                process.alive.remove(pid)
+            return pid
+
+        probe = FakeHealthProbe([(200, {"status": "UP"})])
+        picker = Mock(side_effect=[18042, 18043])
+        stack = make_stack(self.run_dir, process=process, probe=probe, port_picker=picker)
+        stack.provision(db_name="nexachat_e2e_t1")
+        with patch.object(process, "spawn", side_effect=collide_first):
+            state = stack.start(jar=self.jar)
+
+        self.assertEqual([entry["env"]["SERVER_PORT"] for entry in process.spawned], ["18042", "18043"])
+        self.assertEqual([entry["url"] for entry in probe.calls], [readiness_url_for(18043)])
+        self.assertEqual(state["app_port"], 18043)
+        self.assertEqual(state["base_url"], base_url_for(18043))
+        self.assertEqual(load_state(self.run_dir), state)
+        self.assertEqual(read_pid_file(self.run_dir), process.spawned[-1]["pid"])
+        self.assertIn("export SERVER_PORT=18043\n", Path(state["env_file"]).read_text(encoding="utf-8"))
+
+    def test_start_limits_retries_on_address_in_use(self):
+        process = FakeProcessController()
+        picker = Mock(return_value=18042)
+        stack = make_stack(self.run_dir, process=process, port_picker=picker)
+        stack.provision(db_name="nexachat_e2e_t1")
+        collision = OSError(errno.EADDRINUSE, "address already in use")
+        with patch.object(process, "spawn", side_effect=collision) as spawn:
+            with self.assertRaises(PortUnavailableError):
+                stack.start(jar=self.jar)
+        self.assertEqual(spawn.call_count, 3)
+        self.assertEqual(picker.call_count, 3)
+        self.assertIsNone(read_pid_file(self.run_dir))
+
+    def test_start_refuses_a_busy_explicit_port_without_retrying(self):
+        picker = Mock()
+        process = FakeProcessController()
+        stack = make_stack(self.run_dir, process=process, port_picker=picker)
+        stack.provision(db_name="nexachat_e2e_t1", app_port=18042)
+        self.port_probe.return_value = False
+        with self.assertRaisesRegex(PortUnavailableError, "18042"):
+            stack.start(jar=self.jar)
+        self.assertEqual(process.spawned, [])
+        picker.assert_not_called()
 
     def test_start_readiness_timeout_terminates_spawned_process(self):
         probe = FakeHealthProbe([HealthProbeErrorStub("connection refused")])
