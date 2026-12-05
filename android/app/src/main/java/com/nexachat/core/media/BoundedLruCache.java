@@ -32,6 +32,10 @@ public final class BoundedLruCache<K, V> {
         return entries.size();
     }
 
+    public synchronized void clear() {
+        entries.clear();
+    }
+
     public int maximumEntries() {
         return maximumEntries;
     }

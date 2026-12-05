@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.crypto.E2eeSession;
 import com.nexachat.core.database.AppDatabase;
+import com.nexachat.core.media.VideoThumbnailLoader;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.reactivex.rxjava3.disposables.Disposable;
@@ -167,6 +168,7 @@ public final class AccountDataCleaner {
                             repository.pruneStagedUploads(database.outboxDao());
                         }
                         if (watermarkCache != null) watermarkCache.get().clear();
+                        VideoThumbnailLoader.clear();
                         if (e2eeSession != null && !activateSession) e2eeSession.get().wipeCurrent();
                     }))
                     .andThen(Completable.defer(() -> activateSession
