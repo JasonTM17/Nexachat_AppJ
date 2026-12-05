@@ -1,0 +1,11 @@
+android/app/src/main/java/com/nexachat/feature/group/CreateGroupFragment.java
+android/app/src/main/java/com/nexachat/feature/group/CreateGroupUiState.java
+android/app/src/main/res/values-vi/strings_group_validation.xml
+android/app/src/main/res/values/strings_group_validation.xml
+android/app/src/test/java/com/nexachat/feature/group/CreateGroupViewModelTest.java
+server/src/main/java/com/nexachat/conversation/GroupService.java
+server/src/main/java/com/nexachat/conversation/dto/CreateGroupRequest.java
+server/src/test/java/com/nexachat/conversation/GroupFlowIT.java
+server/src/test/java/com/nexachat/conversation/GroupMemberCapBoundaryIT.java
+server/src/test/java/com/nexachat/conversation/GroupServiceTest.java
+server/src/test/java/com/nexachat/invite/GroupInviteFlowIT.java

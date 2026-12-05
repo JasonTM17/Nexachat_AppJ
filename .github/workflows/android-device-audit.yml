@@ -726,7 +726,13 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          if [[ "${{ contains(github.event.head_commit.message, '[group-after]') }}" == true ]]; then
+          if [[ "${{ contains(github.event.head_commit.message, '[group-min-pair]') }}" == true ]]; then
+            test "$(git rev-parse HEAD^:android)" = 910eb92f014c0e461fa8e5d5c6c9b84dece6f97c
+            test "$(git rev-parse HEAD^:server)" = 4219bcb26c92c7ba0b883c7d0d27ac9b03b22d49
+            git diff --name-only HEAD^ HEAD -- android server | sort > "$RUNNER_TEMP/group-min-actual-source-diff.txt"
+            sort tools/e2e/device/group_minimum_source_paths.txt > "$RUNNER_TEMP/group-min-expected-source-diff.txt"
+            diff -u "$RUNNER_TEMP/group-min-expected-source-diff.txt" "$RUNNER_TEMP/group-min-actual-source-diff.txt"
+          elif [[ "${{ contains(github.event.head_commit.message, '[group-after]') }}" == true ]]; then
             git diff --name-only HEAD^ HEAD -- android | sort > "$RUNNER_TEMP/group-actual-source-diff.txt"
             printf '%s\n' 'android/app/src/main/java/com/nexachat/feature/group/CreateGroupFragment.java' 'android/app/src/main/java/com/nexachat/feature/group/CreateGroupUiState.java' 'android/app/src/main/res/values-vi/strings_group_validation.xml' 'android/app/src/main/res/values/strings_group_validation.xml' 'android/app/src/test/java/com/nexachat/feature/group/CreateGroupViewModelTest.java' | sort > "$RUNNER_TEMP/group-expected-source-diff.txt"
             diff -u "$RUNNER_TEMP/group-expected-source-diff.txt" "$RUNNER_TEMP/group-actual-source-diff.txt"
@@ -734,7 +740,9 @@ jobs:
           else
             test "$(git rev-parse HEAD^:android)" = "$(git rev-parse HEAD:android)"
           fi
-          test "$(git rev-parse HEAD^:server)" = "$(git rev-parse HEAD:server)"
+          if [[ "${{ contains(github.event.head_commit.message, '[group-min-pair]') }}" != true ]]; then
+            test "$(git rev-parse HEAD^:server)" = "$(git rev-parse HEAD:server)"
+          fi
           test ! -e android/app/google-services.json
           isolated="$RUNNER_TEMP/nexa-fixture-gradle-home"
           mkdir -p "$isolated/caches/modules-2" "$isolated/wrapper/dists"
@@ -761,7 +769,7 @@ jobs:
           (out/'identity.json').write_text(json.dumps(data,indent=2))
           PY
       - name: Run group-name boundary unit regression on exact candidate
-        if: contains(github.event.head_commit.message, '[group-after]')
+        if: contains(github.event.head_commit.message, '[group-after]') || contains(github.event.head_commit.message, '[group-min-pair]')
         working-directory: android
         run: |
           set -euo pipefail
@@ -784,18 +792,43 @@ jobs:
           if-no-files-found: error
 
   fixture013-device:
-    name: Fixture 013 - isolated real API36 emulator / seeded auth-login
+    name: Fixture 013 - isolated real API36 emulator / ${{ matrix.stage }}
     if: github.run_attempt == 1 && needs.fixture013-build.result == 'success'
     needs: [fixture013-build]
+    strategy:
+      fail-fast: false
+      max-parallel: 2
+      matrix:
+        stage: ${{ fromJSON(contains(github.event.head_commit.message, '[group-min-pair]') && '["before","after"]' || '["after"]') }}
     runs-on: ubuntu-24.04
     timeout-minutes: 65
     permissions:
       contents: read
+      actions: read
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
+          fetch-depth: 2
+      - name: Restore sealed baseline product trees (test runner only)
+        if: matrix.stage == 'before'
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD^)" = b3e7b832ac79562774c0eed63e8246ac87c034f6
+          git restore --source=b3e7b832ac79562774c0eed63e8246ac87c034f6 --staged --worktree android server
+          tree=$(git write-tree)
+          test "$(git rev-parse "$tree:android")" = 910eb92f014c0e461fa8e5d5c6c9b84dece6f97c
+          test "$(git rev-parse "$tree:server")" = 4219bcb26c92c7ba0b883c7d0d27ac9b03b22d49
       - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: matrix.stage == 'before'
+        with:
+          name: nexa-fixture013-apk-47493744536
+          run-id: '47493744536'
+          repository: JasonTM17/Nexachat_AppJ
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nexa-fixture-apk/
+      - uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        if: matrix.stage == 'after'
         with:
           name: nexa-fixture013-apk-${{ github.run_id }}
           path: ${{ runner.temp }}/nexa-fixture-apk/
@@ -808,11 +841,15 @@ jobs:
           d=json.loads((out/'identity.json').read_text()); apk=out/'app.apk'
           event=json.loads(pathlib.Path(os.environ['GITHUB_EVENT_PATH']).read_text())
           reuse='[fixture013-reuse]' in event['head_commit']['message']
-          origin='8948ea1bd2f0946e336b4f44918073b32b211024' if reuse else os.environ['GITHUB_SHA']
+          before='${{ matrix.stage }}'=='before'
+          origin='b3e7b832ac79562774c0eed63e8246ac87c034f6' if before else ('8948ea1bd2f0946e336b4f44918073b32b211024' if reuse else os.environ['GITHUB_SHA'])
+          tree=subprocess.check_output(['git','write-tree'],text=True).strip() if before else 'HEAD'
           digest=hashlib.sha256(apk.read_bytes()).hexdigest()
+          if before:
+              assert digest=='9b7787b99d0108b2eaa996abe858847e05afc056891aa25dffc5ddf923c8d861'
           if reuse:
               assert digest=='21acbff2e668d883b7e7f63a52b18c7c8b82b0bf4625fcdc93956cc7194b72cd'
-          assert d=={'commit':origin,'android_tree':subprocess.check_output(['git','rev-parse','HEAD:android'],text=True).strip(),'server_tree':subprocess.check_output(['git','rev-parse','HEAD:server'],text=True).strip(),'apk_sha256':digest,'api':'http://10.0.2.2:8080','fixture':'ID013'}
+          assert d=={'commit':origin,'android_tree':subprocess.check_output(['git','rev-parse',tree+':android'],text=True).strip(),'server_tree':subprocess.check_output(['git','rev-parse',tree+':server'],text=True).strip(),'apk_sha256':digest,'api':'http://10.0.2.2:8080','fixture':'ID013'}
           print('APK_LOCAL_ENDPOINT_SEAL_VERIFIED')
           PY
       - name: Prepare video tools and disposable local backend + dedicated API36 AVD
@@ -830,6 +867,10 @@ jobs:
             timeout --kill-after=10s 4m sudo apt-get install -y ffmpeg
           fi
           bash tools/e2e/device/fixture013_stack.sh start 2>&1 | tee "$RUNNER_TEMP/nexa-fixture013/startup.log"
+      - name: Record uncut group minimum boundary journey and verify REST/DB
+        if: contains(github.event.head_commit.message, '[group-min-pair]')
+        run: |
+          timeout --kill-after=10s 360s python3 tools/e2e/device/group_minimum_record.py "${{ matrix.stage }}"
       - name: Run real group title validation journey (BEFORE or AFTER)
         if: contains(github.event.head_commit.message, '[group-validation]')
         run: |
@@ -838,7 +879,7 @@ jobs:
           if [[ "${{ contains(github.event.head_commit.message, '[group-after]') }}" == true ]]; then stage=after; fi
           timeout --kill-after=10s 300s python3 tools/e2e/device/group_validation_record.py "$stage"
       - name: Run allowlisted seeded login or chat diagnostic and record actual UI
-        if: "!contains(github.event.head_commit.message, '[group-validation]')"
+        if: "!contains(github.event.head_commit.message, '[group-validation]') && !contains(github.event.head_commit.message, '[group-min-pair]')"
         env:
           NEXACHAT_UI_ONE_ATTEMPT: '1'
           NEXA_TIMING_DIAGNOSTIC: ${{ contains(github.event.head_commit.message, '[fixture013-timing]') }}
@@ -867,8 +908,41 @@ jobs:
         if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
-          name: nexa-${{ contains(github.event.head_commit.message, '[fixture014]') && 'fixture014-functional-diagnostic' || (contains(github.event.head_commit.message, '[fixture013-timing]') && 'fixture013-timing-diagnostic' || 'fixture013-baseline') }}-${{ github.run_id }}
+          name: nexa-${{ contains(github.event.head_commit.message, '[group-min-pair]') && format('group-minimum-{0}', matrix.stage) || contains(github.event.head_commit.message, '[fixture014]') && 'fixture014-functional-diagnostic' || (contains(github.event.head_commit.message, '[fixture013-timing]') && 'fixture013-timing-diagnostic' || 'fixture013-baseline') }}-${{ github.run_id }}
           path: ${{ runner.temp }}/nexa-fixture013/
+          retention-days: 7
+          if-no-files-found: warn
+
+
+  group-min-server-unit:
+    name: Group minimum - backend unit tests
+    if: contains(github.event.head_commit.message, '[fixture013]') && contains(github.event.head_commit.message, '[group-min-pair]') && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 25
+    permissions:
+      contents: read
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+          cache-dependency-path: server/pom.xml
+      - name: GroupService focused unit tests
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/group-min-server-unit"
+          timeout --kill-after=10s 18m mvn -B -ntp -f server/pom.xml -Dtest=GroupServiceTest test 2>&1 | tee "$RUNNER_TEMP/group-min-server-unit/maven.log"
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-group-min-server-unit-${{ github.run_id }}
+          path: |
+            ${{ runner.temp }}/group-min-server-unit/
+            server/target/surefire-reports/
           retention-days: 7
           if-no-files-found: warn
 
@@ -910,3 +984,4 @@ jobs:
           path: ${{ runner.temp }}/nexa-fixture013/
           retention-days: 7
           if-no-files-found: error
+
