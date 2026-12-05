@@ -1,6 +1,7 @@
 package com.nexachat.auth;
 
 import com.fasterxml.jackson.databind.JsonNode;
+import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.user.UserRepository;
 import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.AfterEach;
@@ -34,6 +35,7 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
 @TestPropertySource(properties = "nexachat.social.protected-cookie-issuance=true")
 class SocialProtectedCookieIT extends SecurityITBase {
 
+    private static final String PHONE_PREFIX = ItPhoneRanges.prefixFor(SocialProtectedCookieIT.class);
     private static final String SESSION_PATH = "/api/social/v1/session";
     private static final String CLIENT_HEADER = "X-NexaChat-Social-Client";
     private static final String MODE_HEADER = "X-NexaChat-Social-Session";
@@ -67,7 +69,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
     @Test
     void freshOptInIssuesSecureCookieAndOmitsRefreshCredential() throws Exception {
-        String phone = "+84905552801";
+        String phone = PHONE_PREFIX + "52801";
         Registered nativeSession = register(phone);
 
         MvcResult result = mockMvc.perform(browserPost("/login", new Cookie(LEGACY_COOKIE, nativeSession.refreshToken()))
@@ -85,7 +87,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
     @Test
     void protectedRotationAndReplayNeverReturnRefreshCredentialInJson() throws Exception {
-        BrowserSession session = signInProtected("+84905552802");
+        BrowserSession session = signInProtected(PHONE_PREFIX + "52802");
         long beforeRotation = refreshRowCount(session.userId());
         String key = UUID.randomUUID().toString();
 
@@ -112,8 +114,8 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
     @Test
     void restorePrefersProtectedCookieWithoutIssuanceHeader() throws Exception {
-        BrowserSession session = signInProtected("+84905552803");
-        Registered other = register("+84905552804");
+        BrowserSession session = signInProtected(PHONE_PREFIX + "52803");
+        Registered other = register(PHONE_PREFIX + "52804");
 
         MvcResult restored = mockMvc.perform(browserPost("/restore",
                         new Cookie(LEGACY_COOKIE, other.refreshToken()), session.cookie()))
@@ -126,7 +128,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
     @Test
     void invalidProtectedCookieDoesNotUseAnAvailableLegacySession() throws Exception {
-        Registered legacy = register("+84905552805");
+        Registered legacy = register(PHONE_PREFIX + "52805");
         Cookie legacyCookie = new Cookie(LEGACY_COOKIE, legacy.refreshToken());
         Cookie invalid = new Cookie(PROTECTED_COOKIE, "invalid-fixture-credential");
 
@@ -142,8 +144,8 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
     @Test
     void protectedCookieRejectsBodyCredentialAndRequiresBrowserMarker() throws Exception {
-        BrowserSession session = signInProtected("+84905552806");
-        Registered legacy = register("+84905552807");
+        BrowserSession session = signInProtected(PHONE_PREFIX + "52806");
+        Registered legacy = register(PHONE_PREFIX + "52807");
 
         mockMvc.perform(protectedPost("/refresh", session)
                         .contentType(MediaType.APPLICATION_JSON)
@@ -158,7 +160,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
                 .andExpect(status().isUnauthorized())
                 .andExpect(noSetCookie());
 
-        BrowserSession otherBrowser = loginProtected("+84905552806", session.userId());
+        BrowserSession otherBrowser = loginProtected(PHONE_PREFIX + "52806", session.userId());
         mockMvc.perform(browserPost("/refresh", session.cookie()).header(PROOF_HEADER, otherBrowser.proof()))
                 .andExpect(status().isUnauthorized())
                 .andExpect(noSetCookie());
@@ -174,7 +176,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
     @Test
     void protectedCookieRequiresSecureTransportAndRejectsDuplicates() throws Exception {
-        BrowserSession session = signInProtected("+84905552811");
+        BrowserSession session = signInProtected(PHONE_PREFIX + "52811");
         Cookie conflicting = new Cookie(PROTECTED_COOKIE, "conflicting-fixture-credential");
 
         mockMvc.perform(protectedPost("/refresh", session).secure(false))
@@ -195,7 +197,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
     @Test
     void legacySignInAndRefreshKeepJsonContractDespiteOptInOnRefresh() throws Exception {
-        String phone = "+84905552808";
+        String phone = PHONE_PREFIX + "52808";
         register(phone);
 
         MvcResult signedIn = mockMvc.perform(browserPost("/login")
@@ -217,8 +219,8 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
     @Test
     void logoutRequiresOwnershipBeforeClearingProtectedAndLegacyCookies() throws Exception {
-        BrowserSession session = signInProtected("+84905552809");
-        Registered other = register("+84905552810");
+        BrowserSession session = signInProtected(PHONE_PREFIX + "52809");
+        Registered other = register(PHONE_PREFIX + "52810");
         Cookie otherLegacy = new Cookie(LEGACY_COOKIE, other.refreshToken());
 
         String expiredBearer = expiredBearer(other.userId(), 5);
@@ -248,9 +250,9 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
     @Test
     void longExpiredBearerCanRevokeOnlyTheProvenLineageWhileOtherRoutesRejectIt() throws Exception {
-        String phone = "+84905552812";
+        String phone = PHONE_PREFIX + "52812";
         BrowserSession owner = signInProtected(phone);
-        BrowserSession other = signInProtected("+84905552813");
+        BrowserSession other = signInProtected(PHONE_PREFIX + "52813");
         String expired = expiredBearer(owner.userId(), 24 * 60 * 60);
         Cookie rotated = sessionCookie(mockMvc.perform(protectedPost("/refresh", owner))
                 .andExpect(status().isOk()).andReturn(), PROTECTED_COOKIE);
@@ -293,7 +295,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
     @Test
     void protectedLogoutWithoutBearerPreservesAlternateBrowserAndDoesNotRevokeTwice() throws Exception {
-        String phone = "+84905552815";
+        String phone = PHONE_PREFIX + "52815";
         BrowserSession owner = signInProtected(phone);
         BrowserSession alternate = loginProtected(phone, owner.userId());
         assertThat(alternate.proof().equals(owner.proof())).as("independent sign-ins have distinct proofs").isFalse();
@@ -329,7 +331,7 @@ class SocialProtectedCookieIT extends SecurityITBase {
 
     @Test
     void matchingProofDoesNotRevokeWithoutTheProtectedBrowserContract() throws Exception {
-        BrowserSession owner = signInProtected("+84905552814");
+        BrowserSession owner = signInProtected(PHONE_PREFIX + "52814");
         String expired = expiredBearer(owner.userId(), 24 * 60 * 60);
 
         mockMvc.perform(post(SESSION_PATH + "/logout").secure(true).cookie(owner.cookie())
