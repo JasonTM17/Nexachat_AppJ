@@ -139,6 +139,9 @@ def evaluate_exit_code(
         return 1
     if strict_capabilities and any(o.status == "BLOCKED_CAPABILITY" for o in outcomes):
         return 1
+    # A run where every check was skipped or blocked proves nothing.
+    if not any(o.status == "PASS" for o in outcomes):
+        return 1
     return 0
 
 
