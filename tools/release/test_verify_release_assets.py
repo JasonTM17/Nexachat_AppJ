@@ -68,6 +68,8 @@ class DesktopInstallerTest(unittest.TestCase):
         self.installers = []
         for platform, filename in (
             ("macos", "NexaChat-1.2.49-mac-arm64.dmg"),
+            ("macos", "NexaChat-1.2.49-mac-x64.dmg"),
+            ("macos", "NexaChat-1.2.49-mac-arm64.zip"),
             ("macos", "NexaChat-1.2.49-mac-x64.zip"),
             ("windows", "NexaChat-1.2.49-win-x64.exe"),
             ("linux", "NexaChat-1.2.49-linux-x64.AppImage"),
@@ -88,7 +90,7 @@ class DesktopInstallerTest(unittest.TestCase):
         )
 
     def test_mismatched_version_is_rejected_even_with_current_installers(self) -> None:
-        stale = self.installers[2].with_name("NexaChat-1.2.4-win-x64.exe")
+        stale = self.installers[4].with_name("NexaChat-1.2.4-win-x64.exe")
         stale.write_bytes(b"older installer")
         with self.assertRaisesRegex(ValueError, "does not match release tag"):
             verifier.verify_desktop_installers(self.downloads, TAG)
@@ -98,9 +100,9 @@ class DesktopInstallerTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"Missing desktop installers.*\.AppImage"):
             verifier.verify_desktop_installers(self.downloads, TAG)
 
-    def test_missing_mac_zip_is_rejected(self) -> None:
-        self.installers[1].unlink()
-        with self.assertRaisesRegex(ValueError, r"Missing desktop installers.*\.zip"):
+    def test_missing_mac_arch_variant_is_rejected(self) -> None:
+        self.installers[3].unlink()
+        with self.assertRaisesRegex(ValueError, r"Missing desktop installers.*mac-x64\.zip"):
             verifier.verify_desktop_installers(self.downloads, TAG)
 
     def test_empty_installer_is_rejected(self) -> None:

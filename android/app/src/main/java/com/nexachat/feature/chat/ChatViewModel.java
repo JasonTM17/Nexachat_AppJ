@@ -1521,10 +1521,14 @@ public final class ChatViewModel extends ViewModel {
                     clearPersistedComposerDraft();
                 },
                         error -> {
-                            // A refused send wrote no outbox row, so put the user's
-                            // text, mentions and reply target back in the composer.
-                            restoreComposerDraft(original, replyTarget);
-                            updateUiState(current -> current.withSendError(toApiError(error), null));
+                            boolean queued = error instanceof MessageRepository.QueuedForDeliveryException;
+                            Throwable surface = queued ? error.getCause() : error;
+                            // Only an unqueued refusal belongs back in the box, and
+                            // never over text the user typed after pressing send.
+                            if (!queued && currentUiState().getInput().isEmpty()) {
+                                restoreComposerDraft(original, replyTarget);
+                            }
+                            updateUiState(current -> current.withSendError(toApiError(surface), null));
                         }));
     }
 
@@ -1791,7 +1795,7 @@ public final class ChatViewModel extends ViewModel {
                 .subscribe(result -> {
                     editSubmitInFlight = false;
                     if (result instanceof Result.Success<?>) {
-                        clearEditIfMatches(messageId);
+                        clearEditIfMatches(messageId, trimmed);
                         actionEvents.emit(new ChatActionEvent.MessageEdited(messageId));
                     } else if (result instanceof Result.Failure<?> failure) {
                         updateUiState(state -> state.withError(failure.getError()));
@@ -1802,9 +1806,12 @@ public final class ChatViewModel extends ViewModel {
                 }));
     }
 
-    private void clearEditIfMatches(String messageId) {
+    private void clearEditIfMatches(String messageId, MentionDraft submitted) {
         ChatEditSession current = currentEditSession();
-        if (current != null && messageId.equals(current.getMessageId())) {
+        if (current != null && messageId.equals(current.getMessageId())
+                && submitted.getContent().equals(current.getDraft().trimmed().getContent())
+                && submitted.getMentions().equals(current.getDraft().getMentions())
+                && submitted.isMentionAll() == current.getDraft().isMentionAll()) {
             publishEditSession(null);
         }
     }
