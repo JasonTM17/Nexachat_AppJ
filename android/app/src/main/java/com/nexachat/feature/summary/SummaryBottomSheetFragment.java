@@ -74,6 +74,8 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
     private boolean consentSavePending;
     @Nullable private AiConsentRepository.SessionScope consentSession;
     private int selectedLimit = SummaryViewModel.DEFAULT_LAST_N;
+    private boolean showedRetryWait;
+    private final Runnable updateRetryWait = this::renderRetryAvailability;
 
     @NonNull
     public static SummaryBottomSheetFragment newInstance(@NonNull String conversationId) {
@@ -154,6 +156,7 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         if (viewModel != null) {
             // A sheet left open across midnight or a zone change must not keep yesterday's day.
             viewModel.revalidate();
+            renderRetryAvailability();
         }
     }
 
@@ -161,9 +164,6 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         Integer effective = scope == SummaryScope.LAST_N
                 ? (limit == null ? selectedLimit : limit)
                 : null;
-        if (effective != null) {
-            selectedLimit = effective;
-        }
         viewModel.request(scope, effective);
     }
 
@@ -261,11 +261,12 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         binding.summaryModeAi.setOnClickListener(v -> selectMode(Mode.AI));
         AiConsentRepository.SessionScope origin = consentSession;
         binding.summaryConsentConfirm.setOnClickListener(v -> {
-            if (!consentRepository.isCurrent(origin) || !origin.equals(consentSession)) return;
+            if (!consentRepository.isCurrent(origin) || !origin.equals(consentSession)
+                    || viewModel.remainingRetryMillis() > 0) return;
             updateConsentCard(false);
             consentSavePending = true;
             consentRepository.setConsent(origin, true, () -> {
-                if (binding != null && origin.equals(consentSession)) {
+                if (binding != null && origin.equals(consentSession) && consentRepository.isCurrent(origin)) {
                     consentSavePending = false;
                     if (awaitingAiConsent) applyMode(Mode.AI);
                 }
@@ -279,6 +280,10 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
     }
 
     private void selectMode(Mode mode) {
+        if (viewModel.remainingRetryMillis() > 0) {
+            updateModeSelection();
+            return;
+        }
         if (mode == Mode.AI && !consentRepository.isCurrent(consentSession)) return;
         if (mode == Mode.AI && !consentRepository.isConsentConfirmed(consentSession)) {
             awaitingAiConsent = true;
@@ -292,7 +297,8 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
     private void applyMode(Mode mode) {
         awaitingAiConsent = false;
         updateConsentCard(false);
-        if (mode == Mode.LOCAL && viewModel.mode() != Mode.LOCAL) {
+        if (mode == Mode.LOCAL && viewModel.mode() != Mode.LOCAL
+                && viewModel.remainingRetryMillis() == 0) {
             // Hide the prior result immediately, before the posted loading state is rendered.
             binding.summaryContent.setVisibility(View.GONE);
             binding.summaryResultHeader.setVisibility(View.GONE);
@@ -442,24 +448,13 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         boolean loading = state.getStatus() == SummaryUiState.Status.LOADING
                 || (state.getStatus() == SummaryUiState.Status.IDLE
                 && !SummaryUiRules.restoredSummaryMissing(state.getStatus(), state.getLastSummaryId()));
-        boolean error = state.getStatus() == SummaryUiState.Status.ERROR
-                || SummaryUiRules.restoredSummaryMissing(state.getStatus(), state.getLastSummaryId());
         boolean ready = state.getStatus() == SummaryUiState.Status.READY;
 
         binding.summarySkeleton.getRoot().setVisibility(loading ? View.VISIBLE : View.GONE);
-        binding.summaryError.getRoot().setVisibility(error ? View.VISIBLE : View.GONE);
         binding.summaryContent.setVisibility(ready ? View.VISIBLE : View.GONE);
         binding.summaryResultHeader.setVisibility(
                 ready && state.getSummary() != null ? View.VISIBLE : View.GONE);
 
-        if (error) {
-            SummaryError err = state.getStatus() == SummaryUiState.Status.ERROR
-                    ? state.getError()
-                    : SummaryError.UNKNOWN;
-            // A short scope is reported as-is: the user picks another scope, nothing widens itself.
-            SummaryErrorViewHelper.bind(
-                    binding.summaryError.getRoot(), err, viewModel::retry, this::focusScopeChips);
-        }
         if (ready && state.getSummary() != null) {
             binding.summaryResultHeader.setText(resultHeader(state.getSummary()));
             SummarySheetContentBinder binder = new SummarySheetContentBinder(
@@ -472,12 +467,61 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
             );
             binder.bind(binding.summaryContent, state.getSummary());
         }
+        renderRetryAvailability();
+    }
 
+    private void renderRetryAvailability() {
+        SummaryUiState state = viewModel.state().getValue();
+        if (binding == null || state == null) {
+            return;
+        }
+        long retryWait = viewModel.remainingRetryMillis();
+        boolean waiting = retryWait > 0;
+        binding.getRoot().removeCallbacks(updateRetryWait);
+        if (waiting) {
+            long unit = retryWait > 60_000 ? 60_000 : 1000;
+            binding.getRoot().postDelayed(updateRetryWait, (retryWait - 1) % unit + 1);
+        }
+        boolean restoredMissing = SummaryUiRules.restoredSummaryMissing(
+                state.getStatus(), state.getLastSummaryId());
+        SummaryError failure = restoredMissing ? SummaryError.UNKNOWN : state.getError();
+        boolean permanentlyIneligible = failure == SummaryError.NOT_MEMBER
+                || failure == SummaryError.E2EE_UNAVAILABLE;
+        boolean scopeOptions = !waiting && !permanentlyIneligible
+                && failure != SummaryError.LOCAL_MODE_UNAVAILABLE;
+        setOptionsEnabled(binding.summaryScopeChips, scopeOptions);
+        setOptionsEnabled(binding.summaryLimitChips, scopeOptions);
+        boolean modeOptions = !waiting && !permanentlyIneligible && failure != SummaryError.TOO_FEW;
+        binding.summaryModeAi.setEnabled(modeOptions);
+        binding.summaryModeLocal.setEnabled(
+                modeOptions && failure != SummaryError.LOCAL_MODE_UNAVAILABLE);
+        binding.summaryConsentConfirm.setEnabled(!waiting && !permanentlyIneligible);
+        boolean loading = state.getStatus() == SummaryUiState.Status.LOADING
+                || (state.getStatus() == SummaryUiState.Status.IDLE && !restoredMissing);
+        SummaryError notice = waiting && failure == null ? SummaryError.RATE_LIMITED : failure;
+        if (notice != SummaryError.RATE_LIMITED) {
+            showedRetryWait = false;
+        } else if (waiting) {
+            showedRetryWait = true;
+        }
+        binding.summaryError.getRoot().setVisibility(notice != null ? View.VISIBLE : View.GONE);
+        if (notice != null) {
+            // A short scope is reported as-is: the user picks another scope.
+            SummaryErrorViewHelper.bind(
+                    binding.summaryError.getRoot(), notice, retryWait, showedRetryWait && !waiting,
+                    viewModel::retry, this::focusScopeChips);
+        }
         SummaryUiRules.FooterButtonState footer = SummaryUiRules.footerButtonState(
-                loading, error, state.getStatus(), state.getSummary());
+                loading, failure, waiting, state.getStatus(), state.getSummary());
         binding.summaryRegenerate.setEnabled(footer.regenerateEnabled);
         binding.summaryCopy.setEnabled(footer.copyEnabled);
         binding.summaryShare.setEnabled(footer.shareEnabled);
+    }
+
+    private static void setOptionsEnabled(@NonNull ChipGroup group, boolean enabled) {
+        for (int i = 0; i < group.getChildCount(); i++) {
+            group.getChildAt(i).setEnabled(enabled);
+        }
     }
 
     @NonNull
@@ -607,6 +651,9 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
 
     @Override
     public void onDestroyView() {
+        if (binding != null) {
+            binding.getRoot().removeCallbacks(updateRetryWait);
+        }
         super.onDestroyView();
         awaitingAiConsent = false;
         consentSavePending = false;

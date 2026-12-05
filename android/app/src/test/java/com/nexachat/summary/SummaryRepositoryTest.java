@@ -385,6 +385,53 @@ public final class SummaryRepositoryTest {
     }
 
     @Test
+    public void timedRateLimitAllowsCachedReadsAndStopsAtTheSessionBoundary() {
+        ControlledApi api = new ControlledApi();
+        SessionEvents sessions = new SessionEvents();
+        SummaryRepository repository = new SummaryRepository(api, sessions,
+                System::currentTimeMillis, () -> 5_000L);
+        sessions.emitSessionAvailable();
+        repository.request("conversation-1", unread(), new ResultCapture());
+        api.calls.get(0).succeed(summary("cached-before-limit"));
+        repository.request("conversation-2", unread(), new ResultCapture());
+        api.calls.get(1).error(429, """
+                {"error":{"code":"RATE_LIMITED","details":{"retryAfterSeconds":75}}}
+                """);
+
+        ResultCapture cached = new ResultCapture();
+        repository.request("conversation-1", unread(), cached);
+        assertEquals("cached-before-limit", cached.response.get().getSummaryId());
+        assertTrue(cached.response.get().isCached());
+        ResultCapture blocked = new ResultCapture();
+        repository.request("conversation-3", unread(), blocked);
+        assertEquals(SummaryError.RATE_LIMITED, blocked.error.get());
+        assertEquals(75_000, repository.remainingRetryMillis());
+        assertEquals(2, api.calls.size());
+
+        sessions.emitSessionAvailable();
+        repository.request("conversation-3", unread(), new ResultCapture());
+        assertEquals(0, repository.remainingRetryMillis());
+        assertEquals(3, api.calls.size());
+    }
+
+    @Test
+    public void aRateLimitFromAnExpiredSessionCannotBlockTheNewSession() {
+        ControlledApi api = new ControlledApi();
+        SessionEvents sessions = new SessionEvents();
+        SummaryRepository repository = new SummaryRepository(api, sessions,
+                System::currentTimeMillis, () -> 5_000L);
+        sessions.emitSessionAvailable();
+        repository.request("conversation-1", unread(), new ResultCapture());
+        sessions.emitSessionAvailable();
+        api.calls.get(0).error(429, """
+                {"error":{"code":"RATE_LIMITED","details":{"retryAfterSeconds":75}}}
+                """);
+        repository.request("conversation-1", unread(), new ResultCapture());
+        assertEquals(0, repository.remainingRetryMillis());
+        assertEquals(2, api.calls.size());
+    }
+
+    @Test
     public void anOlderResponseCannotReplaceANewerRefresh() {
         ControlledApi api = new ControlledApi();
         SummaryRepository repository = new SummaryRepository(api);

@@ -1,6 +1,6 @@
 package com.nexachat.summary;
 
-import com.nexachat.core.network.dto.ErrorResponse;
+import com.nexachat.core.network.ApiCalls;
 import java.io.IOException;
 
 final class SummaryErrorMapper {
@@ -11,12 +11,19 @@ final class SummaryErrorMapper {
     }
 
     static SummaryError fromHttp(int status, String errorBody, boolean localOnly) {
-        return fromHttpCode(status, ErrorResponse.errorCodeOf(errorBody), localOnly);
+        return fromHttpFailure(ApiCalls.parseFailure(status, errorBody, null), localOnly);
+    }
+
+    static SummaryError fromHttpFailure(ApiCalls.Failure failure, boolean localOnly) {
+        return fromHttpCode(failure.getStatus(), failure.getCode(), localOnly);
     }
 
     static SummaryError fromHttpCode(int status, String code, boolean localOnly) {
         if (status == 429 || "RATE_LIMITED".equals(code)) {
             return SummaryError.RATE_LIMITED;
+        }
+        if ("AI_CONSENT_REQUIRED".equals(code)) {
+            return SummaryError.CONSENT_CHANGED;
         }
         if (status == 403 || "NOT_MEMBER".equals(code)) {
             return SummaryError.NOT_MEMBER;

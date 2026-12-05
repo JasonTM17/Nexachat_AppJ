@@ -115,8 +115,15 @@ public final class SummaryViewModel extends ViewModel {
         return mode;
     }
 
+    public long remainingRetryMillis() {
+        return repository.remainingRetryMillis();
+    }
+
     public void refreshWithMode(Mode selection) {
         Objects.requireNonNull(selection, "selection");
+        if (blockForRateLimit()) {
+            return;
+        }
         if (mode != selection) {
             savedStateHandle.remove(KEY_SUMMARY_ID);
             mode = selection;
@@ -137,17 +144,20 @@ public final class SummaryViewModel extends ViewModel {
                 || current.getSummary() == null) {
             return;
         }
-        SummaryResponse summary = current.getSummary();
+        if (hasStaleTodayPeriod(current.getSummary())) {
+            start(current.getScope(), current.getLimit(), false);
+        }
+    }
+
+    private boolean hasStaleTodayPeriod(SummaryResponse summary) {
         SummaryPeriod period = summary.getPeriod();
         if (summary.getScope() != SummaryScope.TODAY
                 || period == null
                 || period.isTimeZoneDefaulted()) {
-            return;
+            return false;
         }
         String zone = TimeZone.getDefault().getID();
-        if (!zone.equals(period.getTimeZone()) || !today(zone).equals(period.getDate())) {
-            start(current.getScope(), current.getLimit(), false);
-        }
+        return !zone.equals(period.getTimeZone()) || !today(zone).equals(period.getDate());
     }
 
     public void dismiss() {
@@ -180,6 +190,9 @@ public final class SummaryViewModel extends ViewModel {
      */
     private void start(SummaryScope scope, Integer limit, boolean refresh, boolean zoneFallback) {
         Objects.requireNonNull(scope, "scope");
+        if (blockForRateLimit()) {
+            return;
+        }
         long token = requestGeneration.incrementAndGet();
         cancelActiveRequest();
         lastScope = scope;
@@ -249,6 +262,29 @@ public final class SummaryViewModel extends ViewModel {
         }
     }
 
+    private boolean blockForRateLimit() {
+        if (remainingRetryMillis() == 0) {
+            return false;
+        }
+        SummaryUiState current = state.getValue();
+        if (current == null || current.getError() != SummaryError.RATE_LIMITED) {
+            long token = requestGeneration.incrementAndGet();
+            cancelActiveRequest();
+            publish(token, savedStateHandle.get(ARG_CONVERSATION_ID), () -> {
+                if (current != null && current.getSummary() != null) {
+                    if (!hasStaleTodayPeriod(current.getSummary())) {
+                        state.setValue(current);
+                        return;
+                    }
+                    savedStateHandle.remove(KEY_SUMMARY_ID);
+                }
+                applyState(SummaryUiState.error(lastScope, lastLimit,
+                        SummaryError.RATE_LIMITED, savedStateHandle.get(KEY_SUMMARY_ID)));
+            });
+        }
+        return true;
+    }
+
     private SummaryRequest requestFor(SummaryScope scope, Integer limit, boolean refresh) {
         return requestFor(scope, limit, refresh, false);
     }
@@ -296,8 +332,10 @@ public final class SummaryViewModel extends ViewModel {
                 boundCacheEpoch = repository.cacheEpoch();
                 savedStateHandle.remove(KEY_SUMMARY_ID);
                 SummaryScope scope = lastScope == null ? restoredScope() : lastScope;
-                applyState(reason == SummaryError.NOT_MEMBER
-                        ? SummaryUiState.error(scope, lastLimit, reason, null)
+                SummaryError error = remainingRetryMillis() > 0 && reason == null
+                        ? SummaryError.RATE_LIMITED : reason;
+                applyState(error != null
+                        ? SummaryUiState.error(scope, lastLimit, error, null)
                         : SummaryUiState.idle(scope, lastLimit, null));
             }
         });
@@ -318,12 +356,22 @@ public final class SummaryViewModel extends ViewModel {
         SummaryScope scope = restoredScope();
         Integer limit = restoredLimit(scope);
         SummaryRequest request = requestFor(scope, limit, false);
-        Optional<SummaryResponse> cached = mode == Mode.LOCAL
-                ? repository.findCachedLocalById(conversationId, request, summaryId)
-                : repository.findCachedById(conversationId, request, summaryId);
+        boolean localOnly = mode == Mode.LOCAL;
+        Optional<SummaryResponse> cached;
+        if (summaryId == null && remainingRetryMillis() > 0) {
+            cached = repository.findCachedResponse(conversationId, request, localOnly)
+                    .map(SummaryResponse::asCached);
+        } else {
+            cached = localOnly
+                    ? repository.findCachedLocalById(conversationId, request, summaryId)
+                    : repository.findCachedById(conversationId, request, summaryId);
+        }
         return cached
+                .filter(summary -> !hasStaleTodayPeriod(summary))
                 .map(summary -> SummaryUiState.ready(scope, limit, summary))
-                .orElseGet(() -> SummaryUiState.idle(scope, limit, summaryId));
+                .orElseGet(() -> remainingRetryMillis() > 0
+                        ? SummaryUiState.error(scope, limit, SummaryError.RATE_LIMITED, summaryId)
+                        : SummaryUiState.idle(scope, limit, summaryId));
     }
 
     private SummaryScope restoredScope() {
