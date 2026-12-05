@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import hashlib
 import json
+import os
 import re
 import sys
 import tempfile
@@ -294,6 +295,46 @@ class RedactionTest(unittest.TestCase):
 
         def request(self, method, path, **kwargs):
             return RedactionTest.Response()
+
+    def test_safe_error_type_preserved_without_leaking_other_codes(self):
+        body = {"error": {"code": "RECALL_WINDOW_EXPIRED"}}
+        self.assertEqual(journeys._safe_api_error_type(body), "RECALL_WINDOW_EXPIRED")
+        self.assertEqual(journeys.redact(body)["error"]["code"], "[REDACTED]")
+        self.assertEqual(journeys.redact({"api_error_type": journeys._safe_api_error_type(body)})["api_error_type"], "RECALL_WINDOW_EXPIRED")
+        self.assertIsNone(journeys._safe_api_error_type({"error": {"code": "123456"}}))
+
+    def test_expect_status_uses_same_error_type_allowlist_as_transcript(self):
+        fixtures = [
+            ({"error": {"code": "RECALL_WINDOW_EXPIRED"}}, " (RECALL_WINDOW_EXPIRED)"),
+            ({"error": {"code": "UNLISTED_TEST_MARKER"}}, ""),
+            ({"error": {"code": "123456"}}, ""),
+            ({"error": "malformed"}, ""),
+            ([], ""),
+            (None, ""),
+        ]
+        for index, (body, suffix) in enumerate(fixtures):
+            with self.subTest(fixture_index=index):
+                response = Response(409, {}, json.dumps(body).encode())
+                with self.assertRaises(journeys.ProductFailure) as caught:
+                    journeys._expect_status(response, {204}, "fixture request")
+                # Compare without exposing unknown values in assertion output.
+                expected = "fixture request returned HTTP 409" + suffix
+                self.assertTrue(str(caught.exception) == expected,
+                                "unexpected unallowlisted or malformed error-code suffix")
+
+    def test_expect_status_does_not_parse_success_response(self):
+        response = mock.Mock(status=204)
+        journeys._expect_status(response, {204}, "fixture request")
+        response.json.assert_not_called()
+
+    def test_reminder_clock_uses_explicit_db_fixture_bindings(self):
+        with mock.patch.dict(os.environ, {
+            "NEXACHAT_E2E_DB_CONTAINER": "nexachat-audit-fixture-db-1",
+            "NEXACHAT_E2E_REMINDER_DB": "nexachat_test",
+        }):
+            clock = journeys._reminder_clock({})
+            self.assertEqual(clock.container, "nexachat-audit-fixture-db-1")
+            self.assertEqual(clock.db_name, "nexachat_test")
 
     def test_authorization_and_sensitive_fields_are_redacted(self):
         client = journeys.RecordingClient(self.Client())
@@ -1525,6 +1566,7 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
             self.users = {}
             self.sessions = {}
             self.refresh_owners = {}
+            self.rotated_refreshes = set()
             self.clock = 0
             self.conversations = {}
             self.deleted_users = []
@@ -1580,11 +1622,13 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
                 if owner is None or owner["deleted"]:
                     return AuthSessionLifecycleExecutorTest.Response(401, {})
                 if refresh not in owner["refresh_alive"]:
-                    owner["refresh_alive"].clear()
-                    owner["access_floor"] = self.clock
+                    if refresh in self.rotated_refreshes:
+                        owner["refresh_alive"].clear()
+                        owner["access_floor"] = self.clock
                     return AuthSessionLifecycleExecutorTest.Response(
                         401, {"error": {"code": "TOKEN_REUSED"}})
                 owner["refresh_alive"].discard(refresh)
+                self.rotated_refreshes.add(refresh)
                 return AuthSessionLifecycleExecutorTest.Response(200, self._issue(phone))
             if path in ("/api/v1/auth/logout", "/api/v1/auth/logout-all"):
                 user = self._user_for_token(token)
@@ -1997,6 +2041,23 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
         self.assertIn("logout-all concurrent session refresh token rejection "
                       "returned HTTP 200", str(caught.exception))
         self.assertEqual(len(context["client"].deleted_users), 1)
+
+    def test_reusing_explicit_logout_token_must_not_kill_survivor(self):
+        class LogoutReuseKillsAll(self.FakeAuthClient):
+            def post(self, path, token=None, body=None, headers=None):
+                if path == "/api/v1/auth/refresh":
+                    refresh = body.get("refreshToken")
+                    if refresh in self.refresh_owners and refresh not in self.rotated_refreshes:
+                        user = self.users[self.refresh_owners[refresh]]
+                        if refresh not in user["refresh_alive"]:
+                            user["refresh_alive"].clear()
+                return super().post(path, token=token, body=body, headers=headers)
+        context = self._context()
+        context["client"] = LogoutReuseKillsAll()
+        with self.assertRaises(journeys.ProductFailure) as caught:
+            journeys.run_auth_session_lifecycle(self.row, context)
+        self.assertIn("concurrent refresh after logged-out token reuse returned HTTP 401",
+                      str(caught.exception))
 
     def test_single_logout_killing_every_session_fails_the_row(self):
         class LogoutKillsAll(self.FakeAuthClient):
@@ -2897,6 +2958,7 @@ class SummaryAskExecutorTest(unittest.TestCase):
             self.ask_draft = ""
             self.ask_answered = False
             self.ask_errors = False   # failure variant: send surfaces NOT_FOUND text
+            self.ask_answer_override = None
             self.fact_visible = False
             self.returned_to_latest = False
 
@@ -2944,7 +3006,8 @@ class SummaryAskExecutorTest(unittest.TestCase):
                                    rid="askStatusMessage"))
                 elif self.ask_answered:
                     fact = self.store.fact()
-                    nodes.append(N(text=fact["content"], rid="askAnswer"))
+                    answer = self.ask_answer_override or fact["content"]
+                    nodes.append(N(text=answer, rid="askAnswer"))
                     nodes.append(N(text="Sources", rid="askCitationsLabel"))
                     nodes.append(N(text=fact["content"],
                                    desc="Open message: " + fact["content"],
@@ -3209,6 +3272,21 @@ class SummaryAskExecutorTest(unittest.TestCase):
         self.assertFalse(store.consent)
         self.assertFalse(store.binh_opt_out)
         self.assertFalse(world.ask_open)
+
+    def test_wrong_ui_answer_keeps_evidence_without_making_another_ask(self):
+        store, world, _, context, session = self._fixture()
+        world.ask_answer_override = "An unrelated answer"
+        with mock.patch.object(journeys, "_assert_device_account_an"), \
+                mock.patch.object(journeys, "_actor_session", side_effect=session):
+            with self.assertRaisesRegex(journeys.ProductFailure, "did not quote the seeded fact"):
+                journeys.run_summary_ask(journeys.ROW_BY_ID["summary-ask"], context)
+        self.assertEqual(store.asks, 0)
+        evidence = context["row_dir"]
+        self.assertTrue((evidence / "summary-ask-answer-failed.png").is_file())
+        probe = json.loads((evidence / "ask-failure-probe.json").read_text(encoding="utf-8"))
+        self.assertEqual(probe["rendered_answer"], world.ask_answer_override)
+        self.assertEqual(probe["question_field_before_send"], [probe["question"]])
+        self.assertTrue(probe["rendered_sources"])
 
 
 class ArchivePreferencesExecutorTest(unittest.TestCase):
@@ -8067,6 +8145,47 @@ class FillLoginFieldFocusPollTest(unittest.TestCase):
         self.assertEqual(ui.moved_end, 1)
         self.assertEqual(ui.deleted, [len("+84000")])
         self.assertEqual(ui.typed, ["+8499"])
+
+
+
+class RecoveryIdentityAndFocusTest(unittest.TestCase):
+    def test_summary_preserves_exact_hashes_without_leaking_otp(self):
+        head = "26405797037dda1533e5adba2bee037181c8def5"
+        digest = "f" * 30 + "654321" + "a" * 28
+        summary = {"git_head": head, "stable_journeys_sha256": digest,
+                   "apk_sha256": digest, "rows": [{"reason": "OTP 123456", "password": "secret"}]}
+        with tempfile.TemporaryDirectory() as d:
+            recorder = mock.Mock(records=[])
+            journeys._finish_run(summary, Path(d), recorder)
+            result = json.loads((Path(d) / "run-summary.json").read_text(encoding="utf-8"))
+        self.assertEqual(result["git_head"], head)
+        self.assertEqual(result["stable_journeys_sha256"], digest)
+        self.assertEqual(result["apk_sha256"], digest)
+        self.assertNotIn("123456", result["rows"][0]["reason"])
+        self.assertEqual(result["rows"][0]["password"], "[REDACTED]")
+
+    def test_focus_retry_is_bounded_and_records_failure(self):
+        patch = mock.Mock()
+        patch.fill_login_field.side_effect = RuntimeError("login field phoneInput did not receive input focus")
+        context = {"helpers": [None, None, patch], "device": mock.Mock()}
+        with mock.patch.object(journeys, "_ui_nodes", return_value=[]), \
+             mock.patch.object(journeys, "_dismiss_occluder"), \
+             mock.patch.object(journeys, "_deadline_dump") as dump, \
+             mock.patch.object(journeys.time, "sleep"):
+            with self.assertRaisesRegex(RuntimeError, "did not receive input focus"):
+                journeys._auth_fill_with_focus_retry(context, "phoneInput", "0340000000")
+        self.assertEqual(patch.fill_login_field.call_count, 2)
+        dump.assert_called_once_with(context, "auth-focus-phoneInput")
+
+    def test_focus_retry_can_recover(self):
+        patch = mock.Mock()
+        patch.fill_login_field.side_effect = [RuntimeError("login field phoneInput is not visible"), None]
+        context = {"helpers": [None, None, patch], "device": mock.Mock()}
+        with mock.patch.object(journeys, "_ui_nodes", return_value=[]), \
+             mock.patch.object(journeys, "_dismiss_occluder"), \
+             mock.patch.object(journeys.time, "sleep"):
+            journeys._auth_fill_with_focus_retry(context, "phoneInput", "0340000000")
+        self.assertEqual(patch.fill_login_field.call_count, 2)
 
 
 if __name__ == "__main__":

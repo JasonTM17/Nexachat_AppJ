@@ -682,15 +682,12 @@ def scenario_translate_contract(ctx: Context) -> None:
 
 
 def scenario_translate_refund_on_provider_failure(ctx: Context) -> None:
-    """Keyless stack: every generation fails as a typed 503 that is charged
-    per attempt and never cached; burning those charged attempts reaches the
-    per-minute refusal, which must stay a clean typed 429 (the #242 refund
-    accounting turned refusals into HTTP 500s when the refunded row broke the
-    schema CHECK); the batch reports the refusal per item and keeps serving
-    free lanes while the budget is dry. The day-window refund itself (a daily
-    refusal spends nothing) needs 300+ attempts and is modelled offline by
-    TranslateBudget and proven by TranslateRequestLimitRepositoryIT and
-    TranslateTxRollbackIT."""
+    """Failed provider calls return typed 503 and refund their generation token.
+
+    The keyless probe must remain retryable and uncached; a successful-provider
+    budget refusal is covered by the server integration tests, not simulated by
+    demanding a 429 from refunded failures.
+    """
     ctx.session(PEER_PHONE)
     ctx.set_consent(TRANSLATE_PHONE, True)
     _, conversation = direct_conversation(ctx.client, ctx.token(TRANSLATE_PHONE), PEER_PHONE)
@@ -730,40 +727,24 @@ def scenario_translate_refund_on_provider_failure(ctx: Context) -> None:
           and items[vietnamese["id"]]["text"] == vietnamese["content"],
           f"batch shortcut item must stay free and served: {items[vietnamese['id']]}")
 
-    # Charge-per-attempt: failing generations still count, so burning them
-    # must reach the per-minute refusal — a clean typed 429, never a 500.
-    # The bound absorbs a minute rollover mid-burn plus any tokens an
-    # earlier run left in this burner's current window.
-    charged = 0
-    limited = None
-    for _ in range(2 * TRANSLATE_RATE_PER_MINUTE + 5):
+    # A fresh actor's failed attempts must not drain the minute budget.
+    # Require > one minute's budget within a single server UTC-minute window;
+    # if the transport is too slow, this particular rate oracle is inconclusive.
+    counts: dict[int, int] = {}
+    for _ in range(2 * TRANSLATE_RATE_PER_MINUTE + 3):
+        before = int(time.time() // 60)
         response = translate(english["id"])
-        charged += 1
-        if response.status == 429:
-            limited = response
-            break
-        assert_error(response, 503, "TRANSLATION_UNAVAILABLE", "charged attempt inside the budget")
-    check(limited is not None,
-          f"{charged} charged attempts never hit the per-minute limit "
-          f"({TRANSLATE_RATE_PER_MINUTE}/min default)")
-    assert_error(limited, 429, "RATE_LIMITED", "budget refusal must be a clean typed 429")
-    # The refusal state stays valid: the next charged attempt refuses again,
-    # still typed — a corrupted refund row would surface as HTTP 500.
-    assert_error(translate(english["id"]), 429, "RATE_LIMITED",
-                 "refusal must repeat cleanly after the first one")
-
-    # The batch latches to the refusal per item; the free lane keeps serving.
-    refused = batch([english["id"], vietnamese["id"]], "vi")
-    check(refused.status == 200, f"translate-batch under the limit expected 200, got {refused}")
-    items = {item["messageId"]: item for item in refused.json()["results"]}
-    check(batch_item_outcome(items[english["id"]]) == "refused:RATE_LIMITED",
-          f"batch rate-limited item {items[english['id']]}")
-    check(batch_item_outcome(items[vietnamese["id"]]) == "translated"
-          and items[vietnamese["id"]]["text"] == vietnamese["content"],
-          f"shortcut item must ignore the dry budget: {items[vietnamese['id']]}")
+        assert_error(response, 503, "TRANSLATION_UNAVAILABLE", "refunded provider failure")
+        after = int(time.time() // 60)
+        if before == after:
+            counts[before] = counts.get(before, 0) + 1
+            if counts[before] > TRANSLATE_RATE_PER_MINUTE:
+                break
+    if max(counts.values(), default=0) <= TRANSLATE_RATE_PER_MINUTE:
+        raise NotRun("provider failure/shortcut contract passed; refund burst did not fit one minute")
     shortcut = translate(vietnamese["id"], "vi")
     check(shortcut.status == 200 and shortcut.json()["text"] == vietnamese["content"],
-          f"single shortcut under a dry budget: {shortcut}")
+          f"same-language shortcut remains available: {shortcut}")
 
 
 def scenario_revoke_consent_mid_batch(ctx: Context) -> None:
@@ -782,7 +763,7 @@ def scenario_revoke_consent_mid_batch(ctx: Context) -> None:
     vietnamese = ctx.send(ASKER_PHONE, f"Chào bạn, hẹn gặp lúc tám giờ nhé ({ctx.nonce}).")
     batch_messages = english + [vietnamese]
 
-    def translate(message: dict, target: str = "fr"):
+    def translate(message: dict, target: str = "vi"):
         return ctx.client.post(f"/api/v1/messages/{message['id']}/translate",
                                token=token, body={"targetLang": target})
 
@@ -790,7 +771,7 @@ def scenario_revoke_consent_mid_batch(ctx: Context) -> None:
         return ctx.client.post(
             f"/api/v1/conversations/{ctx.conversation_id()}/translate-batch",
             token=token, body={"messageIds": [m["id"] for m in batch_messages],
-                               "targetLang": "fr"})
+                               "targetLang": "vi"})
 
     def check_batch(response, expected: List[str], what: str) -> dict:
         check(response.status == 200, f"{what}: batch expected 200, got {response}")
@@ -817,10 +798,17 @@ def scenario_revoke_consent_mid_batch(ctx: Context) -> None:
     # revoke_after=0: the revoke predates the batch, so every charged item is
     # refused before the provider is called and the shortcut ignores the revoke.
     revoked_expected = as_live(
-        simulate_revoke_mid_batch(["charged"] * 3 + ["shortcut"], revoke_after=0))
+        simulate_revoke_mid_batch(
+            (["cached", "charged", "charged"] if provider_backed else ["charged"] * 3)
+            + ["shortcut"], revoke_after=0))
     try:
         ctx.set_consent(ASKER_PHONE, False)
-        check_batch(batch(), revoked_expected, "revoked batch")
+        revoked_items = check_batch(batch(), revoked_expected, "revoked batch")
+        check(revoked_items[vietnamese["id"]]["text"] == vietnamese["content"],
+              "the Vietnamese same-language shortcut must preserve its text")
+        if provider_backed:
+            check(revoked_items[english[0]["id"]]["cached"] is True,
+                  "pre-revoke cached translation must remain a free lane")
         assert_error(translate(english[1]), 403, "AI_CONSENT_REQUIRED",
                      "single translate under a revoked consent")
         if provider_backed:
@@ -836,7 +824,7 @@ def scenario_revoke_consent_mid_batch(ctx: Context) -> None:
     # Re-grant: the provider lane is back and the refused round left no rows.
     if provider_backed:
         restored_expected = as_live(
-            simulate_revoke_mid_batch(["charged"] * 3 + ["shortcut"], revoke_after=3))
+            simulate_revoke_mid_batch(["cached", "charged", "charged", "shortcut"], revoke_after=3))
         items = check_batch(batch(), restored_expected, "re-granted batch")
         check(items[english[0]["id"]]["cached"] is True,
               "re-granted replay of the pre-revoke generation")

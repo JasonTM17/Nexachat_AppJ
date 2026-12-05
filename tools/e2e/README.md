@@ -42,6 +42,15 @@ python tools/e2e/perf_e2e.py             # ~2 min: 550-message corpus + latency
 python tools/e2e/summary/summary_e2e.py    # AI summary API (fixture +849000003xx)
 ```
 
+The admin journey reports `admin_builtin_rule_disable_restore` separately because
+the scenario temporarily changes a server-wide alert rule. It runs only when
+you explicitly confirm a disposable loopback backend.
+
+```bash
+python tools/e2e/journeys/admin_streak_e2e.py --base-url http://127.0.0.1:8094 \
+    --only admin_builtin_rule_disable_restore --disposable-fixture
+```
+
 ### Call media E2E (real WebRTC)
 
 `calls/call_e2e.py` verifies the signaling contract only. `calls/call_media_e2e.py`
@@ -131,7 +140,7 @@ cap; author recall inside the window and `409 RECALL_WINDOW_EXPIRED` after it.
 
 The recall-after check waits `E2E_RECALL_WAIT_SECONDS` (default 70) and expects
 the server window to be shorter than that wait. A live run that proves the
-minimum window sets `NEXACHAT_MESSAGE_RECALL_WINDOW=PT1M`. Muted-conversation
+minimum window sets `NEXACHAT_MESSAGE_RECALL_WINDOW=PT1M`. Use that shortened window only for the features expiry test; run other journeys with the normal PT24H window on the isolated stack. For named local Compose projects, set `NEXACHAT_E2E_DB_CONTAINER` and `NEXACHAT_E2E_REMINDER_DB` to the actual fixture container/database before any reminder or offline DB operation. Muted-conversation
 push suppression has no HTTP hook: set `E2E_APP_CONTAINER` to the app container
 (the suite counts `MockFcmGateway: Recorded data push of type NEW_MESSAGE`
 lines; the server does not log the device label) or `E2E_PUSH_LOG_FILE` for
