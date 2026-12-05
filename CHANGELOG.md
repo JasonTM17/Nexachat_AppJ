@@ -6,6 +6,10 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.49] - 2026-12-05
+
+See [the release notes](docs/release-notes/v1.2.49.md).
+
 ## [1.2.48] - 2026-12-05
 
 See [the release notes](docs/release-notes/v1.2.48.md).
