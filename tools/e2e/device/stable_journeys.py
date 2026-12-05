@@ -8851,7 +8851,7 @@ def _dstack_apply_server_env(context: dict[str, Any], api: Any) -> Callable[[dic
                 "--spring.mail.properties.mail.smtp.starttls.required=false",
             ])
         try:
-            stack.start()
+            state = stack.start()
         except Exception:
             try:
                 stack.stop()

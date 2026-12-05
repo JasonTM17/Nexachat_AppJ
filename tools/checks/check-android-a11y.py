@@ -608,20 +608,21 @@ def scan_values_file(path: Path, res_dir: Path, resolver: DimenResolver) -> list
 
 def scan_repository(
     res_dir: Path,
-) -> tuple[list[Finding], DimenResolver]:
+) -> tuple[list[Finding], DimenResolver, list[str]]:
     """Scan all layout*/**/*.xml and res/values*/{dimens,styles,themes}.xml in res_dir."""
     resolver = DimenResolver(res_dir)
     all_findings: list[Finding] = []
+    layout_errors: list[str] = []
 
     # 1. Scan layouts
     for layout_path in sorted(res_dir.glob("layout*/**/*.xml")):
         rel = layout_path.relative_to(res_dir).as_posix()
         try:
             tree, line_map = parse_xml_file(layout_path)
-            findings = scan_layout_tree(tree, line_map, rel, resolver)
-            all_findings.extend(findings)
         except Exception as exc:
-            print(f"Error reading layout {layout_path}: {exc}", file=sys.stderr)
+            layout_errors.append(f"Error reading layout {layout_path}: {exc}")
+            continue
+        all_findings.extend(scan_layout_tree(tree, line_map, rel, resolver))
 
     # 2. Scan values*/{dimens,styles,themes}*.xml
     for values_path in sorted(res_dir.glob("values*/*.xml")):
@@ -630,7 +631,7 @@ def scan_repository(
             findings = scan_values_file(values_path, res_dir, resolver)
             all_findings.extend(findings)
 
-    return all_findings, resolver
+    return all_findings, resolver, layout_errors
 
 
 def format_table_report(
@@ -762,7 +763,10 @@ def main(argv: list[str] | None = None) -> int:
         print(f"Error: Android res directory not found at {args.res_dir}", file=sys.stderr)
         return 2
 
-    findings, _ = scan_repository(args.res_dir)
+    findings, _, layout_errors = scan_repository(args.res_dir)
+    if layout_errors:
+        print("\n".join(layout_errors), file=sys.stderr)
+        return 1
 
     if args.generate_baseline:
         baseline = Baseline.from_findings(findings)
