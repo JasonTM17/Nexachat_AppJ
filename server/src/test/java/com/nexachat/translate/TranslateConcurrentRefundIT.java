@@ -1,5 +1,6 @@
 package com.nexachat.translate;
 
+import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.Test;
 import org.springframework.dao.DataAccessException;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -34,7 +35,7 @@ class TranslateConcurrentRefundIT {
         try {
             var ds = new DriverManagerDataSource(url + "?currentSchema=" + schema, user, password);
             JdbcTemplate setup = new JdbcTemplate(ds);
-            setup.execute("CREATE TABLE users(id UUID PRIMARY KEY)");
+            setup.execute("CREATE TABLE users(id UUID PRIMARY KEY, phone VARCHAR(32) NOT NULL UNIQUE)");
             // Exact relevant schema and constraints from V37__message_translation.sql.
             setup.execute("""
                     CREATE TABLE translate_request_limits (
@@ -47,7 +48,8 @@ class TranslateConcurrentRefundIT {
                     """);
             UUID member = UUID.randomUUID();
             Instant start = Instant.parse("2026-12-05T00:00:00Z");
-            setup.update("INSERT INTO users(id) VALUES (?)", member);
+            setup.update("INSERT INTO users(id, phone) VALUES (?, ?)", member,
+                    ItPhoneRanges.nextPhone(TranslateConcurrentRefundIT.class));
             var original = new TranslateRequestLimitRepository(setup);
             assertThat(original.tryConsume(member, "MINUTE", start, 30, 1)).isTrue();
             assertThat(original.tryConsume(member, "MINUTE", start, 30, 1)).isTrue();
