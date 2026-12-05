@@ -17,6 +17,9 @@ public interface ComposerDraftDao {
     @Query("DELETE FROM composer_drafts WHERE conversationId = :conversationId")
     Completable delete(String conversationId);
 
+    @Query("DELETE FROM composer_drafts WHERE conversationId = :conversationId")
+    void deleteInTransaction(String conversationId);
+
     @Query("SELECT * FROM composer_drafts WHERE conversationId = :conversationId")
     Maybe<ComposerDraftEntity> byId(String conversationId);
 
