@@ -15,8 +15,8 @@ import java.util.UUID;
 /**
  * Per-member conversation mute and archive preferences.
  *
- * <p>Every operation loads the caller's own {@code conversation_members} row and
- * mutates only that row, so one member's preference can never be observed or
+ * <p>Every operation mutates only the caller's own {@code conversation_members}
+ * row, so one member's preference can never be observed or
  * changed by another member. AuthZ follows the codebase order: conversation
  * existence ({@code 404}) before membership ({@code 403}) before body validation
  * ({@code 400}), so a non-member cannot probe which bodies would be valid.
@@ -106,9 +106,7 @@ public class ConversationMuteArchiveService {
      */
     @Transactional
     public void archive(UUID userId, UUID conversationId) {
-        ConversationMember member = requireMember(conversationId, userId);
-        member.archive();
-        memberRepository.save(member);
+        changeArchiveFlag(conversationId, userId, true);
     }
 
     /**
@@ -118,9 +116,7 @@ public class ConversationMuteArchiveService {
      */
     @Transactional
     public void unarchive(UUID userId, UUID conversationId) {
-        ConversationMember member = requireMember(conversationId, userId);
-        member.unarchive();
-        memberRepository.save(member);
+        changeArchiveFlag(conversationId, userId, false);
     }
 
     /**
@@ -143,15 +139,26 @@ public class ConversationMuteArchiveService {
         memberRepository.save(member);
     }
 
+    private void changeArchiveFlag(UUID conversationId, UUID userId, boolean archived) {
+        requireConversation(conversationId);
+        if (memberRepository.updateArchived(conversationId, userId, archived) != 1) {
+            throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
+        }
+    }
+
     /**
      * Loads the caller's membership row, enforcing the 404-before-403 order.
      */
     private ConversationMember requireMember(UUID conversationId, UUID userId) {
-        if (!conversationRepository.existsById(conversationId)) {
-            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
-        }
+        requireConversation(conversationId);
         return memberRepository.findByConversation_IdAndUser_Id(conversationId, userId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
+    }
+
+    private void requireConversation(UUID conversationId) {
+        if (!conversationRepository.existsById(conversationId)) {
+            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
+        }
     }
 }

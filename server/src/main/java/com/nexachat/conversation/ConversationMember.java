@@ -14,7 +14,6 @@ import jakarta.persistence.PostLoad;
 import jakarta.persistence.PostPersist;
 import jakarta.persistence.Table;
 import jakarta.persistence.Transient;
-import org.hibernate.annotations.DynamicUpdate;
 import org.hibernate.annotations.Generated;
 import org.hibernate.generator.EventType;
 import org.springframework.data.domain.Persistable;
@@ -34,8 +33,6 @@ import java.time.Instant;
  * of merge's phantom SELECT-then-insert.
  */
 @Entity
-// Preference/role writes must not overwrite concurrent read/delivery watermark updates.
-@DynamicUpdate
 @Table(name = "conversation_members")
 @IdClass(ConversationMemberId.class)
 public class ConversationMember implements Persistable<ConversationMemberId> {

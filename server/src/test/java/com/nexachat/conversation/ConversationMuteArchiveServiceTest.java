@@ -216,34 +216,47 @@ class ConversationMuteArchiveServiceTest {
     // --------------------------------------------------------------- archive
 
     @Test
-    void archive_setsFlagAndSaves() {
-        givenMember();
+    void archive_updatesOnlyArchiveFlag() {
+        givenConversationExists();
+        when(memberRepository.updateArchived(conversationId, userId, true)).thenReturn(1);
 
         service.archive(userId, conversationId);
 
-        verify(memberRepository).save(ArgumentMatchers.argThat(member ->
-                member.isArchived()));
+        verify(memberRepository).updateArchived(conversationId, userId, true);
+        verify(memberRepository, never()).save(any());
     }
 
     @Test
-    void unarchive_clearsFlagAndSaves() {
-        givenMember();
+    void unarchive_updatesOnlyArchiveFlag() {
+        givenConversationExists();
+        when(memberRepository.updateArchived(conversationId, userId, false)).thenReturn(1);
 
         service.unarchive(userId, conversationId);
 
-        verify(memberRepository).save(ArgumentMatchers.argThat(member ->
-                !member.isArchived()));
+        verify(memberRepository).updateArchived(conversationId, userId, false);
+        verify(memberRepository, never()).save(any());
     }
 
     @Test
     void archive_repeatedCallKeepsFlagAndSucceeds() {
-        givenMember();
+        givenConversationExists();
+        when(memberRepository.updateArchived(conversationId, userId, true)).thenReturn(1);
 
         service.archive(userId, conversationId);
         service.archive(userId, conversationId);
 
-        verify(memberRepository, times(2)).save(ArgumentMatchers.argThat(member ->
-                member.isArchived()));
+        verify(memberRepository, times(2)).updateArchived(conversationId, userId, true);
+    }
+
+    @Test
+    void archive_unknownConversation_throwsNotFoundWithoutUpdate() {
+        when(conversationRepository.existsById(conversationId)).thenReturn(false);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> service.archive(userId, conversationId));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.CONVERSATION_NOT_FOUND);
+        verify(memberRepository, never()).updateArchived(conversationId, userId, true);
     }
 
     // ------------------------------------------------------------------ authZ
@@ -278,8 +291,7 @@ class ConversationMuteArchiveServiceTest {
     @Test
     void archive_nonMember_throwsNotMember() {
         givenConversationExists();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.empty());
+        when(memberRepository.updateArchived(conversationId, userId, true)).thenReturn(0);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> service.archive(userId, conversationId));
@@ -303,8 +315,7 @@ class ConversationMuteArchiveServiceTest {
     @Test
     void unarchive_nonMember_throwsNotMember() {
         givenConversationExists();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.empty());
+        when(memberRepository.updateArchived(conversationId, userId, false)).thenReturn(0);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> service.unarchive(userId, conversationId));

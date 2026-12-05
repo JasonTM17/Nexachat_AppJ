@@ -68,6 +68,21 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
                              @Param("userId") UUID userId,
                              @Param("seq") long seq);
 
+    /**
+     * Writes only the archive flag so an overlapping read/delivery receipt (or
+     * another preference) cannot be reverted by a stale membership snapshot.
+     *
+     * @return 1 for an existing member (including an identical replay), 0 otherwise
+     */
+    @Modifying
+    @Query("""
+            UPDATE ConversationMember m SET m.archived = :archived
+            WHERE m.conversation.id = :conversationId AND m.user.id = :userId
+            """)
+    int updateArchived(@Param("conversationId") UUID conversationId,
+                       @Param("userId") UUID userId,
+                       @Param("archived") boolean archived);
+
     /** Read back the persisted monotonic watermark for the post-commit event. */
     @Query("SELECT m.lastReadSeq FROM ConversationMember m "
             + "WHERE m.conversation.id = :conversationId AND m.user.id = :userId")
