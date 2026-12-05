@@ -14,11 +14,13 @@ import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -105,6 +107,45 @@ class DisappearingMessagePurgerTest {
                 .isEqualTo(1);
         verify(messageService, times(DisappearingMessagePurger.MAX_CONSECUTIVE_FAILURES + 1))
                 .expireMessage(poisonId);
+    }
+
+    @Test
+    void mixedParkedAndHealthyPageKeepsExpiryOrderAndAttemptBudget() {
+        UUID secondHealthyId = UUID.randomUUID();
+        UUID thirdHealthyId = UUID.randomUUID();
+        UUID fourthHealthyId = UUID.randomUUID();
+        properties.setBatchSize(2);
+        List<UUID> due = new ArrayList<>(List.of(poisonId));
+
+        // Model the repository's real offset paging over live expired rows.
+        // Every successful expiry removes its row from subsequent page reads.
+        when(messageRepository.findExpiredIds(any(Instant.class), any(PageRequest.class)))
+                .thenAnswer(inv -> {
+                    PageRequest page = inv.getArgument(1);
+                    return due.stream().skip(page.getOffset()).limit(page.getPageSize()).toList();
+                });
+        when(messageService.expireMessage(any(UUID.class))).thenAnswer(inv -> {
+            UUID id = inv.getArgument(0);
+            if (id.equals(poisonId)) {
+                throw new IllegalStateException("corrupted cascade");
+            }
+            return due.remove(id);
+        });
+
+        for (int attempt = 0; attempt < DisappearingMessagePurger.MAX_CONSECUTIVE_FAILURES; attempt++) {
+            assertThat(purger.purgeBatch()).isZero();
+        }
+        // Other messages become due while the poison row is parked.
+        due.addAll(List.of(healthyId, secondHealthyId, thirdHealthyId, fourthHealthyId));
+
+        assertThat(purger.purgeBatch()).isEqualTo(2);
+        assertThat(due).containsExactly(poisonId, thirdHealthyId, fourthHealthyId);
+        verify(messageService, times(DisappearingMessagePurger.MAX_CONSECUTIVE_FAILURES))
+                .expireMessage(poisonId);
+        verify(messageService).expireMessage(healthyId);
+        verify(messageService).expireMessage(secondHealthyId);
+        verify(messageService, never()).expireMessage(thirdHealthyId);
+        verify(messageService, never()).expireMessage(fourthHealthyId);
     }
 
     /** A clock the test moves by hand across the park horizon. */
