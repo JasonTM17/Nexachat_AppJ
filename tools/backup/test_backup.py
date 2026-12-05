@@ -6,6 +6,7 @@ import io
 import json
 import logging
 import os
+import sqlite3
 import subprocess
 import sys
 import tempfile
@@ -439,6 +440,67 @@ class BackupCaptureTest(unittest.TestCase):
             restored.mkdir()
             restore.restore_objects(output, data, restored)
             self.assertEqual((restored / key).read_bytes(), payload_bytes)
+
+    def test_feed_image_and_video_are_inventoried_and_restored(self) -> None:
+        media = {
+            "feed/11111111-1111-1111-1111-111111111111.png": ("image/png", b"feed image"),
+            "feed/22222222-2222-2222-2222-222222222222.mp4": ("video/mp4", b"feed video"),
+        }
+        inventory = sqlite3.connect(":memory:")
+        self.addCleanup(inventory.close)
+        inventory.executescript(
+            """
+            CREATE TABLE message_attachments (storage_key TEXT);
+            CREATE TABLE users (avatar_url TEXT);
+            CREATE TABLE conversations (avatar_url TEXT);
+            CREATE TABLE public_images (storage_key TEXT, mime_type TEXT);
+            """
+        )
+        inventory.executemany(
+            "INSERT INTO public_images (storage_key, mime_type) VALUES (?, ?)",
+            [(key, mime_type) for key, (mime_type, _) in media.items()],
+        )
+
+        def query_inventory(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
+            # Execute the SELECT inside PostgreSQL's COPY wrapper against the fixture.
+            select = argv[-1].strip().removeprefix("COPY (").removesuffix(") TO STDOUT;")
+            stdout = "".join(f"{key}\n" for (key,) in inventory.execute(select))
+            return subprocess.CompletedProcess(argv, 0, stdout=stdout)
+
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "backup"
+            storage = Path(tmp) / "uploads"
+            restored = Path(tmp) / "restored"
+            (storage / "feed").mkdir(parents=True)
+            for key, (_, content) in media.items():
+                (storage / key).write_bytes(content)
+
+            with (
+                mock.patch.dict(os.environ, _backup_env(storage)),
+                mock.patch.object(backup, "active_writers", return_value=0),
+                mock.patch.object(backup, "run_pg_dump", side_effect=_successful_dump),
+                mock.patch.object(backup.subprocess, "run", side_effect=query_inventory),
+            ):
+                backup.run_backup("fixture", output, quiesced=True)
+
+            manifest_file = manifest.manifest_path(output)
+            data = manifest.load_manifest(manifest_file)
+            self.assertEqual(set(data["objects"]), set(media))
+            self.assertEqual(data["reconciliation"], {"referenced": 2, "present": 2, "missing": []})
+
+            with (
+                mock.patch.dict(os.environ, {
+                    "RESTORE_DB_USER": "nexachat",
+                    "RESTORE_STORAGE_ROOT": str(restored),
+                }),
+                mock.patch.object(restore, "assert_empty_database"),
+                mock.patch.object(restore, "restore_database"),
+            ):
+                restore.run_restore(
+                    manifest_file, "nexachat_restore_fixture", require_empty=False, verify_only=False
+                )
+            for key, (_, content) in media.items():
+                self.assertEqual((restored / key).read_bytes(), content)
 
     def test_unresolved_local_reference_fails_inventory(self) -> None:
         db = {
