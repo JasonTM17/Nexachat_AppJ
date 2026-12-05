@@ -1,5 +1,7 @@
 package com.nexachat.translate;
 
+import java.util.function.BooleanSupplier;
+
 /**
  * Provider boundary for the translate path — the only seam tests mock.
  * Implementations own tier ordering (primary cloud, configured fallback,
@@ -9,13 +11,13 @@ package com.nexachat.translate;
 public interface TranslationProvider {
 
     /**
-     * Runs one translate completion.
+     * Runs one translate completion, checking permission before every outbound request.
      *
      * @return the raw completion plus the model/provider label that produced it
      * @throws TranslationUnavailableException when no configured tier produced
      *         a usable completion (timeouts, HTTP failures, disabled LLM)
      */
-    ProviderCompletion translate(TranslationPrompt prompt);
+    ProviderCompletion translate(TranslationPrompt prompt, BooleanSupplier outboundAllowed);
 
     /**
      * The completion text plus provenance. {@code provider} is the stable

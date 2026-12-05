@@ -14,8 +14,8 @@ import java.util.UUID;
 
 /**
  * Read-through cache for generated translations (V37). The key folds in the
- * message's sync revision and the caller's glossary hash, so edits and
- * glossary changes make old rows unreachable without a backfill; the
+ * message's sync revision and the caller's prompt scope, so message edits
+ * and scope changes make old rows unreachable without a backfill. The
  * invalidation listener still deletes eagerly on edit/recall so recalled
  * text never lingers in the cache.
  */
@@ -39,7 +39,7 @@ public class TranslationCacheRepository {
     }
 
     public Optional<CacheEntry> find(UUID messageId, long changeVersion,
-                                     String targetLang, String glossaryHash) {
+                                     String targetLang, String scopeHash) {
         List<CacheEntry> entries = jdbcTemplate.query(
                 HIT_SQL,
                 (rs, rowNum) -> new CacheEntry(
@@ -47,7 +47,7 @@ public class TranslationCacheRepository {
                         rs.getString("source_lang"),
                         rs.getString("model"),
                         rs.getString("provider")),
-                messageId, changeVersion, targetLang, glossaryHash);
+                messageId, changeVersion, targetLang, scopeHash);
         return entries.stream().findFirst();
     }
 
@@ -66,7 +66,7 @@ public class TranslationCacheRepository {
      */
     @Transactional
     public boolean save(UUID messageId, long changeVersion, String targetLang,
-                        String glossaryHash, CacheEntry entry, Instant expiresAt,
+                        String scopeHash, CacheEntry entry, Instant expiresAt,
                         int maxLangsPerMessage) {
         int saved = jdbcTemplate.update("""
                 WITH source_message AS MATERIALIZED (
@@ -89,7 +89,7 @@ public class TranslationCacheRepository {
                               created_at = now(),
                               expires_at = EXCLUDED.expires_at
                 """,
-                messageId, changeVersion, targetLang, glossaryHash,
+                messageId, changeVersion, targetLang, scopeHash,
                 entry.sourceLang(), entry.translatedText(), entry.model(), entry.provider(),
                 OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC));
         if (saved == 0) {
