@@ -673,7 +673,7 @@ jobs:
 
   fixture013-build:
     name: Fixture 013 - build pinned local-endpoint APK
-    if: contains(github.event.head_commit.message, '[fixture013]') && !contains(github.event.head_commit.message, '[backend-contracts]') && !contains(github.event.head_commit.message, '[draft-cross]') && !contains(github.event.head_commit.message, '[group-integration]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[emulator003]') && github.run_attempt == 1
+    if: contains(github.event.head_commit.message, '[fixture013]') && !contains(github.event.head_commit.message, '[backend-contracts]') && !contains(github.event.head_commit.message, '[draft-cross]') && !contains(github.event.head_commit.message, '[group-integration]') && !contains(github.event.head_commit.message, '[groups12]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[emulator003]') && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 25
     permissions:
@@ -1273,3 +1273,87 @@ jobs:
           path: ${{ runner.temp }}/nexa-fixture013/
           retention-days: 7
           if-no-files-found: warn
+
+
+  groups12-live:
+    name: Groups 1-2 isolated live contracts (${{ matrix.mode }})
+    if: contains(github.event.head_commit.message, '[fixture013]') && contains(github.event.head_commit.message, '[groups12]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]') && github.run_attempt == 1
+    strategy:
+      fail-fast: false
+      matrix:
+        mode: [normal, short]
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    env:
+      NEXA_GROUP12_MODE: ${{ matrix.mode }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Retain exact audit harness in runner temp
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          cp tools/e2e/device/fixture013_stack.sh "$RUNNER_TEMP/groups12-stack.sh"
+          cp tools/e2e/device/groups12_live.py "$RUNNER_TEMP/groups12-live.py"
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: c73fe9b0535ce103bed653f4b0278bc27abe5d99
+      - name: Prove exact source and prepare test client
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = c73fe9b0535ce103bed653f4b0278bc27abe5d99
+          test "$(git rev-parse HEAD:android)" = b45779eeab0de3c56220619c6a3da90104601be4
+          test "$(git rev-parse HEAD:server)" = 7ee5b93ef7305e08d0faaf438e6eaec23d9192e0
+          mkdir -p "$RUNNER_TEMP/nexa-fixture013"
+          printf 'commit=%s\nandroid_tree=%s\nserver_tree=%s\nmode=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD:android)" "$(git rev-parse HEAD:server)" "$NEXA_GROUP12_MODE" > "$RUNNER_TEMP/nexa-fixture013/identity.txt"
+          python3 -m venv "$RUNNER_TEMP/groups12-venv"
+          "$RUNNER_TEMP/groups12-venv/bin/pip" install --disable-pip-version-check --timeout 20 --retries 2 websocket-client==1.9.2
+      - name: New disposable DB and API with explicit recall window
+        run: |
+          set -euo pipefail
+          bash "$RUNNER_TEMP/groups12-stack.sh" start-backend 2>&1 | tee "$RUNNER_TEMP/nexa-fixture013/startup.log"
+      - name: Execute real HTTP and attested SQL checks
+        run: |
+          set -euo pipefail
+          "$RUNNER_TEMP/groups12-venv/bin/python" "$RUNNER_TEMP/groups12-live.py"
+      - name: Destroy only owned disposable stack
+        if: always()
+        run: |
+          test -f "$RUNNER_TEMP/groups12-stack.sh"
+          bash "$RUNNER_TEMP/groups12-stack.sh" cleanup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: nexa-groups12-${{ matrix.mode }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-fixture013/
+          retention-days: 7
+          if-no-files-found: error
+
+  groups12-readiness:
+    name: ID451 read-only production readiness diagnostic
+    if: contains(github.event.head_commit.message, '[fixture013]') && contains(github.event.head_commit.message, '[groups12]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]') && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 3
+    steps:
+      - name: Three bounded GETs of public readiness, no issue updates or secrets
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nexa-readiness"
+          bad=0
+          for attempt in 1 2 3; do
+            rc=0
+            metrics=$(curl -sS -o /dev/null --connect-timeout 8 --max-time 25 -w '%{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' https://api.nexachat.io.vn/actuator/health/readiness) || rc=$?
+            printf 'attempt=%s curl_exit=%s http_dns_connect_tls_ttfb_total=%s\n' "$attempt" "$rc" "$metrics" | tee -a "$RUNNER_TEMP/nexa-readiness/probes.log"
+            if [[ "$rc" != 0 || "${metrics%% *}" != 200 ]]; then bad=1; fi
+            if [[ "$attempt" != 3 ]]; then sleep 5; fi
+          done
+          exit "$bad"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: nexa-groups12-readiness-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-readiness/
+          retention-days: 7
+          if-no-files-found: error

@@ -50,11 +50,23 @@ mkdir -m 700 "$root"
 trap 'echo "TERMINATION_TAG=BLOCKED_ENVIRONMENT step=fixture-start line=$LINENO" >&2' ERR
 # Exact original Compose file, only loopback bind changes. Never source .env.
 python3 - "$GITHUB_WORKSPACE/docker-compose.yml" "$root" <<'PY'
-import pathlib,sys,secrets,base64
+import pathlib,sys,secrets,base64,os,uuid
 src=pathlib.Path(sys.argv[1]).read_text(); out=pathlib.Path(sys.argv[2]);
 for old,new in [('"5433:5432"','"127.0.0.1:5433:5432"'),('"8080:8080"','"127.0.0.1:8080:8080"')]:
     if src.count(old)!=1: raise SystemExit('unexpected Compose port layout')
     src=src.replace(old,new)
+mode=os.environ.get('NEXA_GROUP12_MODE','')
+if mode:
+    assert mode in ('normal','short')
+    fixture_id=str(uuid.uuid4())
+    window='PT24H' if mode=='normal' else 'PT1M'
+    anchor='\n  db:\n'
+    assert src.count(anchor)==1
+    src=src.replace(anchor, anchor+'    labels:\n      io.nexachat.e2e.fixture: "'+fixture_id+'"\n      io.nexachat.e2e.db: "nexachat"\n')
+    anchor='      SPRING_PROFILES_ACTIVE: prod,json-logs\n'
+    assert src.count(anchor)==1
+    src=src.replace(anchor, anchor+'      NEXACHAT_MESSAGE_RECALL_WINDOW: "'+window+'"\n      NEXACHAT_ADMIN_PHONES: "+84900000890"\n')
+    (out/'fixture-id').write_text(fixture_id)
 (out/'compose.yml').write_text(src)
 values={'DATABASE_URL':'jdbc:postgresql://db:5432/nexachat','DATABASE_USER':'nexachat',
 'DATABASE_PASSWORD':secrets.token_hex(24),'JWT_SECRET':secrets.token_hex(48),
@@ -82,6 +94,17 @@ for k in ('FCM_ENABLED','FIREBASE_REALTIME_ENABLED','FIREBASE_CALL_STATUS_ENABLE
     assert app[k]=='false', k
 for k in ('FCM_SERVICE_ACCOUNT_JSON','NEXACHAT_STORAGE_S3_ACCESS_KEY_ID','NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY','NEXACHAT_SUMMARY_LLM_API_KEY','NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY','MAIL_SMTP_USERNAME','MAIL_SMTP_PASSWORD','RESEND_API_KEY','NEXACHAT_MAIL_PROVIDER'):
     assert not app.get(k), k
+import os,pathlib
+mode=os.environ.get('NEXA_GROUP12_MODE','')
+if mode:
+    root=pathlib.Path(sys.argv[1]).parent
+    window='PT24H' if mode=='normal' else 'PT1M'
+    labels=services['db']['labels']
+    assert labels['io.nexachat.e2e.fixture']==(root/'fixture-id').read_text()
+    assert labels['io.nexachat.e2e.db']=='nexachat'
+    assert app['NEXACHAT_MESSAGE_RECALL_WINDOW']==window
+    assert app['NEXACHAT_ADMIN_PHONES']=='+84900000890'
+    print('ISOLATED_RECALL_WINDOW='+window)
 print('DISPOSABLE_COMPOSE_CONFIG_VERIFIED')
 PY
 # Prepare API36 first only for the device lane.
@@ -116,6 +139,12 @@ timeout --kill-after=5s 60s "${C[@]}" exec -T db psql -v ON_ERROR_STOP=1 -U nexa
 count=$(timeout 15s "${C[@]}" exec -T db psql -At -U nexachat -d nexachat -c "SELECT count(*) FROM users WHERE phone IN ('+84900000001','+84900000002','+84900000003','+84900000004')")
 [[ "$count" == 4 ]]
 echo DISPOSABLE_BACKEND_READY_SEEDED_4
+if [[ -n "${NEXA_GROUP12_MODE:-}" ]]; then
+  fixture_id=$(cat "$root/fixture-id")
+  container=$(timeout 15s "${C[@]}" ps -q db)
+  [[ "$fixture_id" =~ ^[a-f0-9-]{36}$ && "$container" =~ ^[a-f0-9]{64}$ ]]
+  printf 'NEXACHAT_E2E_FIXTURE_ID=%s\nNEXACHAT_E2E_DB_CONTAINER=%s\nNEXACHAT_E2E_DB_NAME=nexachat\n' "$fixture_id" "$container" >> "$GITHUB_ENV"
+fi
 if [[ "$mode" == start-backend ]]; then
   echo TERMINATION_TAG=FIXTURE_BACKEND_READY
   exit 0
