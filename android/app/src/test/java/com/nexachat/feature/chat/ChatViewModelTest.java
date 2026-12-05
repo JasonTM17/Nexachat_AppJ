@@ -8,6 +8,7 @@ import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.common.Unit;
 import com.nexachat.core.crypto.KeysetTrustStore;
+import com.nexachat.core.media.EncryptedAttachmentStore;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessagePageDto;
@@ -758,6 +759,48 @@ public final class ChatViewModelTest {
         assertEquals(PendingAttachment.PendingState.FAILED,
                 state().getPendingAttachments().get(0).getState());
         verify(messageRepository, never()).send(anyString(), any(), any(), anyString(), any());
+    }
+
+    @Test
+    public void oversizedAttachmentCannotRestageTheSameFileAndCanBeRemoved() {
+        when(messageRepository.queueAttachment(anyString(), any(), nullable(Long.class),
+                nullable(String.class), any()))
+                .thenReturn(Completable.error(new EncryptedAttachmentStore.OversizeException()));
+
+        viewModel.onInputChange("Keep this draft");
+        viewModel.sendAttachments(List.of(uri));
+        String localId = state().getPendingAttachments().get(0).getLocalId();
+        viewModel.retryPendingAttachment(localId);
+
+        verify(messageRepository, times(1)).queueAttachment(eq(CONVERSATION_ID), eq(uri),
+                eq(null), eq(null), any(AttachmentSendTicket.class));
+        PendingAttachment row = state().getPendingAttachments().get(0);
+        assertEquals(localId, row.getLocalId());
+        assertEquals(new ApiError.Unknown(AttachmentRepository.ERROR_TOO_LARGE), row.getError());
+        viewModel.removePendingAttachment(localId);
+        assertTrue(state().getPendingAttachments().isEmpty());
+        assertEquals("Keep this draft", state().getInput());
+    }
+
+    @Test
+    public void aTemporaryAttachmentFailureCanRetryTheSameFileWithItsOriginalReply() {
+        when(messageRepository.queueAttachment(anyString(), any(), nullable(Long.class),
+                nullable(String.class), any()))
+                .thenReturn(Completable.error(new java.io.IOException("temporarily unreadable")))
+                .thenReturn(Completable.complete());
+        viewModel.setReplyTarget(message("m-5", 5L, false));
+        viewModel.onInputChange("Keep this draft");
+        Long durationMs = 3_200L;
+
+        viewModel.sendAttachments(List.of(uri), durationMs);
+        PendingAttachment row = state().getPendingAttachments().get(0);
+        assertTrue(row.getError() instanceof ApiError.Network);
+        viewModel.retryPendingAttachment(row.getLocalId());
+
+        verify(messageRepository, times(2)).queueAttachment(eq(CONVERSATION_ID), eq(uri),
+                eq(durationMs), eq("m-5"), any(AttachmentSendTicket.class));
+        assertTrue(state().getPendingAttachments().isEmpty());
+        assertEquals("Keep this draft", state().getInput());
     }
 
     @Test

@@ -1,7 +1,7 @@
 import { createSocialClient, fetchSocialConfig, SocialApiError, SocialSessionError } from './social-client.js';
 import { initSocialNotes } from './social-notes.js';
 import { initShortVideos, shortVideo } from './social-short-videos.js';
-import { initSocialAuth } from './social-auth.js';
+import { authRetryAfterSeconds, initSocialAuth } from './social-auth.js';
 import { initSocialAccount } from './social-account.js';
 import { initSocialChat } from './social-chat.js';
 import {
@@ -30,6 +30,10 @@ const TEXT = {
     signinButton: 'Đăng nhập',
     signingIn: 'Đang đăng nhập…',
     signinFailed: 'Không đăng nhập được. Kiểm tra thông tin đăng nhập rồi thử lại.',
+    signInConnection: 'Chưa kết nối được với NexaChat. Kiểm tra mạng rồi thử lại.',
+    signInUnavailable: 'Hiện chưa đăng nhập được. Hãy thử lại sau.',
+    signInRateLimited: 'Bạn đã thử đăng nhập quá nhiều lần. Hãy thử lại sau.',
+    signInWait: 'Bạn đã thử đăng nhập quá nhiều lần. Hãy thử lại sau {seconds} giây.',
     signInLocked: 'Tài khoản tạm khóa đăng nhập do thử sai nhiều lần. Vui lòng thử lại sau.',
     accountSuspended: 'Tài khoản này đang bị tạm khóa.',
     resetSuccess: 'Đã đặt lại mật khẩu. Hãy đăng nhập bằng mật khẩu mới.',
@@ -60,7 +64,7 @@ const TEXT = {
     loadVideo: 'Tải video',
     videoLoading: 'Đang tải video…',
     videoUnavailable: 'Không tải được video.',
-    videoPlaybackFailed: 'Không phát được video này. Thử lại hoặc dùng MP4 H.264.',
+    videoPlaybackFailed: 'Chưa phát được video này. Hãy thử lại.',
     retryVideo: 'Thử lại',
     videoAlt: 'Video của bài viết',
     postButton: 'Đăng bài',
@@ -96,7 +100,11 @@ const TEXT = {
     commentPlaceholder: 'Viết bình luận…',
     commentButton: 'Gửi bình luận',
     commenting: 'Đang gửi…',
+    commentPosted: 'Đã đăng bình luận.',
     commentFailed: 'Không gửi được bình luận.',
+    commentUnconfirmed: 'Chưa xác nhận được bình luận. Hãy thử gửi lại.',
+    commentRateLimited: 'Bạn đã gửi quá nhiều bình luận. Hãy thử lại sau.',
+    commentUnconfirmedRateLimited: 'Chưa xác nhận được bình luận. Hãy chờ rồi thử gửi lại.',
     commentValidation: 'Viết bình luận trước khi gửi.',
     commentTooLong: 'Bình luận không được vượt quá 500 ký tự.',
     react: 'Thả tim',
@@ -178,6 +186,10 @@ const TEXT = {
     signinButton: 'Sign in',
     signingIn: 'Signing in…',
     signinFailed: 'Could not sign in. Check the account details and try again.',
+    signInConnection: 'Could not connect to NexaChat. Check your internet connection and try again.',
+    signInUnavailable: 'Sign-in is currently unavailable. Try again later.',
+    signInRateLimited: 'Too many sign-in attempts. Try again later.',
+    signInWait: 'Too many sign-in attempts. Try again in {seconds} seconds.',
     signInLocked: 'Sign-in is temporarily locked after too many attempts. Try again later.',
     accountSuspended: 'This account is suspended.',
     resetSuccess: 'Password updated. Sign in with your new password.',
@@ -208,7 +220,7 @@ const TEXT = {
     loadVideo: 'Load video',
     videoLoading: 'Loading video…',
     videoUnavailable: 'Could not load the video.',
-    videoPlaybackFailed: 'This video could not play. Try again or use an H.264 MP4.',
+    videoPlaybackFailed: 'Could not play this video. Try again.',
     retryVideo: 'Retry',
     videoAlt: 'Post video',
     postButton: 'Post',
@@ -244,7 +256,11 @@ const TEXT = {
     commentPlaceholder: 'Write a comment…',
     commentButton: 'Send comment',
     commenting: 'Sending…',
+    commentPosted: 'Comment posted.',
     commentFailed: 'Could not send the comment.',
+    commentUnconfirmed: 'Could not confirm your comment. Try sending it again.',
+    commentRateLimited: 'You sent too many comments. Try again later.',
+    commentUnconfirmedRateLimited: 'Could not confirm your comment. Wait before trying again.',
     commentValidation: 'Write a comment before sending.',
     commentTooLong: 'Comment cannot exceed 500 characters.',
     react: 'Add heart',
@@ -344,6 +360,7 @@ let authorFilter = null;
 let focusedPostId = null;
 let pendingHashPostId = null;
 let commentsState = new Map();
+let commentCountSequence = 0;
 let commentDrafts = new Map();
 let cardStatuses = new Map();
 let commentFormStatuses = new Map();
@@ -386,12 +403,16 @@ function t(key, values = {}) {
   return value;
 }
 
-function setStatus(element, key, info = false) {
+function setStatus(element, key, info = false, values = {}) {
   if (!element) {
     return;
   }
+  element.removeAttribute('data-auth-status-key');
+  element.removeAttribute('data-auth-status-values');
   element.dataset.statusKey = key || '';
-  element.textContent = key ? t(key) : '';
+  if (Object.keys(values).length) element.dataset.statusValues = JSON.stringify(values);
+  else element.removeAttribute('data-status-values');
+  element.textContent = key ? t(key, values) : '';
   element.classList.toggle('info', info);
 }
 
@@ -694,7 +715,8 @@ function applyLanguage() {
   socialChat?.setLanguage(lang);
   for (const node of env.document.querySelectorAll('[data-status-key]')) {
     const key = node.dataset.statusKey;
-    node.textContent = key ? t(key) : '';
+    const values = node.dataset.statusValues ? JSON.parse(node.dataset.statusValues) : {};
+    node.textContent = key ? t(key, values) : '';
   }
   if (els.postBody) {
     els.postBody.placeholder = t('composerPlaceholder');
@@ -1364,10 +1386,10 @@ async function handleError(error, fallbackKey, statusElement, options = {}) {
   setStatus(statusElement, fallbackKey);
 }
 
-async function handleCardError(error, fallbackKey, postId, statusSetter = setCardStatus) {
+async function handleCardError(error, fallbackKey, postId) {
   await handleError(error, fallbackKey, els.feedStatus);
   if (account && surfaceState === 'enabled') {
-    statusSetter(postId, els.feedStatus.dataset.statusKey || fallbackKey, els.feedStatus.classList.contains('info'));
+    setCardStatus(postId, els.feedStatus.dataset.statusKey || fallbackKey, els.feedStatus.classList.contains('info'));
   }
 }
 
@@ -1432,6 +1454,7 @@ async function loadFeed(reset) {
   }
   const epoch = uiEpoch;
   const seq = ++feedRequestSeq;
+  const countSequence = ++commentCountSequence;
   feedLoading = true;
   if (reset) {
     nextCursor = null;
@@ -1453,8 +1476,13 @@ async function loadFeed(reset) {
       throw new SocialApiError(404, null);
     }
     const items = Array.isArray(page.items) ? page.items.filter((post) =>
-      featureConfig?.shortVideosVisible !== false || !shortVideo(post)) : [];
-    posts = reset ? items : posts.concat(items.filter((item) => !posts.some((post) => post.id === item.id)));
+      (featureConfig?.shortVideosVisible !== false || !shortVideo(post))
+      && (reset || !posts.some((current) => current.id === post.id))) : [];
+    for (const post of items) {
+      // A Feed request already in flight can predate an acknowledged mutation.
+      acceptCommentCount(post, countSequence);
+    }
+    posts = reset ? items : posts.concat(items);
     nextCursor = page.nextCursor || null;
     pruneMedia();
     reconcileFeed();
@@ -1534,6 +1562,9 @@ function findCardForPost(postId) {
 
 async function openShortVideoPost(postId) {
   const epoch = uiEpoch;
+  if (activeWorkspaceView === 'chat') {
+    socialChat?.setActiveView('feed');
+  }
   if (searchDebounceTimer) {
     clearTimeout(searchDebounceTimer);
     searchDebounceTimer = null;
@@ -1542,7 +1573,7 @@ async function openShortVideoPost(postId) {
   clearFeedRows();
   renderAuthorFilterChip();
   await loadFeed(true);
-  if (!account || epoch !== uiEpoch || focusedPostId !== postId) return;
+  if (!account || epoch !== uiEpoch || focusedPostId !== postId || activeWorkspaceView !== 'feed') return;
   const card = findCardForPost(postId);
   card?.scrollIntoView({ block: 'start' });
   card?.querySelector('button')?.focus({ preventScroll: true });
@@ -2106,14 +2137,57 @@ function commentLabel(post) {
 
 function commentState(postId) {
   if (!commentsState.has(postId)) {
-    commentsState.set(postId, { open: false, loaded: false, loading: false, items: [], nextCursor: null, error: '' });
+    commentsState.set(postId, {
+      open: false, loaded: false, loading: false, items: [], confirmed: new Map(), nextCursor: null, error: '',
+      deletedDuringLoad: null, count: null,
+    });
   }
   return commentsState.get(postId);
 }
 
+function acceptCommentCount(post, sequence, value = post.commentCount) {
+  const state = commentsState.get(post.id);
+  if (state?.count && state.count.sequence > sequence) {
+    post.commentCount = state.count.value;
+    return;
+  }
+  post.commentCount = value;
+  if (state) state.count = { sequence, value };
+}
+
+function syncCommentCountAfterMutation(post, state, previousCount, delta) {
+  const current = posts.find((item) => item.id === post.id) || post;
+  const canAdjust = current === post && state.count === previousCount.snapshot && post.commentCount === previousCount.value;
+  const change = canAdjust ? delta : 0;
+  const count = Math.max((current.commentCount || 0) + change, state.items.length + state.confirmed.size);
+  const sequence = ++commentCountSequence;
+  acceptCommentCount(current, sequence, count);
+  const card = findCardForPost(current.id);
+  if (card) syncPostCard(card, current);
+  void reconcileCommentCount(current.id, state, sequence);
+}
+
+async function reconcileCommentCount(postId, state, sequence) {
+  const epoch = uiEpoch;
+  try {
+    const fresh = await client.request(`/posts/${encodeURIComponent(postId)}`);
+    if (epoch !== uiEpoch || !account || commentsState.get(postId) !== state || state.count?.sequence !== sequence
+        || fresh?.id !== postId || !Number.isInteger(fresh.commentCount) || fresh.commentCount < 0) return;
+    const current = posts.find((post) => post.id === postId);
+    if (!current) return;
+    acceptCommentCount(current, sequence, fresh.commentCount);
+    const card = findCardForPost(postId);
+    if (card) syncPostCard(card, current);
+  } catch {
+    // A metadata read does not change whether the write was acknowledged.
+  }
+}
+
 function commentDraft(postId) {
   if (!commentDrafts.has(postId)) {
-    commentDrafts.set(postId, { body: '', submittedBody: null, clientCommentId: env.crypto.randomUUID(), sending: false });
+    commentDrafts.set(postId, {
+      body: '', submittedBody: null, clientCommentId: env.crypto.randomUUID(), sending: false, unconfirmed: false,
+    });
   }
   return commentDrafts.get(postId);
 }
@@ -2197,11 +2271,13 @@ async function loadComments(post, reset) {
     return;
   }
   const epoch = uiEpoch;
+  const deletedDuringLoad = new Set();
   state.loading = true;
+  state.deletedDuringLoad = deletedDuringLoad;
   state.error = '';
   const cardBefore = findCardForPost(post.id);
   if (cardBefore) {
-    syncCommentsRegion(cardBefore.querySelector('.comments-region'), post);
+    syncCommentsRegion(cardBefore.querySelector('.comments-region'), cardBefore._post);
   }
   try {
     const cursor = reset ? null : state.nextCursor;
@@ -2210,8 +2286,9 @@ async function loadComments(post, reset) {
     if (epoch !== uiEpoch || !account) {
       return;
     }
-    const items = Array.isArray(page.items) ? page.items : [];
+    const items = Array.isArray(page.items) ? page.items.filter((item) => !deletedDuringLoad.has(item.id)) : [];
     state.items = reset ? items : state.items.concat(items.filter((item) => !state.items.some((comment) => comment.id === item.id)));
+    items.forEach((item) => state.confirmed.delete(item.id));
     state.nextCursor = page.nextCursor || null;
     state.loaded = true;
   } catch (error) {
@@ -2229,10 +2306,11 @@ async function loadComments(post, reset) {
     state.error = 'commentsError';
   } finally {
     state.loading = false;
+    state.deletedDuringLoad = null;
     if (epoch === uiEpoch && account) {
       const cardAfter = findCardForPost(post.id);
       if (cardAfter) {
-        syncCommentsRegion(cardAfter.querySelector('.comments-region'), post);
+        syncCommentsRegion(cardAfter.querySelector('.comments-region'), cardAfter._post);
       }
     }
   }
@@ -2326,17 +2404,18 @@ function syncCommentsRegion(region, post) {
 
   const list = region.querySelector('.comment-list');
   const emptyNotice = region.querySelector('.comments-status-text');
-  if (state.loading && !state.items.length) {
+  const visibleComments = state.items.concat([...state.confirmed.values()]);
+  if (state.loading && !visibleComments.length) {
     list.replaceChildren();
     emptyNotice.hidden = false;
     emptyNotice.textContent = t('loading');
-  } else if (!state.items.length) {
+  } else if (!visibleComments.length) {
     list.replaceChildren();
     emptyNotice.hidden = Boolean(state.error);
     emptyNotice.textContent = state.error ? '' : t('commentEmpty');
   } else {
     emptyNotice.hidden = true;
-    reconcileCommentList(list, post, state.items);
+    reconcileCommentList(list, post, visibleComments);
   }
 
   const moreBtn = region.querySelector('.comments-load-more');
@@ -2362,7 +2441,11 @@ function syncCommentsRegion(region, post) {
   const formStatus = region.querySelector('.comment-form-status');
   if (formStatus) {
     const saved = commentFormStatuses.get(post.id);
-    setStatus(formStatus, saved ? saved.key : '', Boolean(saved && saved.info));
+    const key = saved?.key || '';
+    const info = Boolean(saved?.info);
+    if (formStatus.dataset.statusKey !== key || formStatus.classList.contains('info') !== info) {
+      setStatus(formStatus, key, info);
+    }
   }
   if (counter && input) {
     counter.textContent = `${input.value.length}/500`;
@@ -2604,14 +2687,12 @@ async function submitComment(post, input, button) {
   if (!body) {
     input.setAttribute('aria-invalid', 'true');
     setCommentFormStatus(post.id, 'commentValidation');
-    setStatus(els.feedStatus, 'commentValidation');
     input.focus();
     return;
   }
   if (body.length > 500) {
     input.setAttribute('aria-invalid', 'true');
     setCommentFormStatus(post.id, 'commentTooLong');
-    setStatus(els.feedStatus, 'commentTooLong');
     input.focus();
     return;
   }
@@ -2619,54 +2700,58 @@ async function submitComment(post, input, button) {
   setCommentFormStatus(post.id, '');
   if (draft.submittedBody !== null && draft.submittedBody !== body) {
     draft.clientCommentId = env.crypto.randomUUID();
+    draft.unconfirmed = false;
   }
   draft.submittedBody = body;
   const epoch = uiEpoch;
+  const state = commentState(post.id);
+  const previousCount = { snapshot: state.count, value: post.commentCount };
   draft.sending = true;
   button.disabled = true;
   input.disabled = true;
   button.textContent = t('commenting');
+  let acknowledgement;
   try {
-    await client.request(`/posts/${encodeURIComponent(post.id)}/comments`, {
+    acknowledgement = await client.request(`/posts/${encodeURIComponent(post.id)}/comments`, {
       method: 'POST',
       body: { body, clientCommentId: draft.clientCommentId },
+      withStatus: true,
     });
-    const freshPost = await client.request(`/posts/${encodeURIComponent(post.id)}`);
-    if (epoch !== uiEpoch || !account) {
-      return;
-    }
-    Object.assign(post, freshPost);
-    input.value = '';
-    setCommentFormStatus(post.id, '');
-    commentDrafts.set(post.id, {
-      body: '',
-      submittedBody: null,
-      clientCommentId: env.crypto.randomUUID(),
-      sending: false,
-    });
-    const state = commentState(post.id);
-    state.loaded = false;
-    state.items = [];
-    state.nextCursor = null;
-    state.error = '';
-    await loadComments(post, true);
-    if (epoch === uiEpoch && account) {
-      const card = findCardForPost(post.id);
-      if (card) {
-        syncPostCard(card, post);
-      }
-    }
   } catch (error) {
     draft.sending = false;
     if (epoch === uiEpoch) {
-      await handleCardError(error, 'commentFailed', post.id, setCommentFormStatus);
-      if (account) {
+      await handleError(error, 'commentFailed');
+      if (epoch === uiEpoch && account && surfaceState === 'enabled') {
+        const rejected = error instanceof SocialApiError && error.status >= 400 && error.status < 500;
+        const rateLimited = rejected && error.status === 429;
+        if (!rejected) draft.unconfirmed = true;
+        const notice = rateLimited
+          ? (draft.unconfirmed ? 'commentUnconfirmedRateLimited' : 'commentRateLimited')
+          : (rejected ? 'commentFailed' : 'commentUnconfirmed');
+        setCommentFormStatus(post.id, notice);
         const card = findCardForPost(post.id);
         if (card) {
-          syncPostCard(card, post);
+          syncCommentsRegion(card.querySelector('.comments-region'), card._post);
         }
       }
     }
+    return;
+  }
+  if (epoch !== uiEpoch || !account) {
+    return;
+  }
+
+  // The POST confirms publication independently of any comments page read.
+  input.value = '';
+  commentDrafts.delete(post.id);
+  setCommentFormStatus(post.id, 'commentPosted', true);
+  const { payload: posted, status } = acknowledgement;
+  if (posted?.id && !state.items.some((item) => item.id === posted.id) && !state.confirmed.has(posted.id)) {
+    state.confirmed.set(posted.id, posted);
+  }
+  syncCommentCountAfterMutation(post, state, previousCount, status === 201 ? 1 : 0);
+  if (!state.loaded && !state.loading && state.open) {
+    void loadComments(posts.find((item) => item.id === post.id) || post, true);
   }
 }
 
@@ -2675,19 +2760,18 @@ async function deleteComment(post, comment, button) {
     return;
   }
   const epoch = uiEpoch;
+  const state = commentState(post.id);
+  const previousCount = { snapshot: state.count, value: post.commentCount };
   button.disabled = true;
   try {
     await client.request(`/comments/${encodeURIComponent(comment.id)}`, { method: 'DELETE' });
     if (epoch === uiEpoch && account) {
-      const state = commentState(post.id);
+      state.deletedDuringLoad?.add(comment.id);
       state.items = state.items.filter((item) => item.id !== comment.id);
+      state.confirmed.delete(comment.id);
       editingComments.delete(comment.id);
       setCardStatus(post.id, '');
-      post.commentCount = Math.max(0, post.commentCount - 1);
-      const card = findCardForPost(post.id);
-      if (card) {
-        syncPostCard(card, post);
-      }
+      syncCommentCountAfterMutation(post, state, previousCount, -1);
     }
   } catch (error) {
     if (epoch === uiEpoch) {
@@ -3121,6 +3205,7 @@ async function signIn(event) {
     (!identifier ? els.loginIdentifier : els.loginPassword).focus();
     return;
   }
+  const focusedAtSubmit = env.document.activeElement;
   els.loginButton.disabled = true;
   els.loginButton.textContent = t('signingIn');
   setStatus(els.loginStatus, '');
@@ -3137,12 +3222,20 @@ async function signIn(event) {
       return;
     }
     if (!account) {
-      if (errCode === 'SIGN_IN_LOCKED') {
-        setStatus(els.loginStatus, 'signInLocked');
+      if (errCode === 'SIGN_IN_LOCKED' || errCode === 'RATE_LIMITED' || error?.status === 429) {
+        const seconds = authRetryAfterSeconds(error);
+        const fallback = errCode === 'SIGN_IN_LOCKED' ? 'signInLocked' : 'signInRateLimited';
+        setStatus(els.loginStatus, seconds ? 'signInWait' : fallback, false, seconds ? { seconds } : {});
       } else if (errCode === 'ACCOUNT_SUSPENDED') {
         setStatus(els.loginStatus, 'accountSuspended');
-      } else {
+      } else if (errCode === 'INVALID_CREDENTIALS' || errCode === 'WRONG_PASSWORD') {
         setStatus(els.loginStatus, 'signinFailed');
+      } else {
+        setStatus(els.loginStatus, error instanceof TypeError ? 'signInConnection' : 'signInUnavailable');
+      }
+      const focusedNow = env.document.activeElement;
+      if (focusedNow === focusedAtSubmit || focusedNow === env.document.body) {
+        els.loginStatus.scrollIntoView?.({ block: 'nearest' });
       }
     }
   } finally {
@@ -3400,6 +3493,7 @@ export function initSocialApp(overrides = {}) {
   pendingHashPostId = postIdFromHash(env.window && env.window.location && env.window.location.hash);
   pendingHashChat = chatTargetFromHash(env.window && env.window.location && env.window.location.hash);
   commentsState = new Map();
+  commentCountSequence = 0;
   commentDrafts = new Map();
   cardStatuses = new Map();
   commentFormStatuses = new Map();
@@ -3499,9 +3593,6 @@ export function initSocialApp(overrides = {}) {
   });
   els.navTabChat?.addEventListener('click', () => {
     socialChat?.setActiveView('chat');
-  });
-  els.navTabShorts?.addEventListener('click', () => {
-    $('shorts-button')?.click?.();
   });
   els.loginForm.addEventListener('submit', (event) => void signIn(event));
   els.loginIdentifier.addEventListener('input', () => {

@@ -5,6 +5,8 @@ import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.Conversation;
 import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.rag.AskHistoryReceiptCodec.Scope;
+import com.nexachat.rag.AskHistoryService.VerifiedHistory;
 import com.nexachat.summary.ConversationAiOptOuts;
 import com.nexachat.summary.SummaryConsentRepository;
 import com.nexachat.summary.SummaryLanguage;
@@ -61,6 +63,7 @@ public class AskService {
     private final RagStats stats;
     private final ConversationAiOptOuts aiOptOuts;
     private final Clock clock;
+    private final AskHistoryService historyService;
     /** One cold-cache computation per identical ask and visibility snapshot. */
     private final ConcurrentHashMap<AskKey, CompletableFuture<AskResponse>> inFlight =
             new ConcurrentHashMap<>();
@@ -82,7 +85,6 @@ public class AskService {
                 properties, stats, ConversationAiOptOuts.none(), clock);
     }
 
-    @Autowired
     public AskService(
             AskRateLimiter rateLimiter,
             ConversationRepository conversationRepository,
@@ -96,6 +98,25 @@ public class AskService {
             RagStats stats,
             ConversationAiOptOuts aiOptOuts,
             Clock clock) {
+        this(rateLimiter, conversationRepository, memberRepository, consentRepository, embeddingService,
+                retrievalService, questionCache, llmAnswerService, properties, stats, aiOptOuts, clock, null);
+    }
+
+    @Autowired
+    public AskService(
+            AskRateLimiter rateLimiter,
+            ConversationRepository conversationRepository,
+            ConversationMemberRepository memberRepository,
+            SummaryConsentRepository consentRepository,
+            RagEmbeddingService embeddingService,
+            RagRetrievalService retrievalService,
+            RagQuestionCache questionCache,
+            RagLlmAnswerService llmAnswerService,
+            RagProperties properties,
+            RagStats stats,
+            ConversationAiOptOuts aiOptOuts,
+            Clock clock,
+            AskHistoryService historyService) {
         this.rateLimiter = rateLimiter;
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
@@ -108,6 +129,7 @@ public class AskService {
         this.stats = stats;
         this.aiOptOuts = aiOptOuts;
         this.clock = clock;
+        this.historyService = historyService;
     }
 
     public AskResponse ask(UUID conversationId, UUID userId, AskRequest request) {
@@ -153,15 +175,27 @@ public class AskService {
                     contextOmitted, AskReason.RAG_DISABLED, false, null, false, false));
         }
 
-        String question = request.question().strip();
-        List<AskPriorTurn> priorTurns = request.priorTurns();
+        if (context.revision() < 0 || consentSnapshot.epoch() < 0) {
+            return new AskExecution(consentSnapshot, contextChangedResponse(contextOmitted, false));
+        }
+        String receivedQuestion = request.question();
+        String question = RagQuestionNormalizer.withoutConversationalLeadIn(receivedQuestion.strip());
+        Scope scope = new Scope(userId, conversationId, admittedFrom, context, consentSnapshot);
+        // Legacy clients can still ask a standalone question. Their raw prior answers
+        // have no evidence of current permission and never enter the model or cache.
+        VerifiedHistory history = request.verifiedPriorTurns().isEmpty() ? VerifiedHistory.NONE
+                : historyService == null ? VerifiedHistory.INVALID
+                : historyService.verifyTurns(scope, request.verifiedPriorTurns());
+        if (!history.valid()) {
+            stats.recordNotFound();
+            return new AskExecution(consentSnapshot, contextChangedResponse(contextOmitted, false),
+                    conversationId, context);
+        }
         SummaryLanguage language = request.language() == null || request.language() == SummaryLanguage.AUTO
                 ? detectQuestionLanguage(question)
                 : request.language();
-        String questionHash = RagHashes.questionHash(hashInput(question, priorTurns));
-
-        AskExecution execution = computeForSnapshot(conversationId, userId, question, language,
-                questionHash, consentSnapshot, contextOmitted, admittedFrom, priorTurns, context, deadline);
+        AskExecution execution = computeForSnapshot(receivedQuestion, question, language, contextOmitted,
+                scope, history, deadline);
         if (questionCache.contextUnchanged(conversationId, context)) {
             return execution;
         }
@@ -174,11 +208,11 @@ public class AskService {
             return new AskExecution(consentSnapshot, timeoutResponse(contextOmitted,
                     llmAttempted(execution.response())), conversationId, context);
         }
-        if (!execution.response().usage().cached() && llmAttempted(execution.response())) {
+        if (!history.isEmpty() || (!execution.response().usage().cached() && llmAttempted(execution.response()))) {
             // Do not purchase a duplicate provider completion for a source snapshot that is
             // already obsolete. The typed retryable result lets the client retry promptly.
             return new AskExecution(consentSnapshot, contextChangedResponse(
-                    contextOmitted, true), conversationId, context);
+                    contextOmitted, llmAttempted(execution.response())), conversationId, context);
         }
         boolean encryptedNow = conversationRepository.findById(conversationId)
                 .map(Conversation::isE2eeEnabled).orElse(false);
@@ -193,8 +227,14 @@ public class AskService {
         }
         SummaryConsentRepository.ConsentSnapshot freshConsent = consentRepository.snapshot(userId);
         boolean freshOmitted = aiOptOuts.hasOptedOutMessages(conversationId);
-        AskExecution recomputed = computeForSnapshot(conversationId, userId, question, language,
-                questionHash, freshConsent, freshOmitted, admittedFrom, priorTurns, freshContext, deadline);
+        Instant freshAdmission = memberRepository.findJoinedAt(conversationId, userId).orElse(null);
+        if (freshContext.revision() < 0 || freshConsent.epoch() < 0 || !admittedFrom.equals(freshAdmission)) {
+            return new AskExecution(freshConsent, contextChangedResponse(freshOmitted, false),
+                    conversationId, freshContext);
+        }
+        Scope freshScope = new Scope(userId, conversationId, freshAdmission, freshContext, freshConsent);
+        AskExecution recomputed = computeForSnapshot(receivedQuestion, question, language, freshOmitted,
+                freshScope, VerifiedHistory.NONE, deadline);
         if (!questionCache.contextUnchanged(conversationId, freshContext)) {
             stats.recordNotFound();
             return new AskExecution(freshConsent, contextChangedResponse(
@@ -204,17 +244,17 @@ public class AskService {
     }
 
     private AskExecution computeForSnapshot(
-            UUID conversationId,
-            UUID userId,
+            String receivedQuestion,
             String question,
             SummaryLanguage language,
-            String questionHash,
-            SummaryConsentRepository.ConsentSnapshot consentSnapshot,
             boolean contextOmitted,
-            Instant admittedFrom,
-            List<AskPriorTurn> priorTurns,
-            RagQuestionCache.ContextSnapshot context,
+            Scope scope,
+            VerifiedHistory history,
             AskDeadline deadline) {
+        UUID conversationId = scope.conversationId();
+        Instant admittedFrom = scope.admittedFrom();
+        var consentSnapshot = scope.consent();
+        var context = scope.context();
         AskSpeakerLookup namedLookup = AskSpeakerLookup.parse(question);
         AskSpeakerLookup.Binding speaker = null;
         if (namedLookup != null) {
@@ -234,14 +274,17 @@ public class AskService {
         }
         AskSpeakerLookup.Binding binding = speaker;
         String evidenceQuestion = namedLookup == null ? question : namedLookup.question();
-        List<AskPriorTurn> evidenceHistory = namedLookup == null ? priorTurns : List.of();
-        AskKey key = new AskKey(conversationId, userId, questionHash, language, consentSnapshot,
+        VerifiedHistory evidenceHistory = namedLookup == null ? history : VerifiedHistory.NONE;
+        String questionHash = answerQuestionHash(question, language);
+        AskKey key = new AskKey(conversationId, scope.userId(), questionHash, language, consentSnapshot,
                 admittedFrom, context, binding == null ? null : binding.senderId());
-        AskResponse response = computeOnce(key, contextOmitted, deadline, () -> compute(
-                conversationId, userId, evidenceQuestion, language, questionHash, consentSnapshot, contextOmitted,
-                admittedFrom, evidenceHistory, context, deadline, binding));
+        Supplier<AskResponse> computation = () -> compute(scope, evidenceQuestion, language, questionHash,
+                contextOmitted, evidenceHistory, deadline, binding);
+        AskResponse response = evidenceHistory.isEmpty()
+                ? computeOnce(key, contextOmitted, deadline, computation) : computation.get();
         return new AskExecution(consentSnapshot, response, conversationId, context,
-                response.mode() == AskMode.NOT_FOUND ? null : binding);
+                response.mode() == AskMode.NOT_FOUND ? null : binding,
+                new AskExecution.Publication(scope, receivedQuestion, evidenceHistory));
     }
 
     /** Single-flight: the first caller for a key computes and concurrent callers receive that result. */
@@ -304,22 +347,18 @@ public class AskService {
     }
 
     private AskResponse compute(
-            UUID conversationId,
-            UUID userId,
+            Scope scope,
             String question,
             SummaryLanguage language,
             String questionHash,
-            SummaryConsentRepository.ConsentSnapshot consentSnapshot,
             boolean contextOmitted,
-            Instant admittedFrom,
-            List<AskPriorTurn> priorTurns,
-            RagQuestionCache.ContextSnapshot context,
+            VerifiedHistory history,
             AskDeadline deadline,
             AskSpeakerLookup.Binding speaker) {
         AskResponse completed = null;
         try {
-            completed = computeWithin(conversationId, userId, question, language, questionHash,
-                    consentSnapshot, contextOmitted, admittedFrom, priorTurns, context, deadline, speaker);
+            completed = computeWithin(scope, question, language, questionHash, contextOmitted,
+                    history, deadline, speaker);
             if (deadline != null) {
                 deadline.check();
             }
@@ -332,27 +371,31 @@ public class AskService {
     }
 
     private AskResponse computeWithin(
-            UUID conversationId,
-            UUID userId,
+            Scope scope,
             String question,
             SummaryLanguage language,
             String questionHash,
-            SummaryConsentRepository.ConsentSnapshot consentSnapshot,
             boolean contextOmitted,
-            Instant admittedFrom,
-            List<AskPriorTurn> priorTurns,
-            RagQuestionCache.ContextSnapshot context,
+            VerifiedHistory history,
             AskDeadline deadline,
             AskSpeakerLookup.Binding speaker) {
         check(deadline);
+        UUID conversationId = scope.conversationId();
+        UUID userId = scope.userId();
+        Instant admittedFrom = scope.admittedFrom();
+        var context = scope.context();
+        var consentSnapshot = scope.consent();
         boolean consented = consentSnapshot.consented();
         // Cached answers are shared per conversation and may cite or paraphrase content from
         // before this member's admission, so a late or returning member always recomputes.
         // Profile renames are outside the message revision. Skip answer replay and storage for named lookups.
-        boolean sharedCacheVisible = speaker == null && !retrievalService.hasContentBeforeAdmission(conversationId, admittedFrom);
+        boolean sharedCacheVisible = history.isEmpty() && speaker == null
+                && !retrievalService.hasContentBeforeAdmission(conversationId, admittedFrom);
         RagEmbeddingService.EmbeddingOutcome questionEmbedding = speaker == null
                 ? embeddingService.embedQuestion(userId, question, consented, deadline) : null;
-        boolean requiresAnswerEvidence = speaker != null || !isBroadAggregationQuestion(question);
+        RagEmbeddingService.EmbeddingOutcome cacheEmbedding = history.isEmpty() ? questionEmbedding : null;
+        boolean closedRelation = RagRelationLookup.parse(question, language) != null;
+        boolean requiresAnswerEvidence = closedRelation || speaker != null || !isBroadAggregationQuestion(question);
 
         if (consented && sharedCacheVisible) {
             Optional<RagQuestionCache.CachedAsk> exact = questionCache.findExact(
@@ -366,7 +409,7 @@ public class AskService {
             }
 
             double semanticThreshold = properties.getRetrieval().getSemanticCacheThreshold();
-            if (!requiresAnswerEvidence && priorTurns.isEmpty()) {
+            if (!requiresAnswerEvidence) {
                 for (RagQuestionCache.CachedQuestion candidate : questionCache.findCandidates(
                         conversationId, questionEmbedding.model())) {
                     if (AskMode.LLM.name().equals(candidate.ask().mode())
@@ -381,7 +424,7 @@ public class AskService {
             }
         }
 
-        boolean lookupLike = speaker != null || isLookupLike(question);
+        boolean lookupLike = closedRelation || speaker != null || isLookupLike(question);
         check(deadline);
         RetrievalResult retrieval = speaker == null ? retrievalService.retrieve(
                 conversationId, userId, question, language, consented, admittedFrom,
@@ -406,16 +449,24 @@ public class AskService {
                     false, null, evidenceOmitted, false);
         }
 
-        ExtractiveSelection extractive = selectExtractive(question, language, retrieval, speaker != null);
+        List<ScoredMessage> ranked = retrieval.ranked();
+        List<ScoredMessage> localCandidates = requiresAnswerEvidence ? retrieval.answerCandidates().stream()
+                .filter(candidate -> candidate.score() >= properties.getRetrieval().getExtractiveThreshold()).toList()
+                : ranked.subList(0, Math.min(RetrievalResult.LOCAL_ANSWER_LIMIT, ranked.size()));
+        int answerTermLimit = requiresAnswerEvidence ? Integer.MAX_VALUE : properties.getRetrieval().getLexicalTermLimit();
+        ExtractiveSelection extractive = selectExtractive(
+                question, language, localCandidates, speaker != null, answerTermLimit, deadline);
         if (extractive != null
                 && retrieval.bestScore() >= properties.getRetrieval().getExtractiveThreshold()
                 && canAnswerDirectly(extractive, lookupLike)) {
-            return answerExtractive(conversationId, questionEmbedding, questionHash, language, retrieval,
+            return answerExtractive(conversationId, cacheEmbedding, questionHash, language, retrieval,
                     extractive, userId, consentSnapshot, contextOmitted, evidenceOmitted, context,
                     null, false);
         }
 
-        if (RagVietnamesePlaceLookup.parse(question, language, speaker != null) != null) {
+        if (retrieval.localOnly() || closedRelation
+                || RagVietnamesePlaceLookup.parse(question, language, speaker != null) != null
+                || requiresAnswerEvidence && !RagNumberedSubject.in(question, language).isEmpty()) {
             stats.recordNotFound();
             return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
                     false, null, evidenceOmitted, false);
@@ -428,10 +479,21 @@ public class AskService {
                 return contextChangedResponse(contextOmitted, false);
             }
             check(deadline);
-            outcome = speaker == null ? llmAnswerService.answerDetailed(
-                    userId, conversationId, question, language, retrieval.context(), retrieval.messages(),
-                    priorTurns, deadline) : llmAnswerService.answerSpeakerQuote(
-                    userId, conversationId, question, language, retrieval.context(), retrieval.messages(), deadline);
+            if (speaker != null) {
+                outcome = llmAnswerService.answerSpeakerQuote(userId, conversationId, question,
+                        language, retrieval.context(), retrieval.messages(), deadline);
+            } else if (history.isEmpty()) {
+                outcome = llmAnswerService.answerDetailed(userId, conversationId, question,
+                        language, retrieval.context(), retrieval.messages(), List.of(), deadline);
+            } else {
+                outcome = llmAnswerService.answerVerifiedHistory(userId, conversationId, question,
+                        language, retrieval.context(), retrieval.messages(), history.turns(), deadline,
+                        () -> historyService.currentBeforeSend(scope, history));
+                if (outcome.contextSuppressed()) {
+                    stats.recordNotFound();
+                    return contextChangedResponse(contextOmitted, outcome.llmAttempted());
+                }
+            }
             if (outcome.status() == RagLlmOutcome.Status.ANSWER && outcome.answer() != null) {
                 boolean citesNamedSpeaker = speaker == null || outcome.answer().citationIds().stream().allMatch(id -> {
                     RagMessage source = retrieval.messages().get(id);
@@ -441,7 +503,7 @@ public class AskService {
                         outcome.answer(), retrieval.messages(), retrieval.context(), AskMode.LLM, language,
                         context, question, null, true, outcome.sensitiveContentRedacted()) : null;
                 if (answer != null) {
-                    saveAnswer(userId, consentSnapshot, conversationId, questionEmbedding, questionHash, answer);
+                    saveAnswer(userId, consentSnapshot, conversationId, cacheEmbedding, questionHash, answer);
                     stats.recordLlmCall(retrieval.inputChars(), "fallback".equals(outcome.answer().provider()));
                     return toResponse(answer, AskMode.LLM, 1, retrieval.inputChars(), false,
                             outcome.answer().provider(), contextOmitted, evidenceOmitted);
@@ -467,7 +529,7 @@ public class AskService {
         if (extractive != null
                 && retrieval.bestScore() >= properties.getRetrieval().getExtractiveThreshold()
                 && canDegradeToExtractive(question, extractive)) {
-            return answerExtractive(conversationId, questionEmbedding, questionHash, language, retrieval,
+            return answerExtractive(conversationId, cacheEmbedding, questionHash, language, retrieval,
                     extractive, userId, consentSnapshot, contextOmitted, evidenceOmitted, context,
                     degradation, llmAttempted);
         }
@@ -510,14 +572,16 @@ public class AskService {
     }
 
     private ExtractiveSelection selectExtractive(
-            String question, SummaryLanguage language, RetrievalResult retrieval, boolean namedSpeaker) {
+            String question, SummaryLanguage language, List<ScoredMessage> candidates, boolean namedSpeaker,
+            int answerTermLimit, AskDeadline deadline) {
         RagProperties.Retrieval config = properties.getRetrieval();
-        List<String> terms = RagQuestionTerms.answerTerms(question, language, config.getLexicalTermLimit());
+        List<String> terms = RagQuestionTerms.answerTerms(question, language, answerTermLimit, namedSpeaker);
         ExtractiveSelection firstSpan = null;
         ExtractiveSelection exact = null;
-        int limit = Math.min(3, retrieval.ranked().size());
-        for (int index = 0; index < limit; index++) {
-            RagMessage candidate = retrieval.ranked().get(index).message();
+        int supportingCandidates = 0;
+        for (ScoredMessage scored : candidates) {
+            check(deadline);
+            RagMessage candidate = scored.message();
             RagExtractiveAnswerer.Result result = RagExtractiveAnswerer.extract(
                     question, language, terms, candidate, EXTRACTIVE_ANSWER_MAX_CHARS, namedSpeaker);
             if (result == null || result.coverage() < config.getLexicalAnswerMinCoverage()) {
@@ -538,6 +602,9 @@ public class AskService {
             } else if (firstSpan == null) {
                 firstSpan = selection;
             }
+            if (++supportingCandidates == RetrievalResult.LOCAL_ANSWER_LIMIT) {
+                break;
+            }
         }
         return exact == null ? firstSpan : exact;
     }
@@ -557,7 +624,7 @@ public class AskService {
             AskReason degradation,
             boolean llmAttempted) {
         RagQuestionCache.CachedAsk answer = toCachedAsk(
-                selection, retrieval.messages(), AskMode.EXTRACTIVE, language, context,
+                selection, retrieval, AskMode.EXTRACTIVE, language, context,
                 degradation, llmAttempted);
         if (answer == null) {
             stats.recordNotFound();
@@ -591,14 +658,15 @@ public class AskService {
 
     private RagQuestionCache.CachedAsk toCachedAsk(
             ExtractiveSelection selection,
-            Map<UUID, RagMessage> messages,
+            RetrievalResult retrieval,
             AskMode mode,
             SummaryLanguage language,
             RagQuestionCache.ContextSnapshot context,
             AskReason degradation,
             boolean llmAttempted) {
         RagMessage message = selection.message();
-        if (message == null || messages.get(message.id()) == null) {
+        if (!retrieval.messages().containsKey(message.id())
+                && retrieval.answerCandidates().stream().noneMatch(scored -> scored.message().equals(message))) {
             return null;
         }
         RagCitation citation = new RagCitation(message.id(), message.seq(),
@@ -900,13 +968,19 @@ public class AskService {
         return matcher.find() ? matcher.start() : -1;
     }
 
-    static String hashInput(String question, List<AskPriorTurn> priorTurns) {
-        String normalized = RagQuestionNormalizer.normalizeForCache(question);
-        String fingerprint = AskPriorTurns.fingerprint(priorTurns);
-        if (fingerprint.isEmpty()) {
-            return normalized;
+    static String hashInput(String question) {
+        return RagQuestionNormalizer.normalizeForCache(question);
+    }
+
+    private static String answerQuestionHash(String question, SummaryLanguage language) {
+        String hash = RagHashes.questionHash(hashInput(question));
+        if (RagRelationLookup.parse(question, language) != null) {
+            return RagHashes.sha256("closed-relation-v2:" + hash);
         }
-        return normalized + "\nprior:" + fingerprint;
+        if (RagQuestionTerms.politeLocationSubject(question, language) != null) {
+            return RagHashes.sha256("polite-location-v1:" + hash);
+        }
+        return hash;
     }
 
     private record FoldedContent(String text, int[] rawToFolded, int leadingTrim) {

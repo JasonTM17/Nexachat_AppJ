@@ -17,6 +17,7 @@ record RagVietnameseMeasureLookup(String unit, boolean maximum) {
     private static final String BELOW_HUNDRED = "(?:" + TENS + "|" + NONZERO_WORD + ")";
     private static final String SPOKEN_INTEGER = "(?:" + NONZERO_WORD + " tram(?: (?:(?:le|linh) )?"
             + BELOW_HUNDRED + ")?|" + BELOW_HUNDRED + ")";
+    private static final Pattern SPOKEN_COUNT = Pattern.compile(SPOKEN_INTEGER);
     private static final String CLOCK_NUMBER = "(?:[0-9]{1,2}|" + BELOW_HUNDRED + ")";
     private static final Pattern QUANTITY_QUESTION = Pattern.compile("\\bbao nhieu ([\\p{L}]+)");
     private static final Pattern QUANTITY = Pattern.compile(
@@ -109,6 +110,11 @@ record RagVietnameseMeasureLookup(String unit, boolean maximum) {
         }
         return base + 10 * (tens == 0 ? 1 : digit(tail.substring(0, tens).strip()))
                 + digit(tail.substring(tens + "muoi".length()).strip());
+    }
+
+    static String spokenCount(String text) {
+        String folded = Tokenizer.foldForMatching(text);
+        return SPOKEN_COUNT.matcher(folded).matches() ? Integer.toString(number(folded)) : null;
     }
 
     private static int digit(String word) {

@@ -1757,12 +1757,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 label.setText(getString(R.string.a11y_attachment_pending_failed,
                         attachmentLabel, getString(reasonRes)));
             } else {
-                label.setText(getString(R.string.a11y_attachment_pending_progress,
-                        attachmentLabel, Math.round(item.getProgress() * 100)));
+                label.setText(getString(R.string.a11y_attachment_pending_preparing, attachmentLabel));
             }
             row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (item.getState() == com.nexachat.feature.media.PendingAttachment.PendingState.FAILED) {
-                // Failed uploads keep the Uri, so a tap can re-run the send.
+            if (ChatViewModel.canRetryPendingAttachment(item)) {
                 TextView retry = new TextView(requireContext());
                 retry.setText(R.string.ui_retry_symbol);
                 retry.setTextSize(24f);
@@ -2979,7 +2977,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             viewModel.jumpToMessage(messageId);
             return;
         }
-        String clip = ShortVideoLinks.messagePostId(resolveOriginal(messageId));
+        ChatMessage message = resolveOriginal(messageId);
+        if (ChatBubbleRules.canDiscardRejectedAttachment(message)) {
+            onMessageLongPress(messageId);
+            return;
+        }
+        String clip = ShortVideoLinks.messagePostId(message);
         if (clip == null) return;
         Bundle args = new Bundle();
         args.putString(ShortVideoLinks.ARG_POST_ID, clip);
@@ -3016,6 +3019,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         } else {
             viewModel.deleteMessage(value.getId());
         }
+    }
+    @Override public void discardRejectedAttachment(@NonNull ChatMessage message) {
+        if (binding != null && viewModel != null) viewModel.discardRejectedAttachment(message);
     }
     @Override public void react(@NonNull ChatMessage value, @NonNull String emoji) { viewModel.toggleReaction(value, emoji); }
     @Override public void pin(@NonNull ChatMessage value) { viewModel.togglePin(value); }

@@ -63,7 +63,7 @@ public final class SessionOperationTracker {
     }
 
     /** Checks that deferred account work still belongs to the active session. */
-    boolean isCurrent(long expectedGeneration) {
+    public boolean isCurrent(long expectedGeneration) {
         synchronized (lock) {
             return active && generation == expectedGeneration;
         }

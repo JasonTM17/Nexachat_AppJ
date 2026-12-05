@@ -350,6 +350,163 @@ test('auth API error mapper covers Google account and password contract codes', 
   }
 });
 
+test('password sign-in explains connection, service, and cooldown failures without clearing the draft', async () => {
+  const responses = [
+    new TypeError('internal fetch details'),
+    jsonRes(503, { error: { code: 'INTERNAL_ERROR', message: 'internal service details' } }),
+    jsonRes(429, { error: { code: 'RATE_LIMITED', details: { retryAfterSeconds: 17 } } }),
+    jsonRes(429, { error: { code: 'SIGN_IN_LOCKED' } }),
+    jsonRes(503, { error: { code: 'INTERNAL_ERROR' } }),
+  ];
+  const { doc, ready } = makeHarness({
+    async handler(url) {
+      if (url !== '/api/social/v1/session/login') return null;
+      const result = responses.shift();
+      if (result instanceof Error) throw result;
+      return result;
+    },
+  });
+  await ready;
+  const get = (id) => doc.getElementById(id);
+  const status = get('login-status');
+  const revealed = [];
+  status.scrollIntoView = (options) => revealed.push(options.block);
+  get('login-identifier').value = 'local@example.test';
+  get('login-password').value = 'local-test-password';
+  get('login-password').focus();
+  for (const [key, copy] of [
+    ['signInConnection', 'Chưa kết nối được với NexaChat. Kiểm tra mạng rồi thử lại.'],
+    ['signInUnavailable', 'Hiện chưa đăng nhập được. Hãy thử lại sau.'],
+    ['signInWait', 'Bạn đã thử đăng nhập quá nhiều lần. Hãy thử lại sau 17 giây.'],
+    ['signInLocked', 'Tài khoản tạm khóa đăng nhập do thử sai nhiều lần. Vui lòng thử lại sau.'],
+  ]) {
+    get('login-form').dispatchEvent({ type: 'submit' });
+    await flush();
+    assert.equal(status.dataset.statusKey, key);
+    assert.equal(status.textContent, copy);
+    assert.equal(get('login-button').disabled, false);
+    assert.equal(get('login-password').value, 'local-test-password');
+    if (key === 'signInWait') {
+      get('lang-en-button').click();
+      assert.equal(status.textContent, 'Too many sign-in attempts. Try again in 17 seconds.');
+      get('lang-vi-button').click();
+    }
+  }
+  assert.deepEqual(revealed, ['nearest', 'nearest', 'nearest', 'nearest']);
+  assert.equal(doc.activeElement, get('login-password'));
+  get('login-form').dispatchEvent({ type: 'submit' });
+  get('theme-toggle').focus();
+  await flush();
+  assert.equal(status.dataset.statusKey, 'signInUnavailable');
+  assert.equal(doc.activeElement, get('theme-toggle'));
+  assert.equal(revealed.length, 4);
+});
+
+test('Google sign-in keeps localized feedback when the language changes', async () => {
+  const { doc, ready } = makeHarness({
+    acquireGoogleIdToken: async () => assert.fail('A rate-limited nonce must stop before opening Google'),
+    handler: async (url) => url === '/api/social/v1/session/google/nonce'
+      ? jsonRes(429, { error: { code: 'RATE_LIMITED', details: { retryAfterSeconds: 24 } } })
+      : null,
+  });
+  await ready;
+  const get = (id) => doc.getElementById(id);
+  get('login-form').dispatchEvent({ type: 'submit' });
+  get('login-google-btn').click();
+  await flush();
+  assert.equal(get('login-status').textContent, 'Bạn thao tác quá nhanh. Vui lòng thử lại sau 24 giây.');
+  get('lang-en-button').click();
+  assert.equal(get('login-status').textContent, 'Too many requests. Try again in 24 seconds.');
+  get('login-form').dispatchEvent({ type: 'submit' });
+  get('lang-vi-button').click();
+  assert.equal(get('login-status').textContent, 'Nhập số điện thoại hoặc email và mật khẩu.');
+});
+
+test('a feature-disabled Google request follows the Social availability flow', async () => {
+  let disabled = false;
+  const { doc, ready } = makeHarness({
+    acquireGoogleIdToken: async () => assert.fail('A disabled nonce must stop before opening Google'),
+    handler: async (url) => {
+      if (url === '/api/social/v1/config') {
+        return jsonRes(200, { webEnabled: !disabled, videoUploadsEnabled: true, announcement: null });
+      }
+      if (url === '/api/social/v1/session/google/nonce') {
+        disabled = true;
+        return jsonRes(503, { error: { code: 'SOCIAL_FEATURE_DISABLED' } });
+      }
+      return null;
+    },
+  });
+  await ready;
+  doc.getElementById('login-google-btn').click();
+  await flush();
+  assert.equal(doc.getElementById('unavailable-panel').hidden, false);
+  assert.equal(doc.getElementById('unavailable-body').dataset.statusKey, 'socialDisabled');
+  assert.equal(doc.getElementById('login-google-btn').disabled, false);
+});
+
+test('password recovery mail failure suggests retrying recovery', async () => {
+  const { doc, ready } = makeHarness({
+    handler: async (url) => url === '/api/social/v1/session/password-reset/request'
+      ? jsonRes(503, { error: { code: 'MAIL_UNAVAILABLE' } })
+      : null,
+  });
+  await ready;
+  const get = (id) => doc.getElementById(id);
+  get('auth-forgot-link').click();
+  get('reset-identifier').value = 'local@example.test';
+  get('reset-send').click();
+  await flush();
+  assert.equal(get('reset-step1-status').textContent, 'Chưa gửi được mã khôi phục qua email. Hãy thử lại sau.');
+  assert.equal(get('reset-step1').hidden, false);
+  assert.equal(get('reset-send').disabled, false);
+  assert.equal(get('reset-identifier').value, 'local@example.test');
+  get('lang-en-button').click();
+  assert.equal(get('reset-step1-status').textContent, 'Could not send the recovery code by email. Try again later.');
+});
+
+test('account email linking renders actionable errors in both languages', async () => {
+  let emailRequests = 0;
+  const user = { id: '44444444-4444-4444-4444-444444444444', displayName: 'Fixture user' };
+  const { doc, ready } = makeHarness({
+    async handler(url) {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user, accessToken: 'fixture-access', refreshToken: 'fixture-refresh', accessTokenExpiresIn: 300 });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, { ...user, phone: '+84912345678', email: null, passwordSet: true });
+      }
+      if (url === '/api/social/v1/account/email') {
+        emailRequests += 1;
+        return emailRequests === 1
+          ? jsonRes(429, { error: { code: 'RATE_LIMITED', details: { retryAfterSeconds: 30 } } })
+          : jsonRes(503, { error: { code: 'MAIL_UNAVAILABLE' } });
+      }
+      return null;
+    },
+  });
+  await ready;
+  const get = (id) => doc.getElementById(id);
+  get('login-identifier').value = '0912345678';
+  get('login-password').value = 'local-test-password';
+  get('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  get('session-user-pill').click();
+  await flush();
+  get('account-email-toggle').click();
+  get('account-email-input').value = 'link@example.test';
+  get('account-email-send').click();
+  await flush();
+  assert.equal(get('account-email-status').textContent, 'Bạn thao tác quá nhanh. Vui lòng thử lại sau 30 giây.');
+  get('lang-en-button').click();
+  assert.equal(get('account-email-status').textContent, 'Too many requests. Try again in 30 seconds.');
+  get('account-email-send').click();
+  await flush();
+  assert.equal(get('account-email-status').textContent, 'Could not send the email verification code. Try again later.');
+  assert.equal(get('account-email-send').disabled, false);
+  assert.equal(get('account-email-input').value, 'link@example.test');
+});
+
 test('Social UI copy contains zero em-dashes and zero inline styles', () => {
   assert.equal(HTML.includes('\u2014'), false, 'HTML must not contain em-dash');
   assert.equal(AUTH_JS.includes('\u2014'), false, 'social-auth.js must not contain em-dash');
@@ -426,6 +583,9 @@ test('Android downloads and their QR stay inside Settings and follow the selecte
   const qr = h.doc.getElementById('companion-qr-slot');
   assert.equal(settings.querySelector('#companion-download-btn'), link);
   assert.equal(settings.querySelector('#companion-qr-slot'), qr);
+  assert.ok(HTML.indexOf('id="companion-download-btn"') < HTML.indexOf('id="companion-qr-slot"'),
+    'the direct download must appear before the QR');
+  assert.equal(settings.querySelector('[data-account-i18n="companionBody"]'), null);
   assert.equal(h.doc.querySelectorAll('a').filter((el) =>
     el.getAttribute('href')?.startsWith('/download.html')
   ).length, 1);
@@ -609,6 +769,60 @@ test('MAIL_UNAVAILABLE exposes phone signup fallback preserving draft, and passw
   assert.equal(h.doc.getElementById('auth-panel-login').hidden, false);
   assert.equal(h.doc.getElementById('login-identifier').value, 'lan@example.com');
   assert.equal(h.doc.getElementById('login-status').dataset.statusKey, 'resetSuccess');
+});
+
+test('a fresh recovery attempt uses the current account and clears the old confirmation', async () => {
+  const route = '/api/social/v1/session/password-reset/request';
+  const h = makeHarness({ handler: (url) => url === route ? jsonRes(202, {}) : null });
+  await h.ready;
+  const get = (id) => h.doc.getElementById(id);
+  get('login-identifier').value = 'first@example.test';
+  get('auth-forgot-link').click();
+  get('reset-send').click();
+  await flush();
+  assert.equal(get('reset-step2').hidden, false);
+  get('reset-code').value = '123456';
+  get('reset-password').value = 'first-recovery-draft';
+  get('reset-confirm').value = 'first-recovery-draft';
+
+  get('reset-back-login').click();
+  get('login-identifier').value = 'second@example.test';
+  get('auth-forgot-link').click();
+  assert.equal(get('reset-identifier').value, 'second@example.test');
+  for (const id of ['reset-code', 'reset-password', 'reset-confirm']) {
+    assert.equal(get(id).value, '', id);
+  }
+  get('reset-send').click();
+  await flush();
+  assert.deepEqual(h.requests.filter((r) => r.url === route).map((r) => JSON.parse(r.init.body)), [
+    { email: 'first@example.test' }, { email: 'second@example.test' },
+  ]);
+});
+
+test('a pending recovery request cannot advance a newer attempt or trigger twice', async () => {
+  const route = '/api/social/v1/session/password-reset/request';
+  let finish;
+  const pending = new Promise((resolve) => { finish = resolve; });
+  const h = makeHarness({ handler: (url) => url === route ? pending : null });
+  await h.ready;
+  const get = (id) => h.doc.getElementById(id);
+  get('login-identifier').value = 'first@example.test';
+  get('auth-forgot-link').click();
+  get('reset-send').click();
+  get('reset-form').dispatchEvent({ type: 'submit' });
+  assert.equal(h.requests.filter((r) => r.url === route).length, 1);
+  assert.equal(get('reset-identifier').readOnly, true);
+
+  get('reset-back-login').click();
+  get('login-identifier').value = 'second@example.test';
+  get('auth-forgot-link').click();
+  finish(jsonRes(202, {}));
+  await flush();
+  assert.equal(get('reset-step1').hidden, false);
+  assert.equal(get('reset-step2').hidden, true);
+  assert.equal(get('reset-send').disabled, false);
+  assert.equal(get('reset-identifier').readOnly, false);
+  assert.equal(get('reset-identifier').value, 'second@example.test');
 });
 
 test('Basic Settings houses language & theme controls and Google Sign-In handles both unconfigured & OIDC session flow', async () => {

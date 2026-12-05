@@ -5,7 +5,7 @@ import java.util.UUID;
 
 /** Internal authorization facts travel with the selected response, never in public JSON. */
 record SummaryExecution(SummaryConsentRepository.ConsentSnapshot consentSnapshot,
-                        Set<UUID> expectedExclusions, SummaryResponse response) {
+                        Set<UUID> expectedExclusions, SummaryReadContext context, SummaryResponse response) {
     SummaryExecution {
         if ("LLM".equals(response.generatedBy())) {
             expectedExclusions = Set.copyOf(expectedExclusions);

@@ -1,8 +1,9 @@
 package com.nexachat.summary;
 
+import android.os.SystemClock;
+import com.nexachat.core.network.ApiCalls;
 import com.nexachat.core.network.SessionEvents;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
-import java.io.IOException;
 import java.time.DateTimeException;
 import java.time.Instant;
 import java.time.ZoneId;
@@ -15,9 +16,7 @@ import java.util.Optional;
 import java.util.concurrent.CopyOnWriteArrayList;
 import java.util.function.Consumer;
 import java.util.function.LongSupplier;
-import okhttp3.ResponseBody;
 import retrofit2.Call;
-import retrofit2.Callback;
 import retrofit2.Response;
 
 /**
@@ -35,6 +34,7 @@ public final class SummaryRepository {
 
     private final SummaryApi api;
     private final LongSupplier clock;
+    private final LongSupplier elapsedRealtime;
     private final Map<CacheKey, CacheEntry> cache = new LinkedHashMap<>(16, 0.75f, true);
     private final Map<CacheKey, RequestHandle> latestFills = new HashMap<>();
     private final CopyOnWriteArrayList<Consumer<SummaryError>> invalidationListeners =
@@ -43,13 +43,19 @@ public final class SummaryRepository {
     private final CompositeDisposable sessionSubscriptions = new CompositeDisposable();
     private long cacheEpoch;
     private boolean sessionOpen = true;
+    private Long retryAvailableAtMillis;
 
     public SummaryRepository(SummaryApi api) {
         this(api, System::currentTimeMillis);
     }
 
     public SummaryRepository(SummaryApi api, SessionEvents sessionEvents) {
-        this(api);
+        this(api, sessionEvents, System::currentTimeMillis, SystemClock::elapsedRealtime);
+    }
+
+    SummaryRepository(SummaryApi api, SessionEvents sessionEvents,
+            LongSupplier clock, LongSupplier elapsedRealtime) {
+        this(api, clock, elapsedRealtime);
         Objects.requireNonNull(sessionEvents, "sessionEvents");
         sessionSubscriptions.add(sessionEvents.getEvents().subscribe(this::onSessionEvent));
         sessionSubscriptions.add(sessionEvents.getLifecycleEvents().subscribe(this::onSessionEvent));
@@ -61,11 +67,13 @@ public final class SummaryRepository {
                 || event instanceof SessionEvents.Event.ReauthenticationRequired) {
             synchronized (this) {
                 sessionOpen = false;
+                retryAvailableAtMillis = null;
                 clearCache();
             }
         } else if (event instanceof SessionEvents.Event.SessionAvailable) {
             synchronized (this) {
                 sessionOpen = true;
+                retryAvailableAtMillis = null;
                 // Also handles replacing an account without an intervening logout event.
                 clearCache();
             }
@@ -73,8 +81,13 @@ public final class SummaryRepository {
     }
 
     SummaryRepository(SummaryApi api, LongSupplier clock) {
+        this(api, clock, SystemClock::elapsedRealtime);
+    }
+
+    SummaryRepository(SummaryApi api, LongSupplier clock, LongSupplier elapsedRealtime) {
         this.api = Objects.requireNonNull(api, "api");
         this.clock = Objects.requireNonNull(clock, "clock");
+        this.elapsedRealtime = Objects.requireNonNull(elapsedRealtime, "elapsedRealtime");
     }
 
     public Cancellable request(
@@ -108,6 +121,10 @@ public final class SummaryRepository {
                     return new RequestHandle(key, cacheEpoch);
                 }
             }
+            if (remainingRetryMillis() > 0) {
+                callback.onError(SummaryError.RATE_LIMITED);
+                return new RequestHandle(key, cacheEpoch);
+            }
             handle = new RequestHandle(key, cacheEpoch);
             latestFills.put(key, handle);
         }
@@ -135,9 +152,9 @@ public final class SummaryRepository {
                         }
                         return;
                     }
-                    String errorBody = readBody(response.errorBody());
-                    SummaryError error = SummaryErrorMapper.fromHttp(response.code(), errorBody, localOnly);
-                    handle.finishError(error, callback);
+                    ApiCalls.Failure failure = ApiCalls.failureOf(response);
+                    SummaryError error = SummaryErrorMapper.fromHttpFailure(failure, localOnly);
+                    handle.finishError(error, failure.getRetryAfterSeconds(), callback);
                 }
 
                 @Override
@@ -164,16 +181,21 @@ public final class SummaryRepository {
         return findCachedById(conversationId, request, summaryId, true);
     }
 
+    synchronized Optional<SummaryResponse> findCachedResponse(
+            String conversationId, SummaryRequest request, boolean localOnly) {
+        if (!sessionOpen || conversationId == null) {
+            return Optional.empty();
+        }
+        return Optional.ofNullable(findCached(keyFor(conversationId, request, localOnly)));
+    }
+
     private Optional<SummaryResponse> findCachedById(String conversationId, SummaryRequest request,
             String summaryId, boolean localOnly) {
         if (conversationId == null || request == null || summaryId == null) {
             return Optional.empty();
         }
-        SummaryResponse response = findCached(keyFor(conversationId, request, localOnly));
-        if (response == null || !summaryId.equals(response.getSummaryId())) {
-            return Optional.empty();
-        }
-        return Optional.of(response);
+        return findCachedResponse(conversationId, request, localOnly)
+                .filter(response -> summaryId.equals(response.getSummaryId()));
     }
 
     /** Drops cached and pending summaries at the same epoch boundary as UI publication. */
@@ -194,6 +216,11 @@ public final class SummaryRepository {
 
     synchronized long cacheEpoch() {
         return cacheEpoch;
+    }
+
+    synchronized long remainingRetryMillis() {
+        return retryAvailableAtMillis == null
+                ? 0 : Math.max(0, retryAvailableAtMillis - elapsedRealtime.getAsLong());
     }
 
     synchronized Cancellable onCacheInvalidated(Consumer<SummaryError> listener) {
@@ -244,17 +271,6 @@ public final class SummaryRepository {
                 keys.next();
                 keys.remove();
             }
-        }
-    }
-
-    private static String readBody(ResponseBody body) {
-        if (body == null) {
-            return null;
-        }
-        try {
-            return body.string();
-        } catch (IOException ignored) {
-            return null;
         }
     }
 
@@ -317,6 +333,10 @@ public final class SummaryRepository {
         }
 
         private void finishError(SummaryError error, Callback callback) {
+            finishError(error, 0, callback);
+        }
+
+        private void finishError(SummaryError error, int retryAfterSeconds, Callback callback) {
             synchronized (SummaryRepository.this) {
                 if (cancelled || finished) {
                     return;
@@ -327,8 +347,14 @@ public final class SummaryRepository {
                     callback.onError(SummaryError.UNKNOWN);
                     return;
                 }
-                if (error == SummaryError.NOT_MEMBER) {
+                if (error == SummaryError.NOT_MEMBER || error == SummaryError.CONSENT_CHANGED) {
                     invalidateCache(error);
+                }
+                if (error == SummaryError.RATE_LIMITED && retryAfterSeconds > 0) {
+                    long deadline = elapsedRealtime.getAsLong() + retryAfterSeconds * 1000L;
+                    if (retryAvailableAtMillis == null || deadline > retryAvailableAtMillis) {
+                        retryAvailableAtMillis = deadline;
+                    }
                 }
                 callback.onError(error);
             }

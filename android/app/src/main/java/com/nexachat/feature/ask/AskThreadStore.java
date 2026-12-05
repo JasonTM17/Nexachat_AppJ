@@ -2,7 +2,10 @@ package com.nexachat.feature.ask;
 
 import androidx.annotation.Nullable;
 import com.nexachat.core.network.SessionEvents;
+import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.processors.FlowableProcessor;
+import io.reactivex.rxjava3.processors.PublishProcessor;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.LinkedHashMap;
@@ -24,6 +27,9 @@ public final class AskThreadStore {
     private static final int MAX_RETAINED_THREADS = 20;
 
     private final Map<String, Snapshot> threads = new LinkedHashMap<>(16, 0.75f, false);
+    private final FlowableProcessor<Long> boundaries = PublishProcessor.<Long>create().toSerialized();
+    private long generation;
+    private boolean available = true;
     // The store is a process singleton, matching the lifetime of these subscriptions.
     private final CompositeDisposable sessionSubscriptions = new CompositeDisposable();
 
@@ -39,66 +45,61 @@ public final class AskThreadStore {
                 || event instanceof SessionEvents.Event.LoggedOut
                 || event instanceof SessionEvents.Event.ReauthenticationRequired
                 || event instanceof SessionEvents.Event.SessionAvailable) {
+            long changed;
             synchronized (this) {
                 threads.clear();
+                available = event instanceof SessionEvents.Event.SessionAvailable;
+                changed = ++generation;
             }
+            boundaries.onNext(changed);
         }
+    }
+
+    Flowable<Long> boundaries() {
+        return boundaries;
+    }
+
+    synchronized boolean isCurrent(long expectedGeneration) {
+        return available && generation == expectedGeneration;
     }
 
     /**
      * Retains the thread for one conversation. A blank draft with no turns removes the
      * entry instead, so a fresh conversation never restores an empty snapshot.
      */
-    public void save(
+    synchronized void save(
             @Nullable String conversationId,
             @Nullable String draft,
-            @Nullable List<AskTurn> turns) {
-        if (conversationId == null || conversationId.trim().isEmpty()) {
+            @Nullable List<AskTurn> turns,
+            long expectedGeneration,
+            long operationBoundary) {
+        if (!isCurrent(expectedGeneration) || conversationId == null || conversationId.trim().isEmpty()) {
             return;
         }
         String safeDraft = draft == null ? "" : draft;
         List<AskTurn> safeTurns = turns == null || turns.isEmpty()
                 ? List.of()
                 : Collections.unmodifiableList(new ArrayList<>(turns));
-        synchronized (this) {
-            if (safeTurns.isEmpty() && safeDraft.trim().isEmpty()) {
-                threads.remove(conversationId);
-                return;
-            }
+        if (safeTurns.isEmpty() && safeDraft.trim().isEmpty()) {
             threads.remove(conversationId);
-            threads.put(conversationId, new Snapshot(safeDraft, safeTurns));
-            while (threads.size() > MAX_RETAINED_THREADS) {
-                String eldest = threads.keySet().iterator().next();
-                threads.remove(eldest);
-            }
+            return;
+        }
+        threads.remove(conversationId);
+        threads.put(conversationId, new Snapshot(operationBoundary, safeDraft, safeTurns));
+        while (threads.size() > MAX_RETAINED_THREADS) {
+            String eldest = threads.keySet().iterator().next();
+            threads.remove(eldest);
         }
     }
 
-    /** Returns the retained thread for one conversation, or null when nothing was kept. */
-    @Nullable
-    public synchronized Snapshot restore(@Nullable String conversationId) {
-        if (conversationId == null) {
-            return null;
-        }
-        return threads.get(conversationId);
+    /** Binds the sheet and retained state to the same login boundary. */
+    synchronized Binding bind(@Nullable String conversationId, long operationBoundary) {
+        Snapshot snapshot = available && conversationId != null ? threads.get(conversationId) : null;
+        return new Binding(generation,
+                snapshot != null && snapshot.operationBoundary == operationBoundary ? snapshot : null);
     }
 
-    /** Immutable retained thread: the unanswered draft plus the completed turns. */
-    public static final class Snapshot {
-        private final String draft;
-        private final List<AskTurn> turns;
+    record Binding(long generation, @Nullable Snapshot snapshot) { }
 
-        private Snapshot(String draft, List<AskTurn> turns) {
-            this.draft = draft;
-            this.turns = turns;
-        }
-
-        public String getDraft() {
-            return draft;
-        }
-
-        public List<AskTurn> getTurns() {
-            return turns;
-        }
-    }
+    record Snapshot(long operationBoundary, String draft, List<AskTurn> turns) { }
 }

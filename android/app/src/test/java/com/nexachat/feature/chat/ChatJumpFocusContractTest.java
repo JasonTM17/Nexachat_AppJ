@@ -27,11 +27,20 @@ public final class ChatJumpFocusContractTest {
     @Test
     public void sourceIsDispatchedAfterSheetDismissal() throws IOException {
         String sheet = read("src/main/java/com/nexachat/feature/ask/AskBottomSheetFragment.java");
-        assertTrue(sheet.contains("selectedSource = target;"));
-        assertTrue(sheet.contains("!requireActivity().isChangingConfigurations()"));
-        int close = sheet.indexOf("viewModel.close()", sheet.indexOf("public void onDismiss"));
-        int removed = sheet.indexOf("super.onDismiss(dialog)", close);
-        int delivered = sheet.indexOf("listener.onDismissed(source)", removed);
+        String click = sheet.substring(sheet.indexOf("private void handleCitationClick"),
+                sheet.indexOf("private void dismissSheet"));
+        int verify = click.indexOf("viewModel.openCitation(turn, target, verified ->");
+        int select = click.indexOf("selectedSource = verified;");
+        int dismiss = click.indexOf("dismiss();");
+        assertTrue(verify >= 0 && select > verify && dismiss > select);
+        assertTrue(!click.contains("selectedSource = target;"));
+
+        String dismissal = sheet.substring(sheet.indexOf("public void onDismiss"),
+                sheet.indexOf("public void onDestroyView"));
+        assertTrue(dismissal.contains("!requireActivity().isChangingConfigurations()"));
+        int close = dismissal.indexOf("viewModel.close()");
+        int removed = dismissal.indexOf("super.onDismiss(dialog)", close);
+        int delivered = dismissal.indexOf("listener.onDismissed(source)", removed);
         assertTrue(close >= 0 && removed > close && delivered > removed);
     }
 

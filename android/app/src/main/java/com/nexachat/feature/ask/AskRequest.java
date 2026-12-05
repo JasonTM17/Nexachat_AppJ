@@ -12,6 +12,7 @@ public final class AskRequest {
     private final String question;
     @Nullable private final String language;
     @Nullable private final List<AskPriorTurn> priorTurns;
+    @Nullable private final List<AskVerifiedPriorTurn> verifiedPriorTurns;
 
     public AskRequest(@NonNull String question, @Nullable String language) {
         this(question, language, null);
@@ -21,11 +22,35 @@ public final class AskRequest {
             @NonNull String question,
             @Nullable String language,
             @Nullable List<AskPriorTurn> priorTurns) {
+        this(question, language, priorTurns, null);
+    }
+
+    private AskRequest(
+            @NonNull String question,
+            @Nullable String language,
+            @Nullable List<AskPriorTurn> priorTurns,
+            @Nullable List<AskVerifiedPriorTurn> verifiedPriorTurns) {
         this.question = Objects.requireNonNull(question, "question");
         this.language = language;
         this.priorTurns = priorTurns == null || priorTurns.isEmpty()
                 ? null
                 : Collections.unmodifiableList(new ArrayList<>(priorTurns));
+        this.verifiedPriorTurns = verifiedPriorTurns == null || verifiedPriorTurns.isEmpty()
+                ? null
+                : Collections.unmodifiableList(new ArrayList<>(verifiedPriorTurns));
+    }
+
+    @NonNull
+    public static AskRequest withVerifiedPriorTurns(
+            @NonNull String question,
+            @Nullable String language,
+            @NonNull List<AskVerifiedPriorTurn> verifiedPriorTurns) {
+        return new AskRequest(question, language, null, verifiedPriorTurns);
+    }
+
+    @NonNull
+    AskRequest withQuestion(@NonNull String normalizedQuestion) {
+        return new AskRequest(normalizedQuestion, language, priorTurns, verifiedPriorTurns);
     }
 
     @NonNull
@@ -41,5 +66,10 @@ public final class AskRequest {
     @Nullable
     public List<AskPriorTurn> getPriorTurns() {
         return priorTurns;
+    }
+
+    @NonNull
+    public List<AskVerifiedPriorTurn> getVerifiedPriorTurns() {
+        return verifiedPriorTurns == null ? List.of() : verifiedPriorTurns;
     }
 }

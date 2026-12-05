@@ -513,9 +513,12 @@ public final class LabelViewModel extends ViewModel {
                                 if (requestSessionGeneration != sessionGeneration
                                         || requestFilterGeneration != filterGeneration
                                         || !labelId.equals(selectedFilterId)) return;
-                                filteredConversationIds = Set.of();
                                 filterLoading = false;
                                 filterError = errorFor(failure);
+                                if (filterError != LabelUiState.Error.OFFLINE
+                                        && filterError != LabelUiState.Error.RATE_LIMITED) {
+                                    filteredConversationIds = Set.of();
+                                }
                                 publish();
                             }
                         }));

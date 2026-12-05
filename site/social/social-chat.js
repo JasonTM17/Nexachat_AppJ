@@ -26,19 +26,31 @@ const LABELS = {
     cancel: 'Hủy',
     filterAll: 'Tất cả',
     filterUnread: 'Chưa đọc',
+    filterLabel: 'Lọc tin nhắn',
+    searchLabel: 'Tìm cuộc trò chuyện',
+    newSearchLabel: 'Tìm người theo tên hoặc số điện thoại',
     searchPlaceholder: 'Tìm cuộc trò chuyện…',
     newSearchPlaceholder: 'Tìm người theo tên hoặc số…',
     loadingInbox: 'Đang tải hộp thư…',
     inboxEmpty: 'Chưa có cuộc trò chuyện nào.',
+    inboxNoMatches: 'Không có cuộc trò chuyện phù hợp với tìm kiếm.',
     unreadEmpty: 'Không có tin nhắn chưa đọc.',
     inboxError: 'Không thể tải danh sách tin nhắn.',
+    inboxRefreshError: 'Chưa cập nhật được hộp thư. Bạn vẫn có thể mở các cuộc trò chuyện đã tải.',
+    tryAgain: 'Thử lại',
     contactsHeading: 'Danh bạ gợi ý',
     noSearchUsers: 'Không tìm thấy người dùng phù hợp.',
+    noSuggestedContacts: 'Chưa có liên hệ gợi ý. Bạn có thể tìm theo tên hoặc số điện thoại.',
+    searchUsersError: 'Chưa tìm kiếm được người dùng.',
+    contactsError: 'Chưa tải được danh bạ gợi ý.',
+    searchingUsers: 'Đang tìm người dùng…',
+    loadingContacts: 'Đang tải danh bạ gợi ý…',
     backToInbox: 'Hộp thư',
     emptyThreadHeading: 'Chọn một cuộc trò chuyện',
     emptyThreadBody: 'Tin nhắn được đồng bộ tức thì với ứng dụng NexaChat trên điện thoại.',
     loadOlder: 'Tải tin nhắn cũ hơn',
     loadingMessages: 'Đang tải tin nhắn…',
+    newMessage: 'Tin nhắn mới',
     historyError: 'Không thể tải tin nhắn.',
     retryHistory: 'Tải lại tin nhắn',
     noMessages: 'Chưa có tin nhắn. Hãy gửi lời chào!',
@@ -73,10 +85,13 @@ const LABELS = {
     e2eeNotice: 'Cuộc trò chuyện này bật mã hóa đầu cuối (E2EE). Để bảo vệ khóa riêng tư, bạn chỉ có thể đọc thông tin đồng bộ cơ bản trên web và nhắn tin đầy đủ trên ứng dụng Android.',
     e2eeSnippet: 'Tin nhắn được mã hóa đầu cuối',
     emptyDraftError: 'Hãy nhập tin nhắn hoặc chọn tệp để gửi.',
-    fileTooLarge: 'Tệp vượt quá giới hạn 25 MB.',
+    fileTooLarge: 'Giới hạn mỗi tệp là 25 MB. Hãy chọn tệp nhỏ hơn.',
+    uploadTooLarge: 'Tệp quá lớn để gửi. Hãy chọn tệp nhỏ hơn hoặc gỡ tệp.',
+    uploadTypeNotSupported: 'Định dạng tệp này chưa được hỗ trợ. Hãy chọn tệp khác hoặc gỡ tệp.',
     sendFailed: 'Chưa gửi được tin nhắn. Hãy thử lại.',
     editFailed: 'Chưa cập nhật được tin nhắn.',
     recallFailed: 'Chưa thu hồi được tin nhắn.',
+    recallExpired: 'Tin nhắn này đã quá thời hạn thu hồi.',
     reactFailed: 'Chưa cập nhật được cảm xúc.',
     openDmFailed: 'Không thể mở cuộc trò chuyện với người dùng này.',
     pinnedTag: 'Ghim',
@@ -97,19 +112,31 @@ const LABELS = {
     cancel: 'Cancel',
     filterAll: 'All',
     filterUnread: 'Unread',
+    filterLabel: 'Filter messages',
+    searchLabel: 'Search conversations',
+    newSearchLabel: 'Find people by name or phone number',
     searchPlaceholder: 'Search conversations…',
     newSearchPlaceholder: 'Find someone by name or phone…',
     loadingInbox: 'Loading conversations…',
     inboxEmpty: 'No conversations yet.',
+    inboxNoMatches: 'No conversations match your search.',
     unreadEmpty: 'No unread messages.',
     inboxError: 'Could not load conversations.',
+    inboxRefreshError: 'Could not refresh your inbox. You can still open conversations already loaded.',
+    tryAgain: 'Try again',
     contactsHeading: 'Suggested contacts',
     noSearchUsers: 'No matching users found.',
+    noSuggestedContacts: 'No suggested contacts yet. You can search by name or phone number.',
+    searchUsersError: 'Could not search for people.',
+    contactsError: 'Could not load suggested contacts.',
+    searchingUsers: 'Searching for people…',
+    loadingContacts: 'Loading suggested contacts…',
     backToInbox: 'Inbox',
     emptyThreadHeading: 'Select a conversation',
     emptyThreadBody: 'Messages stay synchronized live with your NexaChat mobile app.',
     loadOlder: 'Load older messages',
     loadingMessages: 'Loading messages…',
+    newMessage: 'New message',
     historyError: 'Could not load messages.',
     retryHistory: 'Retry loading messages',
     noMessages: 'No messages yet. Say hello!',
@@ -144,10 +171,13 @@ const LABELS = {
     e2eeNotice: 'This conversation uses end-to-end encryption (E2EE). Web Messenger stays read-only to protect your device keys; send encrypted messages from the Android app.',
     e2eeSnippet: 'End-to-end encrypted message',
     emptyDraftError: 'Enter a message or attach a file before sending.',
-    fileTooLarge: 'File exceeds the 25 MB limit.',
+    fileTooLarge: 'The limit is 25 MB per file. Choose a smaller file.',
+    uploadTooLarge: 'This file is too large to send. Choose a smaller file or remove it.',
+    uploadTypeNotSupported: 'This file type is not supported. Choose a different file or remove it.',
     sendFailed: 'Could not send message. Please try again.',
     editFailed: 'Could not update message.',
     recallFailed: 'Could not recall message.',
+    recallExpired: 'The time limit for recalling this message has passed.',
     reactFailed: 'Could not toggle reaction.',
     openDmFailed: 'Could not open direct conversation.',
     pinnedTag: 'Pinned',
@@ -288,6 +318,7 @@ export function initSocialChat({
   const failedHistory = new Set();
   let inboxLoaded = false;
   let loadingInbox = false;
+  let inboxLoadFailed = false;
   let lastSyncIso = null;
 
   let syncStatus = 'connecting'; // 'live' | 'connecting' | 'fallback'
@@ -302,6 +333,7 @@ export function initSocialChat({
 
   let contextMode = null; // null | { kind: 'reply' | 'edit', message }
   let pendingFile = null;
+  let pendingFileRejection = null;
   let composerStatusKey = null;
   const drafts = new Map();
   const submitting = new Set();
@@ -310,6 +342,7 @@ export function initSocialChat({
   let newDmTimer = null;
   let newDmSeq = 0;
   let newDmContacts = null;
+  let newDmStatusKey = null;
 
   const attachmentUrls = new Map(); // attachmentPath -> { promise, objectUrl }
   const objectUrls = new Set();
@@ -322,6 +355,7 @@ export function initSocialChat({
     threadPane: $('chat-thread-pane'),
     newBtn: $('chat-new-btn'),
     syncStatus: $('chat-sync-status'),
+    filterTabs: $('chat-filter-tabs'),
     filterAll: $('chat-filter-all'),
     filterUnread: $('chat-filter-unread'),
     searchInput: $('chat-search-input'),
@@ -329,6 +363,7 @@ export function initSocialChat({
     newSearchInput: $('chat-new-search-input'),
     newResults: $('chat-new-results'),
     inboxStatus: $('chat-inbox-status'),
+    inboxRetry: $('chat-inbox-retry'),
     inboxList: $('chat-inbox-list'),
     threadEmpty: $('chat-thread-empty'),
     threadActive: $('chat-thread-active'),
@@ -340,11 +375,13 @@ export function initSocialChat({
     loadOlderBtn: $('chat-load-older'),
     messagesScroll: $('chat-messages-scroll'),
     messagesList: $('chat-messages-list'),
+    newMessageStatus: $('chat-new-message-status'),
     e2eeNotice: $('chat-e2ee-notice'),
     contextBar: $('chat-context-bar'),
     contextLabel: $('chat-context-label'),
     contextCancel: $('chat-context-cancel'),
     attachmentPreview: $('chat-attachment-preview'),
+    attachmentStatus: $('chat-attachment-status'),
     attachmentName: $('chat-attachment-name'),
     attachmentRemove: $('chat-attachment-remove'),
     composerForm: $('chat-composer-form'),
@@ -381,8 +418,9 @@ export function initSocialChat({
     target.hidden = true;
   }
 
-  function showStatus(target, text) {
+  function showStatus(target, text, informational = false) {
     if (!target) return;
+    target.classList.toggle('info', informational);
     target.textContent = text || '';
     target.hidden = !text;
   }
@@ -602,6 +640,7 @@ export function initSocialChat({
     switch (envelope.eventType) {
       case 'MESSAGE_CREATED':
         applyIncomingMessage(convId, payload, true);
+        announceNewMessage(convId, payload);
         break;
       case 'MESSAGE_UPDATED':
         applyIncomingMessage(convId, payload, false);
@@ -765,6 +804,16 @@ export function initSocialChat({
     if (convId === activeConversationId) renderMessages();
   }
 
+  function announceNewMessage(convId, message) {
+    if (!els.newMessageStatus || convId !== activeConversationId) return;
+    const senderId = message?.senderId ?? message?.sender?.id;
+    if (senderId && senderId === account?.id) return;
+    els.newMessageStatus.textContent = '';
+    requestAnimationFrame(() => {
+      if (els.newMessageStatus) els.newMessageStatus.textContent = tr('newMessage');
+    });
+  }
+
   function applyReactionUpdate(convId, payload) {
     const messageId = payload.messageId;
     if (!convId || !messageId) return;
@@ -800,30 +849,26 @@ export function initSocialChat({
     if (!enabled || !account || loadingInbox) return;
     const epoch = sessionEpoch;
     loadingInbox = true;
-    if (!inboxLoaded && els.inboxStatus) {
-      showStatus(els.inboxStatus, tr('loadingInbox'));
-    }
+    if (!inboxLoaded || inboxLoadFailed) renderInboxStatus();
     try {
       const data = await client.listConversations();
       if (epoch !== sessionEpoch || !account) return;
       conversations = sortConversations(Array.isArray(data) ? data : []);
       inboxLoaded = true;
+      inboxLoadFailed = false;
       lastSyncIso = new Date().toISOString();
-      clearStatus(els.inboxStatus);
       notifyUnreadCount();
-      renderInbox();
       if (activeConversationId) {
         renderThreadHeader();
         applyComposerAvailability();
       }
     } catch (error) {
       if (epoch !== sessionEpoch) return;
-      if (!handleChatError(error)) {
-        showStatus(els.inboxStatus, tr('inboxError'));
-      }
+      if (!handleChatError(error)) inboxLoadFailed = true;
     } finally {
       if (epoch === sessionEpoch) {
         loadingInbox = false;
+        renderInbox();
       }
     }
   }
@@ -1050,8 +1095,32 @@ export function initSocialChat({
     }
   }
 
+  function focusInbox(conversationId) {
+    const row = Array.from(els.inboxList?.children || [])
+      .find((item) => item.dataset.conversationId === conversationId);
+    (row || els.searchInput)?.focus();
+  }
+
+  function renderInboxStatus(visible = false) {
+    if (els.inboxRetry) {
+      els.inboxRetry.hidden = !inboxLoadFailed || loadingInbox;
+      els.inboxRetry.textContent = tr('tryAgain');
+    }
+    if (loadingInbox && (!inboxLoaded || inboxLoadFailed)) {
+      showStatus(els.inboxStatus, tr('loadingInbox'), true);
+    } else if (inboxLoadFailed) {
+      showStatus(els.inboxStatus, tr(conversations.length ? 'inboxRefreshError' : 'inboxError'));
+    } else if (inboxLoaded && !visible) {
+      const key = searchTerm.trim() ? 'inboxNoMatches' : filterMode === 'unread' ? 'unreadEmpty' : 'inboxEmpty';
+      showStatus(els.inboxStatus, tr(key), true);
+    } else {
+      clearStatus(els.inboxStatus);
+    }
+  }
+
   function renderInbox() {
     if (!els.inboxList) return;
+    const focusedConversationId = doc.activeElement?.dataset?.conversationId;
     els.inboxList.replaceChildren();
 
     if (els.filterAll) {
@@ -1075,14 +1144,11 @@ export function initSocialChat({
       return true;
     });
 
+    renderInboxStatus(visible.length > 0);
     if (!visible.length) {
-      if (inboxLoaded) {
-        showStatus(els.inboxStatus, filterMode === 'unread' ? tr('unreadEmpty') : tr('inboxEmpty'));
-      }
+      if (focusedConversationId) focusInbox(focusedConversationId);
       return;
     }
-    clearStatus(els.inboxStatus);
-
     for (const conv of visible) {
       const btn = el('button', 'chat-inbox-row');
       btn.type = 'button';
@@ -1124,6 +1190,7 @@ export function initSocialChat({
       btn.addEventListener('click', () => void openConversation(conv.id));
       els.inboxList.append(btn);
     }
+    if (focusedConversationId) focusInbox(focusedConversationId);
   }
 
   function renderThreadHeader() {
@@ -1167,7 +1234,7 @@ export function initSocialChat({
     if (els.messageInput) els.messageInput.disabled = locked;
     if (els.fileInput) els.fileInput.disabled = locked;
     if (els.sendBtn) {
-      els.sendBtn.disabled = locked;
+      els.sendBtn.disabled = locked || Boolean(pendingFileRejection && contextMode?.kind !== 'edit');
       els.sendBtn.textContent = sending ? tr('sending') : tr('send');
     }
   }
@@ -1302,6 +1369,7 @@ export function initSocialChat({
     const lastOwnMsg = [...msgs].reverse().find((m) => account && m.senderId === account.id && Number.isFinite(m.seq));
     const convReadSeq = Math.max(readReceiptByConv.get(activeConversationId) || 0);
     const convDeliveredSeq = Math.max(deliveredReceiptByConv.get(activeConversationId) || 0);
+    const composingLocked = submitting.has(activeConversationId);
 
     for (const msg of msgs) {
       if (msg.type === 'SYSTEM') {
@@ -1380,6 +1448,8 @@ export function initSocialChat({
         const actions = el('div', 'chat-msg-actions');
         const replyBtn = el('button', 'chat-msg-action', tr('replyAction'));
         replyBtn.type = 'button';
+        replyBtn.setAttribute('data-compose-action', '');
+        replyBtn.disabled = composingLocked;
         replyBtn.addEventListener('click', () => startReply(msg));
         actions.append(replyBtn);
 
@@ -1394,6 +1464,8 @@ export function initSocialChat({
         if (own && msg.type === 'TEXT') {
           const editBtn = el('button', 'chat-msg-action', tr('editAction'));
           editBtn.type = 'button';
+          editBtn.setAttribute('data-compose-action', '');
+          editBtn.disabled = composingLocked;
           editBtn.addEventListener('click', () => startEdit(msg));
           actions.append(editBtn);
         }
@@ -1433,12 +1505,14 @@ export function initSocialChat({
   }
 
   function startReply(msg) {
+    if (submitting.has(activeConversationId)) return;
     contextMode = { kind: 'reply', message: msg };
     renderContextBar();
     els.messageInput?.focus?.();
   }
 
   function startEdit(msg) {
+    if (submitting.has(activeConversationId)) return;
     contextMode = { kind: 'edit', message: msg };
     renderContextBar();
     if (els.messageInput) {
@@ -1454,6 +1528,7 @@ export function initSocialChat({
   }
 
   function renderContextBar() {
+    applyComposerAvailability();
     if (els.contextBar) els.contextBar.hidden = !contextMode;
     if (!els.contextLabel) return;
     if (!contextMode) {
@@ -1467,6 +1542,7 @@ export function initSocialChat({
 
   function clearPendingAttachment() {
     pendingFile = null;
+    pendingFileRejection = null;
     if (els.fileInput) els.fileInput.value = '';
     renderAttachmentPreview();
   }
@@ -1476,6 +1552,11 @@ export function initSocialChat({
     if (els.attachmentName) {
       els.attachmentName.textContent = pendingFile ? `${pendingFile.name} (${formatBytes(pendingFile.size)})` : '';
     }
+    if (els.attachmentStatus) {
+      const feedback = pendingFileRejection ? tr(pendingFileRejection) : '';
+      if (els.attachmentStatus.textContent !== feedback) els.attachmentStatus.textContent = feedback;
+    }
+    applyComposerAvailability();
   }
 
   function setComposerStatus(key = null) {
@@ -1489,9 +1570,16 @@ export function initSocialChat({
     else setDraft(convId, { ...getDraft(convId), status: key });
   }
 
+  function setComposeActionsDisabled(disabled) {
+    els.messagesList?.querySelectorAll('[data-compose-action]').forEach((button) => { button.disabled = disabled; });
+  }
+
   function getDraft(convId) {
     if (convId !== activeConversationId) return drafts.get(convId) || {};
-    return { text: els.messageInput?.value || '', context: contextMode, file: pendingFile, status: composerStatusKey };
+    return {
+      text: els.messageInput?.value || '', context: contextMode, file: pendingFile,
+      fileRejection: pendingFileRejection, status: composerStatusKey,
+    };
   }
 
   function setDraft(convId, draft = {}) {
@@ -1504,6 +1592,7 @@ export function initSocialChat({
     resizeComposer();
     contextMode = draft.context || null;
     pendingFile = draft.file || null;
+    pendingFileRejection = pendingFile ? draft.fileRejection || null : null;
     if (els.fileInput) els.fileInput.value = '';
     renderContextBar();
     renderAttachmentPreview();
@@ -1557,7 +1646,8 @@ export function initSocialChat({
       }
     } catch (error) {
       if (epoch === sessionEpoch && !handleChatError(error)) {
-        setThreadStatus(convId, 'recallFailed');
+        setThreadStatus(convId, error instanceof SocialApiError
+          && error.payload?.error?.code === 'RECALL_WINDOW_EXPIRED' ? 'recallExpired' : 'recallFailed');
       }
     }
   }
@@ -1573,6 +1663,7 @@ export function initSocialChat({
     const draft = getDraft(convId);
     const text = draft.text.trim();
     const editing = draft.context?.kind === 'edit';
+    if (draft.fileRejection && !editing) return;
     if (!text && (editing || !draft.file)) {
       setComposerStatus('emptyDraftError');
       return;
@@ -1580,8 +1671,10 @@ export function initSocialChat({
 
     submitting.add(convId);
     applyComposerAvailability();
+    setComposeActionsDisabled(true);
     setComposerStatus();
     let optimisticId;
+    let uploadingAttachment = false;
     try {
       if (editing) {
         const updated = await client.editMessage(convId, draft.context.message.id, text);
@@ -1589,7 +1682,7 @@ export function initSocialChat({
         if (updated) applyIncomingMessage(convId, updated, false);
         const current = getDraft(convId);
         if (current.context === draft.context && current.text === draft.text) {
-          setDraft(convId, { file: current.file });
+          setDraft(convId, { file: current.file, fileRejection: current.fileRejection });
         }
         return;
       }
@@ -1618,7 +1711,9 @@ export function initSocialChat({
       setDraft(convId);
       const attachmentIds = [];
       if (file) {
+        uploadingAttachment = true;
         const uploaded = await client.uploadChatAttachment(file);
+        uploadingAttachment = false;
         if (epoch !== sessionEpoch) return;
         if (uploaded?.id) attachmentIds.push(uploaded.id);
         type = messageTypeForMime(uploaded?.mimeType || file.type);
@@ -1640,13 +1735,24 @@ export function initSocialChat({
       }
       const current = getDraft(convId);
       const restore = editing || current.text || current.context || current.file ? current : draft;
-      const status = editing ? 'editFailed'
-        : error instanceof SocialApiError && error.status === 413 ? 'fileTooLarge' : 'sendFailed';
-      setDraft(convId, { ...restore, status });
+      let fileRejection = null;
+      if (uploadingAttachment && error instanceof SocialApiError && restore.file === draft.file) {
+        if (error.status === 413) fileRejection = 'uploadTooLarge';
+        if (error.payload?.error?.code === 'MIME_NOT_ALLOWED') fileRejection = 'uploadTypeNotSupported';
+      }
+      const failureStatus = editing ? 'editFailed' : 'sendFailed';
+      setDraft(convId, {
+        ...restore,
+        fileRejection: fileRejection || restore.fileRejection,
+        status: fileRejection ? null : failureStatus,
+      });
     } finally {
       if (epoch === sessionEpoch) {
         submitting.delete(convId);
-        if (activeConversationId === convId) applyComposerAvailability();
+        if (activeConversationId === convId) {
+          applyComposerAvailability();
+          setComposeActionsDisabled(false);
+        }
       }
     }
   }
@@ -1670,11 +1776,30 @@ export function initSocialChat({
     }
   }
 
+  function renderNewDmStatus(key) {
+    newDmStatusKey = key;
+    if (!els.newResults) return;
+    els.newResults.replaceChildren();
+    const failed = key === 'searchUsersError' || key === 'contactsError';
+    const status = el('p', failed ? 'status-message' : 'status-message info', tr(key));
+    status.setAttribute('role', failed ? 'alert' : 'status');
+    els.newResults.append(status);
+    if (!failed) return;
+    const retry = el('button', 'button button-secondary chat-contact-retry', tr('tryAgain'));
+    retry.type = 'button';
+    retry.addEventListener('click', () => {
+      els.newSearchInput?.focus?.();
+      void renderNewDmResults(els.newSearchInput?.value || '');
+    });
+    els.newResults.append(retry);
+  }
+
   async function renderNewDmResults(query) {
     if (!els.newResults) return;
     const epoch = sessionEpoch;
     const seq = ++newDmSeq;
     const q = String(query || '').trim();
+    renderNewDmStatus(q ? 'searchingUsers' : 'loadingContacts');
     try {
       let people;
       if (q) {
@@ -1683,18 +1808,20 @@ export function initSocialChat({
       } else {
         if (!newDmContacts) {
           const res = await client.listChatContacts();
+          if (epoch !== sessionEpoch || seq !== newDmSeq) return;
           newDmContacts = Array.isArray(res) ? res : (res?.items || []);
         }
         people = newDmContacts;
       }
-      if (epoch !== sessionEpoch || seq !== newDmSeq || !els.newResults) return;
+      if (!newDmOpen || epoch !== sessionEpoch || seq !== newDmSeq) return;
+      newDmStatusKey = null;
       els.newResults.replaceChildren();
       const filtered = people.filter((p) => {
         const uid = p && (p.contactUserId || p.userId || p.id);
         return Boolean(uid) && uid !== account?.id;
       });
       if (!filtered.length) {
-        els.newResults.append(el('p', 'status-message', tr('noSearchUsers')));
+        renderNewDmStatus(q ? 'noSearchUsers' : 'noSuggestedContacts');
         return;
       }
       for (const person of filtered) {
@@ -1716,7 +1843,9 @@ export function initSocialChat({
         els.newResults.append(row);
       }
     } catch (error) {
-      if (epoch === sessionEpoch) handleChatError(error);
+      if (newDmOpen && epoch === sessionEpoch && seq === newDmSeq && !handleChatError(error)) {
+        renderNewDmStatus(q ? 'searchUsersError' : 'contactsError');
+      }
     }
   }
 
@@ -1730,6 +1859,14 @@ export function initSocialChat({
         els.newSearchInput.focus?.();
       }
       void renderNewDmResults('');
+    } else {
+      newDmSeq += 1;
+      newDmStatusKey = null;
+      if (newDmTimer !== null) {
+        clearTimer(newDmTimer);
+        newDmTimer = null;
+      }
+      els.newResults?.replaceChildren();
     }
   }
 
@@ -1800,6 +1937,7 @@ export function initSocialChat({
     account = user;
     if (els.workspaceSection) els.workspaceSection.hidden = !(enabled && activeView === 'chat');
     inboxLoaded = false;
+    inboxLoadFailed = false;
     newDmContacts = null;
     if (enabled) {
       void refreshInbox();
@@ -1837,6 +1975,7 @@ export function initSocialChat({
     setActiveMobileView('inbox');
     inboxLoaded = false;
     loadingInbox = false;
+    inboxLoadFailed = false;
     threadLoads.clear();
     failedHistory.clear();
     drafts.clear();
@@ -1865,17 +2004,27 @@ export function initSocialChat({
     if (els.threadEmpty) els.threadEmpty.hidden = false;
     if (els.workspaceSection) els.workspaceSection.hidden = true;
     clearStatus(els.inboxStatus);
+    if (els.inboxRetry) els.inboxRetry.hidden = true;
     notifyUnreadCount();
   }
 
   function setLanguage(nextLang) {
     lang = nextLang === 'en' ? 'en' : 'vi';
     updateSyncBadge();
-    if (els.searchInput) els.searchInput.placeholder = tr('searchPlaceholder');
-    if (els.newSearchInput) els.newSearchInput.placeholder = tr('newSearchPlaceholder');
+    els.filterTabs?.setAttribute('aria-label', tr('filterLabel'));
+    if (els.searchInput) {
+      els.searchInput.placeholder = tr('searchPlaceholder');
+      els.searchInput.setAttribute('aria-label', tr('searchLabel'));
+    }
+    if (els.newSearchInput) {
+      els.newSearchInput.placeholder = tr('newSearchPlaceholder');
+      els.newSearchInput.setAttribute('aria-label', tr('newSearchLabel'));
+    }
     if (els.messageInput) els.messageInput.placeholder = tr('composerPlaceholder');
     if (els.newBtn) els.newBtn.textContent = tr(newDmOpen ? 'cancel' : 'newChat');
+    if (newDmOpen && newDmStatusKey) renderNewDmStatus(newDmStatusKey);
     renderContextBar();
+    renderAttachmentPreview();
     setComposerStatus(composerStatusKey);
     if (els.workspaceSection && !els.workspaceSection.hidden) {
       renderInbox();
@@ -1916,15 +2065,25 @@ export function initSocialChat({
   els.newBtn?.addEventListener('click', () => toggleNewDmPanel());
   els.newSearchInput?.addEventListener('input', () => {
     const q = els.newSearchInput.value || '';
+    newDmSeq += 1;
+    renderNewDmStatus(q.trim() ? 'searchingUsers' : 'loadingContacts');
     if (newDmTimer !== null) clearTimer(newDmTimer);
     newDmTimer = setTimer(() => {
       newDmTimer = null;
       void renderNewDmResults(q);
     }, 220);
   });
+  els.inboxRetry?.addEventListener('click', () => {
+    els.searchInput?.focus?.();
+    void refreshInbox();
+  });
   els.backBtn?.addEventListener('click', () => {
     threadSelection += 1;
     setActiveMobileView('inbox');
+    if (win?.location?.hash !== '#chat') {
+      win?.history?.replaceState?.(win.history.state, '', '#chat');
+    }
+    focusInbox(activeConversationId);
   });
   els.loadOlderBtn?.addEventListener('click', () => {
     if (!activeConversationId || threadLoads.has(activeConversationId)) return;
@@ -1949,9 +2108,14 @@ export function initSocialChat({
       return;
     }
     pendingFile = file;
+    pendingFileRejection = null;
     renderAttachmentPreview();
   });
-  els.attachmentRemove?.addEventListener('click', clearPendingAttachment);
+  els.attachmentRemove?.addEventListener('click', () => {
+    const wasFocused = doc.activeElement === els.attachmentRemove;
+    clearPendingAttachment();
+    if (wasFocused) els.messageInput?.focus?.();
+  });
   els.messageInput?.addEventListener('input', handleComposerInput);
   els.messageInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {

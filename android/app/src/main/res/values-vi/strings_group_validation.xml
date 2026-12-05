@@ -1,0 +1,6 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <plurals name="group_name_too_long">
+        <item quantity="other">Tên nhóm tối đa %1$d ký tự.</item>
+    </plurals>
+</resources>

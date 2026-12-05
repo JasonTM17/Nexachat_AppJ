@@ -4,13 +4,17 @@ import { readFileSync } from 'node:fs';
 import { createSocialClient, SocialApiError, SocialSessionError } from '../../site/social/social-client.js';
 import { canonicalImageRequestPath, canonicalVideoRequestPath, imageUuid, isMediaId, safeAvatarFilePath } from '../../site/social/social-media.js';
 
-function jsonResponse(status, payload) {
+const LOGOUT_PROOF_HEADER = 'X-NexaChat-Social-Logout-Proof';
+const ORIGINAL_LOGOUT_PROOF = 'A'.repeat(43);
+const REPLACEMENT_LOGOUT_PROOF = `${'B'.repeat(42)}A`;
+
+function jsonResponse(status, payload, headers = {}) {
   if (status === 204) {
     return new Response(null, { status });
   }
   return new Response(JSON.stringify(payload), {
     status,
-    headers: { 'Content-Type': 'application/json' },
+    headers: { 'Content-Type': 'application/json', ...headers },
   });
 }
 
@@ -173,7 +177,10 @@ test('logout during a deferred refresh signs out locally and prevents request re
   const fetchImpl = async (url, init) => {
     calls.push({ url, init });
     if (url === '/api/social/v1/session/login') {
-      return jsonResponse(200, authPayload('access-1', 'refresh-1'));
+      const replacement = JSON.parse(init.body).identifier === 'new@example.com';
+      return jsonResponse(200, replacement
+        ? authPayload('access-3', 'refresh-3')
+        : authPayload('access-1', 'refresh-1'));
     }
     if (url === '/api/social/v1/session/refresh') {
       refreshStarted();
@@ -196,17 +203,89 @@ test('logout during a deferred refresh signs out locally and prevents request re
     (error) => error,
   );
   await refreshIsStarted;
-  const logoutResult = await client.logout();
-  refreshGate.resolve();
-  const failure = await pending;
+  const logoutRequest = client.logout();
+  let signInRequest;
+  try {
+    assert.equal(client.getAccessToken(), null);
+    await assert.rejects(client.request('/posts'), SocialSessionError);
+    signInRequest = client.login('new@example.com', 'secret');
+  } finally {
+    refreshGate.resolve();
+  }
+  const [logoutResult, failure] = await Promise.all([logoutRequest, pending, signInRequest]);
 
   assert.equal(failure instanceof SocialSessionError, true);
   assert.equal(postCount, 1, 'the original request must not replay after logout');
   assert.equal(logoutResult.local, true);
   assert.equal(logoutResult.revoked, true);
+  assert.equal(client.getAccessToken(), 'access-3');
   const logout = calls.find((call) => call.url === '/api/social/v1/session/logout');
   assert.equal(logout.init.headers.Authorization, 'Bearer access-1');
+  assert.equal(logout.init.headers[LOGOUT_PROOF_HEADER], undefined);
   assert.deepEqual(JSON.parse(logout.init.body), {});
+});
+
+test('a deferred logout is ordered with a restore through the session lock', async () => {
+  const restoreNavigator = installFakeLocks([]);
+  const logoutStarted = deferred();
+  const releaseLogout = deferred();
+  const payload = authPayload('access-1', 'refresh-1');
+  const cookieUpdates = [];
+  let cookieSession = payload;
+  const fetchImpl = async (url, init) => {
+    if (url === '/api/social/v1/session/login') {
+      cookieUpdates.push('login');
+      return jsonResponse(200, payload);
+    }
+    if (url === '/api/social/v1/session/logout') {
+      logoutStarted.resolve();
+      await releaseLogout.promise;
+      cookieSession = null;
+      cookieUpdates.push('logout');
+      return jsonResponse(204, null);
+    }
+    if (url === '/api/social/v1/session/restore') {
+      cookieUpdates.push('restore');
+      return cookieSession ? jsonResponse(200, cookieSession) : jsonResponse(204, null);
+    }
+    throw new Error(`unexpected URL ${url}`);
+  };
+
+  try {
+    const client = createSocialClient(fetchImpl);
+    await client.login('user@example.com', 'secret');
+    const logout = client.logout();
+    await logoutStarted.promise;
+    const restore = createSocialClient(fetchImpl).restoreSession();
+    // Let any runnable work reach fetch before the held response is released.
+    await new Promise(setImmediate);
+    releaseLogout.resolve();
+    const [signedOut, restored] = await Promise.all([logout, restore]);
+
+    assert.deepEqual(signedOut, { local: true, revoked: true, status: 204 });
+    assert.equal(restored, null, 'restore must observe the cleared cookie after the locked logout');
+    assert.deepEqual(cookieUpdates, ['login', 'logout', 'restore']);
+  } finally {
+    releaseLogout.resolve();
+    restoreNavigator();
+  }
+});
+
+test('logout keeps the local result when revocation is unconfirmed or the session is absent', async () => {
+  let logoutCount = 0;
+  const client = await signedInClient(async (url) => {
+    if (url === '/api/social/v1/session/login') {
+      return jsonResponse(200, authPayload('access-1', 'refresh-1'));
+    }
+    assert.equal(url, '/api/social/v1/session/logout');
+    logoutCount += 1;
+    return jsonResponse(401, { error: { code: 'UNAUTHORIZED' } });
+  });
+
+  assert.deepEqual(await client.logout(), { local: true, revoked: false, status: 401 });
+  assert.equal(client.getAccessToken(), null);
+  assert.deepEqual(await client.logout(), { local: true, revoked: false, status: 0 });
+  assert.equal(logoutCount, 1);
 });
 
 test('a write retried after one 401 preserves its JSON idempotency key and headers', async () => {

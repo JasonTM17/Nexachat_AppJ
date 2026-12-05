@@ -1,7 +1,6 @@
 package com.nexachat.rag;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
-import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.summary.SummaryConsentRepository;
 import com.nexachat.summary.ConversationAiOptOuts;
 import jakarta.servlet.http.HttpServletResponse;
@@ -26,7 +25,7 @@ public class AskResponseWriter {
     private final RagStats stats;
     private final RagQuestionCache questionCache;
     private final RagRetrievalService retrievalService;
-    private final ConversationMemberRepository memberRepository;
+    private final AskHistoryService history;
     private final ConversationAiOptOuts aiOptOuts;
     private final TransactionTemplate transactionTemplate;
 
@@ -37,14 +36,14 @@ public class AskResponseWriter {
             PlatformTransactionManager transactionManager,
             RagQuestionCache questionCache,
             RagRetrievalService retrievalService,
-            ConversationMemberRepository memberRepository,
+            AskHistoryService history,
             ConversationAiOptOuts aiOptOuts) {
         this.objectMapper = objectMapper;
         this.consentRepository = consentRepository;
         this.stats = stats;
         this.questionCache = questionCache;
         this.retrievalService = retrievalService;
-        this.memberRepository = memberRepository;
+        this.history = history;
         this.aiOptOuts = aiOptOuts;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
     }
@@ -57,12 +56,12 @@ public class AskResponseWriter {
                 boolean consentUnchanged = execution.consentSnapshot().equals(current);
                 boolean contextUnchanged = execution.conversationId() == null
                         || questionCache.lockContextForResponse(execution.conversationId(), execution.contextSnapshot());
-                boolean allowed = consentUnchanged && contextUnchanged && speakerUnchanged(userId, execution);
+                boolean allowed = consentUnchanged && contextUnchanged && publicationCurrent(execution);
                 if (!allowed) {
                     stats.recordNotFound();
                 }
                 AskResponse responseBody = allowed
-                        ? execution.response()
+                        ? publishedResponse(execution)
                         : suppressed(execution, consentUnchanged
                             ? AskReason.CONTEXT_CHANGED
                             : AskReason.CONSENT_REQUIRED);
@@ -71,7 +70,7 @@ public class AskResponseWriter {
                     // Expiry and profile renames are not covered by the locked context revision.
                     if (allowed && execution.conversationId() != null
                             && (!questionCache.contextUnchanged(execution.conversationId(), execution.contextSnapshot())
-                            || !speakerUnchanged(userId, execution))) {
+                            || !publicationCurrent(execution))) {
                         stats.recordNotFound();
                         return objectMapper.writeValueAsBytes(
                                 suppressed(execution, AskReason.CONTEXT_CHANGED));
@@ -87,18 +86,32 @@ public class AskResponseWriter {
 
         response.setStatus(HttpServletResponse.SC_OK);
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
+        response.setHeader("Cache-Control", "no-store");
         response.setCharacterEncoding(StandardCharsets.UTF_8.name());
         response.setContentLength(body.length);
         response.getOutputStream().write(body);
         response.flushBuffer();
     }
 
-    private boolean speakerUnchanged(UUID userId, AskExecution execution) {
+    private boolean publicationCurrent(AskExecution execution) {
+        AskExecution.Publication publication = execution.publication();
+        if (publication == null) {
+            return execution.response().answer() == null;
+        }
         AskSpeakerLookup.Binding speaker = execution.speaker();
-        UUID conversationId = execution.conversationId();
-        return speaker == null || memberRepository.findJoinedAt(conversationId, userId)
-                .filter(speaker.admittedFrom()::equals).isPresent()
-                && retrievalService.speakerUnchanged(conversationId, speaker);
+        return history.admittedFromUnchanged(publication.scope())
+                && (speaker == null || retrievalService.speakerUnchanged(execution.conversationId(), speaker))
+                && history.dependenciesCurrent(publication.scope(), publication.history());
+    }
+
+    private AskResponse publishedResponse(AskExecution execution) {
+        AskResponse result = execution.response();
+        AskExecution.Publication publication = execution.publication();
+        if (publication == null || result.answer() == null || result.citations().isEmpty()) {
+            return result;
+        }
+        return result.withHistoryReceipt(history.issue(publication.scope(), publication.history(),
+                execution.speaker(), publication.question(), result.answer()));
     }
 
     private AskResponse suppressed(AskExecution execution, AskReason reason) {

@@ -1,11 +1,12 @@
+import { StrictMode } from 'react';
 import { beforeEach, describe, expect, it, vi } from 'vitest';
-import { render, screen } from '@testing-library/react';
+import { act, render, screen } from '@testing-library/react';
 import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import LoginPage from '../../src/pages/LoginPage';
 import { I18nProvider } from '../../src/i18n';
 import { SessionProvider } from '../../src/auth';
-import { ApiException } from '../../src/api';
+import { ApiException, tokenStore } from '../../src/api';
 
 vi.mock('../../src/api', async (importOriginal) => {
   const actual = await importOriginal<typeof import('../../src/api')>();
@@ -16,9 +17,9 @@ vi.mock('../../src/api', async (importOriginal) => {
   };
 });
 
-import { api } from '../../src/api';
+import { api, login } from '../../src/api';
 
-const renderLogin = () =>
+const renderLogin = (strictMode = false) =>
   render(
     <MemoryRouter>
       <I18nProvider>
@@ -27,9 +28,12 @@ const renderLogin = () =>
         </SessionProvider>
       </I18nProvider>
     </MemoryRouter>,
+    { wrapper: strictMode ? StrictMode : undefined },
   );
 
 beforeEach(() => {
+  vi.mocked(api).mockReset();
+  vi.mocked(login).mockReset();
   sessionStorage.clear();
   // The language choice persists in localStorage; reset it so the
   // Vietnamese rendering test cannot leak into the English assertions.
@@ -82,23 +86,62 @@ describe('LoginPage', () => {
     await user.type(screen.getByLabelText('Password'), 'secret');
     await user.click(screen.getByRole('button', { name: 'Sign in' }));
     expect(await screen.findByRole('alert')).toHaveTextContent(
-      'This account has no admin access',
+      'This account does not have access to NexaChat Admin. Use an authorized staff account.',
     );
 
     await user.click(screen.getByRole('radio', { name: 'Tiếng Việt' }));
-    expect(screen.getByRole('alert')).toHaveTextContent('Tài khoản không có quyền quản trị');
+    expect(screen.getByRole('alert')).toHaveTextContent(
+      'Tài khoản này không có quyền vào NexaChat Admin. Hãy dùng tài khoản nhân viên được cấp quyền.',
+    );
     expect(screen.getByRole('textbox')).toHaveValue('+841234');
     expect(screen.getByLabelText('Mật khẩu')).toHaveValue('secret');
   });
 
-  it('shows a session-expired notice once when api.ts flagged it', () => {
-    sessionStorage.setItem('admin.sessionExpired', '1');
+  it.each([
+    [new ApiException(429, 'RATE_LIMITED', 'raw', 1), 'Too many sign-in attempts. Wait 1 second and try again.'],
+    [new ApiException(429, 'SIGN_IN_LOCKED', 'raw'), 'Too many sign-in attempts. Wait a moment and try again.'],
+    [new ApiException(403, 'ACCOUNT_SUSPENDED', 'raw'), 'This account is suspended. Contact your administrator for help.'],
+    [new ApiException(0, 'TIMEOUT', 'raw'), 'The request timed out. Try again.'],
+    [new ApiException(503, 'INTERNAL_FAILURE', 'raw'), 'NexaChat could not complete sign-in. Try again in a moment.'],
+  ])('shows localized next steps for sign-in status %s', async (error, expected) => {
+    const user = userEvent.setup();
+    vi.mocked(login).mockRejectedValueOnce(error);
     renderLogin();
+    await user.type(screen.getByLabelText('Email or phone'), 'staff@example.test');
+    await user.type(screen.getByLabelText('Password'), 'fixture-password');
+    await user.click(screen.getByRole('button', { name: 'Sign in' }));
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent(expected);
+    expect(alert).not.toHaveTextContent(/raw|SIGN_IN_LOCKED|RATE_LIMITED|INTERNAL_FAILURE/);
+  });
+
+  it('shows the session verification notice once even in StrictMode', () => {
+    sessionStorage.setItem('admin.sessionExpired', '1');
+    const { unmount } = renderLogin(true);
     expect(screen.getByRole('status')).toHaveTextContent(
-      'Your session has expired — please sign in again.',
+      'NexaChat could not verify your session. Sign in again to continue.',
     );
-    // the flag is consumed, not shown again on the next visit
     expect(sessionStorage.getItem('admin.sessionExpired')).toBeNull();
+    unmount();
+    renderLogin(true);
+    expect(screen.queryByRole('status')).not.toBeInTheDocument();
+  });
+
+  it('leaves a replacement session intact when the old profile lookup fails', async () => {
+    let failLookup!: (reason: ApiException) => void;
+    vi.mocked(api).mockReturnValueOnce(new Promise((_resolve, reject) => {
+      failLookup = reject;
+    }));
+    tokenStore.set('session-a', 'refresh-a');
+    renderLogin();
+
+    tokenStore.set('session-b', 'refresh-b');
+    await act(async () => {
+      failLookup(new ApiException(403, 'FORBIDDEN', 'Fixture profile unavailable'));
+    });
+
+    expect(tokenStore.access).toBe('session-b');
+    expect(tokenStore.refresh).toBe('refresh-b');
   });
 
   it('escapes user input — phone typed stays a value, never HTML', async () => {

@@ -1,5 +1,6 @@
 package com.nexachat.core.database;
 
+import androidx.annotation.Nullable;
 import androidx.room.Dao;
 import androidx.room.Insert;
 import androidx.room.OnConflictStrategy;
@@ -52,9 +53,10 @@ public interface OutboxDao {
             + "AND ownerUserId = :ownerUserId AND state = 'WAITING_UPLOAD'")
     int markUploadReady(String id, String ownerUserId, String type, String attachmentsJson);
 
-    @Query("UPDATE outbox SET state = 'FAILED_UPLOAD' WHERE clientMessageId = :id "
+    @Query("UPDATE outbox SET state = 'FAILED_UPLOAD', "
+            + "attachmentsJson = COALESCE(:attachmentsJson, attachmentsJson) WHERE clientMessageId = :id "
             + "AND ownerUserId = :ownerUserId AND state = 'WAITING_UPLOAD'")
-    void failUpload(String id, String ownerUserId);
+    void failUpload(String id, String ownerUserId, @Nullable String attachmentsJson);
 
     @Query("UPDATE outbox SET state = 'FAILED_UPLOAD_SEND' WHERE clientMessageId = :id "
             + "AND ownerUserId = :ownerUserId AND state = 'UPLOAD_READY'")
@@ -62,8 +64,16 @@ public interface OutboxDao {
 
     @Query("UPDATE outbox SET state = :state, createdAt = :createdAt "
             + "WHERE clientMessageId = :id AND ownerUserId = :ownerUserId "
-            + "AND state = :expectedState")
-    void requeueUpload(String id, String ownerUserId, String expectedState, String state, long createdAt);
+            + "AND state = :expectedState AND createdAt = :expectedCreatedAt "
+            + "AND attachmentsJson = :expectedAttachmentsJson")
+    void requeueUpload(String id, String ownerUserId, String expectedState,
+            long expectedCreatedAt, String expectedAttachmentsJson, String state, long createdAt);
+
+    @Query("DELETE FROM outbox WHERE clientMessageId = :id AND ownerUserId = :ownerUserId "
+            + "AND conversationId = :conversationId AND state = 'FAILED_UPLOAD' "
+            + "AND createdAt = :expectedCreatedAt AND attachmentsJson = :expectedAttachmentsJson")
+    int deleteRejectedUpload(String id, String ownerUserId, String conversationId,
+            long expectedCreatedAt, String expectedAttachmentsJson);
 
     @Query("SELECT ownerUserId, clientMessageId FROM outbox "
             + "WHERE state IN ('WAITING_UPLOAD', 'FAILED_UPLOAD')")

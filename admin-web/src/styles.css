@@ -603,6 +603,13 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   font-size: 1rem;
 }
 
+.btn.login-submit[aria-disabled='true'] {
+  background: var(--surface-2);
+  color: var(--text-2);
+  cursor: not-allowed;
+  filter: none;
+}
+
 /* --- Footnote --- */
 
 .login-foot {

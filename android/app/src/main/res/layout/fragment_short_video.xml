@@ -145,14 +145,6 @@
             android:layout_weight="1"
             android:orientation="vertical">
 
-            <View
-                android:id="@+id/clipBottomFade"
-                android:layout_width="match_parent"
-                android:layout_height="@dimen/space_xl"
-                android:background="@drawable/bg_short_video_bottom_fade"
-                android:importantForAccessibility="no"
-                android:visibility="gone" />
-
             <LinearLayout
                 android:id="@+id/clipChrome"
                 android:layout_width="match_parent"
@@ -180,6 +172,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:textAppearance="?attr/textAppearanceTitleMedium"
+                            android:textStyle="bold"
                             android:textColor="@color/nexa_on_media_meta" />
 
                         <TextView
@@ -209,7 +202,8 @@
                     android:layout_height="wrap_content"
                     android:gravity="center_horizontal"
                     android:orientation="vertical"
-                    android:paddingVertical="@dimen/space_sm">
+                    android:paddingVertical="@dimen/space_sm"
+                    android:visibility="gone">
 
                     <FrameLayout
                         android:id="@+id/clipEmptyIcon"
@@ -263,49 +257,44 @@
                     android:layout_height="wrap_content"
                     android:layout_marginTop="@dimen/space_xs"
                     android:baselineAligned="false"
-                    android:gravity="center_vertical"
+                    android:gravity="start|center_vertical"
                     android:orientation="horizontal">
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/clipShare"
-                        style="@style/Widget.NexaChat.Button"
-                        android:layout_width="0dp"
+                        style="@style/Widget.NexaChat.ShortVideo.Action"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:layout_marginEnd="@dimen/space_sm"
-                        android:layout_weight="1"
-                        android:autoSizeTextType="uniform"
-                        android:autoSizeMinTextSize="11sp"
-                        android:autoSizeMaxTextSize="14sp"
-                        android:autoSizeStepGranularity="1sp"
-                        android:ellipsize="end"
-                        android:maxLines="1"
+                        android:minHeight="@dimen/min_touch_target"
+                        android:minWidth="@dimen/min_touch_target"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
                         android:text="@string/short_video_send_chat"
-                        android:textColor="@color/nexa_on_media_meta"
                         app:backgroundTint="@color/nexa_short_video_share"
                         app:icon="@drawable/ic_send"
                         app:iconGravity="textStart"
-                        app:iconPadding="6dp"
+                        app:iconPadding="@dimen/space_sm"
                         app:iconSize="@dimen/space_md"
                         app:iconTint="@color/nexa_on_media_meta" />
 
                     <com.google.android.material.button.MaterialButton
                         android:id="@+id/clipOriginal"
-                        style="@style/Widget.NexaChat.Button.Text"
-                        android:layout_width="0dp"
+                        style="@style/Widget.NexaChat.ShortVideo.Action"
+                        android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
-                        android:layout_weight="1"
-                        android:autoSizeTextType="uniform"
-                        android:autoSizeMinTextSize="11sp"
-                        android:autoSizeMaxTextSize="14sp"
-                        android:autoSizeStepGranularity="1sp"
-                        android:ellipsize="end"
-                        android:maxLines="1"
+                        android:minHeight="@dimen/min_touch_target"
+                        android:minWidth="@dimen/min_touch_target"
                         android:paddingStart="12dp"
                         android:paddingEnd="12dp"
                         android:text="@string/short_video_original"
-                        android:textColor="@color/nexa_on_media_meta" />
+                        app:icon="@drawable/ic_description"
+                        app:iconGravity="textStart"
+                        app:iconPadding="@dimen/space_sm"
+                        app:iconSize="@dimen/space_md"
+                        app:iconTint="@color/nexa_on_media_meta"
+                        app:strokeColor="@color/nexa_short_video_action_stroke"
+                        app:strokeWidth="@dimen/control_stroke_width" />
 
                 </LinearLayout>
             </LinearLayout>

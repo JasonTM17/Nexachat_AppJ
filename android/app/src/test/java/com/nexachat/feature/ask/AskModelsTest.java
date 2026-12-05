@@ -4,11 +4,19 @@ import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertThrows;
 import static org.junit.Assert.assertTrue;
 
+import com.nexachat.core.network.SessionBoundRequest;
 import com.squareup.moshi.JsonAdapter;
+import com.squareup.moshi.JsonDataException;
 import com.squareup.moshi.Moshi;
+import java.util.List;
+import java.util.Map;
+import okhttp3.Request;
 import org.junit.Test;
+import retrofit2.Retrofit;
+import retrofit2.converter.moshi.MoshiConverterFactory;
 
 public final class AskModelsTest {
     @Test
@@ -51,6 +59,80 @@ public final class AskModelsTest {
                         + "\"usage\":{\"llmCalls\":0,\"inputChars\":0,\"cached\":false}}");
         assertNotNull(absent);
         assertFalse(absent.isContextOmitted());
+    }
+
+    @Test
+    public void historyReceiptCanBeAbsentAndContextChangeIsExplicit() throws Exception {
+        JsonAdapter<AskResponse> adapter = new Moshi.Builder().build().adapter(AskResponse.class);
+        AskResponse legacy = adapter.fromJson("{\"answer\":\"Friday\"}");
+        AskResponse received = adapter.fromJson("{\"answer\":\"Friday\",\"historyReceipt\":\"receipt\"}");
+        AskResponse contextChanged = adapter.fromJson(
+                "{\"mode\":\"NOT_FOUND\",\"notFoundReason\":\"CONTEXT_CHANGED\",\"retryable\":true}");
+
+        assertNotNull(legacy);
+        assertNotNull(received);
+        assertNotNull(contextChanged);
+        assertNull(legacy.getHistoryReceipt());
+        assertEquals("receipt", received.getHistoryReceipt());
+        assertTrue(contextChanged.isContextChanged());
+        assertFalse(received.isContextChanged());
+    }
+
+    @Test
+    public void serializesProvedTurnInItsOwnWireField() {
+        JsonAdapter<AskRequest> adapter = new Moshi.Builder().build().adapter(AskRequest.class);
+        AskRequest request = AskRequest.withVerifiedPriorTurns("Who owns it?", "AUTO", List.of(
+                new AskVerifiedPriorTurn("When is it?", " Friday. ", "receipt")));
+
+        assertEquals(Map.of("question", "Who owns it?", "language", "AUTO",
+                "verifiedPriorTurns", List.of(Map.of(
+                        "question", "When is it?", "answer", " Friday. ", "receipt", "receipt"))),
+                adapter.toJsonValue(request));
+        assertEquals(Map.of("question", "Who owns it?", "language", "AUTO"),
+                adapter.toJsonValue(AskRequest.withVerifiedPriorTurns("Who owns it?", "AUTO", List.of())));
+    }
+
+    @Test
+    public void usesOrderedBooleansForHistoryValidation() throws Exception {
+        Moshi moshi = new Moshi.Builder().build();
+        JsonAdapter<AskHistoryValidation.Request> request = moshi.adapter(AskHistoryValidation.Request.class);
+        assertEquals(Map.of("receipts", List.of("one", "two")),
+                request.toJsonValue(new AskHistoryValidation.Request(List.of("one", "two"))));
+        JsonAdapter<AskHistoryValidation> response = moshi.adapter(AskHistoryValidation.class);
+
+        AskHistoryValidation ordered = response.fromJson("{\"valid\":[false,true]}");
+        AskHistoryValidation absent = response.fromJson("{}");
+        assertNotNull(ordered);
+        assertNotNull(absent);
+        assertEquals(List.of(false, true), ordered.validatedResults(2));
+        assertNull(absent.validatedResults(2));
+        assertThrows(JsonDataException.class, () -> response.fromJson("{\"valid\":[true,null]}"));
+        assertThrows(JsonDataException.class, () -> response.fromJson(
+                "{\"valid\":[true,true,true,true,true,true,true,true,true]}"));
+    }
+
+    @Test(expected = JsonDataException.class)
+    public void rejectsDuplicateHistoryVerdicts() throws Exception {
+        new Moshi.Builder().build().adapter(AskHistoryValidation.class)
+                .fromJson("{\"valid\":[false],\"valid\":[true]}");
+    }
+
+    @Test(expected = JsonDataException.class)
+    public void rejectsStringValuesInTheHistoryVerdict() throws Exception {
+        new Moshi.Builder().build().adapter(AskHistoryValidation.class)
+                .fromJson("{\"valid\":[\"true\"]}");
+    }
+
+    @Test
+    public void historyValidationUsesTheScopedPostAndSessionTag() {
+        AskApi api = new Retrofit.Builder().baseUrl("https://example.test/")
+                .addConverterFactory(MoshiConverterFactory.create()).build().create(AskApi.class);
+        Request request = api.validateHistory("conversation-1",
+                new AskHistoryValidation.Request(List.of("receipt")), new SessionBoundRequest(55L)).request();
+
+        assertEquals("POST", request.method());
+        assertEquals("/api/v1/conversations/conversation-1/ask/history/validate", request.url().encodedPath());
+        assertEquals(55L, request.tag(SessionBoundRequest.class).epoch());
     }
 
     @Test

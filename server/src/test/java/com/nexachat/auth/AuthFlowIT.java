@@ -4,14 +4,18 @@ import com.nexachat.testutil.ItPhoneRanges;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.social.SocialSessionController;
+import com.nexachat.testutil.TestAccessTokens;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
+import jakarta.servlet.http.Cookie;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
 import org.springframework.boot.test.autoconfigure.web.servlet.MockMvcPrint;
 import org.springframework.boot.test.context.SpringBootTest;
+import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
@@ -20,6 +24,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -30,9 +35,11 @@ import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.hamcrest.Matchers.containsString;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
@@ -79,6 +86,10 @@ class AuthFlowIT {
     @Autowired
     private JwtService jwtService;
     @Autowired
+    private JwtProperties jwtProperties;
+    @Autowired
+    private RateLimitService rateLimitService;
+    @Autowired
     private UserRepository userRepository;
 
     /**
@@ -90,6 +101,7 @@ class AuthFlowIT {
     @BeforeEach
     void cleanItUsers() {
         ItPhoneRanges.clean(jdbcTemplate, AuthFlowIT.class);
+        rateLimitService.reset();
     }
 
     @Test
@@ -304,6 +316,104 @@ class AuthFlowIT {
                 .andExpect(status().isUnauthorized())
                 .andExpect(jsonPath("$.error.code").value("TOKEN_INVALID"))
                 .andExpect(jsonPath("$.error.message").isString());
+    }
+
+    @Test
+    void socialLogoutKeepsOtherAccountCookieAndDoesNotRevokeEitherAccount() throws Exception {
+        JsonNode own = registerSocialLogoutFixture("+84815009991");
+        JsonNode other = registerSocialLogoutFixture("+84815009992");
+        String ownAccess = own.get("accessToken").asText();
+        String otherAccess = other.get("accessToken").asText();
+        String otherRefresh = other.get("refreshToken").asText();
+
+        mockMvc.perform(post("/api/social/v1/session/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + ownAccess)
+                        .header(SocialSessionController.CLIENT_HEADER, SocialSessionController.CLIENT_HEADER_VALUE)
+                        .cookie(new Cookie(SocialSessionController.REFRESH_COOKIE_NAME, otherRefresh)))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("UNAUTHORIZED"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+
+        for (String access : List.of(ownAccess, otherAccess)) {
+            mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + access))
+                    .andExpect(status().isOk());
+        }
+        postJson("/api/v1/auth/refresh", Map.of("refreshToken", otherRefresh)).andExpect(status().isOk());
+    }
+
+    @Test
+    void socialLogoutRevokesOwnedRotatedLineageAndClearsItsCookie() throws Exception {
+        JsonNode own = registerSocialLogoutFixture("+84815009993");
+        String predecessor = own.get("refreshToken").asText();
+        JsonNode rotated = objectMapper.readTree(postJson("/api/v1/auth/refresh", Map.of("refreshToken", predecessor))
+                .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+        String access = rotated.get("accessToken").asText();
+
+        mockMvc.perform(post("/api/social/v1/session/logout").secure(true)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + access)
+                        .header(SocialSessionController.CLIENT_HEADER, SocialSessionController.CLIENT_HEADER_VALUE)
+                        .cookie(new Cookie(SocialSessionController.REFRESH_COOKIE_NAME, predecessor)))
+                .andExpect(status().isNoContent())
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")));
+
+        mockMvc.perform(get("/api/v1/users/me").header(HttpHeaders.AUTHORIZATION, "Bearer " + access))
+                .andExpect(status().isUnauthorized());
+        Integer liveRows = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM refresh_tokens WHERE user_id = ? AND revoked_at IS NULL", Integer.class,
+                UUID.fromString(own.get("user").get("id").asText()));
+        assertThat(liveRows).isZero();
+    }
+
+    @Test
+    void socialLogoutWithBodyLeavesAnUnrelatedBrowserCookieAlone() throws Exception {
+        JsonNode own = registerSocialLogoutFixture("+84815009994");
+        JsonNode other = registerSocialLogoutFixture("+84815009995");
+
+        mockMvc.perform(post("/api/social/v1/session/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + own.get("accessToken").asText())
+                        .header(SocialSessionController.CLIENT_HEADER, SocialSessionController.CLIENT_HEADER_VALUE)
+                        .cookie(new Cookie(SocialSessionController.REFRESH_COOKIE_NAME, other.get("refreshToken").asText()))
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("refreshToken", own.get("refreshToken").asText()))))
+                .andExpect(status().isNoContent())
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        mockMvc.perform(get("/api/v1/users/me")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + own.get("accessToken").asText()))
+                .andExpect(status().isUnauthorized());
+        postJson("/api/v1/auth/refresh", Map.of("refreshToken", other.get("refreshToken").asText()))
+                .andExpect(status().isOk());
+    }
+
+    @Test
+    void socialLogoutOnlyKeepsExpiredBearerCookieClearForLegacyCompatibility() throws Exception {
+        JsonNode own = registerSocialLogoutFixture("+84815009996");
+        Cookie cookie = new Cookie(SocialSessionController.REFRESH_COOKIE_NAME, own.get("refreshToken").asText());
+        String expired = TestAccessTokens.accessTokenIssuedAt(jwtProperties,
+                UUID.fromString(own.get("user").get("id").asText()),
+                Instant.now().minusSeconds(jwtProperties.accessTtlSeconds() + 60));
+
+        mockMvc.perform(post("/api/social/v1/session/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer invalid-fixture-token")
+                        .header(SocialSessionController.CLIENT_HEADER, SocialSessionController.CLIENT_HEADER_VALUE)
+                        .cookie(cookie))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("TOKEN_INVALID"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+        mockMvc.perform(post("/api/social/v1/session/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + expired)
+                        .header(SocialSessionController.CLIENT_HEADER, SocialSessionController.CLIENT_HEADER_VALUE)
+                        .cookie(cookie))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("TOKEN_EXPIRED"))
+                .andExpect(header().string(HttpHeaders.SET_COOKIE, containsString("Max-Age=0")));
+        postJson("/api/v1/auth/refresh", Map.of("refreshToken", own.get("refreshToken").asText()))
+                .andExpect(status().isOk());
+    }
+
+    private JsonNode registerSocialLogoutFixture(String phone) throws Exception {
+        return objectMapper.readTree(postJson("/api/v1/auth/register",
+                        Map.of("phone", phone, "password", "secret123", "displayName", "Social session fixture"))
+                .andExpect(status().isCreated()).andReturn().getResponse().getContentAsString());
     }
 
     @Test

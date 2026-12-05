@@ -1,8 +1,10 @@
 package com.nexachat.notification;
 
 import androidx.annotation.NonNull;
+import com.nexachat.core.database.ConversationEntity;
 import com.nexachat.core.database.MessageDao;
 import com.nexachat.core.database.MessageEntity;
+import com.nexachat.data.MessageMentionCodec;
 import com.nexachat.data.SyncEngine;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -82,9 +84,7 @@ public final class NotificationWorkExecutor {
             return Single.just(true);
         }
         return messageDao.byId(request.getMessageId())
-                .map((MessageEntity message) -> request.getConversationId().equals(
-                                message.getConversationId())
-                        && request.getSequence() == message.getSeq())
+                .map(message -> matchesPointer(request, message))
                 .defaultIfEmpty(false);
     }
 
@@ -102,14 +102,34 @@ public final class NotificationWorkExecutor {
                     if (!enabled) return Outcome.SUCCESS;
 
                     admission.runIfCurrent(request.getRecipientId(), request.getSessionEpoch(),
-                            request.getConversationId(), ignoredConversation -> {
+                            request.getConversationId(), conversation -> {
                                 if (foreground.isForegroundConversation(
                                         request.getConversationId())) return;
+                                if (message && suppressedByMute(request, conversation)) return;
                                 occurrenceLedger.deliverOnce(request.occurrenceKey(), () -> message
                                         ? messageNotifications.show(request)
                                         : reminderNotifications.show(request));
                             });
                     return Outcome.SUCCESS;
                 });
+    }
+
+    private boolean suppressedByMute(NotificationWorkRequest request, ConversationEntity conversation) {
+        if (!conversation.isMuted()) return false;
+        Long mutedUntil = conversation.getMutedUntilEpochMs();
+        if (mutedUntil != null && mutedUntil <= System.currentTimeMillis()) return false;
+
+        MessageEntity current = messageDao.byIdInTransaction(request.getMessageId());
+        if (!matchesPointer(request, current)) return true;
+        // The durable pointer cannot distinguish targeted SYSTEM notifications.
+        if ("SYSTEM".equals(current.getType())) return false;
+        return !current.isMentionAll() && MessageMentionCodec.decode(current.getMentionsJson()).stream()
+                .noneMatch(mention -> request.getRecipientId().equals(mention.getUserId()));
+    }
+
+    private static boolean matchesPointer(NotificationWorkRequest request, MessageEntity message) {
+        return message != null && request.getMessageId().equals(message.getId())
+                && request.getConversationId().equals(message.getConversationId())
+                && request.getSequence() == message.getSeq();
     }
 }

@@ -557,6 +557,50 @@ test('leaving an opened conversation keeps an explicit language when storage dif
   assert.equal(storage.getItem('social.language'), 'en');
 });
 
+test('opening the original short from Messenger switches to the visible Feed post', { timeout: 5000 }, async (t) => {
+  const user = { id: '11111111-1111-4111-8111-111111111111', displayName: 'Minh Anh' };
+  const postId = '22222222-2222-4222-8222-222222222222';
+  const mediaId = '33333333-3333-4333-8333-333333333333';
+  const clip = { id: postId, author: user, body: 'A short video', commentCount: 0, reactions: [],
+    createdAt: '2026-12-01T11:00:00Z',
+    video: { durationMs: 1000, mimeType: 'video/mp4', url: `/api/social/v1/videos/${mediaId}` },
+  };
+  const h = makeHarness({
+    handler: (url) => {
+      if (url === '/api/social/v1/session/restore') {
+        return jsonRes(200, { user, accessToken: 'session-access', refreshToken: 'session-refresh', accessTokenExpiresIn: 900 });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [clip], nextCursor: null });
+      if (url === `/api/social/v1/posts/${postId}`) return jsonRes(200, clip);
+      if (url === `/api/social/v1/videos/${mediaId}`) {
+        return new Response(new Blob(['clip'], { type: 'video/mp4' }));
+      }
+      if (url === '/api/social/v1/chat/conversations') return jsonRes(200, []);
+      return null;
+    },
+  });
+  h.windowStub.URL = { createObjectURL: () => 'blob:test-video', revokeObjectURL() {} };
+  const playback = new Promise((started) => {
+    Object.assign(h.doc.getElementById('shorts-player'), { pause() {}, load() {}, async play() { started(); } });
+  });
+  await h.ready;
+  t.after(() => h.doc.getElementById('nav-tab-feed').click());
+  h.doc.getElementById('nav-tab-chat').click();
+  h.doc.getElementById('nav-tab-shorts').click();
+  await playback;
+  assert.equal(h.doc.getElementById('shorts-original').disabled, false);
+  h.doc.getElementById('shorts-original').click();
+  assert.equal(h.doc.getElementById('nav-tab-feed').getAttribute('aria-pressed'), 'true');
+  assert.equal(h.doc.getElementById('feed-panel').hidden, false);
+  assert.equal(h.doc.getElementById('messenger-workspace').hidden, true);
+  for (let attempt = 0; attempt < 20 && !h.doc.getElementById(`post-${postId}`)?.scrolledIntoViewOpts; attempt += 1) {
+    await flush();
+  }
+  const card = h.doc.getElementById(`post-${postId}`);
+  assert.ok(card?.scrolledIntoViewOpts);
+  assert.equal(h.doc.activeElement, card.querySelector('button'));
+});
+
 test('restoring a prior page clears the login password and validation markers', async () => {
   const h = makeHarness();
   await h.ready;
@@ -1062,7 +1106,7 @@ test('inline post & comment edits validate whitespace/maxLength, survive feed re
   commentInput.value = 'c'.repeat(501);
   cCard.closest('.comments-region').querySelector('.comment-composer .button-primary').click();
   await flush();
-  assert.equal(h.doc.getElementById('feed-status').dataset.statusKey, 'commentTooLong');
+  assert.equal(cCard.closest('.comments-region').querySelector('.comment-form-status').dataset.statusKey, 'commentTooLong');
 });
 
 test('changed feed filters clear old rows on failure while retry and author focus remain available', async () => {
@@ -1583,7 +1627,7 @@ test('videoUploadsEnabled=false on POST /videos keeps composer visible, video er
   const errEl = card.querySelector('.video-error');
   assert.equal(errEl.dataset.videoErrorKey, 'videoPlaybackFailed');
   h.doc.getElementById('lang-vi-button').click();
-  assert.equal(card.querySelector('.video-error').textContent, 'Không phát được video này. Thử lại hoặc dùng MP4 H.264.');
+  assert.equal(card.querySelector('.video-error').textContent, 'Chưa phát được video này. Hãy thử lại.');
   h.doc.getElementById('lang-en-button').click();
 
   h.doc.getElementById('refresh-button').click();
@@ -1768,6 +1812,251 @@ test('inline card/comment feedback, sign-in validation/password retention, filte
   h.doc.getElementById('post-submit').click();
   await flush();
   assert.equal(composerStatus.dataset.statusKey, 'postPublishedFiltered');
+});
+
+test('acknowledged feed comment survives read failure and retry keeps the cursor', async () => {
+  const user = { id: '11111111-1111-1111-1111-111111111111', displayName: 'An' };
+  const postId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  const comment = (id, body, hour) => ({
+    id, postId, author: user, body, createdAt: `2026-12-01T${hour}:00:00Z`, editedAt: null, mine: true,
+  });
+  const first = comment('bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb', 'First page comment', '10');
+  const older = comment('cccccccc-cccc-cccc-cccc-cccccccccccc', 'Next page comment', '11');
+  const confirmed = comment('dddddddd-dddd-dddd-dddd-dddddddddddd', 'Just published', '12');
+  const recovered = comment('eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee', 'Confirmed on retry', '13');
+  const post = { id: postId, author: user, body: 'Post', createdAt: '2026-12-01T09:00:00Z', commentCount: 2, reactions: [] };
+  const commentsPath = `/api/social/v1/posts/${postId}/comments`;
+  let pageAttempts = 0;
+  const recoveryAttempts = [];
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [post] });
+      if (url === `/api/social/v1/posts/${postId}`) return jsonRes(503, null);
+      if (url === commentsPath && init.method === 'POST') {
+        const request = JSON.parse(init.body);
+        if (request.body === confirmed.body) return jsonRes(201, confirmed);
+        recoveryAttempts.push(request);
+        if (recoveryAttempts.length === 1) throw new TypeError('Connection dropped after the server saved the comment');
+        if (recoveryAttempts.length === 2) {
+          return jsonRes(429, { error: { code: 'RATE_LIMITED', details: { retryAfterSeconds: 30 } } });
+        }
+        return jsonRes(200, recovered);
+      }
+      if (url === `${commentsPath}?limit=20`) return jsonRes(200, { items: [first], nextCursor: 'remaining' });
+      if (url === `${commentsPath}?limit=20&cursor=remaining`) {
+        return ++pageAttempts === 1 ? jsonRes(503, null) : jsonRes(200, { items: [older, confirmed], nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = 'an@example.com';
+  h.doc.getElementById('login-password').value = 'password';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  const card = h.doc.getElementById(`post-${postId}`);
+  card.querySelector('[data-action="comments"]').click();
+  await flush();
+  const bodies = () => card.querySelectorAll('.comment-body').map((item) => item.textContent);
+  assert.deepEqual(bodies(), [first.body]);
+
+  const input = h.doc.getElementById(`comment-input-${postId}`);
+  const send = card.querySelector('.comment-composer .button-primary');
+  input.value = confirmed.body;
+  input.dispatchEvent({ type: 'input' });
+  send.click();
+  await flush();
+
+  assert.equal(input.value, '', 'an acknowledged comment is no longer a draft');
+  assert.equal(send.disabled, false);
+  assert.equal(card.querySelector('.comment-form-status').textContent, 'Comment posted.');
+  assert.deepEqual(bodies(), [first.body, confirmed.body]);
+
+  card.querySelector('.comments-load-more').click();
+  await flush();
+  assert.equal(card.querySelector('.comments-error-text').textContent, 'Could not load comments.');
+  assert.deepEqual(bodies(), [first.body, confirmed.body]);
+  card.querySelector('.comments-retry-button').click();
+  await flush();
+  assert.equal(card.querySelector('.comments-error-banner').hidden, true);
+  assert.deepEqual(bodies(), [first.body, older.body, confirmed.body]);
+  assert.equal(h.requests.filter(({ url, init }) => url === commentsPath && init.method === 'POST').length, 1);
+  h.doc.getElementById('lang-vi-button').click();
+  const status = card.querySelector('.comment-form-status');
+  assert.equal(status.textContent, 'Đã đăng bình luận.');
+
+  input.value = recovered.body;
+  input.dispatchEvent({ type: 'input' });
+  send.click();
+  await flush();
+  assert.equal(status.textContent, 'Chưa xác nhận được bình luận. Hãy thử gửi lại.');
+  assert.equal(input.value, recovered.body);
+  assert.equal(send.disabled, false);
+  send.click();
+  await flush();
+  assert.equal(status.textContent, 'Chưa xác nhận được bình luận. Hãy chờ rồi thử gửi lại.');
+  assert.equal(input.value, recovered.body);
+  send.click();
+  await flush();
+  assert.equal(input.value, '');
+  assert.equal(status.textContent, 'Đã đăng bình luận.');
+  assert.equal(h.doc.getElementById('feed-status').textContent, '');
+  assert.deepEqual(bodies(), [first.body, older.body, confirmed.body, recovered.body]);
+  assert.deepEqual(recoveryAttempts, Array(3).fill(recoveryAttempts[0]));
+});
+
+async function openPaginatedCommentFixture(respond) {
+  const user = { id: '11111111-1111-4111-8111-111111111111', displayName: 'An' };
+  const postId = '22222222-2222-4222-8222-222222222222';
+  const post = { id: postId, author: user, body: 'Post', createdAt: '2026-12-01T09:00:00Z', commentCount: 25, reactions: [] };
+  const comment = (id, body, hour) => ({
+    id, postId, author: user, body, createdAt: `2026-12-01T${hour}:00:00Z`, mine: true,
+  });
+  const first = comment('33333333-3333-4333-8333-333333333333', 'First visible', '10');
+  const published = comment('44444444-4444-4444-8444-444444444444', 'Just published', '11');
+  const postPath = `/api/social/v1/posts/${postId}`;
+  const commentsPath = `${postPath}/comments`;
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      return respond(url, init, { post, first, published, postPath, commentsPath })
+        ?? (url.startsWith('/api/social/v1/posts?') ? jsonRes(200, { items: [post] })
+          : url === `${commentsPath}?limit=20` ? jsonRes(200, { items: [first], nextCursor: 'remaining' }) : null);
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = 'an@example.com';
+  h.doc.getElementById('login-password').value = 'password';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  const card = h.doc.getElementById(`post-${postId}`);
+  const commentsButton = card.querySelector('[data-action="comments"]');
+  commentsButton.click();
+  await flush();
+  return {
+    card, commentsButton,
+    refresh: h.doc.getElementById('refresh-button'),
+    input: h.doc.getElementById(`comment-input-${postId}`),
+    send: card.querySelector('.comment-composer .button-primary'),
+    published,
+  };
+}
+
+test('retrying a send that never arrived counts its 201 creation even with only one page loaded', async () => {
+  const attempts = [];
+  const { card, commentsButton, input, send, published } = await openPaginatedCommentFixture(
+    (url, init, { commentsPath, postPath, published: comment }) => {
+      if (url === commentsPath && init.method === 'POST') {
+        attempts.push(JSON.parse(init.body));
+        if (attempts.length === 1) throw new TypeError('The request did not reach the server');
+        return jsonRes(201, comment);
+      }
+      if (url === postPath) return jsonRes(503, null);
+      return null;
+    },
+  );
+  input.value = published.body;
+  input.dispatchEvent({ type: 'input' });
+  send.click();
+  await flush();
+  send.click();
+  await flush();
+
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[0], attempts[1]);
+  assert.equal(commentsButton.textContent, '26 comments');
+  assert.equal(card.querySelector('.comment-form-status').textContent, 'Comment posted.');
+});
+
+test('a comment deleted while the next page loads stays absent after the older response returns', async () => {
+  let respondToPage;
+  let olderPage;
+  let respondToOldCount;
+  let countReads = 0;
+  const { card, commentsButton, input, send, published } = await openPaginatedCommentFixture(
+    (url, init, { commentsPath, postPath, post, published: comment }) => {
+      if (url === commentsPath && init.method === 'POST') return jsonRes(201, comment);
+      if (url === `${commentsPath}?limit=20&cursor=remaining`) {
+        olderPage = { items: [comment], nextCursor: null };
+        return new Promise((resolve) => { respondToPage = resolve; });
+      }
+      if (url === `/api/social/v1/comments/${comment.id}` && init.method === 'DELETE') {
+        return new Response(null, { status: 204 });
+      }
+      if (url === postPath) {
+        if (++countReads === 1) {
+          return new Promise((resolve) => {
+            respondToOldCount = () => resolve(jsonRes(200, { ...post, commentCount: 26 }));
+          });
+        }
+        return jsonRes(200, post);
+      }
+      return null;
+    },
+  );
+  input.value = published.body;
+  input.dispatchEvent({ type: 'input' });
+  send.click();
+  await flush();
+  card.querySelector('.comments-load-more').click();
+  await flush();
+
+  const bodies = () => card.querySelectorAll('.comment-body').map((item) => item.textContent);
+  const local = card.querySelectorAll('.comment-body').find((item) => item.textContent === published.body);
+  local.closest('.comment-card').querySelector('[data-action="delete-comment"]').click();
+  await flush();
+  assert.deepEqual(bodies(), ['First visible']);
+  assert.equal(commentsButton.textContent, '25 comments');
+
+  respondToPage(jsonRes(200, olderPage));
+  await flush();
+  assert.deepEqual(bodies(), ['First visible']);
+  respondToOldCount();
+  await flush();
+  assert.equal(commentsButton.textContent, '25 comments');
+});
+
+test('replayed acknowledgement reconciles its count without accepting an older Feed snapshot', async () => {
+  let feedReads = 0;
+  let respondToOldFeed;
+  const { card, commentsButton, refresh, input, send, published } = await openPaginatedCommentFixture(
+    (url, init, { commentsPath, postPath, post, published: comment }) => {
+      if (url.startsWith('/api/social/v1/posts?')) {
+        if (++feedReads === 2) {
+          return new Promise((resolve) => {
+            respondToOldFeed = () => resolve(jsonRes(200, { items: [post] }));
+          });
+        }
+        if (feedReads === 3) return jsonRes(200, { items: [{ ...post, commentCount: 27 }] });
+      }
+      if (url === commentsPath && init.method === 'POST') return jsonRes(200, comment);
+      if (url === postPath) return jsonRes(200, { ...post, commentCount: 26 });
+      return null;
+    },
+  );
+  refresh.click();
+  await flush();
+  input.value = published.body;
+  input.dispatchEvent({ type: 'input' });
+  send.click();
+  await flush();
+  assert.equal(commentsButton.textContent, '26 comments');
+  assert.equal(card.querySelector('.comment-form-status').textContent, 'Comment posted.');
+
+  respondToOldFeed();
+  await flush();
+  assert.equal(commentsButton.textContent, '26 comments');
+  refresh.click();
+  await flush();
+  assert.equal(commentsButton.textContent, '27 comments');
 });
 
 test('initSocialApp restores active session automatically when /session/restore returns 200', async () => {

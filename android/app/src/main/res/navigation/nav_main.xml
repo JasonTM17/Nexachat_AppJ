@@ -206,7 +206,7 @@
     <fragment
         android:id="@+id/postDetailFragment"
         android:name="com.nexachat.feature.feed.PostDetailFragment"
-        android:label="@string/feed_title">
+        android:label="@string/feed_post_detail_title">
         <argument
             android:name="postId"
             app:argType="string" />

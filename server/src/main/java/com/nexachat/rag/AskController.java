@@ -5,7 +5,12 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import jakarta.servlet.http.HttpServletResponse;
 import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 import org.springframework.context.annotation.Profile;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
@@ -14,6 +19,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
+import java.util.List;
 import java.util.UUID;
 
 @RestController
@@ -23,10 +29,12 @@ public class AskController {
 
     private final AskService askService;
     private final AskResponseWriter responseWriter;
+    private final AskHistoryService history;
 
-    public AskController(AskService askService, AskResponseWriter responseWriter) {
+    public AskController(AskService askService, AskResponseWriter responseWriter, AskHistoryService history) {
         this.askService = askService;
         this.responseWriter = responseWriter;
+        this.history = history;
     }
 
     @PostMapping("/{conversationId}/ask")
@@ -40,5 +48,25 @@ public class AskController {
         }
         AskExecution execution = askService.askForResponse(conversationId, principal.userId(), request);
         responseWriter.write(principal.userId(), execution, response);
+    }
+
+    @PostMapping("/{conversationId}/ask/history/validate")
+    public ResponseEntity<HistoryValidation> validateHistory(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable UUID conversationId,
+            @Valid @RequestBody HistoryRequest request) {
+        if (principal == null) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
+                new HistoryValidation(history.validate(principal.userId(), conversationId, request.receipts())));
+    }
+
+    public record HistoryRequest(
+            @NotNull @Size(min = 1, max = 8)
+            List<@NotBlank @Size(max = AskHistoryReceiptCodec.MAX_TOKEN_LENGTH) String> receipts) {
+    }
+
+    public record HistoryValidation(List<Boolean> valid) {
     }
 }

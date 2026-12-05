@@ -11,15 +11,22 @@ four modes:
 | Mode | Meaning | LLM call |
 |---|---|---|
 | `CACHE` | The same normalized question was already answered, or an aggregation request matches a cached LLM response and its cited messages are unchanged | no |
-| `NOT_FOUND` | The best retrieval score is below the answerability threshold | no |
+| `NOT_FOUND` | The server found insufficient evidence, encountered a temporary failure, or could not use the current context. See `notFoundReason`. | may have been attempted |
 | `EXTRACTIVE` | A lookup-like question is answered by one high-scoring message, returned verbatim with its citation | no |
 | `LLM` | The retrieved, redacted, budgeted context is sent to the configured LLM | yes (only with consent) |
 
 The route is `POST /api/v1/conversations/{id}/ask`; see
 [`docs/architecture/api-contract.md`](api-contract.md) for the wire format.
-The Android Ask sheet keeps an in-memory follow-up thread and may send up to
-three `priorTurns`. Older servers ignore the unknown field; current servers
-use it only in the LLM prompt and the question-cache key.
+The Android Ask sheet can attach up to three `verifiedPriorTurns` from
+earlier answers. The server verifies each receipt and its current source
+permissions before using those turns. The legacy `priorTurns` field is accepted
+for compatibility and its answer text is ignored.
+
+Android keeps the question when the server returns a retryable temporary
+failure. The **Retry** action respects `retryAfterSeconds` when supplied. An
+answerability failure suggests adding a name, topic, or time. A response
+indicating that conversation context or permission changed hides older
+answers pending the receipt handling described below.
 
 ## Retrieval pipeline
 
@@ -121,6 +128,15 @@ unit. Approximate quantities and lower bounds may agree with a different exact
 count, and an upper bound is comparable when the question asks for a maximum.
 For a code with letters and digits, the extractor keeps the supporting sentence
 so a numeric suffix or nearby duration cannot stand in for the complete code.
+For a bound Vietnamese place lookup, recent eligible text can withdraw a
+location before answer generation. An explicit removal of the same subject,
+or an unambiguous direct reply withdrawing that location, removes the affected
+source. A separate, still-valid assertion can answer locally. The answer
+provider is skipped for this decision. This check covers observed withdrawals
+in the existing recent-message window, including a recent row edited after the
+location was stated.
+
+
 Broad aggregation or explicit multi-message synthesis prompts such as
 summaries, recaps, action-item lists, and corpus-scoped requests for other
 relevant milestones bypass that lookup evidence requirement because the whole
@@ -154,8 +170,11 @@ rename can leave the message revision unchanged.
 ## Consent and privacy
 
 - The external embedding provider and the LLM tier are used only when the
-  requesting user has `users.ai_summary_consent = true`. The LLM adapter
-  re-checks the persisted flag immediately before the outbound call.
+  requesting user has `users.ai_summary_consent = true`. Before each HTTP
+  attempt, the LLM answer adapter rechecks requester consent, the authors of
+  the prepared excerpts, and any verified follow-up dependencies. This also
+  applies to retries and fallback. A failed permission check stops the
+  prepared request without recording a provider failure.
 - Without consent, retrieval and extractive answers still work using the
   offline lexical provider; no external call is made.
 - The requester’s consent is checked before reading the shared ask-answer cache
@@ -184,12 +203,18 @@ rename can leave the message revision unchanged.
   out. It is a neutral flag and never identifies the member. The local
   extractive path honors the same exclusion because it is part of the RAG
   retrieval pipeline.
-- Message text and the question are redacted (`Redactor`) before they leave
-  the server: phone numbers, emails, URL paths and queries, long digit
-  strings and token-like strings.
-- The prompt wraps the conversation in an explicit untrusted-data block and
-  instructs the model to treat it and the question as data. Prompt injection
-  in a message cannot redirect the model or leak another conversation.
+- Sender-only messages are excluded from shared Ask evidence, embeddings,
+  citation hashes and summary windows. The sender can still read them in
+  chat. Changes confined to those messages do not advance the Ask context
+  revision. Moving a message into or out of the shared source set does.
+- `Redactor` masks selected details in message excerpts, the question, and
+  verified recent questions and answers before they are sent to an external
+  answer model. It covers patterns such as phone numbers, email addresses,
+  URL paths and queries, long digit strings, and token-like strings.
+- The prompt labels the conversation and question as untrusted data. The
+  server limits which messages are supplied to the model and checks the
+  returned citations against that context. A model can still misinterpret
+  text within its supplied context.
 - Cached answers store the question hash and vector, the answer payload and
   the cited message ids/hashes. A cache hit is available only to a requester
   with account-level AI consent and is replayed only when every cited message
@@ -203,6 +228,31 @@ rename can leave the message revision unchanged.
   aggregate counters only. This endpoint is operator telemetry restricted
   to authorized administrator phone numbers (`NEXACHAT_ADMIN_PHONES`);
   non-admin authenticated callers receive `403 FORBIDDEN`.
+
+## Saved answers and follow-ups
+
+A successful Ask response can include a signed `historyReceipt` with a
+maximum lifetime of 15 minutes. It binds the exact question and answer to the
+requesting user, conversation, membership admission, consent epoch and
+source revision. Receipts contain no answer text or source messages. The
+source revision covers the full eligible conversation, so a new shared text
+message can invalidate an earlier receipt even if its citations remain.
+
+Confine saved answers and citation buttons to the original requester and
+show them only after `POST /api/v1/conversations/{conversationId}/ask/history/validate`
+returns the matching `valid` position as true. Send `{"receipts":["…"]}` with
+at most eight receipts. The response is private, uses `Cache-Control: no-store`
+and contains only the ordered boolean array. Validation uses a separate
+60/minute budget and does not contact an AI provider. Revalidate when resuming the sheet or opening
+a saved source. A missing or invalid receipt leaves the draft available for
+a new independent question.
+
+To attach explicit follow-up context, send up to three `verifiedPriorTurns`
+with `question`, `answer`, and `receipt` fields. Each pair must exactly match
+its receipt. The service rejects stale context with `CONTEXT_CHANGED` and
+checks permission again before provider attempts. Follow-up results are kept
+out of shared answer caches and inherit earlier expirations. The legacy
+`priorTurns` field still parses and its answer data is ignored.
 
 ## Cost controls
 
@@ -240,6 +290,10 @@ already-redacted prompt and the same output validation; a primary 4xx other
 than 429 (bad request, auth) is not retried against the fallback, and the
 provider error body is never leaked. If both providers fail, the ask router
 degrades to `EXTRACTIVE` or `NOT_FOUND` as before.
+
+Successful response bodies are read under the original request deadline and
+byte cap. Error bodies are discarded after reading the status, so a slow
+response body cannot hold a retry or fallback indefinitely.
 
 `usage.provider` is `primary` or `fallback` for an `LLM` answer and `null`
 otherwise. `GET /api/v1/rag/stats` exposes `llmFallbackCalls` next to

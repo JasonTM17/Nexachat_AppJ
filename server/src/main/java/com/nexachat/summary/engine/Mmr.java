@@ -2,11 +2,17 @@ package com.nexachat.summary.engine;
 
 import java.util.ArrayList;
 import java.util.Comparator;
+import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Map;
+import java.util.Objects;
+import java.util.regex.MatchResult;
+import java.util.regex.Pattern;
 
 public final class Mmr {
     private static final double RELEVANCE_WEIGHT = 0.72;
     private static final double DUPLICATE_THRESHOLD = 0.78;
+    private static final Pattern NUMERIC_FACT = Pattern.compile("[+−-]?\\p{Nd}+(?:[.,:/-]\\p{Nd}+)*");
 
     private Mmr() {
     }
@@ -16,6 +22,22 @@ public final class Mmr {
     }
 
     public static List<SummaryCandidate> select(List<SummaryCandidate> candidates, int limit, double lambda) {
+        return select(candidates, limit, lambda, Map.of());
+    }
+
+    static List<SummaryCandidate> selectForSummary(List<SummaryCandidate> candidates, int limit) {
+        Map<SummaryCandidate, List<String>> numericFacts = new IdentityHashMap<>();
+        for (SummaryCandidate candidate : candidates) {
+            numericFacts.put(candidate, NUMERIC_FACT.matcher(candidate.message().text()).results()
+                    .map(MatchResult::group)
+                    .toList());
+        }
+        return select(candidates, limit, RELEVANCE_WEIGHT, numericFacts);
+    }
+
+    private static List<SummaryCandidate> select(
+            List<SummaryCandidate> candidates, int limit, double lambda,
+            Map<SummaryCandidate, List<String>> numericFacts) {
         if (limit <= 0 || candidates.isEmpty()) {
             return List.of();
         }
@@ -31,15 +53,22 @@ public final class Mmr {
             SummaryCandidate best = null;
             double bestUtility = Double.NEGATIVE_INFINITY;
             for (SummaryCandidate candidate : remaining) {
-                double similarity = selected.stream()
-                        .mapToDouble(chosen -> similarity(candidate, chosen))
-                        .max()
-                        .orElse(0.0);
-                if (similarity >= DUPLICATE_THRESHOLD) {
+                double maxSimilarity = 0.0;
+                boolean duplicate = false;
+                for (SummaryCandidate chosen : selected) {
+                    double similarity = similarity(candidate, chosen);
+                    if (similarity >= DUPLICATE_THRESHOLD
+                            && Objects.equals(numericFacts.get(candidate), numericFacts.get(chosen))) {
+                        duplicate = true;
+                        break;
+                    }
+                    maxSimilarity = Math.max(maxSimilarity, similarity);
+                }
+                if (duplicate) {
                     continue;
                 }
                 double utility = relevanceWeight * candidate.score()
-                        - (1.0 - relevanceWeight) * similarity;
+                        - (1.0 - relevanceWeight) * maxSimilarity;
                 if (best == null || utility > bestUtility + 1.0e-12) {
                     best = candidate;
                     bestUtility = utility;

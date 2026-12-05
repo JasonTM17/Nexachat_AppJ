@@ -1,6 +1,6 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell, dialog } = require('electron');
 const {
   isAllowedOrigin,
   isAllowedPermission,
@@ -8,6 +8,7 @@ const {
   resolveStartUrl,
   sanitizeExternalUrl,
 } = require('./security');
+const { menuLabels } = require('./menu-labels');
 
 let mainWindow = null;
 let tray = null;
@@ -50,6 +51,7 @@ function applyUnreadBadge(count) {
 
 function createApplicationMenu() {
   const isMac = process.platform === 'darwin';
+  const labels = menuLabels(app.getLocale());
   const template = [
     ...(isMac
       ? [{
@@ -66,7 +68,7 @@ function createApplicationMenu() {
         }]
       : []),
     {
-      label: 'Edit',
+      label: labels.edit,
       submenu: [
         { role: 'undo' },
         { role: 'redo' },
@@ -78,7 +80,7 @@ function createApplicationMenu() {
       ],
     },
     {
-      label: 'View',
+      label: labels.view,
       submenu: [
         { role: 'reload' },
         { role: 'forceReload' },
@@ -91,7 +93,7 @@ function createApplicationMenu() {
       ],
     },
     {
-      label: 'Window',
+      label: labels.window,
       submenu: [
         { role: 'minimize' },
         { role: 'zoom' },
@@ -104,13 +106,14 @@ function createApplicationMenu() {
 
 function createTray() {
   if (tray) return;
+  const labels = menuLabels(app.getLocale());
   try {
     const icon = nativeImage.createFromPath(ICON_PATH).resize({ width: 18, height: 18 });
     tray = new Tray(icon);
     tray.setToolTip('NexaChat');
     tray.setContextMenu(Menu.buildFromTemplate([
       {
-        label: 'Open NexaChat',
+        label: labels.open,
         click: () => {
           if (mainWindow) {
             mainWindow.show();
@@ -120,7 +123,7 @@ function createTray() {
       },
       { type: 'separator' },
       {
-        label: 'Quit',
+        label: labels.quit,
         click: () => {
           isQuitting = true;
           app.quit();
@@ -198,6 +201,40 @@ function createMainWindow() {
     if (!isMainFrame || errorCode === -3) return;
     if (validatedUrl && !isOfflinePageUrl(validatedUrl)) {
       void mainWindow.loadFile(OFFLINE_HTML);
+    }
+  });
+
+  // A crashed or killed renderer would otherwise leave a blank window. Route every
+  // unexpected renderer failure to the same recovery page used for network errors.
+  mainWindow.webContents.on('render-process-gone', (_event, details) => {
+    if (details && details.reason === 'clean-exit') return;
+    if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
+    console.error(`[nexachat] renderer gone (${(details && details.reason) || 'unknown'})`);
+    void mainWindow.loadFile(OFFLINE_HTML);
+  });
+
+  mainWindow.webContents.on('child-process-gone', (_event, details) => {
+    if (!details || details.reason === 'clean-exit' || details.type === 'Utility') return;
+    if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
+    console.error(`[nexachat] child process gone (${details.type || 'unknown'}:${details.reason || 'unknown'})`);
+    void mainWindow.loadFile(OFFLINE_HTML);
+  });
+
+  mainWindow.on('unresponsive', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    const choice = dialog.showMessageBoxSync(mainWindow, {
+      type: 'warning',
+      buttons: ['Reload', 'Quit'],
+      defaultId: 0,
+      cancelId: 0,
+      title: 'NexaChat is not responding',
+      message: 'NexaChat is not responding. Reload the app or quit?',
+    });
+    if (choice === 1) {
+      isQuitting = true;
+      app.quit();
+    } else {
+      mainWindow.webContents.reload();
     }
   });
 

@@ -14,7 +14,7 @@
     <string name="short_video_load_failed">Không phát được video này.</string>
     <string name="short_video_empty">Chưa có video ngắn.</string>
     <string name="short_video_end">Bạn đã xem đến cuối danh sách.</string>
-    <string name="short_video_paging_failed">Chưa kiểm tra được danh sách video.</string>
+    <string name="short_video_paging_failed">Chưa tải được thêm video.</string>
     <string name="short_video_unavailable">Video này không còn khả dụng.</string>
     <string name="short_video_sign_in">Đăng nhập để xem video này.</string>
     <string name="short_video_select_chat">Chọn cuộc trò chuyện</string>

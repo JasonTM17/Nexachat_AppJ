@@ -29,6 +29,7 @@ import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -119,7 +120,9 @@ class TranslateServiceTest {
         lenient().when(glossaryRepository.findTerms(conversationId, userId)).thenReturn(List.of());
         lenient().when(cacheRepository.find(any(), anyLong(), anyString(), anyString()))
                 .thenReturn(Optional.empty());
-        lenient().when(contextRepository.findContextBefore(any(), any(), anyLong(), any(), anyInt(), anyInt()))
+        lenient().when(cacheRepository.save(any(), anyLong(), anyString(), anyString(), any(), any(), anyInt()))
+                .thenReturn(true);
+        lenient().when(contextRepository.findContextBefore(any(), anyLong(), any(), anyInt(), anyInt()))
                 .thenReturn(List.of());
     }
 
@@ -137,6 +140,12 @@ class TranslateServiceTest {
         return new TranslationProvider.ProviderCompletion(
                 "{\"text\":\"" + text.replace("\"", "\\\"") + "\",\"source_lang\":\""
                         + sourceLang + "\"}", "gemini-flash", "cloud");
+    }
+
+    private String scopedHash(String content) {
+        TranslationPrompt prompt = promptBuilder.build(row(content).toMessage(),
+                TranslationLanguage.of("en").orElseThrow(), List.of(), List.of(), properties.getContextMaxChars());
+        return GlossaryHasher.scopedHash(userId, JOINED_AT, prompt);
     }
 
     // ------------------------------------------------------------- authz
@@ -200,7 +209,7 @@ class TranslateServiceTest {
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
                         .isEqualTo(ApiErrorCode.E2EE_AI_UNAVAILABLE));
-        verify(provider, never()).translate(any());
+        verify(provider, never()).translate(any(), any());
     }
 
     @Test
@@ -221,7 +230,7 @@ class TranslateServiceTest {
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
                         .isEqualTo(ApiErrorCode.AI_OPTED_OUT));
-        verify(provider, never()).translate(any());
+        verify(provider, never()).translate(any(), any());
     }
 
     @Test
@@ -232,7 +241,7 @@ class TranslateServiceTest {
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
                         .isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND));
-        verify(provider, never()).translate(any());
+        verify(provider, never()).translate(any(), any());
         verify(rateLimiter, never()).consumeOne(any());
     }
 
@@ -240,23 +249,23 @@ class TranslateServiceTest {
     void senderCanStillTranslateOwnSuppressedMessage() {
         stubTarget(new TargetRow(messageId, 1L, userId, "Me", "my own suppressed text", 0L,
                 Instant.parse("2026-11-16T09:00:00Z"), "TEXT", null, null, true));
-        when(provider.translate(any())).thenReturn(completion("bản dịch của riêng tôi", "en"));
+        when(provider.translate(any(), any())).thenReturn(completion("bản dịch của riêng tôi", "en"));
 
         TranslateResponse response = service.translate(userId, messageId, "vi");
 
         assertThat(response.text()).isEqualTo("bản dịch của riêng tôi");
-        verify(provider).translate(any());
+        verify(provider).translate(any(), any());
     }
 
     @Test
-    void contextWindowIsScopedToTheRequestingViewer() {
+    void contextWindowStartsAtTheRequestingViewersAdmission() {
         stubTarget(row("xin chào"));
-        when(provider.translate(any())).thenReturn(completion("hello", "vi"));
+        when(provider.translate(any(), any())).thenReturn(completion("hello", "vi"));
 
         service.translate(userId, messageId, "en");
 
-        verify(contextRepository).findContextBefore(eq(conversationId), eq(userId), anyLong(),
-                any(), anyInt(), anyInt());
+        verify(contextRepository, times(3)).findContextBefore(eq(conversationId), eq(42L),
+                eq(JOINED_AT), anyInt(), anyInt());
     }
 
     @Test
@@ -271,7 +280,7 @@ class TranslateServiceTest {
     @Test
     void cacheHitReturnsStoredTranslationWithoutProvider() {
         stubTarget(row("xin chào"));
-        when(cacheRepository.find(eq(messageId), eq(0L), eq("en"), eq(GlossaryHasher.EMPTY_HASH)))
+        when(cacheRepository.find(eq(messageId), eq(0L), eq("en"), eq(scopedHash("xin chào"))))
                 .thenReturn(Optional.of(new TranslationCacheRepository.CacheEntry(
                         "hello", "vi", "gemini-flash", "cloud")));
 
@@ -280,21 +289,86 @@ class TranslateServiceTest {
         assertThat(response.text()).isEqualTo("hello");
         assertThat(response.sourceLang()).isEqualTo("vi");
         assertThat(response.cached()).isTrue();
-        verify(provider, never()).translate(any());
+        verify(provider, never()).translate(any(), any());
         verify(rateLimiter, never()).consumeOne(any());
     }
 
     @Test
     void generateCachesWithMessageVersionAndGlossaryHash() {
         stubTarget(row("xin chào"));
-        when(provider.translate(any())).thenReturn(completion("hello", "vi"));
+        when(provider.translate(any(), any())).thenReturn(completion("hello", "vi"));
 
         TranslateResponse response = service.translate(userId, messageId, "en");
 
         assertThat(response.text()).isEqualTo("hello");
         assertThat(response.cached()).isFalse();
         verify(cacheRepository).save(eq(messageId), eq(0L), eq("en"),
-                eq(GlossaryHasher.EMPTY_HASH), any(), any(), anyInt());
+                eq(scopedHash("xin chào")), any(), any(), anyInt());
+    }
+
+    @Test
+    void cacheKeysSeparateViewersAdmissionsAndEffectiveContext() {
+        TranslationMessage message = row("xin chào").toMessage();
+        TranslationLanguage target = TranslationLanguage.of("en").orElseThrow();
+        TranslationMessage neighbor = new TranslationMessage(UUID.randomUUID(), 1L, senderId, "Lan",
+                "hẹn ngày mai", 0L, JOINED_AT);
+        TranslationMessage identicalTextFromDifferentRow = new TranslationMessage(UUID.randomUUID(), 2L,
+                senderId, "Lan", neighbor.content(), 0L, JOINED_AT);
+        TranslationPrompt original = promptBuilder.build(message, target, List.of(neighbor), List.of(), 500);
+        TranslationPrompt replacement = promptBuilder.build(message, target,
+                List.of(identicalTextFromDifferentRow), List.of(), 500);
+        String key = GlossaryHasher.scopedHash(userId, JOINED_AT, original);
+
+        assertThat(original.userMessage()).isEqualTo(replacement.userMessage());
+        assertThat(key).isNotEqualTo(GlossaryHasher.EMPTY_HASH)
+                .isNotEqualTo(GlossaryHasher.scopedHash(userId, JOINED_AT, replacement))
+                .isNotEqualTo(GlossaryHasher.scopedHash(senderId, JOINED_AT, original))
+                .isNotEqualTo(GlossaryHasher.scopedHash(userId, JOINED_AT.plusSeconds(1), original));
+    }
+
+    @Test
+    void aLegacyContextualCacheEntryCannotSatisfyTheNewRead() {
+        stubTarget(row("xin chào"));
+        when(cacheRepository.find(eq(messageId), eq(0L), eq("en"), anyString()))
+                .thenAnswer(invocation -> GlossaryHasher.EMPTY_HASH.equals(invocation.getArgument(3))
+                        ? Optional.of(new TranslationCacheRepository.CacheEntry("previous result", "vi", "m", "local"))
+                        : Optional.empty());
+        when(provider.translate(any(), any())).thenReturn(completion("hello", "vi"));
+
+        TranslateResponse response = service.translate(userId, messageId, "en");
+
+        assertThat(response.text()).isEqualTo("hello");
+        assertThat(response.cached()).isFalse();
+        verify(cacheRepository, never()).find(messageId, 0L, "en", GlossaryHasher.EMPTY_HASH);
+    }
+
+    @Test
+    void changedSourceIsRefusedAfterGenerationAndRefunded() {
+        stubTarget(row("xin chào"));
+        when(provider.translate(any(), any())).thenReturn(completion("hello", "vi"));
+        when(cacheRepository.save(eq(messageId), anyLong(), anyString(), anyString(), any(), any(), anyInt()))
+                .thenReturn(false);
+
+        assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
+                .isInstanceOfSatisfying(ApiException.class, error ->
+                        assertThat(error.getCode()).isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND));
+        verify(rateLimiter).refundOne(userId);
+    }
+
+    @Test
+    void resultIsRefusedWhenConsentChangesDuringTheCacheWrite() {
+        stubTarget(row("xin chào"));
+        when(provider.translate(any(), any())).thenReturn(completion("hello", "vi"));
+        when(cacheRepository.save(eq(messageId), anyLong(), anyString(), anyString(), any(), any(), anyInt()))
+                .thenAnswer(ignored -> {
+                    when(consentRepository.isConsented(userId)).thenReturn(false);
+                    return true;
+                });
+
+        assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
+                .isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.getCode()).isEqualTo(ApiErrorCode.AI_CONSENT_REQUIRED));
+        verify(rateLimiter).refundOne(userId);
     }
 
     // ------------------------------------------------- provider & guards
@@ -302,18 +376,61 @@ class TranslateServiceTest {
     @Test
     void consentRevokedDuringGenerationIsRefusedAndNotCached() {
         stubTarget(row("xin chào"));
-        when(provider.translate(any())).thenReturn(completion("hello", "vi"));
+        when(provider.translate(any(), any())).thenReturn(completion("hello", "vi"));
         // The entry check consents; the post-generation re-check sees the revoke.
         when(consentRepository.isConsented(userId)).thenReturn(true).thenReturn(false);
 
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
                         .isEqualTo(ApiErrorCode.AI_CONSENT_REQUIRED));
-        verify(provider).translate(any());
+        verify(provider).translate(any(), any());
         verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(),
                 any(), any(), anyInt());
         // The revoke, not the caller's budget, pays for the refused generation.
         verify(rateLimiter).refundOne(userId);
+    }
+
+    @Test
+    void outboundPermissionRechecksSenderOptOutAndStopsLaterAttempts() {
+        stubTarget(row("xin chào"));
+        when(provider.translate(any(), any())).thenAnswer(invocation -> {
+            BooleanSupplier permitted = invocation.getArgument(1);
+            assertThat(permitted.getAsBoolean()).isTrue();
+            when(optOuts.optedOutUserIds(conversationId)).thenReturn(Set.of(senderId));
+            assertThat(permitted.getAsBoolean()).isFalse();
+            throw new TranslationUnavailableException("permission denied");
+        });
+
+        assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
+                .isInstanceOfSatisfying(ApiException.class,
+                        error -> assertThat(error.getCode()).isEqualTo(ApiErrorCode.AI_OPTED_OUT));
+        verify(rateLimiter).refundOne(userId);
+        verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(), any(), any(), anyInt());
+    }
+
+    @Test
+    void batchRejectsAContextThatChangedAfterItsProviderCall() {
+        stubTarget(row("xin chào"));
+        TranslationMessage neighbor = new TranslationMessage(UUID.randomUUID(), 1L, senderId, "Lan",
+                "hẹn ngày mai", 0L, JOINED_AT);
+        when(contextRepository.findContextBefore(eq(conversationId), eq(42L), eq(JOINED_AT), anyInt(), anyInt()))
+                .thenReturn(List.of(neighbor));
+        when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
+        when(provider.translate(any(), any())).thenAnswer(invocation -> {
+            BooleanSupplier permitted = invocation.getArgument(1);
+            assertThat(permitted.getAsBoolean()).isTrue();
+            when(contextRepository.findContextBefore(eq(conversationId), eq(42L), eq(JOINED_AT), anyInt(), anyInt()))
+                    .thenReturn(List.of());
+            return completion("hello", "vi");
+        });
+
+        assertThat(service.translateBatch(userId, conversationId, List.of(messageId), "en"))
+                .singleElement().satisfies(item -> {
+                    assertThat(item.error()).isEqualTo(ApiErrorCode.TRANSLATION_UNAVAILABLE.getCode());
+                    assertThat(item.text()).isNull();
+                });
+        verify(rateLimiter).refundOne(userId);
+        verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(), any(), any(), anyInt());
     }
 
     @Test
@@ -324,7 +441,7 @@ class TranslateServiceTest {
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
                         .isEqualTo(ApiErrorCode.AI_CONSENT_REQUIRED));
-        verify(provider, never()).translate(any());
+        verify(provider, never()).translate(any(), any());
         verify(rateLimiter, never()).consumeOne(any());
         verify(rateLimiter, never()).refundOne(any());
     }
@@ -338,7 +455,7 @@ class TranslateServiceTest {
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
                         .isEqualTo(ApiErrorCode.RATE_LIMITED));
-        verify(provider, never()).translate(any());
+        verify(provider, never()).translate(any(), any());
         // A refused consume spends nothing, so there is nothing to refund.
         verify(rateLimiter, never()).refundOne(any());
     }
@@ -346,7 +463,7 @@ class TranslateServiceTest {
     @Test
     void providerFailureMapsToUnavailableAndRefundsTheToken() {
         stubTarget(row("xin chào"));
-        when(provider.translate(any())).thenThrow(new TranslationUnavailableException("down"));
+        when(provider.translate(any(), any())).thenThrow(new TranslationUnavailableException("down"));
 
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
                 .satisfies(error -> assertThat(((ApiException) error).getCode())
@@ -360,7 +477,7 @@ class TranslateServiceTest {
     @Test
     void unusableProviderOutputMapsToUnavailableAndRefundsTheToken() {
         stubTarget(row("xin chào các bạn"));
-        when(provider.translate(any())).thenReturn(
+        when(provider.translate(any(), any())).thenReturn(
                 new TranslationProvider.ProviderCompletion("not json", "m", "cloud"));
 
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
@@ -374,7 +491,7 @@ class TranslateServiceTest {
     @Test
     void blankCompletionIsUnavailableRefundedAndNotCached() {
         stubTarget(row("xin chào các bạn"));
-        when(provider.translate(any())).thenReturn(
+        when(provider.translate(any(), any())).thenReturn(
                 new TranslationProvider.ProviderCompletion("   \t\n", "m", "cloud"));
 
         assertThatThrownBy(() -> service.translate(userId, messageId, "en"))
@@ -390,7 +507,7 @@ class TranslateServiceTest {
         stubTarget(row("xin chào"));
         // Non-breaking spaces slip past String.isBlank(); the validator must
         // still refuse to return or cache a translation that carries no text.
-        when(provider.translate(any())).thenReturn(
+        when(provider.translate(any(), any())).thenReturn(
                 new TranslationProvider.ProviderCompletion(
                         "{\"text\":\"\\u00A0\",\"source_lang\":\"vi\"}", "m", "cloud"));
 
@@ -410,7 +527,7 @@ class TranslateServiceTest {
 
         assertThat(response.text()).isEqualTo("Xin chào các bạn, hôm nay đẹp trời");
         assertThat(response.sourceLang()).isEqualTo("vi");
-        verify(provider, never()).translate(any());
+        verify(provider, never()).translate(any(), any());
         verify(rateLimiter, never()).consumeOne(any());
     }
 
@@ -421,13 +538,13 @@ class TranslateServiceTest {
         TranslateResponse response = service.translate(userId, messageId, "fr");
 
         assertThat(response.text()).isEqualTo("🎉🎊✨");
-        verify(provider, never()).translate(any());
+        verify(provider, never()).translate(any(), any());
     }
 
     @Test
     void vietnameseSourceTranslatedToEnglish() {
         stubTarget(row("tối nay ăn gì"));
-        when(provider.translate(any())).thenReturn(completion("what's for dinner", "vi"));
+        when(provider.translate(any(), any())).thenReturn(completion("what's for dinner", "vi"));
 
         TranslateResponse response = service.translate(userId, messageId, "en");
 
@@ -453,7 +570,7 @@ class TranslateServiceTest {
         when(cacheRepository.find(eq(cached), anyLong(), eq("en"), anyString()))
                 .thenReturn(Optional.of(new TranslationCacheRepository.CacheEntry(
                         "hello", "vi", "m", "cloud")));
-        when(provider.translate(any())).thenReturn(completion("tonight", "vi"));
+        when(provider.translate(any(), any())).thenReturn(completion("tonight", "vi"));
         when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
 
         List<TranslateBatchItem> results = service.translateBatch(
@@ -464,7 +581,57 @@ class TranslateServiceTest {
         assertThat(results.get(0).cached()).isTrue();
         assertThat(results.get(1).error()).isEqualTo(ApiErrorCode.MESSAGE_DELETED.getCode());
         assertThat(results.get(2).text()).isEqualTo("tonight");
-        verify(provider).translate(any());
+        verify(provider).translate(any(), any());
+    }
+
+    @Test
+    void batchDoesNotReturnGeneratedTextForAnObsoleteSource() {
+        stubTarget(row("xin chào"));
+        when(provider.translate(any(), any())).thenReturn(completion("hello", "vi"));
+        when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
+        when(cacheRepository.save(eq(messageId), anyLong(), anyString(), anyString(), any(), any(), anyInt()))
+                .thenReturn(false);
+
+        assertThat(service.translateBatch(userId, conversationId, List.of(messageId), "en"))
+                .singleElement().satisfies(item -> {
+                    assertThat(item.messageId()).isEqualTo(messageId);
+                    assertThat(item.error()).isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND.getCode());
+                    assertThat(item.text()).isNull();
+                });
+        verify(rateLimiter).refundOne(userId);
+    }
+
+    @Test
+    void batchRechecksShortcutsBeforeAndAfterItsSlowItem() {
+        UUID staleEarlier = UUID.randomUUID();
+        UUID stillVisible = UUID.randomUUID();
+        UUID staleLater = UUID.randomUUID();
+        Instant createdAt = JOINED_AT.plusSeconds(1);
+        List<TargetRow> rows = List.of(
+                new TargetRow(staleEarlier, 1L, senderId, "Lan", "42", 0L, createdAt, "TEXT", null, null, false),
+                new TargetRow(stillVisible, 2L, senderId, "Lan", "43", 0L, createdAt, "TEXT", null, null, false),
+                row("xin chào"),
+                new TargetRow(staleLater, 43L, senderId, "Lan", "44", 0L, createdAt, "TEXT", null, null, false));
+        AtomicReference<Set<UUID>> removed = new AtomicReference<>(Set.of());
+        when(contextRepository.findTargets(eq(conversationId), any())).thenAnswer(invocation -> {
+            List<UUID> requested = invocation.getArgument(1);
+            return rows.stream().filter(target -> requested.contains(target.id())
+                    && !removed.get().contains(target.id())).toList();
+        });
+        when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
+        when(provider.translate(any(), any())).thenAnswer(invocation -> {
+            removed.set(Set.of(staleEarlier, staleLater));
+            return completion("hello", "vi");
+        });
+
+        List<TranslateBatchItem> result = service.translateBatch(
+                userId, conversationId, List.of(staleEarlier, stillVisible, messageId, staleLater), "en");
+
+        assertThat(result).extracting(TranslateBatchItem::text).containsExactly(null, "43", "hello", null);
+        assertThat(result).extracting(TranslateBatchItem::error).containsExactly(
+                ApiErrorCode.MESSAGE_NOT_FOUND.getCode(), null, null, ApiErrorCode.MESSAGE_NOT_FOUND.getCode());
+        verify(provider).translate(any(), any());
+        verify(rateLimiter, never()).refundOne(userId);
     }
 
     @Test
@@ -477,7 +644,7 @@ class TranslateServiceTest {
                         new TargetRow(a, 1L, senderId, "A", "tối nay", 0L, created, "TEXT", null, null, false),
                         new TargetRow(b, 2L, senderId, "A", "mai nhé", 0L, created, "TEXT", null, null, false)));
         when(rateLimiter.tryConsume(userId, 1)).thenReturn(false);
-        lenient().when(provider.translate(any())).thenReturn(completion("x", "vi"));
+        lenient().when(provider.translate(any(), any())).thenReturn(completion("x", "vi"));
 
         List<TranslateBatchItem> results = service.translateBatch(
                 userId, conversationId, List.of(a, b), "en");
@@ -485,7 +652,7 @@ class TranslateServiceTest {
 
         assertThat(results).allSatisfy(item -> assertThat(item.error())
                 .isEqualTo(ApiErrorCode.RATE_LIMITED.getCode()));
-        verify(provider, never()).translate(any());
+        verify(provider, never()).translate(any(), any());
         // A refused consume spends nothing, so there is nothing to refund.
         verify(rateLimiter, never()).refundOne(any());
     }
@@ -504,7 +671,7 @@ class TranslateServiceTest {
         assertThat(results).hasSize(1);
         assertThat(results.get(0).messageId()).isEqualTo(suppressed);
         assertThat(results.get(0).error()).isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND.getCode());
-        verify(provider, never()).translate(any());
+        verify(provider, never()).translate(any(), any());
     }
 
     @Test
@@ -533,7 +700,7 @@ class TranslateServiceTest {
                 .thenReturn(List.of(
                         new TargetRow(a, 1L, senderId, "A", "tối nay", 0L, created, "TEXT", null, null, false),
                         new TargetRow(b, 2L, senderId, "A", "mai nhé", 0L, created, "TEXT", null, null, false)));
-        when(provider.translate(any())).thenReturn(completion("tonight", "vi"));
+        when(provider.translate(any(), any())).thenReturn(completion("tonight", "vi"));
         when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
         // Item a's entry check consents and its post-generation re-check sees
         // the revoke; item b's own per-item entry check then refuses without
@@ -545,7 +712,7 @@ class TranslateServiceTest {
 
         assertThat(results).allSatisfy(item -> assertThat(item.error())
                 .isEqualTo(ApiErrorCode.AI_CONSENT_REQUIRED.getCode()));
-        verify(provider, times(1)).translate(any());
+        verify(provider, times(1)).translate(any(), any());
         verify(rateLimiter, times(1)).tryConsume(userId, 1);
         // Only item a consumed; its token is refunded because the revoke won.
         verify(rateLimiter, times(1)).refundOne(userId);
@@ -563,14 +730,14 @@ class TranslateServiceTest {
                         new TargetRow(a, 1L, senderId, "A", "tối nay", 0L, created, "TEXT", null, null, false),
                         new TargetRow(b, 2L, senderId, "A", "mai nhé", 0L, created, "TEXT", null, null, false)));
         when(rateLimiter.tryConsume(userId, 1)).thenReturn(true);
-        when(provider.translate(any())).thenThrow(new TranslationUnavailableException("down"));
+        when(provider.translate(any(), any())).thenThrow(new TranslationUnavailableException("down"));
 
         List<TranslateBatchItem> results = service.translateBatch(
                 userId, conversationId, List.of(a, b), "en");
 
         assertThat(results).allSatisfy(item -> assertThat(item.error())
                 .isEqualTo(ApiErrorCode.TRANSLATION_UNAVAILABLE.getCode()));
-        verify(provider, times(2)).translate(any());
+        verify(provider, times(2)).translate(any(), any());
         // Every consumed token is returned: a failed generation bills no one.
         verify(rateLimiter, times(2)).refundOne(userId);
         verify(cacheRepository, never()).save(any(), anyLong(), anyString(), anyString(),

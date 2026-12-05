@@ -34,6 +34,13 @@ async function runDownloadPage(fetchRelease, scheduleTimeout = setTimeout, navig
     version: { textContent: '' },
     label: { hidden: true },
     webAppLink: { hidden: true },
+    desktopOptionsLink: { hidden: true },
+    desktopAndroidLink: {
+      dataset: { releaseReadyLabel: 'Direct APK' },
+      href: FALLBACK.apk,
+      hidden: true,
+      textContent: 'Latest release',
+    },
     links: Object.entries(FALLBACK).map(([kind, href]) => ({
       dataset: { releaseLink: kind, releaseReadyLabel: kind === 'apk' ? 'Direct APK' : undefined },
       href,
@@ -41,14 +48,18 @@ async function runDownloadPage(fetchRelease, scheduleTimeout = setTimeout, navig
       textContent: 'Latest release',
     })),
   }));
-  const desktopLink = { dataset: { desktopLink: 'win' }, href: '', hidden: true };
+  const desktopLinks = Object.fromEntries(['mac-arm64', 'mac-x64', 'mac', 'win', 'linux'].map((kind) => [
+    kind, { dataset: { desktopLink: kind }, href: '', hidden: true },
+  ]));
   const selectors = {
     '[data-release-version]': locales.map(({ version }) => version),
     '[data-release-version-label]': locales.map(({ label }) => label),
-    '[data-release-link]': locales.flatMap(({ links }) => links),
+    '[data-release-link], [data-desktop-android]': locales.flatMap(({ links, desktopAndroidLink }) => [...links, desktopAndroidLink]),
     '[data-release-link="apk"]': locales.map(({ links }) => links[0]),
     '[data-ios-web-app]': locales.map(({ webAppLink }) => webAppLink),
-    '[data-desktop-link]': [desktopLink],
+    '[data-desktop-options]': locales.map(({ desktopOptionsLink }) => desktopOptionsLink),
+    '[data-desktop-android]': locales.map(({ desktopAndroidLink }) => desktopAndroidLink),
+    '[data-desktop-link]': Object.values(desktopLinks),
   };
   const requests = [];
   await runInNewContext(script, {
@@ -62,7 +73,7 @@ async function runDownloadPage(fetchRelease, scheduleTimeout = setTimeout, navig
       return fetchRelease(url, options, locales);
     },
   });
-  return { locales, requests, desktopLink };
+  return { locales, requests, desktopLink: desktopLinks.win, desktopLinks };
 }
 
 function response(release) {
@@ -95,6 +106,19 @@ test('the download hero has a localized Web App link for each iOS visitor, hidde
   }
 });
 
+test('the iPhone and iPad guide gives localized Safari steps and one relevant action', () => {
+  const html = readFileSync(new URL('download.html', SITE), 'utf8');
+  const cards = [...html.matchAll(/<article class="platform-card" data-platform-card="ios">([\s\S]*?)<\/article>/g)];
+  assert.equal(cards.length, 2);
+  assert.match(cards[0][1], /Thêm vào Màn hình chính[\s\S]*Mở dưới dạng ứng dụng web/);
+  assert.match(cards[1][1], /Add to Home Screen[\s\S]*Open as Web App/);
+  for (const [index, lang] of ['vi', 'en'].entries()) {
+    assert.match(cards[index][1], new RegExp(`href="/social/#lang-${lang}"`));
+    assert.equal((cards[index][1].match(/<a class="btn"/g) || []).length, 1);
+    assert.doesNotMatch(cards[index][1], /\.apk|Electron|desktop-electron/);
+  }
+});
+
 test('iPhone and iPad choose the Web App before release metadata arrives and keep it after success or failure', async () => {
   const iosDevices = [
     { userAgent: 'Mozilla/5.0 (iPhone; CPU iPhone OS 18_2 like Mac OS X)', platform: 'iPhone', maxTouchPoints: 5 },
@@ -108,29 +132,103 @@ test('iPhone and iPad choose the Web App before release metadata arrives and kee
         return getRelease();
       }, setTimeout, navigator);
       assert.deepEqual(beforeRelease, [[false, true], [false, true]]);
-      for (const { webAppLink, links } of locales) {
+      for (const { webAppLink, desktopAndroidLink, links } of locales) {
         assert.equal(webAppLink.hidden, false);
+        assert.equal(desktopAndroidLink.hidden, true);
         assert.equal(links[0].hidden, true);
       }
     }
   }
 });
 
-test('Android and desktop retain the existing primary release link', async () => {
+test('Android and undetected devices retain the primary Android release link', async () => {
   const otherDevices = [
     { userAgent: 'Mozilla/5.0 (Linux; Android 14)', platform: 'Linux armv8l', maxTouchPoints: 5 },
-    { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)', platform: 'MacIntel', maxTouchPoints: 0 },
-    { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32', maxTouchPoints: 5 },
+    { userAgent: '', platform: '' },
   ];
   for (const navigator of otherDevices) {
     const tag = 'v1.2.46';
     const { locales } = await runDownloadPage(() => response(stableRelease(tag)), setTimeout, navigator);
-    for (const { webAppLink, links } of locales) {
+    for (const { webAppLink, desktopOptionsLink, desktopAndroidLink, links } of locales) {
       assert.equal(webAppLink.hidden, true);
+      assert.equal(desktopOptionsLink.hidden, true);
+      assert.equal(desktopAndroidLink.hidden, true);
       assert.equal(links[0].hidden, false);
       assert.equal(links[0].href, `${RELEASES}/download/${tag}/${APK}`);
     }
   }
+});
+
+test('desktop opens the localized installer options even when release metadata is unavailable', async () => {
+  const html = readFileSync(new URL('download.html', SITE), 'utf8');
+  for (const lang of ['vi', 'en']) {
+    const section = html.split('<section id="lang-' + lang + '"')[1].split('</section>')[0];
+    assert.match(section, new RegExp(`href="#desktop-electron-${lang}" data-desktop-options hidden`));
+    assert.match(section, new RegExp(`id="desktop-electron-${lang}" tabindex="-1"`));
+    const androidCard = section.match(/<article[^>]*data-platform-card="android"[^>]*>([\s\S]*?)<\/article>/)[1];
+    assert.ok(androidCard.includes(`href="${FALLBACK.apk}" data-desktop-android`));
+    assert.match(androidCard, /data-desktop-android[^>]*\bhidden\b/);
+  }
+  const platforms = [
+    { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)', platform: 'MacIntel' },
+    { userAgent: 'Mozilla/5.0 (Windows NT 10.0; Win64; x64)', platform: 'Win32' },
+    { userAgent: 'Mozilla/5.0 (X11; Linux x86_64)', platform: 'Linux x86_64' },
+  ];
+  for (const navigator of platforms) {
+    let beforeRelease;
+    const { locales, desktopLinks } = await runDownloadPage((_url, _options, current) => {
+      beforeRelease = current.map(({ desktopOptionsLink, links }) => [desktopOptionsLink.hidden, links[0].hidden]);
+      throw new TypeError('network unavailable');
+    }, setTimeout, navigator);
+    assert.deepEqual(beforeRelease, [[false, true], [false, true]]);
+    for (const { webAppLink, desktopOptionsLink, desktopAndroidLink, links } of locales) {
+      assert.equal(webAppLink.hidden, true);
+      assert.equal(desktopOptionsLink.hidden, false);
+      assert.equal(desktopAndroidLink.hidden, false);
+      assert.equal(desktopAndroidLink.href, FALLBACK.apk);
+      assert.equal(links[0].hidden, true);
+    }
+    assert.ok(Object.values(desktopLinks).every(({ hidden }) => hidden));
+  }
+});
+
+test('a desktop Android card links to the verified APK while the desktop hero stays active', async () => {
+  const tag = 'v2.1.0';
+  const navigator = { userAgent: 'Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15)', platform: 'MacIntel' };
+  const { locales } = await runDownloadPage(() => response(stableRelease(tag)), setTimeout, navigator);
+  for (const { desktopOptionsLink, desktopAndroidLink, links } of locales) {
+    assert.equal(desktopOptionsLink.hidden, false);
+    assert.equal(desktopAndroidLink.hidden, false);
+    assert.equal(desktopAndroidLink.href, `${RELEASES}/download/${tag}/${APK}`);
+    assert.equal(desktopAndroidLink.textContent, 'Direct APK');
+    assert.equal(links[0].hidden, true);
+  }
+});
+
+test('macOS exposes only verified architecture choices or one unlabelled legacy installer', async () => {
+  const tag = 'v2.1.0';
+  const arm = 'NexaChat-2.1.0-mac-arm64.dmg';
+  const intel = 'NexaChat-2.1.0-mac-x64.dmg';
+  const legacy = 'NexaChat-2.1.0.dmg';
+  for (const [names, expected] of [
+    [[arm, intel, legacy], { 'mac-arm64': arm, 'mac-x64': intel }],
+    [[arm], { 'mac-arm64': arm }],
+    [[intel], { 'mac-x64': intel }],
+    [[legacy], { mac: legacy }],
+  ]) {
+    const { desktopLinks } = await runDownloadPage(() => response(stableRelease(tag, names)));
+    const visible = Object.fromEntries(Object.entries(desktopLinks).filter(([, link]) => !link.hidden)
+      .map(([kind, { href }]) => [kind, href]));
+    assert.deepEqual(visible, Object.fromEntries(Object.entries(expected).map(([kind, name]) => [
+      kind, `${RELEASES}/download/${tag}/${name}`,
+    ])));
+  }
+  const invalid = stableRelease(tag, [arm, intel, legacy]);
+  invalid.assets[0].browser_download_url = 'https://example.org/' + arm;
+  invalid.assets[1].state = 'starter';
+  invalid.assets[2].size = 0;
+  const { desktopLinks } = await runDownloadPage(() => response(invalid));
+  assert.ok(Object.values(desktopLinks).every(({ hidden }) => hidden));
 });
 
 test('only the download page can connect to the public GitHub release endpoint', () => {
@@ -303,7 +401,7 @@ test('download page detects iOS/Desktop OS, highlights platform card, and pins E
 
   const cards = ['android', 'desktop', 'ios'].map(makeCard);
   const banners = ['vi', 'en'].map(makeBanner);
-  const desktopLinks = ['mac', 'win', 'linux'].map((os) => ({
+  const desktopLinks = ['mac-arm64', 'win', 'linux'].map((os) => ({
     dataset: { desktopLink: os },
     href: `${RELEASES}/latest`,
   }));
@@ -322,7 +420,7 @@ test('download page detects iOS/Desktop OS, highlights platform card, and pins E
         '[data-platform-card]': cards,
         '[data-platform-banner]': banners,
         '[data-desktop-link]': desktopLinks,
-        '[data-release-link]': [],
+        '[data-release-link], [data-desktop-android]': [],
         '[data-release-version]': [],
         '[data-release-version-label]': [],
       })[sel] || [],
@@ -336,7 +434,8 @@ test('download page detects iOS/Desktop OS, highlights platform card, and pins E
   assert.equal(iosCard.badge.hidden, false);
   assert.equal(androidCard.classList.contains('is-recommended'), false);
   assert.equal(banners[0].hidden, false);
-  assert.ok(banners[0].titleEl.textContent.includes('iOS'));
+  assert.equal(banners[0].titleEl.textContent, 'NexaChat trên iPhone và iPad');
+  assert.match(banners[0].bodyEl.textContent, /Màn hình chính từ Safari/);
   assert.equal(desktopLinks[0].href, `${RELEASES}/download/${tag}/NexaChat-2.1.0-mac-arm64.dmg`);
   assert.equal(desktopLinks[1].href, `${RELEASES}/download/${tag}/NexaChat-2.1.0-win-x64.exe`);
   assert.equal(desktopLinks[2].href, `${RELEASES}/download/${tag}/NexaChat-2.1.0-linux-x64.AppImage`);

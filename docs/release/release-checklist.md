@@ -23,6 +23,13 @@ repository alone.
 
 ## 1. Pre-push repository gates
 
+For approved collaborator contributions, preserve the original Git author through
+GitHub **Rebase and merge** under the normal protected-branch checks. The owner
+may submit reviewed collaborator commits without changing their author. The PR
+check verifies each commit's GitHub account against the approved Git identity,
+and rejects unapproved authors and attribution trailers. Maintenance commits
+created by the owner continue to use the owner identity.
+
 Verify release tooling:
 ```bash
 bash tools/release/test-release-version.sh
@@ -46,6 +53,11 @@ python site/check.py
 python tools/checks/check-android-strings.py --self-test
 python tools/checks/check-android-strings.py
 find demo tools -name '*.sh' -type f -print0 | xargs -0 -n1 bash -n
+```
+
+Live release QA (disposable Docker stack; proves API journeys, not a device pass):
+```bash
+python tools/e2e/release_qa/run_release_qa.py
 ```
 
 A green JVM unit test or an HTML screenshot is not a device pass. Capture
@@ -92,11 +104,12 @@ python tools/checks/check-release-r8-mapping.py
 
 ## 3. Roll out the database migration and server
 
-Flyway runs on application startup and is forward-only: `V1`–`V20`, `V22`, and
-`V24`–`V51` are the current files (`server/src/main/resources/db/migration/`);
-`V21` and `V23` are reserved and have no files. There is no down-migration.
+Flyway applies forward-only migrations bundled with the target revision on
+application startup. Check the [migration sources](../../server/src/main/resources/db/migration/)
+and [migration history](../architecture/api-contract.md#migration-history)
+against that revision. `V21` and `V23` are reserved.
 For schema changes that rebuild primary keys or indexes (such as `V48` on
-`message_embeddings` and `V51` `idx_public_posts_body_trgm` on `public_posts`),
+`message_embeddings` and `V56` `rag_shared_text_context` on the RAG index),
 verify no concurrent backfill or embedding writer is mutating the table before
 booting the upgrade. Note also that `V50` (`social_settings`) seeds Web Social
 and new video uploads disabled (`false`) by default.
@@ -139,9 +152,10 @@ Follow the verified sequence:
   ```bash
   git push origin main
   ```
-- [ ] **2. CI 8/8** — Verify all 8 GitHub Actions CI jobs pass green on `main`
+- [ ] **2. CI 9/9** — Verify all 9 GitHub Actions CI jobs pass green on `main`
   (`.github/workflows/ci.yml`): `server-test`, `android-test`, `repo-hygiene`,
-  `site-js-test`, `firebase-rules`, `admin-web`, `secret-scan`, and `publish-container`.
+  `site-js-test`, `firebase-rules`, `admin-web`, `secret-scan`, `desktop-test`
+  and `publish-container`.
 - [ ] **3. Env diff against `render.yaml`** — Compare the production service
   environment variables against `render.yaml`. Apply each added or changed value
   (for example `JAVA_OPTS`, `NEXACHAT_MULTIPART_TEMP_DIR`) with one call per key,
@@ -184,6 +198,8 @@ Follow the verified sequence:
 - [ ] **10. Release workflow signs the assets** — Confirm the GitHub Actions release
   workflow (`.github/workflows/android-release.yml`) succeeds on the exact tagged
   commit. Download the signed APK, AAB and checksums from the workflow artifact.
+  Confirm `.github/workflows/desktop-release.yml` and the unified
+  `.github/workflows/publish-release.yml` also succeed on the same tag.
 - [ ] **11. Verify signed files** — From the artifact directory, run
   `sha256sum -c nexachat-vX.Y.Z.apk.sha256 nexachat-vX.Y.Z.aab.sha256 nexachat-latest.apk.sha256`.
   Use `cmp nexachat-vX.Y.Z.apk nexachat-latest.apk` to match the stable alias.

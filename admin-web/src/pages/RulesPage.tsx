@@ -36,7 +36,7 @@ export default function RulesPage() {
   const { t } = useI18n();
   const { isAdmin } = useSession();
   const [rules, setRules] = useState<AlertRule[] | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [showNew, setShowNew] = useState(false);
   const [confirmDelete, setConfirmDelete] = useState<AlertRule | null>(null);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -74,10 +74,10 @@ export default function RulesPage() {
   const [deleteBusy, setDeleteBusy] = useState(false);
 
   const load = useCallback(() => {
-    setFailed(false);
+    setLoadError(null);
     api<AlertRule[]>('/api/v1/admin/rules')
       .then(setRules)
-      .catch(() => setFailed(true));
+      .catch((error) => setLoadError(error ?? true));
   }, []);
 
   useEffect(() => {
@@ -196,7 +196,7 @@ export default function RulesPage() {
     });
   };
 
-  if (failed) return <ErrorBlock onRetry={load} />;
+  if (loadError !== null) return <ErrorBlock onRetry={load} error={loadError} />;
   if (!rules) return <Loading />;
 
   return (

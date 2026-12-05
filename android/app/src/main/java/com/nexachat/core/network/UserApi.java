@@ -31,6 +31,7 @@ import retrofit2.http.Part;
 import retrofit2.http.Path;
 import retrofit2.http.PUT;
 import retrofit2.http.Query;
+import retrofit2.http.Tag;
 
 /**
  * '/api/v1/users', '/api/v1/contacts' and '/api/v1/conversations/direct'
@@ -54,10 +55,10 @@ public interface UserApi {
     Call<UserDto> getMe();
 
     @GET("api/v1/users/me/settings")
-    Call<UserSettingsDto> getSettings();
+    Call<UserSettingsDto> getSettings(@Tag SessionBoundRequest session);
 
     @PATCH("api/v1/users/me/settings")
-    Call<UserSettingsDto> updateSettings(@Body UpdateUserSettingsRequest body);
+    Call<UserSettingsDto> updateSettings(@Body UpdateUserSettingsRequest body, @Tag SessionBoundRequest session);
 
     @PATCH("api/v1/users/me")
     Call<UserDto> updateMe(@Body UpdateProfileRequest body);

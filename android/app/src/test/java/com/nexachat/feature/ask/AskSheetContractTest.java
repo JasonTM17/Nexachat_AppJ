@@ -15,15 +15,16 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
 
-/** Wiring contract for the Ask sheet's scroll behaviour and a11y counter. */
+/** Wiring contract for Ask sheet scrolling, accessibility, and history verification. */
 public final class AskSheetContractTest {
 
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
+    private static final String SHEET_SOURCE =
+            "src/main/java/com/nexachat/feature/ask/AskBottomSheetFragment.java";
 
     @Test
     public void renderScrollsToBottomWhenTurnsGrow() throws Exception {
-        String source = read(
-                "src/main/java/com/nexachat/feature/ask/AskBottomSheetFragment.java");
+        String source = read(SHEET_SOURCE);
         assertTrue("new turns must trigger a posted scroll to the bottom",
                 source.contains("fullScroll(View.FOCUS_DOWN)"));
         int call = source.indexOf("fullScroll");
@@ -39,6 +40,46 @@ public final class AskSheetContractTest {
 
     @Test
     public void askCounterIsAPoliteLiveRegion() throws Exception {
+        assertEquals("polite", sheetView("askCounter").getAttributeNS(ANDROID, "accessibilityLiveRegion"));
+    }
+
+    @Test
+    public void historyStatusAndRetryAreAccessibleAndInitiallyHidden() throws Exception {
+        Element message = sheetView("askHistoryMessage");
+        assertEquals("polite", message.getAttributeNS(ANDROID, "accessibilityLiveRegion"));
+        assertEquals("gone", message.getAttributeNS(ANDROID, "visibility"));
+
+        Element retry = sheetView("askHistoryRetry");
+        assertEquals("gone", retry.getAttributeNS(ANDROID, "visibility"));
+        assertEquals("@dimen/min_touch_target", retry.getAttributeNS(ANDROID, "minHeight"));
+        assertEquals("@string/ask_history_retry", retry.getAttributeNS(ANDROID, "text"));
+    }
+
+    @Test
+    public void historyChecksBindToTheSheetAndTheOwningCitationTurn() throws Exception {
+        String source = read(SHEET_SOURCE);
+        assertTrue(source.contains("viewModel.getHistoryState().observe(getViewLifecycleOwner(), this::renderHistory)"));
+        assertTrue(source.contains("binding.askHistoryRetry.setOnClickListener(ignored -> viewModel.retryHistory())"));
+        assertTrue(source.contains("target -> handleCitationClick(turn, target)"));
+
+        String startAndStop = source.substring(source.indexOf("public void onStart()"), source.indexOf("public void onDismiss("));
+        assertTrue(startAndStop.contains("viewModel.onHistoryVisible()"));
+        String stop = startAndStop.substring(startAndStop.indexOf("public void onStop()"));
+        assertTrue(stop.contains("viewModel.onHistoryHidden()"));
+        assertTrue("clear old answer and citation views even if LiveData is inactive",
+                stop.contains("renderTurns(List.of())"));
+
+        String click = source.substring(source.indexOf("private void handleCitationClick("),
+                source.indexOf("private void dismissSheet()"));
+        int verifyCall = click.indexOf("viewModel.openCitation(turn, target, verified ->");
+        int bindingGuard = click.indexOf("binding != sourceBinding");
+        int performJump = click.indexOf("selectedSource = verified;");
+        assertTrue("dismiss only for the approved jump from the same active view",
+                verifyCall >= 0 && bindingGuard > verifyCall && performJump > bindingGuard
+                        && click.indexOf("dismiss();") > performJump);
+    }
+
+    private static Element sheetView(String id) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);
         Document document = factory.newDocumentBuilder()
@@ -46,13 +87,11 @@ public final class AskSheetContractTest {
         NodeList nodes = document.getElementsByTagName("*");
         for (int i = 0; i < nodes.getLength(); i++) {
             Element node = (Element) nodes.item(i);
-            if (("@+id/askCounter").equals(node.getAttributeNS(ANDROID, "id"))) {
-                assertEquals("polite",
-                        node.getAttributeNS(ANDROID, "accessibilityLiveRegion"));
-                return;
+            if (("@+id/" + id).equals(node.getAttributeNS(ANDROID, "id"))) {
+                return node;
             }
         }
-        throw new AssertionError("Missing askCounter in bottom_sheet_ask_chat.xml");
+        throw new AssertionError("Missing " + id + " in bottom_sheet_ask_chat.xml");
     }
 
     private static String read(String relative) throws IOException {

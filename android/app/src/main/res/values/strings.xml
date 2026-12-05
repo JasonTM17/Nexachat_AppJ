@@ -284,8 +284,13 @@
     <string name="contact_invalid_phone">This contact has no valid phone number</string>
     <string name="media_attachment">Attachment</string>
     <string name="error_attachment_open">No app can open this file</string>
-    <string name="error_attachment_too_large">File exceeds the 25 MB limit</string>
-    <string name="error_attachment_mime_not_allowed">This file type is not supported</string>
+    <string name="error_attachment_too_large">This file exceeds 25 MB. Choose a smaller file.</string>
+    <string name="error_staged_attachment_too_large">File too large. Choose a smaller file.</string>
+    <string name="action_unsent_attachment_options">Open options for unsent file</string>
+    <string name="action_discard_unsent_attachment">Remove unsent file</string>
+    <string name="action_discard_unsent_attachment_desc">Remove this item from the chat</string>
+    <string name="dialog_discard_unsent_attachment_body">This removes the unsent item from this chat. The original file stays on your device.</string>
+    <string name="error_attachment_mime_not_allowed">This file type is not supported. Choose a different file.</string>
 
     <!-- Group -->
     <string name="group_create_title">New group</string>
@@ -399,6 +404,10 @@
     <string name="chat_color_slate">Slate</string>
     <string name="privacy_show_presence">Show activity status</string>
     <string name="privacy_show_seen">Show seen status</string>
+    <string name="privacy_setting_saving">Saving…</string>
+    <string name="privacy_setting_save_failed">Couldn’t save. Try again.</string>
+    <string name="privacy_retry_presence">Retry saving activity status</string>
+    <string name="privacy_retry_seen">Retry saving seen status</string>
     <string name="cd_show_seen">Show seen status</string>
 
     <!-- Voice Recording -->
@@ -443,14 +452,14 @@
     <string name="ask_retry">Retry</string>
     <string name="ask_close_accessibility">Close ask this chat</string>
     <string name="ask_loading">Searching this chat…</string>
-    <string name="ask_not_found">No answer was found in this chat. Try a more specific question.</string>
+    <string name="ask_not_found">The messages found don’t have enough information to answer. Try adding a name, topic, or time.</string>
     <string name="ask_error_generic">Could not get an answer. Try again.</string>
     <string name="ask_error_offline">No connection. Check your network and try again.</string>
     <string name="ask_e2ee_unavailable">Ask is unavailable in encrypted chats.</string>
     <string name="ask_chat_unavailable">This chat is no longer available.</string>
     <string name="ask_invalid_question">Enter a question with 1–500 characters.</string>
     <string name="ask_consent_title">Use AI to answer?</string>
-    <string name="ask_consent_message">When enabled, message text is anonymized and sensitive information is redacted before being sent to an external AI service. Enable AI answers?</string>
+    <string name="ask_consent_message">NexaChat may send your question, verified recent questions and answers, and eligible message excerpts to an external AI service. NexaChat masks some details, such as email addresses and phone numbers, before sending.</string>
     <string name="ask_consent_required">AI consent is needed to answer this question.</string>
     <string name="ask_rate_limited">Too many questions. Please try again later.</string>
     <plurals name="ask_rate_limited_retry">
@@ -462,7 +471,11 @@
     <string name="ask_citations_label">Sources</string>
     <string name="ask_citation_label">Source %1$s · %2$s</string>
     <string name="ask_citation_accessibility">Source %1$s. Open message: %2$s</string>
-    <string name="ask_source_unavailable">The source message is unavailable. Your Ask history is still here.</string>
+    <string name="ask_source_unavailable">The source message is no longer available.</string>
+    <string name="ask_history_checking">Checking earlier answers…</string>
+    <string name="ask_history_check_failed">Couldn’t verify earlier answers. Try again or ask a new question.</string>
+    <string name="ask_history_unavailable">Earlier answers are no longer available.</string>
+    <string name="ask_history_retry">Retry verification</string>
     <string name="ask_source_load_failed">Could not open the source message. Try again.</string>
     <string name="ask_context_omitted">Some messages in this chat were not included.</string>
     <string name="mention_all_picker">@all · Everyone</string>
@@ -720,15 +733,15 @@
     <string name="action_forgot_password">Forgot password?</string>
     <string name="forgot_password_title">Reset password</string>
     <string name="forgot_password_send_code">Send code</string>
-    <string name="forgot_password_neutral_sent">If this account has a verified recovery email, we sent a code</string>
+    <string name="forgot_password_neutral_sent">If this account has a verified email address, check its inbox for the latest code.</string>
     <string name="forgot_password_code_label">Verification code</string>
     <string name="forgot_password_submit">Reset password</string>
     <string name="forgot_password_resend">Resend code</string>
     <string name="forgot_password_resend_countdown">Resend code (%1$d)</string>
-    <string name="forgot_password_code_invalid">Code is wrong or expired</string>
+    <string name="forgot_password_code_invalid">Check the 6-digit code or request a new one.</string>
     <string name="forgot_password_changed">Password changed. Sign in again.</string>
     <string name="forgot_password_password_too_long">Password must be at most 72 bytes</string>
-    <string name="forgot_password_change_phone">Change</string>
+    <string name="forgot_password_change_phone">Change email or phone number</string>
     <string name="auth_password_policy_hint">At least 8 characters, max 72 bytes</string>
     <string name="cd_forgot_phone">Email or phone number for password reset</string>
     <string name="cd_forgot_change_identifier">Change email or phone number</string>

@@ -117,7 +117,7 @@ describe('FeedPage', () => {
     const user = userEvent.setup();
     apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
     renderPage();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Server error 500. Try again.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
     apiMock.mockResolvedValueOnce(page([report()]));
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Mai')).toBeInTheDocument();
@@ -323,7 +323,7 @@ describe('FeedPage', () => {
     await user.click(screen.getByRole('button', { name: 'Mark reviewed' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Mark reviewed' });
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Server error 500. Try again.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
 
     // The next successful list load means the banner no longer describes the
     // view on screen, so it must not linger over fresh data.

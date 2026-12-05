@@ -125,7 +125,10 @@ test('request step posts JSON, reveals the OTP fields, and focuses the code fiel
   await flush();
 
   assert.equal(page.calls.length, 1);
-  assert.deepEqual(page.calls[0].init, {
+  const { signal, ...requestOptions } = page.calls[0].init;
+  assert.ok(signal instanceof AbortSignal);
+  assert.equal(signal.aborted, false);
+  assert.deepEqual(requestOptions, {
     method: 'POST',
     headers: { 'Content-Type': 'application/json' },
     body: JSON.stringify({ phone: PHONE }),
@@ -182,7 +185,7 @@ test('confirm step sends phone and code in the JSON body and shows the success s
   assert.equal(page.els.phone.disabled, false);
   assert.equal(page.els.code.disabled, false);
   assert.equal(page.els.sendButton.disabled, false);
-  assert.equal(page.els.deleteButton.disabled, false);
+  assert.equal(page.els.deleteButton.disabled, true);
 });
 
 test('request step shows and focuses the rate-limit message on 429', async () => {
@@ -197,6 +200,28 @@ test('request step shows and focuses the rate-limit message on 429', async () =>
   assert.equal(page.els.postSend.hidden, true);
   assert.equal(page.els.sendButton.disabled, false);
   assert.equal(page.els.deleteButton.disabled, true);
+});
+
+test('a stalled code request releases the form without losing the phone number', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = createHarness({
+    apiBase: BASE,
+    respond: (_index, _url, init) => new Promise((_resolve, reject) => {
+      init.signal?.addEventListener('abort', () => reject(init.signal.reason), { once: true });
+    }),
+  });
+  type(page.els.phone, PHONE);
+  page.els.sendButton.click();
+  assert.equal(page.els.sendButton.disabled, true);
+
+  t.mock.timers.tick(15000);
+  await flush();
+  assert.equal(page.els.sendButton.disabled, false);
+  assert.equal(page.els.phone.disabled, false);
+  assert.equal(page.els.phone.value, PHONE);
+  assert.equal(page.els.sendError.hidden, false);
+  assertFocused(page, page.els.sendError);
+  assert.equal(page.calls[0].init.signal.aborted, true);
 });
 
 test('request step shows the send-specific error on 5xx and network failure', async () => {
@@ -305,7 +330,40 @@ test('confirm step shows the global error on other statuses and network failure'
     assert.equal(page.els.rateError.hidden, true);
     assert.equal(page.els.success.hidden, true);
     assert.equal(page.els.form.hidden, false);
+    assert.equal(page.els.confirm.checked, false);
+    assert.equal(page.els.deleteButton.disabled, true);
   }
+});
+
+test('a stalled deletion request restores the controls and reports an unconfirmed outcome', async (t) => {
+  t.mock.timers.enable({ apis: ['setTimeout'] });
+  const page = createHarness({
+    apiBase: BASE,
+    respond: (index, _url, init) => index === 0 ? 202 : new Promise((_resolve, reject) => {
+      const signal = init.signal;
+      if (signal) signal.addEventListener('abort', () => reject(signal.reason), { once: true });
+    }),
+  });
+  await requestCode(page);
+  type(page.els.code, CODE);
+  checkConfirm(page);
+  page.els.deleteButton.click();
+  assert.equal(page.els.form.getAttribute('aria-busy'), 'true');
+
+  t.mock.timers.tick(15000);
+  await flush();
+
+  assert.equal(page.calls.length, 2);
+  assert.equal(page.calls[1].init.signal?.aborted, true);
+  assert.equal(page.els.form.getAttribute('aria-busy'), null);
+  assert.equal(page.els.formError.hidden, false);
+  assert.equal(page.els.codeError.hidden, true);
+  assert.equal(page.els.success.hidden, true);
+  assert.equal(page.els.phone.value, PHONE);
+  assert.equal(page.els.code.value, CODE);
+  assert.equal(page.els.confirm.checked, false);
+  assert.equal(page.els.deleteButton.disabled, true);
+  assertFocused(page, page.els.formError);
 });
 
 test('changing the phone requires a new code and a fresh deletion confirmation', async () => {
@@ -422,6 +480,86 @@ test('a second click while the request is in flight does not post again', async 
   assert.equal(page.els.postSend.hidden, false);
 });
 
+test('switching language retains the phone, code step and checkbox without resending', async () => {
+  const page = createHarness({
+    apiBase: BASE,
+    bilingual: true,
+    respond: (index) => index === 0 ? 202 : 204,
+  });
+  await requestCode(page);
+  type(page.els.code, CODE);
+  checkConfirm(page);
+
+  page.showLanguage('vi');
+  assert.equal(page.vi.phone.value, PHONE);
+  assert.equal(page.vi.postSend.hidden, false);
+  assert.equal(page.vi.code.value, CODE);
+  assert.equal(page.vi.confirm.checked, true);
+  assert.equal(page.vi.deleteButton.disabled, false);
+  assert.equal(page.calls.length, 1);
+  page.vi.deleteButton.click();
+  await flush();
+  assert.deepEqual(page.calls.map(({ init }) => JSON.parse(init.body)), [
+    { phone: PHONE }, { phone: PHONE, code: CODE },
+  ]);
+  assert.equal(page.vi.success.hidden, false);
+  assert.equal(page.vi.code.value, '');
+  assert.equal(page.els.code.value, '');
+  assert.equal(page.vi.confirm.checked, false);
+  assertFocused(page, page.vi.success);
+  page.showLanguage('en');
+  assert.equal(page.els.success.hidden, false);
+  assert.equal(page.els.form.hidden, true);
+});
+
+test('changing language during a code request keeps it busy and focuses the visible result', async () => {
+  let resolveFetch;
+  const page = createHarness({
+    apiBase: BASE,
+    bilingual: true,
+    respond: () => new Promise((resolve) => { resolveFetch = resolve; }),
+  });
+  type(page.els.phone, PHONE);
+  page.els.sendButton.click();
+
+  page.showLanguage('vi');
+  assert.equal(page.vi.phone.value, PHONE);
+  assert.equal(page.vi.form.getAttribute('aria-busy'), 'true');
+  assert.equal(page.vi.sendButton.disabled, true);
+  page.vi.sendButton.click();
+  assert.equal(page.calls.length, 1);
+  resolveFetch({ status: 202 });
+  await flush();
+
+  assert.equal(page.vi.form.getAttribute('aria-busy'), null);
+  assert.equal(page.vi.postSend.hidden, false);
+  assert.equal(page.vi.deleteButton.disabled, true);
+  assertFocused(page, page.vi.code);
+  assert.equal(page.els.postSend.hidden, false);
+});
+
+test('a late code request updates the visible language without taking focus from the privacy link', async () => {
+  let resolveFetch;
+  const page = createHarness({
+    apiBase: BASE,
+    bilingual: true,
+    respond: () => new Promise((resolve) => { resolveFetch = resolve; }),
+  });
+  const privacy = page.document.createElement('a');
+  privacy.setAttribute('href', '/privacy.html#lang-vi');
+  page.document.body.appendChild(privacy);
+  type(page.els.phone, PHONE);
+  page.els.sendButton.click();
+  page.showLanguage('vi');
+  privacy.focus();
+
+  resolveFetch({ status: 202 });
+  await flush();
+
+  assert.equal(page.vi.postSend.hidden, false);
+  assert.equal(page.document.activeElement === privacy, true);
+});
+
 test('phone and one-time code never appear in request URLs', async () => {
   const page = createHarness({
     apiBase: `${BASE}/base/`,
@@ -457,17 +595,19 @@ test('native form submission is prevented so credentials are not serialised into
 
 test('every element id used by the script exists on the page and in the fixture', () => {
   const idsInPage = htmlIds();
-  const harness = createHarness({ apiBase: BASE });
+  const harness = createHarness({ apiBase: BASE, bilingual: true });
   const idsInFixture = new Set(fixtureIds(harness));
+  const viewIds = SCRIPT.match(/function deletionIds\(suffix\) \{[^}]+}/)?.[0];
+  assert.ok(viewIds, 'Missing deletion view ID map');
+  const baseIds = [...viewIds.matchAll(/'([^']+)' \+ suffix/g)].map((match) => match[1]);
+  assert.ok(baseIds.length > 0);
 
-  const scriptIds = new Set(
-    [...SCRIPT.matchAll(/getElementById\('([^']+)'\)/g)].map((match) => match[1]),
-  );
-  assert.ok(scriptIds.size > 0);
-
-  for (const id of scriptIds) {
-    assert.ok(idsInPage.has(id), `#${id} is missing from site/delete-account.html`);
-    assert.ok(idsInFixture.has(id), `#${id} is missing from the test fixture`);
+  for (const suffix of ['', '-vi']) {
+    for (const baseId of baseIds) {
+      const id = baseId + suffix;
+      assert.ok(idsInPage.has(id), `#${id} is missing from site/delete-account.html`);
+      assert.ok(idsInFixture.has(id), `#${id} is missing from the test fixture`);
+    }
   }
 });
 

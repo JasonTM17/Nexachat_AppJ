@@ -7,6 +7,7 @@ import static com.nexachat.feature.feed.ShortVideoLinks.ARG_SHARE_LINK;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.res.Configuration;
+import android.content.res.ColorStateList;
 import android.os.Bundle;
 import android.view.Gravity;
 import android.view.View;
@@ -16,16 +17,24 @@ import android.widget.LinearLayout;
 import android.widget.ScrollView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
+import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
+import androidx.appcompat.widget.TooltipCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.media3.common.Player;
+import androidx.media3.common.VideoSize;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.button.MaterialButton;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
@@ -45,6 +54,7 @@ import okhttp3.OkHttpClient;
 
 /** Plays one published clip at a time and refreshes access whenever a clip is opened. */
 @AndroidEntryPoint
+@OptIn(markerClass = UnstableApi.class)
 public final class ShortVideoFragment extends Fragment {
     private static final int PAGE_SIZE = 12;
     private static final int COMPACT_WIDTH_DP = 360;
@@ -109,7 +119,7 @@ public final class ShortVideoFragment extends Fragment {
         if (initial == null && getArguments() != null) initial = getArguments().getString(ARG_POST_ID);
         selected = ShortVideoLinks.normalizePostId(initial);
         if (initial != null && selected == null) {
-            history.canLoadMore = false;
+            history.rejectInvalidLink();
         }
         if (selected != null) {
             if (history.ids.isEmpty()) history.ids.add(selected);
@@ -140,12 +150,13 @@ public final class ShortVideoFragment extends Fragment {
         if (largeText || landscape) {
             stackClipActions();
         }
-        if (largeText || (shortWindow && (narrow || !landscape))) {
-            arrangeScrollableBody(config.screenHeightDp, largeText);
-        } else if (landscape) {
+        if (ShortVideoLayoutPolicy.useOverlay(config.screenWidthDp, config.screenHeightDp,
+                config.fontScale, landscape)) {
+            arrangeImmersiveBody();
+        } else if (landscape && !largeText && !(shortWindow && narrow)) {
             arrangeLandscapeSplitBody();
         } else {
-            arrangeImmersiveBody();
+            arrangeScrollableBody(config.screenHeightDp, largeText);
         }
     }
 
@@ -176,14 +187,59 @@ public final class ShortVideoFragment extends Fragment {
         canvas.addView(binding.clipHeader, new FrameLayout.LayoutParams(match, wrap, Gravity.TOP));
 
         binding.clipStage.setBackgroundColor(requireContext().getColor(R.color.nexa_short_video_surface));
-        binding.clipBottomFade.setVisibility(View.VISIBLE);
-        binding.clipChrome.setBackgroundColor(requireContext().getColor(R.color.nexa_short_video_overlay));
-        arrangeCompactRow(binding.clipChrome, wrap);
+        binding.clipHeader.setBackgroundResource(R.drawable.bg_short_video_top_fade);
+        arrangeOverlayActions();
         arrangeCompactRow(binding.clipDetails, wrap);
         binding.clipDetails.setHeightLimit(
                 getResources().getDimensionPixelSize(R.dimen.short_video_overlay_caption_max_height));
         binding.clipDetails.setNestedScrollingEnabled(true);
-        applyCutoutClearance(canvas, binding.clipHeader, binding.clipChrome);
+        applyOverlayInsets(canvas, binding.clipHeader, binding.clipSide);
+    }
+
+    private void arrangeOverlayActions() {
+        int target = getResources().getDimensionPixelSize(R.dimen.min_touch_target);
+        int gap = getResources().getDimensionPixelSize(R.dimen.space_sm);
+        int edge = getResources().getDimensionPixelSize(R.dimen.space_md);
+        binding.clipChrome.removeView(binding.clipActions);
+        binding.clipSide.removeView(binding.clipChrome);
+
+        LinearLayout row = new LinearLayout(requireContext());
+        row.setGravity(Gravity.BOTTOM);
+        row.setBaselineAligned(false);
+        binding.clipSide.addView(row, new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.MATCH_PARENT, ViewGroup.LayoutParams.WRAP_CONTENT));
+        row.addView(binding.clipChrome, new LinearLayout.LayoutParams(
+                0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
+
+        binding.clipActions.setOrientation(LinearLayout.VERTICAL);
+        LinearLayout.LayoutParams rail = new LinearLayout.LayoutParams(
+                target, ViewGroup.LayoutParams.WRAP_CONTENT);
+        rail.setMarginEnd(edge);
+        rail.bottomMargin = gap;
+        row.addView(binding.clipActions, rail);
+        styleOverlayAction(binding.clipShare, target, gap, R.drawable.ic_send, R.color.nexa_short_video_share);
+        styleOverlayAction(binding.clipOriginal, target, 0, R.drawable.ic_description, R.color.nexa_short_video_overlay);
+    }
+
+    private void styleOverlayAction(MaterialButton action, int target, int gap, int icon, int tint) {
+        LinearLayout.LayoutParams params = new LinearLayout.LayoutParams(target, target);
+        params.bottomMargin = gap;
+        action.setLayoutParams(params);
+        CharSequence label = action.getText();
+        action.setContentDescription(label);
+        TooltipCompat.setTooltipText(action, label);
+        action.setText(null);
+        action.setIconResource(icon);
+        action.setIconPadding(0);
+        action.setIconGravity(MaterialButton.ICON_GRAVITY_TEXT_START);
+        action.setIconSize(getResources().getDimensionPixelSize(R.dimen.space_lg));
+        action.setIconTint(ColorStateList.valueOf(requireContext().getColor(R.color.nexa_on_media_meta)));
+        action.setInsetTop(0);
+        action.setInsetBottom(0);
+        action.setPadding(0, 0, 0, 0);
+        action.setCornerRadius(target / 2);
+        action.setBackgroundTintList(ColorStateList.valueOf(requireContext().getColor(tint)));
+        action.setRippleColor(ColorStateList.valueOf(requireContext().getColor(R.color.nexa_short_video_control_ripple)));
     }
 
     private void arrangeScrollableBody(int heightDp, boolean largeText) {
@@ -218,11 +274,8 @@ public final class ShortVideoFragment extends Fragment {
         return viewport;
     }
 
-    /**
-     * Pads overlay chrome when a display cutout overhangs beyond system bars already handled
-     * by NexaHostActivity, preventing notch clipping without double-counting status/nav bars.
-     */
-    private static void applyCutoutClearance(View host, View topOverlay, View bottomOverlay) {
+    /** Keeps controls inside the safe area while media extends behind the system bars. */
+    private static void applyOverlayInsets(View host, View topOverlay, View bottomOverlay) {
         final int topBaseLeft = topOverlay.getPaddingLeft();
         final int topBaseTop = topOverlay.getPaddingTop();
         final int topBaseRight = topOverlay.getPaddingRight();
@@ -232,22 +285,18 @@ public final class ShortVideoFragment extends Fragment {
         final int bottomBaseRight = bottomOverlay.getPaddingRight();
         final int bottomBaseBottom = bottomOverlay.getPaddingBottom();
         ViewCompat.setOnApplyWindowInsetsListener(host, (view, windowInsets) -> {
-            Insets cutout = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout());
-            Insets bars = windowInsets.getInsets(WindowInsetsCompat.Type.systemBars());
-            int extraLeft = Math.max(0, cutout.left - bars.left);
-            int extraRight = Math.max(0, cutout.right - bars.right);
-            int extraTop = Math.max(0, cutout.top - bars.top);
-            int extraBottom = Math.max(0, cutout.bottom - bars.bottom);
+            Insets safe = windowInsets.getInsets(WindowInsetsCompat.Type.displayCutout()
+                    | WindowInsetsCompat.Type.systemBars());
             topOverlay.setPadding(
-                    topBaseLeft + extraLeft,
-                    topBaseTop + extraTop,
-                    topBaseRight + extraRight,
+                    topBaseLeft + safe.left,
+                    topBaseTop + safe.top,
+                    topBaseRight + safe.right,
                     topBaseBottom);
             bottomOverlay.setPadding(
-                    bottomBaseLeft + extraLeft,
+                    bottomBaseLeft + safe.left,
                     bottomBaseTop,
-                    bottomBaseRight + extraRight,
-                    bottomBaseBottom + extraBottom);
+                    bottomBaseRight + safe.right,
+                    bottomBaseBottom + safe.bottom);
             return windowInsets;
         });
         ViewCompat.requestApplyInsets(host);
@@ -329,7 +378,7 @@ public final class ShortVideoFragment extends Fragment {
                     } else if (history.canLoadMore) {
                         loadPage();
                     } else {
-                        clearClip(R.string.short_video_unavailable);
+                        clearClip(history.exhaustedStatus());
                     }
                 }, this::requestFailed));
     }
@@ -367,8 +416,7 @@ public final class ShortVideoFragment extends Fragment {
                 .subscribeOn(Schedulers.io()).observeOn(AndroidSchedulers.mainThread())
                 .subscribe(page -> {
                     loading = false;
-                    history.nextCursor = page.nextCursor();
-                    history.canLoadMore = history.nextCursor != null && !history.nextCursor.equals(cursor);
+                    history.recordPage(cursor, page.nextCursor());
                     int firstNew = history.ids.size();
                     for (FeedRepository.Post post : page.items()) {
                         String id = ShortVideoLinks.normalizePostId(post.id());
@@ -471,11 +519,12 @@ public final class ShortVideoFragment extends Fragment {
     private void showSelectionLoading() {
         clearClipMetadata();
         binding.clipTransitionCover.setVisibility(View.VISIBLE);
+        binding.clipPlayer.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         player.prepareForNextShort();
         binding.clipStage.setOnClickListener(null);
         binding.clipStage.setClickable(false);
         binding.clipStage.setContentDescription(getString(R.string.short_video_loading));
-        binding.clipStatus.setVisibility(View.GONE);
+        binding.clipStatusContainer.setVisibility(View.GONE);
         binding.clipPlayPause.setVisibility(View.GONE);
         binding.clipMute.setVisibility(View.GONE);
         binding.clipPlaybackError.setVisibility(View.GONE);
@@ -489,7 +538,7 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipBuffering.setVisibility(View.GONE);
         binding.clipPlayPause.setVisibility(View.GONE);
         binding.clipMute.setVisibility(View.GONE);
-        binding.clipStatus.setVisibility(View.GONE);
+        binding.clipStatusContainer.setVisibility(View.GONE);
         binding.clipPlaybackError.setVisibility(View.VISIBLE);
         binding.clipPlaybackRetry.setOnClickListener(ignored -> validateSelected());
         binding.clipStage.setContentDescription(getString(R.string.short_video_player));
@@ -531,19 +580,30 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void revealClip(FeedRepository.Post post) {
+        fitImmersiveVideo();
         visible = post;
         String author = post.author().displayName();
         binding.clipAuthor.setText(author);
         binding.clipAuthor.setVisibility(author == null || author.isBlank() ? View.GONE : View.VISIBLE);
         binding.clipCaption.setText(post.body());
         binding.clipCaption.setVisibility(post.body() == null || post.body().isBlank() ? View.GONE : View.VISIBLE);
-        binding.clipStatus.setVisibility(View.GONE);
+        binding.clipStatusContainer.setVisibility(View.GONE);
         binding.clipMute.setVisibility(View.VISIBLE);
         binding.clipTransitionCover.setVisibility(View.GONE);
         binding.clipActions.setVisibility(View.VISIBLE);
         binding.clipShare.setEnabled(true);
         binding.clipOriginal.setEnabled(true);
         renderPaging();
+    }
+
+    private void fitImmersiveVideo() {
+        Player active = binding.clipPlayer.getPlayer();
+        if (!immersiveMode || active == null) return;
+        VideoSize video = active.getVideoSize();
+        boolean fill = ShortVideoStage.canFillPortrait(binding.clipPlayer.getWidth(), binding.clipPlayer.getHeight(),
+                video.width, video.height, video.pixelWidthHeightRatio);
+        binding.clipPlayer.setResizeMode(fill ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                : AspectRatioFrameLayout.RESIZE_MODE_FIT);
     }
 
     private void clearClip(int message) {
@@ -558,6 +618,7 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipMute.setVisibility(View.GONE);
         binding.clipBuffering.setVisibility(View.GONE);
         binding.clipPlaybackError.setVisibility(View.GONE);
+        binding.clipPlayer.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
         binding.clipTransitionCover.setVisibility(View.GONE);
         binding.clipReload.setVisibility(View.GONE);
         renderPaging();
@@ -579,7 +640,6 @@ public final class ShortVideoFragment extends Fragment {
     private void setEmptyStageMode(boolean empty) {
         binding.clipStage.setVisibility(empty ? View.GONE : View.VISIBLE);
         binding.clipDetails.setVisibility(empty ? View.GONE : View.VISIBLE);
-        binding.clipBottomFade.setVisibility(!empty && immersiveMode ? View.VISIBLE : View.GONE);
         if (!empty) {
             binding.clipEmptyIcon.setVisibility(View.GONE);
             binding.clipStatusProgress.setVisibility(View.GONE);
@@ -591,9 +651,7 @@ public final class ShortVideoFragment extends Fragment {
                 params.gravity = empty ? Gravity.CENTER : Gravity.BOTTOM;
                 binding.clipSide.setLayoutParams(params);
             }
-            binding.clipChrome.setBackgroundColor(empty
-                    ? android.graphics.Color.TRANSPARENT
-                    : requireContext().getColor(R.color.nexa_short_video_overlay));
+            binding.clipSide.setBackgroundResource(empty ? 0 : R.drawable.bg_short_video_caption_scrim);
         } else {
             binding.clipChrome.setGravity(empty ? Gravity.CENTER : Gravity.TOP);
         }
@@ -603,25 +661,26 @@ public final class ShortVideoFragment extends Fragment {
         boolean previous = canMove(-1);
         boolean next = canMove(1);
         binding.clipStage.setDirections(previous, next);
-        boolean hasPrevious = hasNeighbor(-1);
-        boolean hasNext = hasNeighbor(1);
-        if (visible == null || (!hasPrevious && !hasNext)) {
-            binding.clipSwipeHint.setVisibility(View.GONE);
-        } else {
-            binding.clipSwipeHint.setText(hasPrevious && hasNext ? R.string.short_video_swipe_hint
-                    : hasNext ? R.string.short_video_swipe_next : R.string.short_video_swipe_previous);
-            binding.clipSwipeHint.setVisibility(View.VISIBLE);
-        }
+        int hint = swipeHint(binding.clipStage.getVisibility() == View.VISIBLE, previous, next);
+        if (hint != 0) binding.clipSwipeHint.setText(hint);
+        binding.clipSwipeHint.setVisibility(hint != 0 && (!immersiveMode || visible == null) ? View.VISIBLE : View.GONE);
+    }
+
+    @StringRes
+    static int swipeHint(boolean stageVisible, boolean previous, boolean next) {
+        if (!stageVisible || (!previous && !next)) return 0;
+        if (previous && next) return R.string.short_video_swipe_hint;
+        return next ? R.string.short_video_swipe_next : R.string.short_video_swipe_previous;
     }
 
     private void showStatus(int message) {
         binding.clipStatus.setText(message);
-        binding.clipStatus.setVisibility(View.VISIBLE);
+        binding.clipStatusContainer.setVisibility(View.VISIBLE);
         boolean stageEmpty = binding.clipStage.getVisibility() != View.VISIBLE;
         if (stageEmpty) {
             boolean isLoading = message == R.string.short_video_loading;
             binding.clipStatusProgress.setVisibility(isLoading ? View.VISIBLE : View.GONE);
-            binding.clipEmptyIcon.setVisibility(isLoading ? View.GONE : View.VISIBLE);
+            binding.clipEmptyIcon.setVisibility(message == R.string.short_video_empty ? View.VISIBLE : View.GONE);
             binding.clipStatus.setTextAppearance(isLoading
                     ? R.style.TextAppearance_NexaChat_BodyMedium
                     : R.style.TextAppearance_NexaChat_TitleMedium);
@@ -636,10 +695,8 @@ public final class ShortVideoFragment extends Fragment {
 
     private void showPagingStatus(int message) {
         binding.clipReload.setVisibility(View.GONE);
-        if (binding.clipPlaybackError.getVisibility() == View.VISIBLE) {
-            binding.clipStatus.setVisibility(View.GONE);
-        } else if (message == 0) {
-            binding.clipStatus.setVisibility(View.GONE);
+        if (binding.clipPlaybackError.getVisibility() == View.VISIBLE || message == 0) {
+            binding.clipStatusContainer.setVisibility(View.GONE);
         } else {
             showStatus(message);
         }
@@ -741,10 +798,27 @@ public final class ShortVideoFragment extends Fragment {
         return NavHostFragment.findNavController(this);
     }
 
-    /** Retains only list position across rotation. Every selected post is revalidated. */
+    /** Retains pagination state across rotation. Every selected post is revalidated. */
     public static final class ClipHistory extends ViewModel {
         final List<String> ids = new ArrayList<>();
         String nextCursor;
         boolean canLoadMore = true;
+        private boolean loadedPage;
+
+        void recordPage(@Nullable String cursor, @Nullable String returnedCursor) {
+            nextCursor = returnedCursor;
+            canLoadMore = nextCursor != null && !nextCursor.equals(cursor);
+            loadedPage = true;
+        }
+
+        void rejectInvalidLink() {
+            canLoadMore = false;
+            loadedPage = false;
+        }
+
+        @StringRes
+        int exhaustedStatus() {
+            return loadedPage && ids.isEmpty() ? R.string.short_video_empty : R.string.short_video_unavailable;
+        }
     }
 }

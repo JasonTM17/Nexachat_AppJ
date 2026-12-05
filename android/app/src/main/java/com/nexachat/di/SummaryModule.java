@@ -7,6 +7,8 @@ import com.nexachat.summary.SummaryRepository;
 import com.nexachat.summary.SummaryRequest;
 import com.nexachat.summary.SummaryResponse;
 import com.nexachat.core.network.SessionEvents;
+import com.nexachat.core.network.TokenRefresher;
+import com.nexachat.data.SessionOperationTracker;
 import com.nexachat.feature.ask.AskApi;
 import com.nexachat.feature.ask.AskRepository;
 import android.os.Handler;
@@ -76,8 +78,10 @@ public final class SummaryModule {
             AiConsentApi api,
             @Named("summary_main") Executor mainExecutor,
             SummaryRepository summaryRepository,
-            SessionEvents sessionEvents) {
-        return new AiConsentRepository(api, mainExecutor, summaryRepository, sessionEvents);
+            SessionEvents sessionEvents,
+            SessionOperationTracker sessions,
+            TokenRefresher tokenRefresher) {
+        return new AiConsentRepository(api, mainExecutor, summaryRepository, sessionEvents, sessions, tokenRefresher);
     }
 
     @Provides
@@ -88,7 +92,8 @@ public final class SummaryModule {
 
     @Provides
     @Singleton
-    public static AskRepository provideAskRepository(AskApi api) {
-        return new AskRepository(api);
+    public static AskRepository provideAskRepository(
+            AskApi api, SessionOperationTracker sessions, TokenRefresher tokenRefresher) {
+        return new AskRepository(api, sessions, tokenRefresher);
     }
 }

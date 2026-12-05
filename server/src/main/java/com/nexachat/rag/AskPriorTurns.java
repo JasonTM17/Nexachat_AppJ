@@ -3,7 +3,7 @@ package com.nexachat.rag;
 import java.util.ArrayList;
 import java.util.List;
 
-/** Bounds and fingerprints optional follow-up context on an ask request. */
+/** Bounds legacy request fields for wire compatibility. */
 public final class AskPriorTurns {
     public static final int MAX = 3;
     public static final int MAX_ANSWER_CHARS = 2_000;
@@ -39,19 +39,4 @@ public final class AskPriorTurns {
         return List.copyOf(clean);
     }
 
-    public static String fingerprint(List<AskPriorTurn> turns) {
-        if (turns == null || turns.isEmpty()) {
-            return "";
-        }
-        StringBuilder builder = new StringBuilder();
-        for (AskPriorTurn turn : turns) {
-            if (builder.length() > 0) {
-                builder.append('\n');
-            }
-            builder.append(RagHashes.sha256(RagQuestionNormalizer.normalizeForCache(turn.question())))
-                    .append('=')
-                    .append(RagHashes.sha256(RagQuestionNormalizer.normalizeForCache(turn.answer())));
-        }
-        return builder.toString();
-    }
 }

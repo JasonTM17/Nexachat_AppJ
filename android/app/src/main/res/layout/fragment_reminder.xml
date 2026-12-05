@@ -6,7 +6,6 @@
 
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/reminderList"
-        android:contentDescription="@string/cd_clickable_list"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
         android:clipToPadding="false"
@@ -20,12 +19,19 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <com.nexachat.core.ui.components.EmptyStateView
-        android:id="@+id/reminderEmpty"
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/reminderEmptyScroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:paddingBottom="@dimen/fab_clearance"
-        android:visibility="gone" />
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <com.nexachat.core.ui.components.EmptyStateView
+            android:id="@+id/reminderEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingBottom="@dimen/fab_clearance" />
+    </androidx.core.widget.NestedScrollView>
 
     <com.nexachat.core.ui.components.ErrorStateView
         android:id="@+id/reminderError"

@@ -1,5 +1,6 @@
 const API = '/api/social/v1';
 const SOCIAL_CLIENT_HEADER = { 'X-NexaChat-Social-Client': 'web' };
+const LOGOUT_PROOF_HEADER = 'X-NexaChat-Social-Logout-Proof';
 const SESSION_LOCK_NAME = 'nexachat-social-session';
 
 export class SocialApiError extends Error {
@@ -52,6 +53,18 @@ async function readPayload(response, asBlob) {
   } catch {
     return null;
   }
+}
+
+function readLogoutProof(response) {
+  const proof = response.headers?.get?.(LOGOUT_PROOF_HEADER) ?? null;
+  if (proof !== null && (proof.length !== 43 || !/^[A-Za-z0-9_-]+$/.test(proof))) {
+    throw new SocialSessionError();
+  }
+  return proof;
+}
+
+function logoutProofHeaders(proof) {
+  return proof === null ? {} : { [LOGOUT_PROOF_HEADER]: proof };
 }
 
 function randomIdempotencyKey() {
@@ -148,13 +161,14 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     }
   }
 
-  function storeSession(payload) {
+  function storeSession(payload, logoutProof) {
     const expiresIn = Number(payload && payload.accessTokenExpiresIn);
     session = {
       accessToken: payload.accessToken,
       refreshToken: payload.refreshToken,
       expiresAt: Date.now() + (Number.isFinite(expiresIn) ? expiresIn * 1000 : 0),
       user: payload.user || null,
+      logoutProof,
     };
   }
 
@@ -198,7 +212,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     if (!payload || !payload.accessToken || !payload.refreshToken) {
       throw new SocialApiError(response.status, payload, 'Session response did not include session tokens');
     }
-    storeSession(payload);
+    storeSession(payload, readLogoutProof(response));
     return { user: payload.user || null, newAccount: Boolean(payload.newAccount) };
   }
 
@@ -212,6 +226,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
         return { user: session.user || null, newAccount: false };
       }
       let response;
+      let logoutProof;
       try {
         response = await fetchImpl(`${API}/session/restore`, {
           method: 'POST',
@@ -223,6 +238,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
           cache: 'no-store',
           redirect: 'error',
         });
+        logoutProof = readLogoutProof(response);
       } catch {
         return null;
       }
@@ -236,7 +252,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
       if (!payload || !payload.accessToken || !payload.refreshToken) {
         return null;
       }
-      storeSession(payload);
+      storeSession(payload, logoutProof);
       return { user: payload.user || null, newAccount: false };
     });
   }
@@ -489,9 +505,11 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     }
     if (!refreshInFlight) {
       const refreshGeneration = generation;
+      const { logoutProof } = session;
       refreshInFlight = (async () => {
         try {
           let payload;
+          let refreshedProof;
           try {
             const response = await withSessionLock(() => fetchImpl(`${API}/session/refresh`, {
               method: 'POST',
@@ -499,6 +517,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
                 'Content-Type': 'application/json',
                 'Idempotency-Key': randomIdempotencyKey(),
                 ...SOCIAL_CLIENT_HEADER,
+                ...logoutProofHeaders(logoutProof),
               },
               body: JSON.stringify({}),
               credentials: 'same-origin',
@@ -510,23 +529,22 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
               clearMatching(refreshGeneration);
               throw new SocialSessionError();
             }
+            refreshedProof = readLogoutProof(response);
           } catch (error) {
-            if (generation === refreshGeneration && !(error instanceof SocialSessionError)) {
-              clearMatching(refreshGeneration);
-            }
+            clearMatching(refreshGeneration);
             if (error instanceof SocialSessionError) {
               throw error;
             }
             throw new SocialSessionError();
           }
-          if (!payload || !payload.accessToken || !payload.refreshToken) {
+          if (!payload || !payload.accessToken || !payload.refreshToken || refreshedProof !== logoutProof) {
             clearMatching(refreshGeneration);
             throw new SocialSessionError('Refresh response did not include session tokens');
           }
           if (generation !== refreshGeneration || !session) {
             throw new SocialSessionError();
           }
-          storeSession(payload);
+          storeSession(payload, refreshedProof);
           return payload.accessToken;
         } finally {
           if (generation === refreshGeneration) {
@@ -538,7 +556,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return refreshInFlight;
   }
 
-  async function authorizedRequest(fullUrl, { method = 'GET', body, signal, asBlob = false } = {}) {
+  async function authorizedRequest(fullUrl, { method = 'GET', body, signal, asBlob = false, withStatus = false } = {}) {
     const activeGeneration = generation;
     assertFresh(activeGeneration);
 
@@ -599,7 +617,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     }
     const payload = await parseResponse(response, asBlob);
     assertFresh(activeGeneration);
-    return payload;
+    return withStatus ? { status: response.status, payload } : payload;
   }
 
   async function request(path, options = {}) {
@@ -620,23 +638,22 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     if (!session) {
       return { local: true, revoked: false, status: 0 };
     }
-    const captured = {
-      accessToken: session.accessToken,
-    };
+    const { accessToken, logoutProof } = session;
     clearSession();
     try {
-      const response = await fetchImpl(`${API}/session/logout`, {
+      const response = await withSessionLock(() => fetchImpl(`${API}/session/logout`, {
         method: 'POST',
         headers: {
           'Content-Type': 'application/json',
-          Authorization: `Bearer ${captured.accessToken}`,
+          Authorization: `Bearer ${accessToken}`,
           ...SOCIAL_CLIENT_HEADER,
+          ...logoutProofHeaders(logoutProof),
         },
         body: JSON.stringify({}),
         credentials: 'same-origin',
         cache: 'no-store',
         redirect: 'error',
-      });
+      }));
       return { local: true, revoked: response.status === 204, status: response.status };
     } catch {
       return { local: true, revoked: false, status: 0, networkError: true };

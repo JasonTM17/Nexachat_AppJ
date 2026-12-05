@@ -31,15 +31,16 @@ final class RagExtractiveAnswerer {
                     + "(?::\\d+)?(?:/[^\\s<>\\\"']*)?");
     private static final Pattern PHONE = Pattern.compile(
             "(?<![\\p{L}\\p{N}])\\+?\\p{Nd}[\\p{Nd}(). -]{4,}\\p{Nd}(?![\\p{L}\\p{N}])");
+    private static final String NUMBER_TOKEN = "[+−-]?\\p{Nd}+(?:[.,:/-]\\p{Nd}+)*";
     private static final Pattern NUMBER = Pattern.compile(
-            "(?<![\\p{L}\\p{N}])\\p{Nd}+(?:[.,:/-]\\p{Nd}+)*(?![\\p{L}\\p{N}])");
+            "(?<![\\p{L}\\p{N}])" + NUMBER_TOKEN + "(?![\\p{L}\\p{N}])");
     private static final String IDENTIFIER_LABEL = "(?:codes?|pin|mã|ma so|serial number|tracking number)";
     private static final Pattern IDENTIFIER_REQUEST = Pattern.compile("\\b" + IDENTIFIER_LABEL + "\\b",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
     private static final Pattern IDENTIFIER_TOKEN = Pattern.compile("[\\p{L}\\p{M}\\p{Nd}_-]+");
     private static final Pattern LABELLED_IDENTIFIER = Pattern.compile("\\b" + IDENTIFIER_LABEL + "\\b"
             + "(?:\\s+(?:[\\p{L}\\p{M}]+\\s+){0,8}?(?:is|was|là|la)\\s+|\\s*[:=]\\s*|\\s+)"
-            + "([\\p{L}\\p{M}\\p{Nd}][\\p{L}\\p{M}\\p{Nd}_-]*)",
+            + "(" + NUMBER_TOKEN + "(?![\\p{L}\\p{M}\\p{Nd}_-])|[\\p{L}\\p{M}\\p{Nd}][\\p{L}\\p{M}\\p{Nd}_-]*)",
             Pattern.CASE_INSENSITIVE | Pattern.UNICODE_CHARACTER_CLASS);
     private static final List<String> EN_INFLECTION_SUFFIXES = List.of("s", "es", "d", "ed", "ing");
     private static final Pattern TENTATIVE_EVIDENCE = Pattern.compile(
@@ -50,6 +51,25 @@ final class RagExtractiveAnswerer {
                     + "|không phải|không còn|khong phai|khong con)(?![\\p{L}\\p{N}])");
     private static final Pattern QUANTITY_QUESTION = Pattern.compile(
             "\\b(?:how many|bao nhieu)\\s+([\\p{L}]+)");
+    private static final Pattern EN_CLOCK = Pattern.compile(
+            "(?iu)(?<![\\p{L}\\p{N}\\p{Pd}:/+−])(?<hour>[0-9]{1,2})(?::(?<minutes>[0-5][0-9]))?"
+                    + "(?:\\h*(?<period>[ap])\\.?m\\.?)?(?![\\p{L}\\p{N}\\p{Pd}:/+−])");
+    private static final Pattern EN_CLOCK_BINDING = Pattern.compile(
+            "(?iu)\\b(?:(?:start(?:s|ing)?|begin(?:s|ning)?|ends?|opens?|closes?|occurs?)\\h+at"
+                    + "|(?:scheduled|set)\\h+(?:for|at)|(?:start|end|opening|closing|scheduled)\\h+time\\h+is"
+                    + "|(?:deadline|cutoff)\\h+is)\\h+\\z");
+    private static final Pattern EN_CLOCK_REFERENCE = Pattern.compile("(?iu)\\b(?:before|after|once)\\h+");
+    private static final Pattern EN_EVENT_TIME_QUESTION = Pattern.compile(
+            "(?iu)^\\s*when\\s+(?:does|did|will|is|are|was|were)\\s+[^?]*"
+                    + "\\b(?:starts?|begins?|ends?|opens?|closes?|occurs?|scheduled|due|take place)\\s*[?!]*\\s*$");
+    private static final Pattern EN_EVENT_TIME_UNSET = Pattern.compile(
+            "(?iu)\\b(?:no\\h+(?:(?:start|end|scheduled|opening|closing)\\h+)?(?:time|date|schedule)\\h+yet"
+                    + "|(?:not|hasn['’]t|haven['’]t)\\h+(?:yet\\h+)?been\\h+(?:set|confirmed|fixed|scheduled)"
+                    + "|still\\h+unset|(?:date|time|schedule|cutoff|deadline)\\h+is\\h+unset)\\b");
+    private static final Pattern EN_CLOCK_ALTERNATIVE = Pattern.compile(
+            "(?iu)\\h*(?:or|and|to|until|through|[\\p{Pd}−])\\h*");
+    private static final Pattern EN_CLOCK_ZONE = Pattern.compile(
+            "(?iu)\\h*((?:UTC|GMT)(?:[+−-]\\d{1,2}(?::[0-5]\\d)?)?|[ECMP][SD]T)(?![\\p{L}\\p{N}])");
     private static final Pattern QUANTITY_WITH_UNIT = Pattern.compile(
             "(?<![\\p{L}\\p{N}.,:/+\\-])(\\p{Nd}+)\\s+([\\p{L}\\p{M}]+)");
     private static final Pattern NON_EXACT_QUANTITY = Pattern.compile(
@@ -62,6 +82,26 @@ final class RagExtractiveAnswerer {
     private static final Pattern CONDITIONAL_CUE = Pattern.compile(
             "(?iu)(?<![\\p{L}\\p{N}])(?:if|unless|pending|proposed|nếu|neu|dự kiến|du kien)"
                     + "(?![\\p{L}\\p{N}])");
+    private static final Pattern HEADING_END = Pattern.compile(":\\h*[*_`]*$");
+    private static final Pattern DRAFT_HEADING = Pattern.compile(
+            "^(?:draft|tentative|proposal|du thao|de xuat|phuong an|cho (?:duyet|phe duyet|xac nhan))\\b");
+    private static final Pattern EN_LOCATION_QUESTION = Pattern.compile("(?iu)^\\s*where\\b");
+    private static final Pattern EN_CONDITIONAL_ASSERTION = Pattern.compile(
+            "(?iu)\\b(?:if|unless|subject to|provided that)\\s+"
+                    + "|\\bpending\\s+(?:approval|confirmation|sign-off|a decision)\\b");
+    private static final String EN_SUBJECT_LOCATION = "(?:is|are) (?:located )?"
+            + "(?:(?:near|beside|behind|opposite|next to|across from|between) .+"
+            + "|(?:at|in) (?:the )?(?:[\\p{L}\\p{M}]+ ){0,4}"
+            + "(?:room|studio|hall|building|office|lounge|entrance|lobby|desk|station|gate|floor"
+            + "|workshop|bay|shelter|kiosk|annex)\\b.*"
+            + "|on (?:the )?(?:[\\p{L}\\p{M}]+ ){0,2}(?:shelf|rack|floor)\\b.*"
+            + "|(?:upstairs|downstairs)\\b.*)";
+    private static final String VI_SUBJECT_LOCATION = "(?:(?:nằm |đặt |tọa lạc )?"
+            + "(?:ở|tại|cạnh|gần|kế bên|bên cạnh|phía sau|đối diện|trong) .+"
+            + "|(?:nằm|đặt) sau (?!khi ).+"
+            + "|(?:là|chuyển sang) (?:phòng|cổng|quầy|kho|tầng|sảnh|khu|nhà|cửa|trạm|sân|bến|xưởng)\\b.*)";
+    private static final Pattern LOCATION_ALTERNATIVE = Pattern.compile("(?iuU)\\b(?:or|hoặc)\\b");
+    private static final Pattern LOCATION_TERMINATOR = Pattern.compile("[.!?…]+$");
     private static final Pattern UNSET_ATTRIBUTED_FACT = Pattern.compile(
             "(?iu)\\b(?:undecided|unknown|not (?:yet )?(?:set|fixed|decided|confirmed|assigned|chosen|scheduled)"
                     + "|(?:have|has)n['’]t (?:yet )?(?:set|fixed|decided|confirmed|assigned|chosen|scheduled)"
@@ -96,6 +136,20 @@ final class RagExtractiveAnswerer {
             List<RagMessage> candidates,
             AskDeadline deadline,
             boolean namedSpeaker) {
+        RagRelationLookup relation = RagRelationLookup.parse(question, language);
+        if (relation != null) {
+            return hasConflictingRelationClaims(candidates, deadline, relation);
+        }
+        Set<RagNumberedSubject> subjects = RagNumberedSubject.in(question, language);
+        RagCapacityLookup capacity = RagCapacityLookup.parse(question, language);
+        if (capacity != null) {
+            return hasConflictingGroundedValues(candidates, deadline, capacity::values);
+        }
+        String locationSubject = RagQuestionTerms.boundLocationSubject(question, language, namedSpeaker);
+        if (locationSubject != null) {
+            Function<String, Set<String>> locations = boundLocations(locationSubject, language);
+            return hasConflictingGroundedValues(candidates, deadline, locations);
+        }
         RagVietnameseDateLookup dateLookup = RagVietnameseDateLookup.parse(question, language);
         if (dateLookup != null) {
             return hasUnsettledOrConflictingDates(candidates, deadline, dateLookup);
@@ -104,18 +158,26 @@ final class RagExtractiveAnswerer {
         if (placeLookup != null) {
             return hasConflictingGroundedValues(candidates, deadline, placeLookup::places);
         }
+        if (RagQuestionTerms.hasEnglishClockCue(question, language)) {
+            List<String> terms = RagQuestionTerms.answerTerms(question, language, Integer.MAX_VALUE);
+            return !terms.isEmpty() && hasConflictingGroundedValues(candidates, deadline,
+                    statement -> groundedEnglishClockValues(statement, terms, language, subjects));
+        }
         String foldedQuestion = RagQuestionNormalizer.normalize(question);
         if (namedSpeaker && language == SummaryLanguage.VI && RagQuestionTerms.hasVietnamesePlaceCue(question)
                 && !asksForUrl(foldedQuestion)) {
             List<String> terms = RagQuestionTerms.answerTerms(question, language, Integer.MAX_VALUE);
             return !terms.isEmpty() && hasConflictingGroundedValues(candidates, deadline,
-                    statement -> groundedValues(statement, terms, RagVietnamesePlaceLookup::locationsInStatement));
+                    statement -> groundedValues(statement, terms, language, clause ->
+                            RagNumberedSubject.matches(clause, language, subjects)
+                                    ? RagVietnamesePlaceLookup.locationsInStatement(clause) : Set.of()));
         }
         RagVietnameseMeasureLookup measure = RagVietnameseMeasureLookup.parse(question, language);
         if (measure != null) {
             List<String> terms = RagQuestionTerms.answerTerms(question, language, Integer.MAX_VALUE);
             return !terms.isEmpty() && hasConflictingGroundedValues(candidates, deadline,
-                    statement -> groundedValues(statement, terms, measure::values));
+                    statement -> groundedValues(statement, terms, language, clause ->
+                            RagNumberedSubject.matches(clause, language, subjects) ? measure.values(clause) : Set.of()));
         }
         Matcher quantityQuestion = QUANTITY_QUESTION.matcher(foldedQuestion);
         String unit = quantityQuestion.find() ? quantityQuestion.group(1) : null;
@@ -142,6 +204,7 @@ final class RagExtractiveAnswerer {
                 }
                 for (String clause : CLAUSE_BOUNDARY.split(text)) {
                     if (matchedTermCount(clause, terms, language) != terms.size()
+                            || !RagNumberedSubject.matches(clause, language, subjects)
                             || VALUE_NEGATION.matcher(clause).find()) {
                         continue;
                     }
@@ -207,7 +270,29 @@ final class RagExtractiveAnswerer {
         return false;
     }
 
-    private static Set<String> groundedValues(String statement, List<String> terms,
+    private static boolean hasConflictingRelationClaims(
+            List<RagMessage> candidates, AskDeadline deadline, RagRelationLookup relation) {
+        Set<String> affirmed = new LinkedHashSet<>();
+        for (RagMessage candidate : candidates.stream().sorted(Comparator.comparingLong(RagMessage::seq)).toList()) {
+            deadline.check();
+            for (String statement : relationStatements(candidate.content())) {
+                Set<String> claims = relation.claims(statement);
+                if (claims.contains(RagRelationLookup.WITHDRAWN)) {
+                    if (!affirmed.isEmpty()) {
+                        return true;
+                    }
+                } else {
+                    affirmed.addAll(claims);
+                    if (affirmed.size() > 1) {
+                        return true;
+                    }
+                }
+            }
+        }
+        return false;
+    }
+
+    private static Set<String> groundedValues(String statement, List<String> terms, SummaryLanguage language,
                                                Function<String, Set<String>> evidence) {
         if (!isAttributedStatement(statement, false)) {
             return Set.of();
@@ -215,11 +300,62 @@ final class RagExtractiveAnswerer {
         Set<String> values = new LinkedHashSet<>();
         for (String clause : CLAUSE_BOUNDARY.split(statement)) {
             if (!VALUE_NEGATION.matcher(clause).find()
-                    && matchedTermCount(clause, terms, SummaryLanguage.VI) == terms.size()) {
+                    && matchedTermCount(clause, terms, language) == terms.size()) {
                 values.addAll(evidence.apply(clause));
             }
         }
         return values;
+    }
+
+    private static Set<String> englishClockValues(String clause) {
+        Set<String> values = new LinkedHashSet<>();
+        Matcher clock = EN_CLOCK.matcher(clause);
+        int previousEnd = -1;
+        while (clock.find()) {
+            String minutes = clock.group("minutes");
+            String period = clock.group("period");
+            if (minutes == null && period == null) {
+                continue;
+            }
+            boolean bound = EN_CLOCK_BINDING.matcher(clause).region(0, clock.start()).find();
+            boolean alternative = previousEnd >= 0 && EN_CLOCK_ALTERNATIVE.matcher(clause)
+                    .region(previousEnd, clock.start()).matches();
+            if (!bound && !alternative) {
+                continue;
+            }
+            int hour = Integer.parseInt(clock.group("hour"));
+            if (hour > 23 || period != null && (hour == 0 || hour > 12)) {
+                continue;
+            }
+            if (period != null) {
+                hour = hour % 12 + (period.equalsIgnoreCase("p") ? 12 : 0);
+            }
+            Matcher zone = EN_CLOCK_ZONE.matcher(clause).region(clock.end(), clause.length());
+            boolean zoned = zone.lookingAt();
+            String zoneSuffix = zoned ? zone.group(1).toUpperCase(Locale.ROOT) : "";
+            previousEnd = zoned ? zone.end() : clock.end();
+            values.add((hour * 60 + (minutes == null ? 0 : Integer.parseInt(minutes))) + ":" + zoneSuffix);
+        }
+        return values;
+    }
+
+    private static Set<String> groundedEnglishClockValues(
+            String statement, List<String> terms, SummaryLanguage language, Set<RagNumberedSubject> subjects) {
+        if (EN_CONDITIONAL_ASSERTION.matcher(statement).find() || EN_EVENT_TIME_UNSET.matcher(statement).find()) {
+            return Set.of();
+        }
+        return groundedValues(statement, terms, language, clause -> {
+            if (!RagNumberedSubject.matches(clause, language, subjects)) {
+                return Set.of();
+            }
+            Matcher reference = EN_CLOCK_REFERENCE.matcher(clause);
+            if (!reference.find()) {
+                return englishClockValues(clause);
+            }
+            String assertion = clause.substring(0, reference.start());
+            return matchedTermCount(assertion, terms, language) == terms.size()
+                    ? englishClockValues(assertion) : Set.of();
+        });
     }
 
     private static ClaimValue claimValue(
@@ -271,18 +407,25 @@ final class RagExtractiveAnswerer {
             return null;
         }
         String content = message.content();
-        boolean needsSettledEvidence = needsSettledEvidence(question, language);
+        RagRelationLookup relation = RagRelationLookup.parse(question, language);
+        Set<RagNumberedSubject> subjects = RagNumberedSubject.in(question, language);
+        boolean needsSettledEvidence = relation != null || needsSettledEvidence(question, language);
         RagVietnameseDateLookup dateLookup = RagVietnameseDateLookup.parse(question, language);
         RagVietnamesePlaceLookup placeLookup = RagVietnamesePlaceLookup.parse(question, language, namedSpeaker);
+        RagCapacityLookup capacity = RagCapacityLookup.parse(question, language);
         boolean dated = dateLookup != null || namedSpeaker && asksForVietnameseDate(question, language);
-        Predicate<String> valueEvidence = vietnameseValueEvidence(question, language, namedSpeaker, terms);
-        Set<ValueType> requestedTypes = dateLookup == null && placeLookup == null ? requestedValueTypes(question) : Set.of();
+        Predicate<String> valueEvidence = relation == null
+                ? valueEvidence(question, language, namedSpeaker, terms) : relation::affirms;
+        Set<ValueType> requestedTypes = relation == null && dateLookup == null && placeLookup == null && capacity == null
+                ? requestedValueTypes(question) : Set.of();
         boolean identifierLookup = isIdentifierLookup(question, requestedTypes);
         Span best = null;
         ExactMatch exact = null;
         int bestMatches = 0;
         boolean conflictingValues = false;
-        for (Span sentence : sentences(content)) {
+        List<Span> spans = relation != null ? relationAssertionSpans(content)
+                : subjects.isEmpty() ? sentences(content) : numberedAssertionSpans(content);
+        for (Span sentence : spans) {
             String text = content.substring(sentence.start(), sentence.end());
             if (namedSpeaker || dated ? !isAttributedStatement(text, dated)
                     : !isEvidenceSentence(text, needsSettledEvidence)) {
@@ -298,7 +441,8 @@ final class RagExtractiveAnswerer {
             if (placeLookup != null && placeLookup.places(text).size() != 1) {
                 continue;
             }
-            boolean directlyBound = placeLookup != null || date != null && date.directlyBound();
+            boolean directlyBound = relation != null || capacity != null || placeLookup != null
+                    || date != null && date.directlyBound();
             int matches = directlyBound ? terms.size() : matchedTermCount(text, terms, language);
             if (matches == 0 || matches < bestMatches) {
                 continue;
@@ -344,7 +488,7 @@ final class RagExtractiveAnswerer {
 
         String sentence = content.substring(best.start(), best.end());
         boolean truncated = codePoints(sentence) > maxAnswerCodePoints;
-        if (namedSpeaker && truncated) {
+        if ((namedSpeaker || relation != null) && truncated) {
             return null;
         }
         int answerStart = best.start();
@@ -368,13 +512,51 @@ final class RagExtractiveAnswerer {
     }
 
     static boolean needsSettledEvidence(String question, SummaryLanguage language) {
-        return RagQuestionTerms.hasVietnamesePlaceOrTimeCue(question)
+        return RagCapacityLookup.parse(question, language) != null
+                || !RagNumberedSubject.in(question, language).isEmpty()
+                || RagQuestionTerms.hasVietnamesePlaceOrTimeCue(question)
+                || RagQuestionTerms.hasEnglishClockCue(question, language)
                 || language != SummaryLanguage.VI
                 && containsAnyWord(Tokenizer.foldForMatching(question), "should", "where", "when");
     }
 
-    static Predicate<String> vietnameseValueEvidence(
+    static Predicate<String> valueEvidence(
             String question, SummaryLanguage language, boolean namedSpeaker, List<String> terms) {
+        Set<RagNumberedSubject> subjects = RagNumberedSubject.in(question, language);
+        Predicate<String> evidence = requestedValueEvidence(question, language, namedSpeaker, terms, subjects);
+        if (subjects.isEmpty()) {
+            return evidence;
+        }
+        return text -> numberedAssertionSpans(text).stream().anyMatch(span -> {
+            String clause = text.substring(span.start(), span.end());
+            return RagNumberedSubject.matches(clause, language, subjects)
+                    && matchedTermCount(clause, terms, language) == terms.size() && evidence.test(clause);
+        });
+    }
+
+    private static Predicate<String> requestedValueEvidence(String question, SummaryLanguage language, boolean namedSpeaker,
+                                                             List<String> terms, Set<RagNumberedSubject> subjects) {
+        RagCapacityLookup capacity = RagCapacityLookup.parse(question, language);
+        if (capacity != null) {
+            return text -> !capacity.values(text).isEmpty();
+        }
+        if (RagQuestionTerms.hasEnglishClockCue(question, language)) {
+            return text -> groundedEnglishClockValues(text, terms, language, subjects).size() == 1;
+        }
+        String locationSubject = RagQuestionTerms.boundLocationSubject(question, language, namedSpeaker);
+        if (locationSubject != null) {
+            Function<String, Set<String>> locations = boundLocations(locationSubject, language);
+            return text -> !locations.apply(text).isEmpty();
+        }
+        if (language == SummaryLanguage.EN && EN_LOCATION_QUESTION.matcher(question).find()
+                && !CONDITIONAL_CUE.matcher(question).find()) {
+            return text -> !EN_CONDITIONAL_ASSERTION.matcher(text).find();
+        }
+        if (language == SummaryLanguage.EN && EN_EVENT_TIME_QUESTION.matcher(question).matches()
+                && !CONDITIONAL_CUE.matcher(question).find()) {
+            return text -> isAttributedStatement(text, false) && !EN_EVENT_TIME_UNSET.matcher(text).find()
+                    && !EN_CONDITIONAL_ASSERTION.matcher(text).find();
+        }
         if (language != SummaryLanguage.VI || RagVietnameseDateLookup.isDateQuestion(question)) {
             return text -> true;
         }
@@ -384,7 +566,7 @@ final class RagExtractiveAnswerer {
                 return text -> true;
             }
             return asksForUrl(folded) ? text -> URL.matcher(text).find()
-                    : text -> groundedValues(text, terms, RagVietnamesePlaceLookup::locationsInStatement).size() == 1;
+                    : text -> groundedValues(text, terms, language, RagVietnamesePlaceLookup::locationsInStatement).size() == 1;
         }
         if (VI_VALUE_QUESTION.matcher(Tokenizer.nfc(question)).find()) {
             if (asksForUrl(folded)) {
@@ -395,14 +577,88 @@ final class RagExtractiveAnswerer {
             }
         }
         RagVietnameseMeasureLookup measure = RagVietnameseMeasureLookup.parse(question, language);
-        return measure == null ? text -> true : text -> groundedValues(text, terms, measure::values).size() == 1;
+        return measure == null ? text -> true : text -> groundedValues(text, terms, language, measure::values).size() == 1;
     }
 
-    static List<String> settledStatements(String content) {
+    static List<String> answerStatements(String content, boolean needsSettledEvidence) {
         return sentences(content).stream()
                 .map(span -> content.substring(span.start(), span.end()))
-                .filter(text -> isEvidenceSentence(text, true))
+                .filter(text -> isEvidenceSentence(text, needsSettledEvidence))
                 .toList();
+    }
+
+    static List<String> relationStatements(String content) {
+        return relationAssertionSpans(content).stream()
+                .map(span -> content.substring(span.start(), span.end()))
+                .toList();
+    }
+
+    private static List<Span> relationAssertionSpans(String content) {
+        List<Span> statements = new ArrayList<>();
+        for (Span span : sentences(content)) {
+            String text = content.substring(span.start(), span.end());
+            if (conditionalRelationHeading(text)) {
+                // A lead-in applies to the remaining statements in this message.
+                break;
+            }
+            if (isEvidenceSentence(text, false)) {
+                statements.add(span);
+            }
+        }
+        return statements;
+    }
+
+    private static boolean conditionalRelationHeading(String text) {
+        if (!HEADING_END.matcher(text).find()) {
+            return false;
+        }
+        String heading = Tokenizer.nfc(text);
+        return CONDITIONAL_CUE.matcher(heading).find()
+                || EN_CONDITIONAL_ASSERTION.matcher(heading).find()
+                || TENTATIVE_EVIDENCE.matcher(heading).find()
+                || DRAFT_HEADING.matcher(RagQuestionNormalizer.normalize(heading)).find();
+    }
+
+    private static List<Span> numberedAssertionSpans(String content) {
+        List<Span> assertions = new ArrayList<>();
+        for (Span sentence : sentences(content)) {
+            String text = content.substring(sentence.start(), sentence.end());
+            if (!isEvidenceSentence(text, true) || CONDITIONAL_CUE.matcher(text).find()
+                    || EN_CONDITIONAL_ASSERTION.matcher(text).find()) {
+                continue;
+            }
+            int start = sentence.start();
+            Matcher boundary = CLAUSE_BOUNDARY.matcher(content).region(start, sentence.end());
+            while (boundary.find()) {
+                addTrimmed(assertions, content, start, boundary.start());
+                start = boundary.end();
+            }
+            addTrimmed(assertions, content, start, sentence.end());
+        }
+        return assertions;
+    }
+
+    private static Function<String, Set<String>> boundLocations(String subject, SummaryLanguage language) {
+        boolean english = language == SummaryLanguage.EN;
+        String determiner = english ? "(?:the |a |an )?" : "";
+        String relation = english ? EN_SUBJECT_LOCATION : VI_SUBJECT_LOCATION;
+        // Match the subject at the start of the assertion and preserve punctuation and accents.
+        Pattern location = Pattern.compile(
+                determiner + Pattern.quote(locationText(subject)) + " (" + relation + ")",
+                Pattern.UNICODE_CHARACTER_CLASS);
+        Pattern conditional = english ? EN_CONDITIONAL_ASSERTION : CONDITIONAL_CUE;
+        return text -> {
+            Matcher match = location.matcher(locationText(text));
+            if (!match.matches() || conditional.matcher(text).find()
+                    || LOCATION_ALTERNATIVE.matcher(match.group(1)).find()) {
+                return Set.of();
+            }
+            return Set.of(LOCATION_TERMINATOR.matcher(match.group(1)).replaceFirst(""));
+        };
+    }
+
+    private static String locationText(String text) {
+        return Tokenizer.nfc(text).toLowerCase(Locale.ROOT).replaceAll("(?U)\\s+", " ").strip();
     }
 
     static List<String> attributedStatements(String content) {
@@ -470,10 +726,7 @@ final class RagExtractiveAnswerer {
             };
             Matcher matcher = pattern.matcher(content).region(sentence.start(), sentence.end());
             while (matcher.find()) {
-                int end = matcher.end();
-                while (end > matcher.start() && ".,;:!?)]} ".indexOf(content.charAt(end - 1)) >= 0) {
-                    end--;
-                }
+                int end = exactValueEnd(content, matcher.start(), matcher.end(), type);
                 if (end <= matcher.start()) {
                     continue;
                 }
@@ -496,17 +749,46 @@ final class RagExtractiveAnswerer {
         return match;
     }
 
+    private static int exactValueEnd(String content, int start, int end, ValueType type) {
+        int parenthesizedUrlEnd = type == ValueType.URL ? lastPairedParenthesisEnd(content, start, end) : start;
+        while (end > parenthesizedUrlEnd && ".,;:!?)]} ".indexOf(content.charAt(end - 1)) >= 0) {
+            end--;
+        }
+        return end;
+    }
+
+    private static int lastPairedParenthesisEnd(String content, int start, int end) {
+        int depth = 0;
+        int pairedEnd = start;
+        for (int i = start; i < end; i++) {
+            char character = content.charAt(i);
+            if (character == '(') {
+                depth++;
+            } else if (character == ')' && depth > 0) {
+                depth--;
+                pairedEnd = i + 1;
+            }
+        }
+        return pairedEnd;
+    }
+
     private static boolean isIdentifierLookup(String question, Set<ValueType> types) {
         return types.contains(ValueType.NUMBER) && IDENTIFIER_REQUEST.matcher(Tokenizer.nfc(question)).find();
     }
 
     private static ExactMatch findClaimValue(String content, Set<ValueType> types, Span sentence, boolean identifierLookup) {
-        if (identifierLookup && IDENTIFIER_TOKEN.matcher(content).region(sentence.start(), sentence.end()).results()
+        if (!identifierLookup) {
+            return findExactValue(types, content, sentence);
+        }
+        ExactMatch labelled = findLabelledIdentifier(content, sentence);
+        if (labelled == null || IDENTIFIER_TOKEN.matcher(content).region(sentence.start(), sentence.end()).results()
                 .map(match -> match.group()).anyMatch(value -> value.codePoints().anyMatch(Character::isLetter)
                         && value.codePoints().anyMatch(Character::isDigit))) {
-            return findLabelledIdentifier(content, sentence);
+            return labelled;
         }
-        return findExactValue(types, content, sentence);
+        // Keep the full quote for competing numbers and require a label for the chosen scalar.
+        ExactMatch number = findExactValue(types, content, sentence);
+        return labelled.equals(number) ? number : null;
     }
 
     private static ExactMatch findLabelledIdentifier(String content, Span sentence) {

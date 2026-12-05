@@ -1,0 +1,27 @@
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import test from 'node:test';
+import { languageFromHash, preferredLanguage } from '../../site/lang.js';
+
+test('languageFromHash accepts only supported pane anchors', () => {
+  assert.equal(languageFromHash('#lang-vi'), 'vi');
+  assert.equal(languageFromHash('#lang-en'), 'en');
+  assert.equal(languageFromHash('#main'), null);
+  assert.equal(languageFromHash('#lang-fr'), null);
+  assert.equal(languageFromHash(''), null);
+});
+
+test('preferredLanguage requires both a stored choice and a matching pane', () => {
+  assert.equal(preferredLanguage('en', () => true), 'en');
+  assert.equal(preferredLanguage('vi', () => true), 'vi');
+  assert.equal(preferredLanguage('fr', () => true), null);
+  assert.equal(preferredLanguage('en', () => false), null);
+  assert.equal(preferredLanguage(null, () => true), null);
+});
+
+for (const path of ['index.html', 'download.html', 'privacy.html', 'terms.html', 'delete-account.html', '404.html', 'join/index.html']) {
+  test(path + ' loads the shared language preference script', () => {
+    const html = readFileSync(new URL('../../site/' + path, import.meta.url), 'utf8');
+    assert.match(html, /<script type="module" src="\/lang\.js"><\/script>/);
+  });
+}

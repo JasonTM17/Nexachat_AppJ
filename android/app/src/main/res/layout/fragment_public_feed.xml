@@ -149,15 +149,13 @@
         <androidx.swiperefreshlayout.widget.SwipeRefreshLayout
             android:id="@+id/feedRefresh"
             android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="@string/cd_pull_to_refresh">
+            android:layout_height="match_parent">
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/feedList"
                 android:layout_width="match_parent"
                 android:layout_height="match_parent"
                 android:clipToPadding="false"
-                android:contentDescription="@string/cd_clickable_list_of_posts"
                 android:paddingHorizontal="@dimen/space_md"
                 android:paddingTop="@dimen/space_sm"
                 android:paddingBottom="@dimen/fab_clearance" />

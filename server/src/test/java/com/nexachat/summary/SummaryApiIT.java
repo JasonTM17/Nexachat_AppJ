@@ -47,7 +47,6 @@ import java.util.concurrent.atomic.AtomicBoolean;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doAnswer;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -86,7 +85,7 @@ class SummaryApiIT {
     private ConversationRepository conversationRepository;
     @Autowired
     private JwtService jwtService;
-    @Autowired
+    @MockitoSpyBean
     private SummaryWindowService windowService;
     @Autowired
     private SummaryConsentRepository consentRepository;
@@ -407,37 +406,38 @@ class SummaryApiIT {
         addUsableMessages(5);
         jdbcTemplate.update("UPDATE users SET password_hash = ? WHERE id = ?",
                 passwordEncoder.encode("secret123"), caller.getId());
-        CountDownLatch cacheWriteReached = new CountDownLatch(1);
-        CountDownLatch allowCacheWrite = new CountDownLatch(1);
+        CountDownLatch cacheAuthorizationReached = new CountDownLatch(1);
+        CountDownLatch allowCacheAuthorization = new CountDownLatch(1);
         AtomicBoolean pauseFirstWrite = new AtomicBoolean(true);
         doAnswer(invocation -> {
             if (pauseFirstWrite.compareAndSet(true, false)) {
-                cacheWriteReached.countDown();
-                if (!allowCacheWrite.await(10, TimeUnit.SECONDS)) {
-                    throw new AssertionError("Timed out waiting to resume the summary cache write");
+                // Pause before the summary transaction acquires the requester lock so deletion can win.
+                cacheAuthorizationReached.countDown();
+                if (!allowCacheAuthorization.await(10, TimeUnit.SECONDS)) {
+                    throw new AssertionError("Timed out waiting to resume summary cache authorization");
                 }
             }
             return invocation.callRealMethod();
-        }).when(cacheRepository).saveIfAbsent(eq(caller.getId()), eq(conversationId),
-                any(SummaryWindow.class), anyString(),
-                anyString(), any(SummaryLanguage.class), any(SummaryGeneration.class));
+        }).when(windowService).withCurrentSources(eq(caller.getId()), any(SummaryReadContext.class), any());
 
         ExecutorService executor = Executors.newSingleThreadExecutor();
         try {
             Future<MvcResult> inFlight = executor.submit(() -> postSummary(
                     caller, requestBody("LAST_N", 5, false)).andReturn());
-            assertThat(cacheWriteReached.await(10, TimeUnit.SECONDS)).isTrue();
+            assertThat(cacheAuthorizationReached.await(10, TimeUnit.SECONDS)).isTrue();
 
             accountDeletionService.deleteAccount(caller.getId(), "secret123");
-            allowCacheWrite.countDown();
+            allowCacheAuthorization.countDown();
 
             MvcResult result = inFlight.get(20, TimeUnit.SECONDS);
             assertThat(result.getResponse().getStatus()).isEqualTo(404);
+            assertThat(objectMapper.readTree(result.getResponse().getContentAsByteArray())
+                    .path("error").path("code").asText()).isEqualTo("USER_NOT_FOUND");
             assertThat(jdbcTemplate.queryForObject(
                     "SELECT COUNT(*) FROM message_summaries WHERE conversation_id = ?",
                     Integer.class, conversationId)).isZero();
         } finally {
-            allowCacheWrite.countDown();
+            allowCacheAuthorization.countDown();
             executor.shutdownNow();
             assertThat(executor.awaitTermination(10, TimeUnit.SECONDS)).isTrue();
         }

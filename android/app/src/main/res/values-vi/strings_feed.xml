@@ -1,6 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="feed_title">Bảng tin công khai</string>
+    <string name="feed_post_detail_title">Bài viết</string>
     <string name="feed_entry_cd">Bảng tin công khai</string>
     <string name="feed_compose_title">Bài viết mới</string>
     <string name="feed_edit_post_title">Chỉnh sửa bài viết</string>

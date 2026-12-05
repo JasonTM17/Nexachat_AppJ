@@ -78,8 +78,8 @@ retention job or an explicit delete action removes it.
 The app does **not** read the device address book: the manifest has no
 `READ_CONTACTS`, and no `ContactsContract` usage exists. Discovery uses a typed
 phone number or display-name prefix (`data/ContactsRepository.java:120-127`).
-The manifest also has no location, camera, storage, phone-state, SMS, or calendar
-permission (`android/app/src/main/AndroidManifest.xml:6-16`).
+Android requests location from the chat share sheet and camera for video calls.
+[Android manifest](../../android/app/src/main/AndroidManifest.xml)
 
 Recovery email and Google identity data are owner-only. `MyProfileResponse`
 returns `email`/`emailVerified` only on `GET /users/me`; `UserResponse`, which
@@ -116,7 +116,7 @@ purpose applies.
 | App activity → Other user-generated content | Reactions, pins, labels, polls and votes, reminders, group invites, call history | Optional | App functionality | Supported by code (main) |
 | App activity → App interactions | No analytics or interaction-event SDK; the app does not record taps/screens for analytics | — | — | Not supported |
 | App activity → In-app search history | Search queries are sent as request parameters; no search-history table or local search history exists, so no history is stored | Optional when used | App functionality (transient) | Not supported |
-| Location | No location permission or location API. Chat images are normally compressed with location metadata removed; a non-privacy compression failure falls back to the original, and avatar images and video attachments are stored as selected without that scrubber (see owner decisions). | — | — | Not supported |
+| Location | The optional share-location action can send device coordinates as an ordinary chat message after the sender confirms. See the [location message format](../architecture/api-contract.md#shared-location-and-contact-tokens) and the separate embedded-media metadata item under owner decisions. | Optional | App functionality | Supported by code (main) |
 | Financial info | No payment, billing, or financial feature | — | — | Not supported |
 | Health and fitness | No health API or permission | — | — | Not supported |
 | Calendar | No calendar permission or event access; reminders are in-app only | — | — | Not supported |
@@ -319,10 +319,10 @@ When the feature flags are explicitly turned on, the following data reaches Fire
   Room database, including the outbox and offline outbox, clears the OkHttp/Glide/media
   caches, clears the pending device-unregister residue, and then clears the session
   tokens before returning to Login (`data/AuthRepository.java`; `core/media/MediaCacheCleaner.java`).
-- Ordinary logout (and logout-all) still does **not** clear the media caches in
-  `cacheDir`; downloaded attachments, thumbnails and HTTP cache entries can
-  outlive logout until Android evicts the cache or the user clears app data.
-  This is a product/privacy decision, not an implemented wipe.
+- Ordinary logout and logout-all remove decrypted attachment working copies and
+  attempt to revoke their FileProvider read grants. Encrypted attachment downloads and
+  thumbnails remain cached until Android evicts them or the user clears app data.
+  A viewer that already opened or copied a file can retain the data it received.
 - Uninstalling the app or clearing app data is the complete local wipe for a user
   who does not delete the account. Account deletion also wipes the app's local
   data as described above.
@@ -440,18 +440,19 @@ that the server is reachable; that remains an operator check.
 
 ## Manifest permissions and user-facing reasons
 
-All permissions are declared in `android/app/src/main/AndroidManifest.xml:6-16`.
-There is no `READ_CONTACTS`, location, camera, storage, phone-state, SMS, or
-calendar permission. Google sign-in uses the Credential Manager API and adds no
-runtime permission.
+The [app manifest](../../android/app/src/main/AndroidManifest.xml) declares the
+permissions below. Google sign-in uses the Credential Manager API.
 
 | Permission | Type | Why the app requests it | Where used | Status |
 |---|---|---|---|---|
 | `INTERNET` | Normal | Connect to the NexaChat REST/STOMP server and to Google Credential Manager | `android/app/src/main/AndroidManifest.xml:6`; all network features | Supported by code (main) |
 | `ACCESS_NETWORK_STATE` | Normal | Detect connectivity loss for the offline banner and outbox retry | `android/app/src/main/AndroidManifest.xml:5-7`; outbox sync | Supported by code (main) |
 | `RECORD_AUDIO` | Dangerous (runtime) | Record voice messages and provide microphone audio during a call | `feature/chat/ChatFragment.java:471-473`; `call/ui/CallActivity.java:415-437`; `call/ui/IncomingCallActivity.java:297-320`; rationale `android/app/src/main/res/values/strings_call.xml:25` | Supported by code (main) |
+| `CAMERA` | Runtime | Capture the user's video when using a video call | `call/ui/CallActivity.java`, `call/ui/IncomingCallActivity.java` | Supported by code (main) |
+| `ACCESS_COARSE_LOCATION`, `ACCESS_FINE_LOCATION` | Runtime | Get the current position when the user chooses to share it in chat | `feature/chat/ChatFragment.java` | Supported by code (main) |
 | `FOREGROUND_SERVICE` | Normal | Keep an active call's foreground service alive | `call/service/CallForegroundService`; `android/app/src/main/AndroidManifest.xml:76-80` | Supported by code (main) |
-| `FOREGROUND_SERVICE_MICROPHONE` | Normal | Declare microphone use by the ongoing call service | `android/app/src/main/AndroidManifest.xml:76-80` (`foregroundServiceType="microphone|phoneCall"`) | Supported by code (main) |
+| `FOREGROUND_SERVICE_MICROPHONE` | Normal | Declare microphone use by the ongoing call service | `call/service/CallForegroundService.java` | Supported by code (main) |
+| `FOREGROUND_SERVICE_CAMERA` | Normal | Declare camera use by the ongoing video call service when camera access is granted | `call/service/CallForegroundService.java` | Supported by code (main) |
 | `FOREGROUND_SERVICE_PHONE_CALL` | Normal | Declare the call foreground-service type | `android/app/src/main/AndroidManifest.xml:76-80` | Supported by code (main) |
 | `POST_NOTIFICATIONS` | Runtime (Android 13+) | Show incoming-call and missed-call notifications | `call/ui/CallActivity.java:443-458`; `call/ui/IncomingCallActivity.java:326-341`; `call/service/CallNotifications.java`; rationale `android/app/src/main/res/values/strings_call.xml:28` | Supported by code (main) |
 | `USE_FULL_SCREEN_INTENT` | Normal / special access | Show the incoming-call screen over the lock screen | `call/service/CallNotifications.java:85`; `android/app/src/main/AndroidManifest.xml:13` | Supported by code (main); Play declaration needed |
@@ -465,8 +466,8 @@ The microphone permission has explicit in-app strings:
 counterpart) and `call_mic_rationale` for calls
 (`android/app/src/main/res/values/strings_call.xml:25`). The call screens also
 show `call_notifications_rationale` before requesting notification permission
-(`android/app/src/main/res/values/strings_call.xml:28`). The app does not
-request permission for contacts, location, camera, or external storage.
+(`android/app/src/main/res/values/strings_call.xml:28`). Camera and location use
+the `call_camera_rationale` and `location_permission_rationale` strings.
 
 ## Listing and policy items the repository cannot answer
 
@@ -505,7 +506,7 @@ These are owner decisions; do not infer them from code:
    per-conversation opt-out), so enabling an external embedding provider is a
    separate legal/privacy decision.
 9. **Full-screen intent / foreground-service declarations** — the app declares
-   `USE_FULL_SCREEN_INTENT` and phone-call/microphone foreground-service types;
+   `USE_FULL_SCREEN_INTENT` and phone-call, microphone, and camera foreground-service types;
    the owner must confirm the Play Console declarations and policy eligibility.
 10. **Manual contact list** — decide whether a user-typed contact edge counts as
     "Contacts" on the form or as ordinary app content.
@@ -514,9 +515,9 @@ These are owner decisions; do not infer them from code:
     (`data/AttachmentRepository.java:132-135`), and the avatar path and video
     attachments store the selected file without a scrubber. Decide whether to
     scrub them or disclose the residual risk.
-12. **Post-logout media cache** — ordinary logout still does not evict
-    downloaded attachments and image caches; account deletion does. Decide
-    whether ordinary logout must also wipe them.
+12. **Post-logout media cache** — logout clears decrypted attachment working
+    copies. Encrypted attachment downloads and image caches can still outlive
+    logout. Account deletion clears both caches.
 13. **App Links / Play signing** — the release App Links fingerprint must match
     the Play App Signing certificate; this is tracked in
     `docs/quality/known-limitations.md:53` and is outside the Data safety form.
@@ -568,7 +569,7 @@ These are owner decisions; do not infer them from code:
 - Source inspected: Android manifest, backup/network XML, Gradle catalog,
   privacy configuration test, Room entities and database module, DataStore and
   Keystore storage, attachment/media caches, auth/logout/deletion flow, Google
-  Credential Manager client, server Flyway migrations V1–V51, controllers,
+  Credential Manager client, server Flyway migration resources, controllers,
   account-deletion and email-OTP services, the mail adapters, Firebase bridge
   and RTDB projection code (`server/src/main/java/com/nexachat/firebase/`),
   Android ephemeral transport (`core/realtime/ephemeral/` and

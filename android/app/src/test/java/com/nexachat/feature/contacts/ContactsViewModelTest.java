@@ -1,5 +1,7 @@
 package com.nexachat.feature.contacts;
 
+import androidx.arch.core.executor.ArchTaskExecutor;
+import androidx.arch.core.executor.TaskExecutor;
 import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.Observer;
 import androidx.lifecycle.SavedStateHandle;
@@ -12,6 +14,8 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import io.reactivex.rxjava3.subjects.SingleSubject;
+import java.util.ArrayDeque;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
@@ -171,6 +175,162 @@ public final class ContactsViewModelTest {
         assertEquals(new ApiError.Unknown("USER_NOT_FOUND"),
                 viewModel.getUiState().getValue().getAddError());
         assertNull(viewModel.getUiState().getValue().getAddResult());
+    }
+
+    @Test
+    public void changingAddQueryWhileLookingUpKeepsOnlyTheNewPersonsResult() {
+        String firstPhone = "0912345678";
+        String secondEmail = "minh@example.test";
+        UserDto nextUser = new UserDto("u-2", null, "Minh", null, secondEmail, true);
+        Contact nextContact = new Contact("u-2", null, "Minh", null, null, null, secondEmail, true);
+        SingleSubject<Result<List<UserDto>>> first = SingleSubject.create();
+        SingleSubject<Result<List<UserDto>>> second = SingleSubject.create();
+        when(repository.searchByPhone(firstPhone)).thenReturn(first);
+        when(repository.searchByEmail(secondEmail)).thenReturn(second);
+        when(repository.addContactByEmail(secondEmail)).thenReturn(Single.just(new Result.Success<>(nextContact)));
+
+        viewModel.onAddPhoneChange(firstPhone);
+        viewModel.findUserForAdd();
+        viewModel.onAddPhoneChange(secondEmail);
+        viewModel.findUserForAdd();
+        first.onSuccess(new Result.Success<>(List.of(user)));
+
+        assertEquals(secondEmail, viewModel.getUiState().getValue().getAddPhone());
+        assertNull(viewModel.getUiState().getValue().getAddResult());
+        assertTrue(viewModel.getUiState().getValue().isAddSearching());
+        verify(repository, never()).addContact(anyString());
+
+        second.onSuccess(new Result.Success<>(List.of(nextUser)));
+        assertEquals(nextUser, viewModel.getUiState().getValue().getAddResult());
+        viewModel.confirmAdd();
+        verify(repository).addContactByEmail(secondEmail);
+        verify(repository, never()).addContact(anyString());
+        assertTrue(viewModel.getUiState().getValue().isAddDone());
+    }
+
+    @Test
+    public void reopeningAddFlowWithSameQueryDiscardsOldFailureAndKeepsNewLookup() {
+        String phone = "0912345678";
+        SingleSubject<Result<List<UserDto>>> first = SingleSubject.create();
+        SingleSubject<Result<List<UserDto>>> second = SingleSubject.create();
+        when(repository.searchByPhone(phone)).thenReturn(first, second);
+
+        viewModel.onAddPhoneChange(phone);
+        viewModel.findUserForAdd();
+        viewModel.resetAddFlow();
+        viewModel.onAddPhoneChange(phone);
+        viewModel.findUserForAdd();
+        viewModel.onAddPhoneChange(phone); // Rebinding the same input preserves the lookup.
+        first.onError(new java.io.IOException("synthetic connection failure"));
+
+        assertNull(viewModel.getUiState().getValue().getAddError());
+        assertTrue(viewModel.getUiState().getValue().isAddSearching());
+        second.onSuccess(new Result.Success<>(List.of(user)));
+        assertEquals(user, viewModel.getUiState().getValue().getAddResult());
+        assertFalse(viewModel.getUiState().getValue().isAddSearching());
+    }
+
+    @Test
+    public void dialogConfirmsOnlyDisplayedCurrentResultAndLetsThatAddFinish() {
+        String phone = "0912345678";
+        String nextEmail = "minh@example.test";
+        UserDto nextUser = new UserDto("u-2", null, "Minh", null, nextEmail, true);
+        Contact nextContact = new Contact("u-2", null, "Minh", null, null, null, nextEmail, true);
+        SingleSubject<Result<Contact>> addition = SingleSubject.create();
+        when(repository.searchByPhone(phone)).thenReturn(Single.just(new Result.Success<>(List.of(user))));
+        when(repository.searchByEmail(nextEmail)).thenReturn(Single.just(new Result.Success<>(List.of(nextUser))));
+        when(repository.addContactByEmail(nextEmail)).thenReturn(addition);
+
+        viewModel.onAddPhoneChange(phone);
+        viewModel.findUserForAdd();
+        UserDto displayed = viewModel.getUiState().getValue().getAddResult();
+        viewModel.onAddPhoneChange(nextEmail);
+        viewModel.findUserForAdd();
+        viewModel.confirmDisplayedAdd(displayed);
+        verify(repository, never()).addContact(anyString());
+        verify(repository, never()).addContactByEmail(anyString());
+
+        viewModel.confirmDisplayedAdd(nextUser);
+        verify(repository).addContactByEmail(nextEmail);
+        assertTrue(viewModel.getUiState().getValue().isAdding());
+        viewModel.onAddPhoneChange(phone);
+        assertEquals(nextEmail, viewModel.getUiState().getValue().getAddPhone());
+        addition.onSuccess(new Result.Success<>(nextContact));
+        assertTrue(viewModel.getUiState().getValue().isAddDone());
+    }
+
+    @Test
+    public void completedAddFromDismissedDialogUpdatesContactsWithoutCompletingNewDialog() {
+        String firstPhone = user.getPhone();
+        String secondEmail = "minh@example.test";
+        UserDto nextUser = new UserDto("u-2", null, "Minh", null, secondEmail, true);
+        Contact nextContact = new Contact("u-2", null, "Minh", null, null, null, secondEmail, true);
+        SingleSubject<Result<Contact>> firstAdd = SingleSubject.create();
+        SingleSubject<Result<Contact>> secondAdd = SingleSubject.create();
+        when(repository.searchByPhone(firstPhone)).thenReturn(Single.just(new Result.Success<>(List.of(user))));
+        when(repository.searchByEmail(secondEmail)).thenReturn(Single.just(new Result.Success<>(List.of(nextUser))));
+        when(repository.addContact(firstPhone)).thenReturn(firstAdd);
+        when(repository.addContactByEmail(secondEmail)).thenReturn(secondAdd);
+
+        viewModel.onAddPhoneChange(firstPhone);
+        viewModel.findUserForAdd();
+        viewModel.confirmDisplayedAdd(user);
+        viewModel.resetAddFlow();
+        viewModel.onAddPhoneChange(secondEmail);
+        viewModel.findUserForAdd();
+        viewModel.confirmDisplayedAdd(nextUser);
+        verify(repository).addContact(firstPhone);
+        verify(repository).addContactByEmail(secondEmail);
+
+        contactsFlow.onNext(List.of(contact));
+        firstAdd.onSuccess(new Result.Success<>(contact));
+        ContactsViewModel.UiState current = viewModel.getUiState().getValue();
+        assertEquals(List.of(contact), current.getContacts());
+        assertEquals(secondEmail, current.getAddPhone());
+        assertEquals(nextUser, current.getAddResult());
+        assertTrue(current.isAdding());
+        assertFalse(current.isAddDone());
+        assertNull(current.getAddError());
+
+        contactsFlow.onNext(List.of(contact, nextContact));
+        secondAdd.onSuccess(new Result.Success<>(nextContact));
+        assertFalse(viewModel.getUiState().getValue().isAdding());
+        assertTrue(viewModel.getUiState().getValue().isAddDone());
+        assertEquals(List.of(contact, nextContact), viewModel.getUiState().getValue().getContacts());
+    }
+
+    @Test
+    public void reopeningDialogCanReadResetStateBeforeOldCompletionIsReplacedInLiveData() {
+        String phone = user.getPhone();
+        String nextEmail = "minh@example.test";
+        when(repository.searchByPhone(phone)).thenReturn(Single.just(new Result.Success<>(List.of(user))));
+        when(repository.addContact(phone)).thenReturn(Single.just(new Result.Success<>(contact)));
+        viewModel.onAddPhoneChange(phone);
+        viewModel.findUserForAdd();
+        viewModel.confirmDisplayedAdd(user);
+        assertTrue(viewModel.getUiState().getValue().isAddDone());
+
+        ArrayDeque<Runnable> mainQueue = new ArrayDeque<>();
+        ArchTaskExecutor.getInstance().setDelegate(new TaskExecutor() {
+            @Override public void executeOnDiskIO(Runnable runnable) { runnable.run(); }
+            @Override public void postToMainThread(Runnable runnable) { mainQueue.add(runnable); }
+            @Override public boolean isMainThread() { return true; }
+        });
+        try {
+            viewModel.resetAddFlow();
+            viewModel.onAddPhoneChange(nextEmail);
+
+            assertTrue(viewModel.getUiState().getValue().isAddDone());
+            assertFalse(viewModel.currentState().isAddDone());
+            assertEquals(nextEmail, viewModel.currentState().getAddPhone());
+            assertNull(viewModel.currentState().getAddResult());
+        } finally {
+            while (!mainQueue.isEmpty()) {
+                mainQueue.removeFirst().run();
+            }
+        }
+        assertEquals(nextEmail, viewModel.getUiState().getValue().getAddPhone());
+        assertFalse(viewModel.getUiState().getValue().isAddDone());
     }
 
     @Test

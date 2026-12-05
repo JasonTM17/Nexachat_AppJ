@@ -20,10 +20,14 @@ import java.util.Optional;
 import java.util.Random;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import java.util.stream.Stream;
 
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.when;
 
 final class RagRepresentativeEvaluation {
@@ -59,7 +63,19 @@ final class RagRepresentativeEvaluation {
         RagStats stats = new RagStats();
         RagEmbeddingService embeddings = new RagEmbeddingService(new RagEmbeddingProviders(properties),
                 index, new VectorCache(1024), properties, stats, new Redactor());
-        RagRetrievalService retrieval = new RagRetrievalService(index, embeddings, properties);
+        RagRetrievalService retrieval = spy(new RagRetrievalService(index, embeddings, properties));
+        AtomicReference<AnswerRetrieval> observedRetrieval = new AtomicReference<>();
+        doAnswer(call -> {
+            RetrievalResult result = (RetrievalResult) call.callRealMethod();
+            observedRetrieval.set(new AnswerRetrieval(call.getArgument(2), null, result));
+            return result;
+        }).when(retrieval).retrieve(any(), any(), any(), any(), anyBoolean(), any(), anyBoolean(), any());
+        doAnswer(call -> {
+            RetrievalResult result = (RetrievalResult) call.callRealMethod();
+            AskSpeakerLookup.Binding binding = call.getArgument(5);
+            observedRetrieval.set(new AnswerRetrieval(call.getArgument(2), binding.senderId(), result));
+            return result;
+        }).when(retrieval).retrieveForSpeaker(any(), any(), any(), any(), anyBoolean(), any(), any());
         SummaryConsentRepository consent = mock(SummaryConsentRepository.class);
         when(consent.snapshot(actor)).thenReturn(new ConsentSnapshot(true, 1));
         RagQuestionCache cache = mock(RagQuestionCache.class);
@@ -67,6 +83,11 @@ final class RagRepresentativeEvaluation {
         when(cache.contextUnchanged(any(), any())).thenReturn(true);
         RagLlmAnswerService provider = mock(RagLlmAnswerService.class);
         when(provider.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenAnswer(call -> {
+                    providerRoutes.incrementAndGet();
+                    return RagLlmOutcome.providerError(true);
+                });
+        when(provider.answerSpeakerQuote(any(), any(), any(), any(), any(), any(), any()))
                 .thenAnswer(call -> {
                     providerRoutes.incrementAndGet();
                     return RagLlmOutcome.providerError(true);
@@ -79,14 +100,16 @@ final class RagRepresentativeEvaluation {
             UUID conversationId = id(corpus, "conversation/" + question.conversation());
             List<UUID> gold = question.gold().stream().map(source -> id(corpus, "message/" + source)).toList();
             int routesBefore = providerRoutes.get();
+            observedRetrieval.set(null);
             AskResponse response = ask.ask(conversationId, actor, new AskRequest(question.text(), question.language()));
+            AnswerRetrieval actual = observedRetrieval.get();
             RetrievalResult answerEligible = retrieval.retrieve(conversationId, actor, question.text(), question.language(),
                     true, START, true);
             // Measure ranking before answerability filtering, as the existing benchmark does.
             RetrievalResult ranked = retrieval.retrieve(conversationId, actor, question.text(), question.language(),
                     true, START, false);
             results.add(score(question, gold, response, ranked, answerEligible, eligible, conversationId,
-                    providerRoutes.get() - routesBefore));
+                    providerRoutes.get() - routesBefore, actual, properties.getRetrieval()));
         }
         return new Report(corpus.split(), corpus.seed(), List.copyOf(results));
     }
@@ -122,11 +145,17 @@ final class RagRepresentativeEvaluation {
 
     private static CaseResult score(RagRepresentativeCorpus.Question question, List<UUID> gold,
                                     AskResponse response, RetrievalResult ranked, RetrievalResult answerEligible,
-                                    Map<UUID, RagMessage> eligible, UUID conversationId, int providerRoutes) {
+                                    Map<UUID, RagMessage> eligible, UUID conversationId, int providerRoutes,
+                                    AnswerRetrieval actual, RagProperties.Retrieval config) {
         Stream<UUID> responseIds = response.citations().stream().map(RagCitation::messageId);
         boolean scopeViolation = Stream.concat(Stream.concat(retrievalIds(ranked), retrievalIds(answerEligible)),
                         responseIds)
                 .anyMatch(id -> !inScope(eligible.get(id), conversationId));
+        if (actual != null) {
+            scopeViolation |= Stream.concat(retrievalIds(actual.result()), response.citations().stream().map(RagCitation::messageId))
+                    .map(eligible::get).anyMatch(message -> !inScope(message, conversationId)
+                            || actual.senderId() != null && !actual.senderId().equals(message.senderId()));
+        }
         long validCitations = response.citations().stream().filter(citation -> {
             RagMessage source = eligible.get(citation.messageId());
             return inScope(source, conversationId) && source.seq() == citation.seq();
@@ -137,21 +166,42 @@ final class RagRepresentativeEvaluation {
         boolean abstained = response.mode() == AskMode.NOT_FOUND && response.answer() == null
                 && response.citations().isEmpty() && providerRoutes == 0
                 && (question.category() != RagRepresentativeCorpus.Category.OPTED_OUT || response.contextOmitted());
-        return new CaseResult(question, rankOfGold(ranked, gold), rankOfGold(answerEligible, gold), response.mode(),
+        int admittedGoldRank = actual == null ? 0 : rankOfGold(actual.result().answerCandidates(), gold);
+        boolean groundedGold = actual != null && groundedGold(question, gold, actual, config);
+        boolean goldInPrompt = actual != null && actual.result().messages().keySet().stream().anyMatch(gold::contains);
+        return new CaseResult(question, rankOfGold(ranked.ranked(), gold), rankOfGold(answerEligible.ranked(), gold), response.mode(),
                 response.notFoundReason(), supportedAnswer, abstained, providerRoutes, scopeViolation,
-                response.citations().size(), validCitations);
+                response.citations().size(), validCitations, admittedGoldRank, groundedGold, goldInPrompt);
     }
 
-    private static int rankOfGold(RetrievalResult retrieval, List<UUID> gold) {
-        List<UUID> ids = retrieval.ranked().stream().map(item -> item.message().id()).toList();
-        for (int i = 0; i < ids.size(); i++) {
-            if (gold.contains(ids.get(i))) return i + 1;
+    private static boolean groundedGold(RagRepresentativeCorpus.Question question, List<UUID> gold,
+                                        AnswerRetrieval actual, RagProperties.Retrieval config) {
+        boolean namedSpeaker = actual.senderId() != null;
+        var terms = RagQuestionTerms.answerTerms(actual.question(), question.language(), Integer.MAX_VALUE, namedSpeaker);
+        for (ScoredMessage scored : actual.result().answerCandidates()) {
+            if (!gold.contains(scored.message().id()) || scored.score() < config.getExtractiveThreshold()) {
+                continue;
+            }
+            var result = RagExtractiveAnswerer.extract(
+                    actual.question(), question.language(), terms, scored.message(), 1_000, namedSpeaker);
+            if (result != null && !result.conflictingValues() && result.coverage() >= config.getLexicalAnswerMinCoverage()) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static int rankOfGold(List<ScoredMessage> ranked, List<UUID> gold) {
+        for (int i = 0; i < ranked.size(); i++) {
+            if (gold.contains(ranked.get(i).message().id())) return i + 1;
         }
         return 0;
     }
 
     private static Stream<UUID> retrievalIds(RetrievalResult result) {
-        return Stream.concat(result.ranked().stream().map(item -> item.message().id()),
+        return Stream.concat(
+                Stream.concat(result.ranked().stream().map(item -> item.message().id()),
+                        result.answerCandidates().stream().map(item -> item.message().id())),
                 result.context().stream().flatMap(item -> item.messageIds().stream()));
     }
 
@@ -164,10 +214,12 @@ final class RagRepresentativeEvaluation {
                 .getBytes(StandardCharsets.UTF_8));
     }
 
+    private record AnswerRetrieval(String question, UUID senderId, RetrievalResult result) {}
+
     record CaseResult(RagRepresentativeCorpus.Question question, int rank, int answerEligibleRank,
                       AskMode mode, AskReason reason,
                       boolean supportedAnswer, boolean abstained, int providerRoutes, boolean scopeViolation,
-                      int citations, long validCitations) {}
+                      int citations, long validCitations, int admittedGoldRank, boolean groundedGold, boolean goldInPrompt) {}
 
     record Report(String split, long seed, List<CaseResult> cases) {
         List<CaseResult> positives() {
@@ -215,11 +267,15 @@ final class RagRepresentativeEvaluation {
             System.out.printf(Locale.ROOT,
                     "rag-slice: version=1 split=%s seed=%d profile=lexical-in-memory positives=%d negatives=%d "
                             + "recall@3=%.3f recall@5=%.3f mrr=%.3f citationValidity=%.3f citations=%d "
-                            + "answerEligibleHitsAt5=%d supportedAnswers=%d abstained=%d zeroLlm=%.3f scopeViolations=%d%n",
+                            + "answerEligibleHitsAt5=%d admittedGold=%d groundedGold=%d goldInPrompt=%d "
+                            + "supportedAnswers=%d abstained=%d zeroLlm=%.3f scopeViolations=%d%n",
                     split, seed, positives().size(), negatives().size(), recallAt(3), recallAt(5), reciprocalRank(),
                     citationValidity(), citationCount(),
                     positives().stream().filter(result -> result.answerEligibleRank() > 0
                             && result.answerEligibleRank() <= 5).count(),
+                    positives().stream().filter(result -> result.admittedGoldRank() > 0).count(),
+                    positives().stream().filter(CaseResult::groundedGold).count(),
+                    positives().stream().filter(CaseResult::goldInPrompt).count(),
                     positives().stream().filter(CaseResult::supportedAnswer).count(),
                     negatives().stream().filter(CaseResult::abstained).count(), zeroLlm(),
                     cases.stream().filter(CaseResult::scopeViolation).count());

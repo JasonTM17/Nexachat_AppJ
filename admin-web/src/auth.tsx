@@ -10,6 +10,7 @@ import {
 import {
   api,
   login as apiLogin,
+  requireCurrentSession,
   tokenStore,
   SESSION_EXPIRED_EVENT,
   type MeResponse,
@@ -39,16 +40,17 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   useEffect(() => {
     let cancelled = false;
+    const generation = tokenStore.generation;
     if (!tokenStore.access) {
       setLoading(false);
       return;
     }
     api<MeResponse>('/api/v1/admin/me')
       .then((res) => {
-        if (!cancelled) setMe(res);
+        if (!cancelled && generation === tokenStore.generation) setMe(res);
       })
       .catch(() => {
-        if (!cancelled) tokenStore.clear();
+        if (!cancelled && generation === tokenStore.generation) tokenStore.clear();
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -63,7 +65,6 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   // shows a notice from the sessionStorage flag api.ts sets).
   useEffect(() => {
     const onExpired = () => {
-      tokenStore.clear();
       setMe(null);
     };
     window.addEventListener(SESSION_EXPIRED_EVENT, onExpired);
@@ -72,19 +73,20 @@ export function SessionProvider({ children }: { children: ReactNode }) {
 
   const signIn = useCallback(async (identifier: string, password: string) => {
     await apiLogin(identifier, password);
+    const generation = tokenStore.generation;
     try {
       const res = await api<MeResponse>('/api/v1/admin/me');
+      requireCurrentSession(generation);
       setMe(res);
       return res;
     } catch (error) {
-      tokenStore.clear();
+      if (generation === tokenStore.generation) tokenStore.clear();
       throw error;
     }
   }, []);
 
   const signOut = useCallback(() => {
     tokenStore.clear();
-    sessionStorage.removeItem('admin.idempotencyKey');
     setMe(null);
   }, []);
 

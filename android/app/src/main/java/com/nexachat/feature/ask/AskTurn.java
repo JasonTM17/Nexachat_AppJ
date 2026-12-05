@@ -3,6 +3,7 @@ package com.nexachat.feature.ask;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import java.util.Objects;
+import java.util.function.LongSupplier;
 
 /** One completed question in the in-memory ask sheet thread. */
 public final class AskTurn {
@@ -19,6 +20,7 @@ public final class AskTurn {
     @Nullable private final AskResponse response;
     @Nullable private final AskError error;
     @Nullable private final Long retryAfterSeconds;
+    private final long retryAvailableAtMillis;
     private final boolean contextOmitted;
 
     private AskTurn(
@@ -27,35 +29,51 @@ public final class AskTurn {
             @Nullable AskResponse response,
             @Nullable AskError error,
             @Nullable Long retryAfterSeconds,
+            long retryAvailableAtMillis,
             boolean contextOmitted) {
         this.question = Objects.requireNonNull(question, "question");
         this.status = Objects.requireNonNull(status, "status");
         this.response = response;
         this.error = error;
         this.retryAfterSeconds = retryAfterSeconds;
+        this.retryAvailableAtMillis = retryAvailableAtMillis;
         this.contextOmitted = contextOmitted;
     }
 
     public static AskTurn answer(@NonNull String question, @NonNull AskResponse response) {
-        return new AskTurn(question, Status.ANSWER, response, null, null, response.isContextOmitted());
+        return new AskTurn(question, Status.ANSWER, response, null, null, 0, response.isContextOmitted());
     }
 
     public static AskTurn notFound(@NonNull String question, boolean contextOmitted) {
-        return new AskTurn(question, Status.NOT_FOUND, null, null, null, contextOmitted);
+        return new AskTurn(question, Status.NOT_FOUND, null, null, null, 0, contextOmitted);
+    }
+
+    static AskTurn notFound(
+            @NonNull String question, @NonNull AskResponse response, @NonNull LongSupplier elapsedRealtime) {
+        AskError reason = AskErrorMapper.fromNoAnswerReason(response.getNotFoundReason());
+        boolean retryable = reason != null && reason.isTransientNoAnswer() && response.isRetryable();
+        Long seconds = retryable ? response.getRetryAfterSeconds() : null;
+        return new AskTurn(question, retryable ? Status.ERROR : Status.NOT_FOUND, null, reason,
+                seconds, retryAvailableAt(seconds, elapsedRealtime), response.isContextOmitted());
     }
 
     public static AskTurn error(@NonNull String question, @NonNull AskError error) {
-        return new AskTurn(question, Status.ERROR, null, error, null, false);
+        return new AskTurn(question, Status.ERROR, null, error, null, 0, false);
     }
 
-    public static AskTurn rateLimited(@NonNull String question, @Nullable Long retryAfterSeconds) {
+    static AskTurn rateLimited(
+            @NonNull String question, @Nullable Long retryAfterSeconds, @NonNull LongSupplier elapsedRealtime) {
         return new AskTurn(question, Status.RATE_LIMITED, null, AskError.RATE_LIMITED,
-                retryAfterSeconds, false);
+                retryAfterSeconds, retryAvailableAt(retryAfterSeconds, elapsedRealtime), false);
+    }
+
+    private static long retryAvailableAt(@Nullable Long seconds, LongSupplier elapsedRealtime) {
+        return seconds == null ? 0 : elapsedRealtime.getAsLong() + seconds * 1000;
     }
 
     public static AskTurn consentRequired(@NonNull String question) {
         return new AskTurn(question, Status.CONSENT_REQUIRED, null, AskError.CONSENT_REQUIRED,
-                null, false);
+                null, 0, false);
     }
 
     @NonNull
@@ -81,6 +99,15 @@ public final class AskTurn {
     @Nullable
     public Long getRetryAfterSeconds() {
         return retryAfterSeconds;
+    }
+
+    boolean canRetry() {
+        return status == Status.RATE_LIMITED || (status == Status.ERROR && error != null
+                && (error == AskError.NETWORK || error == AskError.UNKNOWN || error.isTransientNoAnswer()));
+    }
+
+    long remainingRetryMillis(long nowMillis) {
+        return Math.max(0, retryAvailableAtMillis - nowMillis);
     }
 
     public boolean isContextOmitted() {

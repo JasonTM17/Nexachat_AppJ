@@ -49,6 +49,22 @@ class AccessTokenValidityCacheTest {
     }
 
     @Test
+    void zeroTtlDoesNotStoreValidity() {
+        MutableClock clock = new MutableClock(Instant.parse("2026-11-13T00:00:00Z"));
+        AccessTokenValidityCache cache = new AccessTokenValidityCache(PROPERTIES, 0, 10, clock);
+        UUID present = UUID.randomUUID();
+        UUID missing = UUID.randomUUID();
+
+        cache.put(present, new Validity(true, null));
+        boolean storedMissing = cache.putIfGeneration(missing, Validity.missing(), cache.generation());
+
+        assertThat(cache.get(present)).isEmpty();
+        assertThat(storedMissing).isFalse();
+        assertThat(cache.get(missing)).isEmpty();
+        assertThat(cache.size()).isZero();
+    }
+
+    @Test
     void entryExpiresAfterTheTtl() {
         MutableClock clock = new MutableClock(Instant.parse("2026-11-13T00:00:00Z"));
         AccessTokenValidityCache cache = new AccessTokenValidityCache(PROPERTIES, 1, 10, clock);

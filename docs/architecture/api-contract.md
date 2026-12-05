@@ -124,6 +124,11 @@ Android client can consume the API but no dedicated screen is merged into
 | V49 | `V49__access_token_version.sql` | Adds a per-user version for access-token revocation. |
 | V50 | `V50__social_feature_controls.sql` | Singleton Social runtime switches and bilingual draft/published announcement state with revision-based optimistic concurrency. |
 | V51 | `V51__feed_edit_and_search.sql` | Adds nullable `edited_at` columns on `public_posts` and `public_comments` and the `public.f_unaccent(body) gin_trgm_ops` index for accent- and case-insensitive feed search. |
+| V52 | `V52__ephemeral_notes.sql` | Adds expiring account notes and close-friend selections tied to mutual contacts. |
+| V53 | `V53__notes_everyone_audience.sql` | Adds `EVERYONE` to the account-note audience constraint. |
+| V54 | `V54__feed_video_duration.sql` | Stores verified MP4 durations. Older assets can have a null duration. |
+| V55 | `V55__social_moderation.sql` | Adds note moderation and revision-bound report evidence, report assignment, Shorts visibility controls, and report classification. |
+| V56 | `V56__rag_shared_text_context.sql` | Tracks the source revision for shared text used by Hỏi AI and excludes sender-only text from that revision. |
 
 ## Operational notes
 
@@ -1549,19 +1554,24 @@ Request:
 {
   "question": "When is the server migration?",
   "language": "AUTO",
-  "priorTurns": [
-    { "question": "What did we decide?", "answer": "Ship on Friday." }
+  "verifiedPriorTurns": [
+    {
+      "question": "What did we decide?",
+      "answer": "Ship on Friday.",
+      "receipt": "opaque-server-receipt"
+    }
   ]
 }
 ```
 
 `question` is trimmed, 1–500 characters; `language` is `AUTO|VI|EN`
-(default `AUTO`, detected from the question). `priorTurns` is optional, at most
-3 `{question, answer}` pairs from this sheet; missing or empty is a first-shot
-ask. Retrieval still uses the current question. The LLM prompt may include the
-redacted prior turns only to resolve follow-up references. Semantic cache
-replay is skipped when `priorTurns` is present so a vague follow-up cannot
-reuse an unrelated cached answer.
+(default `AUTO`, detected from the question). `verifiedPriorTurns` accepts up
+to three prior `{question, answer, receipt}` entries. A receipt must cover the
+exact question and answer and be valid for the caller's current conversation
+context. The server accepts the legacy `priorTurns` field for compatibility
+and disregards its unverified content. Retrieval uses the current question.
+Verified history may resolve follow-up references. Requests using verified
+history bypass the shared answer cache.
 
 Response `200` (new fields are additive; older clients may ignore them):
 
@@ -1662,6 +1672,16 @@ Errors use the standard envelope: `400 VALIDATION_FAILED`, `403 NOT_MEMBER`,
 mirrored in the `Retry-After` header. Provider failures degrade to typed
 `NOT_FOUND` or an explicitly marked extractive degradation; the endpoint never
 answers `503` for a provider problem.
+
+`POST /api/v1/conversations/{conversationId}/ask/history/validate` (Bearer,
+conversation member) checks Ask receipts before a client restores older
+turns or opens their sources. An answer may include an opaque optional
+`historyReceipt`. Send `{"receipts":["opaque-server-receipt"]}` with one to
+eight nonblank receipts of up to 2,048 characters each. The response is
+`200` with `Cache-Control: no-store` and `{"valid":[true]}`, one verdict
+per receipt in request order. Validation omits answer text, citations and
+the reason for an invalid receipt. The route uses the standard error envelope
+for invalid requests, unauthenticated callers and missing membership.
 
 `GET /api/v1/rag/stats` (Bearer) returns aggregate RAG counters only:
 `{requests, cacheHits, notFound, extractive, llmCalls, llmFallbackCalls,
@@ -1839,7 +1859,17 @@ bootstrap route exists only under the canonical prefix:
 | `POST /api/social/v1/session/google` | public | `GoogleSignInRequest` | `200`/`201` `AuthResponse` + `Set-Cookie: nexachat_social_rt` | as `/api/v1/auth/google` · `SOCIAL_FEATURE_DISABLED` 403 |
 | `POST /api/social/v1/session/refresh` | public | `RefreshRequest?` or `nexachat_social_rt` cookie (`X-NexaChat-Social-Client: web`) | `200` `AuthResponse` + rotated `Set-Cookie` | as `/api/v1/auth/refresh` · `VALIDATION_FAILED` 400 · `SOCIAL_FEATURE_DISABLED` 403 |
 | `POST /api/social/v1/session/restore` | public + `X-NexaChat-Social-Client: web` | `nexachat_social_rt` cookie | `200` `AuthResponse` + rotated `Set-Cookie` or `204` empty (clears stale cookie) | `FORBIDDEN` 403 · `SOCIAL_FEATURE_DISABLED` 403 |
-| `POST /api/social/v1/session/logout` | Bearer | `LogoutRequest?` or `nexachat_social_rt` cookie | `204` empty + clears `nexachat_social_rt` (`Max-Age=0`) | `UNAUTHORIZED` 401 |
+| `POST /api/social/v1/session/logout` | Bearer | `LogoutRequest` or `nexachat_social_rt` cookie with `X-NexaChat-Social-Client: web` | `204` empty after revoking an owned refresh lineage. Clears the cookie when it contains the presented refresh token. | `UNAUTHORIZED` 401 when the refresh lineage cannot be confirmed. `TOKEN_EXPIRED` 401 may clear the legacy web cookie without server revocation. |
+
+A protected browser session is an opt-in variant of these Social session routes.
+The default-off issuance switch and both request headers apply only to fresh
+authentication. The protected cookie is the refresh credential for refresh,
+restore and logout. Responses on that path omit `refreshToken` from JSON, and
+require the Social client marker and HTTPS. See the [protected session contract](social-api.md#protected-browser-sessions).
+The protected response returns a per-session proof in `X-NexaChat-Social-Logout-Proof`.
+Protected refresh and logout require that proof together with the protected
+cookie. Logout revokes the corresponding refresh lineage even after the access
+token expires.
 
 Runtime gates are server-enforced rather than client-only. When the web Social
 switch is off, every `/api/social/v1/**` route except the public config route

@@ -1,8 +1,10 @@
 package com.nexachat.rag;
 
 import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.DeserializationFeature;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.fasterxml.jackson.databind.ObjectReader;
 import com.nexachat.summary.llm.LanguageCheck;
 import org.springframework.stereotype.Component;
 
@@ -30,10 +32,12 @@ public final class RagOutputValidator {
     private static final Pattern REDACTION_PLACEHOLDER = Pattern.compile(
             "\\[REDACTED_(?:EMAIL|PHONE|NUMBER|TOKEN|URL)]");
 
-    private final ObjectMapper objectMapper;
+    private final ObjectReader providerResponseReader;
 
     public RagOutputValidator(ObjectMapper objectMapper) {
-        this.objectMapper = objectMapper;
+        this.providerResponseReader = objectMapper.reader().with(
+                DeserializationFeature.FAIL_ON_TRAILING_TOKENS,
+                DeserializationFeature.FAIL_ON_READING_DUP_TREE_KEY);
     }
 
     public RagLlmAnswer validate(String rawOutput, RagPrompt prompt) {
@@ -52,11 +56,11 @@ public final class RagOutputValidator {
         }
         JsonNode root;
         try {
-            root = objectMapper.readTree(rawOutput);
+            root = providerResponseReader.readTree(rawOutput);
         } catch (JsonProcessingException | RuntimeException exception) {
             return Validation.invalid();
         }
-        if (root == null || !root.isObject()) {
+        if (root == null || !root.isObject() || root.size() != 2) {
             return Validation.invalid();
         }
         JsonNode answerNode = root.get("answer");

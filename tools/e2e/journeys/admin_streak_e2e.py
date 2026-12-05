@@ -25,6 +25,7 @@ import time
 import uuid
 from pathlib import Path
 from typing import Callable, Dict, List, Optional, Sequence, Tuple
+from urllib.parse import urlsplit
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
 from e2e_common import (  # noqa: E402
@@ -96,6 +97,8 @@ def parse_args(argv: Optional[Sequence[str]] = None) -> argparse.Namespace:
     parser.add_argument("--base-url", default=DEFAULT_BASE_URL)
     parser.add_argument("--list", action="store_true", help="print scenario names and exit")
     parser.add_argument("--only", default="", help="comma-separated scenario names")
+    parser.add_argument("--disposable-fixture", action="store_true",
+                        help="allow the built-in rule toggle on an isolated loopback backend")
     return parser.parse_args(argv)
 
 
@@ -229,8 +232,9 @@ def assert_error(response, status: int, code: Optional[str], what: str) -> None:
 
 
 class Context:
-    def __init__(self, client: Client):
+    def __init__(self, client: Client, *, disposable_fixture: bool = False):
         self.client = client
+        self.disposable_fixture = disposable_fixture
         self.nonce = uuid.uuid4().hex[:10]
         self.sessions: Dict[str, dict] = {}
         self.admin_ok: Optional[bool] = None
@@ -482,8 +486,7 @@ def scenario_alerts_and_rules(ctx: Context) -> None:
 
     # --- rules CRUD on a custom rule (cleaned up)
     rules = admin_get(ctx, "/api/v1/admin/rules")
-    built_in = [r for r in rules if r.get("builtIn")]
-    check(built_in, "no built-in rules listed")
+    check(any(rule.get("builtIn") for rule in rules), "no built-in rules listed")
     keyword = f"adminE2E{ctx.nonce}"
     body = {"name": f"{TAG} rule {ctx.nonce}", "category": "CUSTOM", "severity": "LOW",
             "patternType": "KEYWORD", "pattern": keyword, "locale": "any",
@@ -531,21 +534,44 @@ def scenario_alerts_and_rules(ctx: Context) -> None:
           "deleted rule still listed")
     check(audit_has(audit_entries(ctx, "RULE_DELETE", rule_id), "RULE_DELETE", rule_id),
           "audit lacks RULE_DELETE")
-    verify_builtin_delete_and_restore(ctx, admin, built_in[0])
 
 
-def verify_builtin_delete_and_restore(ctx: Context, admin: str, rule: dict) -> None:
+def scenario_builtin_rule_disable_restore(ctx: Context) -> None:
+    if not ctx.disposable_fixture:
+        raise NotRun("requires --disposable-fixture on a loopback backend")
+    try:
+        target = urlsplit(ctx.client.base_url)
+    except ValueError as error:
+        raise E2EFailure("the disposable fixture base URL is invalid") from error
+    check(target.scheme in ("http", "https") and target.hostname in ("localhost", "127.0.0.1", "::1"),
+          "the disposable fixture must use a loopback base URL")
+    admin = ctx.admin_token()
+    rules = admin_get(ctx, "/api/v1/admin/rules")
+    rule = next((item for item in rules if item.get("builtIn") and item.get("enabled") is True), None)
+    if rule is None:
+        rule = next((item for item in rules if item.get("builtIn")), None)
+    check(rule is not None, "no built-in rules listed")
     builtin_id = str(rule["id"])
     was_enabled = rule["enabled"]
-    try:
-        deleted_builtin = ctx.client.delete(f"/api/v1/admin/rules/{builtin_id}", token=admin)
-        check(deleted_builtin.status == 204,
-              f"disable built-in rule expected 204, got {deleted_builtin}")
+    check(isinstance(was_enabled, bool), "built-in rule enabled flag is invalid")
+
+    def verify_state(enabled: bool) -> None:
         retained = [r for r in admin_get(ctx, "/api/v1/admin/rules")
                     if str(r["id"]) == builtin_id]
         check(len(retained) == 1 and retained[0]["builtIn"] is True
-              and retained[0]["enabled"] is False,
-              "built-in rule must survive DELETE and be disabled")
+              and retained[0]["enabled"] is enabled,
+              "built-in rule persisted state is not as expected")
+
+    try:
+        if not was_enabled:
+            enabled = ctx.client.patch(f"/api/v1/admin/rules/{builtin_id}", token=admin,
+                                       body={"enabled": True})
+            check(enabled.status == 200, "enable built-in rule failed")
+            verify_state(True)
+        deleted_builtin = ctx.client.delete(f"/api/v1/admin/rules/{builtin_id}", token=admin)
+        check(deleted_builtin.status == 204,
+              f"disable built-in rule expected 204, got {deleted_builtin}")
+        verify_state(False)
         assert_error(ctx.client.patch(f"/api/v1/admin/rules/{builtin_id}", token=admin,
                                       body={"name": "renamed"}),
                      400, "VALIDATION_FAILED", "rename built-in rule")
@@ -554,6 +580,7 @@ def verify_builtin_delete_and_restore(ctx: Context, admin: str, rule: dict) -> N
                                     body={"enabled": was_enabled})
         check(restored.status == 200 and restored.json()["enabled"] == was_enabled,
               "built-in rule enabled state was not restored")
+        verify_state(was_enabled)
 
 
 def scenario_admin_reveal_cap(ctx: Context) -> None:
@@ -706,6 +733,7 @@ SCENARIOS: List[Tuple[str, Callable[[Context], None]]] = [
     ("streak_same_day", scenario_streak_same_day),
     ("streak_reminder_setting", scenario_streak_reminder_setting),
     ("admin_system_health", scenario_admin_system_health),
+    ("admin_builtin_rule_disable_restore", scenario_builtin_rule_disable_restore),
 ]
 
 
@@ -722,7 +750,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
     except ValueError as error:
         print(str(error), file=sys.stderr)
         return 2
-    ctx = Context(Client(args.base_url))
+    ctx = Context(Client(args.base_url), disposable_fixture=args.disposable_fixture)
     failed = 0
     for name, fn in SCENARIOS:
         if name not in selected:

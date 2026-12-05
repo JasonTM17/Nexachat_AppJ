@@ -150,11 +150,11 @@ public final class PollFragment extends Fragment {
         binding.pollList.setVisibility(hasRows ? View.VISIBLE : View.GONE);
         binding.pollLoading.setVisibility(showLoading ? View.VISIBLE : View.GONE);
         binding.pollError.setVisibility(showError ? View.VISIBLE : View.GONE);
-        binding.pollEmpty.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
+        binding.pollEmptyScroll.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
         binding.pollNextPageProgress.setVisibility(
                 state.isLoadingMore() ? View.VISIBLE : View.GONE);
-        binding.pollAdd.setVisibility(
-                viewModel.isGroup() && !blocked ? View.VISIBLE : View.GONE);
+        boolean canAdd = viewModel.isGroup() && !blocked;
+        binding.pollAdd.setVisibility(canAdd && !showEmpty ? View.VISIBLE : View.GONE);
         if (showError) {
             binding.pollError.setMessage(getString(PollText.loadError(loadError)));
             binding.pollError.setOnRetry(BoardListRenderRules.offersRetry(loadError)
@@ -166,6 +166,11 @@ public final class PollFragment extends Fragment {
         if (showEmpty) {
             binding.pollEmpty.setTitle(getString(R.string.poll_empty));
             binding.pollEmpty.setMessage(getString(R.string.poll_empty_hint));
+            if (canAdd) {
+                binding.pollEmpty.setAction(R.string.poll_add, this::openCreateSheet);
+            } else {
+                binding.pollEmpty.clearAction();
+            }
         }
 
         PollRepository.Failure refreshError = state.getRefreshError();

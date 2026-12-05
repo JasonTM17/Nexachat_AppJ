@@ -6,18 +6,41 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.48] - 2026-12-05
+
+See [the release notes](docs/release-notes/v1.2.48.md).
+
+## [1.2.47] - 2026-12-05
+
+See [the release notes](docs/release-notes/v1.2.47.md).
+
 ### Fixed
 
+- AI summary, Ask and translation re-check the requester's current access, block
+  edges and source permissions before reusing cached context; peer-suppressed
+  messages no longer reach AI surfaces.
+- Google sign-in requires a valid token expiry and re-checks the active identity;
+  session refresh is fenced by the active session.
+- Admin proxy CSP and the Ask API contract are aligned.
+- Android and desktop show clearer recovery states: the desktop app recovers from
+  renderer crashes, and its offline page follows the system light or dark theme.
 - The download page opens NexaChat Web App from its primary action on iPhone
   and iPad.
 - Social sign-up tabs work with arrow keys. Switching languages keeps the
   current form draft and preserves shared links.
+- Social sign-in errors are translated instead of showing raw message keys, and
+  the Notes panel no longer blanks when a label is missing.
 - Android leaves rejected messages available for an explicit retry and waits
   for a WebSocket response before attempting fallback delivery.
 - Android requests session revocation before clearing local credentials on
   sign-out.
 - Android Feed can render the first reaction without closing, and Short
   videos honor a reverse swipe while the next clip is loading.
+- Android containers no longer announce a generic description over their
+  children, and the app appears in the system per-app language settings (en/vi).
+- Android settings rows keep a single-line title and value at large text sizes.
+- Render auto-deploy is disabled and the service health check uses readiness;
+  the keep-warm workflow pings readiness through the public domain.
 
 ## [1.2.46] - 2026-12-03
 

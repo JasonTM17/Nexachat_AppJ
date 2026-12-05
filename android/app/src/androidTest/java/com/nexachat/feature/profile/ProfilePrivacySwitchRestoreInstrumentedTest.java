@@ -6,11 +6,13 @@ import static org.junit.Assert.assertTrue;
 import static org.junit.Assert.fail;
 
 import android.accessibilityservice.AccessibilityService;
+import android.accessibilityservice.AccessibilityServiceInfo;
 import android.app.UiAutomation;
 import android.content.Context;
 import android.os.SystemClock;
 import android.view.View;
 import android.view.accessibility.AccessibilityNodeInfo;
+import android.view.accessibility.AccessibilityWindowInfo;
 import android.widget.CompoundButton;
 import androidx.fragment.app.Fragment;
 import androidx.navigation.fragment.NavHostFragment;
@@ -19,6 +21,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.MainActivity;
 import com.nexachat.R;
+import com.nexachat.core.network.SessionEvents;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.summary.AiConsentApi;
 import com.nexachat.summary.AiConsentRepository;
@@ -31,6 +34,7 @@ import java.lang.reflect.Field;
 import java.util.List;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.BooleanSupplier;
 import okhttp3.MediaType;
@@ -124,8 +128,10 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
                     presenceBefore + 1, pendingPrivacyWrites(scenario, profile));
 
             int seenBefore = pendingPrivacyWrites(scenario, profile);
-            clickRow(scenario, profile, R.id.showSeenRow);
-            assertEquals("One seen toggle queues exactly one write",
+            scenario.onActivity(activity -> assertTrue("Accessibility click was not handled",
+                    profile.requireView().findViewById(R.id.showSeen).performAccessibilityAction(
+                            AccessibilityNodeInfo.ACTION_CLICK, null)));
+            assertEquals("One accessibility toggle queues exactly one write",
                     seenBefore + 1, pendingPrivacyWrites(scenario, profile));
 
             long consentBefore = consentGenerations(scenario, profile);
@@ -133,12 +139,42 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
             assertEquals("Disabling consent issues exactly one consent update",
                     consentBefore + 1, consentGenerations(scenario, profile));
             awaitSwitchState(scenario, profile, R.id.aiSummaryConsent, false);
+            await("disabling consent did not complete",
+                    () -> readField(fixtureRepository, "activeCall") == null, SETTLE_MS);
 
             clickRow(scenario, profile, R.id.aiConsentRow);
             assertConsentDialogShown();
             dismissConsentDialog();
             assertEquals("Dismissing the consent prompt writes nothing",
                     consentBefore + 1, consentGenerations(scenario, profile));
+        }
+    }
+
+    @Test
+    public void replacementSessionDismissesTheOldViewsConsentDialog() {
+        try (ActivityScenario<MainActivity> scenario = ActivityScenario.launch(MainActivity.class)) {
+            ProfileFragment profile = openProfile(scenario);
+            seedRepositoryState(scenario, profile);
+            awaitSwitchStates(scenario, profile, true);
+            clickRow(scenario, profile, R.id.aiConsentRow);
+            awaitSwitchState(scenario, profile, R.id.aiSummaryConsent, false);
+            await("disabling consent did not complete",
+                    () -> readField(fixtureRepository, "activeCall") == null, SETTLE_MS);
+            clickRow(scenario, profile, R.id.aiConsentRow);
+            assertConsentDialogShown();
+
+            scenario.onActivity(activity -> {
+                Object refresher = readField(activity.getApplicationContext(), "tokenRefresher");
+                SessionEvents events = readField(refresher, "sessionEvents");
+                events.emitSessionAvailable();
+            });
+            await("replacement did not dismiss the earlier consent prompt",
+                    () -> !consentDialogShowing(), SETTLE_MS);
+            long replacementGeneration = consentGenerations(scenario, profile);
+            clickRow(scenario, profile, R.id.aiConsentRow);
+            assertNoConsentDialog();
+            assertEquals("Old view must not start a consent request in the replacement session",
+                    replacementGeneration, consentGenerations(scenario, profile));
         }
     }
 
@@ -206,10 +242,10 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
             fixtureRepository = consentRepository(fragment);
             originalConsentApi = readField(fixtureRepository, "api");
             setConsentApi(fixtureRepository, consentFixture);
-            fixtureRepository.refresh();
+            fixtureRepository.refresh(fixtureRepository.currentSession());
             SettingsRepository settings = settingsRepository(fragment);
-            processor(settings, "mutableShowPresence").onNext(Boolean.TRUE);
-            processor(settings, "mutableShowSeen").onNext(Boolean.TRUE);
+            processor(readField(settings, "presence"), "value").onNext(Boolean.TRUE);
+            processor(readField(settings, "seen"), "value").onNext(Boolean.TRUE);
         });
     }
 
@@ -254,8 +290,10 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
     private static long consentGenerations(
             ActivityScenario<MainActivity> scenario, ProfileFragment fragment) {
         AtomicReference<Long> generations = new AtomicReference<>();
-        scenario.onActivity(activity -> generations.set(
-                readLongField(consentRepository(fragment), "generation")));
+        scenario.onActivity(activity -> {
+            AtomicLong generation = readField(consentRepository(fragment), "generation");
+            generations.set(generation.get());
+        });
         return generations.get();
     }
 
@@ -313,16 +351,46 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
     }
 
     private static boolean consentDialogShowing() {
-        AccessibilityNodeInfo root = uiAutomation().getRootInActiveWindow();
+        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
+        String title = context.getString(R.string.dialog_ai_consent_title);
+        UiAutomation automation = uiAutomation();
+        AccessibilityServiceInfo service = automation.getServiceInfo();
+        if ((service.flags & AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS) == 0) {
+            service.flags |= AccessibilityServiceInfo.FLAG_RETRIEVE_INTERACTIVE_WINDOWS;
+            automation.setServiceInfo(service);
+        }
+        for (AccessibilityWindowInfo window : automation.getWindows()) {
+            if (window.getType() == AccessibilityWindowInfo.TYPE_APPLICATION
+                    && windowHasDialogTitle(window.getRoot(), title, context.getPackageName())) {
+                return true;
+            }
+        }
+        return windowHasDialogTitle(automation.getRootInActiveWindow(), title, context.getPackageName());
+    }
+
+    private static boolean windowHasDialogTitle(AccessibilityNodeInfo root, String title, String packageName) {
         if (root == null) {
             return false;
         }
-        Context context = InstrumentationRegistry.getInstrumentation().getTargetContext();
-        List<AccessibilityNodeInfo> matches = root.findAccessibilityNodeInfosByText(
-                context.getString(R.string.dialog_ai_consent_title));
-        boolean found = matches != null && !matches.isEmpty();
-        root.recycle();
-        return found;
+        try {
+            CharSequence owner = root.getPackageName();
+            if (owner == null || !packageName.contentEquals(owner)) {
+                return false;
+            }
+            List<AccessibilityNodeInfo> matches = root.findAccessibilityNodeInfosByText(title);
+            if (matches == null) {
+                return false;
+            }
+            boolean found = false;
+            for (AccessibilityNodeInfo match : matches) {
+                found |= match.isVisibleToUser() && match.getText() != null
+                        && title.contentEquals(match.getText());
+                match.recycle();
+            }
+            return found;
+        } finally {
+            root.recycle();
+        }
     }
 
     private static UiAutomation uiAutomation() {
@@ -349,16 +417,6 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
             Field field = findField(target.getClass(), name);
             field.setAccessible(true);
             return (T) field.get(target);
-        } catch (ReflectiveOperationException failure) {
-            throw new AssertionError(failure);
-        }
-    }
-
-    private static long readLongField(Object target, String name) {
-        try {
-            Field field = findField(target.getClass(), name);
-            field.setAccessible(true);
-            return field.getLong(target);
         } catch (ReflectiveOperationException failure) {
             throw new AssertionError(failure);
         }

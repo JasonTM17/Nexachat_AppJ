@@ -297,24 +297,22 @@ class AskServiceStampedeTest {
     }
 
     @Test
-    void distinctQuestionsAndFollowupHistoriesDoNotJoin() throws Exception {
-        CountDownLatch entered = new CountDownLatch(3);
+    void distinctQuestionsStaySeparateWithLegacyInput() throws Exception {
+        CountDownLatch entered = new CountDownLatch(2);
         CountDownLatch release = new CountDownLatch(1);
         answerWith(release, entered);
         List<Future<AskResponse>> asks = List.of(
                 executor.submit(() -> service.ask(conversationId, userId, request(SummaryLanguage.EN))),
                 executor.submit(() -> service.ask(conversationId, userId,
-                        new AskRequest("Summarize the release decisions and review timing?", SummaryLanguage.EN))),
-                executor.submit(() -> service.ask(conversationId, userId,
-                        new AskRequest(QUESTION, SummaryLanguage.EN,
+                        new AskRequest("Summarize the release decisions and review timing?", SummaryLanguage.EN,
                                 List.of(new AskPriorTurn("What was the plan?", "March migration."))))));
         try {
             assertThat(entered.await(WAIT_SECONDS, TimeUnit.SECONDS)).isTrue();
         } finally {
             release.countDown();
         }
-        assertThat(collect(asks)).hasSize(3);
-        assertThat(answerProviderCalls.get()).isEqualTo(3);
+        assertThat(collect(asks)).hasSize(2);
+        assertThat(answerProviderCalls.get()).isEqualTo(2);
     }
 
     @Test

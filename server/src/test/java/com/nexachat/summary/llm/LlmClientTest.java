@@ -8,6 +8,9 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -16,6 +19,10 @@ import java.nio.charset.StandardCharsets;
 import java.time.Instant;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutionException;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -23,6 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@ExtendWith(OutputCaptureExtension.class)
 class LlmClientTest {
 
     private HttpServer server;
@@ -77,6 +85,51 @@ class LlmClientTest {
     }
 
     @Test
+    void retriesOneServerErrorOnlyAfterABoundedBackoff() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        startServer(exchange -> {
+            if (requests.incrementAndGet() == 1) {
+                respond(exchange, 500, "ignored");
+            } else {
+                respond(exchange, 200, response("{\"ok\":true}"));
+            }
+        });
+        client = new LlmClient(properties(5_000), new ObjectMapper());
+
+        long startedAt = System.nanoTime();
+        assertThat(client.complete(prompt())).isEqualTo("{\"ok\":true}");
+        long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L;
+
+        assertThat(requests).hasValue(2);
+        // The retry waits out the backoff instead of hammering the provider
+        // immediately; the lower bound is safe because Thread.sleep never
+        // returns early, and CI slowness only increases the elapsed time.
+        assertThat(elapsedMs).isGreaterThanOrEqualTo(200);
+    }
+
+    @Test
+    void skipsTheServerErrorRetryWhenTheDeadlineLeavesNoRoomForBackoff() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        startServer(exchange -> {
+            requests.incrementAndGet();
+            try {
+                // Consume almost the whole budget so the 5xx arrives with no
+                // room left for the backoff plus a second request.
+                Thread.sleep(350);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            respond(exchange, 503, "ignored");
+        });
+        client = new LlmClient(properties(400), new ObjectMapper());
+
+        assertThatThrownBy(() -> client.complete(prompt()))
+                .isInstanceOf(SummaryProviderException.class)
+                .extracting("fallbackReason").isEqualTo(SummaryFallbackReason.LLM_TIMEOUT);
+        assertThat(requests).hasValue(1);
+    }
+
+    @Test
     void consentRevokedDuringFirstResponseBlocksRetryAndFallback() throws Exception {
         AtomicBoolean consented = new AtomicBoolean(true);
         AtomicInteger requests = new AtomicInteger();
@@ -101,6 +154,28 @@ class LlmClientTest {
     }
 
     @Test
+    void slowPermissionCheckConsumesTheOutboundTimeBudget() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        startServer(exchange -> {
+            requests.incrementAndGet();
+            respond(exchange, 200, response("{\"ok\":true}"));
+        });
+        client = new LlmClient(properties(500), new ObjectMapper());
+
+        assertThatThrownBy(() -> client.completeWithTarget(prompt(), client.cloudTarget(), () -> {
+            try {
+                Thread.sleep(650);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                throw new AssertionError(interrupted);
+            }
+            return true;
+        })).isInstanceOf(SummaryProviderException.class)
+                .extracting("fallbackReason").isEqualTo(SummaryFallbackReason.LLM_TIMEOUT);
+        assertThat(requests).hasValue(0);
+    }
+
+    @Test
     void doesNotRetryClientErrors() throws Exception {
         AtomicInteger requests = new AtomicInteger();
         startServer(exchange -> {
@@ -120,7 +195,7 @@ class LlmClientTest {
     }
 
     @Test
-    void boundsResponseBodyAndMapsSlowServerToTimeoutWithoutLeakingSecrets() throws Exception {
+    void boundsResponseBodyAndMapsSlowServerToTimeoutWithoutLeakingSecrets(CapturedOutput output) throws Exception {
         startServer(exchange -> respond(exchange, 200, response("x".repeat(256 * 1024 + 1))));
         client = new LlmClient(properties(5_000), new ObjectMapper());
         assertBadOutput(() -> client.complete(prompt()));
@@ -143,6 +218,73 @@ class LlmClientTest {
         assertThatThrownBy(() -> client.complete(prompt()))
                 .isInstanceOf(SummaryProviderException.class)
                 .extracting("fallbackReason").isEqualTo(SummaryFallbackReason.LLM_TIMEOUT);
+        assertThat(output.getAll()).contains("tier=PRIMARY kind=body_too_large", "tier=PRIMARY kind=response_timeout")
+                .doesNotContain("test-only-key", "test-model", "user prompt", "127.0.0.1");
+    }
+
+    @Test
+    void mapsAResponseBodyHeldPastTheDeadlineToTimeout() throws Exception {
+        assertHeldBodyOutcome(200, 1_000, SummaryFallbackReason.LLM_TIMEOUT);
+    }
+
+    @Test
+    void readsRateLimitedStatusWithoutWaitingForTheErrorBody() throws Exception {
+        assertHeldBodyOutcome(429, 5_000, SummaryFallbackReason.LLM_HTTP_ERROR);
+    }
+
+    @Test
+    void restoresInterruptWhenInterruptedWhileWaitingForResponseBody() throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch releaseBody = new CountDownLatch(1);
+        startServer(exchange -> holdBody(exchange, 200, started, releaseBody));
+        client = new LlmClient(properties(10_000), new ObjectMapper());
+
+        AtomicReference<SummaryFallbackReason> reason = new AtomicReference<>();
+        AtomicBoolean interrupted = new AtomicBoolean();
+        Thread caller = Thread.ofVirtual().start(() -> {
+            try {
+                client.complete(prompt());
+            } catch (SummaryProviderException failure) {
+                reason.set(failure.fallbackReason());
+                interrupted.set(Thread.currentThread().isInterrupted());
+            }
+        });
+        try {
+            assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+            caller.interrupt();
+            caller.join(3_000);
+            assertThat(caller.isAlive()).isFalse();
+            assertThat(reason.get()).isEqualTo(SummaryFallbackReason.LLM_TIMEOUT);
+            assertThat(interrupted).isTrue();
+        } finally {
+            releaseBody.countDown();
+            caller.join(3_000);
+        }
+    }
+
+    @Test
+    void interruptedCallerDoesNotDispatchARequest() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        AtomicBoolean dispatched = new AtomicBoolean();
+        startServer(exchange -> {
+            requests.incrementAndGet();
+            respond(exchange, 200, response("{\"ok\":true}"));
+        });
+        client = new LlmClient(properties(5_000), new ObjectMapper());
+        var target = client.cloudTarget();
+
+        Thread.currentThread().interrupt();
+        try {
+            assertThatThrownBy(() -> client.completeTextWithTargetResult(
+                    "system prompt", "user prompt", target, () -> true, () -> dispatched.set(true)))
+                    .isInstanceOf(SummaryProviderException.class)
+                    .extracting("fallbackReason").isEqualTo(SummaryFallbackReason.LLM_TIMEOUT);
+            assertThat(Thread.currentThread().isInterrupted()).isTrue();
+        } finally {
+            Thread.interrupted();
+        }
+        assertThat(dispatched).isFalse();
+        assertThat(requests).hasValue(0);
     }
 
     @Test
@@ -161,12 +303,59 @@ class LlmClientTest {
     }
 
     @Test
-    void malformedContentMapsToBadOutput() throws Exception {
+    void malformedContentMapsToBadOutput(CapturedOutput output) throws Exception {
         startServer(exchange -> respond(exchange, 200,
                 "{\"choices\":[{\"message\":{\"content\":42}}]}"));
         client = new LlmClient(properties(5_000), new ObjectMapper());
 
         assertBadOutput(() -> client.complete(prompt()));
+        assertThat(output.getAll()).contains("tier=PRIMARY kind=missing_content");
+    }
+
+    @Test
+    void reportsMalformedEnvelopeWithoutLoggingBody(CapturedOutput output) throws Exception {
+        startServer(exchange -> respond(exchange, 200, "{\"choices\":[fixture-private-body"));
+        client = new LlmClient(properties(5_000), new ObjectMapper());
+
+        assertBadOutput(() -> client.complete(prompt()));
+        assertThat(output.getAll()).contains("tier=PRIMARY kind=envelope_json")
+                .doesNotContain("fixture-private-body", "JsonParseException");
+    }
+
+    @Test
+    void reportsRequestSetupFailureWithoutLoggingEndpointOrException(CapturedOutput output) {
+        client = new LlmClient(new LlmProperties(), new ObjectMapper());
+        var invalid = new LlmClient.TargetConfig(URI.create("fixture-relative-uri"), "fixture-key", "fixture-model",
+                5_000, 128);
+
+        assertThatThrownBy(() -> client.completeWithTarget(prompt(), invalid))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(output.getAll()).contains("tier=UNSPECIFIED kind=request_setup")
+                .doesNotContain("fixture-relative-uri", "fixture-key", "fixture-model", "IllegalArgumentException");
+    }
+
+    @Test
+    void distinguishesPrimaryAndFallbackHttpFailuresWithoutLoggingRequestData(CapturedOutput output) throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        startServer(exchange -> respond(exchange, requests.incrementAndGet() == 1 ? 429 : 403,
+                "fixture-private-provider-body"));
+        LlmProperties primary = properties(5_000);
+        LlmFallbackProperties fallback = new LlmFallbackProperties();
+        fallback.setEnabled(true);
+        fallback.setApiKey("fixture-fallback-key");
+        fallback.setModel("fixture-fallback-model");
+        fallback.setBaseUrl(primary.getBaseUrl());
+        client = new LlmClient(primary, fallback, new ObjectMapper());
+
+        assertThatThrownBy(() -> client.completeWithFallback(prompt(), client.cloudTarget(), client.fallbackTarget()))
+                .isInstanceOfSatisfying(SummaryProviderException.class, exception -> {
+                    assertThat(exception.fallbackReason()).isEqualTo(SummaryFallbackReason.LLM_HTTP_ERROR);
+                    assertThat(exception.isRetryable()).isFalse();
+                });
+        assertThat(requests).hasValue(2);
+        assertThat(output.getAll()).contains("tier=PRIMARY kind=http_status status=429", "tier=FALLBACK kind=http_status status=403")
+                .doesNotContain("fixture-private-provider-body", "fixture-fallback-key", "fixture-fallback-model",
+                        "test-only-key", "test-model", "user prompt", "127.0.0.1");
     }
 
     @Test
@@ -188,6 +377,46 @@ class LlmClientTest {
         server = HttpServer.create(new InetSocketAddress("127.0.0.1", 0), 0);
         server.createContext("/chat/completions", exchange -> handler.handle(exchange));
         server.start();
+    }
+
+    private void assertHeldBodyOutcome(int status, int timeoutMs, SummaryFallbackReason reason) throws Exception {
+        CountDownLatch started = new CountDownLatch(1);
+        CountDownLatch releaseBody = new CountDownLatch(1);
+        startServer(exchange -> holdBody(exchange, status, started, releaseBody));
+        client = new LlmClient(properties(timeoutMs), new ObjectMapper());
+
+        try (var executor = Executors.newVirtualThreadPerTaskExecutor()) {
+            try {
+                var completion = executor.submit(() -> client.complete(prompt()));
+                assertThat(started.await(5, TimeUnit.SECONDS)).isTrue();
+                assertThatThrownBy(() -> completion.get(3, TimeUnit.SECONDS))
+                        .isInstanceOf(ExecutionException.class)
+                        .hasCauseInstanceOf(SummaryProviderException.class)
+                        .satisfies(error -> assertThat(((SummaryProviderException) error.getCause()).fallbackReason())
+                                .isEqualTo(reason));
+            } finally {
+                releaseBody.countDown();
+            }
+        }
+    }
+
+    private static void holdBody(HttpExchange exchange, int status, CountDownLatch started, CountDownLatch releaseBody)
+            throws IOException {
+        byte[] bytes = response("{\"ok\":true}").getBytes(StandardCharsets.UTF_8);
+        try (exchange) {
+            exchange.getRequestBody().readAllBytes();
+            exchange.getResponseHeaders().set("Content-Type", "application/json");
+            exchange.sendResponseHeaders(status, bytes.length);
+            var body = exchange.getResponseBody();
+            body.write(bytes, 0, 1);
+            body.flush();
+            started.countDown();
+            if (releaseBody.await(8, TimeUnit.SECONDS)) {
+                body.write(bytes, 1, bytes.length - 1);
+            }
+        } catch (InterruptedException exception) {
+            Thread.currentThread().interrupt();
+        }
     }
 
     private LlmProperties properties(int timeoutMs) {

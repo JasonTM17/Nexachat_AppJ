@@ -281,8 +281,13 @@
     <string name="contact_invalid_phone">Liên hệ này không có số điện thoại hợp lệ</string>
     <string name="media_attachment">Đính kèm</string>
     <string name="error_attachment_open">Không có ứng dụng mở được tệp này</string>
-    <string name="error_attachment_too_large">Tệp vượt quá giới hạn 25 MB</string>
-    <string name="error_attachment_mime_not_allowed">Loại tệp này không được hỗ trợ</string>
+    <string name="error_attachment_too_large">Tệp vượt quá 25 MB. Hãy chọn tệp nhỏ hơn.</string>
+    <string name="error_staged_attachment_too_large">Tệp quá lớn. Hãy chọn tệp nhỏ hơn.</string>
+    <string name="action_unsent_attachment_options">Mở tùy chọn tệp chưa gửi</string>
+    <string name="action_discard_unsent_attachment">Bỏ tệp chưa gửi</string>
+    <string name="action_discard_unsent_attachment_desc">Bỏ mục này khỏi cuộc trò chuyện</string>
+    <string name="dialog_discard_unsent_attachment_body">Chỉ bỏ mục chưa gửi khỏi cuộc trò chuyện này. Tệp gốc vẫn còn trên thiết bị.</string>
+    <string name="error_attachment_mime_not_allowed">Định dạng tệp này chưa được hỗ trợ. Hãy chọn tệp khác.</string>
 
     <!-- Group -->
     <string name="group_create_title">Nhóm mới</string>
@@ -396,6 +401,10 @@
     <string name="chat_color_slate">Xám xanh</string>
     <string name="privacy_show_presence">Hiện trạng thái hoạt động</string>
     <string name="privacy_show_seen">Hiện trạng thái đã xem</string>
+    <string name="privacy_setting_saving">Đang lưu…</string>
+    <string name="privacy_setting_save_failed">Lưu thất bại. Hãy thử lại.</string>
+    <string name="privacy_retry_presence">Thử lưu lại trạng thái hoạt động</string>
+    <string name="privacy_retry_seen">Thử lưu lại trạng thái đã xem</string>
     <string name="cd_show_seen">Hiện trạng thái đã xem</string>
 
     <!-- Voice Recording -->
@@ -440,14 +449,14 @@
     <string name="ask_retry">Thử lại</string>
     <string name="ask_close_accessibility">Đóng hỏi đáp</string>
     <string name="ask_loading">Đang tìm câu trả lời…</string>
-    <string name="ask_not_found">Chưa tìm thấy câu trả lời trong cuộc trò chuyện này. Hãy hỏi cụ thể hơn.</string>
+    <string name="ask_not_found">Chưa tìm thấy tin nhắn có đủ thông tin để trả lời. Thử thêm tên người, chủ đề hoặc thời điểm.</string>
     <string name="ask_error_generic">Chưa trả lời được. Hãy thử lại.</string>
     <string name="ask_error_offline">Không có kết nối. Hãy kiểm tra mạng và thử lại.</string>
     <string name="ask_e2ee_unavailable">Hỏi đáp AI không khả dụng trong trò chuyện được mã hóa.</string>
     <string name="ask_chat_unavailable">Cuộc trò chuyện không còn khả dụng.</string>
     <string name="ask_invalid_question">Nhập câu hỏi từ 1 đến 500 ký tự.</string>
     <string name="ask_consent_title">Bật AI để trả lời?</string>
-    <string name="ask_consent_message">Nội dung tin nhắn sẽ được ẩn danh hóa và lược bỏ thông tin nhạy cảm trước khi gửi đến dịch vụ AI bên ngoài. Bạn có muốn bật trả lời bằng AI không?</string>
+    <string name="ask_consent_message">NexaChat có thể gửi câu hỏi của bạn, các lượt hỏi đáp gần đây đã được xác minh và trích đoạn tin nhắn được phép sử dụng tới dịch vụ AI bên ngoài. NexaChat che một số thông tin như email và số điện thoại trước khi gửi.</string>
     <string name="ask_consent_required">Hãy bật quyền dùng AI để trả lời câu hỏi.</string>
     <string name="ask_rate_limited">Bạn hỏi quá nhanh. Hãy thử lại sau.</string>
     <plurals name="ask_rate_limited_retry">
@@ -458,7 +467,11 @@
     <string name="ask_citations_label">Nguồn</string>
     <string name="ask_citation_label">Nguồn %1$s · %2$s</string>
     <string name="ask_citation_accessibility">Nguồn %1$s. Mở tin nhắn: %2$s</string>
-    <string name="ask_source_unavailable">Tin nhắn nguồn không còn khả dụng. Lượt hỏi đáp của bạn vẫn được giữ.</string>
+    <string name="ask_source_unavailable">Tin nhắn nguồn không còn khả dụng.</string>
+    <string name="ask_history_checking">Đang xác minh câu trả lời trước…</string>
+    <string name="ask_history_check_failed">Chưa xác minh được câu trả lời trước. Bạn có thể thử lại hoặc đặt câu hỏi mới.</string>
+    <string name="ask_history_unavailable">Các câu trả lời trước không còn khả dụng.</string>
+    <string name="ask_history_retry">Thử xác minh lại</string>
     <string name="ask_source_load_failed">Không mở được tin nhắn nguồn. Hãy thử lại.</string>
     <string name="ask_context_omitted">Một số tin nhắn trong trò chuyện này đã không được đưa vào.</string>
     <string name="mention_all_picker">@all · Mọi người</string>
@@ -712,15 +725,15 @@
     <string name="action_forgot_password">Quên mật khẩu?</string>
     <string name="forgot_password_title">Đặt lại mật khẩu</string>
     <string name="forgot_password_send_code">Gửi mã</string>
-    <string name="forgot_password_neutral_sent">Nếu tài khoản này có email khôi phục đã xác minh, chúng tôi đã gửi mã</string>
+    <string name="forgot_password_neutral_sent">Nếu tài khoản có email đã xác minh, hãy kiểm tra hộp thư để lấy mã mới nhất.</string>
     <string name="forgot_password_code_label">Mã xác minh</string>
     <string name="forgot_password_submit">Đặt lại mật khẩu</string>
     <string name="forgot_password_resend">Gửi lại mã</string>
     <string name="forgot_password_resend_countdown">Gửi lại mã (%1$d)</string>
-    <string name="forgot_password_code_invalid">Mã không đúng hoặc đã hết hạn</string>
+    <string name="forgot_password_code_invalid">Hãy kiểm tra mã 6 chữ số hoặc yêu cầu mã mới.</string>
     <string name="forgot_password_changed">Đã đổi mật khẩu. Hãy đăng nhập lại.</string>
     <string name="forgot_password_password_too_long">Mật khẩu tối đa 72 byte</string>
-    <string name="forgot_password_change_phone">Đổi</string>
+    <string name="forgot_password_change_phone">Đổi email hoặc số điện thoại</string>
     <string name="auth_password_policy_hint">Tối thiểu 8 ký tự, tối đa 72 byte</string>
     <string name="cd_forgot_phone">Email hoặc số điện thoại để đặt lại mật khẩu</string>
     <string name="cd_forgot_change_identifier">Đổi email hoặc số điện thoại</string>

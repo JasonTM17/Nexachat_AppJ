@@ -1,0 +1,242 @@
+name: NexaChat Server Ops Audit
+on:
+  push:
+    branches: [audit/server-ops-20261204]
+permissions:
+  contents: read
+concurrency:
+  group: nexa-server-ops-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  runtime:
+    name: Render-sized A/B/A workload
+    runs-on: ubuntu-24.04
+    timeout-minutes: 105
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Build one immutable image and run isolated comparison
+        shell: bash
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/nexa-ops"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source-sha.txt"
+          python3 -m venv "$RUNNER_TEMP/ops-venv"
+          source "$RUNNER_TEMP/ops-venv/bin/activate"
+          pip install websocket-client==1.8.0
+          docker build -t nexa-ops:"$GITHUB_SHA" server 2>&1 | tee "$out/build.log"
+          image=$(docker image inspect --format '{{.Id}}' nexa-ops:"$GITHUB_SHA")
+          printf '%s\n' "$image" > "$out/image-id.txt"
+          java_opts=$(python -c 'import sys; from pathlib import Path; sys.path.insert(0,"tools/e2e/perf"); from reconnect_workload import render_java_opts; print(render_java_opts(Path("render.yaml")))')
+          net=nexa-ops-${GITHUB_RUN_ID}
+          app=$net-app
+          db=$net-db
+          docker network create "$net"
+          cleanup() {
+            docker rm -f -v "$app" "$db" >/dev/null 2>&1 || true
+          }
+          trap 'cleanup; docker network rm "$net" >/dev/null 2>&1 || true' EXIT
+          run_variant() (
+            set -euo pipefail
+            variant=$1
+            threads=$2
+            dest="$out/$variant"
+            mkdir -p "$dest"
+            trap 'docker logs "$app" > "$dest/server.log" 2>&1 || true; docker logs "$db" > "$dest/postgres.log" 2>&1 || true; cleanup' EXIT
+            cleanup
+            docker run -d --name "$db" --network "$net" --network-alias db \
+              -e POSTGRES_USER=nexachat -e POSTGRES_PASSWORD=isolated-ci-only \
+              -e POSTGRES_DB=nexachat_l1 \
+              postgres:16-alpine@sha256:ac838714b7d794185a866e5a6b479b954e7d8a070568aa0acac6fe07c3070bf5
+            for _ in $(seq 1 90); do
+              if docker exec "$db" pg_isready -U nexachat -d nexachat_l1 -h localhost >/dev/null; then break; fi
+              sleep 2
+            done
+            docker exec "$db" pg_isready -U nexachat -d nexachat_l1 -h localhost
+            docker run -d --name "$app" --network "$net" --cpus=0.1 --memory=512m --memory-swap=512m \
+              -p 127.0.0.1:18093:8080 \
+              -e JAVA_OPTS="$java_opts" -e SPRING_PROFILES_ACTIVE=prod,render,json-logs \
+              -e SERVER_TOMCAT_THREADS_MAX="$threads" \
+              -e DATABASE_URL=jdbc:postgresql://db:5432/nexachat_l1 \
+              -e DATABASE_USER=nexachat -e DATABASE_PASSWORD=isolated-ci-only \
+              -e JWT_SECRET=isolated-ci-only-0000000000000000000000000000000000000000000000 \
+              -e NEXACHAT_REFRESH_REPLAY_KEY=BwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwcHBwc= \
+              -e STORAGE_ROOT=/app/data/uploads -e NEXACHAT_STORAGE_PROVIDER=local \
+              -e NEXACHAT_SUMMARY_LLM_ENABLED=false -e NEXACHAT_SUMMARY_LOCAL_LLM_ENABLED=false \
+              -e FCM_ENABLED=false "$image"
+            docker inspect --format 'CPU={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}} swap={{.HostConfig.MemorySwap}} image={{.Image}}' "$app" > "$dest/container-limits.txt"
+            printf 'http_threads_max=%s\nhikari_max=5\n' "$threads" > "$dest/variant.txt"
+            start=$(date +%s)
+            for _ in $(seq 1 240); do
+              if curl --max-time 3 -fsS http://127.0.0.1:18093/actuator/health/readiness > "$dest/readiness.json"; then break; fi
+              if [[ $(docker inspect --format '{{.State.Running}}' "$app") != true ]]; then exit 1; fi
+              sleep 2
+            done
+            curl --max-time 5 -fsS http://127.0.0.1:18093/actuator/health/readiness > "$dest/readiness.json"
+            echo "$(($(date +%s)-start))" > "$dest/startup-seconds.txt"
+            docker exec -i "$db" psql -U nexachat -d nexachat_l1 -v ON_ERROR_STOP=1 < demo/seed.sql > "$dest/seed.log"
+            # Real maintained reconnect oracle (30 groups, gap paging, 5 reconnects, DB exactly-once).
+            set +e
+            timeout 25m python tools/e2e/perf/reconnect_workload.py --app-container "$app" --db-container "$db" --db-name nexachat_l1 --evidence-dir "$dest" 2>&1 | tee "$dest/workload.log"
+            rc=${PIPESTATUS[0]}
+            set -e
+            echo "$rc" > "$dest/reconnect-exit.txt"
+            # A bounded burst on a real authenticated inbox after the SAME fixture.
+            # 24 requests in each phase, no retries or discarded errors.
+            if [[ "$rc" == 0 ]]; then
+              DEST="$dest" python - <<'PY'
+          import concurrent.futures as cf, json, math, os, pathlib, sys, time
+          sys.path.insert(0, "tools/e2e/perf")
+          from reconnect_workload import Client, login_local
+          c = Client("http://127.0.0.1:18093", timeout=30)
+          tokens = [login_local(c, f"+8490000000{i}")["accessToken"] for i in (1,2,3)]
+          def call(i):
+              start = time.perf_counter()
+              try:
+                  r = c.get("/api/v1/conversations", token=tokens[i%3], params={"limit":50})
+                  status = r.status
+                  valid = status == 200 and isinstance(r.json(),list)
+              except Exception:
+                  status, valid = "transport_error", False
+              return {"ms":round((time.perf_counter()-start)*1000,2),"status":status,"valid":valid}
+          phases = []
+          for workers in (1,8,24):
+              start = time.perf_counter()
+              with cf.ThreadPoolExecutor(max_workers=workers) as pool:
+                  samples = list(pool.map(call, range(24)))
+              duration = time.perf_counter()-start
+              latencies = sorted(s["ms"] for s in samples)
+              phases.append({"workers":workers,"samples":samples,"p95_ms":latencies[math.ceil(.95*len(latencies))-1],
+                             "successful":sum(s["valid"] for s in samples),"wall_seconds":duration})
+          pathlib.Path(os.environ["DEST"],"inbox-bursts.json").write_text(json.dumps(phases,indent=2))
+          PY
+            fi
+            return "$rc"
+          )
+          for spec in 'A1 20' 'B 12' 'A2 20'; do
+            read -r v threads <<< "$spec"
+            echo "::group::$v ($threads HTTP threads)"
+            set +e
+            run_variant "$v" "$threads"
+            code=$?
+            set -e
+            mkdir -p "$out/$v"
+            echo "$code" > "$out/$v/variant-exit.txt"
+            echo "::endgroup::"
+          done
+          OUT="$out" python - <<'PY'
+          import json, os, pathlib
+          root=pathlib.Path(os.environ["OUT"])
+          rows=[]
+          for variant in ("A1","B","A2"):
+              d=root/variant
+              files=list(d.glob("workload-*.json"))
+              report=json.loads(files[0].read_text()) if len(files)==1 else {}
+              burst=json.loads((d/"inbox-bursts.json").read_text()) if (d/"inbox-bursts.json").exists() else []
+              rows.append({"variant":variant,"status":report.get("status","NOT_PROVEN"),
+                           "checks":report.get("checks",{}),"sync_p95_ms":report.get("sync_p95_ms"),
+                           "samples":report.get("sync_sample_count"),
+                           "memory":report.get("memory",{}),
+                           "bursts":[{k:v for k,v in phase.items() if k!="samples"} for phase in burst],
+                           "exit":(d/"variant-exit.txt").read_text().strip()})
+          ready=all(r["status"]=="PASS" and r["exit"]=="0" and len(r["bursts"])==3 and all(p["successful"]==24 for p in r["bursts"]) for r in rows)
+          # Candidate only if it beats both controls by >=15% at 24 workers and
+          # no observed sync regression >10% vs the slower control.
+          a,b,c=rows
+          verdict="NOT_PROVEN"
+          if ready:
+              pa,pb,pc=[r["bursts"][-1]["p95_ms"] for r in rows]
+              verdict="CANDIDATE_REVIEW" if pb<=.85*min(pa,pc) and b["sync_p95_ms"]<=1.1*max(a["sync_p95_ms"],c["sync_p95_ms"]) else "KEEP_BASELINE"
+          result={"verdict":verdict,"scope":"Same image, local Postgres/storage, app capped at 0.1CPU/512MiB; not production latency. Small samples. Only HTTP thread maximum changed.","rows":rows}
+          (root/"comparison.json").write_text(json.dumps(result,indent=2))
+          lines=["## "+verdict,"| Variant | Sync p95 ms | Sync n | Inbox 24-worker p95 ms | Existing oracle |","|---|---:|---:|---:|---|"]
+          for r in rows:
+              lines.append(f"| {r['variant']} | {r['sync_p95_ms']} | {r['samples']} | {r['bursts'][-1]['p95_ms'] if r['bursts'] else '-'} | {r['status']} |")
+          with open(os.environ["GITHUB_STEP_SUMMARY"],"a") as f: f.write("\n".join(lines)+"\n")
+          if not ready: raise SystemExit(1)
+          PY
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-ops-runtime-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-ops/
+          retention-days: 7
+          if-no-files-found: warn
+  correctness:
+    name: PostgreSQL correctness / regression
+    runs-on: ubuntu-24.04
+    timeout-minutes: 85
+    services:
+      postgres:
+        image: postgres:16
+        env:
+          POSTGRES_DB: nexachat
+          POSTGRES_USER: nexachat
+          POSTGRES_PASSWORD: nexachat-ci-password
+        ports: ['5432:5432']
+        options: >-
+          --health-cmd "pg_isready -U nexachat -d nexachat"
+          --health-interval 10s --health-timeout 5s --health-retries 5
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Full existing server regression
+        working-directory: server
+        env:
+          IT_DB_URL: jdbc:postgresql://localhost:5432/nexachat
+          IT_DB_USER: nexachat
+          IT_DB_PASSWORD: nexachat-ci-password
+        run: mvn -B verify
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-ops-regression-${{ github.run_id }}
+          path: |
+            server/target/surefire-reports/*.xml
+            server/target/failsafe-reports/*.xml
+          retention-days: 7
+          if-no-files-found: warn
+  map:
+    name: Static hotspot map / guardrail inventory
+    runs-on: ubuntu-24.04
+    timeout-minutes: 10
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Locate actual hot-path calls, tests and existing indexes
+        run: |
+          set -euo pipefail
+          out="$RUNNER_TEMP/nexa-map"
+          mkdir -p "$out"
+          git rev-parse HEAD > "$out/source-sha.txt"
+          git grep -nE 'syncDeltaV2|syncDelta\(|findSyncFence|findSyncRowsAfter|findMaxSeqByConversationId|lockReaction' -- server/src/main/java/com/nexachat/message > "$out/sync.txt"
+          git grep -nE 'find[A-Z]|\.forEach\(|for \(' -- server/src/main/java/com/nexachat/conversation/InboxService.java server/src/main/java/com/nexachat/ws/StompConversationMembershipOutboundInterceptor.java > "$out/inbox-ws.txt"
+          git grep -nE 'corePoolSize|maxPoolSize|queueCapacity|maximum-pool-size|accept-count|max-connections|max-concurrent' -- server/src/main/java/com/nexachat/config/WebSocketConfig.java server/src/main/resources/application-render.yml > "$out/pools.txt"
+          git grep -inE 'create (unique )?index' -- server/src/main/resources/db/migration > "$out/indexes.txt"
+          git ls-files 'server/src/test/*' | grep -E '(Sync|Inbox|Idempotency|Stomp|Perf|RateLimit)' > "$out/guards.txt"
+          cp docs/operations/virtual-threads-evaluation.md "$out/existing-virtual-thread-evaluation.md"
+          cat > "$out/README.md" <<'EOF'
+          # Optimization map (static evidence only)
+          1. HTTP admission: compare 20 versus 12 workers on identical constrained host; do not assume narrower is faster.
+          2. Multi-conversation sync: candidate batching of reads, not of authorization. Preserve membership, cursor fences, lock order, and exactly-once tests.
+          3. Inbox: existing keyset pagination and batch reads; inspect only measured remaining query fanout.
+          4. WebSocket: bound contention; preserve every recipient's authorization, expiry, revoke, block and quote privacy.
+          5. Keep free-tier scheduling and explicit rate limits; do not add services, cache private authorization, or switch on virtual threads without evidence.
+          Files contain exact source line references and test names, not measured per-query timings.
+          EOF
+      - if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-ops-map-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-map/
+          retention-days: 7
+          if-no-files-found: error

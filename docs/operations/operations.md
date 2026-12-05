@@ -47,7 +47,7 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `NEXACHAT_ADMIN_EMAILS` | No (comma-separated verified emails with the same admin access as `NEXACHAT_ADMIN_PHONES`) | Empty | `owner@example.com` |
 | `NEXACHAT_ADMIN_PHONES` | No (comma-separated admin E.164 phones allowed to read `/api/v1/rag/stats`) | Empty | `+84900000001` |
 | `NEXACHAT_MAX_JSON_BODY_BYTES` | No (ceiling for JSON request bodies) | `1048576` (1 MiB) | `1048576` |
-| `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS` | No (TTL for token revocation cutoff cache) | `60` | `60` |
+| `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS` | No (validity cache TTL in seconds, `0` reads current validity from PostgreSQL) | `60` | `0` on a shared primary |
 | `NEXACHAT_TRUSTED_PROXY_CIDRS` | No (comma-separated CIDRs/exact IPs of reverse proxies that may set `X-Forwarded-For`; empty = rate limits always use the socket peer) | Empty | `10.0.0.0/8,172.16.0.0/12` |
 | `NEXACHAT_CLIENT_IP_HEADER` | No (header read for the client address when the peer is a trusted proxy; `X-Forwarded-For` is read right to left) | `X-Forwarded-For` | `CF-Connecting-IP` |
 | `NEXACHAT_AUTH_SIGN_IN_BUDGET_MAX_FAILURES` | No (shared per-account failed-sign-in budget on `/auth/login`; `429 SIGN_IN_LOCKED` when exhausted, reset by a successful sign-in; values below 1 fail startup) | `10` | `10` |
@@ -635,13 +635,17 @@ when two revocations share one timestamp.
 - V49 sets existing accounts to version zero. Pre-upgrade tokens follow the
   previous cutoff rule for version-zero accounts. The first revocation of
   an account also expires every token of that account without a version.
-- The filter caches account validity, version and cutoff per user id in a bounded LRU
-  (`nexachat.security.validity-cache-ttl-seconds`, default 60, capped at the
-  access-token lifetime) so the hot path does no database work; a cache miss
-  falls back to a projection query.
-- Logout, logout-all and password change evict the cached entry, so revocation
-  is immediate on a single node. In a multi-node deployment each node keeps its
-  own cache, so revocation propagates within one TTL.
+- Positive TTL values cache account validity, version, cutoff and role per
+  user in a bounded LRU. The default is 60 seconds and the TTL is capped at
+  the access-token lifetime. Logout, logout-all and password change evict the
+  local entry after commit.
+- With multiple instances, set `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS=0` on
+  every instance and use the same PostgreSQL primary. Each authenticated REST
+  request that starts after revocation commits reads current validity. With a
+  positive TTL, an instance can keep its own cached entry through the TTL.
+  Verify DB capacity and authenticated request latency before scaling out.
+  Older binaries clamp zero to one second, so verify the deployed image on
+  every instance before relying on this setting.
 - After the revocation transaction commits, the local `StompSessionRegistry`
   closes that user's tracked WebSocket sessions. The event is process-local;
   multi-instance deployments do not broadcast the close to other servers.
@@ -1035,9 +1039,9 @@ LAN address printed by the demo script and be on the same network.
 
 ## Upgrade
 
-Back up before replacing the app image. Flyway applies versioned migrations
-through V51 on app startup and they are forward-only: add a new SQL migration; never
-edit one already applied to a database. The full migration list with intent is in
+Back up before replacing the app image. Flyway applies the forward-only versioned
+migrations bundled with the server image on startup. Keep applied SQL intact
+and add a new migration for each schema change. The full migration list with intent is in
 [`docs/architecture/api-contract.md`](../architecture/api-contract.md#migration-history); the migrations after
 V11 introduce:
 
@@ -1087,9 +1091,10 @@ writers together: a pre-V48 writer using `ON CONFLICT (message_id)` cannot run
 against the migrated schema. Once any message carries multiple model rows the
 change is effectively irreversible without deduplication, so rollback is a
 forward fix, not a key shrink.
-Ensure every migration file V1–V20, `V22`, and `V24`–`V51` is present in the
-source tree before rebuilding the dev app container; the image packages the
-server migration resources used by Flyway at startup.
+Before rebuilding the dev app container, verify it packages the
+[versioned migration resources](../../server/src/main/resources/db/migration/)
+from the target revision. The migration history records which version numbers
+are reserved.
 
 #### V29 and V30 migration lock impacts
 

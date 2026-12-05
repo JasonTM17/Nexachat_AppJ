@@ -11,12 +11,123 @@ test('unauthenticated user is redirected to login', async ({ page }) => {
   await expect(page.getByLabel('Password')).toBeVisible();
 });
 
-test('login form submits with Enter and shows an error without backend', async ({ page }) => {
+test('login form submits with Enter and keeps password focus after a network error', async ({ page }) => {
+  await page.route('**/api/v1/auth/login', (route) => route.abort());
+  await page.goto('/login');
+  await page.getByLabel('Email or phone').fill('+84900000000');
+  const password = page.getByLabel('Password');
+  await password.fill('wrong-password');
+  await password.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText('Cannot connect to NexaChat. Check your connection and try again.');
+  await expect(password).toBeFocused();
+  await expect(password).toBeEditable();
+});
+
+test('a rejected sign-in keeps the password ready for an immediate correction', async ({ page }) => {
+  await page.route('**/api/v1/auth/login', (route) => route.fulfill({
+    status: 401,
+    json: { error: { code: 'INVALID_CREDENTIALS' } },
+  }));
+  await page.goto('/login');
+  await page.getByLabel('Email or phone').fill('+84900000000');
+  const password = page.getByLabel('Password');
+  await password.fill('wrong-password');
+  await password.press('Enter');
+  await expect(page.getByRole('alert')).toHaveText('Check your email or phone number and password, then try again.');
+  await expect(password).toBeFocused();
+  await expect(password).toBeEditable();
+  await expect(password).toHaveValue('wrong-password');
+});
+
+test('sign-in throttling gives a localized wait time and preserves the form at 320 px', async ({ page }) => {
+  await page.setViewportSize({ width: 320, height: 740 });
+  await page.emulateMedia({ colorScheme: 'dark', reducedMotion: 'reduce' });
+  await page.route('**/api/v1/auth/login', (route) => route.fulfill({
+    status: 429,
+    json: {
+      error: {
+        code: 'SIGN_IN_LOCKED',
+        message: 'Internal fixture text',
+        details: { retryAfterSeconds: 12 },
+      },
+    },
+  }));
+  await page.goto('/login');
+  await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+  await page.getByRole('radio', { name: 'Tiếng Việt' }).click();
+  const identifier = page.locator('#identifier');
+  const password = page.getByLabel('Mật khẩu');
+  await identifier.fill('admin-fixture@example.test');
+  await password.fill('fixture-password');
+  await password.press('Enter');
+
+  const alert = page.getByRole('alert');
+  await expect(alert).toHaveText('Đăng nhập tạm thời bị giới hạn. Hãy đợi 12 giây rồi thử lại.');
+  await expect(password).toBeFocused();
+  await expect(password).toHaveValue('fixture-password');
+  await expect(identifier).toHaveValue('admin-fixture@example.test');
+  await expect(page.getByRole('button', { name: 'Đăng nhập' })).toBeEnabled();
+  expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  await page.getByRole('radio', { name: 'English' }).click();
+  await expect(alert).toHaveText('Too many sign-in attempts. Wait 12 seconds and try again.');
+});
+
+test('keyboard activation retains submit focus and sends only one sign-in request', async ({ page }) => {
+  let releaseResponse!: () => void;
+  const waitForRelease = new Promise<void>((resolve) => { releaseResponse = resolve; });
+  let requests = 0;
+  await page.route('**/api/v1/auth/login', async (route) => {
+    requests += 1;
+    await waitForRelease;
+    await route.fulfill({ status: 401, json: { error: { code: 'INVALID_CREDENTIALS' } } });
+  });
   await page.goto('/login');
   await page.getByLabel('Email or phone').fill('+84900000000');
   await page.getByLabel('Password').fill('wrong-password');
-  await page.getByLabel('Password').press('Enter');
+  const submit = page.locator('form button[type="submit"]');
+  await submit.focus();
+  await page.keyboard.press('Space');
+
+  try {
+    await expect(page.locator('form')).toHaveAttribute('aria-busy', 'true');
+    await expect(submit).toBeFocused();
+    await expect(submit).toBeDisabled();
+    await page.keyboard.press('Enter');
+  } finally {
+    releaseResponse();
+  }
+
   await expect(page.getByRole('alert')).toBeVisible();
+  await expect(submit).toBeFocused();
+  await expect(submit).toBeEnabled();
+  expect(requests).toBe(1);
+});
+
+test('a slow sign-in error respects focus moved away from the form', async ({ page }) => {
+  let releaseResponse!: () => void;
+  const waitForRelease = new Promise<void>((resolve) => { releaseResponse = resolve; });
+  await page.route('**/api/v1/auth/login', async (route) => {
+    await waitForRelease;
+    await route.fulfill({ status: 401, json: { error: { code: 'INVALID_CREDENTIALS' } } });
+  });
+  await page.goto('/login');
+  await page.getByLabel('Email or phone').fill('+84900000000');
+  const password = page.getByLabel('Password');
+  await password.fill('wrong-password');
+  await password.press('Enter');
+
+  try {
+    await expect(page.locator('form')).toHaveAttribute('aria-busy', 'true');
+    await expect(password).toBeFocused();
+    await expect(password).not.toBeEditable();
+    await page.getByRole('button', { name: 'Toggle theme' }).focus();
+  } finally {
+    releaseResponse();
+  }
+
+  await expect(page.getByRole('alert')).toBeVisible();
+  await expect(page.getByRole('button', { name: 'Toggle theme' })).toBeFocused();
+  await expect(password).toBeEditable();
 });
 
 test('clears the tokens when staff sign-in is denied', async ({ page }) => {
@@ -33,7 +144,7 @@ test('clears the tokens when staff sign-in is denied', async ({ page }) => {
   await page.getByLabel('Password').fill('member-fixture');
   await page.getByRole('button', { name: 'Sign in' }).click();
 
-  await expect(page.getByRole('alert')).toHaveText('This account has no admin access');
+  await expect(page.getByRole('alert')).toHaveText('This account does not have access to NexaChat Admin. Use an authorized staff account.');
   await expect(page).toHaveURL(/\/login$/);
   expect(await page.evaluate(() => [
     sessionStorage.getItem('admin.accessToken') !== null,

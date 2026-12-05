@@ -60,18 +60,21 @@ const AUTH_TEXT = {
     errPhoneExists: 'Số điện thoại này đã được đăng ký. Hãy đăng nhập hoặc khôi phục mật khẩu.',
     errInvalidCode: 'Mã xác minh không đúng hoặc đã hết hạn.',
     errMailUnavailable: 'Dịch vụ gửi email đang tạm gián đoạn. Bạn có thể đăng ký bằng số điện thoại.',
+    errResetMailUnavailable: 'Chưa gửi được mã khôi phục qua email. Hãy thử lại sau.',
     errRateLimited: 'Bạn thao tác quá nhanh. Vui lòng thử lại sau {seconds} giây.',
     errSignInLocked: 'Tài khoản tạm khóa đăng nhập do thử sai nhiều lần. Vui lòng thử lại sau.',
     errSuspended: 'Tài khoản này đang bị tạm khóa.',
+    errWrongPassword: 'Mật khẩu chưa đúng. Hãy kiểm tra rồi thử lại.',
+    errGoogleLastMethod: 'Không thể bỏ phương thức đăng nhập duy nhất.',
     errValidation: 'Thông tin chưa hợp lệ. Kiểm tra lại các trường bên trên.',
     errGeneric: 'Không hoàn tất được yêu cầu. Kiểm tra kết nối rồi thử lại.',
     codeResent: 'Đã gửi lại mã xác minh mới.',
     orDivider: 'hoặc',
     continueWithGoogle: 'Tiếp tục với Google',
     googleSigningIn: 'Đang kết nối Google…',
-    errGoogleNotConfigured: 'Đăng nhập Google trên web cần cấu hình Google Web Client ID trước khi bật.',
-    errGoogleUnavailable: 'Đăng nhập Google hiện chưa được bật trên máy chủ.',
-    errGoogleFailed: 'Không thể xác thực tài khoản Google. Vui lòng thử lại hoặc đăng nhập bằng email.',
+    errGoogleNotConfigured: 'Chưa hỗ trợ đăng nhập bằng Google trên web. Hãy dùng số điện thoại hoặc email.',
+    errGoogleUnavailable: 'Hiện chưa đăng nhập được bằng Google. Hãy dùng số điện thoại hoặc email.',
+    errGoogleFailed: 'Chưa đăng nhập được bằng Google. Hãy thử lại hoặc dùng số điện thoại hay email.',
     errGoogleEmailInUse: 'Email Google này đã được dùng bởi tài khoản NexaChat khác. Hãy đăng nhập và liên kết Google trong Cài đặt.',
     errGoogleAlreadyLinked: 'Tài khoản Google này đã liên kết với tài khoản NexaChat khác.',
     errGoogleNotLinked: 'Tài khoản Google này chưa được liên kết với tài khoản NexaChat nào.',
@@ -136,18 +139,21 @@ const AUTH_TEXT = {
     errPhoneExists: 'This phone number is already registered. Sign in or reset your password.',
     errInvalidCode: 'The verification code is invalid or expired.',
     errMailUnavailable: 'Email delivery is temporarily unavailable. You can register with a phone number.',
+    errResetMailUnavailable: 'Could not send the recovery code by email. Try again later.',
     errRateLimited: 'Too many requests. Try again in {seconds} seconds.',
     errSignInLocked: 'Sign-in is temporarily locked after too many attempts. Try again later.',
     errSuspended: 'This account is suspended.',
-    errValidation: 'Please check the highlighted fields and try again.',
+    errWrongPassword: 'Incorrect password. Check it and try again.',
+    errGoogleLastMethod: 'The last sign-in method cannot be removed.',
+    errValidation: 'Check the information you entered and try again.',
     errGeneric: 'Could not complete the request. Check your connection and try again.',
     codeResent: 'Sent a fresh verification code.',
     orDivider: 'or',
     continueWithGoogle: 'Continue with Google',
     googleSigningIn: 'Connecting to Google…',
-    errGoogleNotConfigured: 'Google sign-in on web requires configuring a Google Web Client ID for this deployment.',
-    errGoogleUnavailable: 'Google sign-in is currently disabled on the server.',
-    errGoogleFailed: 'Could not verify your Google account. Try again or sign in with email.',
+    errGoogleNotConfigured: 'Google sign-in is unavailable on the web. Sign in with your phone number or email.',
+    errGoogleUnavailable: 'Google sign-in is currently unavailable. Sign in with your phone number or email.',
+    errGoogleFailed: 'Could not sign in with Google. Try again or use your phone number or email.',
     errGoogleEmailInUse: 'This Google email belongs to another NexaChat account. Sign in there to link Google.',
     errGoogleAlreadyLinked: 'This Google account is already linked to another NexaChat account.',
     errGoogleNotLinked: 'This Google account is not linked to a NexaChat account yet.',
@@ -169,13 +175,26 @@ function isLikelyEmail(value) {
   return /^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(String(value || '').trim());
 }
 
+export function formatAuthCopy(language, key, values = {}) {
+  let output = AUTH_TEXT[language]?.[key] ?? AUTH_TEXT.vi[key];
+  if (typeof output !== 'string') return null;
+  for (const [name, value] of Object.entries(values)) {
+    output = output.replaceAll(`{${name}}`, String(value));
+  }
+  return output;
+}
+
+export function authRetryAfterSeconds(error) {
+  const seconds = Math.ceil(Number(error?.payload?.error?.details?.retryAfterSeconds));
+  return Number.isSafeInteger(seconds) && seconds > 0 ? seconds : null;
+}
+
 export function extractAuthApiError(error) {
   if (!(error instanceof SocialApiError) || !error.payload || !error.payload.error) {
     return { key: 'errGeneric', values: {}, code: null };
   }
   const err = error.payload.error;
   const code = err.code || null;
-  const retryAfter = err.details && Number(err.details.retryAfterSeconds);
   switch (code) {
     case 'EMAIL_ALREADY_IN_USE':
       return { key: 'errEmailInUse', values: {}, code };
@@ -186,7 +205,7 @@ export function extractAuthApiError(error) {
     case 'MAIL_UNAVAILABLE':
       return { key: 'errMailUnavailable', values: {}, code };
     case 'RATE_LIMITED':
-      return { key: 'errRateLimited', values: { seconds: Number.isFinite(retryAfter) && retryAfter > 0 ? Math.ceil(retryAfter) : 60 }, code };
+      return { key: 'errRateLimited', values: { seconds: authRetryAfterSeconds(error) ?? 60 }, code };
     case 'SIGN_IN_LOCKED':
       return { key: 'errSignInLocked', values: {}, code };
     case 'ACCOUNT_SUSPENDED':
@@ -345,6 +364,7 @@ export function initSocialAuth({
   let registerMethod = 'email'; // 'email' | 'phone'
   let emailStep = 1;
   let resetStep = 1;
+  let resetAttempt = 0;
   let resendTimer = null;
   let resendRemaining = 0;
 
@@ -418,17 +438,12 @@ export function initSocialAuth({
     if (els.registerGoogleStatus) els.registerGoogleStatus.hidden = !available;
   };
 
-  const t = (key, values = {}) => {
-    const dict = AUTH_TEXT[lang] || AUTH_TEXT.vi;
-    let out = dict[key] || AUTH_TEXT.vi[key] || key;
-    for (const [k, v] of Object.entries(values)) {
-      out = out.replaceAll(`{${k}}`, String(v));
-    }
-    return out;
-  };
+  const t = (key, values = {}) => formatAuthCopy(lang, key, values) ?? formatAuthCopy(lang, 'errGeneric') ?? key;
 
   const setMsg = (el, key, values = {}, info = false) => {
     if (!el) return;
+    el.removeAttribute('data-status-key');
+    el.removeAttribute('data-status-values');
     el.dataset.authStatusKey = key || '';
     el.dataset.authStatusValues = key ? JSON.stringify(values) : '';
     el.textContent = key ? t(key, values) : '';
@@ -564,6 +579,17 @@ export function initSocialAuth({
     });
   };
 
+  const setPasswordVisibility = (input, btn, visible) => {
+    input.type = visible ? 'text' : 'password';
+    if (!btn) return;
+    btn.setAttribute('aria-pressed', String(visible));
+    btn.setAttribute('aria-label', t(visible ? 'hidePassword' : 'showPassword'));
+    const eyeOpen = btn.querySelector('.eye-open');
+    const eyeClosed = btn.querySelector('.eye-closed');
+    if (eyeOpen) eyeOpen.hidden = visible;
+    if (eyeClosed) eyeClosed.hidden = !visible;
+  };
+
   const bindPasswordToggles = () => {
     const buttons = doc.querySelectorAll('.password-toggle');
     for (const btn of buttons) {
@@ -571,14 +597,7 @@ export function initSocialAuth({
         const targetId = btn.dataset.target;
         const input = targetId ? $(targetId) : null;
         if (!input) return;
-        const nextVisible = input.type === 'password';
-        input.type = nextVisible ? 'text' : 'password';
-        btn.setAttribute('aria-pressed', String(nextVisible));
-        btn.setAttribute('aria-label', t(nextVisible ? 'hidePassword' : 'showPassword'));
-        const eyeOpen = btn.querySelector('.eye-open');
-        const eyeClosed = btn.querySelector('.eye-closed');
-        if (eyeOpen) eyeOpen.hidden = nextVisible;
-        if (eyeClosed) eyeClosed.hidden = !nextVisible;
+        setPasswordVisibility(input, btn, input.type === 'password');
       });
     }
   };
@@ -743,7 +762,34 @@ export function initSocialAuth({
     }
   };
 
+  const clearRecovery = (identifier = '') => {
+    resetAttempt += 1;
+    resetStep = 1;
+    if (els.resetIdentifier) {
+      els.resetIdentifier.value = identifier;
+      els.resetIdentifier.readOnly = false;
+    }
+    for (const input of [els.resetCode, els.resetPassword, els.resetConfirm]) {
+      if (input) input.value = '';
+    }
+    for (const input of [els.resetPassword, els.resetConfirm]) {
+      if (input) setPasswordVisibility(input, doc.querySelector(`[data-target="${input.id}"]`), false);
+    }
+    clearInvalid(els.resetIdentifier, els.resetCode, els.resetPassword, els.resetConfirm);
+    setMsg(els.resetStep1Status, '');
+    setMsg(els.resetStep2Status, '');
+    if (els.resetSendBtn) {
+      els.resetSendBtn.disabled = false;
+      els.resetSendBtn.textContent = t('sendResetCode');
+    }
+    if (els.resetSubmitBtn) {
+      els.resetSubmitBtn.disabled = false;
+      els.resetSubmitBtn.textContent = t('resetConfirmBtn');
+    }
+  };
+
   const handleResetSend = async () => {
+    if (mode !== 'reset' || els.resetSendBtn.disabled) return;
     clearInvalid(els.resetIdentifier);
     setMsg(els.resetStep1Status, '');
     const id = (els.resetIdentifier?.value || '').trim();
@@ -753,25 +799,34 @@ export function initSocialAuth({
       return;
     }
     const body = id.includes('@') ? { email: id } : { phone: id };
+    const attempt = resetAttempt;
+    els.resetIdentifier.readOnly = true;
     els.resetSendBtn.disabled = true;
     els.resetSendBtn.textContent = t('sendingCode');
     try {
       await client.requestPasswordReset(body);
+      if (attempt !== resetAttempt) return;
       resetStep = 2;
       setMsg(els.resetStep2Status, 'resetNeutralSent', {}, true);
       renderMode();
       els.resetCode?.focus();
     } catch (error) {
-      const mapped = extractAuthApiError(error);
-      setMsg(els.resetStep1Status, mapped.key, mapped.values);
+      if (attempt === resetAttempt) {
+        const mapped = extractAuthApiError(error);
+        setMsg(els.resetStep1Status, mapped.code === 'MAIL_UNAVAILABLE' ? 'errResetMailUnavailable' : mapped.key, mapped.values);
+      }
     } finally {
-      els.resetSendBtn.disabled = false;
-      els.resetSendBtn.textContent = t('sendResetCode');
+      if (attempt === resetAttempt) {
+        els.resetIdentifier.readOnly = false;
+        els.resetSendBtn.disabled = false;
+        els.resetSendBtn.textContent = t('sendResetCode');
+      }
     }
   };
 
   const handleResetConfirm = async (event) => {
     event.preventDefault();
+    if (mode !== 'reset' || els.resetSubmitBtn.disabled) return;
     if (resetStep === 1) {
       await handleResetSend();
       return;
@@ -804,51 +859,49 @@ export function initSocialAuth({
       code,
       newPassword,
     };
+    const attempt = resetAttempt;
     els.resetSubmitBtn.disabled = true;
     els.resetSubmitBtn.textContent = t('resetting');
     try {
       await client.confirmPasswordReset(body);
+      if (attempt !== resetAttempt) return;
       const loginIdInput = $('login-identifier');
       const loginPwInput = $('login-password');
       if (loginIdInput) loginIdInput.value = id;
       if (loginPwInput) loginPwInput.value = '';
-      resetStep = 1;
-      if (els.resetCode) els.resetCode.value = '';
-      if (els.resetPassword) els.resetPassword.value = '';
-      if (els.resetConfirm) els.resetConfirm.value = '';
+      clearRecovery();
       switchMode('login', loginPwInput);
       const loginStatus = typeof getLoginStatusEl === 'function' ? getLoginStatusEl() : $('login-status');
       if (loginStatus) {
+        loginStatus.removeAttribute('data-auth-status-key');
+        loginStatus.removeAttribute('data-auth-status-values');
         loginStatus.dataset.statusKey = 'resetSuccess';
         loginStatus.textContent = t('resetSuccess');
         loginStatus.classList.add('info');
       }
     } catch (error) {
-      const mapped = extractAuthApiError(error);
-      setMsg(els.resetStep2Status, mapped.key, mapped.values);
+      if (attempt === resetAttempt) {
+        const mapped = extractAuthApiError(error);
+        setMsg(els.resetStep2Status, mapped.key, mapped.values);
+      }
     } finally {
-      els.resetSubmitBtn.disabled = false;
-      els.resetSubmitBtn.textContent = t('resetConfirmBtn');
+      if (attempt === resetAttempt) {
+        els.resetSubmitBtn.disabled = false;
+        els.resetSubmitBtn.textContent = t('resetConfirmBtn');
+      }
     }
   };
 
   const handleGoogleAuth = async (statusTarget, activeBtn) => {
     const loginStatus = typeof getLoginStatusEl === 'function' ? getLoginStatusEl() : $('login-status');
     const outEl = statusTarget || loginStatus;
-    if (outEl) {
-      outEl.textContent = '';
-      outEl.classList.remove('info');
-    }
+    setMsg(outEl, '');
 
     const customAcquirer = typeof acquireGoogleIdToken === 'function' ? acquireGoogleIdToken : null;
     const configuredClientId = (typeof getGoogleWebClientId === 'function' ? String(getGoogleWebClientId() || '').trim() : '')
       || readGoogleWebClientId(doc);
     if (!customAcquirer && !configuredClientId) {
-      if (outEl) {
-        outEl.dataset.authStatusKey = 'errGoogleNotConfigured';
-        outEl.textContent = t('errGoogleNotConfigured');
-        outEl.classList.add('info');
-      }
+      setMsg(outEl, 'errGoogleNotConfigured', {}, true);
       return;
     }
 
@@ -875,12 +928,12 @@ export function initSocialAuth({
       await onSignedIn(result, { justRegistered: Boolean(result?.newAccount) });
     } catch (error) {
       if (error instanceof SocialApiError) {
-        if (handleFeatureDisabledError(error, outEl)) return;
-        const mapped = extractAuthApiError(error);
-        if (outEl) {
-          outEl.dataset.authStatusKey = mapped.key;
-          outEl.textContent = t(mapped.key, mapped.values);
+        if (error.payload?.error?.code === 'SOCIAL_FEATURE_DISABLED') {
+          await onFeatureDisabled?.(error, outEl);
+          return;
         }
+        const mapped = extractAuthApiError(error);
+        setMsg(outEl, mapped.key, mapped.values);
         return;
       }
       const key = error?.message === 'GOOGLE_NOT_CONFIGURED'
@@ -890,11 +943,7 @@ export function initSocialAuth({
           : error?.message === 'GOOGLE_CANCELLED'
             ? 'errGoogleCancelled'
             : 'errGoogleFailed';
-      if (outEl) {
-        outEl.dataset.authStatusKey = key;
-        outEl.textContent = t(key);
-        outEl.classList.toggle('info', key === 'errGoogleCancelled' || key === 'errGoogleNotConfigured');
-      }
+      setMsg(outEl, key, {}, key === 'errGoogleCancelled' || key === 'errGoogleNotConfigured');
     } finally {
       if (activeBtn) activeBtn.disabled = false;
       if (labelSpan) labelSpan.textContent = t('continueWithGoogle');
@@ -904,12 +953,11 @@ export function initSocialAuth({
   function resetFormStates() {
     stopResendTimer();
     emailStep = 1;
-    resetStep = 1;
+    clearRecovery();
     mode = 'login';
     for (const input of [
       els.emailName, els.emailAddress, els.emailPassword, els.emailConfirm, els.emailCode,
       els.phoneName, els.phoneNumber, els.phonePassword, els.phoneConfirm,
-      els.resetIdentifier, els.resetCode, els.resetPassword, els.resetConfirm,
     ]) {
       if (input) {
         input.value = '';
@@ -920,8 +968,6 @@ export function initSocialAuth({
     setMsg(els.emailStatus, '');
     setMsg(els.emailStep2Status, '');
     setMsg(els.phoneStatus, '');
-    setMsg(els.resetStep1Status, '');
-    setMsg(els.resetStep2Status, '');
     renderMode();
   }
 
@@ -958,15 +1004,13 @@ export function initSocialAuth({
     [els.tabRegister, (focusPanel) => switchMode('register', focusPanel && registerFocusTarget())],
   ]);
   els.forgotLink?.addEventListener('click', () => {
-    const prefill = $('login-identifier')?.value?.trim();
-    if (prefill && els.resetIdentifier && !els.resetIdentifier.value) {
-      els.resetIdentifier.value = prefill;
-    }
-    resetStep = 1;
-    setMsg(els.resetStep1Status, '');
+    clearRecovery($('login-identifier')?.value?.trim() || '');
     switchMode('reset', els.resetIdentifier);
   });
-  els.resetBackLogin?.addEventListener('click', () => switchMode('login', $('login-identifier')));
+  els.resetBackLogin?.addEventListener('click', () => {
+    clearRecovery();
+    switchMode('login', $('login-identifier'));
+  });
 
   bindTabs([
     [els.methodEmailBtn, (focusPanel) => switchRegisterMethod('email', focusPanel)],
@@ -988,8 +1032,7 @@ export function initSocialAuth({
   els.resetSendBtn?.addEventListener('click', () => void handleResetSend());
   els.resetForm?.addEventListener('submit', (e) => void handleResetConfirm(e));
   els.resetChangeBtn?.addEventListener('click', () => {
-    resetStep = 1;
-    setMsg(els.resetStep2Status, '');
+    clearRecovery(els.resetIdentifier?.value || '');
     renderMode();
     els.resetIdentifier?.focus();
   });

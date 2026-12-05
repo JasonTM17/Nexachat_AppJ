@@ -12,6 +12,7 @@ import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 
 @Repository
@@ -28,8 +29,9 @@ public class SummaryWindowRepository {
             JOIN users u ON u.id = m.sender_id
             WHERE m.conversation_id = ?
               AND m.type = 'TEXT'
+              AND NOT m.peer_suppressed
               AND m.deleted_at IS NULL
-              AND (m.expires_at IS NULL OR m.expires_at > now())
+              AND (m.expires_at IS NULL OR m.expires_at > statement_timestamp())
               AND m.encryption IS NULL
               AND m.content IS NOT NULL
               AND btrim(m.content) <> ''
@@ -54,6 +56,62 @@ public class SummaryWindowRepository {
 
     public SummaryWindowRepository(JdbcTemplate jdbcTemplate) {
         this.jdbcTemplate = jdbcTemplate;
+    }
+
+    boolean lockConversation(UUID conversationId) {
+        return !jdbcTemplate.queryForList("SELECT id FROM conversations WHERE id = ? FOR SHARE",
+                UUID.class, conversationId).isEmpty();
+    }
+
+    boolean requesterIsActive(UUID userId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM users WHERE id = ? AND deleted_at IS NULL)",
+                Boolean.class, userId));
+    }
+
+    Optional<WindowAccess> currentAccess(UUID conversationId, UUID userId, boolean lockMembership) {
+        String sql = """
+                SELECT member.joined_at, conversation.e2ee_enabled
+                FROM conversation_members member
+                JOIN conversations conversation ON conversation.id = member.conversation_id
+                JOIN users requester ON requester.id = member.user_id AND requester.deleted_at IS NULL
+                WHERE member.conversation_id = ? AND member.user_id = ?
+                """ + (lockMembership ? " FOR SHARE OF member" : "");
+        return jdbcTemplate.query(sql, (rs, rowNum) -> new WindowAccess(
+                rs.getTimestamp("joined_at").toInstant(), rs.getBoolean("e2ee_enabled")),
+                conversationId, userId).stream().findFirst();
+    }
+
+    boolean sourcesUnchanged(UUID userId, SummaryReadContext context) {
+        SummaryWindow window = context.window();
+        List<SummaryMessage> input = window.messages();
+        if (input.isEmpty()) {
+            return true;
+        }
+        String placeholders = String.join(", ", Collections.nCopies(input.size(), "?"));
+        String sql = SELECT_MESSAGES + " AND m.id IN (" + placeholders + ")" + """
+                AND m.created_at >= ?
+                AND EXISTS (
+                    SELECT 1
+                    FROM conversation_members member
+                    JOIN conversations conversation ON conversation.id = member.conversation_id
+                    JOIN users requester ON requester.id = member.user_id AND requester.deleted_at IS NULL
+                    WHERE member.conversation_id = m.conversation_id AND member.user_id = ?
+                      AND member.joined_at = ? AND NOT conversation.e2ee_enabled
+                )
+                ORDER BY m.seq
+                """;
+        OffsetDateTime admittedFrom = OffsetDateTime.ofInstant(context.admittedFrom(), ZoneOffset.UTC);
+        List<Object> args = new ArrayList<>();
+        args.add(window.conversationId());
+        input.forEach(message -> args.add(message.id()));
+        args.add(admittedFrom);
+        args.add(userId);
+        args.add(admittedFrom);
+        return jdbcTemplate.query(sql, MESSAGE_MAPPER, args.toArray()).equals(input);
+    }
+
+    record WindowAccess(Instant admittedFrom, boolean e2eeEnabled) {
     }
 
     public List<SummaryMessage> findWindow(

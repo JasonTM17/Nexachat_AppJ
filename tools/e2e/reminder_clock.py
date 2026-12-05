@@ -9,6 +9,7 @@ Standard library only. Database access runs through `docker exec <container> psq
 Safety rules:
 - Refuses any database name that does not contain 'nexachat'.
 - Refuses any target host that is not local (e.g. localhost, 127.0.0.1, ::1).
+- Requires the exact labeled disposable Docker fixture before executing SQL.
 - Validates all reminder IDs as UUIDs to prevent SQL injection.
 
 Usage:
@@ -22,6 +23,7 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import ipaddress
 import json
 import re
 import subprocess
@@ -29,6 +31,11 @@ import sys
 import time
 from typing import Any, Callable, Dict, Optional
 import uuid
+
+try:
+    from .fixture_db import FixtureDbRefused, attest_fixture_db
+except ImportError:
+    from fixture_db import FixtureDbRefused, attest_fixture_db
 
 DEFAULT_CONTAINER = "nexachat-db-1"
 DEFAULT_DB_NAME = "nexachat"
@@ -68,9 +75,10 @@ def is_local_host(host: str) -> bool:
     normalized = host.strip().lower()
     if normalized in _LOCAL_HOSTS:
         return True
-    if normalized.startswith("127."):
-        return True
-    return False
+    try:
+        return ipaddress.ip_address(normalized).is_loopback
+    except ValueError:
+        return False
 
 
 def validate_target(db_name: str, host: str) -> None:
@@ -127,15 +135,19 @@ def execute_psql_docker(
     validate_safe_identifier("container", container)
     validate_safe_identifier("user", user)
 
-    command = [
-        "docker", "exec", "-i", container,
+    try:
+        target = attest_fixture_db(container, db_name)
+    except FixtureDbRefused as exc:
+        raise TargetRefusalError(str(exc)) from exc
+    command = target.exec_args(
         "psql", "-U", user, "-d", db_name,
         "-v", "ON_ERROR_STOP=1", "-tA", "-F", "|"
-    ]
+    )
     try:
         completed = subprocess.run(
             command,
             input=sql.encode("utf-8"),
+            env=target.environment,
             capture_output=True,
             timeout=timeout,
             check=False,
@@ -146,8 +158,7 @@ def execute_psql_docker(
         raise PsqlExecutionError(f"Failed to spawn docker process: {exc}") from exc
 
     if completed.returncode != 0:
-        detail = completed.stderr.decode("utf-8", "replace").strip()
-        raise PsqlExecutionError(f"psql exited with code {completed.returncode}: {detail}")
+        raise PsqlExecutionError(f"psql exited with code {completed.returncode}")
 
     return completed.stdout.decode("utf-8", "replace")
 

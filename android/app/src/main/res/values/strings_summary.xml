@@ -39,8 +39,19 @@
     <string name="summary_error_too_few_desc">At least 5 messages are required to generate a summary.</string>
     <string name="summary_error_rate_limited">Too many requests</string>
     <string name="summary_error_rate_limited_desc">Try again later.</string>
+    <plurals name="summary_error_retry_seconds">
+        <item quantity="one">Try again in %d second.</item>
+        <item quantity="other">Try again in %d seconds.</item>
+    </plurals>
+    <plurals name="summary_error_retry_minutes">
+        <item quantity="one">Try again in about %d minute.</item>
+        <item quantity="other">Try again in about %d minutes.</item>
+    </plurals>
+    <string name="summary_error_retry_ready">You can try again now.</string>
     <string name="summary_error_offline">No connection. Check your network and try again.</string>
     <string name="summary_error_not_member">You are no longer in this conversation</string>
+    <string name="summary_error_consent_changed">Permission to use messages for AI has changed</string>
+    <string name="summary_error_consent_changed_desc">Try again to generate a summary using the current permissions.</string>
     <string name="summary_error_e2ee_unavailable">Summaries are not available in encrypted chats</string>
     <string name="summary_error_generic">Could not generate summary. Try again.</string>
     <string name="summary_error_local_mode_unavailable">This server could not provide a local summary.</string>
@@ -48,7 +59,7 @@
     <string name="summary_loading_content_desc">Generating summary…</string>
     <string name="settings_ai_summary_consent_title">External AI summaries</string>
     <string name="dialog_ai_consent_title">Enable AI summaries?</string>
-    <string name="dialog_ai_consent_message">When enabled, message text is anonymized and sensitive information is redacted before being sent to an external AI service. Enable AI summaries?</string>
+    <string name="dialog_ai_consent_message">NexaChat may send excerpts from the selected conversation to an external AI service to generate a summary. NexaChat masks some details, such as email addresses and phone numbers, before sending.</string>
     <string name="dialog_ai_consent_confirm">Agree</string>
     <string name="dialog_ai_consent_dismiss">Cancel</string>
     <string name="settings_consent_update_failed">Could not update AI settings. Try again.</string>

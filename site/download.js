@@ -4,6 +4,18 @@
   const releasesUrl = 'https://github.com/JasonTM17/Nexachat_AppJ/releases';
   const latestApi = 'https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/latest';
 
+  const DOWNLOAD_STATUS = {
+    vi: 'Chưa kiểm tra được bản mới nhất. Mở trang phát hành để tải trực tiếp.',
+    en: "Couldn't check the latest downloads. Use the release page to download directly.",
+  };
+
+  function showDownloadStatus() {
+    for (const node of document.querySelectorAll?.('[data-download-status]') || []) {
+      node.textContent = DOWNLOAD_STATUS[node.dataset.downloadStatus === 'en' ? 'en' : 'vi'];
+      node.hidden = false;
+    }
+  }
+
   function detectClientPlatform(nav) {
     const ua = String(nav?.userAgent || '').toLowerCase();
     const platform = String(nav?.platform || '').toLowerCase();
@@ -30,8 +42,8 @@
   const BANNER_COPY = {
     vi: {
       ios: {
-        title: 'Bạn đang dùng iPhone / iPad (iOS)',
-        body: 'iOS không cài được APK hoặc tệp Electron trực tiếp. Hãy mở NexaChat Web App bằng Safari rồi chọn Chia sẻ -> Thêm vào Màn hình chính (hoặc tải Electron bản macOS khi dùng máy Mac).',
+        title: 'NexaChat trên iPhone và iPad',
+        body: 'Dùng ngay trong trình duyệt. Để mở nhanh lần sau, thêm NexaChat vào Màn hình chính từ Safari.',
       },
       android: {
         title: 'Khuyên dùng cho thiết bị Android của bạn',
@@ -52,8 +64,8 @@
     },
     en: {
       ios: {
-        title: 'Detected iPhone / iPad (iOS)',
-        body: 'iOS cannot install Android APKs or Desktop Electron binaries. Open NexaChat Web App in Safari and tap Share -> Add to Home Screen, or pick the macOS Electron build on a Mac.',
+        title: 'NexaChat on iPhone and iPad',
+        body: 'Use NexaChat in your browser. For quick access next time, add it to your Home Screen from Safari.',
       },
       android: {
         title: 'Recommended for your Android device',
@@ -76,17 +88,23 @@
 
   function applyDetectedPlatform(detected) {
     if (detected === 'unknown') return;
-    if (detected === 'ios') {
-      for (const link of document.querySelectorAll('[data-release-link="apk"]')) {
-        link.hidden = true;
-      }
-      for (const link of document.querySelectorAll('[data-ios-web-app]')) {
-        link.hidden = false;
-      }
-    }
     const cardTarget = (detected === 'macos' || detected === 'windows' || detected === 'linux')
       ? 'desktop'
       : detected;
+    if (detected === 'ios' || cardTarget === 'desktop') {
+      for (const link of document.querySelectorAll('[data-release-link="apk"]')) {
+        link.hidden = true;
+      }
+      const primarySelector = detected === 'ios' ? '[data-ios-web-app]' : '[data-desktop-options]';
+      for (const link of document.querySelectorAll(primarySelector)) {
+        link.hidden = false;
+      }
+    }
+    if (cardTarget === 'desktop') {
+      for (const link of document.querySelectorAll('[data-desktop-android]')) {
+        link.hidden = false;
+      }
+    }
 
     for (const card of document.querySelectorAll?.('[data-platform-card]') || []) {
       const match = card.dataset?.platformCard === cardTarget;
@@ -120,10 +138,14 @@
       referrerPolicy: 'no-referrer',
       signal: controller.signal,
     });
-    if (!response.ok) return;
+    if (!response.ok) {
+      showDownloadStatus();
+      return;
+    }
     release = await response.json();
   } catch {
     // The HTML links still work if release metadata cannot be loaded.
+    showDownloadStatus();
     return;
   } finally {
     clearTimeout(timeout);
@@ -132,7 +154,10 @@
   const tag = release?.tag_name;
   if (release?.draft !== false || release.prerelease !== false
       || typeof tag !== 'string' || !/^v\d+\.\d+\.\d+$/.test(tag)
-      || !Array.isArray(release.assets)) return;
+      || !Array.isArray(release.assets)) {
+    showDownloadStatus();
+    return;
+  }
 
   const assetBase = releasesUrl + '/download/' + tag + '/';
   const hasAsset = (name) => release.assets.some((asset) =>
@@ -150,9 +175,9 @@
       notes: releasesUrl + '/tag/' + tag,
     };
     // Pin both downloads to the displayed tag even if GitHub publishes a new release.
-    for (const link of document.querySelectorAll?.('[data-release-link]') || []) {
+    for (const link of document.querySelectorAll?.('[data-release-link], [data-desktop-android]') || []) {
       const { releaseLink, releaseReadyLabel } = link.dataset;
-      link.href = links[releaseLink];
+      link.href = links[releaseLink ?? 'apk'];
       if (releaseReadyLabel) link.textContent = releaseReadyLabel;
     }
     for (const version of document.querySelectorAll?.('[data-release-version]') || []) {
@@ -170,8 +195,13 @@
     && Number.isInteger(asset.size) && asset.size > 0
     && asset.browser_download_url === assetBase + asset.name
   );
+  const macArm = findDesktopAsset('-mac-arm64.dmg');
+  const macIntel = findDesktopAsset('-mac-x64.dmg');
+  const macLegacy = macArm || macIntel ? undefined : findDesktopAsset('.dmg');
   const desktopUrls = {
-    mac: (findDesktopAsset('-mac-arm64.dmg') || findDesktopAsset('.dmg'))?.browser_download_url,
+    'mac-arm64': macArm?.browser_download_url,
+    'mac-x64': macIntel?.browser_download_url,
+    mac: macLegacy?.browser_download_url,
     win: (findDesktopAsset('-win-x64.exe') || findDesktopAsset('.exe'))?.browser_download_url,
     linux: (findDesktopAsset('-linux-x64.AppImage') || findDesktopAsset('.AppImage'))?.browser_download_url,
   };

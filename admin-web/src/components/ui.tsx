@@ -32,28 +32,45 @@ export function Empty({
   );
 }
 
-// Concise, status/code-aware copy for API failures. Server detail text is
-// deliberately not echoed verbatim: it can be technical, localized differently,
-// or too long for an inline moderation banner.
-export function useApiErrorMessage() {
-  const { t } = useI18n();
+// Convert API errors into localized guidance without printing a raw code,
+// HTTP status, or server message in an operator's workflow.
+export function useApiErrorMessage(surface: 'operation' | 'login' = 'operation') {
+  const { lang, t } = useI18n();
   return useCallback(
     (error: unknown) => {
-      if (!(error instanceof ApiException)) return t('common.error.network');
+      if (error instanceof TypeError) return t('common.error.network');
+      if (!(error instanceof ApiException)) return t('common.error.hint');
       if (error.code === 'TIMEOUT') return t('common.error.timeout');
-      if (error.code === 'REPORT_ASSIGNMENT_CONFLICT') return t('feed.assignment.conflict');
-      const detail = error.code && error.code !== 'UNKNOWN' ? ` (${error.code})` : '';
       if (error.status === 0) return t('common.error.network');
-      if (error.status === 400) return t('common.error.badRequest', { detail });
+      if (error.status === 429) {
+        if (error.retryAfterSeconds === undefined) {
+          return t(surface === 'login' ? 'login.error.rateLimited' : 'common.error.rateLimited');
+        }
+        const wait = new Intl.NumberFormat(lang === 'vi' ? 'vi-VN' : 'en-US', {
+          style: 'unit', unit: 'second', unitDisplay: 'long',
+        }).format(error.retryAfterSeconds);
+        return t(surface === 'login' ? 'login.error.rateLimitedWait' : 'common.error.rateLimitedWait', { wait });
+      }
+      if (surface === 'login') {
+        if (error.code === 'ACCOUNT_SUSPENDED') return t('login.error.suspended');
+        if (error.status === 403) return t('login.error.staff');
+        if (error.code === 'INVALID_CREDENTIALS'
+          || (error.status === 401 && error.code === 'UNKNOWN')) return t('login.error.invalid');
+        if (error.status === 401) return t('login.notice.sessionExpired');
+        if (error.status === 400) return t('common.error.badRequest');
+        return t('login.error.server');
+      }
+      if (error.code === 'REPORT_ASSIGNMENT_CONFLICT') return t('feed.assignment.conflict');
+      if (error.code === 'LAST_ADMIN') return t('users.error.lastAdmin');
+      if (error.status === 400 || error.status === 422) return t('common.error.badRequest');
       if (error.status === 401) return t('common.error.unauthorized');
       if (error.status === 403) return t('common.error.forbidden');
       if (error.status === 404) return t('common.error.notFound');
       if (error.status === 409) return t('common.error.conflict');
-      if (error.status === 429) return t('common.error.rateLimited');
-      if (error.status >= 500) return t('common.error.server', { status: error.status });
-      return t('common.error.status', { status: error.status, detail });
+      if (error.status >= 500) return t('common.error.server');
+      return t('common.error.hint');
     },
-    [t],
+    [lang, surface, t],
   );
 }
 

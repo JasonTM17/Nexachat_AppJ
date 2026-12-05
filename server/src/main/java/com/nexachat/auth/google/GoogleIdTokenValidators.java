@@ -17,13 +17,14 @@ import java.util.Set;
 /**
  * Validators applied to a Google ID token before any claim is trusted.
  *
- * <p>Beyond the stock signature/expiry checks this enforces:
+ * <p>Beyond the stock signature and timestamp checks this enforces:
  * <ul>
  *   <li>the issuer is in the configured allow-list (Google's two accepted spellings by default);</li>
  *   <li>{@code aud} contains exactly this application's web client ID — a token
  *       minted for another client (even with ours added) is rejected;</li>
  *   <li>{@code azp}, when Google sets it, is one of our own clients (the web
  *       client or a configured Android client);</li>
+ *   <li>{@code exp} is present;</li>
  *   <li>{@code iat} exists and is not in the future beyond the clock skew;</li>
  *   <li>{@code sub} is present.</li>
  * </ul>
@@ -83,7 +84,10 @@ public final class GoogleIdTokenValidators {
                     .forEach(trustedAuthorizedParties::add);
         }
 
-        OAuth2TokenValidator<Jwt> timestamp = new JwtTimestampValidator(CLOCK_SKEW);
+        JwtTimestampValidator timestampValidator = new JwtTimestampValidator(CLOCK_SKEW);
+        OAuth2TokenValidator<Jwt> timestamp = jwt -> jwt.getExpiresAt() == null
+                ? failure("ID token has no expiration time")
+                : timestampValidator.validate(jwt);
         OAuth2TokenValidator<Jwt> issuer = jwt -> {
             String value = jwt.getClaimAsString("iss");
             return value != null && trustedIssuers.contains(value)

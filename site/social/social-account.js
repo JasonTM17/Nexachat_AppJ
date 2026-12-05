@@ -1,6 +1,6 @@
 import { SocialApiError, SocialSessionError } from './social-client.js';
 import { buildQrSvg } from './social-qr.js';
-import { acquireGoogleOidcToken, extractAuthApiError, readGoogleWebClientId } from './social-auth.js';
+import { acquireGoogleOidcToken, extractAuthApiError, formatAuthCopy, readGoogleWebClientId } from './social-auth.js';
 
 function formatPhoneDisplay(raw) {
   const compact = String(raw || '').replace(/[\s().-]/g, '');
@@ -20,7 +20,6 @@ const ACCOUNT_TEXT = {
     bannerLinkBtn: 'Quản lý tài khoản',
     bannerDismiss: 'Đóng thông báo',
     companionTitle: 'NexaChat Android',
-    companionBody: 'Đăng nhập trên Android bằng cùng tài khoản NexaChat để dùng chung hồ sơ, bảng tin và ghi chú.',
     companionManageBtn: 'Quản lý liên kết',
     companionDownloadBtn: 'Tải APK',
     qrCaption: 'Quét mã để mở trang tải chính thức',
@@ -80,8 +79,9 @@ const ACCOUNT_TEXT = {
     errGooglePasswordRequired: 'Nhập mật khẩu hiện tại để xác nhận.',
     errGoogleAlreadyLinked: 'Tài khoản Google này đã liên kết với tài khoản NexaChat khác.',
     errGoogleLastMethod: 'Không thể hủy liên kết phương thức đăng nhập duy nhất.',
-    errGoogleNotConfigured: 'Chức năng liên kết Google trên web cần cấu hình Google Web Client ID.',
-    errGoogleUnavailable: 'Tính năng Google hiện chưa được bật trên máy chủ.',
+    errMailUnavailable: 'Chưa gửi được mã xác minh qua email. Hãy thử lại sau.',
+    errGoogleNotConfigured: 'Chưa hỗ trợ liên kết Google trên web.',
+    errGoogleUnavailable: 'Hiện chưa quản lý được liên kết Google. Hãy thử lại sau.',
     errGoogleFailed: 'Không thể xác thực tài khoản Google. Vui lòng thử lại.',
     errGoogleCancelled: 'Đã hủy liên kết Google.',
     errGooglePopupBlocked: 'Trình duyệt đang chặn popup Google. Hãy cho phép popup rồi thử lại.',
@@ -92,9 +92,8 @@ const ACCOUNT_TEXT = {
     bannerLinkBtn: 'Manage account',
     bannerDismiss: 'Dismiss banner',
     companionTitle: 'NexaChat for Android',
-    companionBody: 'Sign in with the same NexaChat account to see your profile, feed and notes on Android.',
     companionManageBtn: 'Manage sign-in methods',
-    companionDownloadBtn: 'Get Android APK',
+    companionDownloadBtn: 'Get APK',
     qrCaption: 'Scan to open the official download page',
     qrAria: 'QR code to download NexaChat Android at nexachat.io.vn',
     dialogTitle: 'NexaChat Account & App Linking',
@@ -152,8 +151,9 @@ const ACCOUNT_TEXT = {
     errGooglePasswordRequired: 'Enter your current password to confirm.',
     errGoogleAlreadyLinked: 'This Google account is already linked to another NexaChat account.',
     errGoogleLastMethod: 'The last sign-in method cannot be removed.',
-    errGoogleNotConfigured: 'Google linking on web requires configuring a Google Web Client ID.',
-    errGoogleUnavailable: 'Google sign-in is currently disabled on the server.',
+    errMailUnavailable: 'Could not send the email verification code. Try again later.',
+    errGoogleNotConfigured: 'Google linking is unavailable on the web.',
+    errGoogleUnavailable: 'Could not manage your Google connection right now. Try again later.',
     errGoogleFailed: 'Could not verify your Google account. Try again.',
     errGoogleCancelled: 'Google linking was cancelled.',
     errGooglePopupBlocked: 'Popup was blocked by the browser. Allow popups and try again.',
@@ -244,7 +244,8 @@ export function initSocialAccount({
 
   const t = (key, values = {}) => {
     const dict = ACCOUNT_TEXT[lang] || ACCOUNT_TEXT.vi;
-    let out = dict[key] || ACCOUNT_TEXT.vi[key] || key;
+    let out = dict[key] || ACCOUNT_TEXT.vi[key];
+    if (!out) return formatAuthCopy(lang, key, values) ?? formatAuthCopy(lang, 'errGeneric');
     for (const [k, v] of Object.entries(values)) {
       out = out.replaceAll(`{${k}}`, String(v));
     }

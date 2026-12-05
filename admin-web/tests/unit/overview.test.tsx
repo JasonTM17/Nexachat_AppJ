@@ -122,10 +122,21 @@ describe('OverviewPage', () => {
     const user = userEvent.setup();
     apiMock.mockRejectedValueOnce(new ApiException(500, 'X', 'boom'));
     renderPage();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Server error 500. Try again.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
     apiMock.mockResolvedValueOnce(overview());
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByText('Signups today')).toBeInTheDocument();
+  });
+
+  it('keeps server codes and messages out of the localized reload error', async () => {
+    localStorage.setItem('admin.lang', 'vi');
+    apiMock.mockRejectedValueOnce(new ApiException(400, 'UNRECOGNIZED_FIXTURE_CODE', 'Internal fixture text'));
+    renderPage();
+
+    const alert = await screen.findByRole('alert');
+    expect(alert).toHaveTextContent('Hãy kiểm tra thông tin đã nhập rồi thử lại.');
+    expect(alert).not.toHaveTextContent(/UNRECOGNIZED_FIXTURE_CODE|Internal fixture text|400/);
+    expect(screen.getByRole('button', { name: 'Thử lại' })).toBeEnabled();
   });
 });
 
