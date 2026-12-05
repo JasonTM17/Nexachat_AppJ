@@ -98,6 +98,11 @@ class DesktopInstallerTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"Missing desktop installers.*\.AppImage"):
             verifier.verify_desktop_installers(self.downloads, TAG)
 
+    def test_missing_mac_zip_is_rejected(self) -> None:
+        self.installers[1].unlink()
+        with self.assertRaisesRegex(ValueError, r"Missing desktop installers.*\.zip"):
+            verifier.verify_desktop_installers(self.downloads, TAG)
+
     def test_empty_installer_is_rejected(self) -> None:
         self.installers[0].write_bytes(b"")
         with self.assertRaisesRegex(ValueError, "nonempty regular file"):

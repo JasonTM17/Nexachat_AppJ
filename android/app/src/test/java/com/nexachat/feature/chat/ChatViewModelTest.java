@@ -1454,6 +1454,33 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void sendKeepsThePersistedDraftUntilTheSendCompletes() {
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        when(drafts.save(anyString(), any())).thenReturn(Completable.complete());
+        when(drafts.clear(anyString())).thenReturn(Completable.complete());
+        CompletableSubject sendResult = CompletableSubject.create();
+        when(messageRepository.send(anyString(), any(), any(), anyString(), any()))
+                .thenReturn(sendResult);
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, null, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.onInputChange("durable text");
+        vm.send();
+
+        verify(drafts).save(eq(CONVERSATION_ID),
+                ArgumentMatchers.argThat(d -> "durable text".equals(d.getContent())));
+        Mockito.verify(drafts, Mockito.never()).clear(CONVERSATION_ID);
+
+        sendResult.onComplete();
+
+        verify(drafts).clear(CONVERSATION_ID);
+    }
+
+    @Test
     public void refusedSendRestoresTheComposerText() {
         when(messageRepository.send(anyString(), any(), any(), anyString(), any()))
                 .thenReturn(Completable.error(new IllegalStateException("offline")));

@@ -10,7 +10,7 @@ import sys
 from pathlib import Path
 
 INSTALLER_PLATFORMS = {".dmg": "mac", ".zip": "mac", ".exe": "win", ".AppImage": "linux"}
-REQUIRED_INSTALLER_EXTENSIONS = {".dmg", ".exe", ".AppImage"}
+REQUIRED_INSTALLER_EXTENSIONS = {".dmg", ".zip", ".exe", ".AppImage"}
 
 
 def verify_desktop_run(run: object, expected_workflow_id: int, tag_commit: str) -> None:

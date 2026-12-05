@@ -1503,9 +1503,12 @@ public final class ChatViewModel extends ViewModel {
         clearOwnTypingSignal();
         ReplyTarget replyTarget = state.getReplyTarget();
         String replyToId = replyTarget == null ? null : replyTarget.getMessageId();
+        // Keep a durable copy of the text until the outbox row exists: a kill
+        // between clearing the box and the insert used to drop the message
+        // with no draft and no outbox row.
+        flushComposerDraft();
         savedState().set(KEY_INPUT, "");
         clearMentionDraft();
-        clearPersistedComposerDraft();
         updateUiState(current -> current.withInput("").withReplyTarget(null));
         io.reactivex.rxjava3.core.Completable send = draft.getMentions().isEmpty() && !draft.isMentionAll()
                 ? messageRepository.send(conversationId, text, replyToId, MessageDto.TYPE_TEXT, List.of())
@@ -1513,7 +1516,10 @@ public final class ChatViewModel extends ViewModel {
                         List.of(), draft.getMentions(), draft.isMentionAll());
         disposables.add(send
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> clearUiError(ErrorOperation.SEND, null, null),
+                .subscribe(() -> {
+                    clearUiError(ErrorOperation.SEND, null, null);
+                    clearPersistedComposerDraft();
+                },
                         error -> {
                             // A refused send wrote no outbox row, so put the user's
                             // text, mentions and reply target back in the composer.
