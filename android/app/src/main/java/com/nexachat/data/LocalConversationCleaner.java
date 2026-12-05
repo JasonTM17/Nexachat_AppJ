@@ -23,6 +23,7 @@ final class LocalConversationCleaner {
     static void deleteInTransaction(
             AppDatabase database, String conversationId, String ownerUserId) {
         if (database.syncCursorDao() != null) database.syncCursorDao().delete(ownerUserId, conversationId);
+        database.composerDraftDao().deleteInTransaction(conversationId);
         database.pinDao().deleteForConversationInTransaction(conversationId);
         database.outboxDao().deleteForConversationInTransaction(conversationId, ownerUserId);
         database.reactionDao().deleteForConversationInTransaction(conversationId);
