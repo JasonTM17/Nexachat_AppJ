@@ -67,6 +67,28 @@ public final class SessionOperationTrackerTest {
         tracker.invalidate();
 
         singleObserver.assertError(CancellationException.class);
-        completableObserver.assertError(CancellationException.class);
+        completableObserver.assertComplete();
+    }
+
+    @Test
+    public void invalidateReportsCancellableCompletableAsAnError() {
+        SessionOperationTracker tracker = new SessionOperationTracker();
+        CompletableSubject pendingCompletable = CompletableSubject.create();
+
+        TestObserver<Void> observer = tracker.trackCancellable(pendingCompletable).test();
+        observer.assertNotComplete();
+
+        tracker.invalidate();
+
+        observer.assertError(CancellationException.class);
+    }
+
+    @Test
+    public void inactiveSessionRejectsCancellableCompletableWithAnError() {
+        SessionOperationTracker tracker = new SessionOperationTracker();
+        tracker.invalidate();
+
+        tracker.trackCancellable(Completable.complete()).test()
+                .assertError(CancellationException.class);
     }
 }
