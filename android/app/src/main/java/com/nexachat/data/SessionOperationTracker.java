@@ -117,7 +117,7 @@ public final class SessionOperationTracker {
             Disposable trackerHandle = Disposable.fromRunnable(() -> {
                 operation.dispose();
                 if (settled.compareAndSet(false, true)) {
-                    emitter.onComplete();
+                    emitter.tryOnError(new CancellationException("No active account session"));
                 }
             });
             emitter.setCancellable(() -> {
@@ -128,7 +128,7 @@ public final class SessionOperationTracker {
             synchronized (lock) {
                 if (!active) {
                     if (settled.compareAndSet(false, true)) {
-                        emitter.onComplete();
+                        emitter.tryOnError(new CancellationException("No active account session"));
                     }
                     return;
                 }
