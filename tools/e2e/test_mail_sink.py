@@ -161,15 +161,26 @@ class MailSinkApiTest(unittest.TestCase):
         self._server.state.add(
             address,
             text=sample_reset_password_text("111111"),
-            created="2020-01-01T00:00:00.000Z",
+            created=time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - 2)),
         )
         self._server.state.add(
             address,
             text=sample_reset_password_text("222222"),
-            created="2020-01-02T00:00:00.000Z",
+            created=time.strftime("%Y-%m-%dT%H:%M:%S.000Z", time.gmtime(time.time() - 1)),
         )
         message = mail_sink.wait_for_message(address, timeout=2.0)
         self.assertEqual(mail_sink.extract_otp(message), "222222")
+
+    def test_stale_message_from_previous_run_is_ignored(self) -> None:
+        address = "stale@example.test"
+        self._server.state.add(
+            address,
+            text=sample_reset_password_text("999999"),
+            created="2020-01-01T00:00:00.000Z",
+        )
+        with self.assertRaises(mail_sink.MailSinkError) as ctx:
+            mail_sink.wait_for_message(address, timeout=0.6)
+        self.assertIn("timed out", str(ctx.exception).lower())
 
     def test_clear_empties_inbox(self) -> None:
         self._server.state.add("user@example.test", text=sample_reset_password_text())

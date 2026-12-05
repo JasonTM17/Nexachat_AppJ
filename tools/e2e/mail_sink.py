@@ -17,6 +17,7 @@ import time
 import urllib.error
 import urllib.parse
 import urllib.request
+from datetime import datetime, timezone
 from pathlib import Path
 from typing import Any, Callable
 
@@ -290,21 +291,42 @@ def _fetch_message_body(message_id: str) -> dict[str, Any]:
     return payload
 
 
+def _created_epoch(summary: dict[str, Any]) -> float | None:
+    raw = summary.get("Created")
+    if not raw:
+        return None
+    try:
+        return datetime.fromisoformat(str(raw).replace("Z", "+00:00")).timestamp()
+    except ValueError:
+        return None
+
+
 def wait_for_message(
     to: str,
     subject_contains: str | None = None,
     timeout: float = 60.0,
+    not_before: float | None = None,
 ) -> dict[str, Any]:
-    """Poll Mailpit until a message for ``to`` arrives. Returns the full message JSON."""
+    """Poll Mailpit until a message for ``to`` arrives. Returns the full message JSON.
+
+    ``not_before`` (epoch seconds) rejects mail created before the request that
+    should have produced it, so a stale message from an earlier run cannot
+    satisfy "mail was delivered". Defaults to the start of this call minus a
+    small clock-skew allowance.
+    """
+    cutoff = (not_before if not_before is not None else time.time()) - 5.0
     deadline = time.monotonic() + timeout
     last_error: str | None = None
     while time.monotonic() < deadline:
         try:
-            candidates = [
-                m
-                for m in _list_messages()
-                if _message_matches(m, to, subject_contains)
-            ]
+            candidates = []
+            for m in _list_messages():
+                if not _message_matches(m, to, subject_contains):
+                    continue
+                created = _created_epoch(m)
+                if created is not None and created < cutoff:
+                    continue
+                candidates.append(m)
         except MailSinkError as error:
             last_error = str(error)
             time.sleep(_POLL_INTERVAL_SEC)

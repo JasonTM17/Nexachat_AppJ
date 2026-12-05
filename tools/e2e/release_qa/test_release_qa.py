@@ -120,9 +120,15 @@ class TestThresholdAndRegistryAccounting(unittest.TestCase):
         pass_o = ReleaseCheckOutcome("A", "F1", 1, "t", True, "s", "PASS")
         blk_o = ReleaseCheckOutcome("B", "F2", 1, "t", True, "s", "BLOCKED_CAPABILITY")
         fail_o = ReleaseCheckOutcome("C", "F3", 1, "t", True, "s", "FAIL")
+        skip_o = ReleaseCheckOutcome("D", "F4", 1, "t", True, "s", "SKIPPED_LIVE_GUARD")
         self.assertEqual(evaluate_exit_code([pass_o, blk_o], strict_capabilities=False), 0)
         self.assertEqual(evaluate_exit_code([pass_o, blk_o], strict_capabilities=True), 1)
         self.assertEqual(evaluate_exit_code([pass_o, fail_o], strict_capabilities=False), 1)
+        self.assertEqual(evaluate_exit_code([pass_o], strict_capabilities=False), 0)
+        self.assertEqual(evaluate_exit_code([], strict_capabilities=False), 1)
+        self.assertEqual(evaluate_exit_code([blk_o], strict_capabilities=False), 1)
+        self.assertEqual(evaluate_exit_code([skip_o], strict_capabilities=False), 1)
+        self.assertEqual(evaluate_exit_code([blk_o, skip_o], strict_capabilities=False), 1)
 
 
 # ---------------------------------------------------------------------------

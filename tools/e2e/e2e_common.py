@@ -126,15 +126,20 @@ class Client:
 
 
 def login(client: Client, phone: str) -> dict:
-    """Logs in, reusing a still-valid token cached in the OS temp dir.
+    """Logs in, optionally reusing a still-valid cached token.
 
-    Login is limited to 10 requests / 5 min per IP, and the whole E2E suite
-    signs in several seed users per run. The cache (0600 on POSIX) keeps a
-    token for at most 9 minutes and validates it with GET /users/me before
-    use; delete `nexachat-e2e-tokens.json` from the temp dir to force a fresh
-    login. Tokens are never printed or written into the repo.
+    Token reuse is opt-in via ``NEXACHAT_E2E_TOKEN_CACHE=1``; by default every
+    run performs a real login so auth regressions cannot hide behind a cached
+    session. When enabled, the cache keeps a token for at most 9 minutes and
+    validates it with GET /users/me before use; delete
+    `nexachat-e2e-tokens.json` from the temp dir to force a fresh login.
+    Tokens are never printed or written into the repo.
     """
-    cached = _cached_session(client, phone)
+    cached = (
+        _cached_session(client, phone)
+        if os.environ.get("NEXACHAT_E2E_TOKEN_CACHE") == "1"
+        else None
+    )
     if cached is not None:
         return cached
     for attempt in range(3):
@@ -180,9 +185,9 @@ def _read_cache() -> dict:
 def _write_cache(cache: dict) -> None:
     path = _cache_file()
     try:
-        with open(path, "w", encoding="utf-8") as handle:
+        fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
             json.dump(cache, handle)
-        os.chmod(path, 0o600)
     except OSError:
         pass
 
