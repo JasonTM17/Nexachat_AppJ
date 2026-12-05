@@ -8,6 +8,9 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.springframework.boot.test.system.CapturedOutput;
+import org.springframework.boot.test.system.OutputCaptureExtension;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
@@ -27,6 +30,7 @@ import java.util.concurrent.atomic.AtomicReference;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 
+@ExtendWith(OutputCaptureExtension.class)
 class LlmClientTest {
 
     private HttpServer server;
@@ -146,7 +150,7 @@ class LlmClientTest {
     }
 
     @Test
-    void boundsResponseBodyAndMapsSlowServerToTimeoutWithoutLeakingSecrets() throws Exception {
+    void boundsResponseBodyAndMapsSlowServerToTimeoutWithoutLeakingSecrets(CapturedOutput output) throws Exception {
         startServer(exchange -> respond(exchange, 200, response("x".repeat(256 * 1024 + 1))));
         client = new LlmClient(properties(5_000), new ObjectMapper());
         assertBadOutput(() -> client.complete(prompt()));
@@ -169,6 +173,8 @@ class LlmClientTest {
         assertThatThrownBy(() -> client.complete(prompt()))
                 .isInstanceOf(SummaryProviderException.class)
                 .extracting("fallbackReason").isEqualTo(SummaryFallbackReason.LLM_TIMEOUT);
+        assertThat(output.getAll()).contains("tier=PRIMARY kind=body_too_large", "tier=PRIMARY kind=response_timeout")
+                .doesNotContain("test-only-key", "test-model", "user prompt", "127.0.0.1");
     }
 
     @Test
@@ -252,12 +258,59 @@ class LlmClientTest {
     }
 
     @Test
-    void malformedContentMapsToBadOutput() throws Exception {
+    void malformedContentMapsToBadOutput(CapturedOutput output) throws Exception {
         startServer(exchange -> respond(exchange, 200,
                 "{\"choices\":[{\"message\":{\"content\":42}}]}"));
         client = new LlmClient(properties(5_000), new ObjectMapper());
 
         assertBadOutput(() -> client.complete(prompt()));
+        assertThat(output.getAll()).contains("tier=PRIMARY kind=missing_content");
+    }
+
+    @Test
+    void reportsMalformedEnvelopeWithoutLoggingBody(CapturedOutput output) throws Exception {
+        startServer(exchange -> respond(exchange, 200, "{\"choices\":[fixture-private-body"));
+        client = new LlmClient(properties(5_000), new ObjectMapper());
+
+        assertBadOutput(() -> client.complete(prompt()));
+        assertThat(output.getAll()).contains("tier=PRIMARY kind=envelope_json")
+                .doesNotContain("fixture-private-body", "JsonParseException");
+    }
+
+    @Test
+    void reportsRequestSetupFailureWithoutLoggingEndpointOrException(CapturedOutput output) {
+        client = new LlmClient(new LlmProperties(), new ObjectMapper());
+        var invalid = new LlmClient.TargetConfig(URI.create("fixture-relative-uri"), "fixture-key", "fixture-model",
+                5_000, 128);
+
+        assertThatThrownBy(() -> client.completeWithTarget(prompt(), invalid))
+                .isInstanceOf(IllegalArgumentException.class);
+        assertThat(output.getAll()).contains("tier=UNSPECIFIED kind=request_setup")
+                .doesNotContain("fixture-relative-uri", "fixture-key", "fixture-model", "IllegalArgumentException");
+    }
+
+    @Test
+    void distinguishesPrimaryAndFallbackHttpFailuresWithoutLoggingRequestData(CapturedOutput output) throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        startServer(exchange -> respond(exchange, requests.incrementAndGet() == 1 ? 429 : 403,
+                "fixture-private-provider-body"));
+        LlmProperties primary = properties(5_000);
+        LlmFallbackProperties fallback = new LlmFallbackProperties();
+        fallback.setEnabled(true);
+        fallback.setApiKey("fixture-fallback-key");
+        fallback.setModel("fixture-fallback-model");
+        fallback.setBaseUrl(primary.getBaseUrl());
+        client = new LlmClient(primary, fallback, new ObjectMapper());
+
+        assertThatThrownBy(() -> client.completeWithFallback(prompt(), client.cloudTarget(), client.fallbackTarget()))
+                .isInstanceOfSatisfying(SummaryProviderException.class, exception -> {
+                    assertThat(exception.fallbackReason()).isEqualTo(SummaryFallbackReason.LLM_HTTP_ERROR);
+                    assertThat(exception.isRetryable()).isFalse();
+                });
+        assertThat(requests).hasValue(2);
+        assertThat(output.getAll()).contains("tier=PRIMARY kind=http_status status=429", "tier=FALLBACK kind=http_status status=403")
+                .doesNotContain("fixture-private-provider-body", "fixture-fallback-key", "fixture-fallback-model",
+                        "test-only-key", "test-model", "user prompt", "127.0.0.1");
     }
 
     @Test

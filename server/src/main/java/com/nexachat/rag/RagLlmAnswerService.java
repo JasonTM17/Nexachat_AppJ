@@ -377,7 +377,7 @@ public class RagLlmAnswerService {
         long remaining = deadline.networkBudgetMs();
         int timeoutMs = (int) Math.min(target.timeoutMs(), remaining);
         return new LlmClient.TargetConfig(
-                target.endpoint(), target.apiKey(), target.model(), timeoutMs, target.maxOutputTokens());
+                target.endpoint(), target.apiKey(), target.model(), timeoutMs, target.maxOutputTokens(), target.tier());
     }
 
     /**
