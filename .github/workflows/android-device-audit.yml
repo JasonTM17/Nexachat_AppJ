@@ -807,7 +807,15 @@ jobs:
             timeout --kill-after=10s 4m sudo apt-get install -y ffmpeg
           fi
           bash tools/e2e/device/fixture013_stack.sh start 2>&1 | tee "$RUNNER_TEMP/nexa-fixture013/startup.log"
+      - name: Run real group title validation journey (BEFORE or AFTER)
+        if: contains(github.event.head_commit.message, '[group-validation]')
+        run: |
+          set -euo pipefail
+          stage=before
+          if [[ "${{ contains(github.event.head_commit.message, '[group-after]') }}" == true ]]; then stage=after; fi
+          timeout --kill-after=10s 300s python3 tools/e2e/device/group_validation_record.py "$stage"
       - name: Run allowlisted seeded login or chat diagnostic and record actual UI
+        if: "!contains(github.event.head_commit.message, '[group-validation]')"
         env:
           NEXACHAT_UI_ONE_ATTEMPT: '1'
           NEXA_TIMING_DIAGNOSTIC: ${{ contains(github.event.head_commit.message, '[fixture013-timing]') }}
