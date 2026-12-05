@@ -5,6 +5,7 @@ import com.nexachat.auth.AuthSecurityErrorHandler;
 import com.nexachat.auth.BcryptBoundedPasswordEncoder;
 import com.nexachat.auth.JwtAuthFilter;
 import com.nexachat.auth.JwtProperties;
+import com.nexachat.social.SocialSessionController;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
@@ -99,6 +100,8 @@ public class SecurityConfig {
                                 "/v3/api-docs.yaml").permitAll();
                     }
                     auth
+                        // The exact Social logout action independently verifies the browser session proof.
+                        .requestMatchers(SocialSessionController::isProtectedLogout).permitAll()
                         .requestMatchers(HttpMethod.POST,
                                 "/api/v1/auth/register",
                                 "/api/v1/auth/register/email-code",

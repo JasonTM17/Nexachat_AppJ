@@ -88,6 +88,8 @@ management:
         enabled: ${MANAGEMENT_PROMETHEUS_ENABLED:true}
 
 nexachat:
+  social:
+    protected-cookie-issuance: ${NEXACHAT_SOCIAL_PROTECTED_COOKIE_ISSUANCE:false}
   observability:
     slow-query-threshold-ms: ${NEXACHAT_SLOW_QUERY_THRESHOLD_MS:500}
   jwt:

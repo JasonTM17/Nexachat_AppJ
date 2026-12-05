@@ -24,7 +24,6 @@ import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.assertThatCode;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
@@ -241,10 +240,10 @@ class TokenServiceTest {
         when(userRepository.findByIdForUpdate(owner)).thenReturn(Optional.of(userWithId(owner)));
         when(refreshTokenRepository.findAllByUserIdForUpdate(owner)).thenReturn(List.of(token));
 
-        tokenService.revokeIfOwned("rt-1", UUID.randomUUID());
+        assertThat(tokenService.revokeIfOwned("rt-1", UUID.randomUUID())).isFalse();
         assertThat(token.getRevokedAt()).isNull();
 
-        tokenService.revokeIfOwned("rt-1", owner);
+        assertThat(tokenService.revokeIfOwned("rt-1", owner)).isTrue();
         assertThat(token.getRevokedAt()).isEqualTo(NOW);
     }
 
@@ -252,7 +251,7 @@ class TokenServiceTest {
     void revokeIfOwned_unknownToken_isNoOp() {
         when(refreshTokenRepository.findUserIdByTokenHash(anyString())).thenReturn(Optional.empty());
 
-        assertThatCode(() -> tokenService.revokeIfOwned("ghost", UUID.randomUUID())).doesNotThrowAnyException();
+        assertThat(tokenService.revokeIfOwned("ghost", UUID.randomUUID())).isFalse();
         verify(userRepository, never()).findByIdForUpdate(any());
     }
 

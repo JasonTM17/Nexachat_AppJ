@@ -168,10 +168,12 @@ curl -X POST https://nexachat.io.vn/api/social/v1/session/refresh \
 ```
 
 The browser uses one in-flight refresh, a refresh idempotency key, and replays
-a request once after a 401. Concurrent or delayed 401s compare the captured
-access token before refreshing again. If refresh transport/response outcome is
-uncertain, the client fails closed and requires sign-in rather than retrying a
-potentially rotated refresh token under a new idempotency key; a second 401 on
+a request once after a 401. Sign-in, restore, refresh and sign-out share a Web
+Lock so cookie changes are applied in request order. Concurrent or delayed 401s
+compare the captured access token before refreshing again. If refresh
+transport/response outcome is uncertain, the client fails closed and requires
+sign-in rather than retrying a potentially rotated refresh token under a new
+idempotency key; a second 401 on
 the replayed resource also expires the local session instead of looping.
 
 ```sh
@@ -182,9 +184,51 @@ curl -X POST https://nexachat.io.vn/api/social/v1/session/logout \
 ```
 
 Browser logout clears local session state immediately and does not refresh the
-access token first. If server revocation is not confirmed (including an invalid
-access token or network failure), the UI says local sign-out happened but server
-revocation was not confirmed.
+access token first. The server confirms logout only after matching the presented
+refresh lineage to the authenticated account. It clears the browser cookie if
+that cookie supplied the revoked token. If the request presents a different
+cookie alongside an owned token in the body, the server leaves that cookie intact.
+For a legacy browser request with an expired bearer, the server may clear the
+cookie while returning 401. When revocation is unconfirmed, the UI reports
+local sign-out and the lack of server confirmation.
+
+#### Protected browser sessions
+
+`NEXACHAT_SOCIAL_PROTECTED_COOKIE_ISSUANCE` defaults to `false`. When enabled,
+fresh login, registration or Google sign-in can opt in over HTTPS with both
+`X-NexaChat-Social-Client: web` and `X-NexaChat-Social-Session: protected`.
+Successful protected authentication omits `refreshToken` from JSON and sets
+`__Secure-nexachat_social_rt_v2` with `Secure`, `HttpOnly`, `SameSite=Strict`,
+`Path=/api/social/v1/session` and no `Domain`. The response expires the legacy
+cookie separately. A fresh legacy sign-in replaces any protected cookie.
+
+Refresh, restore and logout select the protected session from its cookie and
+continue to require HTTPS and the web client marker. The issuance header and
+switch apply to fresh authentication only. An already issued protected cookie
+keeps its mode when those requests omit the issuance header or new issuance is
+disabled. The cookie binds the refresh credential to a per-sign-in proof.
+Protected responses carry the proof in `X-NexaChat-Social-Logout-Proof` and omit
+the refresh credential from JSON, including when returning a rotation again.
+The browser holds the proof in memory and presents it on protected refresh and
+logout. Refresh preserves the proof, and a fresh sign-in issues a different one.
+A tab cannot continue a protected request when its stored proof no longer matches.
+
+Restore establishes a new tab's session from the current cookie. If the cookie
+is invalid, refresh or restore expires both cookie names without using a legacy
+cookie. The protected routes reject duplicate cookies and body credentials.
+Logout can revoke the matching refresh lineage after the access token expires.
+The proof and live cookie are both required for that action, which never issues
+a token or grants access. A failed proof leaves the cookie intact. A successful
+logout expires both cookie names and advances the account's access-token cutoff
+once. Other refresh lineages remain valid.
+
+Legacy and Android clients keep their existing refresh contract. Before enabling
+issuance, verify the compatible web client against the HTTPS proxy and verify that
+both `Set-Cookie` fields reach the browser independently. Existing legacy sessions
+remain legacy until a fresh authentication. Rollback disables issuance and keeps
+support for issued protected cookies and their verification key until those
+sessions expire or end. Before opt-in, verify the deployed HTTPS proxy's handling
+of both `Set-Cookie` fields and the proof header.
 
 ### Posts
 

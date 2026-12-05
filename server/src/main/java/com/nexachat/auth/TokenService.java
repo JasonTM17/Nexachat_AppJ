@@ -190,16 +190,29 @@ public class TokenService {
         return new RotationResult(userId, predecessor.getId(), response);
     }
 
-    /** Revokes only the presented session and its owner-scoped descendant chain. */
+    /** Revokes the presented lineage and reports whether it belonged to the caller. */
     @Transactional
-    public void revokeIfOwned(String rawToken, UUID userId) {
+    public boolean revokeIfOwned(String rawToken, UUID userId) {
+        return revokeLineage(rawToken, userId, false);
+    }
+
+    @Transactional
+    public boolean revokeLiveProtectedLineage(String rawToken, UUID userId) {
+        return revokeLineage(rawToken, userId, true);
+    }
+
+    public Optional<UUID> findRefreshOwner(String rawToken) {
+        return refreshTokenRepository.findUserIdByTokenHash(sha256Hex(rawToken));
+    }
+
+    private boolean revokeLineage(String rawToken, UUID userId, boolean requireLive) {
         String tokenHash = sha256Hex(rawToken);
         if (refreshTokenRepository.findUserIdByTokenHash(tokenHash).filter(userId::equals).isEmpty()) {
-            return;
+            return false;
         }
         User user = lockUser(userId, RefreshReplayConfiguration.Operation.LOGOUT);
         if (user == null) {
-            return;
+            return false;
         }
         List<RefreshToken> ownedTokens = refreshTokenRepository.findAllByUserIdForUpdate(userId);
         Map<UUID, RefreshToken> byId = indexById(ownedTokens);
@@ -207,13 +220,18 @@ public class TokenService {
                 .filter(token -> tokenHash.equals(token.getTokenHash()))
                 .findFirst().orElse(null);
         if (start == null) {
-            return;
+            return false;
         }
         Instant now = databaseTime();
-        for (RefreshToken token : lineage(start, byId)) {
+        List<RefreshToken> chain = lineage(start, byId);
+        if (requireLive && chain.stream().noneMatch(token -> !token.isRevoked() && !token.isExpiredAt(now))) {
+            return false;
+        }
+        for (RefreshToken token : chain) {
             token.revoke(now);
             token.invalidateReplay();
         }
+        return true;
     }
 
     /** Revokes all live refresh tokens of the user under the owner lock. */

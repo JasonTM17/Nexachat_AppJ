@@ -24,6 +24,7 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.attachment.MultipartTempFileIT", "+84813"),
             Map.entry("com.nexachat.attachment.UploadAdmissionFlowIT", "+84814"),
             Map.entry("com.nexachat.auth.AuthFlowIT", "+84815"),
+            Map.entry("com.nexachat.auth.SocialProtectedCookieIT", "+847905"),
             Map.entry("com.nexachat.call.CallFlowIT", "+84816"),
             Map.entry("com.nexachat.contact.ContactConversationIT", "+84817"),
             Map.entry("com.nexachat.conversation.ConversationMuteArchiveFlowIT", "+84818"),
