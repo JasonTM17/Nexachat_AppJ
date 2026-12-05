@@ -128,6 +128,15 @@ unit. Approximate quantities and lower bounds may agree with a different exact
 count, and an upper bound is comparable when the question asks for a maximum.
 For a code with letters and digits, the extractor keeps the supporting sentence
 so a numeric suffix or nearby duration cannot stand in for the complete code.
+For a bound Vietnamese place lookup, recent eligible text can withdraw a
+location before answer generation. An explicit removal of the same subject,
+or an unambiguous direct reply withdrawing that location, removes the affected
+source. A separate, still-valid assertion can answer locally. The answer
+provider is skipped for this decision. This check covers observed withdrawals
+in the existing recent-message window, including a recent row edited after the
+location was stated.
+
+
 Broad aggregation or explicit multi-message synthesis prompts such as
 summaries, recaps, action-item lists, and corpus-scoped requests for other
 relevant milestones bypass that lookup evidence requirement because the whole

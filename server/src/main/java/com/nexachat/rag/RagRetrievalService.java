@@ -148,8 +148,29 @@ public class RagRetrievalService {
         }
         List<ScoredMessage> answerCandidates = requireAnswerEvidence ? findAnswerCandidates(
                 question, language, lexicalCandidates, fused, embedded, config, senderId != null, deadline) : List.of();
-        if (requireAnswerEvidence && answerCandidates.isEmpty()) {
-            return empty(optedOutEvidenceOverlap);
+        if (requireAnswerEvidence) {
+            if (answerCandidates.isEmpty()) {
+                return empty(optedOutEvidenceOverlap);
+            }
+            String locationSubject = senderId == null && language == SummaryLanguage.VI
+                    ? RagQuestionTerms.boundLocationSubject(question, language, false) : null;
+            if (locationSubject != null) {
+                Set<UUID> withdrawn = RagLocationWithdrawal.withdrawn(locationSubject, answerCandidates, recent, deadline);
+                if (!withdrawn.isEmpty()) {
+                    List<ScoredMessage> confirmed = answerCandidates.stream()
+                            .filter(candidate -> !withdrawn.contains(candidate.message().id())).toList();
+                    if (confirmed.isEmpty()) {
+                        return empty(optedOutEvidenceOverlap);
+                    }
+                    // Neighbour expansion could reintroduce a withdrawn source into a prompt.
+                    // Only an independent bound assertion may answer this lookup locally.
+                    ScoredMessage best = confirmed.getFirst();
+                    List<RagMessage> remainingClaims = fused.stream().map(ScoredMessage::message)
+                            .filter(candidate -> !withdrawn.contains(candidate.id())).toList();
+                    return new RetrievalResult(confirmed, best.message(), List.of(), best.score(), 0,
+                            Map.of(), optedOutEvidenceOverlap, remainingClaims, confirmed, true);
+                }
+            }
         }
 
         Map<String, RagMessage> messagesById = new LinkedHashMap<>();
@@ -188,7 +209,7 @@ public class RagRetrievalService {
                 // MMR deduplicates similar language, including claims that differ in their value.
                 // Keep the bounded, admitted pool for the local lookup check only.
                 requireAnswerEvidence ? fused.stream().map(ScoredMessage::message).toList() : List.of(),
-                answerCandidates);
+                answerCandidates, false);
     }
 
     private static RetrievalResult empty(boolean optedOutEvidenceOverlap) {

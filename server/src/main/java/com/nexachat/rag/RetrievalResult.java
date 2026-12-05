@@ -13,7 +13,8 @@ public record RetrievalResult(
         Map<UUID, RagMessage> messages,
         boolean optedOutEvidenceOverlap,
         List<RagMessage> lookupCandidates,
-        List<ScoredMessage> answerCandidates) {
+        List<ScoredMessage> answerCandidates,
+        boolean localOnly) {
 
     static final int LOCAL_ANSWER_LIMIT = 3;
 
@@ -34,7 +35,7 @@ public record RetrievalResult(
             Map<UUID, RagMessage> messages,
             boolean optedOutEvidenceOverlap) {
         this(ranked, topMessage, context, bestScore, inputChars, messages, optedOutEvidenceOverlap,
-                List.of(), List.of());
+                List.of(), List.of(), false);
     }
 
     public RetrievalResult(

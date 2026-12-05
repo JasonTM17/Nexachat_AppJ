@@ -314,10 +314,47 @@ class AskApiIT {
                 .andExpect(jsonPath("$.usage.llmCalls").value(0));
     }
 
+    @Test
+    void replyWithdrawingARecordedLocationInvalidatesCacheAndOnlyLaterConfirmationMayAnswer() throws Exception {
+        grantAiConsent(caller);
+        String place = "Túi cờ số bảy ở hộc dưới bàn trực.";
+        String question = """
+                {"question":"Túi cờ số bảy ở đâu?","language":"VI"}
+                """;
+        TestMessage first = addMessage(peer.getId(), place);
+        postAsk(caller, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.citations[0].messageId").value(first.id().toString()));
+        postAsk(caller, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("CACHE"));
+
+        messageService.send(peer.getId(), conversationId, new SendMessageRequest(UUID.randomUUID(), "TEXT",
+                "Mình đã mang nó đi rồi. Chưa rõ chỗ cất mới.", first.id(), List.of()));
+
+        postAsk(caller, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.notFoundReason").value("NO_EVIDENCE"))
+                .andExpect(jsonPath("$.citations").isEmpty())
+                .andExpect(jsonPath("$.usage.cached").value(false))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0));
+
+        TestMessage current = addMessage(peer.getId(), place);
+        postAsk(caller, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.citations.length()").value(1))
+                .andExpect(jsonPath("$.citations[0].messageId").value(current.id().toString()))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0));
+    }
+
+
     @ParameterizedTest
     @ValueSource(strings = {"ask-grounding-v2:", "ask-grounding-v3:", "ask-grounding-v5:", "ask-grounding-v6:",
             "ask-grounding-v7:", "ask-grounding-v8:", "ask-grounding-v9:", "ask-grounding-v10:", "ask-grounding-v11:",
-            "ask-grounding-v12:", "ask-grounding-v13:", "ask-grounding-v14:", "ask-grounding-v15:"})
+            "ask-grounding-v12:", "ask-grounding-v13:", "ask-grounding-v14:", "ask-grounding-v15:", "ask-grounding-v16:"})
     void olderPolicyCacheCannotReplayOneSideOfAConflictingCount(String policy) throws Exception {
         grantAiConsent(caller);
         String firstClaim = "The Juniper hall can seat 48 people.";

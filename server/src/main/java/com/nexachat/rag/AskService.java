@@ -464,7 +464,8 @@ public class AskService {
                     null, false);
         }
 
-        if (closedRelation || RagVietnamesePlaceLookup.parse(question, language, speaker != null) != null
+        if (retrieval.localOnly() || closedRelation
+                || RagVietnamesePlaceLookup.parse(question, language, speaker != null) != null
                 || requiresAnswerEvidence && !RagNumberedSubject.in(question, language).isEmpty()) {
             stats.recordNotFound();
             return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,

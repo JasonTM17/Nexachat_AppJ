@@ -566,6 +566,127 @@ class AskServiceTest {
         assertThat(response.citations()).isEmpty();
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "false | Mình đã mang túi cờ số bảy đi rồi.",
+            "true | Mình đã mang nó đi rồi.",
+            "true | Vị trí đó không còn đúng."
+    })
+    void currentLocationAbstainsAfterConfirmedRemoval(boolean directReply, String update) {
+        setConsent(true);
+        RagMessage initial = addMessage(conversationId, senderId, 1, "Túi cờ số bảy ở hộc dưới bàn trực.");
+        for (int sequence = 2; sequence < 40; sequence++) {
+            addMessage(conversationId, senderId, sequence, "Chuyến giao vật tư tiếp theo sẽ đến vào buổi chiều.");
+        }
+        addLocationUpdate(initial, update, directReply, false);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Túi cờ số bảy ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.answer()).isNull();
+        assertThat(response.citations()).isEmpty();
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "true | false | Cảm ơn, mình đã đọc thông báo trực.",
+            "true | false | Mình đã mang nó đi rồi à?",
+            "true | false | Mình đã dùng hộp y tế. Mình đã mang nó đi rồi.",
+            "false | false | Mình đã mang túi cờ số bảy dự phòng đi rồi.",
+            "true | true | Mình đã mang nó đi rồi."
+    })
+    void currentLocationKeepsItsSourceWhenNoEligibleRemovalIsEstablished(
+            boolean directReply, boolean optedOut, String update) {
+        RagMessage initial = addMessage(conversationId, senderId, 1, "Túi cờ số bảy ở hộc dưới bàn trực.");
+        addLocationUpdate(initial, update, directReply, optedOut);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Túi cờ số bảy ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("hộc dưới bàn trực");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(initial.id());
+    }
+
+    @Test
+    void earlierMessageEditedIntoRemovalAfterTheLocationInvalidatesIt() {
+        RagMessage location = addMessage(conversationId, senderId, 2, "Túi cờ số bảy ở hộc dưới bàn trực.");
+        index.add(new RagMessage(UUID.randomUUID(), conversationId, 1, senderId, "User",
+                "Mình đã mang túi cờ số bảy đi rồi.", location.createdAt().minusSeconds(1),
+                location.createdAt().plusSeconds(1), null));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Túi cờ số bảy ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @Test
+    void oldRemovalAndReplyToAnotherMessageDoNotWithdrawANewerLocation() {
+        addMessage(conversationId, senderId, 1, "Mình đã mang túi cờ số bảy đi rồi.");
+        RagMessage location = addMessage(conversationId, senderId, 2, "Túi cờ số bảy ở hộc dưới bàn trực.");
+        RagMessage other = addMessage(conversationId, senderId, 3, "Túi y tế ở góc cửa sổ.");
+        addLocationUpdate(other, "Mình đã mang nó đi rồi.", true, false);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Túi cờ số bảy ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(location.id());
+    }
+
+
+    @Test
+    void reconfirmedLocationCitesOnlyTheIndependentNewerMessage() {
+        setConsent(true);
+        RagMessage old = addMessage(conversationId, senderId, 1, "Túi cờ số bảy ở hộc dưới bàn trực.");
+        index.add(new RagMessage(UUID.randomUUID(), conversationId, 2, senderId, "User",
+                "Mình đã mang nó đi rồi. Chưa rõ chỗ cất mới.", old.createdAt().plusSeconds(1), null, old.id()));
+        RagMessage fresh = new RagMessage(UUID.randomUUID(), conversationId, 3, senderId, "User",
+                old.content(), old.createdAt().plusSeconds(2), null, null);
+        index.add(fresh);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Túi cờ số bảy ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fresh.id());
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+
+    @Test
+    void withdrawingTheLatestCopyDoesNotRestoreAnOlderDuplicateLocation() {
+        setConsent(true);
+        RagMessage first = addMessage(conversationId, senderId, 1, "Túi cờ số bảy ở hộc dưới bàn trực.");
+        RagMessage duplicate = new RagMessage(UUID.randomUUID(), conversationId, 2, senderId, "User",
+                first.content(), first.createdAt().plusSeconds(1), null, null);
+        index.add(duplicate);
+        addLocationUpdate(duplicate, "Mình đã mang nó đi rồi. Chưa rõ chỗ cất mới.", true, false);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Túi cờ số bảy ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.citations()).isEmpty();
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+
+    private void addLocationUpdate(RagMessage initial, String update, boolean directReply, boolean optedOut) {
+        UUID updateId = UUID.randomUUID();
+        index.add(new RagMessage(updateId, conversationId, 40, senderId, "User",
+                update, initial.createdAt().plusSeconds(39), null, directReply ? initial.id() : null));
+        if (optedOut) {
+            index.optOutMessage(updateId);
+        }
+    }
+
+
     @Test
     void extractiveLookupKeepsAdmittedEvidenceOutsideTheProviderContext() {
         properties.getRetrieval().setMmrLimit(1);
