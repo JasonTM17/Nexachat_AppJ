@@ -10,9 +10,11 @@ Tests:
 from __future__ import annotations
 
 import importlib.util
+import io
 import tempfile
 import unittest
 import xml.etree.ElementTree as ET
+from contextlib import redirect_stderr, redirect_stdout
 from pathlib import Path
 import sys
 
@@ -463,6 +465,29 @@ class TestBaselineFunctionality(unittest.TestCase):
             suppressed, new_items = loaded.partition([finding])
             self.assertEqual(len(suppressed), 1)
             self.assertEqual(len(new_items), 0)
+
+
+class TestLayoutParseErrors(unittest.TestCase):
+    def test_malformed_layouts_fail_the_scan_and_baseline_generation(self) -> None:
+        with tempfile.TemporaryDirectory() as tmpdir:
+            res_dir = Path(tmpdir)
+            for folder, name in (("layout", "broken.xml"), ("layout-land", "also_broken.xml")):
+                layout = res_dir / folder / name
+                layout.parent.mkdir()
+                layout.write_text("<FrameLayout>", encoding="utf-8")
+
+            baseline = res_dir / "baseline.json"
+            for mode in ("--no-baseline", "--generate-baseline"):
+                with (
+                    self.subTest(mode=mode),
+                    redirect_stderr(io.StringIO()) as stderr,
+                    redirect_stdout(io.StringIO()),
+                ):
+                    result = a11y.main(["--res-dir", tmpdir, "--baseline", str(baseline), mode])
+                    self.assertEqual(result, 1)
+                    self.assertIn(str(res_dir / "layout" / "broken.xml"), stderr.getvalue())
+                    self.assertIn(str(res_dir / "layout-land" / "also_broken.xml"), stderr.getvalue())
+            self.assertFalse(baseline.exists())
 
 
 class TestValuesScanning(unittest.TestCase):
