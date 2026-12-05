@@ -685,7 +685,7 @@ jobs:
           persist-credentials: false
           fetch-depth: 2
       - name: Host regression for password checkpoint
-        run: python3 -m unittest tools.e2e.device.test_fixture013_password_checkpoint tools.e2e.device.test_fixture013_night_restore -v
+        run: python3 -m unittest tools.e2e.device.test_fixture013_password_checkpoint tools.e2e.device.test_fixture013_night_restore tools.e2e.device.test_fixture013_stack_night_mode -v
       - name: Reuse original Run 13 fixture APK
         if: contains(github.event.head_commit.message, '[fixture013-reuse]')
         uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093

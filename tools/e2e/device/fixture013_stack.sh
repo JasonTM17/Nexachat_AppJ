@@ -13,7 +13,16 @@ if [[ "$mode" == cleanup ]]; then
     pid=$(cat "$root/emulator.pid")
     if [[ "$pid" =~ ^[0-9]+$ ]] && kill -0 "$pid" 2>/dev/null; then
       # Confirm exact owned AVD identity before emu kill; otherwise target host PID only.
-      if [[ $(timeout 5s adb -s emulator-5554 emu avd name 2>/dev/null | head -1 | tr -d '\r') == nexachat-audit ]]; then timeout 15s adb -s emulator-5554 emu kill || failed=1; fi
+      if [[ $(timeout 5s adb -s emulator-5554 emu avd name 2>/dev/null | head -1 | tr -d '\r') == nexachat-audit ]]; then
+        # Diagnostic readback only on the owned disposable emulator; do not
+        # treat missing diagnostics as a successful settings restore.
+        if end_night=$(timeout 5s adb -s emulator-5554 shell cmd uimode night 2>/dev/null | tr -d '\r'); then
+          printf 'NIGHT_MODE_BEFORE_DESTROY=%s\n' "$end_night" | tee -a "$out/cleanup.log"
+        else
+          echo NIGHT_MODE_BEFORE_DESTROY=NOT_AVAILABLE | tee -a "$out/cleanup.log"
+        fi
+        timeout 15s adb -s emulator-5554 emu kill || failed=1
+      fi
       if kill -0 "$pid" 2>/dev/null; then
         # Do not affect unrelated PID reuse. Verify the command line contains our unique AVD path/name.
         if [[ -r "/proc/$pid/cmdline" ]] && tr '\0' ' ' < "/proc/$pid/cmdline" | grep -q -- 'nexachat-audit'; then
@@ -121,4 +130,17 @@ done
 timeout 15s adb -s emulator-5554 shell input keyevent 82
 timeout 15s adb -s emulator-5554 shell wm size 1080x1920
 timeout 15s adb -s emulator-5554 shell wm density 420
+# BEGIN FIXTURE013 NIGHT MODE INITIALIZATION
+# Only after the newly created owned AVD name and SDK are verified above.
+# A deterministic standard setting is a declared fixture condition, NOT a
+# recovery of a physical device's custom bedtime policy or a product change.
+night_before=$(timeout 15s adb -s emulator-5554 shell cmd uimode night | tr -d '\r')
+printf 'NIGHT_MODE_BEFORE_FIXTURE_INIT=%s\n' "$night_before"
+[[ "$night_before" == "Night mode: "* ]] || { echo TERMINATION_TAG=BLOCKED_NIGHT_MODE_READ; exit 1; }
+timeout 15s adb -s emulator-5554 shell cmd uimode night no
+night_after=$(timeout 15s adb -s emulator-5554 shell cmd uimode night | tr -d '\r')
+printf 'NIGHT_MODE_FIXTURE_BASELINE=%s\n' "$night_after"
+[[ "$night_after" == 'Night mode: no' ]] || { echo TERMINATION_TAG=BLOCKED_NIGHT_MODE_INIT; exit 1; }
+# END FIXTURE013 NIGHT MODE INITIALIZATION
 echo TERMINATION_TAG=FIXTURE_AND_EMULATOR_READY
+
