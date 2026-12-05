@@ -404,6 +404,10 @@
     <string name="chat_color_slate">Slate</string>
     <string name="privacy_show_presence">Show activity status</string>
     <string name="privacy_show_seen">Show seen status</string>
+    <string name="privacy_setting_saving">Saving…</string>
+    <string name="privacy_setting_save_failed">Couldn’t save. Try again.</string>
+    <string name="privacy_retry_presence">Retry saving activity status</string>
+    <string name="privacy_retry_seen">Retry saving seen status</string>
     <string name="cd_show_seen">Show seen status</string>
 
     <!-- Voice Recording -->

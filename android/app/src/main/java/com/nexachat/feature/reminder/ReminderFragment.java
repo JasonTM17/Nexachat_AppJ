@@ -85,8 +85,8 @@ public final class ReminderFragment extends Fragment {
         binding.reminderList.setVisibility(hasRows ? View.VISIBLE : View.GONE);
         binding.reminderLoading.setVisibility(showLoading ? View.VISIBLE : View.GONE);
         binding.reminderError.setVisibility(showError ? View.VISIBLE : View.GONE);
-        binding.reminderEmpty.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
-        binding.reminderAdd.setVisibility(blocked ? View.GONE : View.VISIBLE);
+        binding.reminderEmptyScroll.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
+        binding.reminderAdd.setVisibility(!blocked && !showEmpty ? View.VISIBLE : View.GONE);
         if (showError) {
             binding.reminderError.setMessage(getString(ReminderText.loadError(loadError)));
             binding.reminderError.setOnRetry(BoardListRenderRules.offersRetry(loadError)
@@ -98,6 +98,7 @@ public final class ReminderFragment extends Fragment {
         if (showEmpty) {
             binding.reminderEmpty.setTitle(getString(R.string.reminder_empty));
             binding.reminderEmpty.setMessage(getString(R.string.reminder_empty_hint));
+            binding.reminderEmpty.setAction(R.string.reminder_add, () -> openEditor(null));
         }
 
         ReminderRepository.Failure refreshError = state.getRefreshError();

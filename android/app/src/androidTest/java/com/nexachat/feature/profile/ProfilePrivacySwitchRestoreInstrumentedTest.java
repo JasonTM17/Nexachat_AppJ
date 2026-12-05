@@ -128,8 +128,10 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
                     presenceBefore + 1, pendingPrivacyWrites(scenario, profile));
 
             int seenBefore = pendingPrivacyWrites(scenario, profile);
-            clickRow(scenario, profile, R.id.showSeenRow);
-            assertEquals("One seen toggle queues exactly one write",
+            scenario.onActivity(activity -> assertTrue("Accessibility click was not handled",
+                    profile.requireView().findViewById(R.id.showSeen).performAccessibilityAction(
+                            AccessibilityNodeInfo.ACTION_CLICK, null)));
+            assertEquals("One accessibility toggle queues exactly one write",
                     seenBefore + 1, pendingPrivacyWrites(scenario, profile));
 
             long consentBefore = consentGenerations(scenario, profile);
@@ -242,8 +244,8 @@ public final class ProfilePrivacySwitchRestoreInstrumentedTest {
             setConsentApi(fixtureRepository, consentFixture);
             fixtureRepository.refresh(fixtureRepository.currentSession());
             SettingsRepository settings = settingsRepository(fragment);
-            processor(settings, "mutableShowPresence").onNext(Boolean.TRUE);
-            processor(settings, "mutableShowSeen").onNext(Boolean.TRUE);
+            processor(readField(settings, "presence"), "value").onNext(Boolean.TRUE);
+            processor(readField(settings, "seen"), "value").onNext(Boolean.TRUE);
         });
     }
 

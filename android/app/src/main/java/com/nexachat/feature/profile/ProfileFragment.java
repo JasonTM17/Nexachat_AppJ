@@ -47,6 +47,7 @@ import com.nexachat.feature.streak.StreakSettingsViewModel;
 import com.nexachat.feature.streak.StreakViewModel;
 import com.nexachat.summary.AiConsentRepository;
 import dagger.hilt.android.AndroidEntryPoint;
+import java.util.function.Consumer;
 import javax.inject.Inject;
 
 @AndroidEntryPoint
@@ -188,9 +189,8 @@ public final class ProfileFragment extends Fragment {
         binding.aiSummaryConsent.setSaveEnabled(false);
         // Save every user change, including TalkBack, keyboard and Switch Access toggles that never
         // press the view; only values pushed in from storage are skipped.
-        binding.showPresence.setOnCheckedChangeListener((button, checked) -> {
-            if (!syncingPrivacy) viewModel.setShowPresence(checked);
-        });
+        bindPrivacySaving(binding.showPresenceRow, binding.showPresence, binding.showPresenceStatus,
+                binding.showPresenceRetry, viewModel.getPresenceSave(), viewModel::setShowPresence);
         binding.starredMessagesRow.setTitle(getString(R.string.starred_messages_title));
         binding.starredMessagesRow.setLeadingIcon(R.drawable.ic_star_outline);
         binding.starredMessagesRow.setOnClickListener(v ->
@@ -199,11 +199,8 @@ public final class ProfileFragment extends Fragment {
         binding.blockedUsersRow.setLeadingIcon(R.drawable.ic_block);
         binding.blockedUsersRow.setOnClickListener(v ->
                 NavHostFragment.findNavController(this).navigate(R.id.blockedUsersFragment));
-        binding.showPresenceRow.setOnClickListener(v -> binding.showPresence.toggle());
-        binding.showSeen.setOnCheckedChangeListener((button, checked) -> {
-            if (!syncingPrivacy) viewModel.setShowSeen(checked);
-        });
-        binding.showSeenRow.setOnClickListener(v -> binding.showSeen.toggle());
+        bindPrivacySaving(binding.showSeenRow, binding.showSeen, binding.showSeenStatus,
+                binding.showSeenRetry, viewModel.getSeenSave(), viewModel::setShowSeen);
         binding.notificationRow.setTitle(getString(R.string.settings_notifications));
         binding.notificationRow.setLeadingIcon(R.drawable.ic_notifications);
         binding.notificationRow.setOnClickListener(v -> openNotificationSettings());
@@ -373,6 +370,40 @@ public final class ProfileFragment extends Fragment {
             startActivity(new Intent(Settings.ACTION_APPLICATION_DETAILS_SETTINGS,
                     Uri.parse("package:" + requireContext().getPackageName())));
         }
+    }
+
+    private void bindPrivacySaving(View row, CompoundButton control, TextView status, View retry,
+            androidx.lifecycle.LiveData<ProfileViewModel.PrivacySaveState> saveState, Consumer<Boolean> save) {
+        Consumer<Boolean> requestSave = checked -> {
+            row.setEnabled(false);
+            control.setEnabled(false);
+            retry.setEnabled(false);
+            save.accept(checked);
+        };
+        row.setOnClickListener(view -> {
+            if (control.isEnabled()) control.toggle();
+        });
+        control.setOnCheckedChangeListener((button, checked) -> {
+            if (!syncingPrivacy && button.isEnabled()) requestSave.accept(checked);
+        });
+        retry.setOnClickListener(view -> {
+            ProfileViewModel.PrivacySaveState state = saveState.getValue();
+            if (state != null && state.retryValue() != null) requestSave.accept(state.retryValue());
+        });
+        saveState.observe(getViewLifecycleOwner(), state -> {
+            row.setEnabled(!state.saving());
+            control.setEnabled(!state.saving());
+            retry.setEnabled(!state.saving());
+            status.setVisibility(state.saving() || state.error() != null ? View.VISIBLE : View.GONE);
+            if (state.saving()) {
+                status.setText(R.string.privacy_setting_saving);
+                status.setTextColor(MaterialColors.getColor(status, com.google.android.material.R.attr.colorOnSurfaceVariant));
+            } else if (state.error() != null) {
+                status.setText(R.string.privacy_setting_save_failed);
+                status.setTextColor(MaterialColors.getColor(status, com.google.android.material.R.attr.colorError));
+            }
+            retry.setVisibility(state.retryValue() == null ? View.GONE : View.VISIBLE);
+        });
     }
 
     private void render(ProfileViewModel.UiState state) {

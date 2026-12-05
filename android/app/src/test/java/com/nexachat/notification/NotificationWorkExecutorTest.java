@@ -14,15 +14,25 @@ import static org.mockito.Mockito.when;
 import android.content.Context;
 import androidx.work.ListenableWorker;
 import androidx.work.WorkerParameters;
+import com.nexachat.core.database.ConversationEntity;
 import com.nexachat.core.database.MessageDao;
 import com.nexachat.core.database.MessageEntity;
+import com.nexachat.core.network.dto.MessageMention;
+import com.nexachat.data.MessageMentionCodec;
 import com.nexachat.data.SyncEngine;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Maybe;
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.observers.TestObserver;
+import io.reactivex.rxjava3.subjects.CompletableSubject;
 import java.io.IOException;
 import java.util.HashSet;
+import java.util.List;
 import java.util.Set;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.Consumer;
 import org.junit.Before;
 import org.junit.Test;
 
@@ -35,6 +45,7 @@ public final class NotificationWorkExecutorTest {
     private final NotificationAdmission admission = mock(NotificationAdmission.class);
     private final SyncEngine syncEngine = mock(SyncEngine.class);
     private final MessageDao messageDao = mock(MessageDao.class);
+    private final ConversationEntity conversation = mock(ConversationEntity.class);
     private final ForegroundConversationTracker foreground = new ForegroundConversationTracker();
     private final FakeOccurrenceLedger occurrenceLedger = new FakeOccurrenceLedger();
     private final MessageNotifications messageNotifications = mock(MessageNotifications.class);
@@ -45,18 +56,21 @@ public final class NotificationWorkExecutorTest {
     @Before
     public void setUp() {
         when(admission.isCurrent(ACCOUNT, EPOCH, CONVERSATION)).thenReturn(Single.just(true));
-        when(admission.runIfCurrent(eq(ACCOUNT), eq(EPOCH), eq(CONVERSATION), any(java.util.function.Consumer.class)))
+        when(admission.runIfCurrent(eq(ACCOUNT), eq(EPOCH), eq(CONVERSATION), any(Consumer.class)))
                 .thenAnswer(invocation -> {
-                    ((java.util.function.Consumer<com.nexachat.core.database.ConversationEntity>)
-                            invocation.getArgument(3)).accept(
-                                    mock(com.nexachat.core.database.ConversationEntity.class));
+                    Consumer<ConversationEntity> publish = invocation.getArgument(3);
+                    publish.accept(conversation);
                     return true;
                 });
         when(syncEngine.sync()).thenReturn(Completable.complete());
         messageEntity = mock(MessageEntity.class);
+        when(messageEntity.getId()).thenReturn(MESSAGE);
         when(messageEntity.getConversationId()).thenReturn(CONVERSATION);
         when(messageEntity.getSeq()).thenReturn(9L);
+        when(messageEntity.getType()).thenReturn("TEXT");
+        when(messageEntity.getMentionsJson()).thenReturn("[]");
         when(messageDao.byId(MESSAGE)).thenReturn(Maybe.just(messageEntity));
+        when(messageDao.byIdInTransaction(MESSAGE)).thenReturn(messageEntity);
         when(messageNotifications.isEnabled()).thenReturn(true);
         when(messageNotifications.show(any())).thenReturn(true);
         when(reminderNotifications.isEnabled()).thenReturn(true);
@@ -131,6 +145,116 @@ public final class NotificationWorkExecutorTest {
     }
 
     @Test
+    public void ordinaryMessageQueuedBeforeConfirmedMuteDoesNotPostOrMarkAnAlert()
+            throws InterruptedException {
+        NotificationWorkRequest request = messageRequest();
+        CountDownLatch syncStarted = new CountDownLatch(1);
+        CompletableSubject syncFinished = CompletableSubject.create();
+        when(syncEngine.sync()).thenReturn(
+                syncFinished.doOnSubscribe(ignored -> syncStarted.countDown()));
+
+        ConversationEntity unmuted = mock(ConversationEntity.class);
+        ConversationEntity muted = mock(ConversationEntity.class);
+        when(muted.isMuted()).thenReturn(true);
+        when(muted.getMutedUntilEpochMs()).thenReturn(null);
+        AtomicReference<ConversationEntity> committedRow = new AtomicReference<>(unmuted);
+        when(admission.runIfCurrent(eq(ACCOUNT), eq(EPOCH), eq(CONVERSATION), any(Consumer.class)))
+                .thenAnswer(invocation -> {
+                    Consumer<ConversationEntity> publish = invocation.getArgument(3);
+                    publish.accept(committedRow.get());
+                    return true;
+                });
+
+        TestObserver<NotificationWorkExecutor.Outcome> outcome = executor.execute(request).test();
+        try {
+            assertTrue("worker reached sync after initial admission",
+                    syncStarted.await(5, TimeUnit.SECONDS));
+            verify(admission, never()).runIfCurrent(
+                    eq(ACCOUNT), eq(EPOCH), eq(CONVERSATION), any(Consumer.class));
+
+            // The final transaction sees the committed mute after sync settles.
+            committedRow.set(muted);
+            syncFinished.onComplete();
+
+            outcome.awaitDone(5, TimeUnit.SECONDS).assertResult(NotificationWorkExecutor.Outcome.SUCCESS);
+            verify(admission).runIfCurrent(
+                    eq(ACCOUNT), eq(EPOCH), eq(CONVERSATION), any(Consumer.class));
+            verify(messageDao).byIdInTransaction(MESSAGE);
+            verify(messageNotifications, never()).show(any());
+            assertTrue(occurrenceLedger.seen.isEmpty());
+        } finally {
+            outcome.dispose();
+        }
+    }
+
+    @Test
+    public void exactRecipientMentionStillNotifiesAfterMute() {
+        when(conversation.isMuted()).thenReturn(true);
+        when(conversation.getMutedUntilEpochMs()).thenReturn(null);
+        when(messageEntity.getMentionsJson()).thenReturn(MessageMentionCodec.encode(
+                List.of(new MessageMention(ACCOUNT, 0, 8))));
+
+        expectMessageAlert();
+        verify(messageDao).byIdInTransaction(MESSAGE);
+    }
+
+    @Test
+    public void mentionOfDifferentRecipientDoesNotBypassActiveMute() {
+        when(conversation.isMuted()).thenReturn(true);
+        when(conversation.getMutedUntilEpochMs()).thenReturn(Long.MAX_VALUE);
+        when(messageEntity.getMentionsJson()).thenReturn(MessageMentionCodec.encode(
+                List.of(new MessageMention(ACCOUNT + "-other", 0, 8))));
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS,
+                executor.execute(messageRequest()).blockingGet());
+
+        verify(messageNotifications, never()).show(any());
+        assertTrue(occurrenceLedger.seen.isEmpty());
+    }
+
+    @Test
+    public void mentionAllStillNotifiesAfterMute() {
+        when(conversation.isMuted()).thenReturn(true);
+        when(conversation.getMutedUntilEpochMs()).thenReturn(null);
+        when(messageEntity.isMentionAll()).thenReturn(true);
+
+        expectMessageAlert();
+        verify(messageDao).byIdInTransaction(MESSAGE);
+    }
+
+    @Test
+    public void expiredMuteAllowsAnOrdinaryNotification() {
+        when(conversation.isMuted()).thenReturn(true);
+        when(conversation.getMutedUntilEpochMs()).thenReturn(1L);
+
+        expectMessageAlert();
+        verify(messageDao, never()).byIdInTransaction(any());
+    }
+
+    @Test
+    public void systemNotificationKeepsExistingDeliveryAfterMute() {
+        when(conversation.isMuted()).thenReturn(true);
+        when(conversation.getMutedUntilEpochMs()).thenReturn(null);
+        when(messageEntity.getType()).thenReturn("SYSTEM");
+
+        expectMessageAlert();
+        verify(messageDao).byIdInTransaction(MESSAGE);
+    }
+
+    @Test
+    public void reminderKeepsExistingDeliveryAfterMute() {
+        when(conversation.isMuted()).thenReturn(true);
+        when(conversation.getMutedUntilEpochMs()).thenReturn(null);
+        NotificationWorkRequest request = reminderRequest("0123456789abcdef0123456789abcdef");
+
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS, executor.execute(request).blockingGet());
+
+        verify(reminderNotifications).show(request);
+        verify(messageDao, never()).byIdInTransaction(any());
+        assertTrue(occurrenceLedger.seen.contains(request.occurrenceKey()));
+    }
+
+    @Test
     public void removedMembershipBetweenPushAndFetchSuppressesTheAlert() {
         when(admission.isCurrent(ACCOUNT, EPOCH, CONVERSATION))
                 .thenReturn(Single.just(true), Single.just(false));
@@ -200,6 +324,13 @@ public final class NotificationWorkExecutorTest {
 
         verify(syncEngine, never()).sync();
         verify(messageNotifications, never()).show(any());
+    }
+
+    private void expectMessageAlert() {
+        NotificationWorkRequest request = messageRequest();
+        assertEquals(NotificationWorkExecutor.Outcome.SUCCESS, executor.execute(request).blockingGet());
+        verify(messageNotifications).show(request);
+        assertTrue(occurrenceLedger.seen.contains(request.occurrenceKey()));
     }
 
     private NotificationWorkExecutor newExecutor() {

@@ -694,6 +694,27 @@
                         android:contentDescription="@string/privacy_show_presence" />
                 </LinearLayout>
 
+                <TextView
+                    android:id="@+id/showPresenceStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="72dp"
+                    android:layout_marginEnd="@dimen/space_md"
+                    android:accessibilityLiveRegion="polite"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/showPresenceRetry"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="72dp"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/action_retry"
+                    android:contentDescription="@string/privacy_retry_presence"
+                    android:visibility="gone" />
+
                 <View
                     android:layout_width="match_parent"
                     android:layout_height="1dp"
@@ -744,6 +765,27 @@
                         android:layout_height="wrap_content"
                         android:contentDescription="@string/cd_show_seen" />
                 </LinearLayout>
+
+                <TextView
+                    android:id="@+id/showSeenStatus"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="72dp"
+                    android:layout_marginEnd="@dimen/space_md"
+                    android:accessibilityLiveRegion="polite"
+                    android:textAppearance="?attr/textAppearanceBodyMedium"
+                    android:visibility="gone" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/showSeenRetry"
+                    style="?attr/borderlessButtonStyle"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="72dp"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/action_retry"
+                    android:contentDescription="@string/privacy_retry_seen"
+                    android:visibility="gone" />
 
                 <View
                     android:layout_width="match_parent"

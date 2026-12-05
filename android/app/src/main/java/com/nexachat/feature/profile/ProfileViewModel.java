@@ -7,6 +7,7 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.common.Unit;
 import com.nexachat.core.network.SessionEvents;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.data.AuthRepository;
@@ -14,11 +15,13 @@ import com.nexachat.data.ContactsRepository;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.feature.auth.AuthFieldValidators;
 import dagger.hilt.android.lifecycle.HiltViewModel;
+import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
 import java.util.function.Consumer;
+import java.util.function.Function;
 import javax.inject.Inject;
 
 /**
@@ -35,6 +38,8 @@ public final class ProfileViewModel extends ViewModel {
     private final MutableLiveData<UiState> mutableUiState = new MutableLiveData<>(new UiState());
     private final MutableLiveData<Boolean> showPresence = new MutableLiveData<>(true);
     private final MutableLiveData<Boolean> showSeen = new MutableLiveData<>(true);
+    private final PrivacySave presenceSave = new PrivacySave();
+    private final PrivacySave seenSave = new PrivacySave();
     private UiState currentState = mutableUiState.getValue();
     private long sessionGeneration;
 
@@ -86,6 +91,14 @@ public final class ProfileViewModel extends ViewModel {
     /** Seen privacy toggle, backed by the settings repository. */
     public LiveData<Boolean> getShowSeen() {
         return showSeen;
+    }
+
+    public LiveData<PrivacySaveState> getPresenceSave() {
+        return presenceSave.updates;
+    }
+
+    public LiveData<PrivacySaveState> getSeenSave() {
+        return seenSave.updates;
     }
 
     public void load() {
@@ -376,26 +389,49 @@ public final class ProfileViewModel extends ViewModel {
 
     /** The repository applies the presence change optimistically and reverts on failure. */
     public void setShowPresence(boolean value) {
-        disposables.add(settingsRepository.setShowPresence(value)
-                .subscribeOn(Schedulers.io())
-                .subscribe(
-                        result -> updateState(state -> result instanceof Result.Success<?>
-                                ? state.withSaveError(null)
-                                : state.withSaveError(((Result.Failure<?>) result).getError())),
-                        error -> updateState(state -> state.withSaveError(
-                                new ApiError.Network(error.getMessage())))));
+        savePrivacy(presenceSave, value, settingsRepository::setShowPresence);
     }
 
     /** The repository applies the seen change optimistically and reverts on failure. */
     public void setShowSeen(boolean value) {
-        disposables.add(settingsRepository.setShowSeen(value)
+        savePrivacy(seenSave, value, settingsRepository::setShowSeen);
+    }
+
+    private synchronized void savePrivacy(
+            PrivacySave save, boolean value, Function<Boolean, Single<Result<Unit>>> update) {
+        if (save.current.saving()) {
+            return;
+        }
+        long generation = sessionGeneration;
+        save.publish(new PrivacySaveState(true, null, null));
+        disposables.add(update.apply(value)
                 .subscribeOn(Schedulers.io())
-                .subscribe(
-                        result -> updateState(state -> result instanceof Result.Success<?>
-                                ? state.withSaveError(null)
-                                : state.withSaveError(((Result.Failure<?>) result).getError())),
-                        error -> updateState(state -> state.withSaveError(
-                                new ApiError.Network(error.getMessage())))));
+                // Logout can cancel from inside the tracker lock. Deliver results outside that lock.
+                .observeOn(Schedulers.io())
+                .subscribe(result -> finishPrivacySave(save, generation, value,
+                                result instanceof Result.Failure<?> failure ? failure.getError() : null),
+                        error -> finishPrivacySave(save, generation, value, new ApiError.Network(error.getMessage()))));
+    }
+
+    private synchronized void finishPrivacySave(
+            PrivacySave save, long generation, boolean value, @Nullable ApiError error) {
+        if (generation == sessionGeneration) {
+            save.publish(error == null ? PrivacySaveState.IDLE : new PrivacySaveState(false, value, error));
+        }
+    }
+
+    public record PrivacySaveState(boolean saving, @Nullable Boolean retryValue, @Nullable ApiError error) {
+        private static final PrivacySaveState IDLE = new PrivacySaveState(false, null, null);
+    }
+
+    private static final class PrivacySave {
+        private PrivacySaveState current = PrivacySaveState.IDLE;
+        private final MutableLiveData<PrivacySaveState> updates = new MutableLiveData<>(current);
+
+        private void publish(PrivacySaveState state) {
+            current = state;
+            updates.postValue(state);
+        }
     }
 
     /** Drops the previous account's cached state when the session ends. */
@@ -404,6 +440,8 @@ public final class ProfileViewModel extends ViewModel {
         // slip between the reset and the generation check that drops stale writes.
         synchronized (this) {
             sessionGeneration++;
+            presenceSave.publish(PrivacySaveState.IDLE);
+            seenSave.publish(PrivacySaveState.IDLE);
             updateState(state -> new UiState().withLoading(false));
         }
     }
