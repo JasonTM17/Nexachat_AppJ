@@ -1299,13 +1299,13 @@ jobs:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
           persist-credentials: false
-          ref: c73fe9b0535ce103bed653f4b0278bc27abe5d99
+          ref: a1c1039adce5eebf8cf3270058fc0fa892f64631
       - name: Prove exact source and prepare test client
         run: |
           set -euo pipefail
-          test "$(git rev-parse HEAD)" = c73fe9b0535ce103bed653f4b0278bc27abe5d99
-          test "$(git rev-parse HEAD:android)" = b45779eeab0de3c56220619c6a3da90104601be4
-          test "$(git rev-parse HEAD:server)" = 7ee5b93ef7305e08d0faaf438e6eaec23d9192e0
+          test "$(git rev-parse HEAD)" = a1c1039adce5eebf8cf3270058fc0fa892f64631
+          test "$(git rev-parse HEAD:android)" = 68e7537f202b6b53e2b1e2aca0a0da6fcfbb7df4
+          test "$(git rev-parse HEAD:server)" = 093e8c64c5ddf50ebea8306c8aa6617819aea5d8
           mkdir -p "$RUNNER_TEMP/nexa-fixture013"
           printf 'commit=%s\nandroid_tree=%s\nserver_tree=%s\nmode=%s\n' "$(git rev-parse HEAD)" "$(git rev-parse HEAD:android)" "$(git rev-parse HEAD:server)" "$NEXA_GROUP12_MODE" > "$RUNNER_TEMP/nexa-fixture013/identity.txt"
           python3 -m venv "$RUNNER_TEMP/groups12-venv"
@@ -1333,7 +1333,7 @@ jobs:
 
   groups12-readiness:
     name: ID451 read-only production readiness diagnostic
-    if: contains(github.event.head_commit.message, '[fixture013]') && contains(github.event.head_commit.message, '[groups12]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]') && github.run_attempt == 1
+    if: contains(github.event.head_commit.message, '[fixture013]') && contains(github.event.head_commit.message, '[groups12]') && !contains(github.event.head_commit.message, '[ftl]') && !contains(github.event.head_commit.message, '[ui]') && !contains(github.event.head_commit.message, '[recheck]') && github.run_attempt == 1
     runs-on: ubuntu-24.04
     timeout-minutes: 3
     steps:
