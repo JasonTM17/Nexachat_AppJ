@@ -57,7 +57,7 @@ public class ConversationMuteArchiveService {
      */
     @Transactional
     public void mute(UUID userId, UUID conversationId, MuteRequest request) {
-        ConversationMember member = requireMember(conversationId, userId);
+        requireMember(conversationId, userId);
         Instant now = clock.instant();
         boolean forever = request != null && Boolean.TRUE.equals(request.forever());
         Instant until = request == null ? null : request.mutedUntil();
@@ -67,7 +67,6 @@ public class ConversationMuteArchiveService {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                         "Specify only one of mutedUntil or forever");
             }
-            member.mute(null);
         } else {
             if (until == null) {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
@@ -81,9 +80,8 @@ public class ConversationMuteArchiveService {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                         "mutedUntil must be at most 365 days from now");
             }
-            member.mute(until);
         }
-        memberRepository.save(member);
+        changeMuteFlag(conversationId, userId, true, until);
     }
 
     /**
@@ -93,9 +91,8 @@ public class ConversationMuteArchiveService {
      */
     @Transactional
     public void unmute(UUID userId, UUID conversationId) {
-        ConversationMember member = requireMember(conversationId, userId);
-        member.unmute();
-        memberRepository.save(member);
+        requireConversation(conversationId);
+        changeMuteFlag(conversationId, userId, false, null);
     }
 
     /**
@@ -129,14 +126,17 @@ public class ConversationMuteArchiveService {
      */
     @Transactional
     public void markUnread(UUID userId, UUID conversationId) {
-        ConversationMember member = requireMember(conversationId, userId);
-        Long latest = member.getConversation().getLastMessageSeq();
-        long latestSeq = latest == null ? 0L : latest;
-        if (latestSeq <= 0L || member.getLastReadSeq() < latestSeq) {
-            return;
+        requireMember(conversationId, userId);
+        if (memberRepository.markLatestUnread(conversationId, userId) == 0
+                && !memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+            throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
         }
-        member.rewindReadTo(latestSeq - 1L);
-        memberRepository.save(member);
+    }
+
+    private void changeMuteFlag(UUID conversationId, UUID userId, boolean muted, Instant until) {
+        if (memberRepository.updateMute(conversationId, userId, muted, until) != 1) {
+            throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
+        }
     }
 
     private void changeArchiveFlag(UUID conversationId, UUID userId, boolean archived) {
@@ -147,13 +147,13 @@ public class ConversationMuteArchiveService {
     }
 
     /**
-     * Loads the caller's membership row, enforcing the 404-before-403 order.
+     * Verifies membership without loading a stale row, enforcing 404 before 403.
      */
-    private ConversationMember requireMember(UUID conversationId, UUID userId) {
+    private void requireMember(UUID conversationId, UUID userId) {
         requireConversation(conversationId);
-        return memberRepository.findByConversation_IdAndUser_Id(conversationId, userId)
-                .orElseThrow(() -> ApiException.of(
-                        ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
+        if (!memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+            throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
+        }
     }
 
     private void requireConversation(UUID conversationId) {
