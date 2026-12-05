@@ -13,13 +13,14 @@ from tools.release import verify_release_assets as verifier
 
 TAG = "v1.2.49"
 TAG_COMMIT = "a" * 40
+WORKFLOW_ID = 123456
 
 
 class DesktopRunTest(unittest.TestCase):
     def setUp(self) -> None:
         self.metadata = {
             "name": "Desktop Release",
-            "path": ".github/workflows/desktop-release.yml@refs/tags/v1.2.49",
+            "workflow_id": WORKFLOW_ID,
             "status": "completed",
             "conclusion": "success",
             "head_sha": TAG_COMMIT,
@@ -27,35 +28,35 @@ class DesktopRunTest(unittest.TestCase):
 
     def test_valid_run(self) -> None:
         with mock.patch("sys.stdin", io.StringIO(json.dumps(self.metadata))):
-            self.assertEqual(verifier.main(["desktop-run", TAG_COMMIT]), 0)
+            self.assertEqual(verifier.main(["desktop-run", str(WORKFLOW_ID), TAG_COMMIT]), 0)
 
     def test_wrong_workflow_even_if_display_name_matches(self) -> None:
-        self.metadata["path"] = ".github/workflows/ci.yml@main"
+        self.metadata["workflow_id"] = WORKFLOW_ID + 1
         with self.assertRaisesRegex(ValueError, "Expected a run of"):
-            verifier.verify_desktop_run(self.metadata, TAG_COMMIT)
+            verifier.verify_desktop_run(self.metadata, WORKFLOW_ID, TAG_COMMIT)
 
     def test_failed_conclusion(self) -> None:
         self.metadata["conclusion"] = "failure"
         with self.assertRaisesRegex(ValueError, "completed successfully"):
-            verifier.verify_desktop_run(self.metadata, TAG_COMMIT)
+            verifier.verify_desktop_run(self.metadata, WORKFLOW_ID, TAG_COMMIT)
 
     def test_incomplete_run(self) -> None:
         self.metadata["status"] = "in_progress"
         with self.assertRaisesRegex(ValueError, "completed successfully"):
-            verifier.verify_desktop_run(self.metadata, TAG_COMMIT)
+            verifier.verify_desktop_run(self.metadata, WORKFLOW_ID, TAG_COMMIT)
 
     def test_wrong_commit(self) -> None:
         self.metadata["head_sha"] = "b" * 40
         with self.assertRaisesRegex(ValueError, "commit does not match"):
-            verifier.verify_desktop_run(self.metadata, TAG_COMMIT)
+            verifier.verify_desktop_run(self.metadata, WORKFLOW_ID, TAG_COMMIT)
 
     def test_missing_metadata_is_rejected(self) -> None:
-        for field in ("path", "status", "conclusion", "head_sha"):
+        for field in ("workflow_id", "status", "conclusion", "head_sha"):
             with self.subTest(field=field):
                 run = self.metadata.copy()
                 del run[field]
                 with self.assertRaises(ValueError):
-                    verifier.verify_desktop_run(run, TAG_COMMIT)
+                    verifier.verify_desktop_run(run, WORKFLOW_ID, TAG_COMMIT)
 
 
 class DesktopInstallerTest(unittest.TestCase):

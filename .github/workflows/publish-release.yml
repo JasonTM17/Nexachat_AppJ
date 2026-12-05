@@ -68,8 +68,9 @@ jobs:
         run: |
           set -euo pipefail
           tag_commit="$(git -C tagged-release rev-parse --verify HEAD)"
+          workflow_id="$(gh api "repos/${GH_REPO}/actions/workflows/desktop-release.yml" --jq '.id')"
           gh api "repos/${GH_REPO}/actions/runs/${DESKTOP_RUN_ID}" |
-            python3 tools/release/verify_release_assets.py desktop-run "$tag_commit"
+            python3 tools/release/verify_release_assets.py desktop-run "$workflow_id" "$tag_commit"
 
           mkdir -p "$RUNNER_TEMP/android" "$RUNNER_TEMP/desktop" "$RUNNER_TEMP/all"
           gh run download "$ANDROID_RUN_ID" -n "nexachat-${RELEASE_TAG}-signed" -D "$RUNNER_TEMP/android"
