@@ -74,12 +74,12 @@ public class CallForegroundService extends Service {
         if (CallNotificationActionRouter.ACTION_HANG_UP.equals(action)) {
             String requestedCallId = intent.getStringExtra(
                     com.nexachat.call.ui.IncomingCallActivity.EXTRA_CALL_ID);
-            CallSession session = callManager.session().getValue();
+            CallSession session = callManager.currentSessionSnapshot();
             if (session != null && session.getCallId() != null
                     && session.getCallId().equals(requestedCallId)) {
                 callManager.hangUp();
             } else {
-                retainLiveCallOrStop(startId);
+                retainLiveCallOrStop(startId, session);
             }
             return START_NOT_STICKY;
         }
@@ -104,11 +104,8 @@ public class CallForegroundService extends Service {
                 return START_NOT_STICKY;
             }
             CallSession session = callManager.currentSessionSnapshot();
-            if (session != null && requestedCallId != null
-                    && requestedCallId.equals(session.getCallId())
-                    && session.getDirection() == CallSession.Direction.INCOMING
-                    && (session.getState() == CallState.INCOMING_RINGING
-                        || session.getState() == CallState.PENDING_INCOMING)) {
+            if (isIncomingRinging(session) && requestedCallId != null
+                    && requestedCallId.equals(session.getCallId())) {
                 CallNotifications.clearIncoming(this);
                 callManager.reject(requestedCallId);
             } else {
@@ -182,8 +179,7 @@ public class CallForegroundService extends Service {
         if (foregroundStarted) CallNotifications.showOngoing(this, session);
     }
 
-    private void retainLiveCallOrStop(int startId) {
-        CallSession session = callManager.session().getValue();
+    private void retainLiveCallOrStop(int startId, @Nullable CallSession session) {
         if (foregroundStarted && session != null
                 && session.getState() != CallState.IDLE && session.getState() != CallState.ENDED) {
             CallNotifications.showOngoing(this, session);
@@ -198,7 +194,18 @@ public class CallForegroundService extends Service {
     }
 
     private void discardIncomingDecline(int startId) {
-        CallNotifications.clearIncoming(this);
-        stopSelf(startId);
+        // Re-admission can fail after another call has already started. The incoming
+        // notification ID is shared, so only clear it when no current call is ringing.
+        CallSession session = callManager.currentSessionSnapshot();
+        if (!isIncomingRinging(session)) {
+            CallNotifications.clearIncoming(this);
+        }
+        retainLiveCallOrStop(startId, session);
+    }
+
+    private static boolean isIncomingRinging(@Nullable CallSession session) {
+        return session != null && session.getDirection() == CallSession.Direction.INCOMING
+                && (session.getState() == CallState.INCOMING_RINGING
+                    || session.getState() == CallState.PENDING_INCOMING);
     }
 }
