@@ -29,7 +29,8 @@
         <com.nexachat.core.ui.components.EmptyStateView
             android:id="@+id/reminderEmpty"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content" />
+            android:layout_height="wrap_content"
+            android:paddingBottom="@dimen/fab_clearance" />
     </androidx.core.widget.NestedScrollView>
 
     <com.nexachat.core.ui.components.ErrorStateView
