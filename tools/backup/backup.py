@@ -28,6 +28,7 @@ from manifest import (
     is_canonical_storage_key,
     lock_path,
     manifest_path,
+    sha256_bytes,
     sha256_file,
     utc_now_iso,
     write_complete_marker,
@@ -444,7 +445,8 @@ def copy_s3_object(storage_key: str, dest: Path) -> int:
 
 
 def object_backup_name(storage_key: str) -> str:
-    return storage_key.replace("/", "__")
+    """Use a fixed-length key-derived filename, not an ambiguous path flattening."""
+    return sha256_bytes(storage_key.encode("utf-8"))
 
 
 def capture_staged(target: str, staging: Path) -> tuple[dict[str, object], int, int]:
@@ -467,6 +469,8 @@ def capture_staged(target: str, staging: Path) -> tuple[dict[str, object], int, 
     for key in referenced:
         rel = object_backup_name(key)
         dest = objects_dir / rel
+        if dest.exists():
+            raise SystemExit("Duplicate object backup destination; refusing to overwrite.")
         try:
             if kind == "local":
                 size = copy_local_object(root, key, dest)

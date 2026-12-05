@@ -502,6 +502,60 @@ class BackupCaptureTest(unittest.TestCase):
             for key, (_, content) in media.items():
                 self.assertEqual((restored / key).read_bytes(), content)
 
+    def test_distinct_canonical_keys_do_not_overwrite_backup_objects(self) -> None:
+        # Flattening slash to "__" is not injective. Both paths are accepted
+        # by the storage-key contract and contain different real fixture bytes.
+        objects = {
+            "attachments/a__b/c.bin": b"first-object",
+            "attachments/a/b__c.bin": b"second-object",
+        }
+        self.assertTrue(all(manifest.is_canonical_storage_key(key) for key in objects))
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output, storage, restored = root / "backup", root / "uploads", root / "restored"
+            for key, content in objects.items():
+                source = storage / key
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_bytes(content)
+            with (
+                mock.patch.dict(os.environ, _backup_env(storage)),
+                mock.patch.object(backup, "active_writers", return_value=0),
+                mock.patch.object(backup, "query_referenced_keys_psql", return_value=set(objects)),
+                mock.patch.object(backup, "run_pg_dump", side_effect=_successful_dump),
+            ):
+                backup.run_backup("fixture", output, quiesced=True)
+            self.assertTrue(manifest.complete_marker_path(output).is_file())
+            data = manifest.load_manifest(manifest.manifest_path(output))
+            # Previously the backup marked 2/2 captured but one file had
+            # overwritten the other. Verify real hashes, then restore bytes.
+            restore.verify_manifest_hashes(output, data)
+            self.assertEqual(len({m["backup_name"] for m in data["objects"].values()}), 2)
+            restore.restore_objects(output, data, restored)
+            for key, content in objects.items():
+                self.assertEqual((restored / key).read_bytes(), content)
+
+    def test_unexpected_duplicate_destination_fails_closed(self) -> None:
+        objects = {"attachments/one.bin", "attachments/two.bin"}
+        with tempfile.TemporaryDirectory() as tmp:
+            root = Path(tmp)
+            output, storage = root / "backup", root / "uploads"
+            for key in objects:
+                source = storage / key
+                source.parent.mkdir(parents=True, exist_ok=True)
+                source.write_bytes(key.encode())
+            with (
+                mock.patch.dict(os.environ, _backup_env(storage)),
+                mock.patch.object(backup, "active_writers", return_value=0),
+                mock.patch.object(backup, "query_referenced_keys_psql", return_value=objects),
+                mock.patch.object(backup, "object_backup_name", return_value="duplicate"),
+                mock.patch.object(backup, "run_pg_dump") as dump,
+            ):
+                with self.assertRaisesRegex(SystemExit, "Duplicate object backup destination"):
+                    backup.run_backup("fixture", output, quiesced=True)
+            dump.assert_not_called()
+            self.assertFalse(manifest.complete_marker_path(output).exists())
+            self.assertFalse(manifest.manifest_path(output).exists())
+
     def test_unresolved_local_reference_fails_inventory(self) -> None:
         db = {
             "host": "localhost",
