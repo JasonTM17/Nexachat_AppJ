@@ -87,13 +87,19 @@ public final class LlmSummaryProvider implements SummaryProvider {
 
     @Override
     public ProviderResult summarize(SummaryWindow window, SummaryLanguage language, Runnable requireCurrentSources) {
+        return summarize(window, language, requireCurrentSources, aiOptOuts.optedOutUserIds(window.conversationId()));
+    }
+
+    @Override
+    public ProviderResult summarize(SummaryWindow window, SummaryLanguage language, Runnable requireCurrentSources,
+            Set<UUID> excludedSenders) {
         if (!properties.isUsable() && !properties.isLocalUsable()) {
             throw new SummaryProviderException(SummaryFallbackReason.LLM_DISABLED);
         }
         if (!isConsentedCaller()) {
             throw new SummaryProviderException(SummaryFallbackReason.NO_CONSENT);
         }
-        SummaryWindow externalWindow = externalWindow(window);
+        SummaryWindow externalWindow = externalWindow(window, excludedSenders);
         if (externalWindow.messages().isEmpty()) {
             throw new SummaryProviderException(SummaryFallbackReason.NO_EXTERNAL_CONTEXT);
         }
@@ -219,13 +225,8 @@ public final class LlmSummaryProvider implements SummaryProvider {
                 || exception.fallbackReason() == SummaryFallbackReason.NO_EXTERNAL_CONTEXT;
     }
 
-    /**
-     * Removes messages authored by members who opted out in this conversation.
-     * The provider re-reads the persisted rows so a change committed after the
-     * caller loaded the window still applies to the external prompt.
-     */
-    private SummaryWindow externalWindow(SummaryWindow window) {
-        Set<UUID> optedOut = aiOptOuts.optedOutUserIds(window.conversationId());
+    /** Filter using the same exclusions that identify the cache entry. */
+    private static SummaryWindow externalWindow(SummaryWindow window, Set<UUID> optedOut) {
         if (optedOut.isEmpty()) {
             return window;
         }

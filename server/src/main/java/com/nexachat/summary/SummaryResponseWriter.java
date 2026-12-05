@@ -12,6 +12,7 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.io.UncheckedIOException;
 import java.nio.charset.StandardCharsets;
+import java.util.Set;
 import java.util.UUID;
 
 /** Serializes under user then conversation locks; HTTP I/O starts after transaction completion. */
@@ -52,15 +53,18 @@ public class SummaryResponseWriter {
     }
 
     private byte[] serializeAuthorized(SummaryExecution execution, SummaryConsentRepository.ConsentSnapshot current) {
-        UUID conversationId = execution.response().conversationId();
+        SummaryResponse selected = execution.response();
         // The conversation lock and the opt-out trigger serialize this read with a change.
-        if ("LLM".equals(execution.response().generatedBy())
-                && (!current.equals(execution.consentSnapshot())
-                || !execution.expectedExclusions().equals(aiOptOuts.optedOutUserIds(conversationId)))) {
-            throw ApiException.of(ApiErrorCode.AI_CONSENT_REQUIRED,
-                    "AI summary authorization changed before the response was serialized");
+        if ("LLM".equals(selected.generatedBy())) {
+            Set<UUID> exclusions = aiOptOuts.optedOutUserIds(selected.conversationId());
+            if (!current.equals(execution.consentSnapshot()) || !execution.expectedExclusions().equals(exclusions)
+                    || !SummaryService.externalContentAllowed(selected.generatedBy(), selected.content(),
+                            execution.context().window(), exclusions)) {
+                throw ApiException.of(ApiErrorCode.AI_CONSENT_REQUIRED,
+                        "AI summary authorization changed before the response was serialized");
+            }
         }
-        return serialize(execution.response());
+        return serialize(selected);
     }
 
     private byte[] serialize(SummaryResponse response) {
