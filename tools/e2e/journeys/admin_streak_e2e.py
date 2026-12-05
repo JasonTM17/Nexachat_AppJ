@@ -547,19 +547,31 @@ def scenario_builtin_rule_disable_restore(ctx: Context) -> None:
           "the disposable fixture must use a loopback base URL")
     admin = ctx.admin_token()
     rules = admin_get(ctx, "/api/v1/admin/rules")
-    rule = next((item for item in rules if item.get("builtIn")), None)
+    rule = next((item for item in rules if item.get("builtIn") and item.get("enabled") is True), None)
+    if rule is None:
+        rule = next((item for item in rules if item.get("builtIn")), None)
     check(rule is not None, "no built-in rules listed")
     builtin_id = str(rule["id"])
     was_enabled = rule["enabled"]
-    try:
-        deleted_builtin = ctx.client.delete(f"/api/v1/admin/rules/{builtin_id}", token=admin)
-        check(deleted_builtin.status == 204,
-              f"disable built-in rule expected 204, got {deleted_builtin}")
+    check(isinstance(was_enabled, bool), "built-in rule enabled flag is invalid")
+
+    def verify_state(enabled: bool) -> None:
         retained = [r for r in admin_get(ctx, "/api/v1/admin/rules")
                     if str(r["id"]) == builtin_id]
         check(len(retained) == 1 and retained[0]["builtIn"] is True
-              and retained[0]["enabled"] is False,
-              "built-in rule must survive DELETE and be disabled")
+              and retained[0]["enabled"] is enabled,
+              "built-in rule persisted state is not as expected")
+
+    try:
+        if not was_enabled:
+            enabled = ctx.client.patch(f"/api/v1/admin/rules/{builtin_id}", token=admin,
+                                       body={"enabled": True})
+            check(enabled.status == 200, "enable built-in rule failed")
+            verify_state(True)
+        deleted_builtin = ctx.client.delete(f"/api/v1/admin/rules/{builtin_id}", token=admin)
+        check(deleted_builtin.status == 204,
+              f"disable built-in rule expected 204, got {deleted_builtin}")
+        verify_state(False)
         assert_error(ctx.client.patch(f"/api/v1/admin/rules/{builtin_id}", token=admin,
                                       body={"name": "renamed"}),
                      400, "VALIDATION_FAILED", "rename built-in rule")
@@ -568,6 +580,7 @@ def scenario_builtin_rule_disable_restore(ctx: Context) -> None:
                                     body={"enabled": was_enabled})
         check(restored.status == 200 and restored.json()["enabled"] == was_enabled,
               "built-in rule enabled state was not restored")
+        verify_state(was_enabled)
 
 
 def scenario_admin_reveal_cap(ctx: Context) -> None:

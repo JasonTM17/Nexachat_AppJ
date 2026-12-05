@@ -1078,7 +1078,18 @@ def sanitize_text(value: str) -> str:
     return value
 
 
+_API_ERROR_TYPES = frozenset({
+    "RECALL_WINDOW_EXPIRED", "RATE_LIMITED", "TOKEN_REUSED",
+    "AI_CONSENT_REQUIRED", "TRANSLATION_UNAVAILABLE",
+    "VALIDATION_FAILED", "NOT_MEMBER", "NOT_ADMIN", "FORBIDDEN",
+    "NOT_MESSAGE_AUTHOR", "CONVERSATION_NOT_FOUND", "NOT_FOUND",
+    "UNAUTHORIZED", "ALERT_RULE_NOT_FOUND",
+})
+
+
 def redact(value: Any, key: str | None = None) -> Any:
+    if key is not None and key.casefold() == "api_error_type":
+        return value if isinstance(value, str) and value in _API_ERROR_TYPES else None
     if key is not None:
         folded = key.casefold()
         if key in REDACT_KEYS or folded in {item.casefold() for item in REDACT_KEYS}:
@@ -1105,10 +1116,16 @@ def safe_url_path(path: str) -> str:
 def _safe_api_error_type(body: Any) -> str | None:
     error = body.get("error") if isinstance(body, dict) else None
     code = error.get("code") if isinstance(error, dict) else None
-    return code if isinstance(code, str) and code in {
-        "RECALL_WINDOW_EXPIRED", "RATE_LIMITED", "TOKEN_REUSED",
-        "AI_CONSENT_REQUIRED", "TRANSLATION_UNAVAILABLE",
-    } else None
+    return code if isinstance(code, str) and code in _API_ERROR_TYPES else None
+
+
+def _failure_http_detail(response: Any) -> str:
+    """Retain only allowlisted error enums; never copy raw response values."""
+    try:
+        code = _safe_api_error_type(response.json())
+    except (AttributeError, ValueError, TypeError):
+        code = None
+    return f"HTTP {response.status}" + (f" ({code})" if code else "")
 
 
 class RecordingClient:
@@ -1511,7 +1528,7 @@ def run_chat_send_receive(row: JourneyRow, context: dict[str, Any]) -> dict[str,
                     token=author["accessToken"],
                 )
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"HTTP {deleted.status}")
+                    cleanup_errors.append(_failure_http_detail(deleted))
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
         if cleanup_errors:
@@ -2179,6 +2196,7 @@ def run_chat_interactions(row: JourneyRow, context: dict[str, Any]) -> dict[str,
         }
     except Exception as error:
         primary_error = error
+        _capture_pre_cleanup_failure(context, error)
     finally:
         # Discover any of this run's unique markers that reached the server but
         # whose ids were not recorded yet, so the sweep is complete.
@@ -2201,7 +2219,7 @@ def run_chat_interactions(row: JourneyRow, context: dict[str, Any]) -> dict[str,
                     token=author["accessToken"],
                 )
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"HTTP {deleted.status}")
+                    cleanup_errors.append(_failure_http_detail(deleted))
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
         for token in settings_to_restore:
@@ -2724,6 +2742,7 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
         }
     except Exception as error:
         primary_error = error
+        _capture_pre_cleanup_failure(context, error)
     finally:
         cleanup_errors: list[str] = []
         # Best-effort UI restore: leave any open sheet/dialog before the next row.
@@ -2753,7 +2772,7 @@ def run_summary_ask(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
                     token=binh["accessToken"],
                 )
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"HTTP {deleted.status}")
+                    cleanup_errors.append(_failure_http_detail(deleted))
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
         if cleanup_errors:
@@ -3772,6 +3791,7 @@ def run_archive_preferences(row: JourneyRow, context: dict[str, Any]) -> dict[st
         result["summary"] = "all phases passed"
     except Exception as error:
         primary_error = error
+        _capture_pre_cleanup_failure(context, error)
     finally:
         cleanup_errors: list[str] = []
         # Back to the inbox so the next row starts from a known surface.
@@ -3816,7 +3836,7 @@ def run_archive_preferences(row: JourneyRow, context: dict[str, Any]) -> dict[st
             try:
                 deleted = recorder.delete(f"/api/v1/labels/{label_id}", token=an["accessToken"])
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"label delete HTTP {deleted.status}")
+                    cleanup_errors.append(f"label delete {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(f"label delete: {type(error).__name__}")
         for key, wanted in (("showSeen", an_settings0.get("showSeen")),
@@ -3841,7 +3861,7 @@ def run_archive_preferences(row: JourneyRow, context: dict[str, Any]) -> dict[st
                     f"/api/v1/conversations/{conversation_id}/messages/{message_id}",
                     token=author_token)
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"message HTTP {deleted.status}")
+                    cleanup_errors.append(f"message {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
         if cleanup_errors:
@@ -5351,7 +5371,7 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                 left = recorder.post(
                     f"/api/v1/conversations/{conversation_id}/leave", token=an_token)
                 if left.status not in (200, 204, 400, 403, 404):
-                    cleanup_errors.append(f"leave HTTP {left.status}")
+                    cleanup_errors.append(f"leave {_failure_http_detail(left)}")
             except Exception as error:
                 cleanup_errors.append(f"leave: {type(error).__name__}")
         if cleanup_errors:
@@ -5403,6 +5423,7 @@ def _reminder_clock(context: dict[str, Any]) -> Any:
         module = _import_reminder_clock()
         db_name = (context.get("reminder_db")
                    or os.environ.get("NEXACHAT_E2E_REMINDER_DB")
+                   or os.environ.get("NEXACHAT_E2E_DB_NAME")
                    or module.DEFAULT_DB_NAME)
         container = os.environ.get("NEXACHAT_E2E_DB_CONTAINER") or module.DEFAULT_CONTAINER
         return module.ReminderClock(db_name=db_name, container=container)
@@ -6139,6 +6160,7 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
         result["summary"] = "all phases passed"
     except Exception as error:
         primary_error = error
+        _capture_pre_cleanup_failure(context, error)
     finally:
         try:
             for _ in range(6):
@@ -6156,7 +6178,7 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                         f"/api/v1/conversations/{conversation_id}/polls/{poll_id}",
                         token=an_token)
                     if deleted.status not in (200, 204, 404):
-                        cleanup_errors.append(f"poll delete HTTP {deleted.status}")
+                        cleanup_errors.append(f"poll delete {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(f"poll delete: {type(error).__name__}")
             try:
@@ -6177,7 +6199,7 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                         f"/api/v1/conversations/{conversation_id}/reminders/{rid}",
                         token=an_token)
                     if deleted.status not in (200, 204, 404):
-                        cleanup_errors.append(f"reminder {rid} delete HTTP {deleted.status}")
+                        cleanup_errors.append(f"reminder {rid} delete {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(f"reminder sweep: {type(error).__name__}")
             for member_id in (binh_id, chi_id):
@@ -6189,7 +6211,7 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                 left = recorder.post(
                     f"/api/v1/conversations/{conversation_id}/leave", token=an_token)
                 if left.status not in (200, 204, 400, 403, 404):
-                    cleanup_errors.append(f"leave HTTP {left.status}")
+                    cleanup_errors.append(f"leave {_failure_http_detail(left)}")
             except Exception as error:
                 cleanup_errors.append(f"leave: {type(error).__name__}")
         if cleanup_errors:
@@ -7719,7 +7741,9 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
                 os.environ.get("NEXACHAT_E2E_DB_CONTAINER", "nexachat-db-1"),
                 os.environ.get("NEXACHAT_E2E_DB_NAME", "nexachat"),
                 ot_texts)
-        except Exception:
+        except Exception as error:
+            if type(error).__name__ == "FixtureDbRefused":
+                raise EnvironmentFailure("offline DB target could not be attested") from error
             db_rows = None
         if db_rows:
             matched = {row_db.get("content"): int(row_db.get("count") or 0)
@@ -7978,6 +8002,7 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
         }
     except Exception as error:
         primary_error = error
+        _capture_pre_cleanup_failure(context, error)
     finally:
         try:
             _offline_patch(context, "restore_device_settings", before)
@@ -8030,7 +8055,7 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
                         retry_after = 5
                     time.sleep(min(30, max(2, retry_after + 1)))
                 if deleted is not None and deleted.status not in (200, 204, 404):
-                    cleanup_errors.append(f"message delete HTTP {deleted.status}")
+                    cleanup_errors.append(f"message delete {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(f"message sweep: {type(error).__name__}")
             time.sleep(0.25)
@@ -8062,7 +8087,7 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
                 left = _cleanup_call(lambda: recorder.post(
                     f"/api/v1/conversations/{conv_id}/leave", token=sweep_an))
                 if left.status not in (200, 204, 400, 403, 404):
-                    cleanup_errors.append(f"leave HTTP {left.status}")
+                    cleanup_errors.append(f"leave {_failure_http_detail(left)}")
             except Exception as error:
                 cleanup_errors.append(f"leave: {type(error).__name__}")
         try:
@@ -8658,7 +8683,7 @@ def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict
                     token=binh["accessToken"],
                 )
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"message HTTP {deleted.status}")
+                    cleanup_errors.append(f"message {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
         if reminder_id:
@@ -8668,7 +8693,7 @@ def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict
                     token=an["accessToken"],
                 )
                 if deleted.status not in (200, 204):
-                    cleanup_errors.append(f"reminder HTTP {deleted.status}")
+                    cleanup_errors.append(f"reminder {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(type(error).__name__)
         if cleanup_errors:
@@ -8679,12 +8704,7 @@ def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict
 
 def _expect_status(response: Any, allowed: set[int], what: str) -> None:
     if response.status not in allowed:
-        try:
-            code = _safe_api_error_type(response.json())
-        except (AttributeError, ValueError, TypeError):
-            code = None
-        suffix = f" ({code})" if code is not None else ""
-        raise ProductFailure(f"{what} returned HTTP {response.status}{suffix}")
+        raise ProductFailure(f"{what} returned {_failure_http_detail(response)}")
 
 
 def _read_otp(mail: Any, email: str) -> str:
@@ -10299,6 +10319,25 @@ def _kill_orphan_uiautomators(adb: Adb) -> list[str]:
     return killed
 
 
+def _capture_pre_cleanup_failure(context: dict[str, Any], error: Exception) -> None:
+    """Capture pre-cleanup evidence without replacing the original exception."""
+    try:
+        directory = Path(context["row_dir"]) / "pre-cleanup"
+        directory.mkdir(parents=True, exist_ok=True)
+        capture = _capture_row_artifacts(
+            directory, context["device"], context["helpers"][2],
+            context.get("capture_baseline", set()), context["client"],
+            context.get("stomp_events", []), context.get("capture_record_start", 0))
+        _write_json(directory / "failure.json", {
+            "status": _status_for_error(error), "reason": sanitize_text(str(error))[:1000],
+            "captures": capture, "room_db": "NOT_CAPTURED",
+        })
+        context["pre_cleanup_evidence"] = {"directory": "pre-cleanup", "captures": capture}
+    except Exception as capture_error:
+        context["pre_cleanup_evidence"] = {"status": "INCOMPLETE",
+                                           "error": type(capture_error).__name__}
+
+
 def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
                  runner: Callable[[JourneyRow, dict[str, Any]], dict[str, Any]] | None = None,
                  *, max_attempts: int = ATTEMPTS_PER_ROW) -> list[dict[str, Any]]:
@@ -10318,9 +10357,12 @@ def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
         for attempt in range(1, max_attempts + 1):
             print(f"[ROW START] {row.id} attempt-{attempt}", flush=True)
             row_started = time.monotonic()
+            reason = None
+            assertions = {}
             context.update({"row": row, "row_dir": row_dir / f"attempt-{attempt}",
                             "attempt": attempt, "stomp_events": [],
-                            "cleanup_errors": [], "seed_heals": []})
+                            "cleanup_errors": [], "seed_heals": [],
+                            "pre_cleanup_evidence": None})
             attempt_dir: Path = context["row_dir"]
             attempt_dir.mkdir(parents=True, exist_ok=True)
             record_start = len(context["client"].records)
@@ -10334,6 +10376,8 @@ def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
                 baseline = set(raw.splitlines())
             except Exception:
                 baseline = set()
+            context["capture_baseline"] = baseline
+            context["capture_record_start"] = record_start
             try:
                 if row.capability_gap and runner is None:
                     raise CapabilityBlocked(row.capability_gap)
@@ -10350,16 +10394,32 @@ def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
                 if context.get("cleanup_errors"):
                     assertions = {"cleanup_errors": list(context["cleanup_errors"])}
             finally:
-                captures = _capture_row_artifacts(
-                    attempt_dir, device, patch, baseline, context["client"],
-                    context["stomp_events"], record_start,
-                )
+                primary_status = status
+                try:
+                    captures = _capture_row_artifacts(
+                        attempt_dir, device, patch, baseline, context["client"],
+                        context["stomp_events"], record_start,
+                    )
+                except Exception as capture_error:
+                    captures = {"capture_error": type(capture_error).__name__}
+                cleanup_errors = list(context.get("cleanup_errors") or [])
+                cleanup_status = ("FAILED" if cleanup_errors else
+                                  "REPORTED" if assertions.get("cleanup") else "NOT_REPORTED")
+                if cleanup_errors:
+                    assertions["cleanup_errors"] = cleanup_errors
+                    if status == "PASS":
+                        status = "FAIL_HARNESS_OR_ENVIRONMENT"
+                        reason = "row cleanup failed"
                 if captures.get("fatal_or_anr"):
                     status = "FAIL_PRODUCT"
                     reason = reason or "logcat contained a FATAL EXCEPTION or ANR during this row"
-                if captures.get("screenshot_error") or captures.get("logcat_error"):
-                    status = "FAIL_HARNESS_OR_ENVIRONMENT"
-                    reason = reason or "required screenshot or logcat evidence could not be captured"
+                if (captures.get("capture_error") or captures.get("screenshot_error")
+                        or captures.get("logcat_error") or captures.get("ui_tree_error")):
+                    # Capture failure is a separate evidence defect. Do not
+                    # turn a proven product assertion failure into a harness failure.
+                    if status == "PASS":
+                        status = "FAIL_HARNESS_OR_ENVIRONMENT"
+                        reason = "required evidence could not be captured"
                 if context.get("frame_reader") is not None:
                     try:
                         context["frame_reader"].close()
@@ -10370,10 +10430,13 @@ def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
                     "row_id": row.id, "attempt": attempt, "status": status,
                     "reason": reason, "assertions": assertions, "captures": captures,
                     "seed_heals": list(context.get("seed_heals") or []),
+                    "primary_status": primary_status, "cleanup_status": cleanup_status,
+                    "pre_cleanup_evidence": context.get("pre_cleanup_evidence"),
                 })
             print(f"[ROW {status}] {row.id} attempt-{attempt} ({time.monotonic()-row_started:.1f}s): {reason or ''}", flush=True)
             attempts.append({"number": attempt, "status": status,
-                             "reason": reason,
+                             "reason": reason, "primary_status": primary_status,
+                             "cleanup_status": cleanup_status,
                              "evidence_dir": attempt_dir.relative_to(context["evidence_root"]).as_posix()})
             if status in {"PASS", "BLOCKED_CAPABILITY"}:
                 break

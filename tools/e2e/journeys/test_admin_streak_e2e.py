@@ -158,12 +158,18 @@ class BuiltinRuleDisableTest(unittest.TestCase):
     def test_restore_even_when_rename_is_unexpectedly_accepted(self):
         self.exercise(rename_status=200)
 
-    def exercise(self, rename_status=400):
+    def test_initially_disabled_rule_is_enabled_exercised_and_restored(self):
+        self.exercise(initial_enabled=False)
+
+    def test_patch_response_without_persisted_restore_is_failure(self):
+        self.exercise(lie_restore=True)
+
+    def exercise(self, rename_status=400, initial_enabled=True, lie_restore=False):
         class Client:
             base_url = "http://127.0.0.1:8094"
 
             def __init__(self):
-                self.enabled = True
+                self.enabled = initial_enabled
                 self.calls = []
 
             def delete(self, path, *, token):
@@ -180,22 +186,26 @@ class BuiltinRuleDisableTest(unittest.TestCase):
                 self.calls.append(("PATCH", dict(body)))
                 if "name" in body:
                     return Response(rename_status, {}, b'{"error":{"code":"VALIDATION_FAILED"}}')
-                self.enabled = body["enabled"]
-                return Response(200, {}, json.dumps({"enabled": self.enabled}).encode())
+                if not lie_restore:
+                    self.enabled = body["enabled"]
+                return Response(200, {}, json.dumps({"enabled": body["enabled"]}).encode())
 
         client = Client()
         ctx = journey.Context(client, disposable_fixture=True)
         ctx.admin_token = lambda: "admin-fixture"
-        if rename_status == 400:
+        if rename_status == 400 and not lie_restore:
             journey.scenario_builtin_rule_disable_restore(ctx)
         else:
             with self.assertRaises(E2EFailure):
                 journey.scenario_builtin_rule_disable_restore(ctx)
-        self.assertTrue(client.enabled)
-        self.assertEqual(client.calls, [
-            ("GET", "/api/v1/admin/rules"),
-            ("DELETE", "/api/v1/admin/rules/r1"), ("GET", "/api/v1/admin/rules"),
-            ("PATCH", {"name": "renamed"}), ("PATCH", {"enabled": True})])
+        self.assertEqual(client.enabled, initial_enabled and not lie_restore)
+        expected = [("GET", "/api/v1/admin/rules")]
+        if not initial_enabled:
+            expected += [("PATCH", {"enabled": True}), ("GET", "/api/v1/admin/rules")]
+        expected += [("DELETE", "/api/v1/admin/rules/r1"), ("GET", "/api/v1/admin/rules"),
+                     ("PATCH", {"name": "renamed"}), ("PATCH", {"enabled": initial_enabled}),
+                     ("GET", "/api/v1/admin/rules")]
+        self.assertEqual(client.calls, expected)
 
 
 if __name__ == "__main__":

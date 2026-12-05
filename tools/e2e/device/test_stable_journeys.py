@@ -224,6 +224,56 @@ class ResultClassificationTest(unittest.TestCase):
             self.assertTrue((root / "auth-login" / "attempt-1" / "screen.png").is_file())
             self.assertEqual(results[0]["retry_count"], 1)
 
+    def test_capture_failure_cannot_override_product_failure(self):
+        with tempfile.TemporaryDirectory() as directory:
+            context = self._context(Path(directory))
+            def failed(row, ctx):
+                ctx["cleanup_errors"] = ["HTTP 409 (RECALL_WINDOW_EXPIRED)"]
+                raise journeys.ProductFailure("product assertion")
+            with mock.patch.object(journeys, "_capture_row_artifacts",
+                                   side_effect=OSError("unavailable")):
+                result = journeys.execute_rows([journeys.ROW_BY_ID["auth-login"]],
+                                               context, failed, max_attempts=1)[0]
+            self.assertEqual(result["status"], "FAIL_PRODUCT")
+            self.assertEqual(result["attempts"][0]["cleanup_status"], "FAILED")
+            self.assertEqual(result["reason"], "product assertion")
+
+    def test_cleanup_failure_does_not_pass(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def failed_cleanup(row, ctx):
+                ctx["cleanup_errors"] = ["HTTP 409"]
+                return {"result": "ok"}
+            result = journeys.execute_rows([journeys.ROW_BY_ID["auth-login"]],
+                self._context(Path(directory)), failed_cleanup, max_attempts=1)[0]
+            self.assertEqual(result["status"], "FAIL_HARNESS_OR_ENVIRONMENT")
+            self.assertEqual(result["attempts"][0]["primary_status"], "PASS")
+
+    def test_successful_retry_clears_stale_reason(self):
+        with tempfile.TemporaryDirectory() as directory:
+            def runner(row, ctx):
+                if ctx["attempt"] == 1:
+                    raise journeys.HarnessError("first attempt")
+                return {"result": "ok"}
+            result = journeys.execute_rows([journeys.ROW_BY_ID["auth-login"]],
+                self._context(Path(directory)), runner)[0]
+            self.assertEqual(result["status"], "PASS")
+            self.assertIsNone(result["reason"])
+            self.assertEqual(result["attempts"][0]["reason"], "first attempt")
+
+    def test_pre_cleanup_evidence_is_recorded_before_mutation(self):
+        with tempfile.TemporaryDirectory() as directory:
+            ctx = self._context(Path(directory))
+            ctx["row_dir"] = Path(directory)
+            ctx["client"] = mock.Mock(records=[{"method": "GET", "status": 200}])
+            ctx["capture_record_start"] = 0
+            journeys._capture_pre_cleanup_failure(ctx, journeys.ProductFailure("missing marker"))
+            ctx["client"].records.append({"method": "DELETE", "status": 204})
+            path = Path(directory) / "pre-cleanup"
+            self.assertEqual(json.loads((path / "rest-transcript.json").read_text()),
+                             [{"method": "GET", "status": 200}])
+            self.assertEqual(json.loads((path / "failure.json").read_text())["status"], "FAIL_PRODUCT")
+            self.assertEqual(ctx["pre_cleanup_evidence"]["directory"], "pre-cleanup")
+
     def test_one_rerun_then_final_result_stands(self):
         with tempfile.TemporaryDirectory() as directory:
             root = Path(directory) / "evidence"
@@ -302,6 +352,14 @@ class RedactionTest(unittest.TestCase):
         self.assertEqual(journeys.redact(body)["error"]["code"], "[REDACTED]")
         self.assertEqual(journeys.redact({"api_error_type": journeys._safe_api_error_type(body)})["api_error_type"], "RECALL_WINDOW_EXPIRED")
         self.assertIsNone(journeys._safe_api_error_type({"error": {"code": "123456"}}))
+
+    def test_nested_untrusted_api_error_type_is_not_an_escape_hatch(self):
+        self.assertIsNone(journeys.redact({"api_error_type": "unlisted synthetic marker"})["api_error_type"])
+        self.assertEqual(journeys.redact({"api_error_type": "NOT_MEMBER"})["api_error_type"], "NOT_MEMBER")
+        response = Response(409, {}, b'{"error":{"code":"RECALL_WINDOW_EXPIRED"}}')
+        self.assertEqual(journeys._failure_http_detail(response), "HTTP 409 (RECALL_WINDOW_EXPIRED)")
+        unknown = Response(409, {}, b'{"error":{"code":"synthetic-secret"}}')
+        self.assertEqual(journeys._failure_http_detail(unknown), "HTTP 409")
 
     def test_expect_status_uses_same_error_type_allowlist_as_transcript(self):
         fixtures = [

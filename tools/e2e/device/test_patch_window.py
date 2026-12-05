@@ -2,12 +2,14 @@
 
 import tempfile
 import unittest
+import subprocess
 from pathlib import Path
 from unittest.mock import Mock, patch
 from xml.etree.ElementTree import Element
 
 from adb_ui import Node, escape_adb_input_text
-from patch_window import E2EFailure, fill_login_field, inbox_visible, parse_permission_state
+from patch_window import E2EFailure, fill_login_field, inbox_visible, parse_permission_state, wait_server_rows
+from fixture_db import FixtureDbRefused, FixtureDb
 
 
 # Scrubbed excerpt from the captured Android 15 `dumpsys package com.nexachat.debug` output.
@@ -153,5 +155,21 @@ class LoginFieldFocusTest(unittest.TestCase):
         ui.type_text.assert_called_once_with("fixture")
 
 
+class FixtureDbReadGuardTest(unittest.TestCase):
+    def test_never_queries_unattested_db(self):
+        with patch("patch_window.attest_fixture_db", side_effect=FixtureDbRefused("wrong fixture")), patch("patch_window.subprocess.run") as run:
+            with self.assertRaises(FixtureDbRefused):
+                wait_server_rows("unrelated", "nexachat", ["synthetic"])
+            run.assert_not_called()
+
+    def test_queries_the_immutable_container_id(self):
+        target = FixtureDb("unix:///var/run/docker.sock", "b" * 64, {})
+        with patch("patch_window.attest_fixture_db", return_value=target), patch("patch_window.subprocess.run", return_value=subprocess.CompletedProcess([], 0, "synthetic|client-id|1\n", "")) as run:
+            self.assertEqual(wait_server_rows("fixture", "nexachat", ["synthetic"]),
+                             [{"content":"synthetic", "client_message_id":"client-id", "count":1}])
+            self.assertEqual(run.call_args.args[0][:7],
+                             ["docker","--host",target.host,"exec","-i",target.container_id,"psql"])
+
 if __name__ == "__main__":
     unittest.main()
+

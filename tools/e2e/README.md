@@ -140,7 +140,7 @@ cap; author recall inside the window and `409 RECALL_WINDOW_EXPIRED` after it.
 
 The recall-after check waits `E2E_RECALL_WAIT_SECONDS` (default 70) and expects
 the server window to be shorter than that wait. A live run that proves the
-minimum window sets `NEXACHAT_MESSAGE_RECALL_WINDOW=PT1M`. Use that shortened window only for the features expiry test; run other journeys with the normal PT24H window on the isolated stack. For named local Compose projects, set `NEXACHAT_E2E_DB_CONTAINER` and `NEXACHAT_E2E_REMINDER_DB` to the actual fixture container/database before any reminder or offline DB operation. Muted-conversation
+minimum window sets `NEXACHAT_MESSAGE_RECALL_WINDOW=PT1M`. Use that shortened window only for the features expiry test; run other journeys with the normal PT24H window on the isolated stack. For reminder and offline DB operations, use a newly provisioned, explicitly attested disposable DB (see the fixture identity section below). Muted-conversation
 push suppression has no HTTP hook: set `E2E_APP_CONTAINER` to the app container
 (the suite counts `MockFcmGateway: Recorded data push of type NEW_MESSAGE`
 lines; the server does not log the device label) or `E2E_PUSH_LOG_FILE` for
@@ -433,6 +433,31 @@ status and retry are recorded. The matrix and offline coordinator tests are in
 - `perf_e2e.py` **leaves** its `e2e-bulk-<timestamp>` rows in place (≈550 deleted
   or edited rows would exceed the 30 writes/min/user budget to clean up); run it
   against a demo database you can reseed.
+
+## Disposable database identity (required for direct SQL E2E oracles)
+
+A local/loopback hostname is not a fixture attestation. When provisioning a
+**new disposable** Compose fixture, generate a fresh UUID (for example with
+`python -c "import uuid; print(uuid.uuid4())"`). Add the following labels only
+to its DB service in an isolated Compose override before creation:
+
+```yaml
+services:
+  db:
+    labels:
+      io.nexachat.e2e.fixture: "${NEXACHAT_E2E_FIXTURE_ID:?set a fresh fixture UUID}"
+      io.nexachat.e2e.db: "${NEXACHAT_E2E_DB_NAME:?set the fixture database name}"
+```
+
+Export the same `NEXACHAT_E2E_FIXTURE_ID`, exact
+`NEXACHAT_E2E_DB_CONTAINER` returned by that fixture's Compose project, and
+`NEXACHAT_E2E_DB_NAME`. If specified, `NEXACHAT_E2E_REMINDER_DB` must equal
+that database. Never relabel an existing production or shared database.
+The reminder clock and offline server DB oracle inspect only non-secret
+metadata on a local Docker socket, match both labels and the running state,
+and pin the full immutable container ID before running psql. Missing or
+mismatched bindings fail before SQL. No Docker context over TCP/SSH is accepted.
+Injected fake runners in unit tests do not connect to Docker.
 
 ## Release APK fixtures
 
