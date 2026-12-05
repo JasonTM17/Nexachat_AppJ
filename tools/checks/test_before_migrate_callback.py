@@ -18,6 +18,7 @@ class BeforeMigrateCallbackTest(unittest.TestCase):
     def test_stays_guarded_for_databases_without_the_table(self) -> None:
         self.assertIn("to_regclass('public.google_signin_nonces')", self.sql)
         self.assertIn("information_schema.columns", self.sql)
+        self.assertIn("('user_id', 'access_token_id_hash')", self.sql)
 
     def test_only_unusable_link_nonces_are_deleted(self) -> None:
         self.assertIn("purpose = 'link'", self.sql)

@@ -13,12 +13,12 @@
 DO $$
 BEGIN
     IF to_regclass('public.google_signin_nonces') IS NOT NULL THEN
-        IF EXISTS (
-            SELECT 1 FROM information_schema.columns
+        IF (
+            SELECT count(DISTINCT column_name) FROM information_schema.columns
             WHERE table_schema = 'public'
               AND table_name = 'google_signin_nonces'
-              AND column_name = 'user_id'
-        ) THEN
+              AND column_name IN ('user_id', 'access_token_id_hash')
+        ) = 2 THEN
             DELETE FROM google_signin_nonces
             WHERE purpose = 'link' AND (user_id IS NULL OR access_token_id_hash IS NULL);
         ELSE
