@@ -8,6 +8,7 @@ const {
   resolveStartUrl,
   sanitizeExternalUrl,
 } = require('./security');
+const { menuLabels } = require('./menu-labels');
 
 let mainWindow = null;
 let tray = null;
@@ -50,6 +51,7 @@ function applyUnreadBadge(count) {
 
 function createApplicationMenu() {
   const isMac = process.platform === 'darwin';
+  const labels = menuLabels(app.getLocale());
   const template = [
     ...(isMac
       ? [{
@@ -66,7 +68,7 @@ function createApplicationMenu() {
         }]
       : []),
     {
-      label: 'Edit',
+      label: labels.edit,
       submenu: [
         { role: 'undo' },
         { role: 'redo' },
@@ -78,7 +80,7 @@ function createApplicationMenu() {
       ],
     },
     {
-      label: 'View',
+      label: labels.view,
       submenu: [
         { role: 'reload' },
         { role: 'forceReload' },
@@ -91,7 +93,7 @@ function createApplicationMenu() {
       ],
     },
     {
-      label: 'Window',
+      label: labels.window,
       submenu: [
         { role: 'minimize' },
         { role: 'zoom' },
@@ -104,13 +106,14 @@ function createApplicationMenu() {
 
 function createTray() {
   if (tray) return;
+  const labels = menuLabels(app.getLocale());
   try {
     const icon = nativeImage.createFromPath(ICON_PATH).resize({ width: 18, height: 18 });
     tray = new Tray(icon);
     tray.setToolTip('NexaChat');
     tray.setContextMenu(Menu.buildFromTemplate([
       {
-        label: 'Open NexaChat',
+        label: labels.open,
         click: () => {
           if (mainWindow) {
             mainWindow.show();
@@ -120,7 +123,7 @@ function createTray() {
       },
       { type: 'separator' },
       {
-        label: 'Quit',
+        label: labels.quit,
         click: () => {
           isQuitting = true;
           app.quit();
