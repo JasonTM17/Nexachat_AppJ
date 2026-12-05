@@ -3,6 +3,7 @@ package com.nexachat.translate;
 import org.springframework.context.annotation.Profile;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Repository;
+import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Instant;
 import java.time.OffsetDateTime;
@@ -47,27 +48,38 @@ public class TranslateRequestLimitRepository {
     }
 
     /**
-     * Returns tokens taken by an earlier {@link #tryConsume} in the same
-     * transaction. Callers use it to make a multi-window refusal spend
-     * nothing; the consumed upsert already holds the row lock, so the refund
-     * cannot interleave with another consumer. A refund that would take the
-     * row to zero deletes it instead: the schema's {@code CHECK
-     * (request_count > 0)} rejects 0, and the consume upsert recreates the
-     * row on the next request anyway.
+     * Returns reserved tokens, including provider failures that finish in a
+     * later transaction. Serialize the count read and mutation under a row
+     * lock so simultaneous refunds cannot both skip the delete then decrement
+     * to zero (which the schema rejects).
      */
+    @Transactional
     public void refund(UUID userId, String windowType, Instant windowStart, int count) {
         OffsetDateTime windowStartUtc = OffsetDateTime.ofInstant(windowStart, ZoneOffset.UTC);
-        jdbcTemplate.update("""
-                        DELETE FROM translate_request_limits
+        List<Integer> counts = jdbcTemplate.query("""
+                        SELECT request_count FROM translate_request_limits
                         WHERE user_id = ? AND window_type = ? AND window_start = ?
-                          AND request_count <= ?
+                        FOR UPDATE
                         """,
-                userId, windowType, windowStartUtc, count);
-        jdbcTemplate.update("""
-                        UPDATE translate_request_limits
-                        SET request_count = request_count - ?
-                        WHERE user_id = ? AND window_type = ? AND window_start = ?
-                        """,
-                count, userId, windowType, windowStartUtc);
+                (resultSet, rowNum) -> resultSet.getInt(1),
+                userId, windowType, windowStartUtc);
+        if (counts.isEmpty()) {
+            return;
+        }
+        if (counts.getFirst() <= count) {
+            // The schema requires request_count > 0; recreate on next consume.
+            jdbcTemplate.update("""
+                            DELETE FROM translate_request_limits
+                            WHERE user_id = ? AND window_type = ? AND window_start = ?
+                            """,
+                    userId, windowType, windowStartUtc);
+        } else {
+            jdbcTemplate.update("""
+                            UPDATE translate_request_limits
+                            SET request_count = request_count - ?
+                            WHERE user_id = ? AND window_type = ? AND window_start = ?
+                            """,
+                    count, userId, windowType, windowStartUtc);
+        }
     }
 }
