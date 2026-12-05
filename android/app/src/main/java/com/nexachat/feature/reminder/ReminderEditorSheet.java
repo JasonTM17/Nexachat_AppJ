@@ -145,6 +145,8 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
             return;
         }
         binding.reminderEditorDate.setText(getString(
+                R.string.reminder_date_field, ReminderText.compactDate(requireContext(), selected)));
+        binding.reminderEditorDate.setContentDescription(getString(
                 R.string.reminder_date_field, ReminderText.dateOnly(requireContext(), selected)));
         binding.reminderEditorTime.setText(getString(
                 R.string.reminder_time_field, ReminderText.timeOnly(requireContext(), selected)));

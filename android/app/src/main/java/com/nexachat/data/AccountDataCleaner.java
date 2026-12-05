@@ -15,7 +15,7 @@ import javax.inject.Inject;
 import javax.inject.Provider;
 import javax.inject.Singleton;
 
-/** Serializes local Room cleanup at logout and explicit account login boundaries. */
+/** Serializes account data cleanup and activation across session boundaries. */
 @Singleton
 public final class AccountDataCleaner {
     private final Object lock = new Object();
@@ -161,7 +161,11 @@ public final class AccountDataCleaner {
                     .andThen(Completable.fromAction(() -> {
                         if (clearOutbox) database.clearAllTables();
                         else database.clearAccountDataPreservingOutbox();
-                        if (attachments != null) attachments.get().pruneStagedUploads(database.outboxDao());
+                        if (attachments != null) {
+                            AttachmentRepository repository = attachments.get();
+                            repository.clearWorkingCopies();
+                            repository.pruneStagedUploads(database.outboxDao());
+                        }
                         if (watermarkCache != null) watermarkCache.get().clear();
                         if (e2eeSession != null && !activateSession) e2eeSession.get().wipeCurrent();
                     }))

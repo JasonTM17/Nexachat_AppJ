@@ -431,7 +431,7 @@ public final class ProfileViewModelTest {
         viewModel.setShowPresence(false);
 
         verify(settingsRepository, times(1)).setShowPresence(false);
-        assertNull(viewModel.getUiState().getValue().getSaveError());
+        assertNull(viewModel.getPresenceSave().getValue().error());
     }
 
     @Test
@@ -442,7 +442,8 @@ public final class ProfileViewModelTest {
 
         viewModel.setShowPresence(false);
 
-        assertEquals(ApiError.RateLimited.INSTANCE, viewModel.getUiState().getValue().getSaveError());
+        assertEquals(ApiError.RateLimited.INSTANCE, viewModel.getPresenceSave().getValue().error());
+        assertEquals(Boolean.FALSE, viewModel.getPresenceSave().getValue().retryValue());
     }
 
     @Test
@@ -454,7 +455,7 @@ public final class ProfileViewModelTest {
         viewModel.setShowSeen(false);
 
         verify(settingsRepository, times(1)).setShowSeen(false);
-        assertNull(viewModel.getUiState().getValue().getSaveError());
+        assertNull(viewModel.getSeenSave().getValue().error());
     }
 
     @Test
@@ -465,7 +466,30 @@ public final class ProfileViewModelTest {
 
         viewModel.setShowSeen(false);
 
-        assertEquals(ApiError.RateLimited.INSTANCE, viewModel.getUiState().getValue().getSaveError());
+        assertEquals(ApiError.RateLimited.INSTANCE, viewModel.getSeenSave().getValue().error());
+        assertEquals(Boolean.FALSE, viewModel.getSeenSave().getValue().retryValue());
+    }
+
+    @Test
+    public void aPendingPrivacyWriteBlocksTheSameFieldAndResetsOnSessionEnd() {
+        SingleSubject<Result<Unit>> pending = SingleSubject.create();
+        when(settingsRepository.setShowPresence(false)).thenReturn(pending);
+        when(settingsRepository.setShowSeen(false)).thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));
+        SessionEvents events = new SessionEvents();
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me), events);
+
+        viewModel.setShowPresence(false);
+        assertTrue(viewModel.getPresenceSave().getValue().saving());
+        viewModel.setShowPresence(true);
+        verify(settingsRepository, never()).setShowPresence(true);
+        viewModel.setShowSeen(false);
+        verify(settingsRepository).setShowSeen(false);
+        assertFalse(viewModel.getSeenSave().getValue().saving());
+
+        events.emitLoggedOut();
+        pending.onSuccess(Result.failure(ApiError.RateLimited.INSTANCE));
+        assertFalse(viewModel.getPresenceSave().getValue().saving());
+        assertNull(viewModel.getPresenceSave().getValue().retryValue());
     }
 
     @Test

@@ -6,8 +6,10 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doNothing;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -16,6 +18,8 @@ import android.content.Context;
 import android.content.SharedPreferences;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.SessionEvents;
+import com.nexachat.core.network.SessionBoundRequest;
+import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.UserApi;
 import com.nexachat.core.network.dto.UpdateUserSettingsRequest;
 import com.nexachat.core.network.dto.UserSettingsDto;
@@ -23,8 +27,10 @@ import com.nexachat.core.storage.TokenStore;
 import io.reactivex.rxjava3.observers.TestObserver;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
 import io.reactivex.rxjava3.processors.PublishProcessor;
+import java.io.IOException;
 import java.util.HashMap;
 import java.util.Map;
+import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.TimeUnit;
 import org.junit.After;
 import org.junit.Test;
@@ -37,9 +43,12 @@ import retrofit2.Response;
  */
 public final class SettingsRepositoryTest {
 
+    private static final SessionBoundRequest SESSION = new SessionBoundRequest(7);
+    private final TokenRefresher tokenRefresher = mock(TokenRefresher.class);
     private final UserApi userApi = mock(UserApi.class);
     private final TokenStore tokenStore = mock(TokenStore.class);
     private final SessionEvents sessionEvents = mock(SessionEvents.class);
+    private final SessionOperationTracker sessionOperations = new SessionOperationTracker();
     private final PublishProcessor<SessionEvents.Event> sessionSignals = PublishProcessor.create();
     private final BehaviorProcessor<Boolean> hasSession = BehaviorProcessor.createDefault(false);
 
@@ -58,9 +67,10 @@ public final class SettingsRepositoryTest {
 
     private void build(Map<String, String> store, Map<String, Boolean> bools) {
         when(tokenStore.getHasValidRefresh()).thenReturn(hasSession.hide());
+        when(tokenRefresher.sessionEpoch()).thenReturn(SESSION.epoch());
         when(sessionEvents.getEvents()).thenReturn(sessionSignals);
         repository = new SettingsRepository(
-                fakeContext(store, bools), userApi, tokenStore, sessionEvents);
+                fakeContext(store, bools), userApi, tokenStore, sessionEvents, sessionOperations, tokenRefresher);
     }
 
     @Test
@@ -154,21 +164,21 @@ public final class SettingsRepositoryTest {
     public void setShowPresenceAppliesOptimisticallyThenAcceptsServerValue() throws Exception {
         build(new HashMap<>());
         Call<UserSettingsDto> updateCall = mock(Call.class);
-        when(userApi.updateSettings(new UpdateUserSettingsRequest(false))).thenReturn(updateCall);
+        when(userApi.updateSettings(new UpdateUserSettingsRequest(false), SESSION)).thenReturn(updateCall);
         when(updateCall.execute()).thenReturn(Response.success(new UserSettingsDto(false)));
 
         Result<?> result = await(repository.setShowPresence(false).test());
 
         assertTrue(result instanceof Result.Success<?>);
         assertEquals(false, repository.getShowPresence().blockingFirst());
-        verify(userApi, times(1)).updateSettings(new UpdateUserSettingsRequest(false));
+        verify(userApi, times(1)).updateSettings(new UpdateUserSettingsRequest(false), SESSION);
     }
 
     @Test
     public void rejectedPresenceToggleRevertsToPreviousValue() throws Exception {
         build(new HashMap<>());
         Call<UserSettingsDto> updateCall = mock(Call.class);
-        when(userApi.updateSettings(any(UpdateUserSettingsRequest.class))).thenReturn(updateCall);
+        when(userApi.updateSettings(any(UpdateUserSettingsRequest.class), eq(SESSION))).thenReturn(updateCall);
         when(updateCall.execute()).thenReturn(Response.error(
                 429, okhttp3.ResponseBody.create(null, "")));
 
@@ -182,7 +192,7 @@ public final class SettingsRepositoryTest {
     public void refreshSettingsLoadsServerFlagOnceSessionExists() throws Exception {
         build(new HashMap<>());
         Call<UserSettingsDto> settingsCall = mock(Call.class);
-        when(userApi.getSettings()).thenReturn(settingsCall);
+        when(userApi.getSettings(SESSION)).thenReturn(settingsCall);
         when(settingsCall.execute()).thenReturn(Response.success(new UserSettingsDto(false)));
         TestObserver<Boolean> becameHidden = repository.getShowPresence()
                 .filter(value -> !value)
@@ -192,14 +202,33 @@ public final class SettingsRepositoryTest {
         hasSession.onNext(true);
 
         becameHidden.awaitDone(5, TimeUnit.SECONDS).assertNoErrors().assertValue(false);
-        verify(userApi, times(1)).getSettings();
+        verify(userApi, times(1)).getSettings(SESSION);
+    }
+
+    @Test
+    public void sessionAvailableLoadsSettingsAfterTokenPersistenceBeforeActivation() throws Exception {
+        long loginBoundary = sessionOperations.invalidate();
+        build(new HashMap<>());
+        Call<UserSettingsDto> settingsCall = mock(Call.class);
+        when(userApi.getSettings(SESSION)).thenReturn(settingsCall);
+        when(settingsCall.execute()).thenReturn(Response.success(new UserSettingsDto(false, false)));
+        TestObserver<Boolean> becameHidden = repository.getShowSeen()
+                .filter(value -> !value).firstOrError().test();
+
+        hasSession.onNext(true);
+        verify(userApi, never()).getSettings(SESSION);
+        assertTrue(sessionOperations.activate(loginBoundary));
+        sessionSignals.onNext(SessionEvents.Event.SessionAvailable.INSTANCE);
+        becameHidden.awaitDone(5, TimeUnit.SECONDS).assertNoErrors().assertValue(false);
+        sessionSignals.onNext(SessionEvents.Event.SessionAvailable.INSTANCE);
+        verify(userApi, times(1)).getSettings(SESSION);
     }
 
     @Test
     public void logoutResetsPrivacyFlagToPermissiveDefault() throws Exception {
         build(new HashMap<>());
         Call<UserSettingsDto> settingsCall = mock(Call.class);
-        when(userApi.getSettings()).thenReturn(settingsCall);
+        when(userApi.getSettings(SESSION)).thenReturn(settingsCall);
         when(settingsCall.execute()).thenReturn(Response.success(new UserSettingsDto(false)));
         await(repository.refreshSettings().test());
         assertEquals(false, repository.getShowPresence().blockingFirst());
@@ -213,21 +242,21 @@ public final class SettingsRepositoryTest {
     public void setShowSeenAppliesOptimisticallyThenAcceptsServerValue() throws Exception {
         build(new HashMap<>());
         Call<UserSettingsDto> updateCall = mock(Call.class);
-        when(userApi.updateSettings(new UpdateUserSettingsRequest(null, false))).thenReturn(updateCall);
+        when(userApi.updateSettings(new UpdateUserSettingsRequest(null, false), SESSION)).thenReturn(updateCall);
         when(updateCall.execute()).thenReturn(Response.success(new UserSettingsDto(true, false)));
 
         Result<?> result = await(repository.setShowSeen(false).test());
 
         assertTrue(result instanceof Result.Success<?>);
         assertEquals(false, repository.getShowSeen().blockingFirst());
-        verify(userApi, times(1)).updateSettings(new UpdateUserSettingsRequest(null, false));
+        verify(userApi, times(1)).updateSettings(new UpdateUserSettingsRequest(null, false), SESSION);
     }
 
     @Test
     public void rejectedSeenToggleRevertsToPreviousValue() throws Exception {
         build(new HashMap<>());
         Call<UserSettingsDto> updateCall = mock(Call.class);
-        when(userApi.updateSettings(any(UpdateUserSettingsRequest.class))).thenReturn(updateCall);
+        when(userApi.updateSettings(any(UpdateUserSettingsRequest.class), eq(SESSION))).thenReturn(updateCall);
         when(updateCall.execute()).thenReturn(Response.error(
                 429, okhttp3.ResponseBody.create(null, "")));
 
@@ -241,7 +270,7 @@ public final class SettingsRepositoryTest {
     public void refreshSettingsLoadsServerSeenFlagOnceSessionExists() throws Exception {
         build(new HashMap<>());
         Call<UserSettingsDto> settingsCall = mock(Call.class);
-        when(userApi.getSettings()).thenReturn(settingsCall);
+        when(userApi.getSettings(SESSION)).thenReturn(settingsCall);
         when(settingsCall.execute()).thenReturn(Response.success(new UserSettingsDto(true, false)));
         TestObserver<Boolean> becameHidden = repository.getShowSeen()
                 .filter(value -> !value)
@@ -251,14 +280,14 @@ public final class SettingsRepositoryTest {
         hasSession.onNext(true);
 
         becameHidden.awaitDone(5, TimeUnit.SECONDS).assertNoErrors().assertValue(false);
-        verify(userApi, times(1)).getSettings();
+        verify(userApi, times(1)).getSettings(SESSION);
     }
 
     @Test
     public void logoutResetsSeenPrivacyFlagToPermissiveDefault() throws Exception {
         build(new HashMap<>());
         Call<UserSettingsDto> settingsCall = mock(Call.class);
-        when(userApi.getSettings()).thenReturn(settingsCall);
+        when(userApi.getSettings(SESSION)).thenReturn(settingsCall);
         when(settingsCall.execute()).thenReturn(Response.success(new UserSettingsDto(true, false)));
         await(repository.refreshSettings().test());
         assertEquals(false, repository.getShowSeen().blockingFirst());
@@ -266,6 +295,86 @@ public final class SettingsRepositoryTest {
         sessionSignals.onNext(SessionEvents.Event.LoggedOut.INSTANCE);
 
         assertEquals(true, repository.getShowSeen().blockingFirst());
+    }
+
+    @Test
+    public void saveCreatedByPreviousAccountCannotUseTheNextSession() {
+        build(new HashMap<>());
+        var queuedSave = repository.setShowPresence(false);
+
+        long nextBoundary = sessionOperations.invalidate();
+        sessionSignals.onNext(SessionEvents.Event.LoggedOut.INSTANCE);
+        when(tokenRefresher.sessionEpoch()).thenReturn(SESSION.epoch() + 1);
+        assertTrue(sessionOperations.activate(nextBoundary));
+
+        assertEquals(Result.failure(com.nexachat.core.common.ApiError.SessionExpired.INSTANCE),
+                queuedSave.blockingGet());
+        verify(userApi, never()).updateSettings(any(), any());
+        assertEquals(true, repository.getShowPresence().blockingFirst());
+    }
+
+    @Test
+    public void staleRefreshDoesNotOverwriteConfirmedPresenceChange() throws Exception {
+        build(new HashMap<>());
+        CountDownLatch refreshStarted = new CountDownLatch(1);
+        CountDownLatch releaseRefresh = new CountDownLatch(1);
+        Call<UserSettingsDto> refreshCall = delayedSettings(
+                refreshStarted, releaseRefresh, new UserSettingsDto(true));
+        when(userApi.getSettings(SESSION)).thenReturn(refreshCall);
+        Call<UserSettingsDto> saveCall = mock(Call.class);
+        when(userApi.updateSettings(new UpdateUserSettingsRequest(false), SESSION)).thenReturn(saveCall);
+        when(saveCall.execute()).thenReturn(Response.success(new UserSettingsDto(false)));
+
+        var refresh = repository.refreshSettings().test();
+        try {
+            assertTrue("Refresh did not start", refreshStarted.await(5, TimeUnit.SECONDS));
+            assertTrue(await(repository.setShowPresence(false).test()) instanceof Result.Success<?>);
+            assertEquals(false, repository.getShowPresence().blockingFirst());
+        } finally {
+            releaseRefresh.countDown();
+        }
+
+        assertTrue(await(refresh) instanceof Result.Success<?>);
+        assertEquals(false, repository.getShowPresence().blockingFirst());
+    }
+
+    @Test
+    public void secondSeenChangeDoesNotSendWhileFirstWriteIsInFlight() throws Exception {
+        build(new HashMap<>());
+        CountDownLatch firstStarted = new CountDownLatch(1);
+        CountDownLatch releaseFirst = new CountDownLatch(1);
+        Call<UserSettingsDto> firstCall = delayedSettings(
+                firstStarted, releaseFirst, new UserSettingsDto(true, false));
+        when(userApi.updateSettings(new UpdateUserSettingsRequest(null, false), SESSION)).thenReturn(firstCall);
+        Call<UserSettingsDto> secondCall = mock(Call.class);
+        when(userApi.updateSettings(new UpdateUserSettingsRequest(null, true), SESSION)).thenReturn(secondCall);
+        when(secondCall.execute()).thenReturn(Response.success(new UserSettingsDto(true, true)));
+
+        var first = repository.setShowSeen(false).test();
+        try {
+            assertTrue("First write did not start", firstStarted.await(5, TimeUnit.SECONDS));
+            Result<?> second = await(repository.setShowSeen(true).test());
+            verify(secondCall, never()).execute();
+            assertTrue(second instanceof Result.Failure<?>);
+        } finally {
+            releaseFirst.countDown();
+        }
+
+        assertTrue(await(first) instanceof Result.Success<?>);
+        assertEquals(false, repository.getShowSeen().blockingFirst());
+    }
+
+    private static Call<UserSettingsDto> delayedSettings(
+            CountDownLatch started, CountDownLatch release, UserSettingsDto response) throws IOException {
+        Call<UserSettingsDto> call = mock(Call.class);
+        when(call.execute()).thenAnswer(invocation -> {
+            started.countDown();
+            if (!release.await(15, TimeUnit.SECONDS)) {
+                throw new IOException("Fixture response was not released");
+            }
+            return Response.success(response);
+        });
+        return call;
     }
 
     private Context fakeContext(Map<String, String> store, Map<String, Boolean> bools) {

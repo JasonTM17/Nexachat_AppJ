@@ -19,12 +19,19 @@
         android:layout_height="match_parent"
         android:visibility="gone" />
 
-    <com.nexachat.core.ui.components.EmptyStateView
-        android:id="@+id/pollEmpty"
+    <androidx.core.widget.NestedScrollView
+        android:id="@+id/pollEmptyScroll"
         android:layout_width="match_parent"
         android:layout_height="match_parent"
-        android:paddingBottom="@dimen/fab_clearance"
-        android:visibility="gone" />
+        android:fillViewport="true"
+        android:visibility="gone">
+
+        <com.nexachat.core.ui.components.EmptyStateView
+            android:id="@+id/pollEmpty"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:paddingBottom="@dimen/fab_clearance" />
+    </androidx.core.widget.NestedScrollView>
 
     <com.nexachat.core.ui.components.ErrorStateView
         android:id="@+id/pollError"

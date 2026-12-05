@@ -743,7 +743,7 @@ HELPER_CALLS = {
          "target": "chat overflow moreButton -> 'Group board' -> boardTabs",
          "assert": "boardTabs renders Reminders + Polls"},
         {"helper": "adb_ui.Device.tap_node + type_text",
-         "target": "pollAdd -> pollQuestionInput + optionInput x2 + pollCreateSubmit",
+         "target": "emptyAction (New poll) -> pollQuestionInput + optionInput x2 + pollCreateSubmit",
          "assert": "poll card lands on pollList; peer REST list agrees"},
         {"helper": "adb_ui.Device.tap_node",
          "target": "optionControl <label> -> pollVote (and again to change)",
@@ -754,7 +754,7 @@ HELPER_CALLS = {
          "assert": "pollMeta Closed, no vote/retract controls; REST status "
                   "CLOSED and the peer vote is refused"},
         {"helper": "adb_ui.Device.tap_node + type_text",
-         "target": "reminderAdd -> reminderEditorTitleInput + reminderEditorSave; "
+         "target": "emptyAction (New reminder) -> reminderEditorTitleInput + reminderEditorSave; "
                    "reminderMenu -> Edit -> title -> Save",
          "assert": "reminder card + REST agree on title/remindAt/repeat"},
         {"helper": "adb_ui.Device.tap_node",
@@ -925,14 +925,15 @@ UI_MARKERS = {
     ),
     "polls-reminders": (
         "resource-id:boardTabs", "resource-id:boardContent",
-        "resource-id:pollList", "resource-id:pollAdd",
+        "resource-id:pollList", "resource-id:pollEmpty", "resource-id:emptyAction",
         "resource-id:pollQuestionInput", "resource-id:optionInput",
         "resource-id:pollCreateSubmit", "resource-id:pollQuestion",
         "resource-id:pollMeta", "resource-id:pollOptions",
         "resource-id:optionControl", "resource-id:optionCount",
         "resource-id:pollVoterCount", "resource-id:pollVote",
         "resource-id:pollRetract", "resource-id:pollManage",
-        "resource-id:reminderList", "resource-id:reminderAdd",
+        "resource-id:reminderList", "resource-id:reminderEmpty",
+        "text:New poll", "text:New reminder",
         "resource-id:reminderEditorTitleInput", "resource-id:reminderEditorSave",
         "resource-id:reminderEditorRepeat", "resource-id:reminderTitle",
         "resource-id:reminderTime", "resource-id:reminderMenu",
@@ -5338,6 +5339,8 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
 _BOARD_MENU_ITEM = ("Group board",)
 _BOARD_TAB_REMINDERS = "Reminders"
 _BOARD_TAB_POLLS = "Polls"
+_NEW_POLL_LABELS = ("New poll", "Bình chọn mới")
+_NEW_REMINDER_LABELS = ("New reminder", "Nhắc hẹn mới")
 _POLL_PEER_REFRESH_TIMEOUT = 25.0  # PollFragment re-reads the board every ~15s
 _REMINDER_REPEAT_LABEL = {"NONE": "No repeat", "DAILY": "Daily",
                           "WEEKLY": "Weekly", "MONTHLY": "Monthly"}
@@ -5449,6 +5452,17 @@ def _board_tab(context: dict[str, Any], label: str) -> None:
         f"the board tab {label!r} was not rendered")
     context["device"].tap_node(node)
     time.sleep(0.6)
+
+
+def _wait_board_empty_action(context: dict[str, Any], labels: tuple[str, ...],
+                             what: str) -> Any:
+    def is_create_button(node: Any) -> bool:
+        box = node.box
+        return (_rid_ends(node, "emptyAction") and node.text.strip() in labels
+                and node.clickable and node.attrs.get("enabled") == "true"
+                and box is not None and box[0] < box[2] and box[1] < box[3])
+
+    return _wait_ui_node(context, is_create_button, what)
 
 
 def _back_to_chat(context: dict[str, Any]) -> None:
@@ -5703,9 +5717,8 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
             lambda node: _rid_ends(node, "pollEmpty") or _rid_ends(node, "pollList"),
             "the polls tab did not render its list surface")
         ui.screenshot(str(row_dir / "board-polls.png"))
-        add_poll = _wait_ui_node(
-            context, lambda node: _rid_ends(node, "pollAdd"),
-            "the New poll control was not exposed")
+        add_poll = _wait_board_empty_action(
+            context, _NEW_POLL_LABELS, "the empty Polls tab did not expose a labeled create button")
         ui.tap_node(add_poll)
         _wait_ui_node(
             context, lambda node: _rid_ends(node, "pollQuestionInput"),
@@ -5875,9 +5888,8 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
             lambda node: _rid_ends(node, "reminderEmpty")
             or _rid_ends(node, "reminderList"),
             "the reminders tab did not render its list surface")
-        add_reminder = _wait_ui_node(
-            context, lambda node: _rid_ends(node, "reminderAdd"),
-            "the New reminder control was not exposed")
+        add_reminder = _wait_board_empty_action(
+            context, _NEW_REMINDER_LABELS, "the empty Reminders tab did not expose a labeled create button")
         ui.tap_node(add_reminder)
         _wait_ui_node(
             context, lambda node: _rid_ends(node, "reminderEditorTitleInput"),
@@ -5979,9 +5991,8 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                                     "board and REST dropped the one-off")
 
         # === daily reminder: create, fire, next occurrence, delete ==========
-        add_daily = _wait_ui_node(
-            context, lambda node: _rid_ends(node, "reminderAdd"),
-            "the New reminder control was not exposed for the daily row")
+        add_daily = _wait_board_empty_action(
+            context, _NEW_REMINDER_LABELS, "the empty Reminders tab lost its create button after firing")
         ui.tap_node(add_daily)
         _wait_ui_node(
             context, lambda node: _rid_ends(node, "reminderEditorTitleInput"),
