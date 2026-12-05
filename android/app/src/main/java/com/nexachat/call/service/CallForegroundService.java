@@ -77,7 +77,7 @@ public class CallForegroundService extends Service {
             CallSession session = callManager.currentSessionSnapshot();
             if (session != null && session.getCallId() != null
                     && session.getCallId().equals(requestedCallId)) {
-                callManager.hangUp();
+                callManager.hangUp(requestedCallId);
             } else {
                 retainLiveCallOrStop(startId, session);
             }

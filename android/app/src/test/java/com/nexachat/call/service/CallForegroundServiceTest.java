@@ -177,8 +177,26 @@ public final class CallForegroundServiceTest {
                     notificationAction(CallNotificationActionRouter.ACTION_HANG_UP, "old"), 0, START_ID));
 
             verify(manager, never()).hangUp();
+            verify(manager, never()).hangUp(anyString());
             verify(service, never()).stopSelf(anyInt());
             notifications.verify(() -> CallNotifications.showOngoing(service, active));
+        }
+    }
+
+    @Test
+    public void matchingHangupRoutesCallIdToStateExecutor() throws Exception {
+        CallSession active = call("new", CallSession.Direction.OUTGOING, CallState.ACTIVE);
+        when(manager.currentSessionSnapshot()).thenReturn(active);
+        setServiceField("foregroundStarted", true);
+
+        try (MockedStatic<CallNotifications> notifications = mockStatic(CallNotifications.class)) {
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(
+                    notificationAction(CallNotificationActionRouter.ACTION_HANG_UP, "new"), 0, START_ID));
+
+            verify(manager).hangUp("new");
+            verify(manager, never()).hangUp();
+            verify(service, never()).stopSelf(anyInt());
+            notifications.verifyNoInteractions();
         }
     }
 
