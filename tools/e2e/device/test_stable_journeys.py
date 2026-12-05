@@ -2308,7 +2308,8 @@ class SeedFixtureHealTest(unittest.TestCase):
     def test_member_add_refused_falls_back_to_a_fresh_group(self):
         group = dict(self.GROUP)
         group["members"] = [{"userId": "user-an"}]
-        client = self.Client(self._healthy_names(), [group])
+        client = self.Client(self._healthy_names(), [group],
+                             search_ids={self.PHONE_CHI: "user-chi"})
         client.member_add_status = 403  # An is no longer the group admin
         an = {"accessToken": self.TOKENS[self.PHONE_AN], "user": {"id": "user-an"}}
         binh = {"accessToken": self.TOKENS[self.PHONE_BINH],
@@ -2316,6 +2317,9 @@ class SeedFixtureHealTest(unittest.TestCase):
         group_id, heals = journeys._ensure_forward_target_group(
             self.Api(), client, an, binh)
         self.assertEqual(group_id, "conv-team-new")
+        create = next(call for call in client.calls
+                      if call[:2] == ("POST", "/api/v1/conversations/group"))
+        self.assertEqual(create[2]["memberIds"], ["user-binh", "user-chi"])
         self.assertTrue(any("re-created" in heal for heal in heals))
 
     def test_recreated_direct_conversation_is_reported_as_a_heal(self):
