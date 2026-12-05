@@ -17,6 +17,9 @@ import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.context.ActiveProfiles;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
@@ -79,6 +82,12 @@ class ConversationMuteArchiveFlowIT {
     private MessageService messageService;
     @Autowired
     private MockFcmGateway mockFcmGateway;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
+    @Autowired
+    private ConversationMemberRepository memberRepository;
+    @Autowired
+    private ConversationMuteArchiveService muteArchiveService;
 
     private record TestUser(UUID id, String phone, String displayName, String accessToken) {
     }
@@ -312,6 +321,42 @@ class ConversationMuteArchiveFlowIT {
         assertThat(jdbcTemplate.queryForObject(
                 "SELECT COUNT(*) FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
                 Integer.class, conversationId, dave.id())).isEqualTo(1);
+    }
+
+    @Test
+    void archiveWithStaleMemberSnapshotPreservesCommittedReceiptWatermarks() throws Exception {
+        UUID conversationId = conversationWithMessage(dave, erin, "concurrent receipt");
+        UUID recipient = erin.id();
+        long seq = jdbcTemplate.queryForObject(
+                "SELECT last_message_seq FROM conversations WHERE id = ?",
+                Long.class, conversationId);
+
+        TransactionTemplate preference = new TransactionTemplate(transactionManager);
+        TransactionTemplate receipt = new TransactionTemplate(transactionManager);
+        receipt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        // Model an archive request whose membership snapshot was loaded before
+        // another device's read/delivery receipts committed.
+        preference.executeWithoutResult(status -> {
+            ConversationMember stale = memberRepository
+                    .findByConversation_IdAndUser_Id(conversationId, recipient).orElseThrow();
+            assertThat(stale.getLastReadSeq()).isLessThan(seq);
+            assertThat(stale.getLastDeliveredSeq()).isLessThan(seq);
+            receipt.executeWithoutResult(inner -> {
+                assertThat(memberRepository.advanceReadWatermark(conversationId, recipient, seq))
+                        .isEqualTo(1);
+                assertThat(memberRepository.advanceDeliveredWatermark(conversationId, recipient, seq))
+                        .isEqualTo(1);
+            });
+            muteArchiveService.archive(recipient, conversationId);
+        });
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT archived FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                Boolean.class, conversationId, recipient)).isTrue();
+        assertThat(memberRepository.findReadWatermark(conversationId, recipient))
+                .as("archive must preserve the later committed read watermark").isEqualTo(seq);
+        assertThat(memberRepository.findDeliveredWatermark(conversationId, recipient))
+                .as("archive must preserve the later committed delivery watermark").isEqualTo(seq);
     }
 
     @Test
