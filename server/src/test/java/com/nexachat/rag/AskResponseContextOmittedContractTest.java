@@ -48,7 +48,7 @@ class AskResponseContextOmittedContractTest {
                 "answer", "citations", "mode", "contextOmitted", "usage",
                 "notFoundReason", "degradationReason", "retryable", "retryAfterSeconds",
                 "provenance", "evidenceOmitted", "retrievalAffected",
-                "sensitiveContentRedacted", "extraction");
+                "sensitiveContentRedacted", "extraction", "historyReceipt");
         for (RecordComponent component : components) {
             assertThat(component.getType()).isNotEqualTo(UUID.class);
         }
