@@ -85,6 +85,51 @@ class LlmClientTest {
     }
 
     @Test
+    void retriesOneServerErrorOnlyAfterABoundedBackoff() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        startServer(exchange -> {
+            if (requests.incrementAndGet() == 1) {
+                respond(exchange, 500, "ignored");
+            } else {
+                respond(exchange, 200, response("{\"ok\":true}"));
+            }
+        });
+        client = new LlmClient(properties(5_000), new ObjectMapper());
+
+        long startedAt = System.nanoTime();
+        assertThat(client.complete(prompt())).isEqualTo("{\"ok\":true}");
+        long elapsedMs = (System.nanoTime() - startedAt) / 1_000_000L;
+
+        assertThat(requests).hasValue(2);
+        // The retry waits out the backoff instead of hammering the provider
+        // immediately; the lower bound is safe because Thread.sleep never
+        // returns early, and CI slowness only increases the elapsed time.
+        assertThat(elapsedMs).isGreaterThanOrEqualTo(200);
+    }
+
+    @Test
+    void skipsTheServerErrorRetryWhenTheDeadlineLeavesNoRoomForBackoff() throws Exception {
+        AtomicInteger requests = new AtomicInteger();
+        startServer(exchange -> {
+            requests.incrementAndGet();
+            try {
+                // Consume almost the whole budget so the 5xx arrives with no
+                // room left for the backoff plus a second request.
+                Thread.sleep(350);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
+            respond(exchange, 503, "ignored");
+        });
+        client = new LlmClient(properties(400), new ObjectMapper());
+
+        assertThatThrownBy(() -> client.complete(prompt()))
+                .isInstanceOf(SummaryProviderException.class)
+                .extracting("fallbackReason").isEqualTo(SummaryFallbackReason.LLM_TIMEOUT);
+        assertThat(requests).hasValue(1);
+    }
+
+    @Test
     void consentRevokedDuringFirstResponseBlocksRetryAndFallback() throws Exception {
         AtomicBoolean consented = new AtomicBoolean(true);
         AtomicInteger requests = new AtomicInteger();

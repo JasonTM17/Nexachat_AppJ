@@ -1,5 +1,6 @@
 package com.nexachat.observability;
 
+import com.nexachat.rag.AskExecution;
 import com.nexachat.rag.AskResponse;
 import com.nexachat.rag.RagLlmAnswerService;
 import com.nexachat.summary.PreparedSummaryProvider;
@@ -31,8 +32,20 @@ public class AiMetricsAspect {
         this.ragProvider = ragProvider;
     }
 
-    @AfterReturning(pointcut = "execution(* com.nexachat.rag.AskService.ask(..))",
-            returning = "response")
+    /**
+     * The production route enters through {@code AskService.askForResponse}
+     * (AskController), which returns the internal execution wrapper; the
+     * {@code ask(..)} convenience method has no production caller, so the
+     * pointcut must follow the entry point actually used.
+     */
+    @AfterReturning(pointcut = "execution(* com.nexachat.rag.AskService.askForResponse(..))",
+            returning = "execution")
+    public void recordRagAskExecution(AskExecution execution) {
+        if (execution != null && execution.response() != null) {
+            recordRagRequest(execution.response());
+        }
+    }
+
     public void recordRagRequest(AskResponse response) {
         metrics.recordRagRequest(response.mode().name(), ragProvider);
     }
