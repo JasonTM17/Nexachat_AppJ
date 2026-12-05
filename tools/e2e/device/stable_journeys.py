@@ -10369,6 +10369,10 @@ def snapshot_settings(adb: Adb, patch: Any) -> dict[str, str]:
 
 
 def _night_mode_value(value: str) -> str:
+    # API36 may report an existing system-owned bedtime policy. It can be
+    # compared, but must never be reconstructed from an incomplete snapshot.
+    if value.strip().casefold() == "night mode: custom_bedtime":
+        return "custom_bedtime"
     match = re.search(r"\b(auto|yes|no)\b", value.casefold())
     if match:
         return match.group(1)
@@ -10391,12 +10395,22 @@ def restore_settings(adb: Adb, patch: Any, before: dict[str, str]) -> dict[str, 
     except Exception as error:
         failures.append(f"device-locale restore: {type(error).__name__}")
     try:
-        adb.command("shell", "cmd", "uimode", "night", _night_mode_value(before["night_mode"]), timeout=20)
+        desired_night = _night_mode_value(before["night_mode"])
+        if desired_night == "custom_bedtime":
+            current_night = adb.command("shell", "cmd", "uimode", "night", timeout=20)
+            if current_night.strip() != before["night_mode"].strip():
+                raise HarnessError("bedtime night mode changed; refusing to guess a custom policy")
+        else:
+            # Retain the existing restore operation for standard modes.
+            adb.command("shell", "cmd", "uimode", "night", desired_night, timeout=20)
     except Exception as error:
         failures.append(f"night-mode restore: {type(error).__name__}")
     if failures:
         raise HarnessError("; ".join(failures))
-    return snapshot_settings(adb, patch)
+    after = snapshot_settings(adb, patch)
+    if _night_mode_value(after["night_mode"]) != desired_night:
+        raise HarnessError("night-mode restore readback mismatch")
+    return after
 
 
 def set_accessibility_variant(adb: Adb, variant: dict[str, str]) -> None:
