@@ -96,14 +96,15 @@ public class SummaryProviderSelector {
             PreparedSummaryProvider prepared,
             SummaryWindow window,
             SummaryLanguage requestedLanguage) {
-        return generate(prepared, window, requestedLanguage, null);
+        return generate(prepared, window, requestedLanguage, null, Set.of());
     }
 
     public SummaryGeneration generate(
             PreparedSummaryProvider prepared,
             SummaryWindow window,
             SummaryLanguage requestedLanguage,
-            Runnable requireCurrentSources) {
+            Runnable requireCurrentSources,
+            Set<UUID> excludedSenders) {
         SummaryProvider provider = prepared.provider();
         if (!provider.id().equals("LLM")) {
             ProviderResult result = generate(provider, window, requestedLanguage, requireCurrentSources);
@@ -112,7 +113,8 @@ public class SummaryProviderSelector {
         }
 
         try {
-            ProviderResult result = generate(provider, window, requestedLanguage, requireCurrentSources);
+            ProviderResult result = requireCurrentSources == null ? provider.summarize(window, requestedLanguage)
+                    : provider.summarize(window, requestedLanguage, requireCurrentSources, excludedSenders);
             validate(result, window);
             return generation(result, provider.id(), null);
         } catch (ApiException ex) {

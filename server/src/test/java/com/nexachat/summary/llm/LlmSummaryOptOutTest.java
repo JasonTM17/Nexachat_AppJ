@@ -19,6 +19,8 @@ import com.nexachat.summary.SummaryProviderSelector;
 import com.nexachat.summary.SummaryWindow;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
@@ -51,8 +53,9 @@ class LlmSummaryOptOutTest {
         }
     }
 
-    @Test
-    void externalPromptOmitsMessagesFromAnOptedOutAuthor() throws Exception {
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void externalPromptOmitsMessagesFromAnOptedOutAuthor(boolean useRequestSnapshot) throws Exception {
         startServer();
         UUID caller = UUID.randomUUID();
         UUID optedOutSender = UUID.randomUUID();
@@ -70,16 +73,21 @@ class LlmSummaryOptOutTest {
         messages.add(new SummaryMessage(UUID.randomUUID(), 5, safeSender, "Safe",
                 "The review is complete.", Instant.EPOCH, null));
         SummaryWindow window = new SummaryWindow(UUID.randomUUID(), 0, 0, messages);
-        ConversationAiOptOuts optOuts = optOuts(caller, Set.of(optedOutSender));
+        Set<UUID> requestExclusions = Set.of(optedOutSender);
+        ConversationAiOptOuts optOuts = optOuts(caller, useRequestSnapshot ? Set.of() : requestExclusions);
         LlmSummaryProvider provider = provider(optOuts, consent(caller, true));
 
-        ProviderResult result = provider.summarize(window, SummaryLanguage.EN);
+        ProviderResult result = useRequestSnapshot
+                ? provider.summarize(window, SummaryLanguage.EN, () -> {}, requestExclusions)
+                : provider.summarize(window, SummaryLanguage.EN);
 
         String body = server.requests().get(0).body();
         assertThat(body).doesNotContain("alpha-bravo");
         assertThat(body).contains("ship on Friday");
         assertThat(result.content().keyPoints().get(0).messageIds())
                 .containsExactly(messages.get(1).id());
+        assertThat(result.content().participants()).extracting(SummaryParticipant::userId)
+                .containsExactly(safeSender);
     }
 
     @Test

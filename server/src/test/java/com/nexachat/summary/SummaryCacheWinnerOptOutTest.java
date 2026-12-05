@@ -5,6 +5,8 @@ import com.nexachat.common.error.ApiException;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 
@@ -91,6 +93,33 @@ class SummaryCacheWinnerOptOutTest {
         lenient().when(cacheRepository.saveIfAbsent(any(), any(), any(), anyString(), eq("LLM"), any(), any()))
                 .thenAnswer(invocation -> new SummaryCacheRepository.SavedSummary(
                         entry(invocation.getArgument(3), invocation.getArgument(6)), true));
+
+        assertConsentSuppressed(() -> service().summarize(conversationId, userId, request));
+        verify(cacheRepository, never()).saveIfAbsent(any(), any(), any(), anyString(), anyString(), any(), any());
+        verify(cacheRepository, never()).replace(any(), any(), any(), anyString(), anyString(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {false, true})
+    void externalAuthorManifestMustMatchCurrentExclusionsBeforeStoring(boolean refresh) {
+        SummaryRequest request = new SummaryRequest(SummaryScope.LAST_N, 5, SummaryLanguage.EN, refresh);
+        PreparedSummaryProvider prepared = configure(request);
+        when(aiOptOuts.optedOutUserIds(conversationId)).thenReturn(Set.of(optedOutSender));
+        SummaryContent content = new SummaryContent("Fixture overview",
+                List.of(new SummaryItem("Safe fact", List.of(window.messages().get(1).id()))),
+                List.of(), List.of(), List.of(), List.of(),
+                List.of(new SummaryParticipant(optedOutSender, "Excluded author", 1),
+                        new SummaryParticipant(safeSender, "Safe", 4)));
+        SummaryGeneration generated = new SummaryGeneration(content, SummaryLanguage.EN, "LLM", null, null);
+        when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(generated);
+        if (refresh) {
+            lenient().when(cacheRepository.replace(any(), any(), any(), anyString(), eq("LLM"), any(), eq(generated)))
+                    .thenAnswer(invocation -> entry(invocation.getArgument(3), generated));
+        } else {
+            lenient().when(cacheRepository.saveIfAbsent(any(), any(), any(), anyString(), eq("LLM"), any(), eq(generated)))
+                    .thenAnswer(invocation -> new SummaryCacheRepository.SavedSummary(
+                            entry(invocation.getArgument(3), generated), true));
+        }
 
         assertConsentSuppressed(() -> service().summarize(conversationId, userId, request));
         verify(cacheRepository, never()).saveIfAbsent(any(), any(), any(), anyString(), anyString(), any(), any());

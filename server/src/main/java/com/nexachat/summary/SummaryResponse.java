@@ -81,6 +81,10 @@ public record SummaryResponse(
                 scope, limit, period);
     }
 
+    SummaryContent content() {
+        return new SummaryContent(overview, keyPoints, decisions, actionItems, questions, topics, participants);
+    }
+
     private static <T> List<T> immutable(List<T> values) {
         return values == null ? List.of() : List.copyOf(values);
     }
