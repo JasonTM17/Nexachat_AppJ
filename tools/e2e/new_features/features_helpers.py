@@ -45,10 +45,34 @@ __all__ = [
     "now_utc",
     "png_1x1",
     "poll_option_by_label",
+    "safe_error_code",
     "utc_after",
 ]
 
 DEFAULT_BASE_URL = "http://localhost:8080"
+
+# Public API error enums referenced by the feature journeys and their common
+# failures (ApiErrorCode.java). Treat all other response values as untrusted.
+_API_ERROR_TYPES = frozenset({
+    "VALIDATION_FAILED", "UNAUTHORIZED", "FORBIDDEN", "NOT_FOUND",
+    "RATE_LIMITED", "RECALL_WINDOW_EXPIRED", "NOT_MESSAGE_AUTHOR",
+    "TOKEN_EXPIRED", "TOKEN_INVALID", "TOKEN_REUSED", "NOT_MEMBER",
+    "NOT_ADMIN", "NOT_A_GROUP", "CONVERSATION_NOT_FOUND", "MESSAGE_NOT_FOUND",
+    "MESSAGE_DELETED", "ATTACHMENT_NOT_FOUND", "FILE_NOT_FOUND",
+    "USER_NOT_FOUND", "PHONE_EXISTS", "POLL_NOT_FOUND", "POLL_CLOSED",
+    "CONVERSATION_PIN_LIMIT", "IDEMPOTENCY_KEY_REUSED", "AI_CONSENT_REQUIRED",
+    "AI_OPTED_OUT", "TRANSLATION_UNAVAILABLE", "INTERNAL_ERROR",
+})
+
+
+def safe_error_code(response) -> str | None:
+    """Retain known public error enums without logging arbitrary code values."""
+    try:
+        code = response.error_code()
+    except (AttributeError, ValueError, TypeError):
+        return None
+    return code if isinstance(code, str) and code in _API_ERROR_TYPES else None
+
 
 # Loopback aliases only. A LAN address, a tunnel or a public hostname is not
 # "local" for the purposes of this guard, even when it happens to be a test
@@ -209,7 +233,7 @@ class CheckLog:
         ok = response is not None and response.status in expected_codes
         if not ok:
             wanted = "/".join(str(code) for code in expected_codes)
-            code = getattr(response, "error_code", lambda: None)()
+            code = safe_error_code(response)
             failure = f"expected {wanted}, got {getattr(response, 'status', 'no response')}"
             if code:
                 failure += f" {code}"

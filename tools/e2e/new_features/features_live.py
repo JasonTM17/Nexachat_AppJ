@@ -57,6 +57,7 @@ from features_helpers import (  # noqa: E402
     multipart_body,
     png_1x1,
     poll_option_by_label,
+    safe_error_code as _error_code,
     utc_after,
 )
 
@@ -90,15 +91,6 @@ class Fixtures:
                 token or self.user_a["token"],
             ))
         return data
-
-
-def _error_code(response: Response | None) -> str | None:
-    if response is None:
-        return None
-    try:
-        return response.error_code()
-    except Exception:
-        return None
 
 
 def _status(response: Response | None) -> Any:
