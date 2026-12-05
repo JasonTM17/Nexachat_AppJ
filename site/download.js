@@ -4,6 +4,18 @@
   const releasesUrl = 'https://github.com/JasonTM17/Nexachat_AppJ/releases';
   const latestApi = 'https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/latest';
 
+  const DOWNLOAD_STATUS = {
+    vi: 'Chưa kiểm tra được bản mới nhất. Mở trang phát hành để tải trực tiếp.',
+    en: "Couldn't check the latest downloads. Use the release page to download directly.",
+  };
+
+  function showDownloadStatus() {
+    for (const node of document.querySelectorAll?.('[data-download-status]') || []) {
+      node.textContent = DOWNLOAD_STATUS[node.dataset.downloadStatus === 'en' ? 'en' : 'vi'];
+      node.hidden = false;
+    }
+  }
+
   function detectClientPlatform(nav) {
     const ua = String(nav?.userAgent || '').toLowerCase();
     const platform = String(nav?.platform || '').toLowerCase();
@@ -126,10 +138,14 @@
       referrerPolicy: 'no-referrer',
       signal: controller.signal,
     });
-    if (!response.ok) return;
+    if (!response.ok) {
+      showDownloadStatus();
+      return;
+    }
     release = await response.json();
   } catch {
     // The HTML links still work if release metadata cannot be loaded.
+    showDownloadStatus();
     return;
   } finally {
     clearTimeout(timeout);
@@ -138,7 +154,10 @@
   const tag = release?.tag_name;
   if (release?.draft !== false || release.prerelease !== false
       || typeof tag !== 'string' || !/^v\d+\.\d+\.\d+$/.test(tag)
-      || !Array.isArray(release.assets)) return;
+      || !Array.isArray(release.assets)) {
+    showDownloadStatus();
+    return;
+  }
 
   const assetBase = releasesUrl + '/download/' + tag + '/';
   const hasAsset = (name) => release.assets.some((asset) =>
