@@ -380,9 +380,10 @@ class LabelFlowIT {
     }
 
     private UUID createGroup(TestUser admin, TestUser invited) throws Exception {
+        TestUser spectator = registerUser("Minimum-roster fixture");
         MvcResult result = postJson("/api/v1/conversations/group", admin.accessToken(),
                 Map.of("title", "Label test " + UUID.randomUUID(),
-                        "memberIds", List.of(invited.id().toString())))
+                        "memberIds", List.of(invited.id().toString(), spectator.id().toString())))
                 .andExpect(status().isCreated())
                 .andReturn();
         return UUID.fromString(objectMapper.readTree(result.getResponse().getContentAsString())

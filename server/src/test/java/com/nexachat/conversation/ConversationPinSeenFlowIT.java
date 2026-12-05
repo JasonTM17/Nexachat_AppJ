@@ -161,6 +161,17 @@ class ConversationPinSeenFlowIT {
         return ItPhoneRanges.nextPhone(ConversationPinSeenFlowIT.class);
     }
 
+    private TestUser minimumRosterFixture;
+
+    // One passive user per suite: do not consume an auth-registration bucket
+    // for every test conversation.
+    private TestUser minimumRosterFixtureUser() throws Exception {
+        if (minimumRosterFixture == null) {
+            minimumRosterFixture = registerUser("Minimum-roster fixture");
+        }
+        return minimumRosterFixture;
+    }
+
     private TestUser registerUser(String displayName) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -216,6 +227,9 @@ class ConversationPinSeenFlowIT {
     }
 
     private UUID createGroup(TestUser creator, String title, List<TestUser> members) throws Exception {
+        if (members.size() == 1) {
+            members = List.of(members.get(0), minimumRosterFixtureUser());
+        }
         MvcResult result = postJson("/api/v1/conversations/group", creator.accessToken(),
                 Map.of("title", title,
                         "memberIds", members.stream().map(user -> user.id().toString()).toList()))

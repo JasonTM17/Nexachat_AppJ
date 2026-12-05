@@ -281,7 +281,7 @@ ROWS: tuple[JourneyRow, ...] = (
         title="Polls and reminders",
         matrix_refs=("phase-08:Groups/group board", "c1-5:Polls", "c1-5:Reminders"),
         preconditions=("An is signed in on the device",
-                       "A disposable An+Binh group is seeded over REST",
+                       "A disposable An+Binh+Chi group is seeded over REST",
                        "The reminder_clock fixture (local Postgres, nexachat-db-1) "
                        "points at the stack's database — NEXACHAT_E2E_REMINDER_DB "
                        "when it is not the default 'nexachat' schema"),
@@ -320,7 +320,7 @@ ROWS: tuple[JourneyRow, ...] = (
                   "reminder-edited.png", "reminder-fired.png", "reminder-daily.png",
                   "ui-tree.txt", "logcat.txt", "rest-transcript.json", "summary.json"),
         cleanup=("Delete any remaining row-created polls/reminders over REST",
-                 "Remove Binh from the row's disposable group and have An leave",
+                 "Remove Binh/Chi from the row's disposable group and have An leave",
                  "Return the device to the inbox"),
         rest_plan=(("POST", "/api/v1/conversations/group"),
                    ("POST", "/api/v1/conversations/{id}/polls"),
@@ -505,7 +505,7 @@ ROWS: tuple[JourneyRow, ...] = (
                "force-stop and relaunch while still offline",
                "Restore the network; the outbox flushes exactly once per "
                "clientMessageId and the reaction lands",
-               "Seed 105 disposable An+Binh groups plus one An/Chi-only group; "
+               "Seed 105 disposable An+Binh+Chi groups plus one An/Chi/Dung-only group; "
                "walk the paged inbox to the oldest seeded row",
                "Force-stop; land 30 edits + 30 recalls plus a marker message in "
                "a conversation that sorts into the second 100-watermark batch; "
@@ -528,7 +528,7 @@ ROWS: tuple[JourneyRow, ...] = (
                   "rest-transcript.json", "summary.json"),
         cleanup=("Restore wifi/data/font/locale to the pre-row snapshot",
                  "Soft-delete only this run's unique messages as their authors",
-                 "Remove the second member and leave all 106 seeded groups "
+                 "Remove both peers and leave all 106 seeded groups "
                  "(orphaned)",
                  "Leave the device signed back in as An on the inbox"),
         rest_plan=(("POST", "/api/v1/conversations/group"),
@@ -738,7 +738,7 @@ HELPER_CALLS = {
     "polls-reminders": (
         {"helper": "e2e_common.Client.post",
          "path": "POST /api/v1/conversations/group", "actor": "An",
-         "seed": "disposable group with Binh as the only member"},
+         "seed": "disposable group with Binh and Chi"},
         {"helper": "adb_ui.Device.tap_node",
          "target": "chat overflow moreButton -> 'Group board' -> boardTabs",
          "assert": "boardTabs renders Reminders + Polls"},
@@ -777,7 +777,7 @@ HELPER_CALLS = {
          "assert": "exactly one server row per flushed clientMessageId; "
                   "the 👍 reaches REST on its target"},
         {"helper": "e2e_common.Client.post",
-         "path": "POST /api/v1/conversations/group x105 + one An/Chi group",
+         "path": "POST /api/v1/conversations/group x105 + one An/Chi/Dung group",
          "assert": "the paged inbox walk reaches sj-os-<tag>-001 (Room >100)"},
         {"helper": "e2e_common.Client.patch+delete+post", "actor": "Binh+An",
          "assert": "30 edits + 30 recalls + a second-chunk marker land while "
@@ -4786,6 +4786,25 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
             "the picker did not list Binh",
             rid="name", text="Binh")
         ui.tap_node(picker_row)
+        # Verify that Binh is selected before evaluating the disabled
+        # button; a missed first tap must not masquerade as a passing guard.
+        deadline = time.monotonic() + _ui_timeout(context)
+        while True:
+            first_selection = [node for node in _list_children(context, "memberPickerList")
+                               if _rid_ends(node, "rowContent") and _node_checked(node)]
+            if len(first_selection) == 1:
+                break
+            if time.monotonic() >= deadline:
+                raise ProductFailure("the picker did not retain the first selected contact")
+            time.sleep(0.4)
+        # Exactly one other person must not permit group creation.
+        _wait_ui_node(
+            context, lambda node: _rid_ends(node, "createButton") and not _node_enabled(node),
+            "one selected contact incorrectly enabled Create")
+        second = _wait_list_row(
+            context, "memberPickerList", "the picker did not list Chi",
+            rid="name", text="Chi")
+        ui.tap_node(second)
         deadline = time.monotonic() + _ui_timeout(context)
         while True:
             # The CheckBox is accessibility-hidden; the row itself carries the
@@ -4794,10 +4813,10 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                         if _rid_ends(node, "rowContent") and _node_checked(node)]
             create_button = next((node for node in _ui_nodes(context)
                                   if _rid_ends(node, "createButton")), None)
-            if selected and create_button is not None and _node_enabled(create_button):
+            if len(selected) == 2 and create_button is not None and _node_enabled(create_button):
                 break
             if time.monotonic() >= deadline:
-                raise ProductFailure("picking Binh never enabled the Create button")
+                raise ProductFailure("picking Binh and Chi never enabled the Create button")
             time.sleep(0.4)
         ui.screenshot(str(row_dir / "group-create.png"))
         ui.tap_node(create_button)
@@ -4827,12 +4846,12 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                 f"the UI-created group {title!r} never appeared in An's inbox")
         entry = _wait_group_roles(
             recorder, an_token, conversation_id,
-            {"An": "ADMIN", "Binh": "MEMBER"},
+            {"An": "ADMIN", "Binh": "MEMBER", "Chi": "MEMBER"},
             "the created group's REST members disagree with the picker selection")
         if str(entry.get("type") or "") != "GROUP":
             raise ProductFailure("the created conversation is not type GROUP")
         result["create"] = ("groupNameInput + memberPickerList created the group; "
-                            "REST members are An ADMIN + Binh")
+                            "REST members are An ADMIN + Binh + Chi")
 
         # === group detail: members agree ==================================
         toolbar = _wait_ui_node(
@@ -4852,11 +4871,11 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
         deadline = time.monotonic() + _ui_timeout(context)
         while True:
             names = _member_names_ui(context)
-            if names == {"An", "Binh"}:
+            if names == {"An", "Binh", "Chi"}:
                 break
             if time.monotonic() >= deadline:
                 raise ProductFailure(
-                    f"member list {sorted(names)!r} != ['An', 'Binh']")
+                    f"member list {sorted(names)!r} != ['An', 'Binh', 'Chi']")
             time.sleep(0.4)
         admins = [node for node in _list_children(context, "memberList")
                   if _rid_ends(node, "memberRole") and node.text.strip()]
@@ -4864,7 +4883,7 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
             raise ProductFailure(
                 f"expected exactly one Admin badge, saw {[n.text for n in admins]!r}")
         ui.screenshot(str(row_dir / "group-detail.png"))
-        result["member_list"] = ("group detail rendered An(Admin)+Binh and agreed "
+        result["member_list"] = ("group detail rendered An(Admin)+Binh+Chi and agreed "
                                  "with the REST member map")
 
         # === rename through the title dialog ===============================
@@ -4891,6 +4910,23 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
             and str(item.get("title") or "") == title_renamed,
             "the rename never reached An's REST inbox entry")
         result["rename"] = "the title dialog renamed the group on UI and REST"
+
+        # Re-admit Chi in the add-member test while keeping Dung a true outsider
+        # for the approval journey. A newly created group always has 3 people.
+        initial_remove = _wait_ui_node(
+            context, lambda node: node.desc.strip() == "Remove Chi from the group",
+            "the initial member row did not expose Chi's remove button")
+        ui.tap_node(initial_remove)
+        _wait_ui_node(
+            context, lambda node: node.text.strip() == "Remove Chi from this group?",
+            "the initial remove confirmation did not open")
+        _tap_dialog_text(context, "Remove")
+        _wait_ui_absent(
+            context, lambda node: _rid_ends(node, "memberName") and node.text.strip() == "Chi",
+            "Chi stayed in the initial member list")
+        _wait_group_roles(
+            recorder, an_token, conversation_id, {"An": "ADMIN", "Binh": "MEMBER"},
+            "REST did not reflect the initial member removal")
 
         # === add a member through the bottom sheet =========================
         add_button = _wait_ui_node(
@@ -5656,7 +5692,7 @@ def _poll_meta_ui(context: dict[str, Any]) -> str:
 
 
 def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
-    """Group-board polls + reminders on a disposable An+Binh group.
+    """Group-board polls + reminders on a disposable An+Binh+Chi group.
 
     Every mutation is driven through the Android board UI; peer truth comes
     from Binh's REST client. The reminder due/next transition is pulled under
@@ -5674,11 +5710,13 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
     ui = context["device"]
     an = _actor_session(api, recorder, api.USER_A["phone"])
     binh = _actor_session(api, recorder, api.USER_C["phone"])
+    chi = _actor_session(api, recorder, api.USER_B["phone"])
+    chi_id = str((chi.get("user") or {}).get("id") or "")
     an_token = an["accessToken"]
     binh_token = binh["accessToken"]
     binh_id = str((binh.get("user") or {}).get("id") or "")
     an_id = str((an.get("user") or {}).get("id") or "")
-    if not binh_id or not an_id:
+    if not all((an_id, binh_id, chi_id)) or len({an_id, binh_id, chi_id}) != 3:
         raise EnvironmentFailure("seed actor sessions did not expose user ids")
     clock = _reminder_clock(context)
     row_dir = Path(context["row_dir"])
@@ -5699,14 +5737,14 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
     try:
         created = recorder.post(
             "/api/v1/conversations/group", token=an_token,
-            body={"title": group_title, "memberIds": [binh_id]})
+            body={"title": group_title, "memberIds": [binh_id, chi_id]})
         _expect_status(created, {200, 201}, "disposable group create")
         conversation_id = str((created.json() or {}).get("id") or "")
         if not conversation_id:
             raise EnvironmentFailure("group create did not return an id")
         _wait_group_roles(
             recorder, an_token, conversation_id,
-            {"An": "ADMIN", "Binh": "MEMBER"},
+            {"An": "ADMIN", "Binh": "MEMBER", "Chi": "MEMBER"},
             "the seeded group's members disagree with the REST create")
 
         # The REST-created group reaches the device inbox via the next
@@ -6164,10 +6202,11 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
                         cleanup_errors.append(f"reminder {rid} delete {_failure_http_detail(deleted)}")
             except Exception as error:
                 cleanup_errors.append(f"reminder sweep: {type(error).__name__}")
-            try:
-                _remove_member_rest(recorder, an_token, conversation_id, binh_id)
-            except Exception as error:
-                cleanup_errors.append(f"member sweep: {type(error).__name__}")
+            for member_id in (binh_id, chi_id):
+                try:
+                    _remove_member_rest(recorder, an_token, conversation_id, member_id)
+                except Exception as error:
+                    cleanup_errors.append(f"member sweep: {type(error).__name__}")
             try:
                 left = recorder.post(
                     f"/api/v1/conversations/{conversation_id}/leave", token=an_token)
@@ -6181,7 +6220,7 @@ def run_polls_reminders(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
         raise primary_error
     if context.get("cleanup_errors"):
         raise HarnessError("polls-reminders cleanup could not release the fixture")
-    result["cleanup"] = ("row poll/reminders removed, Binh removed and An left "
+    result["cleanup"] = ("row poll/reminders removed, Binh/Chi removed and An left "
                          "the disposable group")
     return result
 
@@ -7535,10 +7574,12 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
     an = _actor_session(api, recorder, api.USER_A["phone"])
     binh = _actor_session(api, recorder, api.USER_C["phone"])
     chi = _actor_session(api, recorder, api.USER_B["phone"])
+    dung = _actor_session(api, recorder, _GROUPS_DUNG_PHONE)
     an_id = str((an.get("user") or {}).get("id") or "")
     binh_id = str((binh.get("user") or {}).get("id") or "")
     chi_id = str((chi.get("user") or {}).get("id") or "")
-    if not an_id or not binh_id or not chi_id:
+    dung_id = str((dung.get("user") or {}).get("id") or "")
+    if not all((an_id, binh_id, chi_id, dung_id)) or len({an_id, binh_id, chi_id, dung_id}) != 4:
         raise EnvironmentFailure("seed actor sessions did not expose user ids")
     _TOK_PHONES = {"an": api.USER_A["phone"], "binh": api.USER_C["phone"],
                    "chi": api.USER_B["phone"]}
@@ -7583,7 +7624,7 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
     aonly_title = f"sj-os-{tag}-aonly"
 
     seeded: dict[str, str] = {}                  # title -> conversation id
-    group_members: list[tuple[str, str]] = []    # (conv id, member uid to sweep)
+    group_members: list[tuple[str, tuple[str, ...]]] = []    # conv id + all peers
     created: list[tuple[str, str, str]] = []  # (conv, msg, author phone)
     edit_ids: list[str] = []
     recall_ids: list[str] = []
@@ -7733,22 +7774,22 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
             created_group = _offline_rest_once(
                 lambda t=title: recorder.post(
                     "/api/v1/conversations/group", token=_ta(),
-                    body={"title": t, "memberIds": [binh_id]}),
+                    body={"title": t, "memberIds": [binh_id, chi_id]}),
                 {200, 201}, f"seeded group {title}")
             cid = str((created_group.json() or {}).get("id") or "")
             if not cid:
                 raise EnvironmentFailure("a seeded group create returned no id")
             seeded[title] = cid
-            group_members.append((cid, binh_id))
+            group_members.append((cid, (binh_id, chi_id)))
         created_group = _offline_rest_once(
             lambda: recorder.post(
                 "/api/v1/conversations/group", token=_ta(),
-                body={"title": aonly_title, "memberIds": [chi_id]}),
-            {200, 201}, "the An/Chi-only group")
+                body={"title": aonly_title, "memberIds": [chi_id, dung_id]}),
+            {200, 201}, "the An/Chi/Dung-only group")
         aonly_id = str((created_group.json() or {}).get("id") or "")
         if not aonly_id:
-            raise EnvironmentFailure("the An/Chi group create returned no id")
-        group_members.append((aonly_id, chi_id))
+            raise EnvironmentFailure("the An/Chi/Dung group create returned no id")
+        group_members.append((aonly_id, (chi_id, dung_id)))
 
         # Group creation writes a system message, so every seeded group carries
         # lastMessageSeq=1 and ranks by createdAt DESC under the messaged
@@ -7922,7 +7963,7 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
             timeout=60)
         if aonly_id in _offline_inbox_ids(recorder, _tb):
             raise ProductFailure(
-                "the An/Chi-only fixture leaked into Binh's inbox")
+                "the An/Chi/Dung-only fixture leaked into Binh's inbox")
         ui.screenshot(str(row_dir / "switch-b-inbox.png"))
         _offline_sign_out(context)
         _offline_sign_in(context, api.USER_A["phone"], "An")
@@ -8036,11 +8077,12 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
                 response = make_call()
             return response
 
-        for conv_id, member_id in group_members:
-            try:
-                _remove_member_rest(recorder, sweep_an, conv_id, member_id)
-            except Exception as error:
-                cleanup_errors.append(f"member sweep: {type(error).__name__}")
+        for conv_id, member_ids in group_members:
+            for member_id in member_ids:
+                try:
+                    _remove_member_rest(recorder, sweep_an, conv_id, member_id)
+                except Exception as error:
+                    cleanup_errors.append(f"member sweep: {type(error).__name__}")
             try:
                 left = _cleanup_call(lambda: recorder.post(
                     f"/api/v1/conversations/{conv_id}/leave", token=sweep_an))
@@ -8060,7 +8102,7 @@ def run_offline_sync(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]
     if context.get("cleanup_errors"):
         raise HarnessError("offline-sync cleanup could not release its fixtures")
     result["cleanup"] = ("queued/fixture messages soft-deleted; 106 groups "
-                         "orphaned (member removed, An left); settings restored")
+                         "orphaned (peers removed, An left); settings restored")
     return result
 
 
@@ -8369,6 +8411,10 @@ def _ensure_forward_target_group(api: Any, recorder: RecordingClient,
             extra_id = _search_user_id(recorder, an_token, str(fixture["phone"]))
             if extra_id and extra_id not in member_ids:
                 member_ids.append(extra_id)
+        creator_id = str((an.get("user") or {}).get("id") or "")
+        member_ids = list(dict.fromkeys(uid for uid in member_ids if uid and uid != creator_id))
+        if len(member_ids) < 2:
+            raise EnvironmentFailure("re-seeding requires two distinct eligible fixture peers")
         created = recorder.post(
             "/api/v1/conversations/group", token=an_token,
             body={"title": _CHAT_FORWARD_TARGET_TITLE, "memberIds": member_ids})
@@ -9462,9 +9508,11 @@ def run_accessibility_sweep(row: JourneyRow, context: dict[str, Any]) -> dict[st
     oracle = _import_a11y_oracle()
     an = _actor_session(api, recorder, api.USER_A["phone"])
     binh = _actor_session(api, recorder, api.USER_C["phone"])
+    chi = _actor_session(api, recorder, api.USER_B["phone"])
+    chi_id = str((chi.get("user") or {}).get("id") or "")
     an_id = str((an.get("user") or {}).get("id") or "")
     binh_id = str((binh.get("user") or {}).get("id") or "")
-    if not an_id or not binh_id:
+    if not all((an_id, binh_id, chi_id)) or len({an_id, binh_id, chi_id}) != 3:
         raise EnvironmentFailure("seed actor sessions did not expose user ids")
 
     tag = uuid.uuid4().hex[:8]
@@ -9477,7 +9525,7 @@ def run_accessibility_sweep(row: JourneyRow, context: dict[str, Any]) -> dict[st
     created_group = _offline_rest_once(
         lambda: recorder.post(
             "/api/v1/conversations/group", token=an["accessToken"],
-            body={"title": group_title, "memberIds": [binh_id]}),
+            body={"title": group_title, "memberIds": [binh_id, chi_id]}),
         {200, 201}, "sweep group create")
     group_id = str((created_group.json() or {}).get("id") or "")
     if not group_id:

@@ -190,6 +190,17 @@ class SyncV2ChangePageClampIT {
         return deltas.get(0);
     }
 
+    private TestUser minimumRosterFixture;
+
+    // One passive user per suite: do not consume an auth-registration bucket
+    // for every test conversation.
+    private TestUser minimumRosterFixtureUser() throws Exception {
+        if (minimumRosterFixture == null) {
+            minimumRosterFixture = registerUser("Minimum-roster fixture");
+        }
+        return minimumRosterFixture;
+    }
+
     private TestUser registerUser(String displayName) throws Exception {
         String phone = ItPhoneRanges.nextPhone(SyncV2ChangePageClampIT.class);
         JsonNode body = objectMapper.readTree(mockMvc.perform(post("/api/v1/auth/register")
@@ -203,11 +214,12 @@ class SyncV2ChangePageClampIT {
     }
 
     private UUID createGroup(String title) throws Exception {
+        TestUser spectator = minimumRosterFixtureUser();
         JsonNode body = objectMapper.readTree(mockMvc.perform(post("/api/v1/conversations/group")
                         .header("Authorization", bearer(alice))
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of(
-                                "title", title, "memberIds", List.of(bob.id().toString())))))
+                                "title", title, "memberIds", List.of(bob.id().toString(), spectator.id().toString())))))
                 .andExpect(status().isCreated())
                 .andReturn().getResponse().getContentAsString());
         return UUID.fromString(body.get("id").asText());

@@ -1142,6 +1142,9 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
     }
 
     private UUID createGroup(Registered owner, String title, List<UUID> memberIds) throws Exception {
+        if (memberIds.size() == 1) {
+            memberIds = List.of(memberIds.get(0), register(ItPhoneRanges.nextPhone(AuthorizationRouteMatrixIT.class)).userId());
+        }
         List<String> ids = memberIds.stream().map(UUID::toString).toList();
         var result = postJson("/api/v1/conversations/group",
                         Map.of("title", title, "memberIds", ids), owner.accessToken())

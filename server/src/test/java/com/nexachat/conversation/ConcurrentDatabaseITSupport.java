@@ -94,8 +94,11 @@ public abstract class ConcurrentDatabaseITSupport {
     }
 
     protected UUID group(User owner, User... members) {
-        return groups.createGroup(owner.getId(), new CreateGroupRequest("Original group",
-                java.util.Arrays.stream(members).map(User::getId).toList())).id();
+        List<UUID> listed = java.util.Arrays.stream(members).map(User::getId).toList();
+        if (listed.size() == 1) {
+            listed = List.of(listed.get(0), user("Minimum-roster fixture").getId());
+        }
+        return groups.createGroup(owner.getId(), new CreateGroupRequest("Original group", listed)).id();
     }
 
     protected String access(User user) {

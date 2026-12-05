@@ -534,8 +534,9 @@ class AttachmentFlowIT {
 
     @Test
     void removedGroupMemberLosesAccessOnBothDownloadRoutes() throws Exception {
+        TestUser spectator = registerUser("Minimum-roster fixture");
         MvcResult group = postJson("/api/v1/conversations/group", alice.accessToken(),
-                Map.of("title", "Attachment access", "memberIds", List.of(bob.id())))
+                Map.of("title", "Attachment access", "memberIds", List.of(bob.id(), spectator.id())))
                 .andExpect(status().isCreated()).andReturn();
         String conversationId = objectMapper.readTree(group.getResponse().getContentAsString())
                 .get("id").asText();

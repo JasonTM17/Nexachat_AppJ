@@ -285,6 +285,7 @@ def setup_fixtures(client: Client, log: CheckLog, *, pin_groups: int = 6) -> Fix
     user_b = create_user(client, "E2E New B")
     user_c = create_user(client, "E2E New C")
     user_d = create_user(client, "E2E New D")
+    group_peer = create_user(client, "E2E New Group Peer")
     print(
         f"Fixture A id={mask_id(user_a['id'])} phone={mask_phone(user_a['phone'])}; "
         f"B id={mask_id(user_b['id'])} phone={mask_phone(user_b['phone'])}; "
@@ -294,10 +295,10 @@ def setup_fixtures(client: Client, log: CheckLog, *, pin_groups: int = 6) -> Fix
 
     _, direct = create_direct(client, user_a["token"], user_b["phone"])
     poll_group = create_group(
-        client, user_a["token"], "E2E poll group", [user_b["id"]]
+        client, user_a["token"], "E2E poll group", [user_b["id"], group_peer["id"]]
     )
     groups = [
-        create_group(client, user_a["token"], f"E2E pin group {index}", [user_b["id"]])
+        create_group(client, user_a["token"], f"E2E pin group {index}", [user_b["id"], group_peer["id"]])
         for index in range(1, pin_groups + 1)
     ]
     print(
@@ -1382,7 +1383,7 @@ def scenario_invites(log: CheckLog, client: Client, fx: Fixtures) -> None:
         and preview_body.get("conversationId") == group_id
         and preview_body.get("isMember") is False
         and preview_body.get("requiresApproval") is False
-        and preview_body.get("memberCount") == 2
+        and preview_body.get("memberCount") == 3
         and preview_body.get("title"),
         "GET", safe_preview, _status(preview), "title and counts only; caller is not a member",
     )
@@ -1404,7 +1405,7 @@ def scenario_invites(log: CheckLog, client: Client, fx: Fixtures) -> None:
         "invite_preview_member",
         preview_after.status == 200
         and after_body.get("isMember") is True
-        and after_body.get("memberCount") == 3
+        and after_body.get("memberCount") == 4
         and set(after_body) <= _INVITE_PREVIEW_KEYS,
         "GET", safe_preview, _status(preview_after), "joiner is now a member",
     )

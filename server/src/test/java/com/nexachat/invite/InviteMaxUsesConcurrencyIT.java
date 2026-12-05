@@ -331,13 +331,24 @@ class InviteMaxUsesConcurrencyIT {
     }
 
     private UUID createGroup(List<UUID> memberIds) throws Exception {
+        // This suite intentionally probes exact legacy roster counts.
+        TestUser temporary = null;
+        if (memberIds.size() == 1) {
+            temporary = createTestUser("Temporary minimum-roster seed");
+            memberIds = List.of(memberIds.get(0), temporary.id());
+        }
         List<String> ids = memberIds.stream().map(UUID::toString).toList();
         MvcResult result = postJson("/api/v1/conversations/group", alice.accessToken(),
                 Map.of("title", "MaxUses race guard", "memberIds", ids))
                 .andExpect(res -> assertThat(res.getResponse().getStatus()).isEqualTo(201))
                 .andReturn();
-        return UUID.fromString(objectMapper.readTree(result.getResponse().getContentAsString())
+        UUID groupId = UUID.fromString(objectMapper.readTree(result.getResponse().getContentAsString())
                 .get("id").asText());
+        if (temporary != null) {
+            postJson("/api/v1/conversations/" + groupId + "/leave", temporary.accessToken(), null)
+                    .andExpect(res -> assertThat(res.getResponse().getStatus()).isEqualTo(204));
+        }
+        return groupId;
     }
 
     private org.springframework.test.web.servlet.ResultActions postJson(

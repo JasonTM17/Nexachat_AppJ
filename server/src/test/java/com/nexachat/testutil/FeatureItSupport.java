@@ -174,6 +174,9 @@ public abstract class FeatureItSupport {
 
     protected UUID createGroup(Actor owner, String title, Actor... members) throws Exception {
         List<String> ids = java.util.Arrays.stream(members).map(m -> m.id().toString()).toList();
+        if (ids.size() == 1) {
+            ids = List.of(ids.get(0), newUser("Minimum-roster fixture").id().toString());
+        }
         MvcResult result = mockMvc.perform(post("/api/v1/conversations/group")
                         .header(HttpHeaders.AUTHORIZATION, bearer(owner))
                         .contentType(MediaType.APPLICATION_JSON)

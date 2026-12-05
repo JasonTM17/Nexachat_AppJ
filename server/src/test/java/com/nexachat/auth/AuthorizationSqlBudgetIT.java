@@ -186,8 +186,9 @@ class AuthorizationSqlBudgetIT {
     }
 
     private UUID createGroup(TestUser owner, TestUser member) throws Exception {
+        TestUser spectator = createUser("Minimum-roster fixture");
         MvcResult result = postJson("/api/v1/conversations/group", owner,
-                        Map.of("title", "SQL budget group", "memberIds", List.of(member.userId().toString())))
+                        Map.of("title", "SQL budget group", "memberIds", List.of(member.userId().toString(), spectator.userId().toString())))
                 .andExpect(status().isCreated()).andReturn();
         return UUID.fromString(objectMapper.readTree(result.getResponse().getContentAsString())
                 .path("id").asText());

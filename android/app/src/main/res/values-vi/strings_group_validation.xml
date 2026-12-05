@@ -3,4 +3,8 @@
     <plurals name="group_name_too_long">
         <item quantity="other">Tên nhóm tối đa %1$d ký tự.</item>
     </plurals>
+    <plurals name="group_members_minimum">
+        <item quantity="other">Chọn ít nhất %1$d liên hệ (%2$d người gồm bạn)</item>
+    </plurals>
 </resources>
+

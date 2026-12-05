@@ -51,7 +51,9 @@ public final class CreateGroupFragment extends Fragment {
         binding.memberPickerList.setAdapter(memberAdapter);
         binding.toolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
         binding.errorState.setOnRetry(viewModel::loadContacts);
-        binding.membersHeader.setTitle(getString(R.string.group_members_label));
+        int minimum = CreateGroupUiState.MIN_SELECTED_MEMBERS;
+        binding.membersHeader.setTitle(getResources().getQuantityString(
+                R.plurals.group_members_minimum, minimum, minimum, minimum + 1));
         binding.emptyState.setTitle(getString(R.string.contacts_empty));
         binding.emptyState.setMessage(getString(R.string.contacts_empty_hint));
         binding.emptyState.setIcon(R.drawable.ic_person_outline);
@@ -144,3 +146,4 @@ public final class CreateGroupFragment extends Fragment {
         binding = null;
     }
 }
+

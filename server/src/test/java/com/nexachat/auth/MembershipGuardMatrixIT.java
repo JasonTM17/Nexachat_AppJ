@@ -385,6 +385,9 @@ class MembershipGuardMatrixIT extends SecurityITBase {
     }
 
     private UUID createGroup(Registered owner, List<UUID> memberIds) throws Exception {
+        if (memberIds.size() == 1) {
+            memberIds = List.of(memberIds.get(0), register(ItPhoneRanges.nextPhone(MembershipGuardMatrixIT.class)).userId());
+        }
         var result = postJson("/api/v1/conversations/group",
                 Map.of("title", "Membership guard group",
                         "memberIds", memberIds.stream().map(UUID::toString).toList()),

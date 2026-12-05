@@ -109,6 +109,17 @@ class ConversationMuteArchiveFlowIT {
         return ItPhoneRanges.nextPhone(ConversationMuteArchiveFlowIT.class);
     }
 
+    private TestUser minimumRosterFixture;
+
+    // One passive user per suite: do not consume an auth-registration bucket
+    // for every test conversation.
+    private TestUser minimumRosterFixtureUser() throws Exception {
+        if (minimumRosterFixture == null) {
+            minimumRosterFixture = registerUser("Minimum-roster fixture");
+        }
+        return minimumRosterFixture;
+    }
+
     private TestUser registerUser(String displayName) throws Exception {
         MvcResult result = mockMvc.perform(post("/api/v1/auth/register")
                         .contentType(MediaType.APPLICATION_JSON)
@@ -514,6 +525,9 @@ class ConversationMuteArchiveFlowIT {
     private UUID createGroup(TestUser admin, TestUser... members) throws Exception {
         List<String> memberIds = Arrays.stream(members)
                 .map(member -> member.id().toString()).toList();
+        if (memberIds.size() == 1) {
+            memberIds = List.of(memberIds.get(0), minimumRosterFixtureUser().id().toString());
+        }
         MvcResult result = postJson("/api/v1/conversations/group", admin.accessToken(),
                 Map.of("title", "IT group " + UUID.randomUUID(), "memberIds", memberIds))
                 .andExpect(status().isCreated())

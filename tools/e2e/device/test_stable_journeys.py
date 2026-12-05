@@ -2317,25 +2317,23 @@ class SeedFixtureHealTest(unittest.TestCase):
                          ["user-binh", "user-chi", "user-dung"])
         self.assertTrue(any("re-created" in heal for heal in heals))
 
-    def test_unresolvable_seed_peers_still_yield_a_binh_group(self):
+    def test_unresolvable_seed_peers_refuse_invalid_group_without_post(self):
         client = self.Client(self._healthy_names(), [])  # search answers empty
         an = {"accessToken": self.TOKENS[self.PHONE_AN], "user": {"id": "user-an"}}
         binh = {"accessToken": self.TOKENS[self.PHONE_BINH],
                 "user": {"id": "user-binh"}}
-        group_id, _heals = journeys._ensure_forward_target_group(
-            self.Api(), client, an, binh)
-        create = next(call for call in client.calls
-                      if call[0] == "POST" and call[1] == "/api/v1/conversations/group")
-        self.assertEqual(create[2]["memberIds"], ["user-binh"])
-        self.assertEqual(group_id, "conv-team-new")
+        with self.assertRaisesRegex(journeys.EnvironmentFailure, "two distinct eligible"):
+            journeys._ensure_forward_target_group(self.Api(), client, an, binh)
+        self.assertFalse(any(call[:2] == ("POST", "/api/v1/conversations/group")
+                             for call in client.calls))
 
     def test_failed_group_recreate_is_environment_failure(self):
-        client = self.Client(self._healthy_names(), [])
+        client = self.Client(self._healthy_names(), [], search_ids={self.PHONE_CHI: "user-chi"})
         client.group_create_status = 500
         an = {"accessToken": self.TOKENS[self.PHONE_AN], "user": {"id": "user-an"}}
         binh = {"accessToken": self.TOKENS[self.PHONE_BINH],
                 "user": {"id": "user-binh"}}
-        with self.assertRaisesRegex(journeys.EnvironmentFailure, "re-seeding"):
+        with self.assertRaisesRegex(journeys.EnvironmentFailure, "HTTP 500"):
             journeys._ensure_forward_target_group(self.Api(), client, an, binh)
 
     def test_archived_forward_target_is_restored_to_the_default_inbox(self):
@@ -2368,7 +2366,8 @@ class SeedFixtureHealTest(unittest.TestCase):
     def test_member_add_refused_falls_back_to_a_fresh_group(self):
         group = dict(self.GROUP)
         group["members"] = [{"userId": "user-an"}]
-        client = self.Client(self._healthy_names(), [group])
+        client = self.Client(self._healthy_names(), [group],
+                             search_ids={self.PHONE_CHI: "user-chi"})
         client.member_add_status = 403  # An is no longer the group admin
         an = {"accessToken": self.TOKENS[self.PHONE_AN], "user": {"id": "user-an"}}
         binh = {"accessToken": self.TOKENS[self.PHONE_BINH],
@@ -2376,6 +2375,9 @@ class SeedFixtureHealTest(unittest.TestCase):
         group_id, heals = journeys._ensure_forward_target_group(
             self.Api(), client, an, binh)
         self.assertEqual(group_id, "conv-team-new")
+        create = next(call for call in client.calls
+                      if call[:2] == ("POST", "/api/v1/conversations/group"))
+        self.assertEqual(create[2]["memberIds"], ["user-binh", "user-chi"])
         self.assertTrue(any("re-created" in heal for heal in heals))
 
     def test_recreated_direct_conversation_is_reported_as_a_heal(self):
@@ -2699,10 +2701,15 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
             self.direct_id = direct_id
             self.group_id = group_id
             self.show_seen = {"tok-an": True, "tok-binh": True}
+            self.group_members = ["user-an", "user-binh", "user-chi"]
+            self.group_create_member_ids = None
 
         def get(self, path, token=None, params=None, headers=None):
             if path == "/api/v1/users/me/settings":
                 return ChatInteractionsExecutorTest.Response(200, {"showSeen": self.show_seen[token]})
+            if path == "/api/v1/users/search":
+                peer = {"+84900000003": "user-chi"}.get((params or {}).get("phone"))
+                return ChatInteractionsExecutorTest.Response(200, [{"id": peer}] if peer else [])
             if path == "/api/v1/conversations":
                 # 'NexaChat Team' sits beyond page 1 of An's stale-heavy inbox;
                 # a paged fetch must never see it — the executor reads unpaged.
@@ -2710,8 +2717,8 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
                 if not self.world.hide_group:
                     items.append({"id": self.group_id, "type": "GROUP",
                                   "title": "NexaChat Team",
-                                  "members": [{"userId": "user-an"},
-                                              {"userId": "user-binh"}]})
+                                  "members": [{"userId": uid}
+                                              for uid in self.group_members]})
                 if (params or {}).get("limit"):
                     items = items[:1]
                 return ChatInteractionsExecutorTest.Response(200, items)
@@ -2731,6 +2738,14 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
             if path == "/api/v1/conversations/group":
                 # The executor's re-seed path: the consumed forward target is
                 # re-created, so it reappears in every inbox view.
+                peer_ids = list(dict.fromkeys(
+                    uid for uid in (body or {}).get("memberIds", [])
+                    if uid in {"user-binh", "user-chi"}
+                ))
+                if len(peer_ids) < 2:
+                    return ChatInteractionsExecutorTest.Response(400, {"code": "VALIDATION_FAILED"})
+                self.group_create_member_ids = list(body["memberIds"])
+                self.group_members = ["user-an", *peer_ids]
                 self.world.hide_group = False
                 return ChatInteractionsExecutorTest.Response(201, {"id": self.group_id})
             if path.endswith("/read"):
@@ -2934,6 +2949,8 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
         self.assertEqual(len(group_msgs), 1)
         self.assertTrue(group_msgs[0]["deletedAt"])
         self.assertFalse(world.hide_group)
+        self.assertEqual(client.group_create_member_ids, ["user-binh", "user-chi"])
+        self.assertEqual(client.group_members, ["user-an", "user-binh", "user-chi"])
         self.assertTrue(context["seed_heals"])
 
 
@@ -4328,6 +4345,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
             self.revoke_dialog = False
             self.add_sheet = False
             self.hide_added_members = False  # failure variant
+            self.added_member_once = False
 
         def go(self, screen):
             self.history.append(self.screen)
@@ -4375,7 +4393,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
                     nodes.append(N(text=contact["displayName"], rid="name",
                                    box=(60, top, 300, top + 50)))
                 nodes.append(N(text="Create group", rid="createButton",
-                               enabled=bool(self.name_input.strip()) and bool(self.picked)))
+                               enabled=bool(self.name_input.strip()) and len(self.picked) >= 2))
             elif self.screen == "chat":
                 nodes.append(N(text=s.title))
                 nodes.append(N(rid="chatToolbar", box=(0, 0, 320, 56)))
@@ -4385,7 +4403,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
                 nodes.append(N(rid="memberList", box=(0, 200, 320, 620)))
                 top = 210
                 for uid, member in s.members.items():
-                    if self.hide_added_members and uid == "user-chi":
+                    if self.hide_added_members and self.added_member_once and uid == "user-chi":
                         continue
                     nodes.append(N(text=member["displayName"], rid="memberName",
                                    box=(60, top, 200, top + 40)))
@@ -4527,6 +4545,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
                         w.sheet_selected.add(name)
                     w.add_sheet = True
                 elif rid.endswith("addMemberConfirm"):
+                    w.added_member_once = True
                     for name in w.sheet_selected:
                         s.add_member(name)
                     w.sheet_selected = set()
@@ -4554,7 +4573,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
                         w.picked.discard(name)
                     else:
                         w.picked.add(name)
-                elif rid.endswith("createButton") and w.picked and w.name_input.strip():
+                elif rid.endswith("createButton") and len(w.picked) >= 2 and w.name_input.strip():
                     s.create_group(w.name_input.strip(), set(w.picked))
                     w.go("chat")
                 return
@@ -5479,8 +5498,9 @@ class PollsRemindersExecutorTest(unittest.TestCase):
     USERS = {
         "user-an": ("An", "+84900000001", "tok-an"),
         "user-binh": ("Binh", "+84900000002", "tok-binh"),
+        "user-chi": ("Chi", "+84900000003", "tok-chi"),
     }
-    PHONE_TO_UID = {"+84900000001": "user-an", "+84900000002": "user-binh"}
+    PHONE_TO_UID = {"+84900000001": "user-an", "+84900000002": "user-binh", "+84900000003": "user-chi"}
     REPEAT_TO_WIRE = {"No repeat": "NONE", "Daily": "DAILY",
                       "Weekly": "WEEKLY", "Monthly": "MONTHLY"}
     MONTHS = ("Jan", "Feb", "Mar", "Apr", "May", "Jun",
@@ -6130,6 +6150,8 @@ class PollsRemindersExecutorTest(unittest.TestCase):
             s = self.store
             caller = self._caller(token)
             if path == "/api/v1/conversations/group":
+                if len(set((body or {}).get("memberIds") or []) - {caller}) < 2:
+                    return R(400)
                 s.create_group(str((body or {}).get("title") or ""),
                                list((body or {}).get("memberIds") or []))
                 return R(201, {"id": s.cid})
@@ -6186,6 +6208,7 @@ class PollsRemindersExecutorTest(unittest.TestCase):
         class Api:
             USER_A = {"phone": "+84900000001"}
             USER_C = {"phone": "+84900000002"}
+            USER_B = {"phone": "+84900000003"}
             PASSWORD = "password123"
 
         def session(api, recorder, phone):
@@ -6347,9 +6370,10 @@ class OfflineSyncExecutorTest(unittest.TestCase):
         "user-an": ("An", "+84900000001", "tok-an"),
         "user-binh": ("Binh", "+84900000002", "tok-binh"),
         "user-chi": ("Chi", "+84900000003", "tok-chi"),
+        "user-dung": ("Dung", "+84900000004", "tok-dung"),
     }
     PHONE_TO_UID = {"+84900000001": "user-an", "+84900000002": "user-binh",
-                    "+84900000003": "user-chi"}
+                    "+84900000003": "user-chi", "+84900000004": "user-dung"}
 
     class Node:
         def __init__(self, text="", desc="", rid="", box=(0, 0, 320, 48),
@@ -6878,6 +6902,8 @@ class OfflineSyncExecutorTest(unittest.TestCase):
             if caller is None:
                 return R(401)
             if path == "/api/v1/conversations/group":
+                if len(set((body or {}).get("memberIds") or []) - {caller}) < 2:
+                    return R(400)
                 group = s.create_group(caller, (body or {}).get("title"),
                                        (body or {}).get("memberIds"))
                 return R(201, group)
@@ -7353,6 +7379,7 @@ class AccessibilitySweepExecutorTest(unittest.TestCase):
         class FakeApi:
             USER_A = {"phone": "+84900000001", "name": "An"}
             USER_C = {"phone": "+84900000002", "name": "Binh"}
+            USER_B = {"phone": "+84900000003", "name": "Chi"}
 
             def direct_conversation(self, recorder, token, phone):
                 return None, {"id": "conv-1"}
@@ -7375,7 +7402,7 @@ class AccessibilitySweepExecutorTest(unittest.TestCase):
         patches = [
             mock.patch.object(journeys, "_prepare_seeded_an"),
             mock.patch.object(journeys, "_actor_session",
-                              return_value={"accessToken": "t", "user": {"id": "an-id"}}),
+                              side_effect=lambda api, recorder, phone: {"accessToken": "t", "user": {"id": phone}}),
             mock.patch.object(journeys, "_offline_rest_once",
                               return_value=mock.Mock(**{"json.return_value": {"id": "grp-1"}})),
             mock.patch.object(journeys, "_offline_send_rest"),

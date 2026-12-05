@@ -320,11 +320,12 @@ class E2eeFlowIT {
 
     @Test
     void groupConversationRejectsE2ee() throws Exception {
+        TestUser spectator = registerUser("Minimum-roster fixture");
         MvcResult group = mockMvc.perform(post("/api/v1/conversations/group")
                         .header("Authorization", "Bearer " + alice.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
-                                Map.of("title", "grp", "memberIds", List.of(bob.id().toString())))))
+                                Map.of("title", "grp", "memberIds", List.of(bob.id().toString(), spectator.id().toString())))))
                 .andExpect(status().is2xxSuccessful())
                 .andReturn();
         String groupId = objectMapper.readTree(group.getResponse().getContentAsString())

@@ -377,6 +377,17 @@ class MessageSequenceGuaranteeIT {
                 "SELECT COUNT(*) FROM messages WHERE conversation_id = ?", Integer.class, conversationId);
     }
 
+    private TestUser minimumRosterFixture;
+
+    // One passive user per suite: do not consume an auth-registration bucket
+    // for every test conversation.
+    private TestUser minimumRosterFixtureUser() throws Exception {
+        if (minimumRosterFixture == null) {
+            minimumRosterFixture = registerUser("Minimum-roster fixture");
+        }
+        return minimumRosterFixture;
+    }
+
     private TestUser registerUser(String displayName) throws Exception {
         String phone = ItPhoneRanges.nextPhone(MessageSequenceGuaranteeIT.class);
         var result = mockMvc.perform(post("/api/v1/auth/register")
@@ -394,6 +405,10 @@ class MessageSequenceGuaranteeIT {
         List<String> memberIds = new ArrayList<>();
         for (TestUser member : members) {
             memberIds.add(member.id().toString());
+        }
+        // The unrelated test starts with a valid new group and a passive fixture member.
+        if (memberIds.size() == 1) {
+            memberIds.add(minimumRosterFixtureUser().id().toString());
         }
         JsonNode body = objectMapper.readTree(mockMvc.perform(post("/api/v1/conversations/group")
                         .header("Authorization", bearer(admin))
