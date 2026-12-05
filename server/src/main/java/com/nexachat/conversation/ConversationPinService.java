@@ -14,7 +14,7 @@ import java.util.UUID;
 /**
  * Per-member conversation pin: {@code PUT/DELETE /conversations/{id}/pin}.
  *
- * <p>Every operation loads and mutates only the caller's own
+ * <p>Every operation writes only the pin columns of the caller's own
  * {@code conversation_members} row, so a pin is never visible to, or changes
  * the order for, another member. Both verbs are idempotent: pinning an
  * already pinned conversation (even at the ceiling) and unpinning a never
@@ -36,22 +36,26 @@ public class ConversationPinService {
 
     private final ConversationRepository conversationRepository;
     private final ConversationMemberRepository memberRepository;
+    private final ConversationPinWriteRepository pinRepository;
     private final UserRepository userRepository;
     private final Clock clock;
 
     @Autowired
     public ConversationPinService(ConversationRepository conversationRepository,
                                   ConversationMemberRepository memberRepository,
+                                  ConversationPinWriteRepository pinRepository,
                                   UserRepository userRepository) {
-        this(conversationRepository, memberRepository, userRepository, Clock.systemUTC());
+        this(conversationRepository, memberRepository, pinRepository, userRepository, Clock.systemUTC());
     }
 
     ConversationPinService(ConversationRepository conversationRepository,
                            ConversationMemberRepository memberRepository,
+                           ConversationPinWriteRepository pinRepository,
                            UserRepository userRepository,
                            Clock clock) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
+        this.pinRepository = pinRepository;
         this.userRepository = userRepository;
         this.clock = clock;
     }
@@ -72,16 +76,16 @@ public class ConversationPinService {
         // consume the same remaining slot.
         userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-        ConversationMember member = requireMember(conversationId, userId);
-        if (member.isPinned()) {
+        boolean pinned = pinRepository.findPinned(conversationId, userId)
+                .orElseThrow(ConversationPinService::notMember);
+        if (pinned) {
             return;
         }
         if (memberRepository.countPinnedByUserId(userId) >= MAX_PINNED_CONVERSATIONS) {
             throw ApiException.of(ApiErrorCode.CONVERSATION_PIN_LIMIT,
                     "At most " + MAX_PINNED_CONVERSATIONS + " pinned conversations per user");
         }
-        member.pin(clock.instant());
-        memberRepository.save(member);
+        updatePin(conversationId, userId, true, clock.instant());
     }
 
     /**
@@ -94,14 +98,16 @@ public class ConversationPinService {
         if (!conversationRepository.existsById(conversationId)) {
             throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
         }
-        ConversationMember member = requireMember(conversationId, userId);
-        member.unpin();
-        memberRepository.save(member);
+        updatePin(conversationId, userId, false, null);
     }
 
-    private ConversationMember requireMember(UUID conversationId, UUID userId) {
-        return memberRepository.findByConversation_IdAndUser_Id(conversationId, userId)
-                .orElseThrow(() -> ApiException.of(
-                        ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
+    private void updatePin(UUID conversationId, UUID userId, boolean pinned, Instant pinnedAt) {
+        if (pinRepository.updatePin(conversationId, userId, pinned, pinnedAt) != 1) {
+            throw notMember();
+        }
+    }
+
+    private static ApiException notMember() {
+        return ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
     }
 }
