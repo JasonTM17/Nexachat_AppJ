@@ -22,16 +22,32 @@ jobs:
       issues: write
     steps:
       - name: Ping readiness
+        id: readiness
         run: |
-          code=$(curl -fsS -o /dev/null -w '%{http_code}' --max-time 20 \
-            https://api.nexachat.io.vn/actuator/health/readiness || echo "000")
-          echo "readiness=$code"
-          test "$code" = "200"
+          # Preserve transport exit status independently of the HTTP status.
+          # Do not append a second 000 or hide a non-200 response via curl -f.
+          rc=0
+          metrics=$(curl -sS -o /dev/null --max-time 20 \
+            -w '%{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' \
+            https://api.nexachat.io.vn/actuator/health/readiness) || rc=$?
+          read -r code dns connect tls ttfb total <<< "$metrics"
+          code=${code:-000}
+          outcome=healthy
+          if [ "$rc" -ne 0 ]; then
+            outcome=transport_error
+          elif [ "$code" != 200 ]; then
+            outcome=http_error
+          fi
+          diagnostic="outcome=$outcome curl_exit=$rc http=$code dns_s=${dns:-unknown} connect_s=${connect:-unknown} tls_s=${tls:-unknown} ttfb_s=${ttfb:-unknown} total_s=${total:-unknown}"
+          printf '%s\n' "$diagnostic"
+          printf 'diagnostic=%s\n' "$diagnostic" >> "$GITHUB_OUTPUT"
+          test "$outcome" = healthy
       - name: Alert on cold prod
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
+          READINESS_DIAGNOSTIC: ${{ steps.readiness.outputs.diagnostic }}
         run: |
           set -euo pipefail
           # Dedup: don't open a new issue every 10 min while prod stays down.
@@ -39,7 +55,7 @@ jobs:
           if [ "$open" = "0" ]; then
             gh issue create \
               --title "prod liveness failing (keep-warm)" \
-              --body "Ping returned non-200 in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Render Free may be cold, crashed, or Render may be down."
+              --body "Readiness probe failed in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. ${READINESS_DIAGNOSTIC:-diagnostics unavailable}. Provider logs are required to establish root cause."
           fi
       - name: Close alert on recovery
         if: success()
