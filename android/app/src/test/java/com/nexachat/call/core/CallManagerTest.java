@@ -273,6 +273,98 @@ public final class CallManagerTest {
     }
 
     @Test
+    public void staleAcceptLeavesDifferentPendingPushCallAvailable() {
+        TestObserver<CallSession> admission = admitPush(
+                "current-call", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+
+        manager.accept("previous-call");
+        scheduler.runCurrent();
+
+        assertEquals("current-call", session().getCallId());
+        assertEquals(CallState.PENDING_INCOMING, session().getState());
+        assertTrue(manager.isIncomingPushAdmissionCurrent("current-call"));
+        assertTrue(signaling.sent.isEmpty());
+        assertEquals(0, media.startCount);
+
+        manager.accept("current-call");
+        scheduler.runCurrent();
+        assertEquals(CallState.CONNECTING, session().getState());
+        assertEquals(CallSignal.Type.ACCEPT, signaling.lastSignal().getType());
+        assertEquals("current-call", signaling.lastSignal().getCallId());
+    }
+
+    @Test
+    public void staleVoiceAcceptLeavesDifferentIncomingPushCallAvailable() {
+        TestObserver<CallSession> admission = admitPush(
+                "current-call", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+        signaling.emit(videoInvite("current-call", "conversation-1", "peer-1"));
+        scheduler.runCurrent();
+
+        manager.acceptAsVoice("previous-call");
+        scheduler.runCurrent();
+
+        assertEquals("current-call", session().getCallId());
+        assertEquals(CallState.INCOMING_RINGING, session().getState());
+        assertEquals(CallMediaType.VIDEO, session().getMediaType());
+        assertTrue(signaling.sent.isEmpty());
+        assertEquals(0, media.startCount);
+
+        manager.acceptAsVoice("current-call");
+        scheduler.runCurrent();
+        assertEquals(CallState.CONNECTING, session().getState());
+        assertEquals(CallMediaType.AUDIO, session().getMediaType());
+        assertEquals(CallSignal.Type.ACCEPT, signaling.lastSignal().getType());
+    }
+
+    @Test
+    public void staleRejectDoesNotStopDifferentActivePushCall() {
+        TestObserver<CallSession> admission = admitPush(
+                "current-call", nowMs + 20_000L, () -> true);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+        manager.accept("current-call");
+        scheduler.runCurrent();
+        media.listener.onConnected();
+        scheduler.runCurrent();
+        assertEquals(CallState.ACTIVE, session().getState());
+
+        manager.reject("previous-call");
+        scheduler.runCurrent();
+
+        assertEquals("current-call", session().getCallId());
+        assertEquals(CallState.ACTIVE, session().getState());
+        assertEquals(0, media.stopCount);
+        assertEquals(0, countSignals(CallSignal.Type.REJECT));
+
+        manager.hangUp();
+        scheduler.runCurrent();
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallSignal.Type.END, signaling.lastSignal().getType());
+        assertEquals(1, media.stopCount);
+    }
+
+    @Test
+    public void matchingAcceptCannotUseInvalidatedPushAdmission() {
+        AtomicBoolean sessionCurrent = new AtomicBoolean(true);
+        TestObserver<CallSession> admission = admitPush(
+                "current-call", nowMs + 20_000L, sessionCurrent::get);
+        scheduler.runCurrent();
+        admission.assertValueCount(1);
+
+        sessionCurrent.set(false);
+        manager.accept("current-call");
+        scheduler.runCurrent();
+
+        assertEquals(CallState.IDLE, session().getState());
+        assertEquals(0, media.startCount);
+        assertTrue(signaling.sent.isEmpty());
+    }
+
+    @Test
     public void acceptedPushCallCanHangUpAfterItsRingDeadline() {
         long deadline = nowMs + 25L;
         TestObserver<CallSession> admission = admitPush("call-push-active", deadline, () -> true);
