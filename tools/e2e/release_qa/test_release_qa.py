@@ -431,6 +431,13 @@ def _make_mock_handler(state: _MockBackendState):
                 return
 
             if path == "/api/v1/conversations/group":
+                caller = self._bearer_user()
+                member_ids = set(body.get("memberIds") or [])
+                if caller:
+                    member_ids.discard(caller["id"])
+                if len(member_ids) < 2:
+                    self._send_json(400, {"error": {"code": "VALIDATION_FAILED"}})
+                    return
                 state.conv_counter += 1
                 gid = f"22222222-2222-4222-8222-{state.conv_counter:012d}"
                 state.messages_by_conv[gid] = []

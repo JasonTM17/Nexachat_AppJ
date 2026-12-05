@@ -305,14 +305,17 @@ def _t3_02_deletion_promotes_group_admin_and_releases_phone(ctx: ReleaseQaContex
     a1 = ctx.register_ephemeral("T302 SoleAdmin", phone=phone_a, password=pw)
     heir = ctx.register_ephemeral("T302 Heir")
     a2 = None
+    filler = None
     try:
+        filler = ctx.register_ephemeral("Group Fixture Peer")
         grp = ctx.spring.post(
             "/api/v1/conversations/group",
             token=a1["accessToken"],
-            body={"title": f"T302 Grp {ctx.nonce}", "memberIds": [heir["userId"]]},
+            body={"title": f"T302 Grp {ctx.nonce}", "memberIds": [heir["userId"], filler["userId"]]},
         )
         expect_status(grp, 201, "create group")
         gid = grp.json()["id"]
+        expect_status(ctx.spring.post(f"/api/v1/conversations/{gid}/leave", token=filler["accessToken"]), 204, "extra fixture member leaves before sole-heir check")
         expect_status(
             ctx.spring.request("DELETE", "/api/v1/users/me", token=a1["accessToken"], body={"password": pw}),
             204,
@@ -323,7 +326,7 @@ def _t3_02_deletion_promotes_group_admin_and_releases_phone(ctx: ReleaseQaContex
         a2 = ctx.register_ephemeral("T302 ReReg", phone=phone_a, password=pw)
         check(a2["userId"] != a1["userId"], "re-registered phone kept old userId")
     finally:
-        _cleanup_accounts(ctx, [acc for acc in (heir, a2) if acc is not None])
+        _cleanup_accounts(ctx, [acc for acc in (heir, a2, filler) if acc is not None])
 
 
 def _t3_03_block_suppresses_chat_and_unblock_restores(ctx: ReleaseQaContext) -> None:
@@ -372,11 +375,13 @@ def _t3_05_group_approval_invite_then_member_chat(ctx: ReleaseQaContext) -> None
     o = ctx.register_ephemeral("T305 Owner")
     s = ctx.register_ephemeral("T305 Seed")
     j = ctx.register_ephemeral("T305 Joiner")
+    filler = None
     try:
+        filler = ctx.register_ephemeral("Group Fixture Peer")
         gid = ctx.spring.post(
             "/api/v1/conversations/group",
             token=o["accessToken"],
-            body={"title": f"T305 {ctx.nonce}", "memberIds": [s["userId"]]},
+            body={"title": f"T305 {ctx.nonce}", "memberIds": [s["userId"], filler["userId"]]},
         ).json()["id"]
         tok = ctx.spring.post(
             f"/api/v1/conversations/{gid}/invite-link",
@@ -392,7 +397,7 @@ def _t3_05_group_approval_invite_then_member_chat(ctx: ReleaseQaContext) -> None
         msg = ctx.send_text(j["accessToken"], gid, f"hello group {ctx.nonce}")
         check(bool(msg.get("id")), "approved member could not message group")
     finally:
-        _cleanup_accounts(ctx, [o, s, j])
+        _cleanup_accounts(ctx, [acc for acc in (o, s, j, filler) if acc is not None])
 
 
 def _t3_06_attachment_range_206_and_recall_404(ctx: ReleaseQaContext) -> None:
@@ -595,14 +600,17 @@ def _t4_s3_web_delete_account_browser_otp_flow(ctx: ReleaseQaContext) -> None:
     victim = ctx.register_ephemeral("T4S3 Victim", phone=phone, password=pw)
     heir = ctx.register_ephemeral("T4S3 Heir")
     re_reg = None
+    filler = None
     try:
+        filler = ctx.register_ephemeral("Group Fixture Peer")
         grp = ctx.spring.post(
             "/api/v1/conversations/group",
             token=victim["accessToken"],
-            body={"title": f"S3 Heir {ctx.nonce}", "memberIds": [heir["userId"]]},
+            body={"title": f"S3 Heir {ctx.nonce}", "memberIds": [heir["userId"], filler["userId"]]},
         )
         expect_status(grp, 201, "create group for S3")
         gid = grp.json()["id"]
+        expect_status(ctx.spring.post(f"/api/v1/conversations/{gid}/leave", token=filler["accessToken"]), 204, "extra fixture member leaves before sole-heir check")
 
         email = f"qa.s3.{ctx.nonce}.{uuid.uuid4().hex[:6]}@example.test"
         expect_status(ctx.spring.put("/api/v1/users/me/email", token=victim["accessToken"], body={"email": email}), 202, "link email")
@@ -691,7 +699,7 @@ def _t4_s3_web_delete_account_browser_otp_flow(ctx: ReleaseQaContext) -> None:
         re_reg = ctx.register_ephemeral("T4S3 ReReg", phone=phone, password=pw)
         check(re_reg["userId"] != victim["userId"], "re-registration after web deletion did not allocate fresh userId")
     finally:
-        _cleanup_accounts(ctx, [acc for acc in (heir, re_reg) if acc is not None])
+        _cleanup_accounts(ctx, [acc for acc in (heir, re_reg, filler) if acc is not None])
 
 
 def _t4_s4_sync_v2_and_stomp_reconnect(ctx: ReleaseQaContext) -> None:

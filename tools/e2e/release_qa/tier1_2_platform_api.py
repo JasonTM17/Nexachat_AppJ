@@ -748,16 +748,17 @@ def _t2_f3_03_web_deletion_invalid_otp_rejected(ctx: ReleaseQaContext) -> None:
 
 
 def _t2_f3_04_sole_admin_delete_promotes_member(ctx: ReleaseQaContext) -> None:
-    accs = _with_ephemeral(ctx, [("F3 Admin", None), ("F3 Heir", None)])
+    accs = _with_ephemeral(ctx, [("F3 Admin", None), ("F3 Heir", None), ("Group Fixture Peer", None)])
     try:
-        admin, heir = accs[0], accs[1]
+        admin, heir, filler = accs
         grp = ctx.spring.post(
             "/api/v1/conversations/group",
             token=admin["accessToken"],
-            body={"title": f"Heir Group {ctx.nonce}", "memberIds": [heir["userId"]]},
+            body={"title": f"Heir Group {ctx.nonce}", "memberIds": [heir["userId"], filler["userId"]]},
         )
         expect_status(grp, 201, "create group")
         gid = grp.json()["id"]
+        expect_status(ctx.spring.post(f"/api/v1/conversations/{gid}/leave", token=filler["accessToken"]), 204, "extra fixture member leaves before sole-heir check")
 
         del_r = ctx.spring.request(
             "DELETE",
@@ -1278,13 +1279,13 @@ def _t2_f5_05_chat_color_device_local_contract(ctx: ReleaseQaContext) -> None:
 
 
 def _t1_f6_01_group_crud_members_leave(ctx: ReleaseQaContext) -> None:
-    accs = _with_ephemeral(ctx, [("F6 Owner", None), ("F6 Mem1", None), ("F6 Mem2", None)])
+    accs = _with_ephemeral(ctx, [("F6 Owner", None), ("F6 Mem1", None), ("F6 Mem2", None), ("Group Fixture Peer", None)])
     try:
-        o, m1, m2 = accs
+        o, m1, m2, filler = accs
         grp = ctx.spring.post(
             "/api/v1/conversations/group",
             token=o["accessToken"],
-            body={"title": f"Group {ctx.nonce}", "memberIds": [m1["userId"]]},
+            body={"title": f"Group {ctx.nonce}", "memberIds": [m1["userId"], filler["userId"]]},
         )
         expect_status(grp, 201, "create group")
         gid = grp.json()["id"]
@@ -1299,13 +1300,13 @@ def _t1_f6_01_group_crud_members_leave(ctx: ReleaseQaContext) -> None:
 
 
 def _t1_f6_02_group_invite_link_preview_join_revoke(ctx: ReleaseQaContext) -> None:
-    accs = _with_ephemeral(ctx, [("F6 InvOwner", None), ("F6 InvSeed", None), ("F6 Joiner", None)])
+    accs = _with_ephemeral(ctx, [("F6 InvOwner", None), ("F6 InvSeed", None), ("F6 Joiner", None), ("Group Fixture Peer", None)])
     try:
-        o, seed, j = accs
+        o, seed, j, filler = accs
         gid = ctx.spring.post(
             "/api/v1/conversations/group",
             token=o["accessToken"],
-            body={"title": f"InviteGrp {ctx.nonce}", "memberIds": [seed["userId"]]},
+            body={"title": f"InviteGrp {ctx.nonce}", "memberIds": [seed["userId"], filler["userId"]]},
         ).json()["id"]
         inv = ctx.spring.post(f"/api/v1/conversations/{gid}/invite-link", token=o["accessToken"])
         expect_status(inv, 201, "create invite link")
@@ -1321,13 +1322,13 @@ def _t1_f6_02_group_invite_link_preview_join_revoke(ctx: ReleaseQaContext) -> No
 
 
 def _t1_f6_03_poll_create_vote_close(ctx: ReleaseQaContext) -> None:
-    accs = _with_ephemeral(ctx, [("F6 PollA", None), ("F6 PollB", None)])
+    accs = _with_ephemeral(ctx, [("F6 PollA", None), ("F6 PollB", None), ("Group Fixture Peer", None)])
     try:
-        a, b = accs
+        a, b, filler = accs
         gid = ctx.spring.post(
             "/api/v1/conversations/group",
             token=a["accessToken"],
-            body={"title": f"PollGrp {ctx.nonce}", "memberIds": [b["userId"]]},
+            body={"title": f"PollGrp {ctx.nonce}", "memberIds": [b["userId"], filler["userId"]]},
         ).json()["id"]
         p = ctx.spring.post(
             f"/api/v1/conversations/{gid}/polls",
@@ -1383,13 +1384,13 @@ def _t1_f6_04_reminder_create_idempotent_list_delete(ctx: ReleaseQaContext) -> N
 
 
 def _t1_f6_05_group_join_approval_workflow(ctx: ReleaseQaContext) -> None:
-    accs = _with_ephemeral(ctx, [("F6 ApprOwner", None), ("F6 ApprSeed", None), ("F6 ApprJoiner", None)])
+    accs = _with_ephemeral(ctx, [("F6 ApprOwner", None), ("F6 ApprSeed", None), ("F6 ApprJoiner", None), ("Group Fixture Peer", None)])
     try:
-        o, s, j = accs
+        o, s, j, filler = accs
         gid = ctx.spring.post(
             "/api/v1/conversations/group",
             token=o["accessToken"],
-            body={"title": f"ApprGrp {ctx.nonce}", "memberIds": [s["userId"]]},
+            body={"title": f"ApprGrp {ctx.nonce}", "memberIds": [s["userId"], filler["userId"]]},
         ).json()["id"]
         inv = ctx.spring.post(
             f"/api/v1/conversations/{gid}/invite-link",
@@ -1412,13 +1413,13 @@ def _t1_f6_05_group_join_approval_workflow(ctx: ReleaseQaContext) -> None:
 
 
 def _t2_f6_01_non_admin_group_management_denied(ctx: ReleaseQaContext) -> None:
-    accs = _with_ephemeral(ctx, [("F6 Adm", None), ("F6 Mem", None), ("F6 Ext", None)])
+    accs = _with_ephemeral(ctx, [("F6 Adm", None), ("F6 Mem", None), ("F6 Ext", None), ("Group Fixture Peer", None)])
     try:
-        adm, mem, ext = accs
+        adm, mem, ext, filler = accs
         gid = ctx.spring.post(
             "/api/v1/conversations/group",
             token=adm["accessToken"],
-            body={"title": f"AuthGrp {ctx.nonce}", "memberIds": [mem["userId"]]},
+            body={"title": f"AuthGrp {ctx.nonce}", "memberIds": [mem["userId"], filler["userId"]]},
         ).json()["id"]
         expect_status(
             ctx.spring.post(f"/api/v1/conversations/{gid}/members", token=mem["accessToken"], body={"userIds": [ext["userId"]]}),
@@ -1444,13 +1445,13 @@ def _t2_f6_02_invalid_or_revoked_invite_token_rejected(ctx: ReleaseQaContext) ->
 
 
 def _t2_f6_03_poll_closed_vote_and_duplicate_options_rejected(ctx: ReleaseQaContext) -> None:
-    accs = _with_ephemeral(ctx, [("F6 PollNegA", None), ("F6 PollNegB", None)])
+    accs = _with_ephemeral(ctx, [("F6 PollNegA", None), ("F6 PollNegB", None), ("Group Fixture Peer", None)])
     try:
-        a, b = accs
+        a, b, filler = accs
         gid = ctx.spring.post(
             "/api/v1/conversations/group",
             token=a["accessToken"],
-            body={"title": f"PollNeg {ctx.nonce}", "memberIds": [b["userId"]]},
+            body={"title": f"PollNeg {ctx.nonce}", "memberIds": [b["userId"], filler["userId"]]},
         ).json()["id"]
         dup = ctx.spring.post(
             f"/api/v1/conversations/{gid}/polls",
@@ -2313,7 +2314,7 @@ def _t2_f10_01_streak_non_member_403_unauth_401_group_err(ctx: ReleaseQaContext)
         gid = ctx.spring.post(
             "/api/v1/conversations/group",
             token=a["accessToken"],
-            body={"title": f"StrGrp {ctx.nonce}", "memberIds": [b["userId"]]},
+            body={"title": f"StrGrp {ctx.nonce}", "memberIds": [b["userId"], out["userId"]]},
         ).json()["id"]
         grp_st = ctx.spring.get(f"/api/v1/conversations/{gid}/streak", token=a["accessToken"])
         check(grp_st.status in (400, 404), f"group streak expected 400/404, got {grp_st}")
