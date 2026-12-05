@@ -1292,6 +1292,11 @@ def _capture_row_artifacts(row_dir: Path, device: Any, patch: Any,
                                              ("\n" if lines else ""), encoding="utf-8")
         captures["logcat"] = "logcat.txt"
         captures["fatal_or_anr"] = has_crash
+        # filtered_logcat retains foreign ANR events but its defect flag
+        # is now strictly scoped to the app. Keep those events blocking
+        # rather than silently promoting an unstable emulator to PASS.
+        captures["environment_anr"] = (not has_crash and
+                                        any("ANR in" in line for line in lines))
     except Exception as error:
         captures["logcat_error"] = type(error).__name__
     _write_json(row_dir / "rest-transcript.json", client.records[record_start:])
@@ -10308,6 +10313,9 @@ def execute_rows(rows: Iterable[JourneyRow], context: dict[str, Any],
                 if captures.get("fatal_or_anr"):
                     status = "FAIL_PRODUCT"
                     reason = reason or "logcat contained a FATAL EXCEPTION or ANR during this row"
+                elif captures.get("environment_anr") and status != "FAIL_PRODUCT":
+                    status = "FAIL_HARNESS_OR_ENVIRONMENT"
+                    reason = reason or "logcat contained an ANR in a foreign or unattributed Android process"
                 if captures.get("screenshot_error") or captures.get("logcat_error"):
                     status = "FAIL_HARNESS_OR_ENVIRONMENT"
                     reason = reason or "required screenshot or logcat evidence could not be captured"

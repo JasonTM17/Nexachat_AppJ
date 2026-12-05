@@ -810,6 +810,21 @@ def fatal_exception_in_app(new_lines: list[str]) -> bool:
     return False
 
 
+def anr_in_app(lines: list[str]) -> bool:
+    """Only an ANR naming this app or its subprocess is a product signal.
+
+    Other or unattributed ANR lines stay in the evidence; callers report
+    them as environment/harness failures, not product defects or a PASS.
+    """
+    for line in lines:
+        match = re.search(r"\bANR in[ \t]+([A-Za-z0-9_.$-]+(?::[A-Za-z0-9_.$-]+)?)(?=$|[ \t,(])", line)
+        if match:
+            process = match.group(1)
+            if process == PACKAGE or process.startswith(PACKAGE + ":"):
+                return True
+    return False
+
+
 def filtered_logcat(baseline: set[str]) -> tuple[list[str], bool]:
     result = run(["adb", "-s", SERIAL, "logcat", "-d", "-v", "brief"],
                  check_result=False, timeout=40)
@@ -834,8 +849,7 @@ def filtered_logcat(baseline: set[str]) -> tuple[list[str], bool]:
         line = JWT_RE.sub("[REDACTED_JWT]", line)
         line = JSON_TOKEN_RE.sub(r"\1[REDACTED]\2", line)
         redacted.append(line)
-    defect = any("ANR in" in line for line in new_lines) \
-        or fatal_exception_in_app(new_lines)
+    defect = anr_in_app(new_lines) or fatal_exception_in_app(new_lines)
     return redacted, defect
 
 
@@ -1118,6 +1132,12 @@ def main() -> int:
                         report["failure_class"] = "product_defect"
                         product_defect = True
                         failure = failure or "FATAL EXCEPTION or ANR in NexaChat process"
+                    elif any("ANR in" in line for line in lines):
+                        status = "FAIL"
+                        if not product_defect:
+                            report["failure_class"] = "harness_or_environment"
+                        report["environment_anr"] = True
+                        failure = failure or "ANR in foreign or unattributed Android process"
                 except Exception as log_error:
                     report["logcat_capture_error"] = f"{type(log_error).__name__}: {log_error}"
                     status = "FAIL"
@@ -1178,3 +1198,4 @@ def send_message_api(client: Client, token: str, conversation_id: str,
 
 if __name__ == "__main__":
     sys.exit(main())
+

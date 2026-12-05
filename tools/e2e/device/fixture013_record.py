@@ -543,14 +543,14 @@ def parser():
     p.add_argument("--before-reviewed", action="store_true", help="operator attestation: independent reviewer accepted baseline failure evidence")
     p.add_argument("--reset-app-data", action="store_true")
     p.add_argument("--unpaced-timing-diagnostic", action="store_true",
-                   help="record canonical auth-login without audit per-action or semantic holds; never visual acceptance")
+                   help="record an explicitly allowlisted canonical row without audit per-action or semantic holds; never visual acceptance")
     p.add_argument("--wall-seconds", type=int, default=900,
                    help="whole worker wall deadline, 30–1800 seconds; default 900")
     p.add_argument("--worker", action="store_true", help=argparse.SUPPRESS)
     return p
 
 
-def capture_unpaced(sj, row, context, recorder, capture, attempt_dir):
+def capture_unpaced(sj, row, context, recorder, capture, attempt_dir, policy="UNPACED_TIMING_DIAGNOSTIC_ONLY"):
     """Call the original row exactly once; keep capture errors distinct."""
     started = time.monotonic()
     primary_error = None
@@ -575,21 +575,32 @@ def capture_unpaced(sj, row, context, recorder, capture, attempt_dir):
             write_json(attempt_dir / "action-evidence.json", {
                 "events": [], "hold_seconds": None,
                 "canonical_elapsed_s": elapsed,
-                "policy": "UNPACED_TIMING_DIAGNOSTIC_ONLY",
+                "policy": policy,
                 "capture": capture
             })
 
 
-def execute(args) -> int:
-    if (args.case_id != "013" or args.row != "auth-login" or args.stage != "baseline" or
-            args.category != "Frontend" or args.class_name != "Auth" or args.object_name != "Login" or
-            args.function_name != "fillLoginField" or not args.reset_app_data or
-            args.base_url != "http://127.0.0.1:8080" or os.environ.get("NEXACHAT_UI_ONE_ATTEMPT") != "1"):
-        raise EvidenceError("fixture013 is restricted to one fresh, local seeded auth-login BASELINE; no fix or retry")
+def validate_fixture_scope(args):
+    identity = (args.case_id, args.row, args.category, args.class_name,
+                args.object_name, args.function_name)
+    login = ("013", "auth-login", "Frontend", "Auth", "Login", "fillLoginField")
+    chat = ("014", "chat-send-receive", "Frontend", "Chat", "MessageRepository", "retry")
     timing = args.unpaced_timing_diagnostic
+    if ((identity != login and not (identity == chat and timing)) or
+            args.stage != "baseline" or not args.reset_app_data or
+            args.base_url != "http://127.0.0.1:8080" or
+            os.environ.get("NEXACHAT_UI_ONE_ATTEMPT") != "1"):
+        raise EvidenceError("restricted to a fresh allowlisted seeded login/chat BASELINE; no fix or retry")
     if timing and (os.environ.get("GITHUB_ACTIONS") != "true" or
                    os.environ.get("RUNNER_ENVIRONMENT") != "github-hosted"):
         raise EvidenceError("unpaced timing diagnostic restricted to the disposable hosted fixture")
+    return ("UNPACED_FUNCTIONAL_DIAGNOSTIC_ONLY" if identity == chat else
+            "UNPACED_TIMING_DIAGNOSTIC_ONLY" if timing else "PACED_SEMANTIC_BASELINE")
+
+
+def execute(args) -> int:
+    policy = validate_fixture_scope(args)
+    timing = args.unpaced_timing_diagnostic
     capture_target = "DIAGNOSTIC_ONLY" if timing else "READY_FOR_VISUAL_REVIEW"
     identity = {
         "case_id": args.case_id, "category": args.category, "class": args.class_name,
@@ -613,7 +624,7 @@ def execute(args) -> int:
     attempts = []
     manifest = {"identity": identity, "stage": args.stage, "status": "NOT_RUN",
                 "capture_gate": "FAIL", "attempts": attempts,
-                "capture_policy": "UNPACED_TIMING_DIAGNOSTIC_ONLY" if timing else "PACED_SEMANTIC_BASELINE",
+                "capture_policy": policy,
                 "review_note": ("No added action/semantic holds; diagnostic only; cannot satisfy visual acceptance."
                                 if timing else "No visual acceptance implied; only READY_FOR_VISUAL_REVIEW indicates a completed technical capture gate.")}
     write_json(manifest_path, manifest)
@@ -651,7 +662,7 @@ def execute(args) -> int:
             name = safe_filename(args.case_id, args.stage, args.category, args.class_name,
                                  args.object_name, args.function_name, number)
             if timing:
-                name = name.removesuffix(".mp4") + "_UNPACED_TIMING_DIAGNOSTIC_ONLY.mp4"
+                name = name.removesuffix(".mp4") + "_" + policy + ".mp4"
             attempt_dir = Path(context["row_dir"])
             clip = attempt_dir / name
             recorder = ScreenRecording(clip)
@@ -663,7 +674,7 @@ def execute(args) -> int:
                 recorder.start()
                 if timing:
                     # No Pacer or semantic observer; retain native waits.
-                    return capture_unpaced(sj, row, context, recorder, capture, attempt_dir)
+                    return capture_unpaced(sj, row, context, recorder, capture, attempt_dir, policy)
                 pacer = Pacer(recorder.ensure_live, recorder.foreground)
                 try:
                     with pace_existing_helpers(context, pacer), fixture013_semantics.observe_auth_journey(sj, context, pacer):
