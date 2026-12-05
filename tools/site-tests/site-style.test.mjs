@@ -43,12 +43,14 @@ test('home highlights both products in each language and Social applies small co
   assert.match(SOCIAL_CSS, /\.search-input\s*\{[^}]*border-radius:\s*var\(--control-radius\);/);
 });
 
-test('Social keeps readable system font weights across signed-out and signed-in screens', () => {
+test('Social uses system fonts on welcome and the shared families when signed in', () => {
   const social = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
-  assert.match(SOCIAL_CSS, /--social-font:\s*system-ui,/);
-  assert.match(SOCIAL_CSS, /body\s*\{[^}]*font-family:\s*var\(--social-font\);/);
-  assert.doesNotMatch(SOCIAL_CSS, /var\(--(?:welcome-font|nexa-font-[\w-]+)\)/);
-  assert.doesNotMatch(social, /\/assets\/fonts\/nexa-fonts\.css/);
+  assert.match(social, /href="\/assets\/fonts\/nexa-fonts\.css"/);
+  assert.match(SOCIAL_CSS, /--social-welcome-font:\s*system-ui,/);
+  assert.match(SOCIAL_CSS, /body\s*\{[^}]*font-family:\s*var\(--nexa-font-text\);/);
+  assert.match(SOCIAL_CSS, /h1, h2, h3\s*\{[^}]*font-family:\s*var\(--nexa-font-heading\);/);
+  assert.match(SOCIAL_CSS, /body:has\(\.welcome:not\(\[hidden\]\)\)\s*\{[^}]*font-family:\s*var\(--social-welcome-font\);/);
+  assert.match(SOCIAL_CSS, /body:has\(\.welcome:not\(\[hidden\]\)\) :is\(\.brand, h1, h2, h3\)\s*\{[^}]*font-family:\s*var\(--social-welcome-font\);/);
 });
 
 test('Shorts keep the split viewer out of compact landscape and let long captions scroll', () => {

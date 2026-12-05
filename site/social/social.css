@@ -1,5 +1,5 @@
 :root {
-  --social-font: system-ui, -apple-system, "Segoe UI", sans-serif;
+  --social-welcome-font: system-ui, -apple-system, "Segoe UI", sans-serif;
   --canvas: oklch(97% 0.008 333);
   --surface-lowest: oklch(99.7% 0.004 333);
   --surface-low: oklch(96% 0.012 333);
@@ -489,14 +489,17 @@ body {
     radial-gradient(48rem 32rem at 92% 4%, var(--hero-glow-b), transparent 60%);
   background-repeat: no-repeat;
   color: var(--ink);
-  font-family: var(--social-font);
+  font-family: var(--nexa-font-text);
   font-size: 1rem;
   line-height: 1.55;
 }
 
 body:has(.welcome:not([hidden])) {
   background-image: none;
+  font-family: var(--social-welcome-font);
 }
+
+body:has(.welcome:not([hidden])) :is(.brand, h1, h2, h3) { font-family: var(--social-welcome-font); }
 
 button, input, textarea, select { font: inherit; }
 button, a, input, textarea, select { min-height: 48px; }
@@ -557,7 +560,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   gap: var(--space);
   min-width: 0;
   color: var(--ink);
-  font: 800 1.0625rem / 1.2 var(--social-font);
+  font: 800 1.0625rem / 1.2 var(--nexa-font-heading);
   text-decoration: none;
 }
 
@@ -838,7 +841,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   min-width: 0;
 }
 .hero-copy { align-self: center; }
-h1, h2, h3 { text-wrap: balance; overflow-wrap: break-word; word-break: normal; }
+h1, h2, h3 { font-family: var(--nexa-font-heading); text-wrap: balance; overflow-wrap: break-word; word-break: normal; }
 p { overflow-wrap: anywhere; }
 h1 { margin: 0; font-size: 1.75rem; line-height: 1.2; letter-spacing: -0.02em; }
 .hero-copy h1 { font-size: clamp(1.375rem, 1.15rem + 2.5vw, 3.25rem); font-weight: 800; }
@@ -1128,7 +1131,7 @@ h3 { margin: 0; font-size: 1rem; }
 .composer-prompt {
   flex: 1;
   min-inline-size: 0;
-  font: 750 1rem / 1.3 var(--social-font);
+  font: 750 1rem / 1.3 var(--nexa-font-heading);
 }
 
 .composer-mark {
