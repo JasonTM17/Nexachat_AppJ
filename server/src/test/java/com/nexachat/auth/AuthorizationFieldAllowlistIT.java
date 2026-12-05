@@ -28,6 +28,7 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
         Registered owner = register(ItPhoneRanges.phoneFor(AuthorizationFieldAllowlistIT.class, "+84905551791"));
         Registered member = register(ItPhoneRanges.phoneFor(AuthorizationFieldAllowlistIT.class, "+84905551792"));
         Registered requester = register(ItPhoneRanges.phoneFor(AuthorizationFieldAllowlistIT.class, "+84905551793"));
+        Registered spectator = register(ItPhoneRanges.nextPhone(AuthorizationFieldAllowlistIT.class));
         String memberPhone = ItPhoneRanges.phoneFor(AuthorizationFieldAllowlistIT.class, "+84905551792");
 
         JsonNode profile = objectMapper.readTree(getWithAuth("/api/v1/users/me", owner.accessToken())
@@ -36,7 +37,7 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
                 "passwordSet"));
 
         MvcResult groupResult = postJson("/api/v1/conversations/group",
-                        Map.of("title", "Field allowlist group", "memberIds", List.of(member.userId().toString())),
+                        Map.of("title", "Field allowlist group", "memberIds", List.of(member.userId().toString(), spectator.userId().toString())),
                         owner.accessToken())
                 .andExpect(status().isCreated()).andReturn();
         JsonNode group = objectMapper.readTree(groupResult.getResponse().getContentAsString());

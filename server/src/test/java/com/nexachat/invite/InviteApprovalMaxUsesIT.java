@@ -143,6 +143,9 @@ class InviteApprovalMaxUsesIT {
     }
 
     private UUID createGroup(TestUser creator, String title, List<UUID> memberIds) throws Exception {
+        if (memberIds.size() == 1) {
+            memberIds = List.of(memberIds.get(0), createTestUser("Minimum-roster fixture").id());
+        }
         List<String> ids = memberIds.stream().map(UUID::toString).toList();
         MvcResult result = postJson("/api/v1/conversations/group", creator.accessToken(),
                 Map.of("title", title, "memberIds", ids))
