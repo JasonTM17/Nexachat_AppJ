@@ -91,8 +91,10 @@ public final class CreateGroupFragment extends Fragment {
             binding.groupNameInput.setText(state.getTitle());
         }
         renderingTitle = false;
+        int maxTitleLength = CreateGroupUiState.MAX_TITLE_LENGTH;
         String titleError = state.isTitleTooLong()
-                ? getString(R.string.group_name_too_long, CreateGroupUiState.MAX_TITLE_LENGTH) : null;
+                ? getResources().getQuantityString(R.plurals.group_name_too_long, maxTitleLength, maxTitleLength)
+                : null;
         if (!Objects.equals(binding.groupNameLayout.getError(), titleError)) {
             binding.groupNameLayout.setError(titleError);
         }

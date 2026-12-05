@@ -1,4 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
-    <string name="group_name_too_long">Use %1$d characters or fewer for the group name.</string>
+    <plurals name="group_name_too_long">
+        <item quantity="one">Use %1$d character or fewer for the group name.</item>
+        <item quantity="other">Use %1$d characters or fewer for the group name.</item>
+    </plurals>
 </resources>

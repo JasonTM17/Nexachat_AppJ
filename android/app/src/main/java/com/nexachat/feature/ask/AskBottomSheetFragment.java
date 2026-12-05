@@ -355,7 +355,7 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
         }
         CharSequence reason = turn.getStatus() == AskTurn.Status.RATE_LIMITED
                 ? getString(R.string.ask_rate_limit_reached) : turnStatusMessage(turn);
-        return getString(R.string.ask_error_with_retry_hint, reason, retryHint);
+        return android.text.TextUtils.concat(reason, "\n", retryHint);
     }
 
     private void updateCounter(int length) {
