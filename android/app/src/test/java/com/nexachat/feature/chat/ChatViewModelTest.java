@@ -550,9 +550,23 @@ public final class ChatViewModelTest {
         vm.send();
         saveGate.onComplete();
 
-        // If the in-flight save can commit after the clear, the sent text is
-        // resurrected as a draft row.
-        assertEquals(List.of("save", "clear"), order);
+        // If an in-flight or follow-up save can commit after the clear, the
+        // sent text is resurrected as a draft row. send() also flushes a
+        // durable copy, so more than one save is expected; the clear must come
+        // last and only once.
+        long deadline = System.currentTimeMillis() + 2000;
+        while (!order.contains("clear") && System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        assertEquals(1, order.stream().filter("clear"::equals).count());
+        assertEquals("clear", order.get(order.size() - 1));
+        assertEquals("save", order.get(0));
+        assertTrue(order.size() >= 2);
     }
 
     @Test

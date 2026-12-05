@@ -467,7 +467,8 @@ public class MessageRepositoryTest {
         events.onNext(new ChatEvent.ConversationUpdated(
                 CONVERSATION_ID, "MEMBER_REMOVED", List.of("other-user")));
 
-        await(repository.send(CONVERSATION_ID, "hello"));
+        TestObserver<Void> result = repository.send(CONVERSATION_ID, "hello").test();
+        result.awaitDone(5, TimeUnit.SECONDS).assertError(IllegalStateException.class);
 
         assertTrue(outbox.isEmpty());
         errors.assertValue(error -> error instanceof ApiError.Unknown unknown
