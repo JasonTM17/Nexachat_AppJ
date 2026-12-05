@@ -3,6 +3,9 @@ package com.nexachat.summary.llm;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
+import com.nexachat.summary.ConversationAiOptOuts;
 import com.nexachat.summary.ProviderResult;
 import com.nexachat.summary.SummaryComplexityAssessor;
 import com.nexachat.summary.SummaryConsentRepository;
@@ -20,22 +23,33 @@ import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.EnumSource;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicReference;
+import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.ArgumentMatchers.isNull;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class LlmSummaryProviderTest {
@@ -134,6 +148,75 @@ class LlmSummaryProviderTest {
                 .extracting("fallbackReason").isEqualTo(SummaryFallbackReason.NO_CONSENT);
         assertThat(requests).hasValue(0);
     }
+
+    @ParameterizedTest
+    @EnumSource(AuthorizationChange.class)
+    void outboundGateRechecksCurrentAuthorization(AuthorizationChange change) {
+        SummaryWindow window = window();
+        UUID caller = UUID.randomUUID();
+        UUID includedSender = window.messages().getFirst().senderId();
+        AtomicBoolean currentSources = new AtomicBoolean(true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(new JwtPrincipal(caller), null, List.of()));
+        SummaryConsentRepository consentRepository = mock(SummaryConsentRepository.class);
+        when(consentRepository.isConsented(caller)).thenReturn(true);
+        AtomicReference<Set<UUID>> currentExclusions = new AtomicReference<>(Set.of());
+        ConversationAiOptOuts aiOptOuts = mock(ConversationAiOptOuts.class);
+        when(aiOptOuts.optedOutUserIds(window.conversationId())).thenAnswer(ignored -> currentExclusions.get());
+
+        LlmProperties properties = mock(LlmProperties.class);
+        when(properties.isUsable()).thenReturn(true);
+        when(properties.isLocalUsable()).thenReturn(true);
+        when(properties.getMaxInputChars()).thenReturn(4_000);
+        LlmClient llmClient = mock(LlmClient.class);
+        LlmClient.TargetConfig primary = new LlmClient.TargetConfig(
+                URI.create("https://primary.example/chat/completions"), "", "primary", 1_000, 256);
+        LlmClient.TargetConfig secondary = new LlmClient.TargetConfig(
+                URI.create("https://secondary.example/chat/completions"), "", "secondary", 1_000, 256);
+        when(llmClient.cloudTarget()).thenReturn(primary);
+        when(llmClient.localTarget()).thenReturn(secondary);
+        when(llmClient.completeWithFallback(any(Prompt.class), eq(primary), isNull(), any(BooleanSupplier.class)))
+                .thenAnswer(call -> {
+                    Prompt prompt = call.getArgument(0);
+                    assertThat(prompt.senderIdsByLabel().values()).containsExactly(includedSender);
+                    BooleanSupplier allowed = call.getArgument(3);
+                    assertThat(allowed.getAsBoolean()).isTrue();
+                    switch (change) {
+                        case INCLUDED_AUTHOR -> currentExclusions.set(Set.of(includedSender));
+                        case UNRELATED_AUTHOR -> currentExclusions.set(Set.of(UUID.randomUUID()));
+                        case SOURCE_UNAVAILABLE -> currentSources.set(false);
+                    }
+                    assertThat(allowed.getAsBoolean()).isTrue();
+                    return new LlmClient.LlmCallResult(validEnglishJson(), "primary", null, null, false);
+                });
+
+        CircuitBreaker breaker = new CircuitBreaker(Clock.systemUTC());
+        LlmSummaryProvider provider = new LlmSummaryProvider(properties, llmClient,
+                new PromptBuilder(new ObjectMapper(), new Redactor()), new LlmOutputValidator(), breaker,
+                consentRepository, new SummaryComplexityAssessor(0, 0, 0), aiOptOuts);
+        Runnable requireCurrentSources = () -> {
+            if (!currentSources.get()) {
+                throw ApiException.of(ApiErrorCode.FORBIDDEN);
+            }
+        };
+        switch (change) {
+            case INCLUDED_AUTHOR ->
+                assertThatThrownBy(() -> provider.summarize(window, SummaryLanguage.EN, requireCurrentSources))
+                        .isInstanceOf(SummaryProviderException.class)
+                        .extracting("fallbackReason").isEqualTo(SummaryFallbackReason.NO_EXTERNAL_CONTEXT);
+            case UNRELATED_AUTHOR ->
+                assertThat(provider.summarize(window, SummaryLanguage.EN, requireCurrentSources).provider())
+                        .isEqualTo("primary");
+            case SOURCE_UNAVAILABLE ->
+                assertThatThrownBy(() -> provider.summarize(window, SummaryLanguage.EN, requireCurrentSources))
+                        .isInstanceOfSatisfying(ApiException.class,
+                                failure -> assertThat(failure.getCode()).isEqualTo(ApiErrorCode.FORBIDDEN));
+        }
+        verify(llmClient, never()).completeWithTargetResult(any(Prompt.class), eq(secondary), any(BooleanSupplier.class));
+        assertThat(breaker.consecutiveFailures()).isZero();
+    }
+
+    enum AuthorizationChange { INCLUDED_AUTHOR, UNRELATED_AUTHOR, SOURCE_UNAVAILABLE }
 
     @Test
     void injectionCorpusStaysUntrustedAndCannotIntroduceForeignIdsOrSchema() throws Exception {

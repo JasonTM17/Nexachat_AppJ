@@ -96,7 +96,12 @@ Limits: 10 requests/min and 60/day per user.
 
 `GET /api/v1/users/me/settings` returns `showPresence`, `showSeen` and `aiSummaryConsent` as booleans; `showPresence` and `showSeen` default to `true`, and `aiSummaryConsent` defaults to `false`. `PATCH` accepts any of the three fields independently; an omitted field keeps its current value, and an empty object is rejected.
 
-Provider selection uses the persisted `users.ai_summary_consent` value. The LLM adapter checks that value again immediately before every outbound request, including a 5xx retry, the cloud fallback, and the local-server model. A revocation cancels the next call and is not counted as a provider failure. A request already on the wire may still finish.
+Provider selection uses the persisted `users.ai_summary_consent` value.
+Before each outbound request, the server checks the requester's consent,
+current membership and admission, E2EE status and the original messages.
+The same checks apply to retries and fallback targets. A permission
+denial does not count as a provider failure. A request already sent may
+still finish.
 
 **Per-conversation opt-out.** Any member can stop their own messages from
 being summarized by an external LLM in one conversation:
@@ -108,10 +113,9 @@ GET    /api/v1/conversations/{id}/ai-opt-out   -> 200 {"conversationId": "...", 
 ```
 
 The endpoints are member-only and idempotent, and the state is always scoped to
-the caller; another member's choice is never exposed. The LLM provider re-reads the opt-out rows immediately before building the
-external prompt, and re-reads the caller's persisted consent immediately before
-each outbound call, so a change committed after the request started still
-applies. The external input excludes messages authored by opted-out members;
+the caller; another member's choice is never exposed. The LLM provider
+filters the prompt by opt-out and checks the authors actually included
+before each send. The external input excludes messages authored by opted-out members;
 the built-in local extractive engine may still quote them because no text
 leaves the server. An external summary cache entry that cites an opted-out
 member's message (or lists that member as a participant) is deleted and
@@ -125,6 +129,11 @@ excluded, the LLM is not called and the local engine answers with
 - With both, the server sends only usable message text, after redaction: phone numbers, emails, URL paths and queries, long digit strings, token-like strings; sender names become stable labels (`U1`, `U2`, ...). Message ids never leave the server (the model cites short indexes).
 - Eligible text from every participant in the window, including the requester, is sent on the requester's behalf, except text authored by a member who opted out in that conversation. The cloud primary, cloud fallback and the local server model all receive the filtered window; only the built-in local extractive engine may still use the opted-out messages.
 - Prompts and raw model output are not stored. Only the validated summary is cached for 24 hours; edits, deletes and opt-out changes change the cache key or invalidate the cached entry.
+- Both engines check the original selected messages and the requester's
+  access before saving and serializing a response, including cache hits.
+  An added message outside that set does not invalidate a result already
+  in flight. If an original message is no longer available, refresh to
+  select a current window.
 
 Identical requests are served by one generation per node: callers that arrive while a key is cold wait on the same provider call and replay the winner's row, and a waiter whose leader fails or stalls re-enters the queue a bounded number of times before answering on its own. All of a waiter's re-entries share one end-to-end wait deadline (the summed tier timeouts), so a stalled leader never parks a caller beyond that single bound. A local row stored after a provider failure is replayed only for the circuit-breaker window (60 s) after it was written; a request after that window retries the external provider, and `refresh: true` always regenerates.
 

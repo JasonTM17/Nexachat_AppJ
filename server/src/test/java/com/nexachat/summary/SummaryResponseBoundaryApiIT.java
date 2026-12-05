@@ -2,6 +2,8 @@ package com.nexachat.summary;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.auth.JwtService;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.Conversation;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.testutil.ItPhoneRanges;
@@ -49,6 +51,7 @@ import java.util.UUID;
 import java.util.stream.Stream;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.eq;
@@ -91,6 +94,8 @@ class SummaryResponseBoundaryApiIT {
     private User caller;
     private User peer;
     private UUID conversationId;
+    private UUID peerSourceId;
+    private Runnable beforeProviderReturns = () -> {};
 
     @BeforeEach
     void fixture() {
@@ -98,16 +103,20 @@ class SummaryResponseBoundaryApiIT {
                 "x".repeat(60), "Boundary caller"));
         peer = users.save(User.create(ItPhoneRanges.nextPhone(SummaryResponseBoundaryApiIT.class),
                 "x".repeat(60), "Boundary peer"));
-        conversationId = conversations.save(Conversation.group(caller, "Boundary fixture")).getId();
+        String directKey = Stream.of(caller.getId().toString(), peer.getId().toString())
+                .sorted().collect(java.util.stream.Collectors.joining(":"));
+        conversationId = conversations.save(Conversation.direct(caller, directKey)).getId();
         for (User member : List.of(caller, peer)) {
             jdbcTemplate.update("INSERT INTO conversation_members (conversation_id, user_id, joined_at)"
                     + " VALUES (?, ?, now() - interval '1 day')", conversationId, member.getId());
         }
         jdbcTemplate.update("UPDATE users SET ai_summary_consent = TRUE WHERE id = ?", caller.getId());
+        peerSourceId = UUID.randomUUID();
         for (int index = 0; index < 5; index++) {
             jdbcTemplate.update("INSERT INTO messages (id, conversation_id, sender_id, client_message_id, type, content)"
                             + " VALUES (?, ?, ?, ?, 'TEXT', ?)",
-                    UUID.randomUUID(), conversationId, index == 0 ? peer.getId() : caller.getId(),
+                    index == 0 ? peerSourceId : UUID.randomUUID(), conversationId,
+                    index == 0 ? peer.getId() : caller.getId(),
                     UUID.randomUUID(), index == 0 ? "The secret value is alpha-bravo" : "Safe public decision");
         }
         SummaryProvider synthetic = new SummaryProvider() {
@@ -115,6 +124,7 @@ class SummaryResponseBoundaryApiIT {
             public ProviderResult summarize(SummaryWindow window, SummaryLanguage language) {
                 SummaryMessage safe = window.messages().stream()
                         .filter(message -> message.senderId().equals(caller.getId())).findFirst().orElseThrow();
+                beforeProviderReturns.run();
                 return new ProviderResult(new SummaryContent("The secret value is alpha-bravo",
                         List.of(new SummaryItem("Safe public decision", List.of(safe.id()))),
                         List.of(), List.of(), List.of(), List.of(),
@@ -197,7 +207,87 @@ class SummaryResponseBoundaryApiIT {
         assertThat(actual).isEqualTo(expectedJson);
         assertThat(actual.has("consentSnapshot")).isFalse();
         assertThat(actual.has("expectedExclusions")).isFalse();
+        assertThat(actual.has("context")).isFalse();
         assertThat(response.getContentType()).startsWith(MediaType.APPLICATION_JSON_VALUE);
+    }
+
+    @ParameterizedTest
+    @MethodSource("sourceBoundaryCases")
+    void cachedResponseChecksOriginalSourcesAtFinalBoundary(Lane lane, SourceChange change) throws Exception {
+        assertThat(summary(lane).response().cached()).isFalse();
+        SummaryExecution cached = summary(lane);
+        assertThat(cached.response().cached()).isTrue();
+
+        ApiErrorCode expected = switch (change) {
+            case RECALL -> {
+                recallSource();
+                yield ApiErrorCode.FORBIDDEN;
+            }
+            case EDIT -> {
+                jdbcTemplate.update("UPDATE messages SET content = ?, edited_at = now() WHERE id = ?",
+                        "Updated decision", peerSourceId);
+                yield ApiErrorCode.FORBIDDEN;
+            }
+            case SUPPRESS -> {
+                jdbcTemplate.update("UPDATE messages SET peer_suppressed = TRUE WHERE id = ?", peerSourceId);
+                yield ApiErrorCode.FORBIDDEN;
+            }
+            case EXPIRY -> {
+                jdbcTemplate.update("UPDATE messages SET expires_at = now() - interval '1 second' WHERE id = ?",
+                        peerSourceId);
+                yield ApiErrorCode.FORBIDDEN;
+            }
+            case ADMISSION -> {
+                jdbcTemplate.update("UPDATE conversation_members SET joined_at = now() "
+                        + "WHERE conversation_id = ? AND user_id = ?", conversationId, caller.getId());
+                yield ApiErrorCode.NOT_MEMBER;
+            }
+            case E2EE -> {
+                jdbcTemplate.update("UPDATE conversations SET e2ee_enabled = TRUE WHERE id = ?", conversationId);
+                yield ApiErrorCode.E2EE_AI_UNAVAILABLE;
+            }
+            case UNRELATED_INSERT -> {
+                jdbcTemplate.update("INSERT INTO messages (id, conversation_id, sender_id, client_message_id, type, content)"
+                        + " VALUES (?, ?, ?, ?, 'TEXT', ?)", UUID.randomUUID(), conversationId,
+                        peer.getId(), UUID.randomUUID(), "An unrelated new message.");
+                yield null;
+            }
+        };
+
+        MockHttpServletResponse response = new MockHttpServletResponse();
+        if (expected == null) {
+            responseWriter.write(caller.getId(), cached, response);
+            assertThat(response.getContentAsByteArray())
+                    .isEqualTo(objectMapper.writeValueAsBytes(cached.response()));
+        } else {
+            assertThatThrownBy(() -> responseWriter.write(caller.getId(), cached, response))
+                    .isInstanceOfSatisfying(ApiException.class, failure -> assertThat(failure.getCode()).isEqualTo(expected));
+            assertThat(response.getContentAsString()).isEmpty();
+        }
+    }
+
+    @Test
+    void sourceRecalledDuringGenerationPreventsCacheWrite() {
+        beforeProviderReturns = this::recallSource;
+        assertThatThrownBy(() -> summary(Lane.LLM)).isInstanceOfSatisfying(ApiException.class,
+                failure -> assertThat(failure.getCode()).isEqualTo(ApiErrorCode.FORBIDDEN));
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM message_summaries WHERE conversation_id = ?",
+                Integer.class, conversationId)).isZero();
+    }
+
+    static Stream<Arguments> sourceBoundaryCases() {
+        return Stream.of(Lane.values()).flatMap(lane -> Stream.of(SourceChange.values())
+                .map(change -> Arguments.of(lane, change)));
+    }
+
+    private SummaryExecution summary(Lane lane) {
+        return lane == Lane.LOCAL
+                ? summaryService.summarizeLocallyForResponse(conversationId, caller.getId(), request())
+                : summaryService.summarizeForResponse(conversationId, caller.getId(), request());
+    }
+
+    private void recallSource() {
+        jdbcTemplate.update("UPDATE messages SET content = NULL, deleted_at = now() WHERE id = ?", peerSourceId);
     }
 
     @ParameterizedTest
@@ -345,4 +435,5 @@ class SummaryResponseBoundaryApiIT {
     enum Mode { FRESH, CACHED, REFRESH }
     enum Mutation { REVOKE, REGRANT, OPT_OUT }
     enum Lane { LLM, LOCAL }
+    enum SourceChange { RECALL, EDIT, SUPPRESS, EXPIRY, ADMISSION, E2EE, UNRELATED_INSERT }
 }
