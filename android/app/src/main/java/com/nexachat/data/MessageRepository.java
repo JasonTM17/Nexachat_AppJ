@@ -519,7 +519,11 @@ public final class MessageRepository {
                 Flowable.combineLatest(pinDao.pinnedFor(conversationId),
                         messageDao.messagesForConversation(conversationId), PinSnapshot::new),
                 tokenStore.observeLocallyHiddenMessageIds(),
-                (snapshot, hiddenIds) -> snapshot.withHiddenIds(hiddenIds))
+                // Re-evaluate pinned expiry while the banner is open. Without this
+                // tick an expired pinned preview kept its plaintext until an
+                // unrelated pin/history emission arrived.
+                pinExpiryTicks(),
+                (snapshot, hiddenIds, tick) -> snapshot.withHiddenIds(hiddenIds))
                 .concatMapSingle(snapshot -> currentUserId().map(Optional::of)
                         .defaultIfEmpty(Optional.empty()).map(myId -> {
                     Map<String, MessageEntity> byId = new java.util.HashMap<>();
@@ -533,6 +537,12 @@ public final class MessageRepository {
                     }
                     return result;
                 })).subscribeOn(Schedulers.io());
+    }
+
+    /** Expiry re-evaluation source for the pinned banner; replaced in tests. */
+    Flowable<Long> pinExpiryTicks() {
+        return Flowable.interval(30, java.util.concurrent.TimeUnit.SECONDS,
+                Schedulers.computation()).startWithItem(0L);
     }
 
     /**
