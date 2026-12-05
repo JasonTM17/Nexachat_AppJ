@@ -9,19 +9,17 @@ import shutil
 import sys
 from pathlib import Path
 
-DESKTOP_WORKFLOW_PATH = ".github/workflows/desktop-release.yml"
 INSTALLER_PLATFORMS = {".dmg": "mac", ".zip": "mac", ".exe": "win", ".AppImage": "linux"}
 REQUIRED_INSTALLER_EXTENSIONS = {".dmg", ".exe", ".AppImage"}
 
 
-def verify_desktop_run(run: object, tag_commit: str) -> None:
+def verify_desktop_run(run: object, expected_workflow_id: int, tag_commit: str) -> None:
     """Require successful completion of the desktop build at the tag commit."""
     if not isinstance(run, dict):
         raise ValueError("Expected a GitHub Actions workflow run object.")
-    path = run.get("path")
-    # GitHub may append @<ref> to the workflow file path.
-    if not isinstance(path, str) or path.partition("@")[0] != DESKTOP_WORKFLOW_PATH:
-        raise ValueError(f"Expected a run of {DESKTOP_WORKFLOW_PATH}.")
+    workflow_id = run.get("workflow_id")
+    if type(workflow_id) is not int or workflow_id <= 0 or workflow_id != expected_workflow_id:
+        raise ValueError("Expected a run of desktop-release.yml.")
     if run.get("status") != "completed" or run.get("conclusion") != "success":
         raise ValueError("Desktop workflow run must have completed successfully.")
     if not tag_commit or run.get("head_sha") != tag_commit:
@@ -59,6 +57,7 @@ def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
     run = commands.add_parser("desktop-run", help="Read workflow run JSON from stdin.")
+    run.add_argument("workflow_id", type=int)
     run.add_argument("tag_commit")
     assets = commands.add_parser("desktop-installers", help="Verify and stage desktop installers.")
     assets.add_argument("tag")
@@ -68,7 +67,7 @@ def main(argv: list[str] | None = None) -> int:
 
     try:
         if args.command == "desktop-run":
-            verify_desktop_run(json.load(sys.stdin), args.tag_commit)
+            verify_desktop_run(json.load(sys.stdin), args.workflow_id, args.tag_commit)
         else:
             for path in verify_desktop_installers(args.directory, args.tag):
                 shutil.copy(path, args.output / path.name)
