@@ -29,16 +29,18 @@ public final class ComposerDraftRepository {
 
     @NonNull
     public Completable save(@NonNull String conversationId, @NonNull MentionDraft draft) {
-        MentionDraft trimmed = draft.trimmed();
-        if (trimmed.getContent().isEmpty()) {
+        // Only the blank check trims. Preserve the exact text and UTF-16 mention
+        // coordinates until send so reopening a chat cannot remove indentation
+        // or trailing separators from an unsent message.
+        if (draft.trimmed().getContent().isEmpty()) {
             return dao.delete(conversationId).subscribeOn(Schedulers.io());
         }
         ComposerDraftEntity row = new ComposerDraftEntity(
                 conversationId,
-                trimmed.getContent(),
-                MessageMentionCodec.encode(trimmed.getMentions()),
-                trimmed.getMentionAllOffset(),
-                trimmed.getMentionAllLength(),
+                draft.getContent(),
+                MessageMentionCodec.encode(draft.getMentions()),
+                draft.getMentionAllOffset(),
+                draft.getMentionAllLength(),
                 System.currentTimeMillis());
         return dao.upsert(row).subscribeOn(Schedulers.io());
     }
