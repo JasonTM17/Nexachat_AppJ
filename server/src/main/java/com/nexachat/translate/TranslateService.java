@@ -173,8 +173,8 @@ public class TranslateService {
             throw ApiException.of(ApiErrorCode.AI_CONSENT_REQUIRED,
                     "External AI consent is required to translate messages");
         }
-        rateLimiter.consumeOne(userId);
-        Generation generation = runProvider(scope, prompt);
+        TranslateRateLimiter.Charge charge = rateLimiter.consumeOne(userId);
+        Generation generation = runProvider(scope, prompt, charge);
         String text = target.code().equals(generation.output().sourceLang())
                 ? content : generation.output().text();
         boolean saved = cacheRepository.save(messageId, row.changeVersion(), target.code(), scopeHash,
@@ -182,13 +182,13 @@ public class TranslateService {
                         generation.model(), generation.providerLabel()),
                 expiresAt(), properties.getCacheMaxLangsPerMessage());
         if (!saved) {
-            rateLimiter.refundOne(userId);
+            rateLimiter.refundOne(charge);
             metrics.recordTranslateRequest("REFUSED", "none");
             throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message changed or is no longer available");
         }
         ApiErrorCode denial = currentRefusal(scope, prompt, true);
         if (denial != null) {
-            rateLimiter.refundOne(userId);
+            rateLimiter.refundOne(charge);
             metrics.recordTranslateRequest("REFUSED", "none");
             throw translationFailure(denial);
         }
@@ -241,7 +241,7 @@ public class TranslateService {
             SourceScope scope = new SourceScope(conversationId, userId, member.getJoinedAt(), message, target);
             Optional<String> shortcut = sameLanguageShortcut(message.content(), target);
             if (shortcut.isPresent()) {
-                successes.put(id, new BatchSuccess(scope, null, null));
+                successes.put(id, new BatchSuccess(scope, null, null, null));
                 items.add(TranslateBatchItem.translated(id, shortcut.get(),
                         target.code(), target.code(), false, null));
                 continue;
@@ -251,7 +251,7 @@ public class TranslateService {
             Optional<TranslationCacheRepository.CacheEntry> cached = cacheRepository.find(
                     id, message.changeVersion(), target.code(), scopeHash);
             if (cached.isPresent()) {
-                successes.put(id, new BatchSuccess(scope, prompt, null));
+                successes.put(id, new BatchSuccess(scope, prompt, null, null));
                 items.add(TranslateBatchItem.translated(id, cached.get().translatedText(),
                         cached.get().sourceLang(), target.code(), true, cached.get().model()));
                 continue;
@@ -269,7 +269,8 @@ public class TranslateService {
                         ApiErrorCode.RATE_LIMITED.getCode()));
                 continue;
             }
-            if (!rateLimiter.tryConsume(userId, 1)) {
+            TranslateRateLimiter.Charge charge = rateLimiter.tryConsumeOne(userId);
+            if (charge == null) {
                 rateLimited = true;
                 items.add(TranslateBatchItem.failed(id, target.code(),
                         ApiErrorCode.RATE_LIMITED.getCode()));
@@ -277,7 +278,7 @@ public class TranslateService {
             }
             Generation generation;
             try {
-                generation = runProvider(scope, prompt);
+                generation = runProvider(scope, prompt, charge);
             } catch (ApiException exception) {
                 items.add(TranslateBatchItem.failed(id, target.code(), exception.getCode().getCode()));
                 continue;
@@ -289,12 +290,12 @@ public class TranslateService {
                             generation.model(), generation.providerLabel()),
                     expiresAt(), properties.getCacheMaxLangsPerMessage());
             if (!saved) {
-                rateLimiter.refundOne(userId);
+                rateLimiter.refundOne(charge);
                 metrics.recordTranslateRequest("REFUSED", "none");
                 items.add(TranslateBatchItem.failed(id, target.code(), ApiErrorCode.MESSAGE_NOT_FOUND.getCode()));
                 continue;
             }
-            successes.put(id, new BatchSuccess(scope, prompt, generation));
+            successes.put(id, new BatchSuccess(scope, prompt, generation, charge));
             items.add(TranslateBatchItem.translated(id, text, generation.output().sourceLang(),
                     target.code(), false, generation.model()));
         }
@@ -310,7 +311,7 @@ public class TranslateService {
             ApiErrorCode denial = currentRefusal(success.scope(), success.prompt(), generation != null);
             if (denial != null) {
                 if (generation != null) {
-                    rateLimiter.refundOne(userId);
+                    rateLimiter.refundOne(success.charge());
                 }
                 metrics.recordTranslateRequest("REFUSED", "none");
                 items.set(index, TranslateBatchItem.failed(item.messageId(), target.code(), denial.getCode()));
@@ -410,7 +411,8 @@ public class TranslateService {
                                TranslationMessage message, TranslationLanguage target) {
     }
 
-    private record BatchSuccess(SourceScope scope, TranslationPrompt prompt, Generation generation) {
+    private record BatchSuccess(SourceScope scope, TranslationPrompt prompt, Generation generation,
+                                TranslateRateLimiter.Charge charge) {
     }
 
     private TranslationPrompt loadPrompt(SourceScope scope) {
@@ -422,7 +424,8 @@ public class TranslateService {
                 properties.getContextMaxChars());
     }
 
-    private Generation runProvider(SourceScope scope, TranslationPrompt prompt) {
+    private Generation runProvider(SourceScope scope, TranslationPrompt prompt,
+                                   TranslateRateLimiter.Charge charge) {
         class SendPermission implements BooleanSupplier {
             private ApiErrorCode denied;
 
@@ -453,7 +456,7 @@ public class TranslateService {
             }
             return new Generation(output, completion.model(), completion.provider());
         } catch (ApiException exception) {
-            rateLimiter.refundOne(scope.viewerId());
+            rateLimiter.refundOne(charge);
             metrics.recordTranslateRequest(
                     exception.getCode() == ApiErrorCode.TRANSLATION_UNAVAILABLE ? "FAILURE" : "REFUSED", "none");
             throw exception;
@@ -612,3 +615,4 @@ public class TranslateService {
         };
     }
 }
+
