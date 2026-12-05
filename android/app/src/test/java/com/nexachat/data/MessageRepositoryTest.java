@@ -21,6 +21,8 @@ import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import org.mockito.Mockito;
+
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.database.ConversationDao;
@@ -2425,8 +2427,40 @@ public class MessageRepositoryTest {
                 .map(key -> key.emoji).collect(java.util.stream.Collectors.toSet()));
     }
 
-    @Test public void pinUpdatedPinsThenUnpinsInPinsFlow() {
-        await(messageDao.upsert(stored("m-9", 9L)));
+    @Test public void pinnedPreviewExpiresOnTheBannerTick() throws Exception {
+        long expiresAt = System.currentTimeMillis() + 400L;
+        await(messageDao.upsert(new MessageEntity("m-exp", CONVERSATION_ID, 12L, "u-other", "Lan",
+                "TEXT", "secret", null, null, null, null, 12L, null, null, null, "[]", false,
+                0L, 0L, false, false, false, expiresAt)));
+        await(pinDao.upsert(new PinnedMessageEntity(CONVERSATION_ID, "m-exp", 1L)));
+        MessageRepository spy = Mockito.spy(repository);
+        Mockito.doReturn(Flowable.interval(50, TimeUnit.MILLISECONDS).startWithItem(0L))
+                .when(spy).pinExpiryTicks();
+        TestSubscriber<List<ChatMessage>> subscriber = spy.pinsFlow(CONVERSATION_ID).test();
+        long firstDeadline = System.currentTimeMillis() + 2000L;
+        while (subscriber.values().isEmpty() && System.currentTimeMillis() < firstDeadline) {
+            Thread.sleep(20L);
+        }
+        assertEquals("secret", subscriber.values().get(0).get(0).getContent());
+
+        long deadline = System.currentTimeMillis() + 3000L;
+        boolean expiredSeen = false;
+        while (System.currentTimeMillis() < deadline) {
+            List<List<ChatMessage>> values = subscriber.values();
+            List<ChatMessage> last = values.get(values.size() - 1);
+            if (last.size() == 1 && last.get(0).getContent().isEmpty()
+                    && last.get(0).getDeletedAtEpochMs() != null) {
+                expiredSeen = true;
+                break;
+            }
+            Thread.sleep(25L);
+        }
+        subscriber.cancel();
+        assertTrue("pinned preview must tombstone when the banner tick re-evaluates expiry",
+                expiredSeen);
+    }
+
+    @Test public void pinUpdatedPinsThenUnpinsInPinsFlow() {        await(messageDao.upsert(stored("m-9", 9L)));
         TestSubscriber<List<ChatMessage>> subscriber = repository.pinsFlow(CONVERSATION_ID).test();
         assertTrue(subscriber.values().get(0).isEmpty());
         events.onNext(new ChatEvent.PinUpdated(CONVERSATION_ID, "m-9", true));

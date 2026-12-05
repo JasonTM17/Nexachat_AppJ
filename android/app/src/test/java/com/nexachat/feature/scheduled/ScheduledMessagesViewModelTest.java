@@ -105,6 +105,27 @@ public final class ScheduledMessagesViewModelTest {
     }
 
     @Test
+    public void retryAfterProcessDeathReusesThePersistedClientMessageId() {
+        FakeRepository repository = new FakeRepository();
+        SavedStateHandle savedState = new SavedStateHandle(
+                Map.of(ScheduledMessagesViewModel.ARG_CONVERSATION_ID, CONVERSATION_ID));
+        ScheduledMessagesViewModel first =
+                new ScheduledMessagesViewModel(savedState, repository, CLOCK, eventSource);
+        first.load();
+        first.schedule("Họp team", SOON);
+        PendingCreate created = repository.creates.get(0);
+        created.fail(ScheduledMessageRepository.Failure.OFFLINE);
+
+        // Process death: the retained SavedStateHandle seeds a fresh ViewModel.
+        ScheduledMessagesViewModel restored =
+                new ScheduledMessagesViewModel(savedState, repository, CLOCK, eventSource);
+        restored.load();
+        restored.schedule("Họp team", SOON);
+        assertEquals(2, repository.creates.size());
+        assertEquals(created.clientMessageId, repository.creates.get(1).clientMessageId);
+    }
+
+    @Test
     public void reusesTheClientMessageIdOnlyWhileThePayloadIsUnchanged() {
         FakeRepository repository = new FakeRepository();
         ScheduledMessagesViewModel viewModel = createViewModel(repository);

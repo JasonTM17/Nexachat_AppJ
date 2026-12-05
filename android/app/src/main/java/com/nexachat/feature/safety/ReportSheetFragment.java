@@ -50,6 +50,7 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
     private SheetReportBinding binding;
     private Map<Integer, ReportReason> reasonByChipId;
     private boolean noteReportStale;
+    private boolean submitting;
 
     @NonNull
     public static ReportSheetFragment forMessage(@NonNull String messageId, @Nullable String snapshot) {
@@ -126,19 +127,33 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
         reasonByChipId.put(R.id.reasonScam, ReportReason.SCAM);
         reasonByChipId.put(R.id.reasonOther, ReportReason.OTHER);
         binding.reportReasons.setOnCheckedStateChangeListener(
-                (group, checkedIds) -> binding.reportSubmit.setEnabled(!noteReportStale && !checkedIds.isEmpty()));
+                (group, checkedIds) -> refreshSubmitEnabled());
         binding.reportSubmit.setOnClickListener(ignored -> submit());
         applySheetInsets(binding.getRoot());
+    }
+
+    /** Submit stays disabled while a submission is in flight, even if the reason changes. */
+    static boolean submitEnabled(boolean submitting, boolean stale, boolean hasReason) {
+        return !submitting && !stale && hasReason;
+    }
+
+    private void refreshSubmitEnabled() {
+        if (binding == null) {
+            return;
+        }
+        binding.reportSubmit.setEnabled(submitEnabled(
+                submitting, noteReportStale, !binding.reportReasons.getCheckedChipIds().isEmpty()));
     }
 
     private void submit() {
         int checkedId = binding.reportReasons.getCheckedChipId();
         ReportReason reason = reasonByChipId.get(checkedId);
         Bundle args = getArguments();
-        if (reason == null || args == null || noteReportStale) {
+        if (reason == null || args == null || noteReportStale || submitting) {
             return;
         }
-        binding.reportSubmit.setEnabled(false);
+        submitting = true;
+        refreshSubmitEnabled();
         CharSequence raw = binding.reportDetailsInput.getText();
         String details = raw == null ? null : raw.toString();
         String targetId = args.getString(ARG_TARGET_ID, "");
@@ -164,7 +179,7 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
                             if (binding == null) {
                                 return;
                             }
-                            binding.reportSubmit.setEnabled(true);
+                            submitting = false;
                             int message = R.string.report_error_snackbar;
                             if (error instanceof SafetyApiException api) {
                                 if (api.isRateLimited()) {
@@ -172,13 +187,12 @@ public final class ReportSheetFragment extends NexaBottomSheetFragment {
                                 } else if (note && api.getStatus() == 404) {
                                     message = R.string.notes_unavailable;
                                     noteReportStale = true;
-                                    binding.reportSubmit.setEnabled(false);
                                 } else if (note && "NOTE_CONFLICT".equals(api.getCode())) {
                                     message = R.string.notes_report_changed;
                                     noteReportStale = true;
-                                    binding.reportSubmit.setEnabled(false);
                                 }
                             }
+                            refreshSubmitEnabled();
                             Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_SHORT).show();
                         }));
     }

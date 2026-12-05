@@ -32,6 +32,7 @@ import com.nexachat.data.PeerPresence;
 import com.nexachat.data.TranslationRepository;
 import com.nexachat.data.TypingEvent;
 import com.nexachat.feature.media.PendingAttachment;
+import com.nexachat.feature.safety.SafetyRepository;
 import io.reactivex.rxjava3.android.plugins.RxAndroidPlugins;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
@@ -52,6 +53,7 @@ import com.nexachat.core.network.dto.MessageMention;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -1550,6 +1552,32 @@ public final class ChatViewModelTest {
         conversationFlow.onNext(Optional.of(summary("DIRECT", null, "u-peer", null)));
         assertTrue(messagesFlow.getValue().isEmpty());
         assertEquals("u-peer", state().getOtherUserId());
+    }
+
+    @Test
+    public void blockConfirmationRunsOnlyAfterTheServerConfirms() {
+        SafetyRepository safety = Mockito.mock(SafetyRepository.class);
+        CompletableSubject blockResult = CompletableSubject.create();
+        when(safety.blockUser("u-peer")).thenReturn(blockResult);
+        when(safety.blockStatus("u-peer")).thenReturn(Single.just(false));
+        when(safety.starredIds(anyString())).thenReturn(Flowable.<Set<String>>empty());
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        when(drafts.save(anyString(), any())).thenReturn(Completable.complete());
+        when(drafts.clear(anyString())).thenReturn(Completable.complete());
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, safety, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+        conversationFlow.onNext(Optional.of(summary("DIRECT", null, "u-peer", null)));
+
+        AtomicInteger confirmed = new AtomicInteger();
+        vm.blockPeer(confirmed::incrementAndGet);
+        assertEquals("no confirmation before the server answers", 0, confirmed.get());
+
+        blockResult.onComplete();
+        assertEquals("confirmation once the block committed", 1, confirmed.get());
     }
 
     @Test
