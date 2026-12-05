@@ -302,7 +302,7 @@ def run_pg_dump(db: dict[str, str], dest: Path) -> dict[str, int]:
 
 
 def inventory_storage_keys(lines: list[str]) -> set[str]:
-    """Resolve attachment keys and avatar URLs to one set of canonical keys.
+    """Resolve stored media keys and avatar URLs to one set of canonical keys.
 
     Avatar URLs are decoded with the same query, fragment, and percent-encoding
     rules as the server. A local reference that does not resolve is an error;
@@ -329,6 +329,8 @@ def query_referenced_keys_psql(db: dict[str, str]) -> set[str]:
     sql = """
 COPY (
   SELECT storage_key FROM message_attachments
+  UNION
+  SELECT storage_key FROM public_images
   UNION
   SELECT avatar_url FROM users WHERE avatar_url LIKE '%/api/v1/files/%'
   UNION

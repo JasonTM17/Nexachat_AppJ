@@ -24,6 +24,7 @@ Optional `boto3` is required only when capturing from S3.
 Object keys are taken from migrated schema columns, not guessed:
 
 - `message_attachments.storage_key` (V1)
+- `public_images.storage_key` (V43), for both public feed images and videos
 - Avatar files referenced by `users.avatar_url` and `conversations.avatar_url`
   when the URL contains `/api/v1/files/` (same rule as `AvatarUrlPolicy` on the server)
 

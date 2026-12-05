@@ -200,6 +200,9 @@ Follow the verified sequence:
   commit. Download the signed APK, AAB and checksums from the workflow artifact.
   Confirm `.github/workflows/desktop-release.yml` and the unified
   `.github/workflows/publish-release.yml` also succeed on the same tag.
+  Supply a successful Desktop Release run ID at the tagged commit. The unified
+  publisher verifies the run and checks every desktop installer filename against
+  the tag version before staging it for upload.
 - [ ] **11. Verify signed files** — From the artifact directory, run
   `sha256sum -c nexachat-vX.Y.Z.apk.sha256 nexachat-vX.Y.Z.aab.sha256 nexachat-latest.apk.sha256`.
   Use `cmp nexachat-vX.Y.Z.apk nexachat-latest.apk` to match the stable alias.

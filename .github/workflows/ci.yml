@@ -160,6 +160,7 @@ jobs:
       - name: Test offline tool unit tests
         run: |
           python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py
+          python -m unittest tools.release.test_verify_release_assets
           python -B tools/demo/test_seed_demo_chat.py
           bash tools/release/test-release-version.sh
           bash tools/release/test-sign-release-url-guard.sh
