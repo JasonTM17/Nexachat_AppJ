@@ -1,16 +1,20 @@
 package com.nexachat.translate;
 
+import com.nexachat.summary.SummaryFallbackReason;
+import com.nexachat.summary.SummaryProviderException;
 import com.nexachat.summary.llm.CircuitBreaker;
 import com.nexachat.summary.llm.LlmClient;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
+import java.util.function.BooleanSupplier;
+
 /**
  * Translate completions through the shared {@link LlmClient} stack: primary
  * cloud model first, the configured cloud fallback once on a retryable
  * failure, then the local model tier. Mirrors {@code RagLlmAnswerService}'s
- * ordering — the caller's consent was already re-checked upstream, and the
+ * ordering. The caller's permission is checked before each send, and the
  * dedicated {@code translateCircuitBreaker} only gates the primary tier.
  */
 @Service
@@ -28,7 +32,7 @@ public class LlmTranslationProvider implements TranslationProvider {
     }
 
     @Override
-    public ProviderCompletion translate(TranslationPrompt prompt) {
+    public ProviderCompletion translate(TranslationPrompt prompt, BooleanSupplier outboundAllowed) {
         LlmClient.TargetConfig primary = llmClient.cloudTarget();
         LlmClient.TargetConfig secondary = llmClient.localTarget();
         LlmClient.TargetConfig fallback = primary == null ? null : llmClient.fallbackTarget();
@@ -56,23 +60,23 @@ public class LlmTranslationProvider implements TranslationProvider {
                 try {
                     completion = llmClient.completeTextWithFallback(
                             prompt.systemMessage(), prompt.userMessage(),
-                            breakerAllows ? primary : null, fallback);
+                            breakerAllows ? primary : null, fallback, outboundAllowed);
                     fallbackUsed = completion.fallbackUsed();
                     primaryUsed = breakerAllows && !fallbackUsed;
                     primaryFailed = breakerAllows && fallbackUsed;
                     provider = fallbackUsed ? "fallback" : "primary";
                 } catch (RuntimeException exception) {
                     primaryFailed = breakerAllows;
-                    if (secondary == null) {
+                    if (secondary == null || denied(exception)) {
                         throw exception;
                     }
                     completion = llmClient.completeTextWithTargetResult(
-                            prompt.systemMessage(), prompt.userMessage(), secondary);
+                            prompt.systemMessage(), prompt.userMessage(), secondary, outboundAllowed);
                     provider = "local";
                 }
             } else {
                 completion = llmClient.completeTextWithTargetResult(
-                        prompt.systemMessage(), prompt.userMessage(), secondary);
+                        prompt.systemMessage(), prompt.userMessage(), secondary, outboundAllowed);
                 provider = "local";
             }
             if (TranslationOutputValidator.whitespaceOnly(completion.content())) {
@@ -102,10 +106,18 @@ public class LlmTranslationProvider implements TranslationProvider {
             }
             throw exception;
         } catch (RuntimeException exception) {
+            if (denied(exception)) {
+                throw new TranslationUnavailableException("Translation permission changed", exception);
+            }
             if (primaryAttempted && !breakerRecorded) {
                 circuitBreaker.recordFailure();
             }
             throw new TranslationUnavailableException("Translation providers failed", exception);
         }
+    }
+
+    private static boolean denied(RuntimeException exception) {
+        return exception instanceof SummaryProviderException summary
+                && summary.fallbackReason() == SummaryFallbackReason.NO_CONSENT;
     }
 }

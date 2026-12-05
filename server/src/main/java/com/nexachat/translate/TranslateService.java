@@ -33,6 +33,7 @@ import java.util.Map;
 import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
+import java.util.function.BooleanSupplier;
 import java.util.regex.Pattern;
 
 /**
@@ -145,20 +146,27 @@ public class TranslateService {
             metrics.recordTranslateRequest("REFUSED", "none");
             throw ApiException.of(refusal, refusalMessage(refusal));
         }
-        List<GlossaryTerm> glossary = glossaryRepository.findTerms(conversationId, userId);
-        String glossaryHash = GlossaryHasher.hash(glossary);
-        Optional<TranslationCacheRepository.CacheEntry> cached = cacheRepository.find(
-                messageId, row.changeVersion(), target.code(), glossaryHash);
-        if (cached.isPresent()) {
-            metrics.recordTranslateRequest("CACHE", "none");
-            return new TranslateResponse(cached.get().translatedText(),
-                    cached.get().sourceLang(), target.code(), true, cached.get().model());
-        }
-        String content = row.toMessage().content();
+        TranslationMessage message = row.toMessage();
+        String content = message.content();
         Optional<String> shortcut = sameLanguageShortcut(content, target);
         if (shortcut.isPresent()) {
             metrics.recordTranslateRequest("SHORT_CIRCUIT", "none");
             return new TranslateResponse(shortcut.get(), target.code(), target.code(), false, null);
+        }
+        SourceScope scope = new SourceScope(conversationId, userId, member.getJoinedAt(), message, target);
+        TranslationPrompt prompt = loadPrompt(scope);
+        String scopeHash = GlossaryHasher.scopedHash(userId, scope.joinedAt(), prompt);
+        Optional<TranslationCacheRepository.CacheEntry> cached = cacheRepository.find(
+                messageId, row.changeVersion(), target.code(), scopeHash);
+        if (cached.isPresent()) {
+            ApiErrorCode denial = currentRefusal(scope, prompt, false);
+            if (denial != null) {
+                metrics.recordTranslateRequest("REFUSED", "none");
+                throw translationFailure(denial);
+            }
+            metrics.recordTranslateRequest("CACHE", "none");
+            return new TranslateResponse(cached.get().translatedText(),
+                    cached.get().sourceLang(), target.code(), true, cached.get().model());
         }
         if (!consentRepository.isConsented(userId)) {
             metrics.recordTranslateRequest("REFUSED", "none");
@@ -166,32 +174,10 @@ public class TranslateService {
                     "External AI consent is required to translate messages");
         }
         rateLimiter.consumeOne(userId);
-        Generation generation = runProvider(conversationId, userId, member, row.toMessage(),
-                target, glossary);
-        if (generation == null) {
-            // The token bought no generation — the provider chain failed or
-            // its output was rejected — so it goes back to the budget.
-            rateLimiter.refundOne(userId);
-            metrics.recordTranslateRequest("FAILURE", "none");
-            throw ApiException.of(ApiErrorCode.TRANSLATION_UNAVAILABLE,
-                    "Translation is temporarily unavailable");
-        }
-        // Post-generation re-check, the same lane gate the summary and ask
-        // paths apply: a consent revoke committed while the provider call was
-        // in flight must win the race — the result is neither returned nor
-        // cached, and the consumed token is refunded: the revoke, not the
-        // caller's budget, pays for the refused generation. Unlocked like the
-        // ask lane's pre-call re-check; the residual window to the cache write
-        // is milliseconds, not the provider call.
-        if (!consentRepository.isConsented(userId)) {
-            rateLimiter.refundOne(userId);
-            metrics.recordTranslateRequest("REFUSED", "none");
-            throw ApiException.of(ApiErrorCode.AI_CONSENT_REQUIRED,
-                    "External AI consent is required to translate messages");
-        }
+        Generation generation = runProvider(scope, prompt);
         String text = target.code().equals(generation.output().sourceLang())
                 ? content : generation.output().text();
-        boolean saved = cacheRepository.save(messageId, row.changeVersion(), target.code(), glossaryHash,
+        boolean saved = cacheRepository.save(messageId, row.changeVersion(), target.code(), scopeHash,
                 new TranslationCacheRepository.CacheEntry(text, generation.output().sourceLang(),
                         generation.model(), generation.providerLabel()),
                 expiresAt(), properties.getCacheMaxLangsPerMessage());
@@ -199,6 +185,12 @@ public class TranslateService {
             rateLimiter.refundOne(userId);
             metrics.recordTranslateRequest("REFUSED", "none");
             throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message changed or is no longer available");
+        }
+        ApiErrorCode denial = currentRefusal(scope, prompt, true);
+        if (denial != null) {
+            rateLimiter.refundOne(userId);
+            metrics.recordTranslateRequest("REFUSED", "none");
+            throw translationFailure(denial);
         }
         metrics.recordTranslateRequest("GENERATE", generation.providerLabel());
         return new TranslateResponse(text, generation.output().sourceLang(), target.code(),
@@ -233,11 +225,10 @@ public class TranslateService {
             rows.put(row.id(), row);
         }
         Set<UUID> optedOut = aiOptOuts.optedOutUserIds(conversationId);
-        List<GlossaryTerm> glossary = glossaryRepository.findTerms(conversationId, userId);
-        String glossaryHash = GlossaryHasher.hash(glossary);
         boolean rateLimited = false;
 
         List<TranslateBatchItem> items = new ArrayList<>(ids.size());
+        Map<UUID, BatchSuccess> successes = new LinkedHashMap<>();
         for (UUID id : ids) {
             TargetRow row = rows.get(id);
             ApiErrorCode refusal = refusalFor(row, member, optedOut, userId);
@@ -247,19 +238,22 @@ public class TranslateService {
                 continue;
             }
             TranslationMessage message = row.toMessage();
-            Optional<TranslationCacheRepository.CacheEntry> cached = cacheRepository.find(
-                    id, message.changeVersion(), target.code(), glossaryHash);
-            if (cached.isPresent()) {
-                metrics.recordTranslateRequest("CACHE", "none");
-                items.add(TranslateBatchItem.translated(id, cached.get().translatedText(),
-                        cached.get().sourceLang(), target.code(), true, cached.get().model()));
-                continue;
-            }
+            SourceScope scope = new SourceScope(conversationId, userId, member.getJoinedAt(), message, target);
             Optional<String> shortcut = sameLanguageShortcut(message.content(), target);
             if (shortcut.isPresent()) {
-                metrics.recordTranslateRequest("SHORT_CIRCUIT", "none");
+                successes.put(id, new BatchSuccess(scope, null, null));
                 items.add(TranslateBatchItem.translated(id, shortcut.get(),
                         target.code(), target.code(), false, null));
+                continue;
+            }
+            TranslationPrompt prompt = loadPrompt(scope);
+            String scopeHash = GlossaryHasher.scopedHash(userId, scope.joinedAt(), prompt);
+            Optional<TranslationCacheRepository.CacheEntry> cached = cacheRepository.find(
+                    id, message.changeVersion(), target.code(), scopeHash);
+            if (cached.isPresent()) {
+                successes.put(id, new BatchSuccess(scope, prompt, null));
+                items.add(TranslateBatchItem.translated(id, cached.get().translatedText(),
+                        cached.get().sourceLang(), target.code(), true, cached.get().model()));
                 continue;
             }
             // Consent is re-read per item, never cached for the batch: a
@@ -281,30 +275,16 @@ public class TranslateService {
                         ApiErrorCode.RATE_LIMITED.getCode()));
                 continue;
             }
-            Generation generation = runProvider(conversationId, userId, member, message, target, glossary);
-            if (generation == null) {
-                // No generation for this item's token: refund it, exactly as
-                // the single-message path does.
-                rateLimiter.refundOne(userId);
-                metrics.recordTranslateRequest("FAILURE", "none");
-                items.add(TranslateBatchItem.failed(id, target.code(),
-                        ApiErrorCode.TRANSLATION_UNAVAILABLE.getCode()));
-                continue;
-            }
-            // Same post-generation lane gate as the single-message path: a
-            // revoke committed while this item's provider call was in flight
-            // wins — the result is neither returned nor cached, and the item's
-            // consumed token is refunded.
-            if (!consentRepository.isConsented(userId)) {
-                rateLimiter.refundOne(userId);
-                metrics.recordTranslateRequest("REFUSED", "none");
-                items.add(TranslateBatchItem.failed(id, target.code(),
-                        ApiErrorCode.AI_CONSENT_REQUIRED.getCode()));
+            Generation generation;
+            try {
+                generation = runProvider(scope, prompt);
+            } catch (ApiException exception) {
+                items.add(TranslateBatchItem.failed(id, target.code(), exception.getCode().getCode()));
                 continue;
             }
             String text = target.code().equals(generation.output().sourceLang())
                     ? message.content() : generation.output().text();
-            boolean saved = cacheRepository.save(id, message.changeVersion(), target.code(), glossaryHash,
+            boolean saved = cacheRepository.save(id, message.changeVersion(), target.code(), scopeHash,
                     new TranslationCacheRepository.CacheEntry(text, generation.output().sourceLang(),
                             generation.model(), generation.providerLabel()),
                     expiresAt(), properties.getCacheMaxLangsPerMessage());
@@ -314,9 +294,31 @@ public class TranslateService {
                 items.add(TranslateBatchItem.failed(id, target.code(), ApiErrorCode.MESSAGE_NOT_FOUND.getCode()));
                 continue;
             }
-            metrics.recordTranslateRequest("GENERATE", generation.providerLabel());
+            successes.put(id, new BatchSuccess(scope, prompt, generation));
             items.add(TranslateBatchItem.translated(id, text, generation.output().sourceLang(),
                     target.code(), false, generation.model()));
+        }
+        // A later item's provider call may block while an earlier result is already
+        // queued. Check all successful results as close to the batch response as possible.
+        for (int index = 0; index < items.size(); index++) {
+            TranslateBatchItem item = items.get(index);
+            BatchSuccess success = successes.get(item.messageId());
+            if (success == null) {
+                continue;
+            }
+            Generation generation = success.generation();
+            ApiErrorCode denial = currentRefusal(success.scope(), success.prompt(), generation != null);
+            if (denial != null) {
+                if (generation != null) {
+                    rateLimiter.refundOne(userId);
+                }
+                metrics.recordTranslateRequest("REFUSED", "none");
+                items.set(index, TranslateBatchItem.failed(item.messageId(), target.code(), denial.getCode()));
+            } else if (generation != null) {
+                metrics.recordTranslateRequest("GENERATE", generation.providerLabel());
+            } else {
+                metrics.recordTranslateRequest(item.cached() ? "CACHE" : "SHORT_CIRCUIT", "none");
+            }
         }
         return items;
     }
@@ -404,26 +406,105 @@ public class TranslateService {
     private record Generation(TranslationOutput output, String model, String providerLabel) {
     }
 
-    private Generation runProvider(
-            UUID conversationId, UUID viewerId, ConversationMember member, TranslationMessage message,
-            TranslationLanguage target, List<GlossaryTerm> glossary) {
+    private record SourceScope(UUID conversationId, UUID viewerId, Instant joinedAt,
+                               TranslationMessage message, TranslationLanguage target) {
+    }
+
+    private record BatchSuccess(SourceScope scope, TranslationPrompt prompt, Generation generation) {
+    }
+
+    private TranslationPrompt loadPrompt(SourceScope scope) {
         List<TranslationMessage> context = contextRepository.findContextBefore(
-                conversationId, viewerId, message.seq(), member.getJoinedAt(),
+                scope.conversationId(), scope.message().seq(), scope.joinedAt(),
                 properties.getContextMessages(), properties.getContextMessageMaxChars());
-        TranslationPrompt prompt = promptBuilder.build(
-                message, target, context, glossary, properties.getContextMaxChars());
-        TranslationProvider.ProviderCompletion completion;
+        List<GlossaryTerm> glossary = glossaryRepository.findTerms(scope.conversationId(), scope.viewerId());
+        return promptBuilder.build(scope.message(), scope.target(), context, glossary,
+                properties.getContextMaxChars());
+    }
+
+    private Generation runProvider(SourceScope scope, TranslationPrompt prompt) {
+        class SendPermission implements BooleanSupplier {
+            private ApiErrorCode denied;
+
+            @Override
+            public boolean getAsBoolean() {
+                if (denied == null) {
+                    denied = currentRefusal(scope, prompt, true);
+                }
+                return denied == null;
+            }
+        }
+        SendPermission permission = new SendPermission();
         try {
-            completion = provider.translate(prompt);
-        } catch (TranslationUnavailableException exception) {
-            return null;
+            TranslationProvider.ProviderCompletion completion;
+            try {
+                completion = provider.translate(prompt, permission);
+            } catch (TranslationUnavailableException exception) {
+                throw translationFailure(permission.denied == null
+                        ? ApiErrorCode.TRANSLATION_UNAVAILABLE : permission.denied);
+            }
+            if (!permission.getAsBoolean()) {
+                throw translationFailure(permission.denied);
+            }
+            TranslationOutput output = outputValidator.validate(
+                    completion.content(), prompt, scope.message().content(), scope.target());
+            if (output == null) {
+                throw translationFailure(ApiErrorCode.TRANSLATION_UNAVAILABLE);
+            }
+            return new Generation(output, completion.model(), completion.provider());
+        } catch (ApiException exception) {
+            rateLimiter.refundOne(scope.viewerId());
+            metrics.recordTranslateRequest(
+                    exception.getCode() == ApiErrorCode.TRANSLATION_UNAVAILABLE ? "FAILURE" : "REFUSED", "none");
+            throw exception;
         }
-        TranslationOutput output = outputValidator.validate(
-                completion.content(), prompt, message.content(), target);
-        if (output == null) {
-            return null;
+    }
+
+    private ApiErrorCode currentRefusal(SourceScope scope, TranslationPrompt prompt, boolean needsConsent) {
+        UUID conversationId = scope.conversationId();
+        UUID viewerId = scope.viewerId();
+        Conversation conversation = conversationRepository.findById(conversationId).orElse(null);
+        if (conversation == null) {
+            return ApiErrorCode.CONVERSATION_NOT_FOUND;
         }
-        return new Generation(output, completion.model(), completion.provider());
+        ConversationMember member = memberRepository.findByConversation_IdAndUser_Id(conversationId, viewerId)
+                .orElse(null);
+        if (member == null) {
+            return ApiErrorCode.NOT_MEMBER;
+        }
+        if (conversation.isE2eeEnabled()) {
+            return ApiErrorCode.E2EE_AI_UNAVAILABLE;
+        }
+        if (!scope.joinedAt().equals(member.getJoinedAt())) {
+            return ApiErrorCode.MESSAGE_NOT_FOUND;
+        }
+        UUID messageId = scope.message().id();
+        TargetRow row = contextRepository.findTargets(conversationId, List.of(messageId)).stream()
+                .filter(candidate -> messageId.equals(candidate.id())).findFirst().orElse(null);
+        ApiErrorCode refusal = refusalFor(row, member, aiOptOuts.optedOutUserIds(conversationId), viewerId);
+        if (refusal != null) {
+            return refusal;
+        }
+        if (!scope.message().equals(row.toMessage())) {
+            return ApiErrorCode.MESSAGE_NOT_FOUND;
+        }
+        if (needsConsent && !consentRepository.isConsented(viewerId)) {
+            return ApiErrorCode.AI_CONSENT_REQUIRED;
+        }
+        // Compare source IDs and the exact serialized prompt. An edit, a visibility
+        // change, a context expiry or a glossary edit must retire this payload.
+        return prompt == null || prompt.equals(loadPrompt(scope)) ? null : ApiErrorCode.TRANSLATION_UNAVAILABLE;
+    }
+
+    private static ApiException translationFailure(ApiErrorCode code) {
+        String message = switch (code) {
+            case AI_CONSENT_REQUIRED -> "External AI consent is required to translate messages";
+            case NOT_MEMBER -> "Conversation membership required";
+            case CONVERSATION_NOT_FOUND -> "Conversation not found";
+            case TRANSLATION_UNAVAILABLE -> "Translation is temporarily unavailable";
+            default -> refusalMessage(code);
+        };
+        return ApiException.of(code, message);
     }
 
     private Instant expiresAt() {

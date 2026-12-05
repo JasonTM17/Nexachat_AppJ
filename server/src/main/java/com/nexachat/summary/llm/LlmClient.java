@@ -184,12 +184,18 @@ public final class LlmClient {
         }
     }
 
-    /** Plain-text variant of {@link #completeWithFallback} for the ask path. */
+    /** Plain-text variant of {@link #completeWithFallback}. */
     public LlmCallResult completeTextWithFallback(
             String systemMessage, String userMessage, TargetConfig primary, TargetConfig fallback) {
+        return completeTextWithFallback(systemMessage, userMessage, primary, fallback, null);
+    }
+
+    public LlmCallResult completeTextWithFallback(
+            String systemMessage, String userMessage, TargetConfig primary, TargetConfig fallback,
+            BooleanSupplier outboundAllowed) {
         Prompt prompt = new Prompt(systemMessage, userMessage, java.util.Map.of(),
                 java.util.Map.of(), java.util.List.of(), com.nexachat.summary.SummaryLanguage.EN);
-        return completeWithFallback(prompt, primary, fallback);
+        return completeWithFallback(prompt, primary, fallback, outboundAllowed);
     }
 
     LlmCallResult completeWithTargetResult(Prompt prompt, TargetConfig target) {

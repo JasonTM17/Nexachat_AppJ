@@ -2,6 +2,8 @@ package com.nexachat.translate;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.FakeOpenAiServer;
+import com.nexachat.summary.SummaryFallbackReason;
+import com.nexachat.summary.SummaryProviderException;
 import com.nexachat.summary.llm.CircuitBreaker;
 import com.nexachat.summary.llm.LlmClient;
 import com.nexachat.summary.llm.LlmFallbackProperties;
@@ -13,11 +15,14 @@ import java.net.URI;
 import java.time.Clock;
 import java.util.List;
 import java.util.Map;
+import java.util.function.BooleanSupplier;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 /**
@@ -63,7 +68,7 @@ class LlmTranslationProviderFallbackTest {
         // Four attempts of one recorded failure each keep the breaker closed;
         // with double counting it would already be open here.
         for (int attempt = 0; attempt < 4; attempt++) {
-            assertThatThrownBy(() -> provider.translate(prompt()))
+            assertThatThrownBy(() -> provider.translate(prompt(), () -> true))
                     .isInstanceOf(TranslationUnavailableException.class);
             assertThat(circuitBreaker.allowRequest())
                     .as("breaker still closed after %d attempt(s)", attempt + 1)
@@ -71,7 +76,7 @@ class LlmTranslationProviderFallbackTest {
         }
 
         // The fifth attempt records the fifth failure and opens the breaker.
-        assertThatThrownBy(() -> provider.translate(prompt()))
+        assertThatThrownBy(() -> provider.translate(prompt(), () -> true))
                 .isInstanceOf(TranslationUnavailableException.class);
 
         assertThat(circuitBreaker.allowRequest()).isFalse();
@@ -84,7 +89,7 @@ class LlmTranslationProviderFallbackTest {
                 FakeOpenAiServer.respond(exchange, 200, FakeOpenAiServer.jsonResponse("")));
 
         for (int attempt = 0; attempt < 10; attempt++) {
-            assertThatThrownBy(() -> provider.translate(prompt()))
+            assertThatThrownBy(() -> provider.translate(prompt(), () -> true))
                     .isInstanceOf(TranslationUnavailableException.class);
         }
 
@@ -102,7 +107,7 @@ class LlmTranslationProviderFallbackTest {
                 URI.create("https://primary.example/v1"), "key", "primary-model", 1_000, 256));
         when(client.localTarget()).thenReturn(null);
         when(client.fallbackTarget()).thenReturn(null);
-        when(client.completeTextWithFallback(any(), any(), any(), any()))
+        when(client.completeTextWithFallback(any(), any(), any(), any(), any()))
                 .thenReturn(new LlmClient.LlmCallResult("   ", "primary-model", 1, 1, false));
         CircuitBreaker breaker = new CircuitBreaker(Clock.systemUTC());
         LlmTranslationProvider blankProvider = new LlmTranslationProvider(client, breaker);
@@ -110,7 +115,7 @@ class LlmTranslationProviderFallbackTest {
         // Before the fix each blank primary completion recorded a breaker
         // success, so the circuit never opened on a degenerate tier.
         for (int attempt = 0; attempt < 5; attempt++) {
-            assertThatThrownBy(() -> blankProvider.translate(prompt()))
+            assertThatThrownBy(() -> blankProvider.translate(prompt(), () -> true))
                     .as("blank attempt %d", attempt)
                     .isInstanceOf(TranslationUnavailableException.class);
         }
@@ -118,6 +123,30 @@ class LlmTranslationProviderFallbackTest {
         assertThat(breaker.allowRequest())
                 .as("blank primary completions must count as breaker failures")
                 .isFalse();
+    }
+
+    @Test
+    void aDeniedSendDoesNotContactAnotherTierOrOpenTheCircuit() {
+        LlmClient client = mock(LlmClient.class);
+        when(client.cloudTarget()).thenReturn(new LlmClient.TargetConfig(
+                URI.create("https://primary.example/v1"), "key", "primary-model", 1_000, 256));
+        when(client.localTarget()).thenReturn(new LlmClient.TargetConfig(
+                URI.create("https://local.example/v1"), "key", "local-model", 1_000, 256));
+        when(client.completeTextWithFallback(any(), any(), any(), any(), any())).thenAnswer(invocation -> {
+            BooleanSupplier permission = invocation.getArgument(4);
+            assertThat(permission.getAsBoolean()).isFalse();
+            throw new SummaryProviderException(SummaryFallbackReason.NO_CONSENT);
+        });
+        CircuitBreaker breaker = new CircuitBreaker(Clock.systemUTC());
+        LlmTranslationProvider guardedProvider = new LlmTranslationProvider(client, breaker);
+
+        for (int attempt = 0; attempt < 5; attempt++) {
+            assertThatThrownBy(() -> guardedProvider.translate(prompt(), () -> false))
+                    .isInstanceOf(TranslationUnavailableException.class);
+        }
+
+        verify(client, never()).completeTextWithTargetResult(any(), any(), any(), any());
+        assertThat(breaker.allowRequest()).isTrue();
     }
 
     @Test
@@ -130,7 +159,7 @@ class LlmTranslationProviderFallbackTest {
                         FakeOpenAiServer.jsonResponse("\u00A0\u202F\u3000")));
 
         for (int attempt = 0; attempt < 5; attempt++) {
-            assertThatThrownBy(() -> provider.translate(prompt()))
+            assertThatThrownBy(() -> provider.translate(prompt(), () -> true))
                     .as("whitespace-only attempt %d", attempt)
                     .isInstanceOf(TranslationUnavailableException.class);
         }

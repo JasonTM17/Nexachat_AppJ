@@ -1,9 +1,14 @@
 package com.nexachat.translate;
 
+import java.nio.ByteBuffer;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
+import java.time.Instant;
+import java.util.HexFormat;
 import java.util.List;
+import java.util.Map;
+import java.util.UUID;
 
 /**
  * Stable fingerprint of the caller's glossary — part of the cache key so an
@@ -19,6 +24,34 @@ public final class GlossaryHasher {
             "e3b0c44298fc1c149afbf4c8996fb92427ae41e4649b934ca495991b7852b855";
 
     private GlossaryHasher() {
+    }
+
+    /** The translation cache stores this scoped key in its existing glossary_hash column. */
+    static String scopedHash(UUID viewerId, Instant joinedAt, TranslationPrompt prompt) {
+        try {
+            MessageDigest digest = MessageDigest.getInstance("SHA-256");
+            append(digest, "translate-viewer-prompt-v1");
+            append(digest, viewerId.toString());
+            append(digest, joinedAt.toString());
+            append(digest, prompt.systemMessage());
+            append(digest, prompt.userMessage());
+            // The prompt uses anonymous speakers. A text-identical replacement for
+            // a revoked source must still make entries from the older source miss.
+            for (Map.Entry<UUID, Integer> source : prompt.contextIndexByMessageId().entrySet().stream()
+                    .sorted(Map.Entry.comparingByValue()).toList()) {
+                append(digest, source.getKey().toString());
+                append(digest, source.getValue().toString());
+            }
+            return HexFormat.of().formatHex(digest.digest());
+        } catch (NoSuchAlgorithmException exception) {
+            throw new IllegalStateException("SHA-256 is unavailable", exception);
+        }
+    }
+
+    private static void append(MessageDigest digest, String value) {
+        byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+        digest.update(ByteBuffer.allocate(Integer.BYTES).putInt(bytes.length).array());
+        digest.update(bytes);
     }
 
     public static String hash(List<TranslationGlossaryRepository.GlossaryTerm> terms) {

@@ -37,15 +37,15 @@ flowchart TD
     D -- e2ee --> G[409 E2EE_AI_UNAVAILABLE]
     D -- deleted / non-text / pre-admission --> H[MESSAGE_DELETED 409 / TRANSLATION_UNSUPPORTED 400 / MESSAGE_NOT_FOUND 404]
     D -- sender opted out --> I[403 AI_OPTED_OUT]
-    D -- ok --> J{cache hit? key = message + change_version + target + glossary hash}
-    J -- yes --> K[200 cached: true, no tokens consumed]
-    J -- no --> L{already in target language?}
+    D -- ok --> L{already in target language?}
     L -- yes --> M[200 short-circuit, no tokens consumed]
-    L -- no --> N{external AI consent?}
+    L -- no --> J{cache hit for viewer and exact prompt?}
+    J -- yes --> K[Recheck source, then 200 cached: true]
+    J -- no --> N{external AI consent?}
     N -- no --> O[403 AI_CONSENT_REQUIRED]
     N -- yes --> P{per-user minute + day budget}
     P -- exceeded --> Q[429 RATE_LIMITED]
-    P -- ok --> R[LLM translate with untrusted-JSON prompt]
+    P -- ok --> R[Check current scope before each provider attempt]
     R --> S{strict output validation}
     S -- invalid --> T[503 TRANSLATION_UNAVAILABLE]
     S -- valid --> V{source revision still current?}
@@ -75,32 +75,37 @@ cannot burn budget probing gated content.
 
 ## Privacy contract
 
-- Membership + admission window: only messages the caller could already
-  read are translatable.
+- Membership and the caller's admission window limit which messages can
+  be translated. Neighboring text sent as context is shared text within
+  that window, with opted-out, encrypted and unavailable messages excluded.
 - E2EE conversations and encrypted/undecryptable messages are refused.
 - Messages from senders who opted out of AI in that conversation are
   refused (`AI_OPTED_OUT`), and opting out purges that sender's derived
   translation rows.
-- External provider calls require the caller's AI consent; the `local`
-  provider path skips the external call entirely.
+- Each provider attempt checks current membership, admission, AI consent,
+  the target and the exact prompt again. A permission or source change
+  observed by that check stops retry and fallback. Same-language shortcuts
+  and cache hits avoid outbound model calls.
 - Provider provenance (model, primary/fallback label) is request-local —
   no shared mutable fields on the singleton service.
 
 ## Cache and invalidation
 
 `message_translations` keys on `(message_id, change_version, target_lang,
-glossary_hash)` with a TTL (default 720h). An edit bumps `change_version`,
-making prior rows unreachable; a listener also deletes rows on edit/recall
-events, and glossary edits change the hash so old entries miss. Rate-limit
+glossary_hash)` with a TTL (default 720h). The hash is versioned and binds
+the viewer, time of admission and exact provider prompt, including its
+context and glossary. Rows written under the previous cache policy are
+ignored. An edit bumps `change_version`, and a listener deletes rows on
+edit and recall. A different scope or prompt causes a cache miss. Rate-limit
 tokens are consumed only when a provider call actually happens — cache hits
 and same-language short-circuits are free.
 
-Once the provider returns, the cache transaction locks the source message
-and checks its revision and availability before writing. If the source changed
-or became unavailable, the generated answer is discarded and its token is
-refunded. Manual translation returns `MESSAGE_NOT_FOUND`, and batch translation
-returns that code for the affected item. The provider call runs outside the
-cache transaction.
+After generation, the service rechecks prompt eligibility and the cache
+transaction locks the target message before writing. An unavailable target
+discards the generated answer and refunds the budget. Batch translation
+rechecks each successful item before returning the batch and reports any
+refusal on the affected item. Cache hits also recheck scope and prompt
+eligibility. Provider calls run outside the cache transaction.
 
 Android mirrors this locally: Room table `message_translations` (schema 18)
 keys on `(messageId, changeVersion, targetLang)`; cache reads join against
@@ -121,10 +126,10 @@ whole batch; tokens are charged per attempted generation, not per request.
 
 ## Providers
 
-Translation reuses `SummaryProviderSelector`: primary OpenAI-compatible
-endpoint, optional fallback, circuit breaker per provider, and the `local`
-deterministic provider for air-gapped/dev deployments. `provider` on cache
-rows is constrained to `primary`/`fallback`/`local`.
+Translation uses `LlmClient` with its own circuit breaker for the primary
+OpenAI-compatible tier. Optional fallback and local-server tiers also send
+HTTP requests and use the same permission check. The cache records the
+answering tier as `primary`, `fallback` or `local`.
 
 ## Configuration
 
