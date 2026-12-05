@@ -156,9 +156,11 @@ public class EmailOtpService {
     @Transactional
     public void removeEmail(UUID userId) {
         User user = lockActiveUser(userId);
-        if (user.getPhone() == null && user.getPasswordHash() == null) {
+        if (user.getPhone() == null) {
+            // A password hash is not an identifier: password login still needs a
+            // phone or verified email, so an email-only account would lock itself out.
             throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
-                    "The last sign-in method cannot be removed");
+                    "Add a phone number before removing the email");
         }
         user.removeEmail();
         userRepository.save(user);

@@ -56,19 +56,33 @@ class GoogleOnlyEmailRemovalIT {
     }
 
     @Test
-    void passwordAndPhoneAccountsCanRemoveEmail() throws Exception {
-        for (boolean password : new boolean[]{true, false}) {
-            User user = User.create(password ? null : ItPhoneRanges.nextPhone(GoogleOnlyEmailRemovalIT.class),password ? "test-hash" : null, "Anchored user");
-            user.changeEmail(email());
-            user.verifyEmail(Instant.now());
-            user = users.saveAndFlush(user);
-            mvc.perform(delete("/api/v1/users/me/email").accept("application/json")
-                            .header("Authorization", "Bearer " + jwt.generateAccessToken(user)))
-                    .andExpect(status().isNoContent());
-            User persisted = users.findById(user.getId()).orElseThrow();
-            assertThat(persisted.getEmail()).isNull();
-            assertThat(persisted.hasVerifiedEmail()).isFalse();
-        }
+    void emailOnlyPasswordAccountKeepsItsLastSignInAnchor() throws Exception {
+        User user = User.create(null, "test-hash", "Email only user");
+        user.changeEmail(email());
+        user.verifyEmail(Instant.now());
+        user = users.saveAndFlush(user);
+
+        mvc.perform(delete("/api/v1/users/me/email").accept("application/json")
+                        .header("Authorization", "Bearer " + jwt.generateAccessToken(user)))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("LAST_SIGN_IN_METHOD"));
+        User persisted = users.findById(user.getId()).orElseThrow();
+        assertThat(persisted.getEmail()).isEqualTo(user.getEmail());
+        assertThat(persisted.hasVerifiedEmail()).isTrue();
+    }
+
+    @Test
+    void phoneAnchoredAccountsCanRemoveEmail() throws Exception {
+        User user = User.create(ItPhoneRanges.nextPhone(GoogleOnlyEmailRemovalIT.class), "test-hash", "Anchored user");
+        user.changeEmail(email());
+        user.verifyEmail(Instant.now());
+        user = users.saveAndFlush(user);
+        mvc.perform(delete("/api/v1/users/me/email").accept("application/json")
+                        .header("Authorization", "Bearer " + jwt.generateAccessToken(user)))
+                .andExpect(status().isNoContent());
+        User persisted = users.findById(user.getId()).orElseThrow();
+        assertThat(persisted.getEmail()).isNull();
+        assertThat(persisted.hasVerifiedEmail()).isFalse();
     }
 
     private static String email() {
