@@ -416,23 +416,24 @@ class Session:
 
 
 def scenario_group_lifecycle(session: Session) -> None:
-    """Create → rename → add a third member; non-admin/outsider refusals."""
+    """Create → rename → add a fourth member; non-admin/outsider refusals."""
     client = session.client
     admin = session.user("admin")
     member = session.user("member")
     third = session.user("third")
     outsider = session.user("outsider")
 
+    filler = session.user("stranger")
     title = f"{TAG} lifecycle {session.nonce}"
-    group = create_group(client, admin["token"], title, [member["id"]])
+    group = create_group(client, admin["token"], title, [member["id"], filler["id"]])
     group_id = group["id"]
     check(group.get("type") == "GROUP", f"created type is {group.get('type')!r}")
     check(
-        len(group.get("members") or []) == 2,
-        f"expected 2 members, got {len(group.get('members') or [])}",
+        len(group.get("members") or []) == 3,
+        f"expected 3 members, got {len(group.get('members') or [])}",
     )
     check(
-        set(member_ids(group)) == {admin["id"], member["id"]},
+        set(member_ids(group)) == {admin["id"], member["id"], filler["id"]},
         "created group roster does not match the requested members",
     )
     check(group.get("e2eeEnabled") is False, "a new group must not be e2ee-enabled")
@@ -459,14 +460,14 @@ def scenario_group_lifecycle(session: Session) -> None:
     after_add = patch_group(client, admin["token"], group_id, {"title": renamed})
     check(after_add.status == 200, f"post-add snapshot expected 200, got {after_add}")
     roles = member_roles(after_add.json())
-    check(len(roles) == 3, f"expected 3 members after the add, got {len(roles)}")
+    check(len(roles) == 4, f"expected 4 members after the add, got {len(roles)}")
     check(roles.get(third["id"]) == "MEMBER", f"added role is {roles.get(third['id'])!r}")
 
     readd = add_members(client, admin["token"], group_id, [third["id"]])
     check(readd.status == 204, f"idempotent re-add expected 204, got {readd}")
     still = patch_group(client, admin["token"], group_id, {"title": renamed})
     check(
-        len(member_roles(still.json())) == 3,
+        len(member_roles(still.json())) == 4,
         "idempotent re-add changed the roster",
     )
 
@@ -498,7 +499,7 @@ def scenario_group_lifecycle(session: Session) -> None:
     blank_create = client.post(
         "/api/v1/conversations/group",
         token=admin["token"],
-        body={"title": "  ", "memberIds": [member["id"]]},
+        body={"title": "  ", "memberIds": [member["id"], filler["id"]]},
     )
     assert_error(blank_create, 400, "VALIDATION_FAILED")
     self_only = client.post(
@@ -509,7 +510,7 @@ def scenario_group_lifecycle(session: Session) -> None:
     assert_error(self_only, 400, "VALIDATION_FAILED")
     anonymous = client.post(
         "/api/v1/conversations/group",
-        body={"title": f"{TAG} anon {session.nonce}", "memberIds": [member["id"]]},
+        body={"title": f"{TAG} anon {session.nonce}", "memberIds": [member["id"], filler["id"]]},
     )
     assert_error(anonymous, 401, "UNAUTHORIZED")
 
@@ -517,6 +518,9 @@ def scenario_group_lifecycle(session: Session) -> None:
     check(removed.status == 204, f"remove member expected 204, got {removed}")
     third_history = conversation_history(client, third["token"], group_id)
     assert_error(third_history, 403, "NOT_MEMBER")
+
+    filler_leave = leave_group(client, filler["token"], group_id)
+    check(filler_leave.status == 204, f"fixture member leave expected 204, got {filler_leave}")
 
     sole_admin_leave = leave_group(client, admin["token"], group_id)
     assert_error(sole_admin_leave, 400, "VALIDATION_FAILED")
@@ -664,7 +668,7 @@ def scenario_disappearing_messages(session: Session) -> None:
         assert_error(response, 400, "VALIDATION_FAILED")
 
     group = create_group(
-        client, admin["token"], f"{TAG} timer group {session.nonce}", [member["id"]]
+        client, admin["token"], f"{TAG} timer group {session.nonce}", [member["id"], session.user("third")["id"]]
     )
     group_id = group["id"]
     member_timer = set_disappearing(client, member["token"], group_id, DISAPPEARING_SMALLEST)
@@ -907,7 +911,7 @@ def scenario_e2ee_devices(session: Session) -> None:
         client,
         device_owner["token"],
         f"{TAG} e2ee group {session.nonce}",
-        [e2ee_peer["id"]],
+        [e2ee_peer["id"], session.user("admin")["id"]],
     )
     group_id = group["id"]
     group_get = e2ee_state(client, device_owner["token"], group_id)
