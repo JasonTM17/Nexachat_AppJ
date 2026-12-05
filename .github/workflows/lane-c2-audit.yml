@@ -1,0 +1,100 @@
+name: NexaChat Lane C2 advanced journeys and measured performance
+on:
+  push:
+    branches:
+      - audit/lane-c2-20261205-ac30771
+permissions:
+  contents: read
+  actions: read
+concurrency:
+  group: nexa-lane-c2-${{ github.ref }}
+  cancel-in-progress: false
+jobs:
+  device:
+    name: Lane C2 / ${{ matrix.mode }}
+    if: github.ref == 'refs/heads/audit/lane-c2-20261205-ac30771' && contains(github.event.head_commit.message, '[lane-c2]') && github.run_attempt == 1
+    runs-on: ubuntu-24.04
+    timeout-minutes: 45
+    strategy:
+      fail-fast: false
+      max-parallel: 5
+      matrix:
+        mode: ['024-archive','024-polls','027','028','029']
+    env:
+      NEXA_GROUP12_MODE: normal
+      LANE_C_MODE: ${{ matrix.mode }}
+      NEXACHAT_E2E_REMINDER_DB: nexachat
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: 3055ca801333cf5a47c3271cb3dcfcca603f2602
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+          ref: ${{ github.sha }}
+          path: audit-harness
+      - name: Attest latest main and harness (unchanged sealed product trees)
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = 3055ca801333cf5a47c3271cb3dcfcca603f2602
+          test "$(git rev-parse HEAD:android)" = 60489bb1ad86615cb8d640093bffd4b06b7d89ac
+          test "$(git rev-parse HEAD:server)" = 093e8c64c5ddf50ebea8306c8aa6617819aea5d8
+          test "$(git -C audit-harness rev-parse HEAD)" = "$GITHUB_SHA"
+      - name: Reuse exact product-tree APK from verified build
+        uses: actions/download-artifact@d3f86a106a0bac45b974a628896c90dbdf5c8093
+        with:
+          name: nexa-draft-lifecycle-apk-47511794738
+          run-id: '47511794738'
+          github-token: ${{ github.token }}
+          path: ${{ runner.temp }}/nexa-fixture-apk/
+      - name: Verify sealed APK identity and exact tree equivalence
+        run: |
+          set -euo pipefail
+          python3 - <<'PY'
+          import hashlib,json,os,pathlib,subprocess
+          out=pathlib.Path(os.environ['RUNNER_TEMP'])/'nexa-fixture-apk'
+          d=json.loads((out/'identity.json').read_text())
+          digest=hashlib.sha256((out/'app.apk').read_bytes()).hexdigest()
+          assert digest=='a1e4c6fc5103089af96f62d50a5d8217de7bd02c2ff7ec5a7eeec8d906586e02'
+          assert d=={'commit':'903b7600539f7372ad7559c022aa95d1e805ae1d','android_tree':subprocess.check_output(['git','rev-parse','HEAD:android'],text=True).strip(),'server_tree':subprocess.check_output(['git','rev-parse','HEAD:server'],text=True).strip(),'apk_sha256':digest,'api':'http://10.0.2.2:8080','fixture':'ID013'}
+          print('SEALED_IDENTICAL_PRODUCT_TREES')
+          PY
+      - name: Use exact latest-main stable journey helper (includes 3-member fixture fix)
+        run: |
+          set -euo pipefail
+          test "$(git hash-object tools/e2e/device/stable_journeys.py)" = 808d1b7ac9b2b0b9db19f5cfeb50762c73e8827c
+          cp tools/e2e/device/stable_journeys.py audit-harness/tools/e2e/device/stable_journeys.py
+          test "$(git hash-object audit-harness/tools/e2e/device/stable_journeys.py)" = 808d1b7ac9b2b0b9db19f5cfeb50762c73e8827c
+      - name: Validate host recorder, injector, picker and accessibility oracles
+        working-directory: audit-harness/tools/e2e/device
+        run: python3 -m unittest test_fixture013_storage test_fixture013_unpaced test_inject_push test_a11y_oracle test_media_driver -v
+      - name: Prepare isolated local backend and dedicated API36 AVD
+        run: |
+          set -euo pipefail
+          mkdir -p "$RUNNER_TEMP/nexa-fixture013"
+          cp "$RUNNER_TEMP/nexa-fixture-apk/identity.json" "$RUNNER_TEMP/nexa-fixture013/apk-identity.json"
+          timeout --kill-after=5s 30s python3 -m venv "$RUNNER_TEMP/nexa-fixture-venv"
+          timeout --kill-after=5s 120s "$RUNNER_TEMP/nexa-fixture-venv/bin/python" -m pip --isolated install --index-url https://pypi.org/simple --disable-pip-version-check --no-deps websocket-client==1.9.2
+          "$RUNNER_TEMP/nexa-fixture-venv/bin/python" -c 'import websocket; assert websocket.__version__ == "1.9.2"'
+          printf '%s\n' "$RUNNER_TEMP/nexa-fixture-venv/bin" >> "$GITHUB_PATH"
+          if ! command -v ffprobe >/dev/null || ! command -v ffmpeg >/dev/null; then
+            timeout --kill-after=10s 4m sudo apt-get update
+            timeout --kill-after=10s 4m sudo apt-get install -y ffmpeg
+          fi
+          bash audit-harness/tools/e2e/device/lane_c_stack.sh start 2>&1 | tee "$RUNNER_TEMP/nexa-fixture013/startup.log"
+      - name: Run observable UI assertions and capture original recordings
+        run: |
+          set -euo pipefail
+          timeout --kill-after=10s 31m python3 audit-harness/tools/e2e/device/lane_c2_record.py "$LANE_C_MODE" 2>&1 | tee "$RUNNER_TEMP/nexa-fixture013/recorder.log"
+      - name: Stop only owned disposable AVD and Compose project
+        if: always()
+        run: bash audit-harness/tools/e2e/device/lane_c_stack.sh cleanup
+      - name: Preserve raw evidence and diagnostics regardless of verdict
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: nexa-lane-c2-${{ matrix.mode }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-fixture013/
+          retention-days: 7
+          if-no-files-found: warn
