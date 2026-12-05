@@ -221,9 +221,9 @@ public class RagEmbeddingService {
         }
         List<UUID> ids = List.copyOf(unique.keySet());
         Map<UUID, String> storedHashes = index.loadContentHashes(model, ids);
-        Map<UUID, float[]> storedVectors = index.loadVectors(model, ids);
         Map<UUID, float[]> result = new HashMap<>();
         List<RagMessage> missing = new ArrayList<>();
+        List<UUID> coldStoredIds = new ArrayList<>();
         for (RagMessage message : unique.values()) {
             String inputHash = RagHashes.embeddingInputHash(inputFor(message.content(), provider));
             if (inputHash.equals(storedHashes.get(message.id()))) {
@@ -232,14 +232,23 @@ public class RagEmbeddingService {
                     result.put(message.id(), cached);
                     continue;
                 }
-                float[] loaded = storedVectors.get(message.id());
-                if (loaded != null) {
-                    cache.put(model, message.id(), loaded);
-                    result.put(message.id(), loaded);
-                    continue;
-                }
+                coldStoredIds.add(message.id());
             }
             missing.add(message);
+        }
+        // Persisted hashes still gate every cache hit. Load large vector payloads only
+        // for matching rows absent from the in-memory cache; never fetch stale rows.
+        if (!coldStoredIds.isEmpty()) {
+            Map<UUID, float[]> storedVectors = index.loadVectors(model, coldStoredIds);
+            for (UUID id : coldStoredIds) {
+                float[] loaded = storedVectors.get(id);
+                if (loaded != null) {
+                    cache.put(model, id, loaded);
+                    result.put(id, loaded);
+                }
+            }
+            // Preserve the original candidate order for the lazy embedding budget.
+            missing.removeIf(message -> result.containsKey(message.id()));
         }
 
         int budget = Math.max(0, limit);
