@@ -117,6 +117,51 @@ public final class SessionOperationTracker {
             Disposable trackerHandle = Disposable.fromRunnable(() -> {
                 operation.dispose();
                 if (settled.compareAndSet(false, true)) {
+                    emitter.onComplete();
+                }
+            });
+            emitter.setCancellable(() -> {
+                settled.set(true);
+                operations.delete(trackerHandle);
+                operation.dispose();
+            });
+            synchronized (lock) {
+                if (!active) {
+                    if (settled.compareAndSet(false, true)) {
+                        emitter.onComplete();
+                    }
+                    return;
+                }
+                operations.add(trackerHandle);
+            }
+            Disposable upstream = source.subscribe(() -> {
+                operations.delete(trackerHandle);
+                if (settled.compareAndSet(false, true)) {
+                    emitter.onComplete();
+                }
+            }, error -> {
+                operations.delete(trackerHandle);
+                if (settled.compareAndSet(false, true)) {
+                    emitter.tryOnError(error);
+                }
+            });
+            operation.set(upstream);
+        });
+    }
+
+    /**
+     * Variant for work whose success is user-visible (for example "message
+     * sent"). A session boundary cancels it with an error instead of a silent
+     * completion, so the caller can report that the work did not happen.
+     */
+    @NonNull
+    public Completable trackCancellable(@NonNull Completable source) {
+        return Completable.create(emitter -> {
+            SerialDisposable operation = new SerialDisposable();
+            AtomicBoolean settled = new AtomicBoolean();
+            Disposable trackerHandle = Disposable.fromRunnable(() -> {
+                operation.dispose();
+                if (settled.compareAndSet(false, true)) {
                     emitter.tryOnError(new CancellationException("No active account session"));
                 }
             });

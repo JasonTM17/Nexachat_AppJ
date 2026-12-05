@@ -1130,9 +1130,9 @@ public final class MessageRepository {
             String type, List<AttachmentDto> attachments, List<MessageMention> mentions,
             boolean mentionAll) {
         if (removedConversations.contains(conversationId)) {
-            return operationTracker.track(Completable.fromAction(this::emitNotMember));
+            return operationTracker.trackCancellable(Completable.fromAction(this::emitNotMember));
         }
-        return operationTracker.track(Completable.defer(() -> {
+        return operationTracker.trackCancellable(Completable.defer(() -> {
             AtomicReference<OutboxEntity> accepted = new AtomicReference<>();
             SessionBoundRequest bound = tokenRefresher == null
                     ? null : new SessionBoundRequest(tokenRefresher.sessionEpoch());
