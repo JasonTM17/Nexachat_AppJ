@@ -2643,10 +2643,15 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
             self.direct_id = direct_id
             self.group_id = group_id
             self.show_seen = {"tok-an": True, "tok-binh": True}
+            self.group_members = ["user-an", "user-binh", "user-chi"]
+            self.group_create_member_ids = None
 
         def get(self, path, token=None, params=None, headers=None):
             if path == "/api/v1/users/me/settings":
                 return ChatInteractionsExecutorTest.Response(200, {"showSeen": self.show_seen[token]})
+            if path == "/api/v1/users/search":
+                peer = {"+84900000003": "user-chi"}.get((params or {}).get("phone"))
+                return ChatInteractionsExecutorTest.Response(200, [{"id": peer}] if peer else [])
             if path == "/api/v1/conversations":
                 # 'NexaChat Team' sits beyond page 1 of An's stale-heavy inbox;
                 # a paged fetch must never see it — the executor reads unpaged.
@@ -2654,8 +2659,8 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
                 if not self.world.hide_group:
                     items.append({"id": self.group_id, "type": "GROUP",
                                   "title": "NexaChat Team",
-                                  "members": [{"userId": "user-an"},
-                                              {"userId": "user-binh"}]})
+                                  "members": [{"userId": uid}
+                                              for uid in self.group_members]})
                 if (params or {}).get("limit"):
                     items = items[:1]
                 return ChatInteractionsExecutorTest.Response(200, items)
@@ -2675,6 +2680,14 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
             if path == "/api/v1/conversations/group":
                 # The executor's re-seed path: the consumed forward target is
                 # re-created, so it reappears in every inbox view.
+                peer_ids = list(dict.fromkeys(
+                    uid for uid in (body or {}).get("memberIds", [])
+                    if uid in {"user-binh", "user-chi"}
+                ))
+                if len(peer_ids) < 2:
+                    return ChatInteractionsExecutorTest.Response(400, {"code": "VALIDATION_FAILED"})
+                self.group_create_member_ids = list(body["memberIds"])
+                self.group_members = ["user-an", *peer_ids]
                 self.world.hide_group = False
                 return ChatInteractionsExecutorTest.Response(201, {"id": self.group_id})
             if path.endswith("/read"):
@@ -2878,6 +2891,8 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
         self.assertEqual(len(group_msgs), 1)
         self.assertTrue(group_msgs[0]["deletedAt"])
         self.assertFalse(world.hide_group)
+        self.assertEqual(client.group_create_member_ids, ["user-binh", "user-chi"])
+        self.assertEqual(client.group_members, ["user-an", "user-binh", "user-chi"])
         self.assertTrue(context["seed_heals"])
 
 
