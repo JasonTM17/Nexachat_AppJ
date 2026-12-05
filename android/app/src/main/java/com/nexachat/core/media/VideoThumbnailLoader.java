@@ -45,6 +45,11 @@ public final class VideoThumbnailLoader {
 
     private VideoThumbnailLoader() {}
 
+    /** Drops decrypted preview frames when the account session ends. */
+    public static void clear() {
+        CACHE.clear();
+    }
+
     /**
      * Loads the preview for {@code url} into {@code target}. The caller must have
      * tagged {@code target} with the same {@code url}; a recycled row whose tag
