@@ -117,6 +117,27 @@ public final class CreateGroupViewModelTest {
     }
 
     @Test
+    public void createAcceptsTrimmedEightyCharacterTitleAndRejectsEightyOne() {
+        String atLimit = "N".repeat(78) + "💬";
+        String tooLong = atLimit + "x";
+        when(conversationRepository.createGroup(anyString(), any()))
+                .thenReturn(Single.just(new Result.Success<>("conv-9")));
+        viewModel.toggleMember("u-1");
+        viewModel.onTitleChange(tooLong);
+
+        assertFalse(state().getCanCreate());
+        viewModel.create();
+        verify(conversationRepository, never()).createGroup(anyString(), any());
+        assertEquals(java.util.Set.of("u-1"), state().getSelectedIds());
+        assertEquals(tooLong, state().getTitle());
+
+        viewModel.onTitleChange(" " + atLimit + " ");
+        assertTrue(state().getCanCreate());
+        viewModel.create();
+        verify(conversationRepository).createGroup(" " + atLimit + " ", List.of("u-1"));
+    }
+
+    @Test
     public void successfulCreateEmitsCreatedWithNewConversationId() {
         when(conversationRepository.createGroup(anyString(), any()))
                 .thenReturn(Single.just(new Result.Success<>("conv-9")));

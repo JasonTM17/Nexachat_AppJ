@@ -726,7 +726,14 @@ jobs:
         run: |
           set -euo pipefail
           test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
-          test "$(git rev-parse HEAD^:android)" = "$(git rev-parse HEAD:android)"
+          if [[ "${{ contains(github.event.head_commit.message, '[group-after]') }}" == true ]]; then
+            git diff --name-only HEAD^ HEAD -- android | sort > "$RUNNER_TEMP/group-actual-source-diff.txt"
+            printf '%s\n' 'android/app/src/main/java/com/nexachat/feature/group/CreateGroupFragment.java' 'android/app/src/main/java/com/nexachat/feature/group/CreateGroupUiState.java' 'android/app/src/main/res/values-vi/strings_group_validation.xml' 'android/app/src/main/res/values/strings_group_validation.xml' 'android/app/src/test/java/com/nexachat/feature/group/CreateGroupViewModelTest.java' | sort > "$RUNNER_TEMP/group-expected-source-diff.txt"
+            diff -u "$RUNNER_TEMP/group-expected-source-diff.txt" "$RUNNER_TEMP/group-actual-source-diff.txt"
+            test "$(git rev-parse HEAD^:android)" = f705104a4c92943010324419f20f2d66ee624a76
+          else
+            test "$(git rev-parse HEAD^:android)" = "$(git rev-parse HEAD:android)"
+          fi
           test "$(git rev-parse HEAD^:server)" = "$(git rev-parse HEAD:server)"
           test ! -e android/app/google-services.json
           isolated="$RUNNER_TEMP/nexa-fixture-gradle-home"
@@ -753,6 +760,22 @@ jobs:
           data={'commit':os.environ['GITHUB_SHA'],'android_tree':subprocess.check_output(['git','rev-parse','HEAD:android'],text=True).strip(),'server_tree':subprocess.check_output(['git','rev-parse','HEAD:server'],text=True).strip(),'apk_sha256':hashlib.sha256(apk.read_bytes()).hexdigest(),'api':'http://10.0.2.2:8080','fixture':'ID013'}
           (out/'identity.json').write_text(json.dumps(data,indent=2))
           PY
+      - name: Run group-name boundary unit regression on exact candidate
+        if: contains(github.event.head_commit.message, '[group-after]')
+        working-directory: android
+        run: |
+          set -euo pipefail
+          args=(:app:testDebugUnitTest --tests com.nexachat.feature.group.CreateGroupViewModelTest -PapiBaseUrl=http://10.0.2.2:8080 -PfirebaseRealtimeEnabled=false -PfirebaseCallStatusEnabled=false -PgoogleWebClientId= --no-daemon --max-workers=2)
+          log="$RUNNER_TEMP/nexa-fixture-apk/group-tests.log"
+          if timeout --kill-after=10s 7m ./gradlew "${args[@]}" --offline 2>&1 | tee "$log"; then
+            echo GROUP_UNIT_OFFLINE_PASS
+          elif grep -Eqi 'No cached version|not available for offline mode|No cached resource|not available in offline mode' "$log"; then
+            echo GROUP_UNIT_CACHE_MISS
+            timeout --kill-after=10s 7m ./gradlew "${args[@]}" 2>&1 | tee -a "$log"
+          else
+            exit 1
+          fi
+          cp -a app/build/test-results/testDebugUnitTest "$RUNNER_TEMP/nexa-fixture-apk/group-unit-results"
       - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: nexa-fixture013-apk-${{ github.run_id }}
