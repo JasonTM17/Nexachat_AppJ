@@ -53,6 +53,7 @@
         <div class="page-actions">
           <a class="btn btn-lg" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="apk" data-release-ready-label="Tải APK NexaChat">Mở bản phát hành Android</a>
           <a class="btn btn-lg" href="/social/#lang-vi" data-ios-web-app hidden>Mở NexaChat Web App</a>
+          <a class="btn btn-lg" href="#desktop-electron-vi" data-desktop-options hidden>Chọn bản cho máy tính</a>
         </div>
         <p class="install-hint"><span data-release-version-label hidden>Phiên bản ổn định <strong data-release-version></strong> · </span><a href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="notes">Trang phát hành</a> · <a href="https://github.com/JasonTM17/Nexachat_AppJ/releases">Nhật ký thay đổi</a></p>
 
@@ -65,17 +66,20 @@
             <p>Cài đặt trực tiếp gói APK chính thức hỗ trợ nhắn tin, gọi thoại/video và bảng tin Social.</p>
             <p>Mã hóa đầu cuối đang ở giai đoạn thử nghiệm cho tin nhắn văn bản trong trò chuyện 1–1. Bản phát hành Android khóa kích hoạt mới.</p>
             <p>Hệ điều hành tối thiểu: <strong>Android 8.0 (API 26)</strong> trở lên.</p>
+            <a class="btn btn-secondary" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-desktop-android data-release-ready-label="Tải APK Android" hidden>Mở bản phát hành Android</a>
           </article>
 
-          <article class="platform-card" data-platform-card="desktop" id="desktop-electron-vi">
+          <article class="platform-card" data-platform-card="desktop" id="desktop-electron-vi" tabindex="-1">
             <div class="platform-card__head">
               <h2>Máy tính — Desktop Electron</h2>
               <span class="platform-badge" data-platform-badge hidden>Phù hợp thiết bị này</span>
             </div>
             <p>Ứng dụng độc lập cho <strong>macOS</strong>, <strong>Windows</strong> và <strong>Linux</strong> mở trực tiếp Social &amp; Messenger đồng bộ với điện thoại.</p>
             <div class="desktop-links">
-              <a class="btn btn-secondary" href="/social/">Dùng NexaChat trên web</a>
-              <a class="btn btn-secondary" data-desktop-link="mac" hidden>macOS (.dmg / Electron)</a>
+              <a class="btn btn-secondary" href="/social/#lang-vi">Dùng NexaChat trên web</a>
+              <a class="btn btn-secondary" data-desktop-link="mac-arm64" hidden>macOS · Apple Silicon (.dmg)</a>
+              <a class="btn btn-secondary" data-desktop-link="mac-x64" hidden>macOS · Intel (.dmg)</a>
+              <a class="btn btn-secondary" data-desktop-link="mac" hidden>macOS (.dmg)</a>
               <a class="btn btn-secondary" data-desktop-link="win" hidden>Windows (.exe / Electron)</a>
               <a class="btn btn-secondary" data-desktop-link="linux" hidden>Linux (.AppImage / Electron)</a>
             </div>
@@ -86,15 +90,14 @@
               <h2>iPhone / iPad (iOS)</h2>
               <span class="platform-badge" data-platform-badge hidden>Phù hợp thiết bị này</span>
             </div>
-            <p>iOS/iPadOS không hỗ trợ chạy tệp cài đặt Android (<code>.apk</code>) hay phần mềm Electron của máy tính. Trên iPhone/iPad, bạn dùng trực tiếp <strong>NexaChat Web App (PWA)</strong> và có thể gắn ra Màn hình chính như app thật:</p>
+            <p>Thêm NexaChat vào Màn hình chính để mở nhanh từ biểu tượng ứng dụng.</p>
             <ol>
-              <li>Mở <a href="/social/">NexaChat Social &amp; Messenger</a> bằng <strong>Safari</strong>.</li>
-              <li>Chạm biểu tượng <strong>Chia sẻ (Share)</strong> ở thanh dưới cùng.</li>
-              <li>Chọn <strong>Thêm vào Màn hình chính (Add to Home Screen)</strong> rồi bấm <strong>Thêm</strong>.</li>
+              <li>Mở <strong>NexaChat Web App</strong> trong Safari.</li>
+              <li>Chạm <strong>Chia sẻ</strong>, rồi chọn <strong>Thêm vào Màn hình chính</strong>.</li>
+              <li>Bật <strong>Mở dưới dạng ứng dụng web</strong> nếu có tùy chọn này, rồi chạm <strong>Thêm</strong>.</li>
             </ol>
             <p class="page-actions">
-              <a class="btn" href="/social/">Mở NexaChat Web App</a>
-              <a class="btn btn-secondary" href="#desktop-electron-vi">Xem bản dành cho máy tính</a>
+              <a class="btn" href="/social/#lang-vi">Mở NexaChat Web App</a>
             </p>
           </article>
         </div>
@@ -139,6 +142,7 @@
         <div class="page-actions">
           <a class="btn btn-lg" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="apk" data-release-ready-label="Download NexaChat APK">Open Android release</a>
           <a class="btn btn-lg" href="/social/#lang-en" data-ios-web-app hidden>Open NexaChat Web App</a>
+          <a class="btn btn-lg" href="#desktop-electron-en" data-desktop-options hidden>Choose a desktop download</a>
         </div>
         <p class="install-hint"><span data-release-version-label hidden>Stable version <strong data-release-version></strong> · </span><a href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-release-link="notes">Release page</a> · <a href="https://github.com/JasonTM17/Nexachat_AppJ/releases">Changelog</a></p>
 
@@ -151,9 +155,10 @@
             <p>Direct Android installer with real-time messaging, calls and the Social feed.</p>
             <p>End-to-end encryption is a preview for one-to-one text chats. New activation is disabled in the Android release.</p>
             <p>Minimum operating system: <strong>Android 8.0 (API 26)</strong> or newer.</p>
+            <a class="btn btn-secondary" href="https://github.com/JasonTM17/Nexachat_AppJ/releases/latest" data-desktop-android data-release-ready-label="Download Android APK" hidden>Open Android release</a>
           </article>
 
-          <article class="platform-card" data-platform-card="desktop" id="desktop-electron-en">
+          <article class="platform-card" data-platform-card="desktop" id="desktop-electron-en" tabindex="-1">
             <div class="platform-card__head">
               <h2>Desktop — Electron App</h2>
               <span class="platform-badge" data-platform-badge hidden>Recommended for this device</span>
@@ -161,7 +166,9 @@
             <p>Dedicated desktop app for <strong>macOS</strong>, <strong>Windows</strong> and <strong>Linux</strong> running synced NexaChat Social &amp; Messenger.</p>
             <div class="desktop-links">
               <a class="btn btn-secondary" href="/social/#lang-en">Use NexaChat on the web</a>
-              <a class="btn btn-secondary" data-desktop-link="mac" hidden>macOS (.dmg / Electron)</a>
+              <a class="btn btn-secondary" data-desktop-link="mac-arm64" hidden>macOS · Apple Silicon (.dmg)</a>
+              <a class="btn btn-secondary" data-desktop-link="mac-x64" hidden>macOS · Intel (.dmg)</a>
+              <a class="btn btn-secondary" data-desktop-link="mac" hidden>macOS (.dmg)</a>
               <a class="btn btn-secondary" data-desktop-link="win" hidden>Windows (.exe / Electron)</a>
               <a class="btn btn-secondary" data-desktop-link="linux" hidden>Linux (.AppImage / Electron)</a>
             </div>
@@ -172,15 +179,14 @@
               <h2>iPhone / iPad (iOS)</h2>
               <span class="platform-badge" data-platform-badge hidden>Recommended for this device</span>
             </div>
-            <p>iOS and iPadOS cannot execute Android APKs or desktop Electron binaries directly. On iPhone and iPad, install the <strong>NexaChat standalone Web App (PWA)</strong> from Safari:</p>
+            <p>Add NexaChat to your Home Screen for quick access.</p>
             <ol>
-              <li>Open <a href="/social/#lang-en">NexaChat Social &amp; Messenger</a> in <strong>Safari</strong>.</li>
-              <li>Tap the <strong>Share</strong> icon in Safari's toolbar.</li>
-              <li>Choose <strong>Add to Home Screen</strong> and confirm <strong>Add</strong>.</li>
+              <li>Open <strong>NexaChat Web App</strong> in Safari.</li>
+              <li>Tap <strong>Share</strong>, then choose <strong>Add to Home Screen</strong>.</li>
+              <li>Turn on <strong>Open as Web App</strong> if it appears, then tap <strong>Add</strong>.</li>
             </ol>
             <p class="page-actions">
               <a class="btn" href="/social/#lang-en">Open NexaChat Web App</a>
-              <a class="btn btn-secondary" href="#desktop-electron-en">See desktop options</a>
             </p>
           </article>
         </div>

@@ -1,6 +1,10 @@
 :root {
   color-scheme: dark light;
 }
+body, .card {
+  box-sizing: border-box;
+}
+
 body {
   margin: 0;
   min-height: 100vh;
@@ -23,10 +27,14 @@ h1 {
   margin: 14px 0 4px;
   font-size: 1.3rem;
 }
-.subtitle,
-.en {
+p {
+  margin: 12px 0 0;
   color: #d2c2cb;
-  font-size: 0.92rem;
+  line-height: 1.5;
+}
+
+h1, p {
+  overflow-wrap: anywhere;
 }
 button {
   margin-top: 18px;
@@ -36,9 +44,15 @@ button {
   border-radius: 8px;
   background: #733f68;
   color: #fffcff;
-  font: 600 0.95rem / 1 inherit;
+  font: inherit;
+  font-weight: 600;
   cursor: pointer;
 }
 button:hover {
   background: #592850;
+}
+
+button:focus-visible {
+  outline: 2px solid #f4b2e2;
+  outline-offset: 3px;
 }

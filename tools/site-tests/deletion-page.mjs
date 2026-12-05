@@ -35,74 +35,79 @@ export function buildDeletionPage({ apiBase = '' } = {}) {
   meta.setAttribute('content', apiBase);
   document.head.appendChild(meta);
 
-  const section = element(document, 'section', 'web-deletion-section');
-  const unavailable = element(document, 'div', 'web-deletion-unavailable');
-  const formWrap = element(document, 'div', 'web-deletion-form-wrap', { hidden: '' });
+  return { document, els: buildDeletionView(document, '', meta) };
+}
+
+function buildDeletionView(document, suffix, meta) {
+  const node = (tag, id, attrs) => element(document, tag, `${id}${suffix}`, attrs);
+  const section = node('section', 'web-deletion-section');
+  const unavailable = node('div', 'web-deletion-unavailable');
+  const formWrap = node('div', 'web-deletion-form-wrap', { hidden: '' });
   section.append(unavailable, formWrap);
   document.body.appendChild(section);
 
-  const form = element(document, 'form', 'web-deletion-form', {
+  const form = node('form', 'web-deletion-form', {
     action: '#',
     method: 'post',
     novalidate: '',
   });
 
-  const phone = element(document, 'input', 'deletion-phone', {
+  const phone = node('input', 'deletion-phone', {
     type: 'tel',
     name: 'phone',
-    'aria-describedby': 'deletion-phone-error',
+    'aria-describedby': `deletion-phone-error${suffix}`,
   });
-  const phoneError = element(document, 'p', 'deletion-phone-error', {
+  const phoneError = node('p', 'deletion-phone-error', {
     role: 'alert',
     hidden: '',
   });
 
-  const sendButton = element(document, 'button', 'btn-send-code', { type: 'button' });
+  const sendButton = node('button', 'btn-send-code', { type: 'button' });
 
-  const sendError = element(document, 'p', 'web-deletion-send-error', {
+  const sendError = node('p', 'web-deletion-send-error', {
     role: 'alert',
     tabindex: '-1',
     hidden: '',
   });
 
-  const feedback = element(document, 'p', 'request-feedback', {
+  const feedback = node('p', 'request-feedback', {
     'aria-live': 'polite',
     hidden: '',
   });
 
-  const postSend = element(document, 'div', 'post-send-fields', { hidden: '' });
+  const postSend = node('div', 'post-send-fields', { hidden: '' });
 
-  const code = element(document, 'input', 'deletion-code', {
+  const code = node('input', 'deletion-code', {
     type: 'text',
     name: 'code',
     inputmode: 'numeric',
     maxlength: '6',
     autocomplete: 'one-time-code',
-    'aria-describedby': 'deletion-code-error',
+    'aria-describedby': `deletion-code-error${suffix}`,
   });
-  const codeError = element(document, 'p', 'deletion-code-error', {
+  const codeError = node('p', 'deletion-code-error', {
     role: 'alert',
     hidden: '',
   });
 
-  const confirm = element(document, 'input', 'deletion-confirm', {
+  const confirm = node('input', 'deletion-confirm', {
     type: 'checkbox',
     name: 'confirm',
   });
 
-  const deleteButton = element(document, 'button', 'btn-delete-account', {
+  const deleteButton = node('button', 'btn-delete-account', {
     type: 'button',
     disabled: '',
   });
 
   postSend.append(code, codeError, confirm, deleteButton);
 
-  const rateError = element(document, 'p', 'web-deletion-rate-error', {
+  const rateError = node('p', 'web-deletion-rate-error', {
     role: 'alert',
     tabindex: '-1',
     hidden: '',
   });
-  const formError = element(document, 'p', 'web-deletion-form-error', {
+  const formError = node('p', 'web-deletion-form-error', {
     role: 'alert',
     tabindex: '-1',
     hidden: '',
@@ -111,7 +116,7 @@ export function buildDeletionPage({ apiBase = '' } = {}) {
   form.append(phone, phoneError, sendButton, sendError, feedback, postSend, rateError, formError);
   formWrap.appendChild(form);
 
-  const success = element(document, 'div', 'web-deletion-success', {
+  const success = node('div', 'web-deletion-success', {
     'aria-live': 'polite',
     tabindex: '-1',
     hidden: '',
@@ -119,26 +124,24 @@ export function buildDeletionPage({ apiBase = '' } = {}) {
   formWrap.appendChild(success);
 
   return {
-    document,
-    els: {
-      meta,
-      unavailable,
-      formWrap,
-      form,
-      phone,
-      phoneError,
-      sendButton,
-      sendError,
-      feedback,
-      postSend,
-      code,
-      codeError,
-      confirm,
-      deleteButton,
-      rateError,
-      formError,
-      success,
-    },
+    section,
+    meta,
+    unavailable,
+    formWrap,
+    form,
+    phone,
+    phoneError,
+    sendButton,
+    sendError,
+    feedback,
+    postSend,
+    code,
+    codeError,
+    confirm,
+    deleteButton,
+    rateError,
+    formError,
+    success,
   };
 }
 
@@ -154,8 +157,19 @@ export function runDeleteAccountScript(document, fetch) {
  * script. `respond` receives the zero-based call index and may return a status,
  * an Error (network failure), or a promise of `{ status }` for in-flight tests.
  */
-export function createHarness({ apiBase = '', respond = () => 202 } = {}) {
+export function createHarness({ apiBase = '', respond = () => 202, bilingual = false } = {}) {
   const page = buildDeletionPage({ apiBase });
+  if (bilingual) {
+    page.vi = buildDeletionView(page.document, '-vi', page.els.meta);
+    page.showLanguage = (lang) => {
+      page.els.section.hidden = lang !== 'en';
+      page.vi.section.hidden = lang !== 'vi';
+    };
+    for (const localized of [page.els, page.vi]) {
+      localized.formWrap.getClientRects = () => localized.formWrap.isHidden() ? [] : [{}];
+    }
+    page.showLanguage('en');
+  }
   const calls = [];
   let callIndex = 0;
 

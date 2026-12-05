@@ -43,6 +43,19 @@ describe('api', () => {
     });
   });
 
+  it.each([
+    ['body preferred', 429, { error: { details: { retryAfterSeconds: 12 } } }, '60', 12],
+    ['proxy response', 429, 'Not JSON', '9', 9],
+    ['invalid duration', 429, { error: { details: { retryAfterSeconds: -1 } } }, '1.5', undefined],
+    ['unrelated failure', 503, { error: { details: { retryAfterSeconds: 12 } } }, '9', undefined],
+  ])('accepts a positive whole retry delay for throttling only (%s)', async (_, status, body, header, expected) => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(
+      typeof body === 'string' ? body : JSON.stringify(body),
+      { status, headers: { 'Retry-After': header } },
+    )));
+    await expect(api('/x', { auth: false })).rejects.toMatchObject({ retryAfterSeconds: expected });
+  });
+
   it('resolves undefined for 204 and for an empty 200 body', async () => {
     vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(new Response(null, { status: 204 })));
     await expect(api('/x', { method: 'POST' })).resolves.toBeUndefined();

@@ -1,5 +1,76 @@
 # Testing
 
+## UI regression checks
+
+Record the Git revision, browser or device build, locale, theme, viewport, text
+scale, and the fixture or test environment. Capture the failure before changing
+the implementation. Keep the same conditions for the retest, including any
+delayed response or interrupted action that triggered the bug.
+
+| Surface | Cases to exercise | Test entry point |
+| --- | --- | --- |
+| Public site | Compare the download action on Android, iPhone/iPad and desktop. Supply metadata with both macOS architectures, a legacy installer, and an unavailable release response. In account deletion, simulate a delayed code request, a rejected code, rate limiting, and a confirmation timeout. Check both locales, accessible focus, retained input, and the need to confirm again when deletion is unresolved. | [Static site checks](../../site/check.py), [site behavior tests](../../tools/site-tests/package.json) |
+| Social and Messenger | Check sign-in validation and recovery with different account inputs, Back from a thread with a retained draft, and late responses after leaving a view. From both Feed and Messenger, open and close Shorts, then follow a clip to its original post. Verify the resulting URL, visible view and keyboard focus. | [Site behavior tests](../../tools/site-tests/package.json), [Social browser suite](../../tools/e2e/social_suite/tier4_browser_e2e.py) |
+| Admin | Submit invalid credentials with the keyboard in a disposable fixture. Check the error announcement and the next usable focus target. For layout changes, also exercise staff-only routes on a test deployment with a scoped account. | [Admin scripts](../../admin-web/package.json), [Admin Playwright configuration](../../admin-web/playwright.config.ts) |
+| Android | Exercise the Shorts empty, missing and retry states and check the available gesture and accessibility directions. In a custom Inbox label, pull to refresh while membership changes, then check retained rows on a temporary failure and switching labels while the request is pending. Use the device journeys and signed-device release checks for physical camera, mic, rotation and upgrade evidence. | [Android Feed JVM tests](../../android/app/src/test/java/com/nexachat/feature/feed/), [Label JVM tests](../../android/app/src/test/java/com/nexachat/feature/label/), [device journeys](#device-journeys-emulator), [release checklist](../release/release-checklist.md) |
+
+Use both Chromium and WebKit for web changes that affect focus, layout or
+touch behavior. Include Vietnamese and English, light and dark themes, a desktop
+viewport, and a narrow case at 320 CSS px with 200% text. Confirm input labels
+and visible focus, and test that a menu or dialog returns focus when closed.
+
+Check that the message describes what happened and that the next action is
+available where the message appears. For a rejected attachment, keep the
+draft, offer the choice to replace or remove the file, and test those actions
+with the keyboard. For comment publication, distinguish a confirmed write, a
+write whose status is unknown, and a failed read. Retry an unconfirmed submission
+with the original request identifier. For Android contacts, change the lookup
+while it is pending and reopen the dialog before a confirmed add completes.
+Check that only the current result can be selected and the old add cannot
+change the new dialog.
+
+For Web Shorts, use a fixture with a long caption, delayed clip responses and
+a video that fails once. Check that the last displayed title and frame stay
+visible while the next clip loads. Swipe twice quickly, then close while a clip
+is pending and confirm that the late result cannot change the view. At 200%
+text in a short landscape viewport, scroll to the end of the caption, reach
+Retry and dismiss the viewer with the keyboard. Confirm that focus returns to
+the original control and that a larger landscape viewport retains the two
+columns.
+For Android, record width in dp and the applied font scale.
+
+Run the relevant checks from the repository root:
+
+```powershell
+npm --prefix tools/site-tests test
+python -B site/check.py
+python -B tools/checks/check-markdown-links.py
+```
+
+Use throwaway fixture accounts or intercepted requests for deletion, password
+reset, account linking and authenticated actions. Report fixture behavior,
+live public smoke, authenticated end-to-end behavior and physical-device
+evidence with their respective environments. When a production check is in
+scope, verify the deployed revision or served bytes before citing the result.
+Attach sanitized screenshots and the specific assertion or user action for each
+defect to the audit report.
+
+### Physical-device checks
+
+Record each device model and OS, the app version and artifact SHA-256, the
+browser version when applicable, and the test backend revision. Use disposable
+test accounts and clips. Record the install and the in-app journeys separately.
+
+| Journey | Actions and expected result | Evidence |
+| --- | --- | --- |
+| Android installation | Follow the signed-device release checklist. Update a phone that already has the current public version. Open the app, confirm the version, and verify the existing account and its conversations still load. | Version before and after the update, APK digest, and install/open result. [Release checklist](../release/release-checklist.md#4-production-release-sequence) |
+| Android call | Complete a video call between two phones. Check fresh camera frames and intelligible audio in both directions, switch front and rear cameras, rotate one phone, and confirm both views recover after changing networks. Hang up on each end in separate calls. Repeat the call controls with TalkBack. | Device and network pair, permission choices, time to first fresh audio/video on each phone, recovery outcome, and TalkBack announcement and focus order. [Call architecture](../architecture/calls.md) |
+| Android Shorts | Open a fixed clip set. Swipe forward, back, and in quick succession. Leave and reopen the viewer. Repeat on Wi-Fi and mobile data, including a clip that fails once and can be retried. The visible clip, audio, and navigation position stay in sync. Only the visible clip plays. | Clip set, start delays, stalls, dropped or repeated transitions, and UI frame measurements where available. Use the same phone, clips, and network profile when comparing two builds. |
+| Android Inbox | Select a custom label. Change membership from a second session, pull to refresh, and confirm the rows and unread badge reflect that change. Repeat with a temporary connection loss, then switch labels while a refresh is in flight. | Visible rows for each label before and after refresh, error/retry state, and the label and rows left on screen when the pending refresh completes. |
+| Android attachment recovery | Use a disposable conversation and a test server that rejects a staged upload with `FILE_TOO_LARGE` or `MIME_NOT_ALLOWED`. Reopen the conversation. Read the reason and open **Remove unsent file** with TalkBack. Cancel once, confirm once, and send a replacement file. Repeat with a temporary connection failure to exercise retry. | The rejected row survives reopening and cancellation. Confirmation removes only that unsent row. Verify the original file still opens and the replacement sends. |
+| Android Ask and Summary | Return a 429 with a known wait from the test backend. Try the Ask keyboard Send action during the wait and check that the draft and keyboard stay in place. Reopen Summary with a valid cached result, then resume a stale Today result during a wait. | Retry is available after the wait and sends only on a deliberate action. Check the cache, dates, focus and TalkBack announcements before and after expiry. |
+| iPhone Safari | Open the download page and tap **Mở NexaChat Web App**. Verify Social opens in the selected language. Exercise sign-in and recovery, Back from Messenger, and Shorts close with Safari text enlargement and VoiceOver. | iPhone model and iOS version, tap destination, observed focus and VoiceOver announcements, and screenshots for the language and text size tested. |
+
 ## Server tests
 
 Server tests need JDK 21 or newer, Maven, and a reachable PostgreSQL instance.
@@ -33,6 +104,32 @@ scratch databases used by migration and poll tests remain unique within and
 across runs. If both Maven processes use this checkout, also pass a different
 `-Dnexachat.test.build-directory=target/<run-name>` to each command so their
 compiled classes and reports stay separate.
+
+### RAG and Summary evaluation
+
+Run the lexical RAG benchmark and representative development slice with the
+offline Summary gold set. The fixtures use synthetic conversations. Provider
+transport tests use loopback HTTP servers and record outbound attempts.
+
+```powershell
+mvn -o -B -f server/pom.xml '-Dtest=RagBenchmarkEvaluationTest,RagRepresentativeSliceEvaluationTest,GoldSetEvaluationTest' test
+```
+
+Record the commit, profile, manifest hashes and the positive and negative
+denominators. Track supported answers, citation validity and whether an
+unanswerable question reaches the simulated provider. Use the separate RAG
+holdout gate once for the frozen candidate, and keep its fixture and thresholds
+unchanged. For quality on a deployed provider, run a separate environment check
+with synthetic input and record the provider, model, elapsed time and fallback
+behavior. [RAG evaluation runner](../../tools/rag-eval/README.md).
+
+For provider policy changes, use a loopback fixture to change requester consent
+or an included author's conversation opt-out after the first response. Assert
+which requests the fixture actually receives during retry and fallback. Include a
+policy check that uses up the request budget and a real transport timeout, then
+compare their provider-failure counters. For changes to Summary extraction,
+include messages with similar wording and different dates, amounts or room
+numbers. Verify that selected statements retain their original citations.
 
 ### Public feed, streak and summary-scope tests
 

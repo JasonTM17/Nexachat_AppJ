@@ -71,6 +71,7 @@ public final class MessageListDiffCallback extends DiffUtil.ItemCallback<Message
                 && left.isMentionAll() == right.isMentionAll()
                 && left.isDecryptFailed() == right.isDecryptFailed()
                 && left.isPausedRefusal() == right.isPausedRefusal()
+                && left.getAttachmentRejection() == right.getAttachmentRejection()
                 && reactionsEqual(left.getReactions(), right.getReactions())
                 && Objects.equals(left.getAttachments(), right.getAttachments());
     }

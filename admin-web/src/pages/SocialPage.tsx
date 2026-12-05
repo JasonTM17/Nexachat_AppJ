@@ -35,7 +35,7 @@ export default function SocialPage() {
   const toast = useToast();
 
   const [state, setState] = useState<SocialAdminState | null>(null);
-  const [failed, setFailed] = useState(false);
+  const [loadError, setLoadError] = useState<unknown>(null);
   const [refreshing, setRefreshing] = useState(false);
   const [conflict, setConflict] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
@@ -75,7 +75,7 @@ export default function SocialPage() {
   const load = useCallback(() => {
     const request = ++refreshRequest.current;
     const before = conflictBaseline.current;
-    setFailed(false);
+    setLoadError(null);
     setRefreshing(true);
     api<SocialAdminState>('/api/v1/admin/social/settings')
       .then((next) => {
@@ -100,8 +100,8 @@ export default function SocialPage() {
         }));
         conflictBaseline.current = null;
       })
-      .catch(() => {
-        if (request === refreshRequest.current) setFailed(true);
+      .catch((error) => {
+        if (request === refreshRequest.current) setLoadError(error ?? true);
       })
       .finally(() => {
         if (request === refreshRequest.current) setRefreshing(false);
@@ -213,7 +213,7 @@ export default function SocialPage() {
       </div>
     );
   }
-  if (failed) return <ErrorBlock onRetry={() => load()} />;
+  if (loadError !== null) return <ErrorBlock onRetry={load} error={loadError} />;
   if (!state) return <Loading />;
 
   const settingsBusy = refreshing || flagsBusy || draftBusy || pendingBusy;

@@ -10,12 +10,14 @@ import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.SavedStateHandle;
 import androidx.lifecycle.ViewModelStore;
 import com.nexachat.core.network.SessionEvents;
+import com.squareup.moshi.Moshi;
 import java.util.Collections;
 import java.util.List;
 import java.util.Map;
 import java.util.ArrayDeque;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import org.junit.Rule;
 import org.junit.Test;
@@ -136,7 +138,9 @@ public final class AskViewModelTest {
         List<AskTurn> turns = viewModel.state().getValue().getTurns();
         assertEquals(2, turns.size());
         assertEquals("Friday.", turns.get(0).getResponse().getAnswer());
-        assertEquals(AskTurn.Status.NOT_FOUND, turns.get(1).getStatus());
+        assertEquals(AskTurn.Status.ERROR, turns.get(1).getStatus());
+        assertEquals(AskError.TEMPORARILY_UNAVAILABLE, turns.get(1).getError());
+        assertTrue(turns.get(1).canRetry());
     }
 
     @Test
@@ -190,7 +194,9 @@ public final class AskViewModelTest {
     @Test
     public void mapsValidationRateLimitAndRetryableErrorStates() {
         FakeAskApi api = new FakeAskApi();
-        AskViewModel viewModel = createViewModel(api, new SessionEvents());
+        AtomicLong clock = new AtomicLong(1_000L);
+        AskViewModel viewModel = new AskViewModel(conversationHandle(), api.repository(),
+                new AskThreadStore(new SessionEvents()), Runnable::run, clock::get);
         viewModel.updateDraft("Question?");
         viewModel.submit();
         api.lastCall().fail(400, "{\"error\":{\"code\":\"VALIDATION_FAILED\"}}");
@@ -198,16 +204,50 @@ public final class AskViewModelTest {
         assertEquals(AskError.VALIDATION, viewModel.state().getValue().getError());
 
         viewModel.retry();
+        assertEquals(1, api.calls.size());
+        viewModel.submit();
         api.lastCall().fail(429,
                 "{\"error\":{\"code\":\"RATE_LIMITED\",\"details\":{\"retryAfterSeconds\":9}}}");
         assertEquals(AskUiState.Status.RATE_LIMITED, viewModel.state().getValue().getStatus());
         assertEquals(Long.valueOf(9L), viewModel.state().getValue().getRetryAfterSeconds());
+        assertEquals(9_000L, viewModel.remainingRetryMillis());
 
+        viewModel.retry();
+        assertEquals(2, api.calls.size());
+        clock.set(10_000L);
         viewModel.retry();
         api.lastCall().fail(500, "{\"error\":{\"code\":\"INTERNAL_ERROR\"}}");
         assertEquals(AskUiState.Status.ERROR, viewModel.state().getValue().getStatus());
         assertEquals(AskError.UNKNOWN, viewModel.state().getValue().getError());
         assertEquals(1, viewModel.state().getValue().getTurns().size());
+    }
+
+    @Test
+    public void timeoutWaitsForTheServerDelayAndRetryPreservesTheNewDraft() throws Exception {
+        FakeAskApi api = new FakeAskApi();
+        AtomicLong clock = new AtomicLong(1_000L);
+        AskViewModel sheet = new AskViewModel(conversationHandle(), api.repository(),
+                new AskThreadStore(new SessionEvents()), Runnable::run, clock::get);
+        sheet.submitSuggestion("Which room is booked?");
+        AskResponse timeout = new Moshi.Builder().build().adapter(AskResponse.class).fromJson(
+                "{\"answer\":null,\"mode\":\"NOT_FOUND\",\"contextOmitted\":true,"
+                        + "\"notFoundReason\":\"TIMEOUT\",\"retryable\":true,\"retryAfterSeconds\":1}");
+        api.lastCall().succeed(timeout);
+        assertEquals(AskError.TIMED_OUT, sheet.state().getValue().getError());
+        assertTrue(sheet.state().getValue().isContextOmitted());
+        assertEquals(1_000L, sheet.remainingRetryMillis());
+
+        sheet.updateDraft("Keep this follow-up draft.");
+        clock.set(1_999L);
+        sheet.retry();
+        sheet.submit();
+        assertEquals(1, api.calls.size());
+        clock.incrementAndGet();
+        sheet.retry();
+        assertEquals(2, api.calls.size());
+        assertEquals("Which room is booked?", api.request.getQuestion());
+        api.lastCall().succeed(provedAnswer("Room 12.", "room-proof"));
+        assertEquals("Keep this follow-up draft.", sheet.state().getValue().getDraft());
     }
 
     @Test
@@ -346,6 +386,53 @@ public final class AskViewModelTest {
         sheet.submit();
         assertTrue(api.request.getVerifiedPriorTurns().isEmpty());
         assertNull(api.request.getPriorTurns());
+    }
+
+    @Test
+    public void contextChangedHidesAnswersAndRetryNeverSendsRevokedHistory() {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel sheet = createViewModel(api, new SessionEvents());
+        sheet.submitSuggestion("Which room is booked?");
+        api.lastCall().succeed(provedAnswer("Room 12.", "room-proof"));
+        sheet.submitSuggestion("And when?");
+        assertEquals(1, api.request.getVerifiedPriorTurns().size());
+        api.lastCall().succeed(noAnswer("CONTEXT_CHANGED", true));
+        assertEquals(AskViewModel.HistoryState.CHECKING, sheet.getHistoryState().getValue());
+        assertTrue(sheet.state().getValue().getTurns().stream()
+                .noneMatch(turn -> turn.getStatus() == AskTurn.Status.ANSWER));
+        sheet.retry();
+        assertEquals(2, api.calls.size());
+
+        api.lastHistoryCall().succeed(new AskHistoryValidation(List.of(false)));
+        sheet.retry();
+        assertEquals(3, api.calls.size());
+        assertEquals("And when?", api.request.getQuestion());
+        assertTrue(api.request.getVerifiedPriorTurns().isEmpty());
+        assertNull(api.request.getPriorTurns());
+    }
+
+    @Test
+    public void consentChangeInNoAnswerClearsOldAnswersWithoutPromptingForConsent() {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel sheet = createViewModel(api, new SessionEvents());
+        sheet.submitSuggestion("A question with no history?");
+        api.lastCall().succeed(noAnswer("CONSENT_REQUIRED", false));
+        assertEquals(AskViewModel.HistoryState.NONE, sheet.getHistoryState().getValue());
+
+        sheet.submitSuggestion("Which room is booked?");
+        api.lastCall().succeed(provedAnswer("Room 12.", "room-proof"));
+        sheet.submitSuggestion("And when?");
+        api.lastCall().succeed(noAnswer("CONSENT_REQUIRED", true));
+
+        assertEquals(AskUiState.Status.NOT_FOUND, sheet.state().getValue().getStatus());
+        assertEquals(AskViewModel.HistoryState.UNAVAILABLE, sheet.getHistoryState().getValue());
+        assertTrue(sheet.state().getValue().getTurns().stream()
+                .noneMatch(turn -> turn.getStatus() == AskTurn.Status.ANSWER));
+        sheet.retry();
+        sheet.retryAfterConsentOnce();
+        assertEquals(3, api.calls.size());
+        sheet.submit();
+        assertTrue(api.request.getVerifiedPriorTurns().isEmpty());
     }
 
     @Test

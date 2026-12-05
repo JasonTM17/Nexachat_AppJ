@@ -24,6 +24,7 @@ import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -373,6 +374,7 @@ class RagLlmAnswerServiceFallbackTest {
                 .thenAnswer(ignored -> revokeConsent || allowed.get() ? Set.of() : Set.of(senderId));
         service = new RagLlmAnswerService(client, new RagPromptBuilder(new ObjectMapper(), new com.nexachat.summary.llm.Redactor()),
                 new RagOutputValidator(new ObjectMapper()), circuitBreaker, consentRepository, stats, optOuts);
+        putPrimaryOneFailureFromOpening();
         primary.handle((exchange, body, authorization) -> {
             allowed.set(false);
             FakeOpenAiServer.respond(exchange, 500, "provider fixture unavailable");
@@ -390,6 +392,7 @@ class RagLlmAnswerServiceFallbackTest {
             softly.assertThat(outcome.consentRequired()).isEqualTo(revokeConsent);
             softly.assertThat(outcome.contextSuppressed()).isEqualTo(!revokeConsent);
             softly.assertThat(stats.snapshot().llmFailures()).as("policy block is not provider failure").isZero();
+            softly.assertThat(circuitBreaker.allowRequest()).isTrue();
         });
     }
 
@@ -422,6 +425,7 @@ class RagLlmAnswerServiceFallbackTest {
             softly.assertThat(outcome.llmAttempted()).isFalse();
             softly.assertThat(outcome.consentRequired()).isTrue();
             softly.assertThat(outcome.answer()).isNull();
+            softly.assertThat(stats.snapshot().llmFailures()).isZero();
         });
     }
 
@@ -449,6 +453,151 @@ class RagLlmAnswerServiceFallbackTest {
             softly.assertThat(fallback.requestCount()).isZero();
             softly.assertThat(stats.snapshot().llmFailures()).isZero();
         });
+    }
+
+    @ParameterizedTest(name = "missing verified-history check: {0}")
+    @ValueSource(booleans = {true, false})
+    void unverifiedHistoryCannotReachAnyProvider(boolean checkMissing) throws Exception {
+        startServers();
+        putPrimaryOneFailureFromOpening();
+        RagLlmOutcome outcome = service.answerVerifiedHistory(userId, conversationId, "When is the migration?",
+                SummaryLanguage.EN, context(), contextMessages(),
+                List.of(new AskPriorTurn("Which project?", "The migration.")), AskDeadline.start(5_000),
+                checkMissing ? null : () -> false);
+
+        assertSoftly(softly -> {
+            softly.assertThat(outcome.contextSuppressed()).isTrue();
+            softly.assertThat(outcome.llmAttempted()).isFalse();
+            softly.assertThat(primary.requestCount()).isZero();
+            softly.assertThat(fallback.requestCount()).isZero();
+            softly.assertThat(stats.snapshot().llmFailures()).isZero();
+            softly.assertThat(circuitBreaker.allowRequest()).isTrue();
+        });
+    }
+
+    @ParameterizedTest(name = "primary response before the history check becomes unavailable: HTTP {0}")
+    @ValueSource(ints = {429, 503})
+    void failedHistoryCheckStopsRetriesAndFallbackWithoutChargingProvider(int initialStatus) throws Exception {
+        startServers();
+        properties.setLocalEnabled(true);
+        properties.setLocalModel("local-model");
+        properties.setLocalBaseUrl(fallback.baseUrl());
+        putPrimaryOneFailureFromOpening();
+        AtomicBoolean initialResponseSent = new AtomicBoolean();
+        AtomicInteger historyChecks = new AtomicInteger();
+        primary.handle((exchange, body, authorization) -> {
+            initialResponseSent.set(true);
+            FakeOpenAiServer.respond(exchange, initialStatus, "fixture unavailable");
+        });
+        fallback.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse("{\"answer\":null,\"citations\":[]}")));
+
+        RagLlmOutcome outcome = service.answerVerifiedHistory(userId, conversationId, "When is the migration?",
+                SummaryLanguage.EN, context(), contextMessages(),
+                List.of(new AskPriorTurn("Which project?", "The migration.")), AskDeadline.start(5_000), () -> {
+                    historyChecks.incrementAndGet();
+                    if (initialResponseSent.get()) {
+                        throw new IllegalStateException("history fixture unavailable");
+                    }
+                    return true;
+                });
+
+        assertSoftly(softly -> {
+            softly.assertThat(historyChecks.get()).isEqualTo(2);
+            softly.assertThat(outcome.contextSuppressed()).isTrue();
+            softly.assertThat(outcome.consentRequired()).isFalse();
+            softly.assertThat(outcome.llmAttempted()).isTrue();
+            softly.assertThat(primary.requestCount()).isEqualTo(1);
+            softly.assertThat(fallback.requestCount()).isZero();
+            softly.assertThat(stats.snapshot().llmFailures()).isZero();
+            softly.assertThat(circuitBreaker.allowRequest()).isTrue();
+        });
+    }
+
+    @Test
+    void slowOutboundPolicyCannotStartAnHttpRequestAfterItsTransportBudget() throws Exception {
+        startServers();
+        fallbackProperties.setEnabled(false);
+        AtomicInteger consentChecks = delayFirstOutboundCheck();
+        putPrimaryOneFailureFromOpening();
+        primary.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse("{\"answer\":null,\"citations\":[]}")));
+
+        RagLlmOutcome outcome = detailedAnswer("When is the migration?");
+
+        assertThat(consentChecks.get()).isEqualTo(3);
+        assertThat(primary.requestCount()).isZero();
+        assertThat(outcome.llmAttempted()).isFalse();
+        assertThat(stats.snapshot().llmFailures()).isZero();
+        assertThat(circuitBreaker.allowRequest()).isTrue();
+    }
+
+    @Test
+    void timeoutBeforePrimaryDispatchStillAllowsFallbackWithoutChargingThePrimaryBreaker() throws Exception {
+        startServers();
+        AtomicInteger consentChecks = delayFirstOutboundCheck();
+        putPrimaryOneFailureFromOpening();
+        fallback.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse("{\"answer\":\"The migration is scheduled for March 14.\",\"citations\":[1]}")));
+
+        RagLlmOutcome outcome = detailedAnswer("When is the migration?");
+
+        assertThat(consentChecks.get()).isEqualTo(4);
+        assertThat(primary.requestCount()).isZero();
+        assertThat(fallback.requestCount()).isEqualTo(1);
+        assertThat(outcome.llmAttempted()).isTrue();
+        assertThat(outcome.answer().provider()).isEqualTo("fallback");
+        assertThat(stats.snapshot().llmFailures()).isZero();
+        assertThat(circuitBreaker.allowRequest()).isTrue();
+    }
+
+    @Test
+    void timeoutAfterPrimaryDispatchCountsAsAProviderFailure() throws Exception {
+        startServers();
+        properties.setTimeoutMs(1_000);
+        fallbackProperties.setEnabled(false);
+        putPrimaryOneFailureFromOpening();
+        CountDownLatch releasePrimary = new CountDownLatch(1);
+        primary.handle((exchange, body, authorization) -> {
+            try {
+                releasePrimary.await(5, TimeUnit.SECONDS);
+            } catch (InterruptedException exception) {
+                Thread.currentThread().interrupt();
+                throw new java.io.IOException(exception);
+            }
+        });
+
+        try {
+            RagLlmOutcome outcome = detailedAnswer("When is the migration?");
+
+            assertThat(primary.requestCount()).isEqualTo(1);
+            assertThat(outcome.llmAttempted()).isTrue();
+            assertThat(stats.snapshot().llmFailures()).isEqualTo(1);
+            assertThat(circuitBreaker.allowRequest()).isFalse();
+        } finally {
+            releasePrimary.countDown();
+        }
+    }
+
+    private void putPrimaryOneFailureFromOpening() {
+        for (int failures = 0; failures < 4; failures++) {
+            circuitBreaker.recordFailure();
+        }
+    }
+
+    private AtomicInteger delayFirstOutboundCheck() {
+        properties.setTimeoutMs(500);
+        AtomicInteger consentChecks = new AtomicInteger();
+        SummaryConsentRepository consentRepository = mock(SummaryConsentRepository.class);
+        when(consentRepository.isConsented(userId)).thenAnswer(invocation -> {
+            if (consentChecks.incrementAndGet() == 3) {
+                TimeUnit.MILLISECONDS.sleep(650);
+            }
+            return true;
+        });
+        service = new RagLlmAnswerService(client, new RagPromptBuilder(new ObjectMapper(), new com.nexachat.summary.llm.Redactor()),
+                new RagOutputValidator(new ObjectMapper()), circuitBreaker, consentRepository, stats);
+        return consentChecks;
     }
 
     @Test

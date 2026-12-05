@@ -3,6 +3,7 @@
 
   var CODE_PATTERN = /^\d{6}$/;
   var PHONE_SHAPE_PATTERN = /^\+?\d{6,15}$/;
+  var REQUEST_TIMEOUT_MS = 15000;
 
   function readApiBase() {
     var meta = document.querySelector('meta[name="nexachat-api-base"]');
@@ -112,7 +113,7 @@
     }
   }
 
-  function postJson(apiBase, path, body) {
+  function postJson(apiBase, path, body, signal) {
     return fetch(apiBase + path, {
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
@@ -120,6 +121,7 @@
       credentials: 'omit',
       referrerPolicy: 'no-referrer',
       mode: 'cors',
+      signal: signal,
     });
   }
 
@@ -142,213 +144,192 @@
     };
   }
 
-  function initDeletionForm(apiBase, ids) {
-    var unavailable = document.getElementById(ids.unavailable);
-    var formWrap = document.getElementById(ids.formWrap);
-    var form = document.getElementById(ids.form);
-    if (!form || !formWrap || !unavailable) {
-      return;
+  function deletionView(ids) {
+    var view = {};
+    Object.keys(ids).forEach(function (name) {
+      view[name] = document.getElementById(ids[name]);
+    });
+    if (!view.form || !view.formWrap || !view.unavailable || !view.phone || !view.code ||
+        !view.confirm || !view.btnSend || !view.btnDelete) {
+      return null;
     }
+    return view;
+  }
 
-    if (!apiBase) {
-      setHidden(unavailable, false);
-      setHidden(formWrap, true);
-      return;
-    }
-
-    setHidden(unavailable, true);
-    setHidden(formWrap, false);
-
-    var phoneInput = document.getElementById(ids.phone);
-    var codeInput = document.getElementById(ids.code);
-    var confirmCheck = document.getElementById(ids.confirm);
-    var btnSend = document.getElementById(ids.btnSend);
-    var btnDelete = document.getElementById(ids.btnDelete);
-    var requestFeedback = document.getElementById(ids.requestFeedback);
-    var postSendFields = document.getElementById(ids.postSendFields);
-    var sendError = document.getElementById(ids.sendError);
-    var rateError = document.getElementById(ids.rateError);
-    var formError = document.getElementById(ids.formError);
-    var successBlock = document.getElementById(ids.successBlock);
-
-    if (!phoneInput || !codeInput || !confirmCheck || !btnSend || !btnDelete) {
-      return;
-    }
+  function initDeletionFlow(apiBase, views) {
+    views.forEach(function (view) {
+      setHidden(view.unavailable, Boolean(apiBase));
+      setHidden(view.formWrap, !apiBase);
+    });
+    if (!apiBase || views.length === 0) return;
 
     var codeRequested = false;
-    var focusAfterBusy = null;
+    var busy = false;
+    var completed = false;
 
     function hideErrors() {
-      setHidden(formError, true);
-      setHidden(sendError, true);
-      setHidden(rateError, true);
-    }
-
-    function showSendError() {
-      setHidden(sendError, false);
-    }
-
-    function showRateError() {
-      setHidden(rateError, false);
-    }
-
-    function showFormError() {
-      setHidden(formError, false);
+      views.forEach(function (view) {
+        setHidden(view.formError, true);
+        setHidden(view.sendError, true);
+        setHidden(view.rateError, true);
+      });
     }
 
     function updateDeleteEnabled() {
-      if (!btnDelete || !confirmCheck || !codeInput) {
-        return;
-      }
-      var ok =
-        codeRequested &&
-        validateCode(codeInput.value) &&
-        confirmCheck.checked;
-      btnDelete.disabled = !ok;
+      views.forEach(function (view) {
+        view.btnDelete.disabled = busy || !codeRequested ||
+          !validateCode(view.code.value) || !view.confirm.checked;
+      });
     }
 
-    function finish() {
-      setBusy(form, false);
+    function setFlowBusy(nextBusy) {
+      busy = nextBusy;
+      views.forEach(function (view) { setBusy(view.form, busy); });
       updateDeleteEnabled();
-      var target = focusAfterBusy;
-      focusAfterBusy = null;
-      focusElement(target);
+    }
+
+    function focusVisible(view, field) {
+      var focused = document.activeElement;
+      if (focused && focused !== document.body && focused.id !== 'lang-en' && focused.id !== 'lang-vi' &&
+          !views.some(function (candidate) { return candidate.formWrap.contains(focused); })) {
+        return;
+      }
+      // The target fragment picks a language pane in CSS. A request can finish
+      // after that pane changes, so find the visible form before moving focus.
+      var active = views.find(function (candidate) {
+        return candidate.formWrap.getClientRects?.().length > 0;
+      });
+      focusElement((active || view)[field]);
+    }
+
+    function syncInput(field, property, value) {
+      views.forEach(function (view) {
+        if (view[field][property] !== value) view[field][property] = value;
+      });
+    }
+
+    function setFieldError(field, invalid) {
+      views.forEach(function (view) {
+        if (invalid) showFieldError(view[field], true);
+        else clearFieldError(view[field]);
+      });
+    }
+
+    function showStatus(field) {
+      views.forEach(function (view) { setHidden(view[field], false); });
     }
 
     function resetConfirmation() {
-      codeInput.value = '';
-      confirmCheck.checked = false;
-      clearFieldError(codeInput);
+      syncInput('code', 'value', '');
+      syncInput('confirm', 'checked', false);
+      setFieldError('code', false);
     }
 
-    function resetRequestState() {
-      hideErrors();
-      if (!codeRequested) {
-        return;
-      }
-      codeRequested = false;
-      setHidden(postSendFields, true);
-      setHidden(requestFeedback, true);
+    function showCodeStep(show) {
+      codeRequested = show;
+      views.forEach(function (view) {
+        setHidden(view.postSendFields, !show);
+        setHidden(view.requestFeedback, !show);
+      });
       resetConfirmation();
       updateDeleteEnabled();
     }
 
-    function requestCode() {
+    function resetRequestState() {
       hideErrors();
-      var phone = normalizePhone(phoneInput.value);
-      if (!isPlausiblePhone(phone)) {
-        showFieldError(phoneInput, true);
-        focusElement(phoneInput);
-        return;
-      }
-      clearFieldError(phoneInput);
-      setBusy(form, true);
-      postJson(apiBase, '/api/v1/account-deletion/request', { phone: phone })
-        .then(function (res) {
-          if (res.status === 202) {
-            resetConfirmation();
-            codeRequested = true;
-            setHidden(requestFeedback, false);
-            setHidden(postSendFields, false);
-            updateDeleteEnabled();
-            focusAfterBusy = codeInput;
-            return;
-          }
-          if (res.status === 400) {
-            showFieldError(phoneInput, true);
-            focusAfterBusy = phoneInput;
-            return;
-          }
-          if (res.status === 429) {
-            showRateError();
-            focusAfterBusy = rateError;
-            return;
-          }
-          throw new Error('unexpected status');
-        })
-        .catch(function () {
-          showSendError();
-          focusAfterBusy = sendError;
-        })
-        .finally(finish);
+      if (codeRequested) showCodeStep(false);
     }
 
-    function confirmDeletion() {
+    async function requestCode(view) {
+      if (busy || completed) return;
       hideErrors();
-      var phone = normalizePhone(phoneInput.value);
-      var code = codeInput ? codeInput.value.trim() : '';
+      var phone = normalizePhone(view.phone.value);
+      syncInput('phone', 'value', view.phone.value);
       if (!isPlausiblePhone(phone)) {
-        showFieldError(phoneInput, true);
-        focusElement(phoneInput);
+        setFieldError('phone', true);
+        focusElement(view.phone);
+        return;
+      }
+      setFieldError('phone', false);
+      setFlowBusy(true);
+      var controller = new AbortController();
+      var timeout = setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS);
+      var target = 'sendError';
+      try {
+        var res = await postJson(apiBase, '/api/v1/account-deletion/request', { phone: phone }, controller.signal);
+        if (res.status === 202) {
+          showCodeStep(true);
+          target = 'code';
+        } else if (res.status === 400) {
+          setFieldError('phone', true);
+          target = 'phone';
+        } else if (res.status === 429) {
+          showStatus('rateError');
+          target = 'rateError';
+        } else {
+          showStatus('sendError');
+        }
+      } catch (e) {
+        showStatus('sendError');
+      } finally {
+        clearTimeout(timeout);
+        setFlowBusy(false);
+        focusVisible(view, target);
+      }
+    }
+
+    async function confirmDeletion(view) {
+      if (busy || completed || !codeRequested) return;
+      hideErrors();
+      var phone = normalizePhone(view.phone.value);
+      var code = view.code.value.trim();
+      if (!isPlausiblePhone(phone)) {
+        setFieldError('phone', true);
+        focusElement(view.phone);
         return;
       }
       if (!validateCode(code)) {
-        showFieldError(codeInput, true);
-        focusElement(codeInput);
+        setFieldError('code', true);
+        focusElement(view.code);
         return;
       }
-      if (!confirmCheck || !confirmCheck.checked) {
-        return;
-      }
-      clearFieldError(phoneInput);
-      clearFieldError(codeInput);
-      setBusy(form, true);
-      postJson(apiBase, '/api/v1/account-deletion/confirm', { phone: phone, code: code })
-        .then(function (res) {
-          if (res.status === 204) {
-            setHidden(form, true);
-            setHidden(successBlock, false);
-            focusAfterBusy = successBlock;
-            return;
-          }
-          if (res.status === 400) {
-            showFieldError(codeInput, true);
-            focusAfterBusy = codeInput;
-            return;
-          }
-          if (res.status === 429) {
-            showRateError();
-            focusAfterBusy = rateError;
-            return;
-          }
-          throw new Error('unexpected status');
-        })
-        .catch(function () {
-          showFormError();
-          focusAfterBusy = formError;
-        })
-        .finally(finish);
-    }
-
-    btnSend.addEventListener('click', requestCode);
-
-    if (phoneInput) {
-      phoneInput.addEventListener('input', function () {
-        clearFieldError(phoneInput);
-        resetRequestState();
-      });
-    }
-
-    if (codeInput) {
-      codeInput.addEventListener('input', function () {
-        clearFieldError(codeInput);
-        var val = codeInput.value.replace(/\D/g, '');
-        if (val.length > 6) {
-          val = val.slice(0, 6);
+      if (!view.confirm.checked) return;
+      setFieldError('phone', false);
+      setFieldError('code', false);
+      setFlowBusy(true);
+      var controller = new AbortController();
+      var timeout = setTimeout(function () { controller.abort(); }, REQUEST_TIMEOUT_MS);
+      var target = 'formError';
+      try {
+        var res = await postJson(apiBase, '/api/v1/account-deletion/confirm', { phone: phone, code: code }, controller.signal);
+        if (res.status === 204) {
+          completed = true;
+          resetConfirmation();
+          views.forEach(function (entry) {
+            setHidden(entry.form, true);
+            setHidden(entry.successBlock, false);
+          });
+          target = 'successBlock';
+        } else if (res.status === 400) {
+          setFieldError('code', true);
+          target = 'code';
+        } else if (res.status === 429) {
+          showStatus('rateError');
+          target = 'rateError';
+        } else {
+          showStatus('formError');
         }
-        codeInput.value = val;
-        updateDeleteEnabled();
-      });
-    }
-
-    if (confirmCheck) {
-      confirmCheck.addEventListener('change', updateDeleteEnabled);
+      } catch (e) {
+        showStatus('formError');
+      } finally {
+        clearTimeout(timeout);
+        if (target === 'formError') syncInput('confirm', 'checked', false);
+        setFlowBusy(false);
+        focusVisible(view, target);
+      }
     }
 
     function wireEnter(input, action) {
-      if (!input) {
-        return;
-      }
       input.addEventListener('keydown', function (ev) {
         if (ev.key !== 'Enter') {
           return;
@@ -358,41 +339,52 @@
       });
     }
 
-    wireEnter(phoneInput, function () {
-      btnSend.click();
-    });
-    wireEnter(codeInput, function () {
-      if (btnDelete && !btnDelete.disabled) {
-        btnDelete.click();
-        return;
-      }
-      if (validateCode(codeInput.value) && !confirmCheck.checked) {
-        focusElement(confirmCheck);
-        return;
-      }
-      if (codeInput.value.trim() && !validateCode(codeInput.value)) {
-        showFieldError(codeInput, true);
-      }
-      focusElement(codeInput);
-    });
+    views.forEach(function (view) {
+      var phoneInput = view.phone;
+      var codeInput = view.code;
+      view.btnSend.addEventListener('click', function () { void requestCode(view); });
+      view.btnDelete.addEventListener('click', function () { void confirmDeletion(view); });
 
-    form.addEventListener('submit', function (ev) {
-      ev.preventDefault();
+      phoneInput.addEventListener('input', function () {
+        syncInput('phone', 'value', phoneInput.value);
+        setFieldError('phone', false);
+        resetRequestState();
+      });
+      codeInput.addEventListener('input', function () {
+        setFieldError('code', false);
+        syncInput('code', 'value', codeInput.value.replace(/\D/g, '').slice(0, 6));
+        updateDeleteEnabled();
+      });
+      view.confirm.addEventListener('change', function () {
+        syncInput('confirm', 'checked', view.confirm.checked);
+        updateDeleteEnabled();
+      });
+      wireEnter(phoneInput, function () { view.btnSend.click(); });
+      wireEnter(codeInput, function () {
+        if (!view.btnDelete.disabled) {
+          view.btnDelete.click();
+          return;
+        }
+        if (validateCode(codeInput.value) && !view.confirm.checked) {
+          focusElement(view.confirm);
+          return;
+        }
+        if (codeInput.value.trim() && !validateCode(codeInput.value)) {
+          setFieldError('code', true);
+        }
+        focusElement(codeInput);
+      });
+      view.form.addEventListener('submit', function (ev) { ev.preventDefault(); });
     });
-
-    btnDelete.addEventListener('click', confirmDeletion);
 
     updateDeleteEnabled();
   }
 
   function init() {
     var apiBase = readApiBase();
-    // English keeps the legacy unsuffixed ids; Vietnamese uses the same
-    // controller with -vi ids. Each form carries independent OTP state.
-    if (document.getElementById('web-deletion-form')) {
-      initDeletionForm(apiBase, deletionIds(''));
-    }
-    initDeletionForm(apiBase, deletionIds('-vi'));
+    // Both language panes present the same in-memory deletion flow.
+    var views = [deletionView(deletionIds('')), deletionView(deletionIds('-vi'))].filter(Boolean);
+    initDeletionFlow(apiBase, views);
   }
 
   if (document.readyState === 'loading') {

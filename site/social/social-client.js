@@ -538,7 +538,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return refreshInFlight;
   }
 
-  async function authorizedRequest(fullUrl, { method = 'GET', body, signal, asBlob = false } = {}) {
+  async function authorizedRequest(fullUrl, { method = 'GET', body, signal, asBlob = false, withStatus = false } = {}) {
     const activeGeneration = generation;
     assertFresh(activeGeneration);
 
@@ -599,7 +599,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     }
     const payload = await parseResponse(response, asBlob);
     assertFresh(activeGeneration);
-    return payload;
+    return withStatus ? { status: response.status, payload } : payload;
   }
 
   async function request(path, options = {}) {

@@ -55,6 +55,7 @@ public final class CreateGroupFragment extends Fragment {
         binding.emptyState.setTitle(getString(R.string.contacts_empty));
         binding.emptyState.setMessage(getString(R.string.contacts_empty_hint));
         binding.emptyState.setIcon(R.drawable.ic_person_outline);
+        binding.groupNameLayout.setErrorAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
         binding.groupNameInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int a, int c, int d) {}
             @Override public void onTextChanged(CharSequence s, int a, int b, int c) {
@@ -90,6 +91,13 @@ public final class CreateGroupFragment extends Fragment {
             binding.groupNameInput.setText(state.getTitle());
         }
         renderingTitle = false;
+        int maxTitleLength = CreateGroupUiState.MAX_TITLE_LENGTH;
+        String titleError = state.isTitleTooLong()
+                ? getResources().getQuantityString(R.plurals.group_name_too_long, maxTitleLength, maxTitleLength)
+                : null;
+        if (!Objects.equals(binding.groupNameLayout.getError(), titleError)) {
+            binding.groupNameLayout.setError(titleError);
+        }
 
         memberAdapter.submit(state.getContacts(), state.getSelectedIds());
         binding.createButton.setEnabled(state.isCanCreate());

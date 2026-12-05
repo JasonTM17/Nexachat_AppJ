@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
 import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import static org.junit.Assert.fail;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
@@ -22,11 +23,123 @@ import java.util.List;
 import java.util.Optional;
 import java.util.TimeZone;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.concurrent.Executor;
 import org.junit.Test;
 
 public final class SummaryViewModelTest {
+    @Test
+    public void rateLimitSurvivesReopeningAndKeepsScopeAndModeUntilManualRetry() {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            SummaryRepositoryTest.ControlledApi api = new SummaryRepositoryTest.ControlledApi();
+            AtomicLong elapsedRealtime = new AtomicLong(5_000);
+            SummaryRepository repository = new SummaryRepository(
+                    api, System::currentTimeMillis, elapsedRealtime::get);
+            SavedStateHandle saved = conversationHandle();
+            SummaryViewModel first = new SummaryViewModel(saved, repository);
+            first.request(SummaryScope.LAST_N, 20);
+            api.calls.get(0).error(429, """
+                    {"error":{"code":"RATE_LIMITED","details":{"retryAfterSeconds":10}}}
+                    """);
+            assertEquals(10_000, first.remainingRetryMillis());
+            assertEquals(SummaryError.RATE_LIMITED, first.state().getValue().getError());
+            first.dismiss();
+
+            SummaryViewModel reopened = new SummaryViewModel(saved, repository);
+            assertEquals(SummaryError.RATE_LIMITED, reopened.state().getValue().getError());
+            elapsedRealtime.set(14_999);
+            reopened.request(SummaryScope.TODAY, null);
+            reopened.retry();
+            reopened.refresh();
+            reopened.refreshWithMode(SummaryViewModel.Mode.LOCAL);
+            assertEquals(1, reopened.remainingRetryMillis());
+            assertEquals(SummaryScope.LAST_N, reopened.state().getValue().getScope());
+            assertEquals(Integer.valueOf(20), reopened.state().getValue().getLimit());
+            assertEquals(SummaryViewModel.Mode.AUTOMATIC, reopened.mode());
+            assertEquals(1, api.calls.size());
+
+            elapsedRealtime.set(15_000);
+            assertEquals(0, reopened.remainingRetryMillis());
+            assertEquals(1, api.calls.size());
+            reopened.retry();
+            assertEquals(2, api.calls.size());
+            assertEquals(SummaryUiState.Status.LOADING, reopened.state().getValue().getStatus());
+        }
+    }
+
+    @Test
+    public void rateLimitWithoutHintRetainsManualRetryForOlderServers() {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            SummaryRepositoryTest.ControlledApi api = new SummaryRepositoryTest.ControlledApi();
+            SummaryViewModel viewModel = new SummaryViewModel(conversationHandle(),
+                    new SummaryRepository(api));
+            viewModel.request(SummaryScope.UNREAD, null);
+            api.calls.get(0).error(429, "{\"error\":{\"code\":\"RATE_LIMITED\"}}");
+            assertEquals(SummaryError.RATE_LIMITED, viewModel.state().getValue().getError());
+            assertEquals(0, viewModel.remainingRetryMillis());
+            viewModel.retry();
+            assertEquals(2, api.calls.size());
+        }
+    }
+
+    @Test
+    public void reopeningDuringTheWaitKeepsAnExistingCachedSummaryAvailable() throws Exception {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            SummaryRepositoryTest.ControlledApi api = new SummaryRepositoryTest.ControlledApi();
+            SummaryRepository repository = new SummaryRepository(
+                    api, System::currentTimeMillis, () -> 5_000L);
+            SavedStateHandle saved = conversationHandle();
+            SummaryViewModel first = new SummaryViewModel(saved, repository);
+            first.request(SummaryScope.UNREAD, null);
+            api.calls.get(0).succeed(summaryResponse("previous-result"));
+            SummaryViewModel other = new SummaryViewModel(new SavedStateHandle(
+                    Map.of(SummaryViewModel.ARG_CONVERSATION_ID, "conversation-2")), repository);
+            other.request(SummaryScope.UNREAD, null);
+            api.calls.get(1).error(429, """
+                    {"error":{"code":"RATE_LIMITED","details":{"retryAfterSeconds":10}}}
+                    """);
+
+            SummaryViewModel reopened = new SummaryViewModel(saved, repository);
+            reopened.refresh();
+            assertEquals(10_000, reopened.remainingRetryMillis());
+            assertEquals(SummaryUiState.Status.READY, reopened.state().getValue().getStatus());
+            assertEquals("previous-result", reopened.state().getValue().getSummary().getSummaryId());
+
+            SummaryViewModel newSheet = new SummaryViewModel(conversationHandle(), repository);
+            assertEquals(SummaryUiState.Status.READY, newSheet.state().getValue().getStatus());
+            assertEquals("previous-result", newSheet.state().getValue().getSummary().getSummaryId());
+            assertEquals(2, api.calls.size());
+        }
+    }
+
+    @Test
+    public void cooldownDoesNotKeepThePreviousTodaysSummaryAfterMidnight() throws Exception {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            SummaryRepositoryTest.ControlledApi api = new SummaryRepositoryTest.ControlledApi();
+            String zone = TimeZone.getDefault().getID();
+            var beforeMidnight = Instant.parse("2026-11-17T05:00:00Z").atZone(ZoneId.of(zone));
+            AtomicLong now = new AtomicLong(beforeMidnight.toInstant().toEpochMilli());
+            SummaryRepository repository = new SummaryRepository(api, now::get, () -> 5_000);
+            SavedStateHandle saved = conversationHandle();
+            SummaryViewModel first = new SummaryViewModel(saved, repository, Runnable::run, now::get);
+            first.request(SummaryScope.TODAY, null);
+            api.calls.get(0).succeed(todaySummary("previous-day", beforeMidnight.toLocalDate().toString(), zone));
+            SummaryViewModel other = new SummaryViewModel(new SavedStateHandle(
+                    Map.of(SummaryViewModel.ARG_CONVERSATION_ID, "conversation-2")), repository);
+            other.request(SummaryScope.UNREAD, null);
+            api.calls.get(1).error(429, "{\"error\":{\"details\":{\"retryAfterSeconds\":10}}}");
+
+            now.set(beforeMidnight.toLocalDate().plusDays(1).atStartOfDay(ZoneId.of(zone)).toInstant().toEpochMilli());
+            first.revalidate();
+
+            assertEquals(SummaryError.RATE_LIMITED, first.state().getValue().getError());
+            assertNull(first.state().getValue().getSummary());
+            assertNull(saved.get("summary_last_id"));
+            assertEquals(2, api.calls.size());
+        }
+    }
+
     @Test
     public void localChoiceCancelsTheOldRequestAndPersistsThroughRetryScopeAndRestoration()
             throws Exception {
@@ -751,6 +864,54 @@ public final class SummaryViewModelTest {
             assertEquals(SummaryUiState.Status.ERROR, viewModel.state().getValue().getStatus());
             assertEquals(SummaryError.NOT_MEMBER, viewModel.state().getValue().getError());
             assertNull(saved.get("summary_last_id"));
+        }
+    }
+
+    @Test
+    public void changedAiConsentDropsCachedAndPendingSummariesAndCanRetry() throws Exception {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            SummaryRepositoryTest.ControlledApi api = new SummaryRepositoryTest.ControlledApi();
+            SummaryRepository repository = new SummaryRepository(api);
+            QueuedExecutor main = new QueuedExecutor();
+            SavedStateHandle saved = conversationHandle();
+            SummaryViewModel viewModel = new SummaryViewModel(saved, repository, main,
+                    System::currentTimeMillis);
+            SummaryRequest request = new SummaryRequest(SummaryScope.UNREAD, null,
+                    SummaryLanguage.AUTO, false);
+            viewModel.request(SummaryScope.UNREAD, null);
+            api.calls.get(0).succeed(summaryResponse("before-consent-change"));
+            main.drain();
+            assertEquals("before-consent-change", saved.get("summary_last_id"));
+
+            repository.request("another-conversation", request, new SummaryRepository.Callback() {
+                @Override
+                public void onSuccess(SummaryResponse response) {
+                    fail("A pending pre-change summary must not be delivered");
+                }
+
+                @Override
+                public void onError(SummaryError error) {
+                    assertEquals(SummaryError.UNKNOWN, error);
+                }
+            });
+            viewModel.refresh();
+            long oldEpoch = repository.cacheEpoch();
+            api.calls.get(2).error(403, "{\"error\":{\"code\":\"AI_CONSENT_REQUIRED\"}}");
+            api.calls.get(1).succeed(summaryResponse("stale-in-flight"));
+            main.drain();
+
+            assertEquals(SummaryUiState.Status.ERROR, viewModel.state().getValue().getStatus());
+            assertEquals(SummaryError.CONSENT_CHANGED, viewModel.state().getValue().getError());
+            assertEquals(oldEpoch + 1, repository.cacheEpoch());
+            assertNull(saved.get("summary_last_id"));
+            assertTrue(repository.findCachedResponse("another-conversation", request, false).isEmpty());
+
+            viewModel.retry();
+            assertEquals(4, api.calls.size());
+            api.calls.get(3).succeed(summaryResponse("after-consent-change"));
+            main.drain();
+            assertEquals(SummaryUiState.Status.READY, viewModel.state().getValue().getStatus());
+            assertEquals("after-consent-change", saved.get("summary_last_id"));
         }
     }
 

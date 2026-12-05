@@ -12,7 +12,7 @@
     <string name="call_state_declined">Đã từ chối</string>
     <string name="call_state_failed">Cuộc gọi thất bại</string>
     <string name="call_failure_peer_offline_reason">Người này đang ngoại tuyến nên chưa nhận được cuộc gọi.</string>
-    <string name="call_failure_network_reason">Mất kết nối. Hãy kiểm tra mạng và thử lại.</string>
+    <string name="call_failure_network_reason">Mất kết nối khi gọi. Hãy kiểm tra mạng trước khi gọi lại.</string>
     <string name="call_failure_generic_reason">Không thể thực hiện cuộc gọi. Hãy thử lại.</string>
     <string name="call_mute">Tắt mic</string>
     <string name="call_unmute">Bật mic</string>

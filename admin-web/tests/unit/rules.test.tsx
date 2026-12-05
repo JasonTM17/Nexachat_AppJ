@@ -326,9 +326,12 @@ describe('RulesPage', () => {
 
     await user.type(testPatternInput, 'bad-regex');
     await user.type(sampleTextarea, 'sample');
-    apiMock.mockRejectedValueOnce(new ApiException(400, 'INVALID_REGEX', 'bad regex'));
+    apiMock.mockRejectedValueOnce(new ApiException(400, 'VALIDATION_FAILED', 'Internal regex detail'));
     await user.click(within(card).getByRole('button', { name: 'Run' }));
 
-    expect(await within(card).findByRole('alert')).toHaveTextContent('INVALID_REGEX');
+    const alert = await within(card).findByRole('alert');
+    expect(alert).toHaveTextContent('Check the information you entered and try again.');
+    expect(alert).not.toHaveTextContent(/VALIDATION_FAILED|Internal regex detail/);
+    expect(testPatternInput).toHaveValue('bad-regex');
   });
 });

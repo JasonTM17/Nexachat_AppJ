@@ -21,6 +21,7 @@ import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.CsvSource;
 import org.junit.jupiter.params.provider.EnumSource;
 import org.junit.jupiter.params.provider.ValueSource;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -197,6 +198,28 @@ class AskApiIT {
         assertThat(cited).doesNotContain(outsider.getId().toString());
     }
 
+    @Test
+    void englishOpeningLocationNeedsEvidenceForThatAction() throws Exception {
+        addMessage(peer.getId(), "The pastry stall oven is by the south entrance.");
+        String request = objectMapper.writeValueAsString(
+                new AskRequest("Where should the pastry stall open?", SummaryLanguage.EN));
+
+        postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.notFoundReason").value("NO_EVIDENCE"))
+                .andExpect(jsonPath("$.citations").isEmpty());
+
+        TestMessage confirmed = addMessage(caller.getId(), "The pastry stall opens by the west entrance.");
+
+        var response = postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0))
+                .andReturn().getResponse();
+        JsonNode answer = objectMapper.readTree(response.getContentAsByteArray());
+        assertThat(answer.path("answer").asText()).contains("west entrance");
+        assertThat(citations(answer)).containsExactly(confirmed.id().toString());
+    }
+
     @ParameterizedTest
     @EnumSource(ResponseMutation.class)
     void sourceMutationAfterExecutionSuppressesSerializedAnswer(ResponseMutation mutation) throws Exception {
@@ -291,8 +314,47 @@ class AskApiIT {
                 .andExpect(jsonPath("$.usage.llmCalls").value(0));
     }
 
+    @Test
+    void replyWithdrawingARecordedLocationInvalidatesCacheAndOnlyLaterConfirmationMayAnswer() throws Exception {
+        grantAiConsent(caller);
+        String place = "Túi cờ số bảy ở hộc dưới bàn trực.";
+        String question = """
+                {"question":"Túi cờ số bảy ở đâu?","language":"VI"}
+                """;
+        TestMessage first = addMessage(peer.getId(), place);
+        postAsk(caller, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.citations[0].messageId").value(first.id().toString()));
+        postAsk(caller, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("CACHE"));
+
+        messageService.send(peer.getId(), conversationId, new SendMessageRequest(UUID.randomUUID(), "TEXT",
+                "Mình đã mang nó đi rồi. Chưa rõ chỗ cất mới.", first.id(), List.of()));
+
+        postAsk(caller, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.notFoundReason").value("NO_EVIDENCE"))
+                .andExpect(jsonPath("$.citations").isEmpty())
+                .andExpect(jsonPath("$.usage.cached").value(false))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0));
+
+        TestMessage current = addMessage(peer.getId(), place);
+        postAsk(caller, question)
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.citations.length()").value(1))
+                .andExpect(jsonPath("$.citations[0].messageId").value(current.id().toString()))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0));
+    }
+
+
     @ParameterizedTest
-    @ValueSource(strings = {"ask-grounding-v2:", "ask-grounding-v3:"})
+    @ValueSource(strings = {"ask-grounding-v2:", "ask-grounding-v3:", "ask-grounding-v5:", "ask-grounding-v6:",
+            "ask-grounding-v7:", "ask-grounding-v8:", "ask-grounding-v9:", "ask-grounding-v10:", "ask-grounding-v11:",
+            "ask-grounding-v12:", "ask-grounding-v13:", "ask-grounding-v14:", "ask-grounding-v15:", "ask-grounding-v16:"})
     void olderPolicyCacheCannotReplayOneSideOfAConflictingCount(String policy) throws Exception {
         grantAiConsent(caller);
         String firstClaim = "The Juniper hall can seat 48 people.";
@@ -313,6 +375,8 @@ class AskApiIT {
         String previousPolicy = RagHashes.sha256(policy + embedding.id());
         assertThat(jdbcTemplate.update("UPDATE rag_ask_cache SET model = ? WHERE conversation_id = ? AND question_hash = ?",
                 previousPolicy, conversationId, key)).isEqualTo(1);
+        assertThat(questionCache.findExact(conversationId, embedding.id(), key)).isEmpty();
+        assertThat(questionCache.findCandidates(conversationId, embedding.id())).isEmpty();
 
         String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.EN));
         for (int attempt = 0; attempt < 2; attempt++) {
@@ -326,6 +390,234 @@ class AskApiIT {
         }
         assertThat(jdbcTemplate.queryForList("SELECT model FROM rag_ask_cache WHERE conversation_id = ?",
                 String.class, conversationId)).containsExactly(previousPolicy);
+    }
+
+    @Test
+    void conditionalVenueDoesNotOverrideALaterConfirmedVenue() throws Exception {
+        grantAiConsent(caller);
+        addMessage(peer.getId(), "The rehearsal is in the north studio if the manager approves.");
+        String request = objectMapper.writeValueAsString(new AskRequest("Where is the rehearsal?", SummaryLanguage.EN));
+
+        postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.notFoundReason").value("NO_EVIDENCE"))
+                .andExpect(jsonPath("$.citations").isEmpty())
+                .andExpect(jsonPath("$.usage.llmCalls").value(0));
+
+        TestMessage confirmed = addMessage(caller.getId(), "The rehearsal is in the east studio.");
+        var response = postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0))
+                .andReturn().getResponse();
+        JsonNode answer = objectMapper.readTree(response.getContentAsByteArray());
+        assertThat(answer.path("answer").asText()).contains("east studio");
+        assertThat(citations(answer)).containsExactly(confirmed.id().toString());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "EN | Where is the training atlas? | The cover label for the training atlas is on shelf F12."
+                    + " | The training atlas is on shelf K4. | shelf K4",
+            "VI | Điểm nhận áo mưa ở đâu? | Bảng thông tin cho điểm nhận áo mưa đã được chuyển đi."
+                    + " | Điểm nhận áo mưa chuyển sang Nhà văn hóa Hoa Sen. | Nhà văn hóa Hoa Sen"
+    })
+    void directLocationCitesAConfirmedPlaceForTheRequestedSubject(
+            SummaryLanguage language, String question, String unrelated, String confirmed, String expected) throws Exception {
+        grantAiConsent(caller);
+        String request = objectMapper.writeValueAsString(new AskRequest(question, language));
+        addMessage(peer.getId(), unrelated);
+
+        postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.notFoundReason").value("NO_EVIDENCE"))
+                .andExpect(jsonPath("$.citations").isEmpty())
+                .andExpect(jsonPath("$.usage.llmCalls").value(0));
+
+        TestMessage fact = addMessage(peer.getId(), confirmed);
+        var response = postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0))
+                .andReturn().getResponse();
+        JsonNode answer = objectMapper.readTree(response.getContentAsByteArray());
+        assertThat(answer.path("answer").asText()).contains(expected);
+        assertThat(citations(answer)).containsExactly(fact.id().toString());
+    }
+
+    @Test
+    void politeLocationBypassesAnOldCacheEntryAndCachesOnlyTheBoundLocation() throws Exception {
+        grantAiConsent(caller);
+        String question = "Where, by any chance, is the Alder print room?";
+        String signLocation = "The sign for the Alder print room is beside the loading lift.";
+        TestMessage sign = addMessage(peer.getId(), signLocation);
+        TestMessage room = addMessage(peer.getId(), "The Alder print room is next to the west staircase.");
+        String legacyKey = RagHashes.questionHash(AskService.hashInput(question));
+        LocalLexicalEmbedding embedding = new LocalLexicalEmbedding();
+        RagQuestionCache.ContextSnapshot context = questionCache.contextSnapshot(conversationId);
+        String citedHash = RagHashes.combineHashes(Map.of(
+                sign.id(), RagHashes.messageContentHash(sign.id(), null, signLocation)));
+        var cached = new RagQuestionCache.CachedAsk(signLocation,
+                List.of(new RagCitation(sign.id(), sign.seq(), signLocation)), "EXTRACTIVE", List.of(sign.id()),
+                citedHash, SummaryLanguage.EN, context.revision(), context.expiresAt());
+        assertThat(questionCache.saveIfConsentSnapshotMatches(caller.getId(), consentRepository.snapshot(caller.getId()),
+                conversationId, embedding.id(), legacyKey, embedding.embed(question), cached)).isTrue();
+        assertThat(questionCache.findExact(conversationId, embedding.id(), legacyKey)).contains(cached);
+
+        String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.EN));
+        for (String mode : List.of("EXTRACTIVE", "CACHE")) {
+            var response = postAsk(caller, request).andExpect(status().isOk())
+                    .andExpect(jsonPath("$.mode").value(mode))
+                    .andExpect(jsonPath("$.usage.llmCalls").value(0))
+                    .andReturn().getResponse();
+            JsonNode answer = objectMapper.readTree(response.getContentAsByteArray());
+            assertThat(answer.path("answer").asText()).contains("west staircase");
+            assertThat(citations(answer)).containsExactly(room.id().toString());
+        }
+    }
+
+    @Test
+    void questionsWithNoSupportingStatementDoNotAnswerOrPublishCitations() throws Exception {
+        grantAiConsent(caller);
+        String question = "What is the lighthouse gate code?";
+        addMessage(peer.getId(), question);
+        addMessage(caller.getId(), "Did the lighthouse gate code change?");
+        String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.EN));
+
+        postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.notFoundReason").value("NO_EVIDENCE"))
+                .andExpect(jsonPath("$.citations").isEmpty())
+                .andExpect(jsonPath("$.usage.llmCalls").value(0));
+
+        TestMessage fact = addMessage(peer.getId(), "The lighthouse gate code is 3842.");
+        var response = postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0))
+                .andReturn().getResponse();
+        JsonNode answer = objectMapper.readTree(response.getContentAsByteArray());
+        assertThat(answer.path("answer").asText()).contains("3842");
+        assertThat(citations(answer)).containsExactly(fact.id().toString());
+    }
+
+    @Test
+    void clockLookupUsesTheConfirmedTimeOfTheRequestedEvent() throws Exception {
+        grantAiConsent(caller);
+        String question = "What time does the Maple workshop start?";
+        String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.EN));
+        addMessage(peer.getId(), "The Maple workshop starts at 09:10 AM subject to staffing approval.");
+        addMessage(peer.getId(), "The Maple workshop starts after the Lumen seminar ends at 8:30 AM.");
+
+        postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.notFoundReason").value("NO_EVIDENCE"))
+                .andExpect(jsonPath("$.citations").isEmpty())
+                .andExpect(jsonPath("$.usage.llmCalls").value(0));
+
+        TestMessage fact = addMessage(peer.getId(), "The Maple workshop starts at 10:20 AM on Friday.");
+        var response = postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0))
+                .andReturn().getResponse();
+        JsonNode answer = objectMapper.readTree(response.getContentAsByteArray());
+        assertThat(answer.path("answer").asText()).contains("10:20");
+        assertThat(citations(answer)).containsExactly(fact.id().toString());
+    }
+
+    @Test
+    void capacityLookupUsesTheConfirmedVenueAndPeopleUnit() throws Exception {
+        grantAiConsent(caller);
+        String question = "Sảnh Muồng chứa được bao nhiêu người?";
+        String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.VI));
+        addMessage(peer.getId(), "Sảnh Muồng chứa được 74 bàn.");
+        addMessage(peer.getId(), "Sảnh Muồng không chứa được 74 người. Sảnh Mận chứa được 74 người.");
+
+        postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.notFoundReason").value("NO_EVIDENCE"))
+                .andExpect(jsonPath("$.citations").isEmpty())
+                .andExpect(jsonPath("$.usage.llmCalls").value(0));
+
+        TestMessage fact = addMessage(peer.getId(), "Sảnh Muồng có sức chứa tối đa 68 người.");
+        var response = postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0))
+                .andReturn().getResponse();
+        JsonNode answer = objectMapper.readTree(response.getContentAsByteArray());
+        assertThat(answer.path("answer").asText()).contains("68");
+        assertThat(citations(answer)).containsExactly(fact.id().toString());
+    }
+
+    @Test
+    void currentCapacityUsesAContemporarySourceWithASpokenCount() throws Exception {
+        grantAiConsent(caller);
+        String question = "How many people can the Cedar Annex hold now?";
+        String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.EN));
+        addMessage(peer.getId(), "The Cedar Annex can hold 740 people in 1998.");
+
+        postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.notFoundReason").value("NO_EVIDENCE"))
+                .andExpect(jsonPath("$.citations").isEmpty())
+                .andExpect(jsonPath("$.usage.llmCalls").value(0));
+
+        TestMessage fact = addMessage(peer.getId(),
+                "The Cedar Annex can now hold one thousand two hundred people.");
+        var response = postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0))
+                .andReturn().getResponse();
+        JsonNode answer = objectMapper.readTree(response.getContentAsByteArray());
+        assertThat(answer.path("answer").asText()).contains("one thousand two hundred");
+        assertThat(citations(answer)).containsExactly(fact.id().toString());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            EN | What is the warranty term for the Rowan seal press? | The Rowan seal press Pro warranty is 20 months. | The Rowan seal press warranty is 12 months. | 12 months
+            VI | Ai phụ trách đóng gói ở kho Lựu? | Đóng gói ở kho Mận đã giao cho Trúc Lan. | Đóng gói ở kho Lựu đã giao cho Phương Thảo. | Phương Thảo
+            """)
+    void closedRelationUsesTheExactSubjectAndItsAssertion(
+            SummaryLanguage language, String question, String wrong, String right, String expected) throws Exception {
+        grantAiConsent(caller);
+        String request = objectMapper.writeValueAsString(new AskRequest(question, language));
+        addMessage(peer.getId(), wrong);
+
+        postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.notFoundReason").value("NO_EVIDENCE"))
+                .andExpect(jsonPath("$.citations").isEmpty())
+                .andExpect(jsonPath("$.usage.llmCalls").value(0));
+
+        TestMessage fact = addMessage(peer.getId(), right);
+        var response = postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0))
+                .andReturn().getResponse();
+        JsonNode answer = objectMapper.readTree(response.getContentAsByteArray());
+        assertThat(answer.path("answer").asText()).contains(expected);
+        assertThat(citations(answer)).containsExactly(fact.id().toString());
+    }
+
+    @Test
+    void numberedLocationLookupBindsFloorAndRoomBeforeCiting() throws Exception {
+        grantAiConsent(caller);
+        String question = "Máy đo ẩm ở phòng 17 tầng 4 đặt ở đâu?";
+        String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.VI));
+        addMessage(peer.getId(), "Máy đo ẩm ở phòng 4 tầng 17 đặt cạnh cổng bên nam.");
+
+        postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("NOT_FOUND"))
+                .andExpect(jsonPath("$.notFoundReason").value("NO_EVIDENCE"))
+                .andExpect(jsonPath("$.citations").isEmpty())
+                .andExpect(jsonPath("$.usage.llmCalls").value(0));
+
+        TestMessage fact = addMessage(peer.getId(), "Máy đo ẩm ở phòng 17 tầng 4 đặt cạnh bàn lễ tân.");
+        var response = postAsk(caller, request).andExpect(status().isOk())
+                .andExpect(jsonPath("$.mode").value("EXTRACTIVE"))
+                .andExpect(jsonPath("$.usage.llmCalls").value(0))
+                .andReturn().getResponse();
+        JsonNode answer = objectMapper.readTree(response.getContentAsByteArray());
+        assertThat(answer.path("answer").asText()).contains("bàn lễ tân");
+        assertThat(citations(answer)).containsExactly(fact.id().toString());
     }
 
     @Test

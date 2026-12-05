@@ -113,6 +113,16 @@ public final class MessageListDiffCallbackTest {
     }
 
     @Test
+    public void stagedUploadRejectionFlipRebindsTheFailedRow() {
+        Spec legacy = spec();
+        Spec rejected = spec();
+        legacy.status = DeliveryStatus.FAILED;
+        rejected.status = DeliveryStatus.FAILED;
+        rejected.attachmentRejection = ChatMessage.AttachmentRejection.FILE_TOO_LARGE;
+        assertContentsDiffer(legacy.build(), rejected.build());
+    }
+
+    @Test
     public void sameCountAttachmentContentFlipDetected() {
         Spec before = spec();
         Spec after = spec();
@@ -184,6 +194,7 @@ public final class MessageListDiffCallbackTest {
         boolean replyToEncrypted;
         boolean decryptFailed;
         boolean pausedRefusal;
+        ChatMessage.AttachmentRejection attachmentRejection;
 
         ChatMessage build() {
             return new ChatMessage(
@@ -210,7 +221,9 @@ public final class MessageListDiffCallbackTest {
                     false,
                     decryptFailed,
                     replyToEncrypted,
-                    pausedRefusal
+                    pausedRefusal,
+                    null,
+                    attachmentRejection
             );
         }
     }

@@ -1,5 +1,6 @@
 package com.nexachat.feature.ask;
 
+import android.os.SystemClock;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
@@ -16,6 +17,7 @@ import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Executor;
 import java.util.function.Consumer;
+import java.util.function.LongSupplier;
 import javax.inject.Inject;
 import javax.inject.Named;
 
@@ -31,6 +33,7 @@ public final class AskViewModel extends ViewModel {
     private final AskRepository repository;
     private final AskThreadStore threadStore;
     private final Executor mainExecutor;
+    private final LongSupplier elapsedRealtime;
     private final MutableLiveData<AskUiState> state;
     private final MutableLiveData<HistoryState> historyState = new MutableLiveData<>(HistoryState.NONE);
     private final Disposable sessionSubscription;
@@ -57,10 +60,16 @@ public final class AskViewModel extends ViewModel {
             AskRepository repository,
             AskThreadStore threadStore,
             @Named("summary_main") Executor mainExecutor) {
+        this(savedStateHandle, repository, threadStore, mainExecutor, SystemClock::elapsedRealtime);
+    }
+
+    AskViewModel(SavedStateHandle savedStateHandle, AskRepository repository, AskThreadStore threadStore,
+                 Executor mainExecutor, LongSupplier elapsedRealtime) {
         this.savedStateHandle = Objects.requireNonNull(savedStateHandle, "savedStateHandle");
         this.repository = Objects.requireNonNull(repository, "repository");
         this.threadStore = Objects.requireNonNull(threadStore, "threadStore");
         this.mainExecutor = Objects.requireNonNull(mainExecutor, "mainExecutor");
+        this.elapsedRealtime = Objects.requireNonNull(elapsedRealtime, "elapsedRealtime");
         this.state = new MutableLiveData<>(AskUiState.idle(draft));
         this.boundConversationId = savedStateHandle.get(ARG_CONVERSATION_ID);
         this.sessionBoundary = repository.sessionBoundary();
@@ -106,7 +115,7 @@ public final class AskViewModel extends ViewModel {
         if (!historyVisible || !canActInConversation() || readingHistory) return;
         List<AskTurn> pending = thread.stream().filter(hiddenAnswers::contains).toList();
         if (!pending.isEmpty()) {
-            checkHistory(pending, null);
+            checkHistory(pending, null, isLoading());
         }
     }
 
@@ -121,7 +130,7 @@ public final class AskViewModel extends ViewModel {
         long askGenerationAtClick = requestGeneration;
         checkHistory(List.of(turn), () -> {
             if (requestGeneration == askGenerationAtClick) onVerified.accept(target);
-        });
+        }, isLoading());
     }
 
     public void updateDraft(@NonNull String value) {
@@ -148,6 +157,7 @@ public final class AskViewModel extends ViewModel {
     public void submit() {
         if (!isSessionCurrent()) return;
         synchronizeConversation();
+        if (!canStartQuestion()) return;
         String question = draft.trim();
         if (question.isEmpty() || question.length() > 500) {
             replaceThread(AskUiState.append(thread, AskTurn.error(question, AskError.VALIDATION)), false);
@@ -161,16 +171,23 @@ public final class AskViewModel extends ViewModel {
         if (!isSessionCurrent()) return;
         synchronizeConversation();
         AskTurn last = lastTurn();
-        if (last != null && (last.getStatus() == AskTurn.Status.ERROR
-                || last.getStatus() == AskTurn.Status.RATE_LIMITED
-                || last.getStatus() == AskTurn.Status.CONSENT_REQUIRED)) {
-            if (draft.isBlank()) {
-                draft = last.getQuestion();
-            }
-            startRequest(last.getQuestion(), false);
-            return;
+        if (last == null || !last.canRetry() || !canStartQuestion()) return;
+        if (draft.isBlank()) {
+            draft = last.getQuestion();
         }
-        submit();
+        startRequest(last.getQuestion(), false);
+    }
+
+    boolean canStartQuestion() {
+        if (!canActInConversation() || isLoading() || remainingRetryMillis() > 0) return false;
+        AskTurn last = lastTurn();
+        return !readingHistory || last == null || last.getError() != AskError.CONTEXT_CHANGED;
+    }
+
+    long remainingRetryMillis() {
+        AskTurn last = lastTurn();
+        return !canActInConversation() || last == null || last.getRetryAfterSeconds() == null
+                ? 0 : last.remainingRetryMillis(elapsedRealtime.getAsLong());
     }
 
     public void cancel() {
@@ -263,6 +280,7 @@ public final class AskViewModel extends ViewModel {
     }
 
     private void startRequest(String question, boolean afterConsent) {
+        if (!canStartQuestion()) return;
         requestGeneration++;
         long token = requestGeneration;
         cancelActiveRequest();
@@ -292,14 +310,20 @@ public final class AskViewModel extends ViewModel {
                             activeRequest = null;
                             String answer = response.getAnswer();
                             AskTurn turn;
-                            if ("NOT_FOUND".equals(response.getMode())
-                                    || answer == null || answer.trim().isEmpty()) {
+                            if ("NOT_FOUND".equals(response.getMode())) {
+                                turn = AskTurn.notFound(question, response, elapsedRealtime);
+                            } else if (answer == null || answer.trim().isEmpty()) {
                                 turn = AskTurn.notFound(question, response.isContextOmitted());
                             } else {
                                 turn = AskTurn.answer(question, response);
                                 if (draft.trim().equals(question)) {
                                     draft = "";
                                 }
+                            }
+                            boolean hadAnswers = response.requiresExternalConsent()
+                                    && thread.stream().anyMatch(previous -> previous.getStatus() == AskTurn.Status.ANSWER);
+                            if (response.requiresExternalConsent()) {
+                                discardAnswers();
                             }
                             List<AskTurn> relevantTurns = response.reportsMissingEvidence()
                                     ? withoutAnswerTo(thread, question) : thread;
@@ -308,7 +332,15 @@ public final class AskViewModel extends ViewModel {
                                 cancelHistoryRequest();
                                 hideAnswers();
                             }
+                            if (historyVisible && response.isContextChanged() && !hiddenAnswers.isEmpty()) {
+                                // Hide the old answers and start verification before presenting a retry.
+                                checkHistory(thread.stream().filter(hiddenAnswers::contains).toList(), null, false);
+                                return;
+                            }
                             replaceThread(thread, false);
+                            if (hadAnswers && isCurrent(token, conversationId)) {
+                                historyState.setValue(HistoryState.UNAVAILABLE);
+                            }
                             if (historyVisible && !hiddenAnswers.isEmpty()) retryHistory();
                         });
                     }
@@ -330,7 +362,7 @@ public final class AskViewModel extends ViewModel {
                                 pendingConsentQuestion = question;
                                 turn = AskTurn.consentRequired(question);
                             } else if (mapping.getError() == AskError.RATE_LIMITED) {
-                                turn = AskTurn.rateLimited(question, mapping.getRetryAfterSeconds());
+                                turn = AskTurn.rateLimited(question, mapping.getRetryAfterSeconds(), elapsedRealtime);
                             } else {
                                 turn = AskTurn.error(question, mapping.getError());
                             }
@@ -486,13 +518,13 @@ public final class AskViewModel extends ViewModel {
         return turn.getStatus() == AskTurn.Status.ANSWER && token != null && !token.isBlank() ? token : null;
     }
 
-    private void checkHistory(List<AskTurn> candidates, @Nullable Runnable onVerified) {
+    private void checkHistory(List<AskTurn> candidates, @Nullable Runnable onVerified, boolean loading) {
         long token = ++historyGeneration;
         String conversationId = boundConversationId;
         if (conversationId == null || conversationId.isBlank()) return;
         hiddenAnswers.addAll(candidates);
         readingHistory = true;
-        render(isLoading());
+        render(loading);
         if (!isHistoryCurrent(token, conversationId)) return;
         historyState.setValue(HistoryState.CHECKING);
         if (!isHistoryCurrent(token, conversationId)) return;

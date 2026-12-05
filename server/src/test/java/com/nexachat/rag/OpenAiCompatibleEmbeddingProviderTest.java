@@ -6,16 +6,21 @@ import com.fasterxml.jackson.databind.node.ObjectNode;
 import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.params.ParameterizedTest;
+import org.junit.jupiter.params.provider.ValueSource;
 
 import com.sun.net.httpserver.HttpServer;
 
 import java.io.IOException;
 import java.net.InetSocketAddress;
+import java.net.http.HttpTimeoutException;
 import java.nio.charset.StandardCharsets;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.concurrent.CopyOnWriteArrayList;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -30,6 +35,10 @@ class OpenAiCompatibleEmbeddingProviderTest {
     private volatile int batchStatus = -1;
     private volatile boolean malformedBatch;
     private volatile boolean reverseBatchOrder;
+    private volatile int responsePrefixLength = 1;
+    private volatile CountDownLatch releaseResponseTail;
+    private final CountDownLatch responseStarted = new CountDownLatch(1);
+    private final CountDownLatch responseTailReady = new CountDownLatch(1);
     private final List<String> requestBodies = new CopyOnWriteArrayList<>();
 
     @BeforeEach
@@ -49,14 +58,36 @@ class OpenAiCompatibleEmbeddingProviderTest {
             int responseStatus = batchRequest && batchStatus >= 0 ? batchStatus : status;
             exchange.getResponseHeaders().add("Content-Type", "application/json");
             exchange.sendResponseHeaders(responseStatus, payload.length);
-            exchange.getResponseBody().write(payload);
-            exchange.close();
+            try (exchange) {
+                CountDownLatch release = releaseResponseTail;
+                if (release == null) {
+                    exchange.getResponseBody().write(payload);
+                } else {
+                    int prefixLength = responsePrefixLength;
+                    if (prefixLength > 0) {
+                        exchange.getResponseBody().write(payload, 0, prefixLength);
+                        exchange.getResponseBody().flush();
+                    }
+                    responseStarted.countDown();
+                    try {
+                        release.await(3, TimeUnit.SECONDS);
+                    } catch (InterruptedException exception) {
+                        Thread.currentThread().interrupt();
+                        throw new IOException(exception);
+                    }
+                    responseTailReady.countDown();
+                    exchange.getResponseBody().write(payload, prefixLength, payload.length - prefixLength);
+                }
+            }
         });
         server.start();
     }
 
     @AfterEach
     void stopServer() {
+        if (releaseResponseTail != null) {
+            releaseResponseTail.countDown();
+        }
         server.stop(0);
     }
 
@@ -194,6 +225,46 @@ class OpenAiCompatibleEmbeddingProviderTest {
         assertThatThrownBy(() -> provider.embed("hello"))
                 .isInstanceOf(EmbeddingProviderException.class)
                 .hasMessageNotContaining("secret-key");
+    }
+
+    @Test
+    void enforcesTheSuppliedBudgetWhileReadingASuccessBody() {
+        var provider = new OpenAiCompatibleEmbeddingProvider(baseUrl(), "loopback-model", "", 256, 5_000, false);
+        assertThat(provider.embed("warmup")).hasSize(256);
+        releaseResponseTail = new CountDownLatch(1);
+
+        assertThatThrownBy(() -> provider.embed("synthetic fixture", 1_000))
+                .isInstanceOf(EmbeddingProviderException.class)
+                .hasCauseInstanceOf(HttpTimeoutException.class);
+        assertThat(responseStarted.getCount()).isZero();
+        assertThat(responseTailReady.getCount()).isEqualTo(1);
+    }
+
+    @Test
+    void assemblesAHealthySuccessBodyWithMultipleWrites() {
+        var provider = new OpenAiCompatibleEmbeddingProvider(baseUrl(), "loopback-model", "", 256, 5_000, false);
+        releaseResponseTail = new CountDownLatch(0);
+
+        float[] embedding = provider.embed("synthetic fixture");
+
+        assertThat(embedding).hasSize(256);
+        assertThat(embedding[0]).isEqualTo(1.0f);
+        assertThat(responseTailReady.getCount()).isZero();
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {0, 1})
+    void preservesAnErrorStatusWithoutWaitingForTheResponseTail(int prefixLength) {
+        var provider = new OpenAiCompatibleEmbeddingProvider(baseUrl(), "loopback-model", "", 256, 5_000, false);
+        assertThat(provider.embed("warmup")).hasSize(256);
+        status = 429;
+        responsePrefixLength = prefixLength;
+        releaseResponseTail = new CountDownLatch(1);
+
+        assertThatThrownBy(() -> provider.embed("synthetic fixture", 1_000))
+                .isInstanceOfSatisfying(EmbeddingProviderException.class,
+                        exception -> assertThat(exception.statusCode()).isEqualTo(429));
+        assertThat(responseTailReady.getCount()).isEqualTo(1);
     }
 
     private String baseUrl() {

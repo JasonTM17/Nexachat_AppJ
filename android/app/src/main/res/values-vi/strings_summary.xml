@@ -37,8 +37,17 @@
     <string name="summary_error_too_few_desc">Cần ít nhất 5 tin nhắn để tóm tắt.</string>
     <string name="summary_error_rate_limited">Thử quá nhiều lần</string>
     <string name="summary_error_rate_limited_desc">Hãy thử lại sau.</string>
+    <plurals name="summary_error_retry_seconds">
+        <item quantity="other">Bạn có thể thử lại sau %d giây.</item>
+    </plurals>
+    <plurals name="summary_error_retry_minutes">
+        <item quantity="other">Bạn có thể thử lại sau khoảng %d phút.</item>
+    </plurals>
+    <string name="summary_error_retry_ready">Bạn có thể thử lại ngay bây giờ.</string>
     <string name="summary_error_offline">Không có kết nối. Hãy kiểm tra mạng và thử lại.</string>
     <string name="summary_error_not_member">Bạn không còn trong cuộc trò chuyện này</string>
+    <string name="summary_error_consent_changed">Quyền dùng tin nhắn cho AI đã thay đổi</string>
+    <string name="summary_error_consent_changed_desc">Hãy thử lại để tạo bản tóm tắt theo quyền hiện tại.</string>
     <string name="summary_error_e2ee_unavailable">Không thể tóm tắt trong cuộc trò chuyện được mã hóa</string>
     <string name="summary_error_generic">Không tạo được tóm tắt. Hãy thử lại.</string>
     <string name="summary_error_local_mode_unavailable">Máy chủ này chưa thể tạo tóm tắt cục bộ.</string>
@@ -46,7 +55,7 @@
     <string name="summary_loading_content_desc">Đang tạo tóm tắt…</string>
     <string name="settings_ai_summary_consent_title">Tóm tắt bằng AI bên ngoài</string>
     <string name="dialog_ai_consent_title">Bật tóm tắt bằng AI?</string>
-    <string name="dialog_ai_consent_message">Nội dung tin nhắn sẽ được ẩn danh hóa và lược bỏ thông tin nhạy cảm trước khi gửi đến dịch vụ AI bên ngoài. Bạn có muốn bật không?</string>
+    <string name="dialog_ai_consent_message">NexaChat có thể gửi trích đoạn tin nhắn trong cuộc trò chuyện đã chọn đến một dịch vụ AI bên ngoài để tạo bản tóm tắt. Trước khi gửi, NexaChat che một số thông tin như địa chỉ email và số điện thoại.</string>
     <string name="dialog_ai_consent_confirm">Đồng ý</string>
     <string name="dialog_ai_consent_dismiss">Hủy</string>
     <string name="settings_consent_update_failed">Không cập nhật được cài đặt AI. Hãy thử lại.</string>

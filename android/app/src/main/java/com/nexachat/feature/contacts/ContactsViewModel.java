@@ -4,6 +4,7 @@ import androidx.lifecycle.SavedStateHandle;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
@@ -38,6 +39,8 @@ public final class ContactsViewModel extends ViewModel {
     private final MutableLiveData<UiState> mutableUiState;
     private final OneShotLiveData<Event> events = new OneShotLiveData<>();
     private long searchGeneration;
+    private long addLookupGeneration;
+    private long addFlowGeneration;
     private UiState currentState;
     private List<Contact> currentContacts = Collections.emptyList();
 
@@ -155,20 +158,26 @@ public final class ContactsViewModel extends ViewModel {
                         })));
     }
 
-    public void onAddPhoneChange(String value) {
+    public synchronized void onAddPhoneChange(String value) {
         Objects.requireNonNull(value, "value");
-        updateState(state -> state
+        UiState state = currentState();
+        if (state.isAdding() || state.isAddDone() || value.equals(state.getAddPhone())) {
+            return;
+        }
+        addLookupGeneration++;
+        updateState(current -> current
                 .withAddPhone(value)
+                .withAddSearching(false)
                 .withAddError(null)
                 .withAddResult(null)
                 .withAddDone(false));
     }
 
     /** Finds a user for confirmation before adding by phone or email. */
-    public void findUserForAdd() {
+    public synchronized void findUserForAdd() {
         UiState state = currentState();
         String raw = trimWhitespace(state.getAddPhone());
-        if (raw.isEmpty() || state.isAddSearching()) {
+        if (raw.isEmpty() || state.isAddSearching() || state.isAdding()) {
             return;
         }
         AddContactInputDetector.Kind kind = AddContactInputDetector.classify(raw);
@@ -179,6 +188,7 @@ public final class ContactsViewModel extends ViewModel {
                             : new ApiError.Unknown("USER_NOT_FOUND")));
             return;
         }
+        long generation = ++addLookupGeneration;
         updateState(current -> current.withAddSearching(true).withAddError(null).withAddResult(null));
         Single<Result<List<UserDto>>> lookup = kind == AddContactInputDetector.Kind.EMAIL
                 ? contactsRepository.searchByEmail(AddContactInputDetector.normalizeEmail(raw))
@@ -186,7 +196,7 @@ public final class ContactsViewModel extends ViewModel {
         disposables.add(lookup
                 .subscribeOn(Schedulers.io())
                 .subscribe(
-                        result -> updateState(current -> {
+                        result -> finishAddLookup(generation, current -> {
                             if (result instanceof Result.Success<?> success) {
                                 List<UserDto> matches = (List<UserDto>) success.getValue();
                                 UserDto match = matches.isEmpty() ? null : matches.get(0);
@@ -199,14 +209,27 @@ public final class ContactsViewModel extends ViewModel {
                             return current.withAddSearching(false)
                                     .withAddError(((Result.Failure<?>) result).getError());
                         }),
-                        error -> updateState(current -> current.withAddSearching(false)
+                        error -> finishAddLookup(generation, current -> current.withAddSearching(false)
                                 .withAddError(new ApiError.Network(error.getMessage())))));
     }
 
+    private synchronized void finishAddLookup(long generation, UnaryOperator<UiState> reducer) {
+        if (generation == addLookupGeneration) {
+            updateState(reducer);
+        }
+    }
+
+    /** The dialog can confirm only the result that was visible when the user tapped Add. */
+    synchronized void confirmDisplayedAdd(@NonNull UserDto displayed) {
+        if (displayed == currentState().getAddResult()) {
+            confirmAdd();
+        }
+    }
+
     /** Adds the confirmed user, or retries from the entered phone or email. */
-    public void confirmAdd() {
+    public synchronized void confirmAdd() {
         UiState state = currentState();
-        if (state.isAdding()) {
+        if (state.isAdding() || state.isAddSearching()) {
             return;
         }
         if (state.getAddResult() != null) {
@@ -235,7 +258,9 @@ public final class ContactsViewModel extends ViewModel {
     }
 
     /** Resets the add-by-phone flow when its sheet is dismissed. */
-    public void resetAddFlow() {
+    public synchronized void resetAddFlow() {
+        addLookupGeneration++;
+        addFlowGeneration++;
         updateState(state -> state
                 .withAddPhone("")
                 .withAddSearching(false)
@@ -392,7 +417,7 @@ public final class ContactsViewModel extends ViewModel {
     }
 
     private void submitAddContactByEmail(String email, boolean detail) {
-        disposables.add(contactsRepository.getMe()
+        Single<Result<Contact>> request = contactsRepository.getMe()
                 .subscribeOn(Schedulers.io())
                 .flatMap(meResult -> {
                     if (meResult instanceof Result.Success<?> success) {
@@ -403,30 +428,12 @@ public final class ContactsViewModel extends ViewModel {
                         }
                     }
                     return contactsRepository.addContactByEmail(email);
-                })
-                .subscribe(
-                        result -> updateState(current -> {
-                            if (detail) {
-                                return result instanceof Result.Success<?> success
-                                        ? current.withDetailBusy(false)
-                                                .withDetailContact((Contact) success.getValue())
-                                        : current.withDetailBusy(false).withDetailError(
-                                                ((Result.Failure<?>) result).getError());
-                            }
-                            return result instanceof Result.Success<?>
-                                    ? current.withAdding(false).withAddDone(true)
-                                    : current.withAdding(false).withAddError(
-                                            ((Result.Failure<?>) result).getError());
-                        }),
-                        error -> updateState(current -> detail
-                                ? current.withDetailBusy(false).withDetailError(
-                                        new ApiError.Network(error.getMessage()))
-                                : current.withAdding(false).withAddError(
-                                        new ApiError.Network(error.getMessage())))));
+                });
+        observeAddResult(request, detail);
     }
 
     private void submitAddContact(String phone, boolean detail) {
-        disposables.add(contactsRepository.getMe()
+        Single<Result<Contact>> request = contactsRepository.getMe()
                 .subscribeOn(Schedulers.io())
                 .flatMap(meResult -> {
                     if (meResult instanceof Result.Success<?> success) {
@@ -437,29 +444,37 @@ public final class ContactsViewModel extends ViewModel {
                         }
                     }
                     return contactsRepository.addContact(phone);
-                })
-                .subscribe(
-                        result -> updateState(current -> {
-                            if (detail) {
-                                return result instanceof Result.Success<?> success
-                                        ? current.withDetailBusy(false)
-                                                .withDetailContact((Contact) success.getValue())
-                                        : current.withDetailBusy(false).withDetailError(
-                                                ((Result.Failure<?>) result).getError());
-                            }
-                            return result instanceof Result.Success<?>
-                                    ? current.withAdding(false).withAddDone(true)
-                                    : current.withAdding(false).withAddError(
-                                            ((Result.Failure<?>) result).getError());
-                        }),
-                        error -> updateState(current -> detail
-                                ? current.withDetailBusy(false).withDetailError(
-                                        new ApiError.Network(error.getMessage()))
-                                : current.withAdding(false).withAddError(
-                                        new ApiError.Network(error.getMessage())))));
+                });
+        observeAddResult(request, detail);
     }
 
-    private synchronized UiState currentState() {
+    private synchronized void observeAddResult(Single<Result<Contact>> request, boolean detail) {
+        long generation = addFlowGeneration;
+        disposables.add(request.subscribe(
+                result -> updateAddResult(detail, generation, current -> {
+                    if (detail) {
+                        return result instanceof Result.Success<?> success
+                                ? current.withDetailBusy(false).withDetailContact((Contact) success.getValue())
+                                : current.withDetailBusy(false).withDetailError(
+                                        ((Result.Failure<?>) result).getError());
+                    }
+                    return result instanceof Result.Success<?>
+                            ? current.withAdding(false).withAddDone(true)
+                            : current.withAdding(false).withAddError(((Result.Failure<?>) result).getError());
+                }),
+                error -> updateAddResult(detail, generation, current -> detail
+                        ? current.withDetailBusy(false).withDetailError(new ApiError.Network(error.getMessage()))
+                        : current.withAdding(false).withAddError(new ApiError.Network(error.getMessage())))));
+    }
+
+    private synchronized void updateAddResult(boolean detail, long generation, UnaryOperator<UiState> reducer) {
+        // A confirmed write still updates the shared contact list after its dialog has closed.
+        if (detail || generation == addFlowGeneration) {
+            updateState(reducer);
+        }
+    }
+
+    synchronized UiState currentState() {
         return currentState;
     }
 

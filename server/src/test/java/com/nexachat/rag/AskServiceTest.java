@@ -91,6 +91,125 @@ class AskServiceTest {
                         .isEqualTo(ApiErrorCode.CONVERSATION_NOT_FOUND));
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            EN | The Pine Lantern locker PIN is 8143. | Quick check: what is the Pine Lantern locker PIN? | Quick check: what is the Pine Lantern backup locker PIN? | 8143
+            VI | Mã ngăn đồ Bạch Sam là 7296. | Mình kiểm tra lại: mã ngăn đồ Bạch Sam là gì? | Mình kiểm tra lại: mã ngăn đồ dự phòng Bạch Sam là gì? | 7296
+            """)
+    void conversationalLeadInKeepsTheSourceAndStillRequiresModifiers(
+            SummaryLanguage language, String content, String question, String unsupported, String expected) {
+        RagMessage source = addMessage(conversationId, senderId, 1, content);
+
+        AskResponse answer = service.ask(conversationId, userId, new AskRequest(question, language));
+        AskResponse missing = service.ask(conversationId, userId, new AskRequest(unsupported, language));
+
+        assertThat(answer.answer()).contains(expected);
+        assertThat(answer.citations()).extracting(RagCitation::messageId).containsExactly(source.id());
+        assertThat(missing.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(missing.citations()).isEmpty();
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', nullValues = "absent", textBlock = """
+            EN | What is the warranty term for the Alder compass? | The Alder compass warranty is 18 months. | 18 months
+            EN | How long is the warranty for the Alder compass? | The Alder compass comes with a warranty of 18 months. | 18 months
+            VI | Máy ép Mộc Vân được bảo hành bao lâu? | Máy ép Mộc Vân có thời hạn bảo hành 24 tháng. | 24 tháng
+            VI | Thời hạn bảo hành của máy ép Mộc Vân là bao lâu? | Máy ép Mộc Vân được bảo hành 24 tháng. | 24 tháng
+            EN | Who is responsible for packing returns at the Fir depot? | Packing returns at the Fir depot was assigned to Nina Reed. | Nina Reed
+            EN | Who was assigned to packing returns at the Fir depot? | Nina Reed is responsible for packing returns at the Fir depot. | Nina Reed
+            VI | Ai phụ trách khâu đóng dấu ở xưởng Vừng Đỏ? | Khâu đóng dấu ở xưởng Vừng Đỏ đã giao cho Hà Vy. | Hà Vy
+            VI | Ai được giao khâu đóng dấu ở xưởng Vừng Đỏ? | Hà Vy đang phụ trách khâu đóng dấu ở xưởng Vừng Đỏ. | Hà Vy
+            EN | What is the warranty term for the Alder compass? | The Alder compass has no confirmed warranty. The Alder radio warranty is 18 months. | absent
+            EN | What is the warranty term for the Alder compass? | The Alder compass has a 90 day trial. Its warranty term is unconfirmed. | absent
+            EN | What is the warranty term for the Alder compass Pro? | The Alder compass warranty is 18 months. | absent
+            VI | Máy ép Mộc Vân được bảo hành bao lâu? | Máy ép Mộc Vân dự kiến được bảo hành 24 tháng nếu hãng duyệt. | absent
+            VI | Máy ép Mộc Vân được bảo hành bao lâu? | Máy ép Mộc Văn được bảo hành 24 tháng. | absent
+            EN | Who is responsible for packing returns at the Fir depot? | Packing returns at the Fir depot was assigned to Nina Reed or Theo Ames. | absent
+            VI | Ai phụ trách khâu đóng dấu ở xưởng Vừng Đỏ? | Khâu đóng dấu ở xưởng Vừng Đỏ đã giao cho Hà Vy Hay Thảo Anh. | absent
+            VI | Ai phụ trách khâu đóng dấu ở xưởng Vừng Đỏ? | Khâu đóng dấu ở xưởng Vừng Đỏ chưa giao cho Hà Vy. Khâu đóng hộp ở xưởng Vừng Đỏ đã giao cho Hà Vy. | absent
+            VI | Ai phụ trách khâu đóng dấu ở xưởng Vừng Đỏ? | Khâu đóng dấu ở xưởng Vừng Đỏ đã giao cho Hà Vy nếu quản lý đồng ý. | absent
+            """)
+    void closedRelationParaphrasesRequireOneGroundedAssertion(
+            SummaryLanguage language, String question, String sourceText, String expected) {
+        RagMessage source = addMessage(conversationId, senderId, 1, sourceText);
+        setConsent(true);
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.providerError(true));
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, language));
+
+        if (expected == null) {
+            assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+            assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+            assertThat(response.citations()).isEmpty();
+        } else {
+            assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+            assertThat(response.answer()).contains(expected);
+            assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(source.id());
+            assertThat(response.extraction().sourceMessageId()).isEqualTo(source.id());
+            assertThat(sourceText.substring(response.extraction().startOffset(), response.extraction().endOffset()))
+                    .contains(expected);
+        }
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "Packing returns at the Fir depot was assigned to Theo Ames.",
+            "Nina Reed is no longer responsible for packing returns at the Fir depot."
+    })
+    void assignmentLookupAbstainsOnConflictingOrWithdrawnEvidence(String changed) {
+        addMessage(conversationId, senderId, 1, "Packing returns at the Fir depot was assigned to Nina Reed.");
+        addMessage(conversationId, senderId, 2, changed);
+        setConsent(true);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Who is responsible for packing returns at the Fir depot?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.citations()).isEmpty();
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "If Finance approves:", "Draft:", "Dự thảo:", "Du\u031b\u0323 tha\u0309o:", "Du thao:", "**Draft:**"
+    })
+    void closedRelationDoesNotCiteAStatementUnderAConditionalHeading(String heading) {
+        addMessage(conversationId, senderId, 1, heading + "\nThe Alder compass warranty is 18 months.");
+        setConsent(true);
+        AskRequest request = new AskRequest("What is the warranty term for the Alder compass?", SummaryLanguage.EN);
+
+        AskResponse withheld = service.ask(conversationId, userId, request);
+        assertThat(withheld.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(withheld.citations()).isEmpty();
+
+        RagMessage confirmed = addMessage(conversationId, senderId, 2, "The Alder compass warranty is 12 months.");
+        AskResponse grounded = service.ask(conversationId, userId, request);
+        assertThat(grounded.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(grounded.answer()).contains("12 months");
+        assertThat(grounded.citations()).extracting(RagCitation::messageId).containsExactly(confirmed.id());
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void assignmentLookupUsesConfirmationAfterAnInitialUnsetMessage() {
+        addMessage(conversationId, senderId, 1, "Packing returns at the Fir depot was not yet assigned.");
+        RagMessage confirmed = addMessage(conversationId, senderId, 2,
+                "Packing returns at the Fir depot was assigned to Nina Reed.");
+        setConsent(true);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Who is responsible for packing returns at the Fir depot?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("Nina Reed");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(confirmed.id());
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
     @Test
     void e2eeActivationDuringSnapshotCaptureStopsAllProviderWork() {
         AtomicBoolean encrypted = new AtomicBoolean(false);
@@ -291,6 +410,51 @@ class AskServiceTest {
         verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "EN | What is the printer setup link? | Printer setup link: https://help.example.org/wiki/Printer_(setup) | https://help.example.org/wiki/Printer_(setup)",
+            "EN | What is the printer setup link? | Printer setup link (https://help.example.org/wiki/Printer_(setup)). | https://help.example.org/wiki/Printer_(setup)",
+            "EN | What is the printer setup link? | Printer setup link: https://help.example.org/wiki/Printer_setup. | https://help.example.org/wiki/Printer_setup"
+    })
+    void exactUrlKeepsBalancedClosingParenthesis(
+            SummaryLanguage language, String question, String content, String expected) {
+        RagMessage fact = addMessage(conversationId, senderId, 1, content);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, language));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).isEqualTo(expected);
+        var extraction = response.extraction();
+        assertThat(extraction.kind()).isEqualTo("EXACT_VALUE");
+        assertThat(extraction.valueType()).isEqualTo("URL");
+        assertThat(extraction.sourceMessageId()).isEqualTo(fact.id());
+        assertThat(content.substring(extraction.startOffset(), extraction.endOffset())).isEqualTo(expected);
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "EN | What is the revised budget amount? | The revised budget amount is -12.50 USD. | -12.50",
+            "EN | What is the revised budget amount? | The revised budget amount is −12.50 USD. | −12.50",
+            "EN | What is the revised budget amount? | The revised budget amount is +12.50 USD. | +12.50",
+            "EN | What is the revised budget amount? | The revised budget amount is 12.50-18.75 USD. | 12.50-18.75",
+            "VI | Số tiền điều chỉnh là bao nhiêu? | Số tiền điều chỉnh là -12,50 đô la. | -12,50"
+    })
+    void exactAmountIncludesTheSignAndOriginalSourceOffsets(
+            SummaryLanguage language, String question, String content, String expected) {
+        RagMessage fact = addMessage(conversationId, senderId, 1, content);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, language));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).isEqualTo(expected);
+        assertThat(response.extraction().kind()).isEqualTo("EXACT_VALUE");
+        assertThat(response.extraction().sourceMessageId()).isEqualTo(fact.id());
+        assertThat(content.substring(response.extraction().startOffset(), response.extraction().endOffset()))
+                .isEqualTo(expected);
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
     @Test
     void vietnameseLocationCueDoesNotRequireTheAnswerToQuoteTheQuestion() {
         RagMessage fact = addMessage(conversationId, senderId, 1,
@@ -314,6 +478,501 @@ class AskServiceTest {
 
         assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
         assertThat(response.answer()).contains("north entrance");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "EN | Where, by any chance, is the Alder print room? | The Alder print room is beside the loading lift. | loading lift",
+            "VI | Bạn có nhớ phòng in chi nhánh An Hòa ở đâu không? | Phòng in chi nhánh An Hòa nằm cạnh quầy bảo vệ. | quầy bảo vệ"
+    })
+    void politeLocationQuestionCanReuseTheSameProtectedSubject(
+            SummaryLanguage language, String question, String statement, String expected) {
+        RagMessage fact = addMessage(conversationId, senderId, 1, statement);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, language));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains(expected);
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "EN | Where, by any chance, is the Alder print room? | The Alden print room is beside the loading lift.",
+            "VI | Bạn có nhớ phòng in chi nhánh An Hòa ở đâu không? | Phòng in chi nhánh An Hóa nằm cạnh quầy bảo vệ."
+    })
+    void politeLocationQuestionRejectsTheNearbySubject(SummaryLanguage language, String question, String wrong) {
+        setConsent(true);
+        addMessage(conversationId, senderId, 1, wrong);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, language));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.citations()).isEmpty();
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void politeLocationAnswerKeepsDistinctAccentedNamesWhenBothSourcesRank() {
+        RagMessage correct = addMessage(conversationId, senderId, 1,
+                "Phòng in chi nhánh An Hòa nằm cạnh quầy bảo vệ.");
+        addMessage(conversationId, senderId, 2, "Phòng in chi nhánh An Hóa nằm cạnh quầy lễ tân.");
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Bạn có nhớ phòng in chi nhánh An Hòa ở đâu không?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("quầy bảo vệ");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(correct.id());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "EN | Where, by any chance, is the Alder print room? | The Alder print room budget is approved.",
+            "VI | Bạn có nhớ phòng in chi nhánh An Hòa ở đâu không? | Phòng in chi nhánh An Hòa đã duyệt ngân sách.",
+            "EN | Where, by any chance, is the Alder print room? | The sign for the Alder print room is beside the loading lift.",
+            "VI | Bạn có nhớ phòng in chi nhánh An Hòa ở đâu không? | Biển chỉ dẫn cho phòng in chi nhánh An Hòa nằm cạnh quầy bảo vệ.",
+            "EN | Where, by any chance, is the Alder print room? | The Alder print room (in the renovated wing) is ready.",
+            "EN | Where, by any chance, is the Alder print room? | The Alder print room is beside the loading lift if maintenance approves.",
+            "EN | Where, by any chance, is the Alder print room? | The Alder print room is beside the loading lift or next to the lobby.",
+            "VI | Bạn có nhớ phòng in chi nhánh An Hòa ở đâu không? | Phòng in chi nhánh An Hòa nằm cạnh quầy bảo vệ hoặc đối diện nhà xe."
+    })
+    void politeLocationQuestionStillNeedsALocationStatement(SummaryLanguage language, String question, String text) {
+        addMessage(conversationId, senderId, 1, text);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, language));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "EN | Where, by any chance, is the Alder print room? | The Alder print room is beside the loading lift. | The Alder print room is near the west staircase.",
+            "VI | Bạn có nhớ phòng in chi nhánh An Hòa ở đâu không? | Phòng in chi nhánh An Hòa nằm cạnh quầy bảo vệ. | Phòng in chi nhánh An Hòa nằm đối diện nhà xe."
+    })
+    void politeLocationQuestionAbstainsWhenBothLocationsAreAsserted(
+            SummaryLanguage language, String question, String first, String second) {
+        addMessage(conversationId, senderId, 1, first);
+        addMessage(conversationId, senderId, 2, second);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, language));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "false | Mình đã mang túi cờ số bảy đi rồi.",
+            "true | Mình đã mang nó đi rồi.",
+            "true | Vị trí đó không còn đúng."
+    })
+    void currentLocationAbstainsAfterConfirmedRemoval(boolean directReply, String update) {
+        setConsent(true);
+        RagMessage initial = addMessage(conversationId, senderId, 1, "Túi cờ số bảy ở hộc dưới bàn trực.");
+        for (int sequence = 2; sequence < 40; sequence++) {
+            addMessage(conversationId, senderId, sequence, "Chuyến giao vật tư tiếp theo sẽ đến vào buổi chiều.");
+        }
+        addLocationUpdate(initial, update, directReply, false);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Túi cờ số bảy ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.answer()).isNull();
+        assertThat(response.citations()).isEmpty();
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "true | false | Cảm ơn, mình đã đọc thông báo trực.",
+            "true | false | Mình đã mang nó đi rồi à?",
+            "true | false | Mình đã dùng hộp y tế. Mình đã mang nó đi rồi.",
+            "false | false | Mình đã mang túi cờ số bảy dự phòng đi rồi.",
+            "true | true | Mình đã mang nó đi rồi."
+    })
+    void currentLocationKeepsItsSourceWhenNoEligibleRemovalIsEstablished(
+            boolean directReply, boolean optedOut, String update) {
+        RagMessage initial = addMessage(conversationId, senderId, 1, "Túi cờ số bảy ở hộc dưới bàn trực.");
+        addLocationUpdate(initial, update, directReply, optedOut);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Túi cờ số bảy ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("hộc dưới bàn trực");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(initial.id());
+    }
+
+    @Test
+    void earlierMessageEditedIntoRemovalAfterTheLocationInvalidatesIt() {
+        RagMessage location = addMessage(conversationId, senderId, 2, "Túi cờ số bảy ở hộc dưới bàn trực.");
+        index.add(new RagMessage(UUID.randomUUID(), conversationId, 1, senderId, "User",
+                "Mình đã mang túi cờ số bảy đi rồi.", location.createdAt().minusSeconds(1),
+                location.createdAt().plusSeconds(1), null));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Túi cờ số bảy ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @Test
+    void oldRemovalAndReplyToAnotherMessageDoNotWithdrawANewerLocation() {
+        addMessage(conversationId, senderId, 1, "Mình đã mang túi cờ số bảy đi rồi.");
+        RagMessage location = addMessage(conversationId, senderId, 2, "Túi cờ số bảy ở hộc dưới bàn trực.");
+        RagMessage other = addMessage(conversationId, senderId, 3, "Túi y tế ở góc cửa sổ.");
+        addLocationUpdate(other, "Mình đã mang nó đi rồi.", true, false);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Túi cờ số bảy ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(location.id());
+    }
+
+
+    @Test
+    void reconfirmedLocationCitesOnlyTheIndependentNewerMessage() {
+        setConsent(true);
+        RagMessage old = addMessage(conversationId, senderId, 1, "Túi cờ số bảy ở hộc dưới bàn trực.");
+        index.add(new RagMessage(UUID.randomUUID(), conversationId, 2, senderId, "User",
+                "Mình đã mang nó đi rồi. Chưa rõ chỗ cất mới.", old.createdAt().plusSeconds(1), null, old.id()));
+        RagMessage fresh = new RagMessage(UUID.randomUUID(), conversationId, 3, senderId, "User",
+                old.content(), old.createdAt().plusSeconds(2), null, null);
+        index.add(fresh);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Túi cờ số bảy ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fresh.id());
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+
+    @Test
+    void withdrawingTheLatestCopyDoesNotRestoreAnOlderDuplicateLocation() {
+        setConsent(true);
+        RagMessage first = addMessage(conversationId, senderId, 1, "Túi cờ số bảy ở hộc dưới bàn trực.");
+        RagMessage duplicate = new RagMessage(UUID.randomUUID(), conversationId, 2, senderId, "User",
+                first.content(), first.createdAt().plusSeconds(1), null, null);
+        index.add(duplicate);
+        addLocationUpdate(duplicate, "Mình đã mang nó đi rồi. Chưa rõ chỗ cất mới.", true, false);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Túi cờ số bảy ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.citations()).isEmpty();
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+
+    private void addLocationUpdate(RagMessage initial, String update, boolean directReply, boolean optedOut) {
+        UUID updateId = UUID.randomUUID();
+        index.add(new RagMessage(updateId, conversationId, 40, senderId, "User",
+                update, initial.createdAt().plusSeconds(39), null, directReply ? initial.id() : null));
+        if (optedOut) {
+            index.optOutMessage(updateId);
+        }
+    }
+
+
+    @Test
+    void extractiveLookupKeepsAdmittedEvidenceOutsideTheProviderContext() {
+        properties.getRetrieval().setMmrLimit(1);
+        properties.getRetrieval().setNeighborRadius(0);
+        String question = "What is the lighthouse gate code?";
+        RagMessage fact = addMessage(conversationId, senderId, 4,
+                "The lighthouse gate code is 3842. The delivery belongs to the maintenance team.");
+        addMessage(conversationId, senderId, 1, question);
+        addMessage(conversationId, senderId, 2, question);
+        addMessage(conversationId, senderId, 3, question);
+        addMessage(UUID.randomUUID(), senderId, 5, "The lighthouse gate code is 1234.");
+        setConsent(true);
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.abstain());
+
+        RetrievalResult ranked = retrieval.retrieve(conversationId, question, SummaryLanguage.EN, true, null, true);
+        assertThat(ranked.lookupCandidates()).contains(fact);
+        assertThat(ranked.messages()).doesNotContainKey(fact.id());
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("3842");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void vietnameseLookupCanAnswerBeyondTheFirstThreeRankedRows(boolean withAnswer) {
+        addMessage(conversationId, senderId, 1,
+                "Kho lưu trữ Sao Lam mở cửa trước khi tổ kỹ thuật kiểm tra thiết bị chiếu sáng khu hành lang à?");
+        addMessage(conversationId, senderId, 2,
+                "Kho lưu trữ Sao Lam mở cửa sau khi giám sát in phiếu vận chuyển cho xe hàng à?");
+        addMessage(conversationId, senderId, 3,
+                "Kho lưu trữ Sao Lam mở cửa cùng đợt nghiệm thu tủ hồ sơ bảo mật phải không?");
+        RagMessage fact = withAnswer ? addMessage(conversationId, senderId, 4,
+                "Kho lưu trữ Sao Lam mở cửa lúc 08:10. Tổ kỹ thuật kiểm tra thiết bị chiếu sáng khu hành lang. "
+                        + "Giám sát in phiếu vận chuyển cho xe hàng. Đợt nghiệm thu tủ hồ sơ bảo mật hoàn tất.") : null;
+        String question = "Kho lưu trữ Sao Lam mở cửa lúc mấy giờ?";
+        setConsent(true);
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.abstain());
+
+        RetrievalResult ranked = retrieval.retrieve(conversationId, question, SummaryLanguage.VI, true, null, true);
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.VI));
+
+        if (withAnswer) {
+            assertThat(ranked.ranked()).extracting(item -> item.message().seq()).containsExactly(3L, 1L, 2L, 4L);
+            assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+            assertThat(response.answer()).contains("08:10");
+            assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+        } else {
+            assertThat(ranked.isEmpty()).isTrue();
+            assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+            assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+            assertThat(response.citations()).isEmpty();
+        }
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(booleans = {true, false})
+    void similarEntityNamesCannotExhaustTheExactAnswerWindow(boolean withAnswer) {
+        String question = "What is the Cobalt archive room access code?";
+        addMessage(conversationId, senderId, 1, question + " The Cobalx archive room access code is 5111.");
+        addMessage(conversationId, senderId, 2, question + " The Cobalq archive room access code is 5211.");
+        addMessage(conversationId, senderId, 3, question + " The Coball archive room access code is 5311.");
+        RagMessage fact = withAnswer ? addMessage(conversationId, senderId, 4,
+                "The Cobalt archive room access code is 4936. Receiver Mina was notified after equipment "
+                        + "maintenance completed the door latch inspection, orange indicator wiring check and "
+                        + "power scheduler adjustment. Porters left the inventory logs, tags, extension cables, "
+                        + "labels and remaining paper copies in locked reception cabinets so the night shift "
+                        + "can resume work after the cleaning crew checks out.") : null;
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.EN));
+
+        if (withAnswer) {
+            assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+            assertThat(response.answer()).contains("4936");
+            assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+        } else {
+            assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+            assertThat(response.citations()).isEmpty();
+        }
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "The volunteer meeting is in the blue lounge if the venue manager approves.",
+            "If the venue manager approves, the volunteer meeting is in the blue lounge.",
+            "The volunteer meeting is in the blue lounge, pending approval from the venue manager.",
+            "The volunteer meeting is in the blue lounge; only if the venue manager approves.",
+            "The volunteer meeting is in the blue lounge; if the venue manager approves, that is where we will hold it."
+    })
+    void englishMeetingLocationRequiresUnconditionalEvidence(String pendingVenue) {
+        addMessage(conversationId, senderId, 1, pendingVenue);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Where is the volunteer meeting?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "The volunteer meeting is in the blue lounge.",
+            "The volunteer meeting is in the blue lounge. If the snacks arrive early, hand them to Lina."
+    })
+    void englishMeetingLocationWithIndependentConditionalLogisticsKeepsConfirmedVenue(String confirmedVenue) {
+        RagMessage fact = addMessage(conversationId, senderId, 1, confirmedVenue);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Where is the volunteer meeting?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("blue lounge");
+        assertThat(response.answer()).doesNotContain("snacks");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
+    @Test
+    void englishLocationCanReportTheProposalWhenExplicitlyAsked() {
+        RagMessage fact = addMessage(conversationId, senderId, 1,
+                "The proposed volunteer meeting is in the blue lounge if the venue manager approves.");
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Where is the proposed volunteer meeting?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("blue lounge if the venue manager approves");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
+    @Test
+    void englishLocationLookupAcceptsTheSameInflectionAsExtraction() {
+        RagMessage fact = addMessage(conversationId, senderId, 1,
+                "The pastry stall opens by the south entrance.");
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Where should the pastry stall open?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("south entrance");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
+    @Test
+    void englishLocationLookupDoesNotMatchAShortNearHomograph() {
+        addMessage(conversationId, senderId, 1, "The pastry stall oven is by the south entrance.");
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Where should the pastry stall open?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @Test
+    void englishPhoneLookupDoesNotPluralizeADistinctBranchName() {
+        addMessage(conversationId, senderId, 1, "The Pines branch phone number is +1 202 555 0117.");
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("What is the Pine branch phone number?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @Test
+    void englishOpeningLocationDoesNotPluralizeADistinctBranchName() {
+        addMessage(conversationId, senderId, 1, "The Pines branch opens by the south entrance.");
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Where should the Pine branch open?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @Test
+    void englishOpeningLocationKeepsSeparateBranchNamesWithBothSourcesPresent() {
+        RagMessage confirmed = addMessage(conversationId, senderId, 1,
+                "The Pine branch opens by the west entrance.");
+        addMessage(conversationId, senderId, 2, "The Pines branch opens by the south entrance.");
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Where should the Pine branch open?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("west entrance");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(confirmed.id());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "What time is the maintenance window? | The maintenance window starts at 21:45. | 21:45",
+            "When's the maintenance window? | The maintenance window starts at 21:45. | 21:45",
+            "When’s the maintenance window? | The maintenance window starts at 9:45 p.m. | 9:45 p.m.",
+            "What time is the maintenance window? | The maintenance window starts at 9 PM. | 9 PM",
+            "What time is the maintenance window? | The maintenance window is scheduled for 09:00 UTC. | 09:00 UTC",
+            "What time is the maintenance window? | The maintenance window starts at 09:00 and lasts 01:30. | 09:00"
+    })
+    void englishClockLookupCitesTheExplicitTime(String question, String content, String expected) {
+        RagMessage fact = addMessage(conversationId, senderId, 1, content);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains(expected);
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "The maintenance window was reviewed.",
+            "The maintenance window lasts 3 hours.",
+            "The maintenance window lasts 01:30.",
+            "The maintenance window length is 01:30.",
+            "The maintenance window takes about 01:30.",
+            "The maintenance window is 01:30 long.",
+            "The maintenance window requires an approval ratio of 1:10.",
+            "The maintenance window starts next Thursday.",
+            "The maintenance window starts at 35:80.",
+            "The maintenance window starts at 21:45 or 23:10.",
+            "The maintenance window starts at 09:00 UTC or 09:00 PST.",
+            "The maintenance window starts at 09:00−10:00."
+    })
+    void englishClockLookupRejectsAbsentOrAmbiguousTimes(String content) {
+        addMessage(conversationId, senderId, 1, content);
+        setConsent(true);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("What time is the maintenance window?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.citations()).isEmpty();
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void englishClockLookupUsesComparableTimesAcrossMessages() {
+        addMessage(conversationId, senderId, 1, "The maintenance window starts at 21:45.");
+        addMessage(conversationId, senderId, 2, "The maintenance window starts at 9:45 PM.");
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("What time is the maintenance window?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).containsAnyOf("21:45", "9:45 PM");
+        assertThat(response.citations()).hasSize(1);
+    }
+
+    @Test
+    void englishClockLookupRejectsConflictingTimesAcrossMessages() {
+        addMessage(conversationId, senderId, 1, "The maintenance window starts at 21:45.");
+        addMessage(conversationId, senderId, 2, "The maintenance window starts at 11:45 PM.");
+        setConsent(true);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("What time is the maintenance window?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.citations()).isEmpty();
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "What is the maintenance window run time? | The maintenance window run time is 3 hours. | 3 hours",
+            "What time zone is the maintenance window in? | The maintenance window time zone is UTC. | UTC"
+    })
+    void durationAndTimeZoneLookupsKeepTheTimeNoun(String question, String content, String expected) {
+        RagMessage fact = addMessage(conversationId, senderId, 1, content);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains(expected);
         assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
     }
 
@@ -371,6 +1030,55 @@ class AskServiceTest {
 
         assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
         assertThat(response.answer()).contains("has not been assigned").doesNotContain("24");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "EN | What is the loading dock code? | The loading dock code becomes available after the crew scans 274 cartons. | 274",
+            "VI | Mã mở tủ của phòng Sao Lam là gì? | Mã mở tủ của phòng Sao Lam sẽ được cấp khi đội kho nhận đủ 37 kiện. | 37"
+    })
+    void quantitiesInACodeUpdateAreNeverReturnedAsTheCode(
+            SummaryLanguage language, String question, String text, String unrelatedNumber) {
+        RagMessage fact = addMessage(conversationId, senderId, 1, text);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, language));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).isEqualTo(fact.content()).isNotEqualTo(unrelatedNumber);
+        assertThat(response.extraction().kind()).isEqualTo("EVIDENCE_SPAN");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
+    @ParameterizedTest
+    @CsvSource({"16.04", "007/31", "008:47", "0041", "07-041", "-0007"})
+    void exactIdentifierPreservesSeparatorsAndLeadingZeros(String code) {
+        RagMessage fact = addMessage(conversationId, senderId, 1,
+                "The service hatch code is " + code + ".");
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("What is the service hatch code?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).isEqualTo(code);
+        assertThat(response.extraction().kind()).isEqualTo("EXACT_VALUE");
+        assertThat(fact.content().substring(response.extraction().startOffset(), response.extraction().endOffset()))
+                .isEqualTo(code);
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {"41 or 57", "41 to 57", "41 (old), 57 (new)"})
+    void identifiersWithCompetingNumbersKeepTheirContext(String alternatives) {
+        RagMessage fact = addMessage(conversationId, senderId, 1,
+                "The service hatch code is " + alternatives + ".");
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("What is the service hatch code?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).isEqualTo(fact.content());
+        assertThat(response.extraction().kind()).isEqualTo("EVIDENCE_SPAN");
         assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
     }
 
@@ -1115,6 +1823,205 @@ class AskServiceTest {
     @Test
     void namedSpeakerDateLookupRequiresAnEventLabel() {
         assertThat(RagVietnameseDateLookup.parse("\u0301 là ngày nào?", SummaryLanguage.VI)).isNull();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "VI | Bạn vui lòng tìm giúp mình mã ra vào kho mẫu gốm Mai Đá ở cổng phía Bắc là gì? | Mã ra vào kho mẫu gốm Mai Đá ở cổng phía Bắc là 5726. | Mã ra vào kho mẫu gốm Mai Đá ở cổng phía Nam là 6643. | 5726",
+            "EN | Could you please tell me exactly what the access code for the Fern workshop service door is? | The Fern workshop service door access code is 4817. | The Fern workshop service elevator access code is 7382. | 4817",
+            "EN | Please explain exactly how many people the Garnet west visitor briefing room can seat? | The Garnet west visitor briefing room seats 36 people. | The Garnet west conference room seats 51 people. | 36",
+            "VI | Xin bạn vui lòng cho mình biết chính xác có bao nhiêu ghế ở khu trưng bày ảnh ngõ Đông? | Khu trưng bày ảnh ngõ Đông có 43 ghế. | Khu trưng bày ảnh ngõ Tây có 61 ghế. | 43"
+    })
+    void longNamedLookupsKeepTheRequestedSubjectAndSpeaker(
+            SummaryLanguage language, String question, String right, String wrong, String expected) {
+        String name = "Mira";
+        String prefix = language == SummaryLanguage.VI ? "Theo lời của " : "According to ";
+        String request = prefix + name + ", " + question;
+        addNamedMessage(conversationId, senderId, 1, name, wrong);
+        addNamedMessage(conversationId, UUID.randomUUID(), 2, "Alex", right);
+        setConsent(true);
+        when(llmAnswerService.answerSpeakerQuote(any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.abstain());
+
+        AskResponse withoutEvidence = service.ask(conversationId, userId, new AskRequest(request, language));
+
+        assertThat(withoutEvidence.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(withoutEvidence.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(withoutEvidence.citations()).isEmpty();
+        RagMessage fact = addNamedMessage(conversationId, senderId, 3, name, right);
+
+        AskResponse withEvidence = service.ask(conversationId, userId, new AskRequest(request, language));
+
+        assertThat(withEvidence.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(withEvidence.answer()).contains(expected);
+        assertThat(withEvidence.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+        verify(llmAnswerService, never()).answerSpeakerQuote(any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void aTailQualifierCannotBeDroppedFromAnUnattributedLookup() {
+        String question = "Mã ra vào kho mẫu gốm Mai Đá ở cổng phía Bắc là gì?";
+        addMessage(conversationId, senderId, 1, "Mã ra vào kho mẫu gốm Mai Đá ở cổng phía Nam là 6643.");
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "What time does the Maple workshop start? | The Maple workshop starts at 09:10 AM subject to staffing approval.",
+            "What time does the Maple workshop start? | The Maple workshop starts after the Lumen seminar ends at 8:30 AM.",
+            "What time does the Maple workshop start? | The Maple workshop starts before the Lumen seminar ends at 8:30 AM.",
+            "What time is the Lakeview equipment pickup cutoff? | The Lakeview equipment pickup cutoff is unset and the delivery deadline is 18:10.",
+            "When does the Maple workshop start? | The Maple workshop start time has not been confirmed.",
+            "When does the Maple workshop start? | The Maple workshop start time hasn't yet been confirmed.",
+            "When does the Maple workshop start? | The Maple workshop has no start time yet; the Lumen seminar starts at 8:30 AM."
+    })
+    void unresolvedEnglishTimeCannotSupplyAnAnswer(String question, String source) {
+        setConsent(true);
+        addMessage(conversationId, senderId, 1, source);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.citations()).isEmpty();
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "What time is the Lakeview equipment pickup cutoff? | The Lakeview equipment pickup cutoff is 16:30. | 16:30",
+            "What time does the Maple workshop start? | The Maple workshop starts at 09:10 AM after the opening remarks. | 09:10",
+            "When does the Maple workshop start? | The Maple workshop starts on Friday. | Friday"
+    })
+    void englishTimeLookupsAcceptTheConfirmedRequestedEvent(String question, String source, String expected) {
+        RagMessage fact = addMessage(conversationId, senderId, 1, source);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains(expected);
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', nullValues = "absent", value = {
+            "EN | How many people can the Marjoram reading hall hold? | The Marjoram reading hall has a capacity of 74 people. | 74",
+            "EN | What is the maximum capacity in people of the Marjoram reading hall? | The Marjoram reading hall capacity is up to 74 people. | 74",
+            "VI | Sảnh Muồng chứa được bao nhiêu người? | Sảnh Muồng có sức chứa tối đa 74 người. | 74",
+            "VI | Sức chứa tối đa của sảnh Muồng là bao nhiêu người? | Sảnh Muồng chứa được 74 người. | 74",
+            "EN | How many people can the Marjoram reading hall seat? | The Marjoram reading hall can seat 1,200 people. | 1,200",
+            "EN | How many people can the Marjoram reading hall seat? | The Marjoram reading hall can seat one hundred twenty people. | one hundred twenty",
+            "VI | Sảnh Muồng chứa được bao nhiêu người? | Sảnh Muồng có sức chứa tối đa 1.200 người. | 1.200",
+            "VI | Sảnh Muồng chứa được bao nhiêu người? | Sảnh Muồng chứa được bảy mươi lăm người. | bảy mươi lăm",
+            "EN | How many people can the Marjoram reading hall seat? | The Marjoram reading hall can seat 74 people if the permit is approved. | absent",
+            "EN | How many people can the Marjoram reading hall hold? | The Marjoram reading hall can hold 74 tables. | absent",
+            "EN | How many people can the Marjoram reading hall seat? | The Marjoram reading hall can seat one hundred or two hundred people. | absent",
+            "VI | Sảnh Muồng chứa được bao nhiêu người? | Sảnh Muồng chứa được khoảng bảy mươi lăm người. | absent",
+            "VI | Sảnh Muồng chứa được bao nhiêu người? | Sảnh Muồng không chứa được 74 người. Sảnh Mận chứa được 74 người. | absent",
+            "VI | Sảnh Muồng chứa được bao nhiêu người? | Sảnh Muồng đã đón 23 người dự buổi nói chuyện chiều qua. | absent"
+    })
+    void capacityLookupRequiresTheRequestedVenueAndPeopleCount(
+            SummaryLanguage language, String question, String source, String expected) {
+        RagMessage fact = addMessage(conversationId, senderId, 1, source);
+        setConsent(true);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, language));
+
+        if (expected == null) {
+            assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+            assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+            assertThat(response.citations()).isEmpty();
+        } else {
+            assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+            assertThat(response.answer()).contains(expected);
+            assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+        }
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(ints = {1998, 2034})
+    void presentCapacityDoesNotUseACountForASpecificYear(int year) {
+        String question = "How many people can the Cedar Annex hold now?";
+        addMessage(conversationId, senderId, 1, "The Cedar Annex can hold 740 people in " + year + ".");
+
+        AskResponse withoutCurrent = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.EN));
+
+        assertThat(withoutCurrent.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(withoutCurrent.citations()).isEmpty();
+
+        RagMessage current = addMessage(conversationId, senderId, 2, "The Cedar Annex can now hold 640 people.");
+        AskResponse withCurrent = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.EN));
+
+        assertThat(withCurrent.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(withCurrent.answer()).contains("640");
+        assertThat(withCurrent.citations()).extracting(RagCitation::messageId).containsExactly(current.id());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', value = {
+            "EN | Where is the defibrillator for locker 17 in building 4? | The defibrillator for locker 4 in building 17 is beside the south door. | The defibrillator for locker 17 in building 4 is beside the west reception desk. | west reception",
+            "EN | How many tables are in classroom 17? | Classroom 18 has 24 tables. | Classroom 17 has 14 tables. | 14 tables",
+            "VI | Máy đo ẩm ở phòng 17 tầng 4 đặt ở đâu? | Máy đo ẩm ở phòng 4 tầng 17 đặt cạnh cổng phía nam. | Máy đo ẩm ở phòng 17 tầng 4 đặt cạnh bàn lễ tân. | bàn lễ tân"
+    })
+    void numberedLookupsKeepEachLabelAttachedToItsOwnNumber(
+            SummaryLanguage language, String question, String wrong, String right, String expected) {
+        setConsent(true);
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.abstain());
+        addMessage(conversationId, senderId, 1, wrong);
+
+        AskResponse absent = service.ask(conversationId, userId, new AskRequest(question, language));
+
+        assertThat(absent.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(absent.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(absent.citations()).isEmpty();
+        RagMessage fact = addMessage(conversationId, senderId, 2, right);
+
+        AskResponse present = service.ask(conversationId, userId, new AskRequest(question, language));
+
+        assertThat(present.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(present.answer()).contains(expected);
+        assertThat(present.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {
+            "The defibrillator for locker 18 is beside the south desk; locker 17 was just painted.",
+            "The defibrillator for locker 17A is beside the south desk.",
+            "The defibrillator for locker 17-18 is beside the south desk.",
+            "The defibrillator for locker 17-A is beside the south desk."
+    })
+    void adjoiningNumbersOrSeparateClausesAreNotEvidenceForTheRequestedLocker(String source) {
+        addMessage(conversationId, senderId, 1, source);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Where is the defibrillator for locker 17?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.citations()).isEmpty();
+    }
+
+    @Test
+    void returnsOnlyTheClauseForTheRequestedNumberWhenTwoLocationsAreStated() {
+        String text = "The defibrillator for locker 18 is beside the south desk, "
+                + "but the defibrillator for locker 17 is beside the west desk.";
+        RagMessage fact = addMessage(conversationId, senderId, 1, text);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Where is the defibrillator for locker 17?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("west desk").doesNotContain("south desk");
+        assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
+        assertThat(text.substring(response.extraction().startOffset(), response.extraction().endOffset()))
+                .isEqualTo(response.answer());
     }
 
     @Test

@@ -7,19 +7,30 @@ const mediaId = '5b5317e1-d3e3-4c08-8c01-18aa369a813a';
 const url = `/api/v1/feed/videos/${mediaId}`;
 const clip = { id: postId, author: { displayName: 'QA Author' }, body: 'QA caption', video: { durationMs: 1000, mimeType: 'video/mp4', url } };
 
-function viewer(loadNextPage, readClip = () => clip) {
+function viewer(loadNextPage, readClip = () => clip, launcher = 'shorts-button', navigator = {}, fixtures = {}) {
   const elements = new Map();
+  const document = { getElementById, activeElement: null };
   function getElementById(id) {
     if (!elements.has(id)) {
+      const attributes = new Map();
       elements.set(id, Object.assign(new EventTarget(), {
-        setAttribute() {}, focus() {}, showModal() { this.open = true; }, close() { this.open = false; },
+        id,
+        setAttribute(name, value) { attributes.set(name, value); },
+        getAttribute(name) { return attributes.get(name) ?? null; },
+        focus() { if (!this.hidden) document.activeElement = this; },
+        showModal() { this.open = true; }, close() { this.open = false; },
       }));
     }
     return elements.get(id);
   }
   const control = (name) => getElementById(`shorts-${name}`);
+  Object.assign(control('link'), {
+    select() { this.focus(); this.selectedText = this.value; },
+  });
   const requests = [];
   const revoked = [];
+  const created = [];
+  const originalPosts = [];
   const player = Object.assign(control('player'), {
     currentTime: 0,
     removeAttribute() { this.src = ''; },
@@ -28,31 +39,396 @@ function viewer(loadNextPage, readClip = () => clip) {
     async play() {},
   });
   const module = initShortVideos({
-    document: { getElementById },
+    document,
     window: {
-      location: { pathname: '/social/' },
-      URL: { createObjectURL: () => 'blob:qa-clip', revokeObjectURL: (value) => revoked.push(value) },
+      location: { pathname: fixtures.pathname ?? '/social/' },
+      navigator,
+      URL: {
+        createObjectURL() {
+          const value = created.length === 0 ? 'blob:qa-clip' : `blob:qa-clip-${created.length + 1}`;
+          created.push(value);
+          return value;
+        },
+        revokeObjectURL: (value) => revoked.push(value),
+      },
     },
     client: {
-      async request(path) {
+      async request(path, { signal } = {}) {
         requests.push(path);
         if (path === `/posts/${postId}`) return readClip();
         if (path === `/videos/${mediaId}`) return new Blob(['clip'], { type: 'video/mp4' });
+        if (fixtures.routes?.has(path)) return fixtures.routes.get(path)(signal);
         const cursor = new URL(path, 'https://example.test').searchParams.get('cursor');
         if (cursor) return loadNextPage(cursor);
-        return { items: [clip], nextCursor: 'page-2' };
+        return fixtures.firstPage ?? { items: [clip], nextCursor: 'page-2' };
       },
     },
-    beforeOpen() {}, openOriginal() {}, onError() {},
+    beforeOpen() {}, openOriginal: (id) => originalPosts.push(id), onError() {},
   });
   module.setLanguage('en');
   module.setEnabled(true);
   const click = (name) => control(name).dispatchEvent(new Event('click'));
-  click('button');
-  return { click, control, player, requests, revoked };
+  getElementById(launcher).dispatchEvent(new Event('click'));
+  return { click, control, player, requests, created, revoked, originalPosts, module, focusedId: () => document.activeElement?.id };
 }
 
 const flush = () => new Promise((resolve) => setImmediate(resolve));
+
+const secondId = '22222222-2222-2222-2222-222222222222';
+const secondMedia = 'aaaaaaaa-2222-2222-2222-222222222222';
+const thirdId = '33333333-3333-3333-3333-333333333333';
+const thirdMedia = 'aaaaaaaa-3333-3333-3333-333333333333';
+const second = {
+  ...clip, id: secondId, body: 'Second caption',
+  video: { ...clip.video, url: `/api/v1/feed/videos/${secondMedia}` },
+};
+const third = {
+  ...clip, id: thirdId, body: 'Third caption',
+  video: { ...clip.video, url: `/api/v1/feed/videos/${thirdMedia}` },
+};
+const mp4 = () => new Blob(['clip'], { type: 'video/mp4' });
+
+function swipeUp(stage) {
+  const start = { identifier: 0, clientX: 40, clientY: 180 };
+  stage.dispatchEvent(Object.assign(new Event('touchstart'), { touches: [start] }));
+  stage.dispatchEvent(Object.assign(new Event('touchend'), {
+    touches: [], changedTouches: [{ ...start, clientY: 100 }],
+  }));
+}
+
+test('a feed clip fetches fresh media during the detail request without attaching it early', async () => {
+  let finishDetail;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => new Promise((resolve) => { finishDetail = resolve; })],
+      [`/videos/${secondMedia}`, () => mp4()],
+    ]),
+  });
+  await flush();
+  assert.equal(h.requests.includes(`/videos/${secondMedia}`), false);
+
+  swipeUp(h.control('stage'));
+  await flush();
+  assert.equal(h.requests.filter((path) => path === `/posts/${secondId}`).length, 1);
+  assert.equal(h.requests.filter((path) => path === `/videos/${secondMedia}`).length, 1);
+  assert.equal(h.control('caption').textContent, clip.body);
+  assert.deepEqual(h.created, ['blob:qa-clip']);
+
+  finishDetail({ ...second, body: 'Fresh caption' });
+  await flush();
+  assert.equal(h.control('caption').textContent, 'Fresh caption');
+  assert.equal(h.requests.filter((path) => path === `/videos/${secondMedia}`).length, 1);
+  assert.deepEqual(h.created, ['blob:qa-clip', 'blob:qa-clip-2']);
+});
+
+test('a stale media hint is aborted and only the current post media can be attached', async () => {
+  let hintSignal;
+  let resolveHint;
+  let finishDetail;
+  let finishCurrent;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => new Promise((resolve) => { finishDetail = resolve; })],
+      [`/videos/${secondMedia}`, (signal) => new Promise((resolve) => {
+        hintSignal = signal;
+        resolveHint = resolve;
+      })],
+      [`/videos/${thirdMedia}`, () => new Promise((resolve) => { finishCurrent = resolve; })],
+    ]),
+  });
+  await flush();
+  swipeUp(h.control('stage'));
+  await flush();
+  assert.equal(hintSignal?.aborted, false);
+  assert.equal(h.requests.includes(`/videos/${thirdMedia}`), false);
+
+  finishDetail({ ...second, video: third.video });
+  await flush();
+  assert.equal(hintSignal.aborted, true);
+  assert.equal(h.requests.filter((path) => path === `/videos/${thirdMedia}`).length, 1);
+  resolveHint(mp4());
+  await flush();
+  assert.equal(h.control('caption').textContent, clip.body);
+  assert.deepEqual(h.created, ['blob:qa-clip']);
+
+  finishCurrent(mp4());
+  await flush();
+  assert.equal(h.control('caption').textContent, second.body);
+  assert.deepEqual(h.created, ['blob:qa-clip', 'blob:qa-clip-2']);
+});
+
+test('fresh post denial discards an already downloaded hint without creating another object URL', async () => {
+  let rejectDetail;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => new Promise((_resolve, reject) => { rejectDetail = reject; })],
+      [`/videos/${secondMedia}`, () => mp4()],
+    ]),
+  });
+  await flush();
+  swipeUp(h.control('stage'));
+  await flush();
+  assert.equal(h.requests.filter((path) => path === `/videos/${secondMedia}`).length, 1);
+  assert.deepEqual(h.created, ['blob:qa-clip']);
+  rejectDetail(Object.assign(new Error('not visible'), { status: 403 }));
+  await flush();
+  assert.equal(h.player.hidden, true);
+  assert.equal(h.control('caption').textContent, '');
+  assert.deepEqual(h.created, ['blob:qa-clip']);
+  assert.deepEqual(h.revoked, ['blob:qa-clip']);
+});
+
+test('fresh media denial prevents playback even when the current post confirms the same path', async () => {
+  let finishDetail;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => new Promise((resolve) => { finishDetail = resolve; })],
+      [`/videos/${secondMedia}`, () => {
+        throw Object.assign(new Error('not visible'), { status: 404 });
+      }],
+    ]),
+  });
+  await flush();
+  swipeUp(h.control('stage'));
+  await flush();
+  assert.equal(h.control('caption').textContent, clip.body);
+  assert.deepEqual(h.created, ['blob:qa-clip']);
+
+  finishDetail(second);
+  await flush();
+  assert.equal(h.player.hidden, true);
+  assert.equal(h.control('caption').textContent, '');
+  assert.deepEqual(h.created, ['blob:qa-clip']);
+  assert.deepEqual(h.revoked, ['blob:qa-clip']);
+});
+
+test('logout during navigation aborts both fresh requests and drops late responses', async () => {
+  let finishDetail;
+  let finishMedia;
+  let detailSignal;
+  let mediaSignal;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, (signal) => new Promise((resolve) => { detailSignal = signal; finishDetail = resolve; })],
+      [`/videos/${secondMedia}`, (signal) => new Promise((resolve) => { mediaSignal = signal; finishMedia = resolve; })],
+    ]),
+  });
+  await flush();
+  swipeUp(h.control('stage'));
+  await flush();
+  assert.equal(detailSignal?.aborted, false);
+  assert.equal(mediaSignal?.aborted, false);
+  h.module.setEnabled(false);
+  assert.equal(detailSignal.aborted, true);
+  assert.equal(mediaSignal.aborted, true);
+  finishDetail(second);
+  finishMedia(mp4());
+  await flush();
+  assert.equal(h.control('dialog').open, false);
+  assert.deepEqual(h.created, ['blob:qa-clip']);
+  assert.deepEqual(h.revoked, ['blob:qa-clip']);
+});
+
+test('direct clips without a feed hint request video only after fresh detail', async () => {
+  let finishDetail;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    pathname: `/social/clip/${secondId}`,
+    routes: new Map([
+      [`/posts/${secondId}`, () => new Promise((resolve) => { finishDetail = resolve; })],
+      [`/videos/${secondMedia}`, () => mp4()],
+    ]),
+  });
+  await flush();
+  assert.deepEqual(h.requests, [`/posts/${secondId}`]);
+  assert.deepEqual(h.created, []);
+  finishDetail(second);
+  await flush();
+  assert.deepEqual(h.requests, [`/posts/${secondId}`, `/videos/${secondMedia}`]);
+  assert.equal(h.control('caption').textContent, second.body);
+});
+
+test('a delayed detail and media fetch keep the previous frame and caption until the new clip is ready', async () => {
+  let finishDetail;
+  let finishMedia;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => new Promise((resolve) => { finishDetail = resolve; })],
+      [`/videos/${secondMedia}`, () => new Promise((resolve) => { finishMedia = resolve; })],
+    ]),
+  });
+  await flush();
+  h.player.currentTime = 0.6;
+  h.control('details').scrollTop = 28;
+
+  h.click('next');
+  assert.equal(h.player.hidden, false);
+  assert.equal(h.player.src, 'blob:qa-clip');
+  assert.equal(h.player.currentTime, 0.6);
+  assert.equal(h.control('caption').textContent, clip.body);
+  assert.equal(h.control('details').scrollTop, 28);
+  assert.equal(h.control('stage').getAttribute('aria-busy'), 'true');
+  assert.equal(h.control('status').textContent, 'Loading video…');
+  assert.equal(h.control('share').disabled, true);
+  assert.equal(h.control('original').disabled, true);
+  assert.deepEqual(h.revoked, []);
+
+  finishDetail(second);
+  await flush();
+  assert.equal(h.player.src, 'blob:qa-clip');
+  assert.equal(h.control('caption').textContent, clip.body);
+  assert.deepEqual(h.created, ['blob:qa-clip']);
+
+  finishMedia(mp4());
+  await flush();
+  assert.equal(h.player.src, 'blob:qa-clip-2');
+  assert.equal(h.control('caption').textContent, second.body);
+  assert.equal(h.control('details').scrollTop, 0);
+  assert.equal(h.control('stage').getAttribute('aria-busy'), 'false');
+  assert.equal(h.control('status').textContent, '');
+  assert.deepEqual(h.revoked, ['blob:qa-clip']);
+
+  h.click('original');
+  assert.deepEqual(h.originalPosts, [secondId]);
+  assert.deepEqual(h.revoked, ['blob:qa-clip', 'blob:qa-clip-2']);
+});
+
+test('fast swipes queue one extra step after the pending clip resolves', async () => {
+  let finishSecond;
+  let finishThird;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second, third], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => second],
+      [`/videos/${secondMedia}`, () => new Promise((resolve) => { finishSecond = resolve; })],
+      [`/posts/${thirdId}`, () => third],
+      [`/videos/${thirdMedia}`, () => new Promise((resolve) => { finishThird = resolve; })],
+    ]),
+  });
+  await flush();
+  for (let i = 0; i < 4; i += 1) swipeUp(h.control('stage'));
+  await flush();
+  assert.equal(h.requests.filter((path) => path === `/posts/${secondId}`).length, 1);
+  assert.equal(h.requests.includes(`/posts/${thirdId}`), false);
+
+  finishSecond(mp4());
+  await flush();
+  assert.equal(h.control('caption').textContent, second.body);
+  assert.equal(h.requests.filter((path) => path === `/posts/${thirdId}`).length, 1);
+  finishThird(mp4());
+  await flush();
+  assert.equal(h.control('caption').textContent, third.body);
+  assert.equal(h.control('stage').getAttribute('aria-busy'), 'false');
+  assert.deepEqual(h.revoked, ['blob:qa-clip', 'blob:qa-clip-2']);
+});
+
+test('closing while the next clip loads aborts it and releases only the visible object URL', async () => {
+  let finishMedia;
+  let abortedSignal;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second, third], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => second],
+      [`/videos/${secondMedia}`, (signal) => new Promise((resolve) => {
+        abortedSignal = signal;
+        finishMedia = resolve;
+      })],
+    ]),
+  });
+  await flush();
+  swipeUp(h.control('stage'));
+  swipeUp(h.control('stage'));
+  await flush();
+  assert.deepEqual(h.revoked, []);
+  h.click('close');
+  assert.equal(abortedSignal.aborted, true);
+  assert.deepEqual(h.revoked, ['blob:qa-clip']);
+  h.click('button');
+  await flush();
+  finishMedia(mp4());
+  await flush();
+  assert.equal(h.control('caption').textContent, clip.body);
+  assert.equal(h.player.src, 'blob:qa-clip-2');
+  assert.equal(h.requests.includes(`/posts/${thirdId}`), false);
+  assert.deepEqual(h.created, ['blob:qa-clip', 'blob:qa-clip-2']);
+  h.click('close');
+  assert.deepEqual(h.revoked, ['blob:qa-clip', 'blob:qa-clip-2']);
+});
+
+test('a failed replacement keeps the visible clip with a retry and discards its queued swipe', async () => {
+  let rejectMedia;
+  let attempts = 0;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second, third], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => second],
+      [`/videos/${secondMedia}`, () => ++attempts === 1
+        ? new Promise((_resolve, reject) => { rejectMedia = reject; }) : mp4()],
+    ]),
+  });
+  await flush();
+  swipeUp(h.control('stage'));
+  swipeUp(h.control('stage'));
+  await flush();
+  rejectMedia(Object.assign(new Error('temporarily unavailable'), { status: 503 }));
+  await flush();
+  assert.equal(h.player.src, 'blob:qa-clip');
+  assert.equal(h.control('caption').textContent, clip.body);
+  assert.equal(h.control('retry').hidden, false);
+  assert.equal(h.control('share').disabled, false);
+  assert.equal(h.control('stage').getAttribute('aria-busy'), 'false');
+  assert.deepEqual(h.revoked, []);
+
+  h.click('retry');
+  await flush();
+  assert.equal(h.control('caption').textContent, second.body);
+  assert.equal(h.control('retry').hidden, true);
+  assert.equal(h.requests.includes(`/posts/${thirdId}`), false);
+  assert.deepEqual(h.revoked, ['blob:qa-clip']);
+});
+
+test('an authorization error while loading a replacement clears the visible clip and actions', async () => {
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second], nextCursor: null },
+    routes: new Map([[`/posts/${secondId}`, () => {
+      throw Object.assign(new Error('unavailable'), { status: 403 });
+    }]]),
+  });
+  await flush();
+  h.click('next');
+  await flush();
+  assert.equal(h.player.hidden, true);
+  assert.equal(h.control('caption').textContent, '');
+  assert.equal(h.control('share').disabled, true);
+  assert.equal(h.control('original').disabled, true);
+  assert.equal(h.control('retry').hidden, true);
+  assert.deepEqual(h.revoked, ['blob:qa-clip']);
+});
+
+test('closing Shorts returns focus to its visible launcher', async () => {
+  const emptyPage = () => ({ items: [], nextCursor: null });
+  const header = viewer(emptyPage, undefined, 'nav-tab-shorts');
+  await flush();
+  assert.equal(header.control('dialog').open, true);
+  header.control('dialog').dispatchEvent(new Event('cancel', { cancelable: true }));
+  assert.equal(header.focusedId(), 'nav-tab-shorts');
+
+  const feed = viewer(emptyPage);
+  await flush();
+  feed.click('close');
+  assert.equal(feed.focusedId(), 'shorts-button');
+
+  const hiddenFeed = viewer(emptyPage);
+  await flush();
+  hiddenFeed.control('button').hidden = true;
+  hiddenFeed.click('close');
+  assert.equal(hiddenFeed.focusedId(), 'nav-tab-shorts');
+});
 
 test('a clip share uses the owned HTTPS path and an exact post identifier', () => {
   assert.equal(clipShareUrl(postId.toUpperCase()), `https://nexachat.io.vn/social/clip/${postId}`);
@@ -65,6 +441,72 @@ test('a clip share uses the owned HTTPS path and an exact post identifier', () =
     assert.equal(clipShareUrl(path), null);
   }
   assert.equal(clipShareUrl([postId]), null);
+});
+
+test('keyboard Share focuses and selects the manual link when OS APIs cannot share', async () => {
+  const unavailable = async () => { throw new DOMException('Unavailable', 'NotAllowedError'); };
+  for (const navigator of [{}, { clipboard: { writeText: unavailable } }, { share: unavailable }]) {
+    const h = viewer(() => ({ items: [] }), undefined, undefined, navigator);
+    await flush();
+    h.control('share').focus();
+    h.click('share');
+    await flush();
+
+    assert.equal(h.control('link').hidden, false);
+    assert.equal(h.focusedId(), 'shorts-link');
+    assert.equal(h.control('link').selectedText, clipShareUrl(postId));
+  }
+});
+
+test('a late share failure preserves focus after the user tabs away', async () => {
+  let rejectShare;
+  const h = viewer(() => ({ items: [] }), undefined, undefined, {
+    share: () => new Promise((_resolve, reject) => { rejectShare = reject; }),
+  });
+  await flush();
+  h.control('share').focus();
+  h.click('share');
+  h.control('original').focus();
+  rejectShare(new DOMException('Unavailable', 'NotAllowedError'));
+  await flush();
+
+  assert.equal(h.focusedId(), 'shorts-original');
+  assert.equal(h.control('link').hidden, false);
+  assert.equal(h.control('link').value, clipShareUrl(postId));
+  assert.equal(h.control('link').selectedText, undefined);
+});
+
+test('a late share failure cannot reveal a link after closing and reopening the same clip', async () => {
+  let rejectCopy;
+  const h = viewer(() => ({ items: [] }), undefined, undefined, {
+    clipboard: { writeText: () => new Promise((_resolve, reject) => { rejectCopy = reject; }) },
+  });
+  await flush();
+  h.control('share').focus();
+  h.click('share');
+  h.click('close');
+  h.click('button');
+  await flush();
+  assert.equal(h.control('caption').textContent, clip.body);
+  rejectCopy(new DOMException('Unavailable', 'NotAllowedError'));
+  await flush();
+
+  assert.equal(h.focusedId(), 'shorts-close');
+  assert.equal(h.control('link').hidden, true);
+  assert.equal(h.control('link').value, '');
+});
+
+test('cancelling native Share keeps focus on Share and leaves the manual link hidden', async () => {
+  const h = viewer(() => ({ items: [] }), undefined, undefined, {
+    share: async () => { throw new DOMException('Cancelled', 'AbortError'); },
+  });
+  await flush();
+  h.control('share').focus();
+  h.click('share');
+  await flush();
+
+  assert.equal(h.focusedId(), 'shorts-share');
+  assert.equal(h.control('link').hidden, true);
 });
 
 test('a visible clip requires server-verified MP4 duration and an authorized media route', () => {

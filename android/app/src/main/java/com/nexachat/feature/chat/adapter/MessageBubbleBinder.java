@@ -25,6 +25,8 @@ import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.ColorUtils;
+import androidx.core.view.ViewCompat;
+import androidx.core.view.accessibility.AccessibilityNodeInfoCompat.AccessibilityActionCompat;
 import androidx.core.widget.TextViewCompat;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.lifecycle.ViewModelStoreOwner;
@@ -494,6 +496,7 @@ public final class MessageBubbleBinder {
     }
 
     private void wireGestures(View root, ChatMessage message) {
+        ViewCompat.removeAccessibilityAction(root, AccessibilityActionCompat.ACTION_LONG_CLICK.getId());
         if (MessageViewTypeMapper.isSystemMessage(message)) {
             root.setOnLongClickListener(null);
             root.setOnClickListener(null);
@@ -503,7 +506,7 @@ public final class MessageBubbleBinder {
         }
         boolean tombstone = MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs());
         boolean retry = ChatBubbleRules.isRetryAffordanceVisible(
-                message.getStatus(), pausedFailReasonRes != 0);
+                message, pausedFailReasonRes != 0);
         root.setOnLongClickListener(v -> {
             if (!tombstone && actionListener != null) {
                 actionListener.onMessageLongPress(message.getId());
@@ -511,6 +514,11 @@ public final class MessageBubbleBinder {
             }
             return false;
         });
+        if (actionListener != null && ChatBubbleRules.canDiscardRejectedAttachment(message)) {
+            ViewCompat.replaceAccessibilityAction(root, AccessibilityActionCompat.ACTION_LONG_CLICK,
+                    root.getResources().getString(R.string.action_unsent_attachment_options),
+                    (view, arguments) -> view.performLongClick());
+        }
         root.setOnClickListener(v -> {
             if (actionListener == null) {
                 return;
@@ -1340,9 +1348,7 @@ public final class MessageBubbleBinder {
         if (message.getStatus() == DeliveryStatus.FAILED) {
             if (deliveryText != null) {
                 deliveryText.setVisibility(View.VISIBLE);
-                deliveryText.setText(ChatBubbleRules.failedRowLabelRes(
-                        message.getStatus(), message.isPausedRefusal(),
-                        pausedFailReasonRes));
+                deliveryText.setText(ChatBubbleRules.failedRowLabelRes(message, pausedFailReasonRes));
                 deliveryText.setTextColor(
                         ContextCompat.getColor(root.getContext(), R.color.colorError)
                 );

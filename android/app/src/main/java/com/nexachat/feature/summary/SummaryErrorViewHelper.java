@@ -19,20 +19,10 @@ public final class SummaryErrorViewHelper {
     public static void bind(
             @NonNull View root,
             @Nullable SummaryError error,
-            @NonNull Runnable onRetry
-    ) {
-        bind(root, error, onRetry, null);
-    }
-
-    /**
-     * Binds an error; when {@code onChangeScope} is provided for a TOO_FEW error the action
-     * button returns the user to the scope chips instead of retrying the same short scope.
-     */
-    public static void bind(
-            @NonNull View root,
-            @Nullable SummaryError error,
+            long retryWaitMillis,
+            boolean waitFinished,
             @NonNull Runnable onRetry,
-            @Nullable Runnable onChangeScope
+            @NonNull Runnable onChangeScope
     ) {
         SummaryError resolved = error == null ? SummaryError.UNKNOWN : error;
         ImageView icon = root.findViewById(R.id.summaryErrorIcon);
@@ -50,7 +40,7 @@ public final class SummaryErrorViewHelper {
                 iconRes = R.drawable.ic_chat_bubble_outline;
                 titleRes = R.string.summary_error_too_few;
                 descRes = R.string.summary_error_too_few_desc;
-                showRetry = onChangeScope != null;
+                showRetry = true;
                 iconTintAttr = com.google.android.material.R.attr.colorOnSurfaceVariant;
                 break;
             case RATE_LIMITED:
@@ -66,6 +56,13 @@ public final class SummaryErrorViewHelper {
                 descRes = null;
                 showRetry = false;
                 iconTintAttr = com.google.android.material.R.attr.colorError;
+                break;
+            case CONSENT_CHANGED:
+                iconRes = R.drawable.ic_lock;
+                titleRes = R.string.summary_error_consent_changed;
+                descRes = R.string.summary_error_consent_changed_desc;
+                showRetry = true;
+                iconTintAttr = com.google.android.material.R.attr.colorOnSurfaceVariant;
                 break;
             case E2EE_UNAVAILABLE:
                 iconRes = R.drawable.ic_lock;
@@ -107,8 +104,18 @@ public final class SummaryErrorViewHelper {
             title.setText(titleRes);
         }
         if (desc != null) {
-            if (descRes != null) {
-                desc.setText(descRes);
+            if (resolved == SummaryError.RATE_LIMITED && retryWaitMillis > 0) {
+                int seconds = (int) ((retryWaitMillis + 999) / 1000);
+                int minutes = (int) ((retryWaitMillis + 59_999) / 60_000);
+                desc.setText(seconds <= 60
+                        ? root.getResources().getQuantityString(
+                                R.plurals.summary_error_retry_seconds, seconds, seconds)
+                        : root.getResources().getQuantityString(
+                                R.plurals.summary_error_retry_minutes, minutes, minutes));
+                desc.setVisibility(View.VISIBLE);
+            } else if (descRes != null) {
+                desc.setText(resolved == SummaryError.RATE_LIMITED && waitFinished
+                        ? R.string.summary_error_retry_ready : descRes);
                 desc.setVisibility(View.VISIBLE);
             } else {
                 desc.setVisibility(View.GONE);
@@ -118,7 +125,8 @@ public final class SummaryErrorViewHelper {
             com.google.android.material.button.MaterialButton retryButton =
                     (com.google.android.material.button.MaterialButton) retry;
             retryButton.setVisibility(showRetry ? View.VISIBLE : View.GONE);
-            boolean changeScope = resolved == SummaryError.TOO_FEW && onChangeScope != null;
+            retryButton.setEnabled(showRetry && retryWaitMillis == 0);
+            boolean changeScope = resolved == SummaryError.TOO_FEW;
             retryButton.setText(changeScope
                     ? R.string.summary_action_change_scope
                     : R.string.summary_action_retry);

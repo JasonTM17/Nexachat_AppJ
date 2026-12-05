@@ -103,7 +103,7 @@ describe('SystemPage', () => {
         : Promise.reject(new ApiException(500, 'X', 'boom')),
     );
     renderPage();
-    expect(await screen.findByRole('alert')).toHaveTextContent('Server error 500. Try again.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
     apiMock.mockImplementation((path: string) =>
       Promise.resolve(path === RAG_PATH ? ragStats() : health()),
     );

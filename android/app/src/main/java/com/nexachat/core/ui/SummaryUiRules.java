@@ -1,6 +1,7 @@
 package com.nexachat.core.ui;
 
 import com.nexachat.summary.CitationResolver;
+import com.nexachat.summary.SummaryError;
 import com.nexachat.summary.SummaryResponse;
 import com.nexachat.summary.SummaryScope;
 import com.nexachat.summary.SummaryUiState;
@@ -109,18 +110,26 @@ public final class SummaryUiRules {
 
     public static FooterButtonState footerButtonState(
             boolean loading,
-            boolean error,
+            SummaryError error,
+            boolean waitingToRetry,
             SummaryUiState.Status status,
             SummaryResponse summary
     ) {
         if (loading) {
             return new FooterButtonState(false, false, false);
         }
-        if (error) {
-            return new FooterButtonState(true, false, false);
+        if (error != null) {
+            boolean regenerate = !waitingToRetry && canRetry(error);
+            return new FooterButtonState(regenerate, false, false);
         }
         boolean canAct = canShareOrCopy(status, summary);
-        return new FooterButtonState(true, canAct, canAct);
+        return new FooterButtonState(!waitingToRetry, canAct, canAct);
+    }
+
+    public static boolean canRetry(SummaryError error) {
+        return error == SummaryError.RATE_LIMITED
+                || error == SummaryError.NETWORK
+                || error == SummaryError.UNKNOWN;
     }
 
     /**

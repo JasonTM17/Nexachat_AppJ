@@ -133,6 +133,59 @@ public final class ForgotPasswordViewModelTest {
     }
 
     @Test
+    public void acceptedResendClearsOnlyThePreviousCodeAndReturnsUserToCodeEntry() {
+        when(repository.requestResetCode(anyString()))
+                .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));
+        List<ForgotPasswordViewModel.Event> events = observeEvents();
+        fillResetForm();
+
+        viewModel.resendCode();
+
+        ForgotPasswordViewModel.UiState state = viewModel.getUiState().getValue();
+        assertEquals("", state.getOtp());
+        assertEquals("newpass12", state.getNewPassword());
+        assertEquals("newpass12", state.getConfirmPassword());
+        assertFalse(state.isCodeError());
+        assertEquals(ForgotPasswordViewModel.RESEND_COOLDOWN_SECONDS, state.getResendSecondsRemaining());
+        assertEquals(List.of(ForgotPasswordViewModel.Event.CodeSent,
+                ForgotPasswordViewModel.Event.CodeSent), events);
+        verify(repository, times(2)).requestResetCode("+84912345678");
+        viewModel.submitReset();
+        verify(repository, never()).confirmReset(anyString(), anyString(), anyString());
+    }
+
+    @Test
+    public void failedResendKeepsThePreviousCodeAndShowsItsOwnError() {
+        ApiError failure = new ApiError.Network("fixture");
+        when(repository.requestResetCode(anyString()))
+                .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)))
+                .thenReturn(Single.just(Result.failure(failure)));
+        List<ForgotPasswordViewModel.Event> events = observeEvents();
+        fillResetForm();
+
+        viewModel.resendCode();
+
+        ForgotPasswordViewModel.UiState state = viewModel.getUiState().getValue();
+        assertEquals("123456", state.getOtp());
+        assertEquals("newpass12", state.getNewPassword());
+        assertEquals("newpass12", state.getConfirmPassword());
+        assertEquals(failure, state.getError());
+        assertEquals(0, state.getResendSecondsRemaining());
+        assertEquals(List.of(ForgotPasswordViewModel.Event.CodeSent), events);
+    }
+
+    private void fillResetForm() {
+        viewModel.onPhoneChanged("+84912345678");
+        viewModel.sendCode();
+        viewModel.onOtpChanged("123456");
+        viewModel.onNewPasswordChanged("newpass12");
+        viewModel.onConfirmPasswordChanged("newpass12");
+        clock.advanceSeconds(ForgotPasswordViewModel.RESEND_COOLDOWN_SECONDS);
+        tickerScheduler.advanceTimeBy(ForgotPasswordViewModel.RESEND_COOLDOWN_SECONDS,
+                java.util.concurrent.TimeUnit.SECONDS);
+    }
+
+    @Test
     public void cooldownTicksDownToZeroWithoutBackgroundThreads() {
         when(repository.requestResetCode(anyString()))
                 .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));

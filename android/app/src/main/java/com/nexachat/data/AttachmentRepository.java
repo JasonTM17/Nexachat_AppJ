@@ -176,7 +176,7 @@ public final class AttachmentRepository {
             Consumer<LocalAttachment> persistOutbox) {
         return Completable.fromAction(() -> {
             LocalAttachment metadata = describeOnIo(uri);
-            if (metadata.getSizeBytes() > MAX_UPLOAD_BYTES) throw new OversizeException();
+            if (metadata.getSizeBytes() > MAX_UPLOAD_BYTES) throw new EncryptedAttachmentStore.OversizeException();
             File target = stagedFile(ownerUserId, clientMessageId);
             File partial;
             synchronized (stagedUploadsLock) {

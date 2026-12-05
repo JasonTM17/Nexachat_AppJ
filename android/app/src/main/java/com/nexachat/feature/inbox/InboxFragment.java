@@ -48,7 +48,6 @@ import com.nexachat.feature.chat.ChatErrorIds;
 import com.nexachat.feature.inbox.adapter.ConversationListAdapter;
 import com.nexachat.feature.label.ConversationLabel;
 import com.nexachat.feature.label.LabelDialogFragment;
-import com.nexachat.feature.label.LabelText;
 import com.nexachat.feature.label.LabelUiState;
 import com.nexachat.feature.label.LabelViewModel;
 import com.nexachat.feature.profile.ProfileViewModel;
@@ -154,7 +153,11 @@ public final class InboxFragment extends Fragment {
         NotesRail notes = new NotesRail(this, binding.inboxNotes, notesRepository, R.id.inboxFragment);
         notesRail = notes;
         binding.swipeRefresh.setOnRefreshListener(() -> {
-            viewModel.refresh();
+            if (isLabelFilterSelected()) {
+                labelViewModel.retrySelectedFilter();
+            } else {
+                viewModel.refresh();
+            }
             notes.refresh();
         });
         binding.inboxSearchPill.setOnClickListener(
@@ -192,10 +195,15 @@ public final class InboxFragment extends Fragment {
         });
         binding.createGroupFab.setOnClickListener(
                 v -> NavHostFragment.findNavController(this).navigate(R.id.searchFragment));
-        binding.inboxRefreshRetry.setOnClickListener(v -> viewModel.refresh());
+        binding.inboxRefreshRetry.setOnClickListener(v -> {
+            if (selectedLabelFilterError() != LabelUiState.Error.NONE) {
+                labelViewModel.retrySelectedFilter();
+            } else {
+                viewModel.refresh();
+            }
+        });
         binding.errorState.setOnRetry(() -> {
-            if (lastLabelState != null && lastLabelState.getSelectedFilterId() != null
-                    && lastLabelState.getFilterError() != LabelUiState.Error.NONE) {
+            if (selectedLabelFilterError() != LabelUiState.Error.NONE) {
                 labelViewModel.retrySelectedFilter();
                 return;
             }
@@ -509,31 +517,37 @@ public final class InboxFragment extends Fragment {
         if (lastLabelState != null) adapter.setLabelDefinitions(lastLabelState.getLabels());
         List<ConversationSummary> rows = state.getConversations();
         List<ConversationSummary> visibleRows = state.getVisibleConversations();
-        boolean labelFiltering = lastLabelState != null
-                && lastLabelState.getSelectedFilterId() != null;
+        boolean labelFiltering = isLabelFilterSelected();
         boolean labelFilterLoading = labelFiltering && lastLabelState.isFilterLoading();
-        boolean labelFilterError = labelFiltering
-                && lastLabelState.getFilterError() != LabelUiState.Error.NONE
-                && !lastLabelState.isFilterLoading();
-        if (labelFiltering && !labelFilterLoading && !labelFilterError) {
+        LabelUiState.Error labelError = selectedLabelFilterError();
+        boolean labelFilterError = labelError != LabelUiState.Error.NONE;
+        int labelErrorMessage = switch (labelError) {
+            case OFFLINE -> R.string.inbox_network_retry;
+            case RATE_LIMITED -> R.string.error_rate_limited;
+            default -> R.string.error_generic;
+        };
+        if (labelFiltering) {
             Set<String> filteredIds = lastLabelState.getFilteredConversationIds();
             visibleRows = visibleRows.stream().filter(row -> filteredIds.contains(row.getId())).toList();
-        } else if (labelFiltering) {
-            visibleRows = List.of();
         }
         submitRowsPreservingPosition(visibleRows);
         syncFilterChip(state.getSelectedFilter());
         updateFilterChipsUi(state.getTotalUnread());
         renderActiveNowStrip(rows);
-        binding.swipeRefresh.setRefreshing(state.isLoading() && !rows.isEmpty());
-
         boolean showList = !visibleRows.isEmpty();
-        boolean showLoading = labelFilterLoading || (!labelFilterError && !showList
-                && (state.isLoading() || (state.isLoadingMore() && state.hasMore())));
-        ApiError error = state.getError() != null ? state.getError() : state.getNextPageError();
-        boolean showError = labelFilterError || (!showLoading && error != null && !showList);
+        binding.swipeRefresh.setRefreshing(labelFiltering
+                ? labelFilterLoading && showList
+                : state.isLoading() && !rows.isEmpty());
+        boolean loading = labelFiltering ? labelFilterLoading
+                : state.isLoading() || (state.isLoadingMore() && state.hasMore());
+        ApiError inboxError = state.getError();
+        ApiError error = inboxError != null ? inboxError : state.getNextPageError();
+        boolean showLoading = !showList && loading;
+        boolean showError = !showLoading && !showList
+                && (labelFiltering ? labelFilterError : error != null);
         boolean showEmpty = !showLoading && !showError && !showList;
-        boolean showRefreshError = showList && !state.isLoading() && state.getError() != null;
+        boolean showRefreshError = showList
+                && (labelFiltering ? labelFilterError : !state.isLoading() && inboxError != null);
 
         binding.loadingState.setVisibility(showLoading ? View.VISIBLE : View.GONE);
         binding.conversationList.setVisibility(showList ? View.VISIBLE : View.GONE);
@@ -544,7 +558,7 @@ public final class InboxFragment extends Fragment {
         binding.emptyState.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
         binding.errorState.setVisibility(showError ? View.VISIBLE : View.GONE);
         if (showRefreshError) {
-            int message = inboxErrorMessage(state.getError());
+            int message = labelFilterError ? labelErrorMessage : inboxErrorMessage(inboxError);
             String text = getString(message);
             if (!TextUtils.equals(binding.inboxRefreshErrorMessage.getText(), text)) {
                 binding.inboxRefreshErrorMessage.setText(text);
@@ -577,13 +591,21 @@ public final class InboxFragment extends Fragment {
         } else {
             binding.emptyState.clearAction();
         }
-        if (labelFilterError) {
-            binding.errorState.setMessage(getString(LabelText.errorMessage(lastLabelState.getFilterError())));
-        } else if (showError && error != null) {
-            binding.errorState.setMessage(getString(inboxErrorMessage(error)));
+        if (showError) {
+            int message = labelFilterError ? labelErrorMessage : inboxErrorMessage(error);
+            binding.errorState.setMessage(getString(message));
         }
-        if (showList) showPaginationError(state);
+        if (showList && !labelFiltering) showPaginationError(state);
         else lastPaginationErrorMessageId = 0;
+    }
+
+    private boolean isLabelFilterSelected() {
+        return lastLabelState != null && lastLabelState.getSelectedFilterId() != null;
+    }
+
+    private LabelUiState.Error selectedLabelFilterError() {
+        return isLabelFilterSelected() && !lastLabelState.isFilterLoading()
+                ? lastLabelState.getFilterError() : LabelUiState.Error.NONE;
     }
 
     private static int inboxErrorMessage(ApiError error) {
@@ -632,7 +654,7 @@ public final class InboxFragment extends Fragment {
 
     private void maybeLoadMore() {
         if (binding == null || adapter == null || lastState == null
-                || (lastLabelState != null && lastLabelState.getSelectedFilterId() != null)
+                || isLabelFilterSelected()
                 || !lastState.hasMore()
                 || lastState.isLoading()
                 || lastState.isLoadingMore()

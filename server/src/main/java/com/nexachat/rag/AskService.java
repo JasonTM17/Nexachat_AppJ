@@ -179,7 +179,7 @@ public class AskService {
             return new AskExecution(consentSnapshot, contextChangedResponse(contextOmitted, false));
         }
         String receivedQuestion = request.question();
-        String question = receivedQuestion.strip();
+        String question = RagQuestionNormalizer.withoutConversationalLeadIn(receivedQuestion.strip());
         Scope scope = new Scope(userId, conversationId, admittedFrom, context, consentSnapshot);
         // Legacy clients can still ask a standalone question. Their raw prior answers
         // have no evidence of current permission and never enter the model or cache.
@@ -275,7 +275,7 @@ public class AskService {
         AskSpeakerLookup.Binding binding = speaker;
         String evidenceQuestion = namedLookup == null ? question : namedLookup.question();
         VerifiedHistory evidenceHistory = namedLookup == null ? history : VerifiedHistory.NONE;
-        String questionHash = RagHashes.questionHash(hashInput(question));
+        String questionHash = answerQuestionHash(question, language);
         AskKey key = new AskKey(conversationId, scope.userId(), questionHash, language, consentSnapshot,
                 admittedFrom, context, binding == null ? null : binding.senderId());
         Supplier<AskResponse> computation = () -> compute(scope, evidenceQuestion, language, questionHash,
@@ -394,7 +394,8 @@ public class AskService {
         RagEmbeddingService.EmbeddingOutcome questionEmbedding = speaker == null
                 ? embeddingService.embedQuestion(userId, question, consented, deadline) : null;
         RagEmbeddingService.EmbeddingOutcome cacheEmbedding = history.isEmpty() ? questionEmbedding : null;
-        boolean requiresAnswerEvidence = speaker != null || !isBroadAggregationQuestion(question);
+        boolean closedRelation = RagRelationLookup.parse(question, language) != null;
+        boolean requiresAnswerEvidence = closedRelation || speaker != null || !isBroadAggregationQuestion(question);
 
         if (consented && sharedCacheVisible) {
             Optional<RagQuestionCache.CachedAsk> exact = questionCache.findExact(
@@ -423,7 +424,7 @@ public class AskService {
             }
         }
 
-        boolean lookupLike = speaker != null || isLookupLike(question);
+        boolean lookupLike = closedRelation || speaker != null || isLookupLike(question);
         check(deadline);
         RetrievalResult retrieval = speaker == null ? retrievalService.retrieve(
                 conversationId, userId, question, language, consented, admittedFrom,
@@ -448,7 +449,13 @@ public class AskService {
                     false, null, evidenceOmitted, false);
         }
 
-        ExtractiveSelection extractive = selectExtractive(question, language, retrieval, speaker != null);
+        List<ScoredMessage> ranked = retrieval.ranked();
+        List<ScoredMessage> localCandidates = requiresAnswerEvidence ? retrieval.answerCandidates().stream()
+                .filter(candidate -> candidate.score() >= properties.getRetrieval().getExtractiveThreshold()).toList()
+                : ranked.subList(0, Math.min(RetrievalResult.LOCAL_ANSWER_LIMIT, ranked.size()));
+        int answerTermLimit = requiresAnswerEvidence ? Integer.MAX_VALUE : properties.getRetrieval().getLexicalTermLimit();
+        ExtractiveSelection extractive = selectExtractive(
+                question, language, localCandidates, speaker != null, answerTermLimit, deadline);
         if (extractive != null
                 && retrieval.bestScore() >= properties.getRetrieval().getExtractiveThreshold()
                 && canAnswerDirectly(extractive, lookupLike)) {
@@ -457,7 +464,9 @@ public class AskService {
                     null, false);
         }
 
-        if (RagVietnamesePlaceLookup.parse(question, language, speaker != null) != null) {
+        if (retrieval.localOnly() || closedRelation
+                || RagVietnamesePlaceLookup.parse(question, language, speaker != null) != null
+                || requiresAnswerEvidence && !RagNumberedSubject.in(question, language).isEmpty()) {
             stats.recordNotFound();
             return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
                     false, null, evidenceOmitted, false);
@@ -563,14 +572,16 @@ public class AskService {
     }
 
     private ExtractiveSelection selectExtractive(
-            String question, SummaryLanguage language, RetrievalResult retrieval, boolean namedSpeaker) {
+            String question, SummaryLanguage language, List<ScoredMessage> candidates, boolean namedSpeaker,
+            int answerTermLimit, AskDeadline deadline) {
         RagProperties.Retrieval config = properties.getRetrieval();
-        List<String> terms = RagQuestionTerms.answerTerms(question, language, config.getLexicalTermLimit());
+        List<String> terms = RagQuestionTerms.answerTerms(question, language, answerTermLimit, namedSpeaker);
         ExtractiveSelection firstSpan = null;
         ExtractiveSelection exact = null;
-        int limit = Math.min(3, retrieval.ranked().size());
-        for (int index = 0; index < limit; index++) {
-            RagMessage candidate = retrieval.ranked().get(index).message();
+        int supportingCandidates = 0;
+        for (ScoredMessage scored : candidates) {
+            check(deadline);
+            RagMessage candidate = scored.message();
             RagExtractiveAnswerer.Result result = RagExtractiveAnswerer.extract(
                     question, language, terms, candidate, EXTRACTIVE_ANSWER_MAX_CHARS, namedSpeaker);
             if (result == null || result.coverage() < config.getLexicalAnswerMinCoverage()) {
@@ -591,6 +602,9 @@ public class AskService {
             } else if (firstSpan == null) {
                 firstSpan = selection;
             }
+            if (++supportingCandidates == RetrievalResult.LOCAL_ANSWER_LIMIT) {
+                break;
+            }
         }
         return exact == null ? firstSpan : exact;
     }
@@ -610,7 +624,7 @@ public class AskService {
             AskReason degradation,
             boolean llmAttempted) {
         RagQuestionCache.CachedAsk answer = toCachedAsk(
-                selection, retrieval.messages(), AskMode.EXTRACTIVE, language, context,
+                selection, retrieval, AskMode.EXTRACTIVE, language, context,
                 degradation, llmAttempted);
         if (answer == null) {
             stats.recordNotFound();
@@ -644,14 +658,15 @@ public class AskService {
 
     private RagQuestionCache.CachedAsk toCachedAsk(
             ExtractiveSelection selection,
-            Map<UUID, RagMessage> messages,
+            RetrievalResult retrieval,
             AskMode mode,
             SummaryLanguage language,
             RagQuestionCache.ContextSnapshot context,
             AskReason degradation,
             boolean llmAttempted) {
         RagMessage message = selection.message();
-        if (message == null || messages.get(message.id()) == null) {
+        if (!retrieval.messages().containsKey(message.id())
+                && retrieval.answerCandidates().stream().noneMatch(scored -> scored.message().equals(message))) {
             return null;
         }
         RagCitation citation = new RagCitation(message.id(), message.seq(),
@@ -955,6 +970,17 @@ public class AskService {
 
     static String hashInput(String question) {
         return RagQuestionNormalizer.normalizeForCache(question);
+    }
+
+    private static String answerQuestionHash(String question, SummaryLanguage language) {
+        String hash = RagHashes.questionHash(hashInput(question));
+        if (RagRelationLookup.parse(question, language) != null) {
+            return RagHashes.sha256("closed-relation-v2:" + hash);
+        }
+        if (RagQuestionTerms.politeLocationSubject(question, language) != null) {
+            return RagHashes.sha256("polite-location-v1:" + hash);
+        }
+        return hash;
     }
 
     private record FoldedContent(String text, int[] rawToFolded, int leadingTrim) {

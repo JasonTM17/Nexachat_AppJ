@@ -2,6 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initSocialChat } from '../../site/social/social-chat.js';
+import { SocialApiError } from '../../site/social/social-client.js';
 
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
 const CHAT_JS = readFileSync(new URL('../../site/social/social-chat.js', import.meta.url), 'utf8');
@@ -101,6 +102,7 @@ class DomNode {
   }
   get id() { return this._attrs.get('id') || ''; }
   set id(v) { this._attrs.set('id', String(v)); }
+  get children() { return this._children; }
   get className() { return this._attrs.get('class') || ''; }
   set className(v) { this._attrs.set('class', String(v)); }
   get hidden() { return this._attrs.has('hidden'); }
@@ -330,6 +332,14 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     location: { hostname: 'nexachat.io.vn', hash: '' },
     nexachatDesktop: { setUnreadCount: (n) => desktopUnread.push(n) },
   };
+  const historyReplacements = [];
+  fakeWin.history = {
+    state: { fixture: true },
+    replaceState(state, title, hash) {
+      historyReplacements.push({ state, title, hash });
+      fakeWin.location.hash = hash;
+    },
+  };
 
   const stompFactory = (hooks) => {
     stompHooks = hooks;
@@ -369,6 +379,7 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
 
   return {
     doc,
+    historyReplacements,
     win: fakeWin,
     chat,
     calls,
@@ -724,10 +735,11 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-async function openMessengerFixture(client) {
+async function openMessengerFixture(client, { aliceUnread = 0 } = {}) {
   const conversations = ['alice', 'bob'].map((id) => ({
     id,
     type: 'DIRECT',
+    unreadCount: id === 'alice' ? aliceUnread : 0,
     members: [{ userId: 'u-me', displayName: 'Me' }, { userId: `u-${id}`, displayName: id }],
     lastMessage: {
       seq: 4, type: 'TEXT', contentSnippet: `Latest ${id} message`, senderId: 'u-me', createdAt: '2026-12-01T12:00:00Z',
@@ -803,6 +815,106 @@ test('thread isolation keeps a failed send with its original draft and attachmen
   assert.match(get('chat-attachment-name').textContent, /retry\.png/);
   assert.match(get('chat-context-label').textContent, /Replying to/);
   assert.match(get('chat-composer-status').textContent, /Could not send message/);
+});
+
+test('Messenger explains a rejected attachment and preserves the draft until the file is replaced', async () => {
+  for (const [status, code, expected] of [
+    [415, 'MIME_NOT_ALLOWED', /This file type is not supported/],
+    [413, 'FILE_TOO_LARGE', /This file is too large/],
+  ]) {
+    let attempts = 0;
+    const { chat, get, calls } = await openMessengerFixture({
+      async uploadChatAttachment(file) {
+        attempts += 1;
+        if (file.name === 'rejected.pdf') throw new SocialApiError(status, { error: { code } });
+        return { id: 'replacement', mimeType: 'application/pdf' };
+      },
+    });
+    await chat.openConversation('alice');
+    const composer = get('chat-message-input');
+    const form = get('chat-composer-form');
+    const submit = () => form.dispatchEvent({ type: 'submit', preventDefault() {} });
+    const selectFile = (name) => {
+      const picker = get('chat-file-input');
+      picker.files = [{ name, type: 'application/pdf', size: 25 }];
+      picker.dispatchEvent({ type: 'change' });
+    };
+    get('chat-messages-list').querySelectorAll('.chat-msg-action').find((node) => node.textContent === 'Reply').click();
+    composer.value = 'Please review';
+    selectFile('rejected.pdf');
+    submit();
+    await flush();
+
+    const feedback = get('chat-attachment-status');
+    assert.match(feedback?.textContent ?? '', expected);
+    assert.equal(feedback.getAttribute('aria-live'), 'polite');
+    assert.equal(composer.value, 'Please review');
+    assert.match(get('chat-attachment-name').textContent, /rejected\.pdf/);
+    assert.equal(get('chat-send-btn').disabled, true);
+    assert.equal(get('chat-file-input').disabled, false);
+    await chat.openConversation('bob');
+    assert.equal(feedback.textContent, '');
+    await chat.openConversation('alice');
+    assert.match(feedback.textContent, expected);
+    chat.setLanguage('vi');
+    assert.match(feedback.textContent, /Hãy chọn tệp .*hoặc gỡ tệp/);
+    submit();
+    assert.equal(attempts, 1);
+    assert.equal(calls.sentMessages.length, 0);
+
+    if (status === 415) {
+      selectFile('replacement.pdf');
+    } else {
+      get('chat-attachment-remove').click();
+    }
+    assert.equal(feedback.textContent, '');
+    assert.equal(get('chat-send-btn').disabled, false);
+    submit();
+    await flush();
+    assert.equal(calls.sentMessages.length, 1);
+    assert.equal(calls.sentMessages[0].body.content, 'Please review');
+    assert.equal(calls.sentMessages[0].body.replyToId, 'm-alice');
+    assert.deepEqual(calls.sentMessages[0].body.attachmentIds, status === 415 ? ['replacement'] : undefined);
+  }
+});
+
+test('Messenger explains when the recall window has expired', async () => {
+  const { chat, get } = await openMessengerFixture({
+    async deleteMessage() {
+      throw new SocialApiError(409, { error: { code: 'RECALL_WINDOW_EXPIRED' } });
+    },
+  });
+  await chat.openConversation('alice');
+  get('chat-messages-list').querySelectorAll('.chat-msg-action').find((node) => node.textContent === 'Recall').click();
+  await flush();
+  assert.equal(get('chat-composer-status').textContent, 'The time limit for recalling this message has passed.');
+  chat.setLanguage('vi');
+  assert.equal(get('chat-composer-status').textContent, 'Tin nhắn này đã quá thời hạn thu hồi.');
+});
+
+test('Messenger keeps the original reply draft if another message is clicked during a rejected upload', async () => {
+  const upload = deferred();
+  const { chat, get } = await openMessengerFixture({ uploadChatAttachment: () => upload.promise });
+  await chat.openConversation('alice');
+  get('chat-message-input').value = 'Keep this draft';
+  const picker = get('chat-file-input');
+  picker.files = [{ name: 'rejected.pdf', type: 'application/pdf', size: 25 }];
+  picker.dispatchEvent({ type: 'change' });
+  get('chat-composer-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const actions = get('chat-messages-list').querySelectorAll('.chat-msg-action');
+  const reply = actions.find((node) => node.textContent === 'Reply');
+  const edit = actions.find((node) => node.textContent === 'Edit');
+  const actionsLocked = reply.disabled && edit.disabled;
+  reply.click();
+  upload.reject(new SocialApiError(415, { error: { code: 'MIME_NOT_ALLOWED' } }));
+  await flush();
+
+  assert.equal(get('chat-message-input').value, 'Keep this draft');
+  assert.equal(get('chat-context-bar').hidden, true);
+  assert.match(get('chat-attachment-status').textContent, /This file type is not supported/);
+  assert.equal(actionsLocked, true);
+  assert.equal(get('chat-messages-list').querySelectorAll('.chat-msg-action')
+    .find((node) => node.textContent === 'Reply').disabled, false);
 });
 
 test('signing in as another account cannot finish a send started before its attachment uploaded', async () => {
@@ -899,6 +1011,52 @@ test('thread isolation ignores navigation side effects of superseded history', a
   assert.equal(calls.markedRead.some(({ convId }) => convId === 'alice'), false);
 });
 
+test('mobile Back replaces the thread route and restores inbox focus without discarding the draft', async () => {
+  const acknowledged = deferred();
+  const { chat, doc, win, get, historyReplacements } = await openMessengerFixture({
+    markConversationRead: () => acknowledged.promise,
+  }, { aliceUnread: 1 });
+  const composer = get('chat-message-input');
+  const back = get('chat-back-btn');
+  const activeRow = () => get('chat-inbox-list').querySelector('.chat-inbox-row.is-active');
+  await chat.openConversation('alice');
+  assert.equal(win.location.hash, '#chat/alice');
+  composer.value = 'Unsent conversation draft';
+  back.focus();
+  back.click();
+  assert.equal(get('messenger-workspace').dataset.chatView, 'inbox');
+  assert.equal(win.location.hash, '#chat');
+  assert.deepEqual(historyReplacements, [{ state: win.history.state, title: '', hash: '#chat' }]);
+  assert.ok(activeRow() && doc.activeElement === activeRow(), 'Back must focus the current conversation row');
+
+  acknowledged.resolve();
+  await flush();
+  assert.ok(activeRow() && doc.activeElement === activeRow(), 'acknowledging read must preserve the restored row focus');
+  await chat.openConversation('alice');
+  assert.equal(composer.value, 'Unsent conversation draft');
+
+  get('chat-filter-unread').click();
+  back.click();
+  assert.equal(doc.activeElement?.id, 'chat-search-input', 'a filtered-out conversation needs an inbox focus fallback');
+});
+
+test('mobile Back keeps the inbox route and focus when a pending thread finishes', async () => {
+  const history = deferred();
+  const { chat, doc, get, win, calls } = await openMessengerFixture({ listMessages: () => history.promise });
+  win.location.hash = '#chat/alice';
+  const opening = chat.openConversation('alice');
+  get('chat-back-btn').click();
+  const selected = get('chat-inbox-list').querySelector('.chat-inbox-row.is-active');
+  assert.equal(win.location.hash, '#chat');
+  assert.ok(selected && doc.activeElement === selected, 'Back must focus the selected conversation row');
+  history.resolve([{ id: 'late', conversationId: 'alice', seq: 9, senderId: 'u-alice', type: 'TEXT', content: 'Loaded later' }]);
+  await opening;
+  assert.equal(win.location.hash, '#chat');
+  assert.ok(doc.activeElement === selected, 'the late response must preserve inbox focus');
+  assert.equal(get('messenger-workspace').dataset.chatView, 'inbox');
+  assert.deepEqual(calls.markedRead, []);
+});
+
 test('reselecting the current conversation cancels a pending direct-chat navigation', async () => {
   const direct = deferred();
   const { chat, win, get } = await openMessengerFixture({ openDirectConversation: () => direct.promise });
@@ -930,6 +1088,75 @@ test('failed initial history leaves an error and can be retried within the same 
   assert.equal(historyReads, 2);
   assert.match(messages.textContent, /Original Alice message/);
   assert.equal(messages.querySelector('.chat-history-retry'), null);
+});
+
+test('inbox refresh preserves cached conversations and error copy through language and filter changes', async () => {
+  let failed = false;
+  let reads = 0;
+  const { chat, doc, get } = await openMessengerFixture({
+    listConversations: async () => {
+      reads += 1;
+      if (failed) throw new Error('synthetic list outage');
+      return [{ id: 'alice', type: 'DIRECT', title: 'Alice', members: [], unreadCount: 1 }];
+    },
+  });
+  failed = true;
+  await chat.refreshInbox();
+  const retry = get('chat-inbox-retry');
+  assert.equal(retry?.hidden, false);
+  assert.match(get('chat-inbox-status').textContent, /Could not refresh/);
+  assert.equal(get('chat-inbox-list').querySelectorAll('.chat-inbox-row').length, 1);
+
+  chat.setLanguage('vi');
+  get('chat-filter-unread').click();
+  assert.match(get('chat-inbox-status').textContent, /Chưa cập nhật được/);
+  assert.match(retry.textContent, /Thử lại/);
+  assert.equal(get('chat-search-input').getAttribute('aria-label'), 'Tìm cuộc trò chuyện');
+  assert.equal(get('chat-filter-tabs').getAttribute('aria-label'), 'Lọc tin nhắn');
+
+  failed = false;
+  const readCount = reads;
+  retry.focus();
+  retry.click();
+  await flush();
+  assert.equal(reads, readCount + 1);
+  assert.equal(retry.hidden, true);
+  assert.equal(doc.activeElement?.id, 'chat-search-input');
+  const search = get('chat-search-input');
+  search.value = 'no match';
+  search.dispatchEvent({ type: 'input' });
+  assert.match(get('chat-inbox-status').textContent, /Không có cuộc trò chuyện phù hợp với tìm kiếm/);
+  assert.equal(get('chat-inbox-status').classList.contains('info'), true);
+});
+
+test('a contacts failure is distinct from an empty result and retries the current query', async () => {
+  const searches = [];
+  const { chat, get } = await openMessengerFixture({
+    searchChatUsers: async (name) => {
+      searches.push(name);
+      if (searches.length === 1) throw new Error('synthetic search outage');
+      return [];
+    },
+  });
+  get('chat-new-btn').click();
+  await flush();
+  const input = get('chat-new-search-input');
+  assert.equal(input.getAttribute('aria-label'), 'Find people by name or phone number');
+  input.value = 'Example';
+  input.dispatchEvent({ type: 'input' });
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  await flush();
+  const results = get('chat-new-results');
+  assert.match(results.textContent, /Could not search for people/);
+  assert.doesNotMatch(results.textContent, /No matching/);
+
+  chat.setLanguage('vi');
+  assert.match(results.textContent, /Chưa tìm kiếm được người dùng/);
+  results.querySelector('.chat-contact-retry').click();
+  await flush();
+  assert.deepEqual(searches, ['Example', 'Example']);
+  assert.match(results.textContent, /Không tìm thấy người dùng phù hợp/);
+  assert.equal(results.querySelector('.chat-contact-retry'), null);
 });
 
 test('thread isolation applies a recall only to its original conversation at a shared sequence', async () => {

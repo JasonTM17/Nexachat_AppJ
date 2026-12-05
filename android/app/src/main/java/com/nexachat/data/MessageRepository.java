@@ -69,6 +69,7 @@ import java.io.IOException;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashSet;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
 import java.util.Objects;
@@ -139,6 +140,7 @@ public final class MessageRepository {
     public static final String ERROR_INTERNAL = "INTERNAL_ERROR";
     public static final long RATE_LIMIT_RETRY_DELAY_MS = 10_000L;
     private static final long REALTIME_SEND_ACK_TIMEOUT_MS = 10_000L;
+    private static final String STAGED_ATTACHMENT_REJECTION = "uploadRejection";
     /** Envelope keys that may wrap the id list returned by {@code GET /pins}. */
     private static final List<String> PIN_LIST_KEYS =
             List.of("items", "pins", "messageIds", "pinnedMessageIds");
@@ -1267,6 +1269,11 @@ public final class MessageRepository {
                                 return outboxDao.delete(old.getClientMessageId(), ownerUserId)
                                         .andThen(Completable.fromAction(this::emitNotMember));
                             }
+                            if (OutboxState.WAITING_UPLOAD.equals(old.getState())
+                                    || OutboxState.UPLOAD_READY.equals(old.getState())
+                                    || stagedAttachmentRejection(old) != null) {
+                                return Completable.complete();
+                            }
                             return nextOutboxCreatedAt(ownerUserId).flatMapCompletable(createdAt -> {
                                 String state = switch (old.getState()) {
                                     case OutboxState.FAILED_UPLOAD -> OutboxState.WAITING_UPLOAD;
@@ -1285,7 +1292,8 @@ public final class MessageRepository {
                                             Completable.fromAction(() -> tokenRefresher.runIfSessionCurrent(
                                                     bound.epoch(), () -> outboxDao.requeueUpload(
                                                             old.getClientMessageId(), ownerUserId,
-                                                            old.getState(), state, createdAt))));
+                                                            old.getState(), old.getCreatedAt(),
+                                                            old.getAttachmentsJson(), state, createdAt))));
                                 } else {
                                     requeue = outboxDao.insert(queued);
                                 }
@@ -1294,6 +1302,29 @@ public final class MessageRepository {
                                 })).andThen(flushOutbox());
                             });
                         })).subscribeOn(Schedulers.io()));
+    }
+
+    /** Removes the rejected local queue entry and its staged copy after user confirmation. */
+    public Completable discardRejectedAttachment(ChatMessage message) {
+        String id = message.getClientMessageId();
+        ChatMessage.AttachmentRejection rejection = message.getAttachmentRejection();
+        if (id == null || rejection == null || !message.getMine()
+                || message.getStatus() != DeliveryStatus.FAILED || message.isDeleted()
+                || attachmentRepository == null || tokenRefresher == null) {
+            return Completable.complete();
+        }
+        return operationTracker.track(currentUserId().flatMapCompletable(owner ->
+                boundSession(owner).flatMapCompletable(bound -> outboxDao.byId(id, owner)
+                        .filter(row -> message.getConversationId().equals(row.getConversationId())
+                                && message.getCreatedAtEpochMs() == row.getCreatedAt()
+                                && stagedAttachmentRejection(row) == rejection)
+                        .flatMapCompletable(row -> Completable.fromAction(() -> {
+                            AtomicBoolean removed = new AtomicBoolean();
+                            tokenRefresher.runIfSessionCurrent(bound.epoch(), () -> removed.set(
+                                    outboxDao.deleteRejectedUpload(id, owner, row.getConversationId(),
+                                            row.getCreatedAt(), row.getAttachmentsJson()) == 1));
+                            if (removed.get()) discardStagedUpload(owner, id);
+                        })))).subscribeOn(Schedulers.io()));
     }
 
     /** Flushes SENDING rows in queue order, normally after a connection or reconnect. */
@@ -1383,7 +1414,11 @@ public final class MessageRepository {
                     .firstOrError()
                     .flatMapCompletable(event -> {
                         if (event instanceof AttachmentUploadEvent.Failed failed) {
-                            return failStagedUpload(row, bound, failed.getError());
+                            ApiError error = failed.getError();
+                            ChatMessage.AttachmentRejection rejection = error instanceof ApiError.Unknown unknown
+                                    ? attachmentRejection(unknown.getCode()) : null;
+                            return failStagedUpload(row, bound, error,
+                                    rejection == null ? null : rejectedUploadMetadata(fields, rejection));
                         }
                         AttachmentDto attachment = ((AttachmentUploadEvent.Uploaded) event).getAttachment();
                         AtomicBoolean promoted = new AtomicBoolean();
@@ -1419,6 +1454,11 @@ public final class MessageRepository {
     }
 
     private Completable failStagedUpload(OutboxEntity row, SessionBoundRequest bound, ApiError error) {
+        return failStagedUpload(row, bound, error, null);
+    }
+
+    private Completable failStagedUpload(OutboxEntity row, SessionBoundRequest bound, ApiError error,
+            @Nullable String rejectedMetadata) {
         if (error instanceof ApiError.Network || error instanceof ApiError.RateLimited
                 || error instanceof ApiError.Unknown unknown && unknown.getHttpStatus() >= 500) {
             return Completable.error(new IOException("Attachment delivery will retry"));
@@ -1433,16 +1473,45 @@ public final class MessageRepository {
                 if (removed) {
                     outboxDao.deleteInTransaction(id, owner);
                 } else if (OutboxState.WAITING_UPLOAD.equals(row.getState())) {
-                    outboxDao.failUpload(id, owner);
+                    outboxDao.failUpload(id, owner, rejectedMetadata);
                 } else {
                     outboxDao.failUploadedSend(id, owner);
                 }
-                interactionEvents.onNext(error);
+                if (rejectedMetadata == null) interactionEvents.onNext(error);
             });
             if (applied && removed) {
                 discardStagedUpload(owner, id);
             }
         });
+    }
+
+    private String rejectedUploadMetadata(Map<?, ?> fields, ChatMessage.AttachmentRejection rejection) {
+        // Awaiting uploads carry a metadata object. Preserve its kind and existing fields.
+        Map<Object, Object> metadata = new LinkedHashMap<>(fields);
+        metadata.put(STAGED_ATTACHMENT_REJECTION, rejection.name());
+        return anyAdapter.toJson(metadata);
+    }
+
+    @Nullable
+    private ChatMessage.AttachmentRejection stagedAttachmentRejection(OutboxEntity row) {
+        if (!OutboxState.FAILED_UPLOAD.equals(row.getState())) return null;
+        try {
+            Object data = anyAdapter.fromJson(row.getAttachmentsJson());
+            return data instanceof Map<?, ?> fields
+                    ? attachmentRejection(fields.get(STAGED_ATTACHMENT_REJECTION)) : null;
+        } catch (IOException | com.squareup.moshi.JsonDataException invalid) {
+            return null;
+        }
+    }
+
+    @Nullable
+    private static ChatMessage.AttachmentRejection attachmentRejection(@Nullable Object code) {
+        if (!(code instanceof String value)) return null;
+        return switch (value) {
+            case "FILE_TOO_LARGE" -> ChatMessage.AttachmentRejection.FILE_TOO_LARGE;
+            case AttachmentRepository.ERROR_MIME_NOT_ALLOWED -> ChatMessage.AttachmentRejection.MIME_NOT_ALLOWED;
+            default -> null;
+        };
     }
 
     private void discardStagedUpload(String owner, String id) {
@@ -2746,9 +2815,10 @@ public final class MessageRepository {
                         || OutboxState.FAILED_UPLOAD.equals(row.getState())
                         || OutboxState.FAILED_UPLOAD_SEND.equals(row.getState())
                         ? DeliveryStatus.FAILED : DeliveryStatus.SENDING,
-                true, attachments(row.getAttachmentsJson()), Collections.emptyList(), null, null,
+                true, awaitingUpload ? Collections.emptyList() : attachments(row.getAttachmentsJson()),
+                Collections.emptyList(), null, null,
                 MessageMentionCodec.decode(row.getMentionsJson()), row.isMentionAll(),
-                false, false, false, pausedRefusal);
+                false, false, false, pausedRefusal, null, stagedAttachmentRejection(row));
     }
 
     private ChatMessage pinStub(PinnedMessageEntity pin) {

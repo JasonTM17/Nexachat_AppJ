@@ -286,7 +286,7 @@ describe('AlertsPage', () => {
 
     // The failure renders inside the drawer (the page-top alert sits behind
     // the scrim); the confirm dialog closed but the drawer stayed open.
-    expect(await within(drawer).findByRole('alert')).toHaveTextContent('Server error 500. Try again.');
+    expect(await within(drawer).findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
     expect(screen.queryByRole('alertdialog')).toBeNull();
     // Both the detail and the list are refetched after the failed action.
     await waitFor(() => expect(detailCalls()).toBe(3));
@@ -501,7 +501,7 @@ describe('AlertsPage', () => {
     ) as HTMLElement;
     await user.click(row);
     expect(await within(row).findByRole('alert')).toHaveTextContent(
-      'Server error 500. Try again.',
+      'NexaChat could not complete the request. Try again in a moment.',
     );
     // the drawer never opens and no banner duplicates the row-level error
     expect(screen.queryByRole('dialog')).toBeNull();
@@ -571,7 +571,7 @@ describe('AlertsPage', () => {
     await user.click(within(drawer).getByRole('button', { name: 'Resolve' }));
     const dialog = screen.getByRole('alertdialog', { name: 'Resolved' });
     await user.click(within(dialog).getByRole('button', { name: 'Confirm' }));
-    expect(await screen.findByRole('alert')).toHaveTextContent('Server error 500. Try again.');
+    expect(await screen.findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
 
     // Close the drawer and change the query; a banner for a failed action on
     // the previous view must not linger over the new one.

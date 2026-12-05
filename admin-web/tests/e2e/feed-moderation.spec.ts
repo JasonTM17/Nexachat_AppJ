@@ -586,7 +586,7 @@ test.describe('feed moderation', () => {
       .getByRole('alertdialog', { name: 'Mark reviewed' })
       .getByRole('button', { name: 'Confirm' })
       .click();
-    await expect(page.getByRole('alert').first()).toContainText('Server error 500');
+    await expect(page.getByRole('alert').first()).toContainText('NexaChat could not complete the request');
     await expect(row(page, SPAM_TEXT)).toBeVisible();
   });
 

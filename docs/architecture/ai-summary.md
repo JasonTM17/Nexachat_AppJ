@@ -65,6 +65,11 @@ may still use those messages.
 
 Errors use the standard envelope: `400 VALIDATION_FAILED`, `400 TOO_FEW_MESSAGES` (fewer than 5 usable messages in the chosen scope), `400 INVALID_TIME_ZONE` (unparseable `timeZone`), `403 NOT_MEMBER`, `404` unknown conversation, `429 RATE_LIMITED`. The endpoint never answers `503`: provider trouble degrades to the local engine (`fallbackReason`: `NO_CONSENT | LLM_DISABLED | LLM_TIMEOUT | LLM_BAD_OUTPUT | LLM_HTTP_ERROR | NO_EXTERNAL_CONTEXT`).
 
+The server can also return `403 AI_CONSENT_REQUIRED` when the AI permissions
+change while the request is running. Android clears cached summaries, rejects
+pending results from the previous cache generation, and offers a manual
+**Retry**. The server checks current permissions on that retry.
+
 Scopes:
 
 | Scope | Window |

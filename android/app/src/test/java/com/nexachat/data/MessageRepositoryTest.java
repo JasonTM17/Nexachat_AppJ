@@ -10,10 +10,13 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.doNothing;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -35,10 +38,13 @@ import com.nexachat.core.database.PinDao;
 import com.nexachat.core.database.PinnedMessageEntity;
 import com.nexachat.core.database.ReactionDao;
 import com.nexachat.core.network.MessageApi;
+import com.nexachat.core.network.E2eeApi;
 import com.nexachat.core.network.NetworkMonitor;
 import com.nexachat.core.network.SessionEvents;
+import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.core.network.dto.EditMessageRequest;
+import com.nexachat.core.network.dto.E2eeDeviceDtos.ConversationE2eeDto;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.MessagePageDto;
 import com.nexachat.core.network.dto.MessageMention;
@@ -50,6 +56,7 @@ import com.nexachat.core.network.stomp.ChatEvent;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
+import com.nexachat.core.storage.SessionSnapshot;
 import com.squareup.moshi.Moshi;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
@@ -85,6 +92,7 @@ import com.nexachat.core.common.Unit;
 /** RxJava repository coverage. DAO mocks implement the Room Rx contracts in memory. */
 public class MessageRepositoryTest {
     private static final String CONVERSATION_ID = "c-1";
+    private static final String STAGED_METADATA = "{\"mime\":\"video/mp4\",\"durationMs\":4000}";
     private final Map<String, MessageEntity> messages = new LinkedHashMap<>();
     private final Map<String, OutboxEntity> outbox = new LinkedHashMap<>();
     private final Map<String, ConversationEntity> conversations = new LinkedHashMap<>();
@@ -1867,6 +1875,152 @@ public class MessageRepositoryTest {
         await(repository.retry("cm-failed"));
         assertEquals(List.of("older pending", "retry me"), sent);
         assertTrue(outbox.get("cm-failed").getCreatedAt() > outbox.get("cm-waiting").getCreatedAt());
+    }
+
+    @Test public void stagedUploadPersistsSizeRejectionAndDoesNotRetryTheSameFile() throws IOException {
+        assertStagedUploadRejection(ChatMessage.AttachmentRejection.FILE_TOO_LARGE, 413);
+    }
+
+    @Test public void stagedUploadPersistsFormatRejectionAndDoesNotRetryTheSameFile() throws IOException {
+        assertStagedUploadRejection(ChatMessage.AttachmentRejection.MIME_NOT_ALLOWED, 415);
+    }
+
+    private void assertStagedUploadRejection(ChatMessage.AttachmentRejection rejection, int status)
+            throws IOException {
+        useStagedAttachmentRepository(new ApiError.Unknown(rejection.name(), status));
+        await(outboxDao.insert(stagedUpload(OutboxState.WAITING_UPLOAD, STAGED_METADATA)));
+        await(repository.flushOutboxForWorker());
+
+        OutboxEntity saved = outbox.get("staged");
+        assertEquals(OutboxState.FAILED_UPLOAD, saved.getState());
+        assertEquals("reply-1", saved.getReplyToId());
+        assertEquals("clip.mp4", saved.getContent());
+        assertEquals(1L, saved.getCreatedAt());
+        Map<?, ?> metadata = (Map<?, ?>) new Moshi.Builder().build().adapter(Object.class)
+                .fromJson(saved.getAttachmentsJson());
+        assertEquals("video/mp4", metadata.get("mime"));
+        assertEquals(4000L, ((Number) metadata.get("durationMs")).longValue());
+        assertEquals(rejection.name(), metadata.get("uploadRejection"));
+
+        ChatMessage restored = repository.messagesFlow(CONVERSATION_ID).blockingFirst().get(0);
+        assertEquals(DeliveryStatus.FAILED, restored.getStatus());
+        assertEquals(rejection, restored.getAttachmentRejection());
+
+        await(repository.retry("staged"));
+        verify(outboxDao, never()).requeueUpload(anyString(), anyString(), anyString(), anyLong(),
+                anyString(), anyString(), anyLong());
+        assertEquals(OutboxState.FAILED_UPLOAD, outbox.get("staged").getState());
+    }
+
+    @Test public void transientStagedFailureStaysQueuedForWorkerRetry() {
+        useStagedAttachmentRepository(new ApiError.Network("offline"));
+        await(outboxDao.insert(stagedUpload(OutboxState.WAITING_UPLOAD, STAGED_METADATA)));
+        repository.flushOutboxForWorker().test().assertError(IOException.class);
+
+        OutboxEntity saved = outbox.get("staged");
+        assertEquals(OutboxState.WAITING_UPLOAD, saved.getState());
+        assertEquals(STAGED_METADATA, saved.getAttachmentsJson());
+        verify(outboxDao, never()).failUpload(anyString(), anyString(), nullable(String.class));
+    }
+
+    @Test public void restoredLegacyOrUnknownUploadRejectionCanStillRetry() {
+        useStagedAttachmentRepository(new ApiError.Network("offline"));
+        for (String metadata : List.of(STAGED_METADATA,
+                "{\"mime\":\"video/mp4\",\"uploadRejection\":\"OTHER\"}", "{")) {
+            await(outboxDao.insert(stagedUpload(OutboxState.FAILED_UPLOAD, metadata)));
+            ChatMessage restored = repository.messagesFlow(CONVERSATION_ID).blockingFirst().get(0);
+            assertEquals(DeliveryStatus.FAILED, restored.getStatus());
+            assertNull(restored.getAttachmentRejection());
+
+            await(repository.retry("staged"));
+            verify(outboxDao).requeueUpload(eq("staged"), eq("me-1"), eq(OutboxState.FAILED_UPLOAD),
+                    eq(1L), eq(metadata), eq(OutboxState.WAITING_UPLOAD), anyLong());
+        }
+    }
+
+    @Test public void discardRejectedAttachmentRemovesTheMatchingRowBeforeItsStagedCopy() throws IOException {
+        AttachmentRepository attachments = useStagedAttachmentRepository(new ApiError.Network("offline"));
+        String metadata = "{\"mime\":\"video/mp4\",\"uploadRejection\":\"FILE_TOO_LARGE\"}";
+        await(outboxDao.insert(stagedUpload(OutboxState.FAILED_UPLOAD, metadata)));
+        await(outboxDao.insert(outbox("other", "keep this", OutboxState.SENDING, 2L)));
+        ChatMessage confirmed = repository.messagesFlow(CONVERSATION_ID).blockingFirst().get(0);
+        when(outboxDao.deleteRejectedUpload("staged", "me-1", CONVERSATION_ID, 1L, metadata))
+                .thenAnswer(call -> {
+                    outbox.remove("staged");
+                    syncOutbox();
+                    return 1;
+                });
+
+        await(repository.discardRejectedAttachment(confirmed));
+
+        var removalOrder = inOrder(outboxDao, attachments);
+        removalOrder.verify(outboxDao).deleteRejectedUpload("staged", "me-1", CONVERSATION_ID, 1L, metadata);
+        removalOrder.verify(attachments).discardStagedUpload("me-1", "staged");
+        assertEquals(List.of("other"), List.copyOf(outbox.keySet()));
+    }
+
+    @Test public void discardRejectedAttachmentLeavesTheFileWhenTheRowChanged() throws IOException {
+        AttachmentRepository attachments = useStagedAttachmentRepository(new ApiError.Network("offline"));
+        String metadata = "{\"mime\":\"video/mp4\",\"uploadRejection\":\"MIME_NOT_ALLOWED\"}";
+        await(outboxDao.insert(stagedUpload(OutboxState.FAILED_UPLOAD, metadata)));
+        ChatMessage confirmed = repository.messagesFlow(CONVERSATION_ID).blockingFirst().get(0);
+        await(outboxDao.insert(stagedUpload(OutboxState.FAILED_UPLOAD, STAGED_METADATA)));
+
+        await(repository.discardRejectedAttachment(confirmed));
+        verify(outboxDao, never()).deleteRejectedUpload(anyString(), anyString(), anyString(), anyLong(), anyString());
+
+        await(outboxDao.insert(stagedUpload(OutboxState.FAILED_UPLOAD, metadata)));
+        when(outboxDao.deleteRejectedUpload("staged", "me-1", CONVERSATION_ID, 1L, metadata)).thenReturn(0);
+        await(repository.discardRejectedAttachment(confirmed));
+
+        verify(attachments, never()).discardStagedUpload(anyString(), anyString());
+        assertEquals(OutboxState.FAILED_UPLOAD, outbox.get("staged").getState());
+    }
+
+    private AttachmentRepository useStagedAttachmentRepository(ApiError uploadError) {
+        repository.dispose();
+        AttachmentRepository attachments = mock(AttachmentRepository.class);
+        when(attachments.uploadStaged(eq("me-1"), eq("staged"), eq("clip.mp4"),
+                eq("video/mp4"), eq(4_000L), any()))
+                .thenReturn(Flowable.just(new AttachmentUploadEvent.Failed(uploadError)));
+        E2eeApi eligibility = mock(E2eeApi.class);
+        when(eligibility.getE2ee(eq(CONVERSATION_ID), any()))
+                .thenReturn(responseCall(Response.success(new ConversationE2eeDto())));
+        TokenRefresher refresher = mock(TokenRefresher.class);
+        when(refresher.runIfSessionCurrent(eq(7L), any())).thenAnswer(call -> {
+            ((Runnable) call.getArgument(1)).run();
+            return true;
+        });
+        when(tokenStore.readSessionSnapshot()).thenReturn(Single.just(
+                new SessionSnapshot(7L, SessionSnapshot.Lifecycle.ACTIVE)));
+        when(tokenStore.readTokensForSession(7L)).thenReturn(
+                Maybe.just(new Tokens(jwtFor("me-1"), Long.MAX_VALUE, "refresh")));
+        when(outboxDao.hasEarlierUpload(anyString(), anyString(), anyLong())).thenReturn(Single.just(false));
+        when(outboxDao.pendingList(anyString())).thenAnswer(call -> Single.fromCallable(() ->
+                outbox.values().stream().filter(row -> call.getArgument(0).equals(row.getOwnerUserId()))
+                        .filter(row -> OutboxState.WAITING_UPLOAD.equals(row.getState())).toList()));
+        doAnswer(call -> {
+            String id = call.getArgument(0);
+            OutboxEntity row = outbox.get(id);
+            if (row != null && call.getArgument(1).equals(row.getOwnerUserId())
+                    && OutboxState.WAITING_UPLOAD.equals(row.getState())) {
+                String metadata = call.getArgument(2);
+                outbox.put(id, stagedUpload(OutboxState.FAILED_UPLOAD,
+                        metadata == null ? row.getAttachmentsJson() : metadata));
+                syncOutbox();
+            }
+            return null;
+        }).when(outboxDao).failUpload(anyString(), anyString(), nullable(String.class));
+        repository = new MessageRepository(messageApi, messageDao, conversationDao, outboxDao,
+                reactionDao, pinDao, session, tokenStore, sessionEvents, null, new Moshi.Builder().build(),
+                null, null, null, mock(OfflineOutboxScheduler.class), new SessionOperationTracker(),
+                null, null, null, null, attachments, eligibility, refresher);
+        return attachments;
+    }
+
+    private static OutboxEntity stagedUpload(String state, String metadata) {
+        return new OutboxEntity("staged", CONVERSATION_ID, "VIDEO", "clip.mp4", "reply-1", state,
+                1L, metadata, "[]", false, "me-1");
     }
 
     @Test public void incomingPeerMessageBumpsUnreadWhenChatIsClosed() {

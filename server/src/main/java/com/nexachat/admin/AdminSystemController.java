@@ -7,7 +7,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.io.File;
 import java.lang.management.ManagementFactory;
 import java.nio.file.Path;
 import java.time.Instant;
@@ -85,13 +84,16 @@ public class AdminSystemController {
             // C5-07: the uploads volume is what fills up, so usable space is
             // measured on the configured storage root — not the process's
             // working directory, which is unrelated to where uploads land.
-            File root = storageRoot.toFile();
-            long usable = root.getUsableSpace();
+            long usable = usableSpace(storageRoot);
             return new ServiceStatus("storage", usable > 0 ? "UP" : "DOWN",
                     "usable=" + (usable / (1024 * 1024)) + "MiB");
         } catch (SecurityException e) {
             return new ServiceStatus("storage", "DOWN", "unreadable");
         }
+    }
+
+    long usableSpace(Path root) {
+        return root.toFile().getUsableSpace();
     }
 
     private ServiceStatus callStatus() {

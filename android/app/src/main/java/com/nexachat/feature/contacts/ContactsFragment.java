@@ -50,12 +50,10 @@ public final class ContactsFragment extends Fragment {
     @Nullable private TextInputEditText addPhoneInput;
     @Nullable private TextView addErrorText;
     @Nullable private TextView addResultText;
-    @Nullable private TextView addDoneText;
+    @Nullable private TextView addStatusText;
     @Nullable private MaterialButton addActionButton;
     @Nullable private ContactDetailBinder detailBinder;
     private boolean addDialogShowing;
-    /** Set while tearing the view down so a rotation dismiss doesn't wipe the typed phone. */
-    private boolean suppressAddFlowReset;
     private int lastCachedRefreshErrorId;
     private final Handler handler = new Handler(Looper.getMainLooper());
     private final Runnable hideBubble = () -> {
@@ -195,17 +193,7 @@ public final class ContactsFragment extends Fragment {
         }
 
         if (addDialog != null && addDialog.isShowing()) {
-            updateAddDialog(state);
-        }
-
-        if (state.isAddDone()) {
-            handler.postDelayed(() -> {
-                if (addDialog != null) {
-                    addDialog.dismiss();
-                    addDialog = null;
-                }
-                viewModel.resetAddFlow();
-            }, ADD_DONE_DISMISS_MS);
+            updateAddDialog(viewModel.currentState());
         }
     }
 
@@ -313,15 +301,15 @@ public final class ContactsFragment extends Fragment {
         resLp.bottomMargin = spaceSm;
         root.addView(addResultText, resLp);
 
-        addDoneText = new TextView(requireContext());
-        addDoneText.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
-        addDoneText.setVisibility(View.GONE);
-        addDoneText.setText(R.string.contact_added);
-        LinearLayout.LayoutParams doneLp = new LinearLayout.LayoutParams(
+        addStatusText = new TextView(requireContext());
+        addStatusText.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
+        addStatusText.setAccessibilityLiveRegion(View.ACCESSIBILITY_LIVE_REGION_POLITE);
+        addStatusText.setVisibility(View.GONE);
+        LinearLayout.LayoutParams statusLp = new LinearLayout.LayoutParams(
                 LinearLayout.LayoutParams.MATCH_PARENT,
                 LinearLayout.LayoutParams.WRAP_CONTENT);
-        doneLp.bottomMargin = spaceSm;
-        root.addView(addDoneText, doneLp);
+        statusLp.bottomMargin = spaceSm;
+        root.addView(addStatusText, statusLp);
 
         addActionButton = new MaterialButton(requireContext());
         addActionButton.setText(R.string.action_search);
@@ -349,33 +337,22 @@ public final class ContactsFragment extends Fragment {
             return false;
         });
 
-        addActionButton.setOnClickListener(v -> {
-            ContactsViewModel.UiState ui = viewModel.getUiState().getValue();
-            if (ui.getAddResult() == null) {
-                viewModel.findUserForAdd();
-            } else {
-                viewModel.confirmAdd();
-            }
-        });
-
         addDialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.add_contact_title)
                 .setView(scroll)
-                .setNegativeButton(R.string.action_cancel, (d, w) -> {
-                    viewModel.resetAddFlow();
-                    addDialog = null;
-                })
-                .setOnDismissListener(d -> {
-                    if (!suppressAddFlowReset) {
-                        viewModel.resetAddFlow();
+                .setNegativeButton(R.string.action_cancel, null)
+                .setOnDismissListener(dialog -> {
+                    if (addDialog != dialog) {
+                        return;
                     }
                     addDialogShowing = false;
                     clearAddDialogRefs();
+                    viewModel.resetAddFlow();
                 })
                 .show();
         addDialogShowing = true;
         FormDialogs.resizeAboveIme(addDialog);
-        updateAddDialog(viewModel.getUiState().getValue());
+        updateAddDialog(viewModel.currentState());
     }
 
     private void clearAddDialogRefs() {
@@ -383,7 +360,7 @@ public final class ContactsFragment extends Fragment {
         addPhoneInput = null;
         addErrorText = null;
         addResultText = null;
-        addDoneText = null;
+        addStatusText = null;
         addActionButton = null;
     }
 
@@ -419,21 +396,56 @@ public final class ContactsFragment extends Fragment {
                 addResultText.setVisibility(View.GONE);
             }
         }
-        if (addDoneText != null) {
-            addDoneText.setVisibility(state.isAddDone() ? View.VISIBLE : View.GONE);
-        }
+        updateAddStatus(state);
         boolean busy = state.isAddSearching() || state.isAdding();
+        addPhoneInput.setEnabled(!state.isAdding() && !state.isAddDone());
         addActionButton.setEnabled(state.getAddPhone().trim().length() > 0 && !busy && !state.isAddDone());
         addActionButton.setText(found == null ? R.string.action_search : R.string.action_add_contact);
+        addActionButton.setOnClickListener(v -> {
+            if (found == null) {
+                viewModel.findUserForAdd();
+            } else {
+                viewModel.confirmDisplayedAdd(found);
+            }
+        });
+    }
+
+    private void updateAddStatus(@NonNull ContactsViewModel.UiState state) {
+        if (addStatusText == null) {
+            return;
+        }
+        int status = 0;
+        if (state.isAddSearching()) {
+            status = R.string.contact_add_searching;
+        } else if (state.isAdding()) {
+            status = R.string.contact_add_saving;
+        } else if (state.isAddDone()) {
+            status = R.string.contact_added;
+        }
+        addStatusText.setVisibility(status == 0 ? View.GONE : View.VISIBLE);
+        String notice = status == 0 ? "" : getString(status);
+        if (notice.contentEquals(addStatusText.getText())) {
+            return;
+        }
+        addStatusText.setText(notice);
+        androidx.appcompat.app.AlertDialog completedDialog = addDialog;
+        if (state.isAddDone() && completedDialog != null) {
+            handler.postDelayed(() -> {
+                if (addDialog == completedDialog && viewModel.currentState().isAddDone()) {
+                    completedDialog.dismiss();
+                }
+            }, ADD_DONE_DISMISS_MS);
+        }
     }
 
     @Override
     public void onDestroyView() {
         handler.removeCallbacksAndMessages(null);
         if (addDialog != null) {
-            suppressAddFlowReset = true;
-            addDialog.dismiss();
+            // Preserve the same add flow when the view is recreated on rotation.
+            androidx.appcompat.app.AlertDialog dialog = addDialog;
             clearAddDialogRefs();
+            dialog.dismiss();
         }
         if (detailBinder != null) {
             detailBinder.releaseForViewDestroy();

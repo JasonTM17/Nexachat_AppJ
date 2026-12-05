@@ -426,6 +426,74 @@ public final class LabelViewModelTest {
     }
 
     @Test
+    public void selectedFilterRefreshKeepsCachedMembershipUntilTheNextSuccessfulResponse() {
+        repository.labels.add(label("work", "Work"));
+        repository.filteredIds = Set.of("conversation-before");
+        LabelViewModel viewModel = new LabelViewModel(repository);
+        viewModel.load();
+        viewModel.selectFilter("work");
+        SingleSubject<Set<String>> refresh = SingleSubject.create();
+        repository.filterResponses.add(refresh);
+
+        viewModel.retrySelectedFilter();
+        viewModel.retrySelectedFilter();
+
+        assertEquals(List.of("work", "work"), repository.filterRequests);
+        assertTrue(state(viewModel).isFilterLoading());
+        assertEquals(Set.of("conversation-before"), state(viewModel).getFilteredConversationIds());
+        refresh.onError(new IOException("offline"));
+
+        assertEquals(LabelUiState.Error.OFFLINE, state(viewModel).getFilterError());
+        assertEquals(Set.of("conversation-before"), state(viewModel).getFilteredConversationIds());
+        assertFalse(state(viewModel).isFilterLoading());
+        repository.filteredIds = Set.of("conversation-after");
+        viewModel.retrySelectedFilter();
+
+        assertEquals(List.of("work", "work", "work"), repository.filterRequests);
+        assertEquals(Set.of("conversation-after"), state(viewModel).getFilteredConversationIds());
+        assertEquals(LabelUiState.Error.NONE, state(viewModel).getFilterError());
+    }
+
+    @Test
+    public void pendingFilterRefreshCannotOverwriteNewSelection() {
+        repository.labels.add(label("work", "Work"));
+        repository.labels.add(label("personal", "Personal"));
+        repository.filteredIds = Set.of("work-before");
+        LabelViewModel viewModel = new LabelViewModel(repository);
+        viewModel.load();
+        viewModel.selectFilter("work");
+        SingleSubject<Set<String>> refresh = SingleSubject.create();
+        repository.filterResponses.add(refresh);
+        viewModel.retrySelectedFilter();
+
+        repository.filteredIds = Set.of("personal-conversation");
+        viewModel.selectFilter("personal");
+        refresh.onSuccess(Set.of("work-after"));
+
+        assertEquals("personal", state(viewModel).getSelectedFilterId());
+        assertEquals(Set.of("personal-conversation"), state(viewModel).getFilteredConversationIds());
+        viewModel.selectFilter(null);
+        viewModel.retrySelectedFilter();
+        assertEquals(List.of("work", "work", "personal"), repository.filterRequests);
+        assertTrue(state(viewModel).getFilteredConversationIds().isEmpty());
+    }
+
+    @Test
+    public void nonRetryableFilterFailureClearsPreviouslyCachedMembership() {
+        repository.labels.add(label("work", "Work"));
+        repository.filteredIds = Set.of("conversation-before");
+        LabelViewModel viewModel = new LabelViewModel(repository);
+        viewModel.load();
+        viewModel.selectFilter("work");
+
+        repository.filterFailure = new LabelApiException(0, "NOT_FOUND");
+        viewModel.retrySelectedFilter();
+
+        assertEquals(LabelUiState.Error.GENERIC, state(viewModel).getFilterError());
+        assertTrue(state(viewModel).getFilteredConversationIds().isEmpty());
+    }
+
+    @Test
     public void assignmentFailureDoesNotReplaceSelectedFilterMembershipOrError() {
         repository.labels.add(label("work", "Work"));
         repository.cached.put("conversation-1", List.of("work"));

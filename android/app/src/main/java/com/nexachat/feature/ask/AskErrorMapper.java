@@ -37,6 +37,22 @@ public final class AskErrorMapper {
                 null);
     }
 
+    @Nullable
+    static AskError fromNoAnswerReason(@Nullable String reason) {
+        if (reason == null) {
+            return null;
+        }
+        return switch (reason) {
+            case "TIMEOUT" -> AskError.TIMED_OUT;
+            case "SINGLE_FLIGHT_TIMEOUT", "BULKHEAD_REJECTED", "PROVIDER_ERROR", "IN_PROGRESS" ->
+                    AskError.TEMPORARILY_UNAVAILABLE;
+            case "CONTEXT_CHANGED" -> AskError.CONTEXT_CHANGED;
+            case "CONSENT_REQUIRED", "CONTEXT_SUPPRESSED" -> AskError.EXTERNAL_AI_UNAVAILABLE;
+            case "RAG_DISABLED" -> AskError.FEATURE_UNAVAILABLE;
+            default -> null;
+        };
+    }
+
     private static AskError fromCode(@Nullable String code) {
         if (code == null) {
             return AskError.UNKNOWN;
@@ -84,6 +100,6 @@ public final class AskErrorMapper {
             return null;
         }
         long seconds = ((Number) value).longValue();
-        return seconds > 0L ? seconds : null;
+        return seconds > 0L && seconds <= Integer.MAX_VALUE ? seconds : null;
     }
 }

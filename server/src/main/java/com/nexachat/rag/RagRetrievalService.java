@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
@@ -106,7 +107,10 @@ public class RagRetrievalService {
         List<RagMessage> recent = senderId == null
                 ? index.recentMessages(conversationId, config.getMaxCandidateMessages(), admittedFrom)
                 : index.recentMessagesBySpeaker(conversationId, senderId, config.getMaxCandidateMessages(), admittedFrom);
-        List<String> terms = RagQuestionTerms.extract(question, language, config.getLexicalTermLimit());
+        int lexicalTermLimit = config.getLexicalTermLimit();
+        List<String> terms = requireAnswerEvidence
+                ? RagQuestionTerms.answerTerms(question, language, lexicalTermLimit, senderId != null)
+                : RagQuestionTerms.extract(question, language, lexicalTermLimit);
         List<RagMessage> lexicalCandidates = senderId == null
                 ? index.lexicalCandidates(conversationId, terms, config.getLexicalCandidateLimit(), admittedFrom)
                 : index.lexicalCandidatesBySpeaker(conversationId, senderId, terms, config.getLexicalCandidateLimit(), admittedFrom);
@@ -135,17 +139,38 @@ public class RagRetrievalService {
         RagEmbeddingService.RetrievalEmbeddings embedded = embeddings.embedForRetrieval(
                 userId, question, vectorCandidates, inlineEmbeddingBudget, consented, deadline);
         check(deadline);
-        if (requireAnswerEvidence && !hasAnswerEvidence(
-                question, language, lexicalCandidates, vectorCandidates, embedded, config, senderId != null)) {
-            return empty(optedOutEvidenceOverlap);
-        }
-
         List<ScoredMessage> lexicalRanked = RagScorer.lexicalRank(lexicalCandidates, question, language);
         List<ScoredMessage> vectorRanked = RagScorer.vectorRank(
                 vectorCandidates, embedded.vectors(), embedded.questionVector());
         List<ScoredMessage> fused = RagScorer.fuse(lexicalRanked, vectorRanked, config.getRrfK());
         if (fused.isEmpty()) {
             return empty(optedOutEvidenceOverlap);
+        }
+        List<ScoredMessage> answerCandidates = requireAnswerEvidence ? findAnswerCandidates(
+                question, language, lexicalCandidates, fused, embedded, config, senderId != null, deadline) : List.of();
+        if (requireAnswerEvidence) {
+            if (answerCandidates.isEmpty()) {
+                return empty(optedOutEvidenceOverlap);
+            }
+            String locationSubject = senderId == null && language == SummaryLanguage.VI
+                    ? RagQuestionTerms.boundLocationSubject(question, language, false) : null;
+            if (locationSubject != null) {
+                Set<UUID> withdrawn = RagLocationWithdrawal.withdrawn(locationSubject, answerCandidates, recent, deadline);
+                if (!withdrawn.isEmpty()) {
+                    List<ScoredMessage> confirmed = answerCandidates.stream()
+                            .filter(candidate -> !withdrawn.contains(candidate.message().id())).toList();
+                    if (confirmed.isEmpty()) {
+                        return empty(optedOutEvidenceOverlap);
+                    }
+                    // Neighbour expansion could reintroduce a withdrawn source into a prompt.
+                    // Only an independent bound assertion may answer this lookup locally.
+                    ScoredMessage best = confirmed.getFirst();
+                    List<RagMessage> remainingClaims = fused.stream().map(ScoredMessage::message)
+                            .filter(candidate -> !withdrawn.contains(candidate.id())).toList();
+                    return new RetrievalResult(confirmed, best.message(), List.of(), best.score(), 0,
+                            Map.of(), optedOutEvidenceOverlap, remainingClaims, confirmed, true);
+                }
+            }
         }
 
         Map<String, RagMessage> messagesById = new LinkedHashMap<>();
@@ -183,7 +208,8 @@ public class RagRetrievalService {
                 optedOutEvidenceOverlap,
                 // MMR deduplicates similar language, including claims that differ in their value.
                 // Keep the bounded, admitted pool for the local lookup check only.
-                requireAnswerEvidence ? fused.stream().map(ScoredMessage::message).toList() : List.of());
+                requireAnswerEvidence ? fused.stream().map(ScoredMessage::message).toList() : List.of(),
+                answerCandidates, false);
     }
 
     private static RetrievalResult empty(boolean optedOutEvidenceOverlap) {
@@ -199,54 +225,78 @@ public class RagRetrievalService {
         }
     }
 
-    private boolean hasAnswerEvidence(
+    private List<ScoredMessage> findAnswerCandidates(
             String question,
             SummaryLanguage language,
             List<RagMessage> lexicalCandidates,
-            List<RagMessage> vectorCandidates,
+            List<ScoredMessage> fused,
             RagEmbeddingService.RetrievalEmbeddings embedded,
             RagProperties.Retrieval config,
-            boolean namedSpeaker) {
-        List<String> questionTerms = RagQuestionTerms.answerTerms(question, language, config.getLexicalTermLimit());
+            boolean namedSpeaker,
+            AskDeadline deadline) {
+        // The SQL shortlist is budgeted, while evidence must still cover a modifier
+        // near the end of a long request, such as a direction or version.
+        List<String> questionTerms = RagQuestionTerms.answerTerms(
+                question, language, Integer.MAX_VALUE, namedSpeaker);
         if (questionTerms.isEmpty()) {
-            return false;
+            return List.of();
         }
         Set<UUID> lexicalCandidateIds = new HashSet<>();
         for (RagMessage candidate : lexicalCandidates) {
             lexicalCandidateIds.add(candidate.id());
         }
+        RagRelationLookup relation = RagRelationLookup.parse(question, language);
         boolean needsSettledEvidence = RagExtractiveAnswerer.needsSettledEvidence(question, language);
         RagVietnameseDateLookup dateLookup = RagVietnameseDateLookup.parse(question, language);
         boolean dated = dateLookup != null || namedSpeaker && RagExtractiveAnswerer.asksForVietnameseDate(question, language);
         RagVietnamesePlaceLookup placeLookup = RagVietnamesePlaceLookup.parse(question, language, namedSpeaker);
-        var valueEvidence = RagExtractiveAnswerer.vietnameseValueEvidence(question, language, namedSpeaker, questionTerms);
+        var valueEvidence = RagExtractiveAnswerer.valueEvidence(question, language, namedSpeaker, questionTerms);
         double requiredCoverage = config.getLexicalAnswerMinCoverage();
-        for (RagMessage candidate : vectorCandidates) {
+        boolean openingLocation = RagQuestionTerms.asksWhereSomethingOpens(question, language);
+        boolean seatingCapacity = RagQuestionTerms.asksSeatingCapacity(question, language);
+        List<ScoredMessage> eligible = new ArrayList<>();
+        for (ScoredMessage scored : fused) {
+            check(deadline);
+            RagMessage candidate = scored.message();
+            boolean hasRetrievalEvidence = lexicalCandidateIds.contains(candidate.id())
+                    || vectorCosine(candidate, embedded) >= config.getVectorAnswerThreshold();
+            if (!hasRetrievalEvidence) {
+                continue;
+            }
+            if (relation != null) {
+                if (RagExtractiveAnswerer.relationStatements(candidate.content()).stream().anyMatch(relation::affirms)) {
+                    eligible.add(scored);
+                }
+                continue;
+            }
             List<String> statements = namedSpeaker || dated
                     ? RagExtractiveAnswerer.attributedStatements(candidate.content(), dated, dateLookup)
-                    : needsSettledEvidence ? RagExtractiveAnswerer.settledStatements(candidate.content())
-                    : List.of(candidate.content());
+                    : RagExtractiveAnswerer.answerStatements(candidate.content(), needsSettledEvidence);
+            if (!namedSpeaker && !dated && !needsSettledEvidence && statements.size() > 1) {
+                // Groups of assertions can inform the provider while the local extractor still
+                // requires one supporting sentence. A question cannot supply missing terms.
+                statements = List.of(String.join(" ", statements));
+            }
             boolean covered = statements.stream().filter(valueEvidence).anyMatch(text -> placeLookup != null
                     ? !placeLookup.places(text).isEmpty()
                     : dateLookup != null && dateLookup.inspect(text).directlyBound()
-                        || hasCoverage(text, language, questionTerms, requiredCoverage));
-            if (!covered) {
-                continue;
-            }
-            if (lexicalCandidateIds.contains(candidate.id())
-                    || vectorCosine(candidate, embedded) >= config.getVectorAnswerThreshold()) {
-                return true;
+                        || hasCoverage(text, language, questionTerms, requiredCoverage, openingLocation, seatingCapacity));
+            if (covered) {
+                eligible.add(scored);
             }
         }
-        return false;
+        return eligible;
     }
 
     private static boolean hasCoverage(
-            String text, SummaryLanguage language, List<String> questionTerms, double requiredCoverage) {
+            String text, SummaryLanguage language, List<String> questionTerms, double requiredCoverage,
+                                       boolean openingLocation, boolean seatingCapacity) {
         Set<String> messageTerms = new HashSet<>(RagQuestionTerms.contentTerms(text, language));
         int matched = 0;
         for (String term : questionTerms) {
-            if (containsMatchingTerm(messageTerms, term)) {
+            if (containsMatchingTerm(messageTerms, term)
+                    || openingLocation && term.equals("open") && messageTerms.contains("opens")
+                    || seatingCapacity && term.equals("seat") && messageTerms.contains("seats")) {
                 matched++;
             }
         }

@@ -88,6 +88,9 @@
     <color name="nexa_short_video_overlay">#E317131A</color>
     <color name="nexa_short_video_scrim">#C217131A</color>
     <color name="nexa_short_video_overlay_clear">#0017131A</color>
+    <color name="nexa_short_video_scrim_mid">#C416121B</color>
+    <color name="nexa_short_video_scrim_edge">#F016121B</color>
+    <color name="nexa_short_video_control_ripple">#66FCEDFA</color>
     <color name="nexa_short_video_muted_text">#FFDDCFDD</color>
     <color name="nexa_short_video_share">#B84D3249</color>
     <color name="nexa_short_video_action_stroke">#8AF9EEF9</color>

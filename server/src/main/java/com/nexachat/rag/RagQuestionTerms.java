@@ -7,6 +7,7 @@ import com.nexachat.summary.engine.Tokenizer;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
 /** Folded content terms used for lexical retrieval and MMR similarity. */
@@ -16,6 +17,27 @@ public final class RagQuestionTerms {
             "about", "tell", "find", "explain", "need", "detail", "details", "remind",
             "give", "show", "please", "exact", "exactly", "how", "much", "many",
             "decide", "decided", "describe", "want", "know", "should");
+    private static final Pattern EN_CLOCK_CUE = Pattern.compile(
+            "(?iu)^\\s*(?:what\\s+time\\b(?!\\s+(?:zone|frame)\\b)|when['’]s\\b)");
+    private static final Pattern EN_OPENING_LOCATION = Pattern.compile(
+            "(?iu)^\\s*where\\s+(?:should|does|will|can)\\b[^\\r\\n?]*\\bopen\\s*[?!]*\\s*$");
+    private static final Pattern EN_SEATING_CAPACITY = Pattern.compile(
+            "(?iu)\\bhow\\s+many\\s+people\\b[^\\r\\n?]*\\bseat\\s*[?!]*\\s*$");
+    private static final Pattern EN_POLITE_LOCATION = Pattern.compile(
+            "(?iu)\\A\\s*where\\s*,\\s*(?:by any chance|if you know)\\s*,\\s*"
+                    + "(?:is|are)\\s+(?:the\\s+)?(?<subject>[^,;?!\\r\\n]+?)\\s*[?!]*\\s*\\z");
+    private static final Pattern VI_POLITE_LOCATION = Pattern.compile(
+            "(?iu)\\A\\s*(?:(?:bạn|anh|chị)\\s+có\\s+(?:nhớ|biết)\\s+"
+                    + "|(?:bạn|anh|chị)\\s+cho\\s+(?:tôi|mình)\\s+hỏi\\s+)"
+                    + "(?<subject>[^,;?!\\r\\n]+?)\\s+(?:ở|tại)\\s+đâu"
+                    + "(?:\\s+(?:không|nhỉ))?\\s*[?!]*\\s*\\z");
+    private static final Pattern EN_DIRECT_LOCATION = Pattern.compile(
+            "(?iu)\\A\\s*where\\s+(?:is|are)\\s+(?:the\\s+)?(?<subject>[^,;?!\\r\\n]+?)\\s*[?!]*\\s*\\z");
+    private static final Pattern LOCATION_PROPOSAL = Pattern.compile(
+            "(?iuU)\\b(?:propos(?:ed|al)|tentative|dự kiến|du kien|đề xuất|de xuat)\\b");
+    private static final Pattern NON_LOCATION_SUBJECT = Pattern.compile(
+            "(?iuU)\\b(?:code|password|pin|link|phone|e-?mail|serial|tracking|key|mã|mật khẩu|"
+                    + "liên kết|đường dẫn|điện thoại|số lượng|bao nhiêu|là gì|or|hoặc)\\b|[\\p{N}]");
     private static final Set<String> VI_QUERY_SCAFFOLD_TERMS = Set.of(
             "gi", "nao", "biet", "giup", "xin", "can", "muon");
     private static final List<String> VI_QUERY_SCAFFOLD_PHRASES = List.of(
@@ -23,11 +45,18 @@ public final class RagQuestionTerms {
             "vui long", "the nao", "khi nao", "goi y");
     // Match before folding to preserve words such as "ở đầu", "máy" and the name "Nhi".
     static final String VI_PLACE_VALUE = "(?:đâu|dau|(?:chỗ|cho|phòng|phong|địa điểm|dia diem)\\s+(?:nào|nao))";
+    private static final Pattern VI_DIRECT_LOCATION = Pattern.compile(
+            "(?iu)\\A\\s*(?<subject>[^,;?!\\r\\n]+?)\\s+(?:ở|tại)\\s+"
+                    + VI_PLACE_VALUE + "(?:\\s+nhỉ)?\\s*[?!]*\\s*\\z");
     private static final Pattern VI_PLACE_CUE = Pattern.compile(
             "(?iu)(?<![\\p{L}\\p{N}])(?:ở|o|tại|tai)\\s+" + VI_PLACE_VALUE + "(?![\\p{L}\\p{N}])");
     private static final Pattern VI_CLOCK_CUE = Pattern.compile(
             "(?iu)(?<![\\p{L}\\p{N}])(?:(?:lúc|luc)\\s+)?(?:mấy\\s+giờ|may\\s+gio)(?![\\p{L}\\p{N}])");
     private static final Pattern VI_QUESTION_PARTICLE = Pattern.compile("(?iu)\\s+nhỉ\\s*(?=[?!]*\\z)");
+    private static final Pattern VI_POLITE_REQUEST = Pattern.compile(
+            "(?iu)\\A\\s*(?:(?:xin\\s+)?(?:(?:bạn|anh|chị)\\s+)?vui\\s+lòng\\s+)?"
+                    + "(?:tìm\\s+giúp\\s+(?:mình|tôi|em)|cho\\s+(?:mình|tôi|em)\\s+biết)"
+                    + "(?:\\s+chính\\s+xác)?\\s+");
 
     private RagQuestionTerms() {
     }
@@ -51,14 +80,38 @@ public final class RagQuestionTerms {
         return VI_CLOCK_CUE.matcher(Tokenizer.nfc(question)).find();
     }
 
+    static boolean hasEnglishClockCue(String question, SummaryLanguage language) {
+        return language == SummaryLanguage.EN && EN_CLOCK_CUE.matcher(Tokenizer.nfc(question)).find();
+    }
+
+    static boolean asksWhereSomethingOpens(String question, SummaryLanguage language) {
+        return language == SummaryLanguage.EN && EN_OPENING_LOCATION.matcher(Tokenizer.nfc(question)).matches();
+    }
+
+    static boolean asksSeatingCapacity(String question, SummaryLanguage language) {
+        return language == SummaryLanguage.EN && EN_SEATING_CAPACITY.matcher(Tokenizer.nfc(question)).find();
+    }
+
     static List<String> answerTerms(String question, SummaryLanguage language, int limit) {
+        RagRelationLookup relation = RagRelationLookup.parse(question, language);
+        if (relation != null) {
+            return extract(relation.searchText(), language, limit);
+        }
+        RagCapacityLookup capacity = RagCapacityLookup.parse(question, language);
+        if (capacity != null) {
+            return extract(capacity.subject() + " " + capacity.unit(), language, limit);
+        }
         if (language != SummaryLanguage.VI) {
-            return extract(question, language, limit).stream()
+            String subject = hasEnglishClockCue(question, language)
+                    ? EN_CLOCK_CUE.matcher(Tokenizer.nfc(question)).replaceFirst(" ") : question;
+            return extract(subject, language, Integer.MAX_VALUE).stream()
                     .filter(term -> !EN_QUERY_SCAFFOLD_TERMS.contains(term))
+                    .limit(Math.max(1, limit))
                     .toList();
         }
 
-        String withoutCues = VI_PLACE_CUE.matcher(Tokenizer.nfc(question)).replaceAll(" ");
+        String withoutCues = VI_POLITE_REQUEST.matcher(Tokenizer.nfc(question)).replaceFirst("");
+        withoutCues = VI_PLACE_CUE.matcher(withoutCues).replaceAll(" ");
         withoutCues = VI_CLOCK_CUE.matcher(withoutCues).replaceAll(" ");
         withoutCues = VI_QUESTION_PARTICLE.matcher(withoutCues).replaceFirst("");
         String normalized = " " + RagQuestionNormalizer.normalize(withoutCues) + " ";
@@ -68,11 +121,45 @@ public final class RagQuestionTerms {
                 scaffold.addAll(List.of(phrase.split(" ")));
             }
         }
-        List<String> terms = extract(withoutCues, language, limit);
+        List<String> terms = extract(withoutCues, language, Integer.MAX_VALUE);
         if (!terms.isEmpty() && terms.getFirst().equals("tim")) {
             scaffold.add("tim");
         }
-        return terms.stream().filter(term -> !scaffold.contains(term)).toList();
+        return terms.stream()
+                .filter(term -> !scaffold.contains(term))
+                .limit(Math.max(1, limit))
+                .toList();
+    }
+
+    static List<String> answerTerms(String question, SummaryLanguage language, int limit, boolean namedSpeaker) {
+        String subject = boundLocationSubject(question, language, namedSpeaker);
+        return subject == null ? answerTerms(question, language, limit) : extract(subject, language, limit);
+    }
+
+    static String boundLocationSubject(String question, SummaryLanguage language, boolean namedSpeaker) {
+        String subject = namedSpeaker ? null : politeLocationSubject(question, language);
+        if (subject != null || RagVietnamesePlaceLookup.parse(question, language, namedSpeaker) != null) {
+            return subject;
+        }
+        Pattern form = language == SummaryLanguage.EN ? EN_DIRECT_LOCATION
+                : language == SummaryLanguage.VI ? VI_DIRECT_LOCATION : null;
+        subject = locationSubject(question, language, form);
+        return subject == null || LOCATION_PROPOSAL.matcher(subject).find() ? null : subject;
+    }
+
+    static String politeLocationSubject(String question, SummaryLanguage language) {
+        Pattern wrapper = language == SummaryLanguage.EN ? EN_POLITE_LOCATION
+                : language == SummaryLanguage.VI ? VI_POLITE_LOCATION : null;
+        return locationSubject(question, language, wrapper);
+    }
+
+    private static String locationSubject(String question, SummaryLanguage language, Pattern wrapper) {
+        if (wrapper == null) return null;
+        Matcher match = wrapper.matcher(Tokenizer.nfc(question));
+        if (!match.matches()) return null;
+        String subject = match.group("subject").strip();
+        return NON_LOCATION_SUBJECT.matcher(subject).find() || extract(subject, language, 2).size() < 2
+                ? null : subject;
     }
 
     public static List<String> contentTerms(String text, SummaryLanguage language) {

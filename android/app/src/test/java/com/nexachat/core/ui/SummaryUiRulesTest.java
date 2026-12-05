@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import com.nexachat.summary.SummaryItem;
+import com.nexachat.summary.SummaryError;
 import com.nexachat.summary.SummaryLanguage;
 import com.nexachat.summary.SummaryResponse;
 import com.nexachat.summary.SummaryScope;
@@ -122,7 +123,7 @@ public class SummaryUiRulesTest {
     @Test
     public void footerButtonState_disablesAllActionsWhileLoading() {
         SummaryUiRules.FooterButtonState state = SummaryUiRules.footerButtonState(
-                true, false, SummaryUiState.Status.READY, minimalSummary("Overview"));
+                true, null, false, SummaryUiState.Status.READY, minimalSummary("Overview"));
         assertFalse(state.regenerateEnabled);
         assertFalse(state.copyEnabled);
         assertFalse(state.shareEnabled);
@@ -131,24 +132,39 @@ public class SummaryUiRulesTest {
     @Test
     public void footerButtonState_keepsCopyAndShareDisabledOnError() {
         SummaryUiRules.FooterButtonState state = SummaryUiRules.footerButtonState(
-                false, true, SummaryUiState.Status.ERROR, null);
+                false, SummaryError.NETWORK, false, SummaryUiState.Status.ERROR, null);
         assertTrue(state.regenerateEnabled);
         assertFalse(state.copyEnabled);
         assertFalse(state.shareEnabled);
     }
 
     @Test
+    public void footerDoesNotRegenerateWhenTheFailureRequiresWaitingOrADifferentAction() {
+        for (SummaryError error : Set.of(SummaryError.TOO_FEW, SummaryError.NOT_MEMBER,
+                SummaryError.E2EE_UNAVAILABLE, SummaryError.LOCAL_MODE_UNAVAILABLE)) {
+            assertFalse(SummaryUiRules.footerButtonState(
+                    false, error, false, SummaryUiState.Status.ERROR, null).regenerateEnabled);
+        }
+        assertFalse(SummaryUiRules.footerButtonState(
+                false, SummaryError.RATE_LIMITED, true,
+                SummaryUiState.Status.ERROR, null).regenerateEnabled);
+        assertTrue(SummaryUiRules.footerButtonState(
+                false, SummaryError.RATE_LIMITED, false,
+                SummaryUiState.Status.ERROR, null).regenerateEnabled);
+    }
+
+    @Test
     public void footerButtonState_enablesCopyAndShareOnlyWhenReadyWithContent() {
         SummaryResponse withOverview = minimalSummary("Overview");
         SummaryUiRules.FooterButtonState ready = SummaryUiRules.footerButtonState(
-                false, false, SummaryUiState.Status.READY, withOverview);
+                false, null, false, SummaryUiState.Status.READY, withOverview);
         assertTrue(ready.regenerateEnabled);
         assertTrue(ready.copyEnabled);
         assertTrue(ready.shareEnabled);
 
         SummaryResponse empty = minimalSummary("   ");
         SummaryUiRules.FooterButtonState emptyReady = SummaryUiRules.footerButtonState(
-                false, false, SummaryUiState.Status.READY, empty);
+                false, null, false, SummaryUiState.Status.READY, empty);
         assertTrue(emptyReady.regenerateEnabled);
         assertFalse(emptyReady.copyEnabled);
         assertFalse(emptyReady.shareEnabled);

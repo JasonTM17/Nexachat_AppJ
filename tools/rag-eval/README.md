@@ -1,8 +1,10 @@
 # RAG evaluation
 
-`run-benchmark.sh` (or `run-benchmark.ps1`) runs `RagBenchmarkEvaluationTest`:
-a synthetic Vietnamese + English corpus of 32 conversations and 192 lookup
-questions with gold message ids. It prints recall@3/@5, MRR, citation validity,
+`run-benchmark.sh` (or `run-benchmark.ps1`) runs `RagBenchmarkEvaluationTest`.
+The benchmark uses 32 synthetic Vietnamese and English conversations and covers
+192 lookup questions, 192 augmented lookup questions, 192 questions without
+evidence, and 96 distractor questions from similar conversations. It prints
+recall@3/@5, MRR, citation validity,
 the share of requests answered with zero LLM calls, and the input-character
 reduction against the whole-window baseline.
 
@@ -28,19 +30,23 @@ Capture the base revision, manifest SHA-256 values, seed, profile and log for
 each comparison. Version a new fixture when the frozen questions or gold sources
 need to change. [Development manifest](../../server/src/test/resources/rag/eval/dev/v1/manifest.json) · [Holdout manifest](../../server/src/test/resources/rag/eval/holdout/v1/manifest.json)
 
-- Recall@3, Recall@5 and MRR use the first gold message in the ranked retrieval results for answerable questions. The report also counts gold hits after the answerability filter.
+- Recall@3, Recall@5 and MRR use the first gold message in the ranked retrieval results for answerable questions. The historical `answerEligibleHitsAt5` metric uses the MMR order from a diagnostic retrieval that requires evidence. `admittedGold` measures gold-source membership in the actual Ask lookup's candidate list. `groundedGold` requires the score, coverage and a usable extracted span. `goldInPrompt` measures which cases put the gold source in the actual retrieval's bounded provider context.
 - An answer counts as supported when it contains the expected fact and cites a gold source. Citation validity checks the conversation, message visibility and sequence of each returned citation.
 - A negative case must return `NOT_FOUND`, an empty citation list and no answer or simulated provider call. The opt-out case also expects the context omission indicator.
-- The zero-LLM rate counts requests that never reached the simulated answer provider. The provider fixture returns a controlled error when called. The evaluation uses an in-memory index and lexical embeddings, so these runs measure local behavior on synthetic fixtures.
+- The zero-LLM rate counts requests that never reached the simulated answer provider. The fixture returns a controlled error for either the general or the named-speaker route. The evaluation uses an in-memory index and lexical embeddings, so these runs measure local behavior on synthetic fixtures.
 
 ## Current baseline
 
-Command (exit 0, 2026-11-19, base `07ce491e`):
-`mvn -o -B -f server/pom.xml test -Dtest=RagBenchmarkEvaluationTest`
+The benchmark and development slice passed on 2026-12-03 at base
+`26405797037d`. To reproduce those two suites:
 
-Verbatim output (locale prints decimals with `,`):
-
-```text
-rag-eval: conversations=32 messages=6400 lookupQuestions=192 recall@3=1,000 recall@5=1,000 mrr=1,000 citationValidity=1,000 zeroLlm=70,0% meanInputChars=1640,6 baselineChars=7951,4 reduction=79,4%
-Tests run: 1, Failures: 0, Errors: 0, Skipped: 0
+```shell
+mvn -o -B -f server/pom.xml '-Dtest=RagBenchmarkEvaluationTest,RagRepresentativeSliceEvaluationTest' test
 ```
+
+| Slice | Observed result |
+| --- | --- |
+| 192 lookup questions | Recall@3, Recall@5, MRR and citation validity all 1.00. The measured routes avoided the LLM 85.0% of the time. Mean input was 1,582.9 characters versus 7,594.0 for the whole window, a 79.2% reduction. |
+| 192 augmented lookups | Recall@3, Recall@5 and MRR all 1.00. All 192 questions were answered with a gold citation. |
+| Missing evidence and distractors | All 192 questions without evidence and all 96 distractor questions returned `NOT_FOUND` with zero LLM calls and zero citations. |
+| Representative development slice v1, seed `26112601` | All 11 answerable questions had a supported answer. All 6 negative questions abstained. No source-scope violations or simulated provider calls were observed. |
