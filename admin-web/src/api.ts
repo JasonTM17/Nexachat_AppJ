@@ -16,6 +16,7 @@ export class ApiException extends Error implements ApiError {
     public status: number,
     public code: string,
     message: string,
+    public readonly retryAfterSeconds?: number,
   ) {
     super(message);
   }
@@ -104,12 +105,18 @@ function idempotencyKeyFor(refresh: string): string {
 }
 
 async function parseError(res: Response): Promise<ApiException> {
+  const readRetryDelay = (value: unknown): number | undefined => {
+    if (typeof value === 'string' && /^\d+$/.test(value)) value = Number(value);
+    return typeof value === 'number' && Number.isSafeInteger(value) && value > 0 ? value : undefined;
+  };
+  const retryHeader = res.status === 429 ? readRetryDelay(res.headers.get('Retry-After')) : undefined;
   try {
     const body = await res.json();
     const err = body?.error;
-    return new ApiException(res.status, err?.code ?? 'UNKNOWN', err?.message ?? res.statusText);
+    const retryDelay = res.status === 429 ? readRetryDelay(err?.details?.retryAfterSeconds) : undefined;
+    return new ApiException(res.status, err?.code ?? 'UNKNOWN', err?.message ?? res.statusText, retryDelay ?? retryHeader);
   } catch {
-    return new ApiException(res.status, 'UNKNOWN', res.statusText);
+    return new ApiException(res.status, 'UNKNOWN', res.statusText, retryHeader);
   }
 }
 

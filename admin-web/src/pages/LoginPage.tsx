@@ -1,43 +1,31 @@
-import { useState, type FormEvent } from 'react';
+import { useEffect, useState, type FormEvent } from 'react';
 import { useSession } from '../auth';
 import { useI18n } from '../i18n';
-import { ApiException } from '../api';
-import type { StringKey } from '../i18n';
 import { AdminPreferences } from '../components/AdminPreferences';
+import { useApiErrorMessage } from '../components/ui';
 
 export default function LoginPage() {
   const { t } = useI18n();
   const { signIn } = useSession();
+  const formatError = useApiErrorMessage('login');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
-  const [error, setError] = useState<StringKey | null>(null);
+  const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  // Set by api.ts when a mid-session refresh fails; consumed once here.
-  const [sessionExpired] = useState(() => {
-    if (sessionStorage.getItem('admin.sessionExpired')) {
-      sessionStorage.removeItem('admin.sessionExpired');
-      return true;
-    }
-    return false;
-  });
+  const [sessionExpired] = useState(() => Boolean(sessionStorage.getItem('admin.sessionExpired')));
+  useEffect(() => {
+    if (sessionExpired) sessionStorage.removeItem('admin.sessionExpired');
+  }, [sessionExpired]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();
+    if (busy) return;
     setError(null);
     setBusy(true);
     try {
       await signIn(identifier.trim(), password);
     } catch (err) {
-      let key: StringKey = 'login.error.invalid';
-      if (err instanceof ApiException) {
-        if (err.status === 403) key = 'login.error.staff';
-        else if (err.status !== 401) key = 'login.error.server';
-        if (err.code === 'ACCOUNT_SUSPENDED') key = 'login.error.suspended';
-      } else {
-        // No response at all: network failure, CORS, or server offline.
-        key = 'login.error.network';
-      }
-      setError(key);
+      setError(err ?? true);
     } finally {
       setBusy(false);
     }
@@ -77,9 +65,9 @@ export default function LoginPage() {
                 {t('login.notice.sessionExpired')}
               </div>
             )}
-            {error && (
+            {error !== null && (
               <div className="form-error" role="alert">
-                {t(error)}
+                {formatError(error)}
               </div>
             )}
             <div className="field">
@@ -98,7 +86,7 @@ export default function LoginPage() {
                 // first field of the only task — keyboard and AT users land
                 // exactly where the workflow starts, with a visible ring.
                 autoFocus
-                disabled={busy}
+                readOnly={busy}
               />
             </div>
             <div className="field">
@@ -112,13 +100,13 @@ export default function LoginPage() {
                 value={password}
                 onChange={(e) => setPassword(e.target.value)}
                 required
-                disabled={busy}
+                readOnly={busy}
               />
             </div>
             <button
               className="btn primary login-submit"
               type="submit"
-              disabled={busy}
+              aria-disabled={busy || undefined}
             >
               {busy ? t('common.loading') : t('login.submit')}
             </button>

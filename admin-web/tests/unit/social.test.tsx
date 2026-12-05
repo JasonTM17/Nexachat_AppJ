@@ -122,7 +122,8 @@ describe('SocialPage', () => {
     });
     renderPage();
 
-    expect(await screen.findByRole('button', { name: 'Retry' })).toBeInTheDocument();
+    expect(await screen.findByRole('alert')).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
+    expect(screen.getByRole('button', { name: 'Retry' })).toBeEnabled();
     fail = false;
     await user.click(screen.getByRole('button', { name: 'Retry' }));
     expect(await screen.findByRole('heading', { name: 'Feature switches' })).toBeInTheDocument();
@@ -405,7 +406,7 @@ describe('SocialPage', () => {
     await user.click(screen.getByRole('button', { name: 'Save draft' }));
 
     const alert = await screen.findByRole('alert');
-    expect(alert).toHaveTextContent('Server error 500. Try again.');
+    expect(alert).toHaveTextContent('NexaChat could not complete the request. Try again in a moment.');
     expect(apiMock.mock.calls.filter(([p]) => p === '/api/v1/admin/social/settings').length).toBe(
       initialGets,
     );
