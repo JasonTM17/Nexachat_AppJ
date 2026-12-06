@@ -19,6 +19,10 @@ public interface ConversationDao {
     @Insert(onConflict = OnConflictStrategy.REPLACE)
     Completable upsertAll(List<ConversationEntity> conversations);
 
+    /** Synchronous batch write on the writer already held by a caller transaction. */
+    @Insert(onConflict = OnConflictStrategy.REPLACE)
+    void upsertAllInTransaction(List<ConversationEntity> conversations);
+
     /** Inbox ordering: pinned conversations first (by pinnedAt desc), then newest activity. */
     @Query("SELECT * FROM conversations ORDER BY pinned DESC, COALESCE(pinnedAt, 0) DESC, COALESCE(lastMessageAt, 0) DESC, id ASC")
     Flowable<List<ConversationEntity>> inboxFlow();
@@ -60,6 +64,10 @@ public interface ConversationDao {
     /** Reads client-only columns that a REPLACE upsert would otherwise wipe. */
     @Query("SELECT * FROM conversations WHERE id IN (:ids)")
     Single<List<ConversationEntity>> byIds(List<String> ids);
+
+    /** Reads current client columns on the writer before a transactional REPLACE. */
+    @Query("SELECT * FROM conversations WHERE id IN (:ids)")
+    List<ConversationEntity> byIdsSync(List<String> ids);
 
     /** Monotonic peer watermark: a replay cannot rewind a visible receipt. */
     @Query(
