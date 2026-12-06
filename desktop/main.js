@@ -1,6 +1,6 @@
 const path = require('node:path');
 const { pathToFileURL } = require('node:url');
-const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, shell, dialog } = require('electron');
+const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, nativeTheme, shell, dialog } = require('electron');
 const {
   isAllowedOrigin,
   isAllowedPermission,
@@ -70,34 +70,34 @@ function createApplicationMenu() {
     {
       label: labels.edit,
       submenu: [
-        { role: 'undo' },
-        { role: 'redo' },
+        { role: 'undo', ...(isMac ? {} : { label: labels.undo }) },
+        { role: 'redo', ...(isMac ? {} : { label: labels.redo }) },
         { type: 'separator' },
-        { role: 'cut' },
-        { role: 'copy' },
-        { role: 'paste' },
-        { role: 'selectAll' },
+        { role: 'cut', ...(isMac ? {} : { label: labels.cut }) },
+        { role: 'copy', ...(isMac ? {} : { label: labels.copy }) },
+        { role: 'paste', ...(isMac ? {} : { label: labels.paste }) },
+        { role: 'selectAll', ...(isMac ? {} : { label: labels.selectAll }) },
       ],
     },
     {
       label: labels.view,
       submenu: [
-        { role: 'reload' },
-        { role: 'forceReload' },
+        { role: 'reload', ...(isMac ? {} : { label: labels.reload }) },
+        { role: 'forceReload', ...(isMac ? {} : { label: labels.forceReload }) },
         { type: 'separator' },
-        { role: 'resetZoom' },
-        { role: 'zoomIn' },
-        { role: 'zoomOut' },
+        { role: 'resetZoom', ...(isMac ? {} : { label: labels.resetZoom }) },
+        { role: 'zoomIn', ...(isMac ? {} : { label: labels.zoomIn }) },
+        { role: 'zoomOut', ...(isMac ? {} : { label: labels.zoomOut }) },
         { type: 'separator' },
-        { role: 'togglefullscreen' },
+        { role: 'togglefullscreen', ...(isMac ? {} : { label: labels.togglefullscreen }) },
       ],
     },
     {
       label: labels.window,
       submenu: [
-        { role: 'minimize' },
-        { role: 'zoom' },
-        ...(isMac ? [{ type: 'separator' }, { role: 'front' }] : [{ role: 'close' }]),
+        { role: 'minimize', ...(isMac ? {} : { label: labels.minimize }) },
+        { role: 'zoom', ...(isMac ? {} : { label: labels.zoom }) },
+        ...(isMac ? [{ type: 'separator' }, { role: 'front' }] : [{ role: 'close', label: labels.close }]),
       ],
     },
   ];
@@ -116,6 +116,7 @@ function createTray() {
         label: labels.open,
         click: () => {
           if (mainWindow) {
+            if (mainWindow.isMinimized()) mainWindow.restore();
             mainWindow.show();
             mainWindow.focus();
           }
@@ -132,6 +133,7 @@ function createTray() {
     ]));
     tray.on('click', () => {
       if (mainWindow) {
+        if (mainWindow.isMinimized()) mainWindow.restore();
         if (mainWindow.isVisible()) mainWindow.focus();
         else mainWindow.show();
       }
@@ -150,7 +152,7 @@ function createMainWindow() {
     minHeight: 600,
     title: 'NexaChat',
     icon: ICON_PATH,
-    backgroundColor: '#151316',
+    backgroundColor: nativeTheme.shouldUseDarkColors ? '#151316' : '#f5f1f3',
     autoHideMenuBar: true,
     webPreferences: {
       preload: path.join(__dirname, 'preload.js'),
@@ -213,22 +215,16 @@ function createMainWindow() {
     void mainWindow.loadFile(OFFLINE_HTML);
   });
 
-  mainWindow.webContents.on('child-process-gone', (_event, details) => {
-    if (!details || details.reason === 'clean-exit' || details.type === 'Utility') return;
-    if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
-    console.error(`[nexachat] child process gone (${details.type || 'unknown'}:${details.reason || 'unknown'})`);
-    void mainWindow.loadFile(OFFLINE_HTML);
-  });
-
   mainWindow.on('unresponsive', () => {
     if (!mainWindow || mainWindow.isDestroyed()) return;
+    const labels = menuLabels(app.getLocale());
     const choice = dialog.showMessageBoxSync(mainWindow, {
       type: 'warning',
-      buttons: ['Reload', 'Quit'],
+      buttons: [labels.reload, labels.quit],
       defaultId: 0,
       cancelId: 0,
-      title: 'NexaChat is not responding',
-      message: 'NexaChat is not responding. Reload the app or quit?',
+      title: labels.unresponsiveTitle,
+      message: labels.unresponsiveMessage,
     });
     if (choice === 1) {
       isQuitting = true;
@@ -256,6 +252,14 @@ const singleLock = app.requestSingleInstanceLock();
 if (!singleLock) {
   app.quit();
 } else {
+  app.on('child-process-gone', (_event, details) => {
+    if (!details || details.reason === 'clean-exit' || details.type === 'Utility') return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
+    console.error(`[nexachat] child process gone (${details.type || 'unknown'}:${details.reason || 'unknown'})`);
+    void mainWindow.loadFile(OFFLINE_HTML);
+  });
+
   app.on('second-instance', () => {
     if (mainWindow) {
       if (mainWindow.isMinimized()) mainWindow.restore();
