@@ -3,26 +3,23 @@ package com.nexachat.conversation;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.dto.MuteRequest;
-import com.nexachat.user.User;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
-import org.mockito.ArgumentMatchers;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
 import org.springframework.http.HttpStatus;
-import org.springframework.test.util.ReflectionTestUtils;
 
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneOffset;
-import java.util.Optional;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
@@ -58,54 +55,49 @@ class ConversationMuteArchiveServiceTest {
                 conversationRepository, memberRepository, Clock.fixed(NOW, ZoneOffset.UTC));
     }
 
-    private ConversationMember member() {
-        User user = User.create("+84901112233", "hash", "Me");
-        ReflectionTestUtils.setField(user, "id", userId);
-        Conversation conversation = Conversation.direct(user, "a:b");
-        ReflectionTestUtils.setField(conversation, "id", conversationId);
-        return ConversationMember.join(conversation, user, ConversationMember.Role.MEMBER);
-    }
-
     private void givenConversationExists() {
         when(conversationRepository.existsById(conversationId)).thenReturn(true);
     }
 
     private void givenMember() {
         givenConversationExists();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.of(member()));
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(true);
     }
 
     // ------------------------------------------------------------------ mute
 
     @Test
-    void mute_withFutureInstant_storesExpiryAndSaves() {
+    void mute_withFutureInstant_updatesOnlyMuteFields() {
         givenMember();
+        Instant until = NOW.plus(Duration.ofDays(1));
+        when(memberRepository.updateMute(conversationId, userId, true, until)).thenReturn(1);
 
-        service.mute(userId, conversationId, new MuteRequest(NOW.plus(Duration.ofDays(1)), null));
+        service.mute(userId, conversationId, new MuteRequest(until, null));
 
-        verify(memberRepository).save(ArgumentMatchers.argThat(this::isMutedUntil));
+        verify(memberRepository).updateMute(conversationId, userId, true, until);
+        verify(memberRepository, never()).save(any());
     }
 
     @Test
     void mute_forever_storesNullExpiry() {
         givenMember();
+        when(memberRepository.updateMute(conversationId, userId, true, null)).thenReturn(1);
 
         service.mute(userId, conversationId, new MuteRequest(null, true));
 
-        verify(memberRepository).save(ArgumentMatchers.argThat(member ->
-                member.isMuted()
-                        && member.getMutedUntil() == null));
+        verify(memberRepository).updateMute(conversationId, userId, true, null);
+        verify(memberRepository, never()).save(any());
     }
 
     @Test
     void mute_exactlyOneYearFromNow_isAccepted() {
         givenMember();
+        Instant until = NOW.plus(MAX_MUTE);
+        when(memberRepository.updateMute(conversationId, userId, true, until)).thenReturn(1);
 
-        service.mute(userId, conversationId, new MuteRequest(NOW.plus(MAX_MUTE), null));
+        service.mute(userId, conversationId, new MuteRequest(until, null));
 
-        verify(memberRepository).save(ArgumentMatchers.argThat(
-                member -> member.isMuted()));
+        verify(memberRepository).updateMute(conversationId, userId, true, until);
     }
 
     @Test
@@ -118,7 +110,7 @@ class ConversationMuteArchiveServiceTest {
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
         assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.BAD_REQUEST.value());
-        verify(memberRepository, never()).save(any());
+        verify(memberRepository, never()).updateMute(any(), any(), anyBoolean(), any());
     }
 
     @Test
@@ -130,7 +122,7 @@ class ConversationMuteArchiveServiceTest {
                         new MuteRequest(NOW.minusSeconds(1), null)));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
-        verify(memberRepository, never()).save(any());
+        verify(memberRepository, never()).updateMute(any(), any(), anyBoolean(), any());
     }
 
     @Test
@@ -141,7 +133,7 @@ class ConversationMuteArchiveServiceTest {
                 () -> service.mute(userId, conversationId, new MuteRequest(NOW, null)));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
-        verify(memberRepository, never()).save(any());
+        verify(memberRepository, never()).updateMute(any(), any(), anyBoolean(), any());
     }
 
     @Test
@@ -153,7 +145,7 @@ class ConversationMuteArchiveServiceTest {
                         new MuteRequest(NOW.plusSeconds(60), true)));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
-        verify(memberRepository, never()).save(any());
+        verify(memberRepository, never()).updateMute(any(), any(), anyBoolean(), any());
     }
 
     @Test
@@ -164,7 +156,7 @@ class ConversationMuteArchiveServiceTest {
                 () -> service.mute(userId, conversationId, new MuteRequest(null, null)));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
-        verify(memberRepository, never()).save(any());
+        verify(memberRepository, never()).updateMute(any(), any(), anyBoolean(), any());
     }
 
     @Test
@@ -175,7 +167,7 @@ class ConversationMuteArchiveServiceTest {
                 () -> service.mute(userId, conversationId, new MuteRequest(null, false)));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
-        verify(memberRepository, never()).save(any());
+        verify(memberRepository, never()).updateMute(any(), any(), anyBoolean(), any());
     }
 
     @Test
@@ -186,31 +178,32 @@ class ConversationMuteArchiveServiceTest {
                 () -> service.mute(userId, conversationId, null));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
-        verify(memberRepository, never()).save(any());
+        verify(memberRepository, never()).updateMute(any(), any(), anyBoolean(), any());
     }
 
     @Test
     void mute_repeatedCallKeepsStateAndSucceeds() {
         givenMember();
         Instant until = NOW.plus(Duration.ofDays(1));
+        when(memberRepository.updateMute(conversationId, userId, true, until)).thenReturn(1);
 
         service.mute(userId, conversationId, new MuteRequest(until, null));
         service.mute(userId, conversationId, new MuteRequest(until, null));
 
-        verify(memberRepository, times(2)).save(ArgumentMatchers.argThat(this::isMutedUntil));
+        verify(memberRepository, times(2)).updateMute(conversationId, userId, true, until);
     }
 
     // ---------------------------------------------------------------- unmute
 
     @Test
-    void unmute_clearsMuteAndSaves() {
-        givenMember();
+    void unmute_clearsOnlyMuteFields() {
+        givenConversationExists();
+        when(memberRepository.updateMute(conversationId, userId, false, null)).thenReturn(1);
 
         service.unmute(userId, conversationId);
 
-        verify(memberRepository).save(ArgumentMatchers.argThat(member ->
-                !member.isMuted()
-                        && member.getMutedUntil() == null));
+        verify(memberRepository).updateMute(conversationId, userId, false, null);
+        verify(memberRepository, never()).save(any());
     }
 
     // --------------------------------------------------------------- archive
@@ -271,21 +264,20 @@ class ConversationMuteArchiveServiceTest {
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.CONVERSATION_NOT_FOUND);
         assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());
-        verify(memberRepository, never()).findByConversation_IdAndUser_Id(any(), any());
+        verify(memberRepository, never()).existsByConversation_IdAndUser_Id(any(), any());
     }
 
     @Test
     void mute_nonMemberWithInvalidBody_throwsNotMemberNotValidation() {
         givenConversationExists();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.empty());
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(false);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> service.mute(userId, conversationId, new MuteRequest(null, null)));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
         assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
-        verify(memberRepository, never()).save(any());
+        verify(memberRepository, never()).updateMute(any(), any(), anyBoolean(), any());
     }
 
     @Test
@@ -303,8 +295,7 @@ class ConversationMuteArchiveServiceTest {
     @Test
     void unmute_nonMember_throwsNotMember() {
         givenConversationExists();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.empty());
+        when(memberRepository.updateMute(conversationId, userId, false, null)).thenReturn(0);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> service.unmute(userId, conversationId));
@@ -324,52 +315,33 @@ class ConversationMuteArchiveServiceTest {
     }
 
     @Test
-    void markUnread_rewindsFullyReadWatermark() {
-        ConversationMember row = member();
-        ReflectionTestUtils.setField(row.getConversation(), "lastMessageSeq", 10L);
-        row.rewindReadTo(10L);
-        givenConversationExists();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.of(row));
+    void markUnread_rewindsOnlyThroughConditionalUpdate() {
+        givenMember();
+        when(memberRepository.markLatestUnread(conversationId, userId)).thenReturn(1);
 
         service.markUnread(userId, conversationId);
 
-        assertThat(row.getLastReadSeq()).isEqualTo(9L);
-        verify(memberRepository).save(row);
-    }
-
-    @Test
-    void markUnread_alreadyUnreadIsNoOp() {
-        ConversationMember row = member();
-        ReflectionTestUtils.setField(row.getConversation(), "lastMessageSeq", 10L);
-        row.rewindReadTo(4L);
-        givenConversationExists();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.of(row));
-
-        service.markUnread(userId, conversationId);
-
-        assertThat(row.getLastReadSeq()).isEqualTo(4L);
+        verify(memberRepository).markLatestUnread(conversationId, userId);
         verify(memberRepository, never()).save(any());
     }
 
     @Test
-    void markUnread_emptyConversationIsNoOp() {
-        ConversationMember row = member();
-        givenConversationExists();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.of(row));
+    void markUnread_alreadyUnreadOrEmptyIsNoOp() {
+        givenMember();
+        when(memberRepository.markLatestUnread(conversationId, userId)).thenReturn(0);
 
         service.markUnread(userId, conversationId);
 
+        verify(memberRepository).markLatestUnread(conversationId, userId);
         verify(memberRepository, never()).save(any());
     }
 
     @Test
-    void markUnread_nonMember_throwsNotMember() {
+    void markUnread_memberDisappearingDuringUpdate_throwsNotMember() {
         givenConversationExists();
-        when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
-                .thenReturn(Optional.empty());
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId))
+                .thenReturn(true, false);
+        when(memberRepository.markLatestUnread(conversationId, userId)).thenReturn(0);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> service.markUnread(userId, conversationId));
@@ -377,8 +349,15 @@ class ConversationMuteArchiveServiceTest {
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
     }
 
-    private boolean isMutedUntil(ConversationMember member) {
-        return member.isMuted()
-                && NOW.plus(Duration.ofDays(1)).equals(member.getMutedUntil());
+    @Test
+    void markUnread_nonMember_throwsNotMember() {
+        givenConversationExists();
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)).thenReturn(false);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> service.markUnread(userId, conversationId));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
+        verify(memberRepository, never()).markLatestUnread(any(), any());
     }
 }

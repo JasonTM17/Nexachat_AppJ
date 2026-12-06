@@ -5,7 +5,9 @@ import com.nexachat.testutil.ItPhoneRanges;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.message.MessageService;
+import com.nexachat.message.dto.ReadRequest;
 import com.nexachat.message.dto.SendMessageRequest;
+import com.nexachat.conversation.dto.MuteRequest;
 import com.nexachat.notification.MockFcmGateway;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
@@ -28,6 +30,7 @@ import org.springframework.test.web.servlet.ResultActions;
 
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.temporal.ChronoUnit;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
@@ -357,6 +360,124 @@ class ConversationMuteArchiveFlowIT {
                 .as("archive must preserve the later committed read watermark").isEqualTo(seq);
         assertThat(memberRepository.findDeliveredWatermark(conversationId, recipient))
                 .as("archive must preserve the later committed delivery watermark").isEqualTo(seq);
+    }
+
+    @Test
+    void muteWithStaleMemberSnapshotPreservesCommittedReceiptWatermarks() throws Exception {
+        UUID conversationId = conversationWithMessage(alice, dave, "concurrent mute receipt");
+        UUID recipient = dave.id();
+        long seq = latestSeq(conversationId);
+        Instant until = Instant.now().plusSeconds(3600).truncatedTo(ChronoUnit.SECONDS);
+
+        withStaleMemberSnapshot(conversationId, recipient, () ->
+                messageService.markRead(recipient, conversationId, new ReadRequest(seq)),
+                () -> muteArchiveService.mute(recipient, conversationId, new MuteRequest(until, null)));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT muted FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                Boolean.class, conversationId, recipient)).isTrue();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT muted_until FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                Timestamp.class, conversationId, recipient).toInstant()).isEqualTo(until);
+        assertThat(memberRepository.findReadWatermark(conversationId, recipient))
+                .as("mute must preserve the later committed read watermark").isEqualTo(seq);
+        assertThat(memberRepository.findDeliveredWatermark(conversationId, recipient)).isEqualTo(seq);
+    }
+
+    @Test
+    void unmuteWithStaleMemberSnapshotPreservesCommittedReceiptWatermarks() throws Exception {
+        UUID conversationId = conversationWithMessage(carol, dave, "concurrent unmute receipt");
+        UUID recipient = dave.id();
+        long seq = latestSeq(conversationId);
+        muteArchiveService.mute(recipient, conversationId,
+                new MuteRequest(Instant.now().plusSeconds(3600), null));
+
+        withStaleMemberSnapshot(conversationId, recipient, () ->
+                messageService.markRead(recipient, conversationId, new ReadRequest(seq)),
+                () -> muteArchiveService.unmute(recipient, conversationId));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT muted FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                Boolean.class, conversationId, recipient)).isFalse();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT muted_until FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                Timestamp.class, conversationId, recipient)).isNull();
+        assertThat(memberRepository.findReadWatermark(conversationId, recipient))
+                .as("unmute must preserve the later committed read watermark").isEqualTo(seq);
+        assertThat(memberRepository.findDeliveredWatermark(conversationId, recipient)).isEqualTo(seq);
+    }
+
+    @Test
+    void markUnreadWithStaleSnapshotRewindsCurrentLatestAndPreservesOtherFields() throws Exception {
+        UUID conversationId = openDirectConversation(carol, erin);
+        UUID recipient = erin.id();
+        // Empty conversation and replay are no-ops with real persisted state.
+        muteArchiveService.markUnread(recipient, conversationId);
+        assertThat(memberRepository.findReadWatermark(conversationId, recipient)).isZero();
+        assertThat(memberRepository.findDeliveredWatermark(conversationId, recipient)).isZero();
+        sendRest(conversationId, carol, "read before unread");
+        long before = latestSeq(conversationId);
+        messageService.markRead(recipient, conversationId, new ReadRequest(before));
+        withStaleMemberSnapshot(conversationId, recipient, () -> {
+            messageService.send(carol.id(), conversationId, new SendMessageRequest(
+                    UUID.randomUUID(), "TEXT", "new fully read message", null, List.of()));
+            long current = latestSeq(conversationId);
+            assertThat(current).isGreaterThan(before);
+            messageService.markRead(recipient, conversationId, new ReadRequest(current));
+            muteArchiveService.archive(recipient, conversationId);
+            muteArchiveService.mute(recipient, conversationId, new MuteRequest(null, true));
+        }, () -> muteArchiveService.markUnread(recipient, conversationId));
+
+        long current = latestSeq(conversationId);
+        assertThat(memberRepository.findReadWatermark(conversationId, recipient))
+                .as("markUnread must rewind only the current latest message").isEqualTo(current - 1);
+        assertThat(memberRepository.findDeliveredWatermark(conversationId, recipient)).isEqualTo(current);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT archived AND muted FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                Boolean.class, conversationId, recipient)).isTrue();
+
+        muteArchiveService.markUnread(recipient, conversationId);
+        assertThat(memberRepository.findReadWatermark(conversationId, recipient)).isEqualTo(current - 1);
+    }
+
+    @Test
+    void markUnreadWithStaleSnapshotDoesNotRewindWhenNewMessageMakesConversationUnread() throws Exception {
+        UUID conversationId = createGroup(alice, carol, erin);
+        sendRest(conversationId, alice, "first read message");
+        UUID recipient = erin.id();
+        long before = latestSeq(conversationId);
+        messageService.markRead(recipient, conversationId, new ReadRequest(before));
+
+        withStaleMemberSnapshot(conversationId, recipient, () ->
+                messageService.send(alice.id(), conversationId, new SendMessageRequest(
+                        UUID.randomUUID(), "TEXT", "already unread", null, List.of())),
+                () -> muteArchiveService.markUnread(recipient, conversationId));
+
+        assertThat(latestSeq(conversationId)).isGreaterThan(before);
+        assertThat(memberRepository.findReadWatermark(conversationId, recipient))
+                .as("markUnread must not rewind an already unread conversation").isEqualTo(before);
+        assertThat(memberRepository.findDeliveredWatermark(conversationId, recipient)).isEqualTo(before);
+    }
+
+    private long latestSeq(UUID conversationId) {
+        return jdbcTemplate.queryForObject(
+                "SELECT last_message_seq FROM conversations WHERE id = ?", Long.class, conversationId);
+    }
+
+    private void withStaleMemberSnapshot(UUID conversationId, UUID recipient,
+                                         Runnable concurrentWrite, Runnable preferenceWrite) {
+        TransactionTemplate preference = new TransactionTemplate(transactionManager);
+        TransactionTemplate concurrent = new TransactionTemplate(transactionManager);
+        concurrent.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        preference.executeWithoutResult(status -> {
+            ConversationMember stale = memberRepository
+                    .findByConversation_IdAndUser_Id(conversationId, recipient).orElseThrow();
+            // Initialize the lazy conversation too, to make the old sequence
+            // pointer stale in the outer context after the concurrent commit.
+            assertThat(stale.getConversation().getLastMessageSeq()).isEqualTo(latestSeq(conversationId));
+            concurrent.executeWithoutResult(inner -> concurrentWrite.run());
+            preferenceWrite.run();
+        });
     }
 
     @Test
