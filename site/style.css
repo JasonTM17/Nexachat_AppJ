@@ -187,9 +187,10 @@ body:has(#lang-en:target, #lang-en :target) .skip-link[lang='en'] {
 }
 
 /* The primary (VI) language is active by default; English is active while its
-   section or one of its headings is the current anchor target. */
-body:not(:has(#lang-en:target, #lang-en :target)) .language-switch a[href='#lang-vi'],
-body:has(#lang-en:target, #lang-en :target) .language-switch a[href='#lang-en'] {
+   section or one of its headings is the current anchor target or restored via data-lang. */
+html:not([data-lang='en']) body:not(:has(#lang-en:target, #lang-en :target)) .language-switch a[href='#lang-vi'],
+body:has(#lang-en:target, #lang-en :target) .language-switch a[href='#lang-en'],
+html[data-lang='en'] .language-switch a[href='#lang-en'] {
   color: var(--logo-on-brand);
   background-color: var(--btn-bg);
 }
@@ -381,21 +382,27 @@ body:has(#lang-en:target, #lang-en :target) .language-switch a[href='#lang-en'] 
 }
 
 body:has(#lang-en) .site-footer a[lang='en'],
-body:has(#lang-en) .page-actions a[lang='en'] {
+body:has(#lang-en) .page-actions a[lang='en'],
+html[data-lang='vi'] .site-footer a[lang='en'],
+html[data-lang='vi'] .page-actions a[lang='en'] {
   display: none;
 }
 
 body:has(#lang-en:target) .site-footer a[lang='vi'],
 body:has(#lang-en :target) .site-footer a[lang='vi'],
 body:has(#lang-en:target) .page-actions a[lang='vi'],
-body:has(#lang-en :target) .page-actions a[lang='vi'] {
+body:has(#lang-en :target) .page-actions a[lang='vi'],
+html[data-lang='en'] .site-footer a[lang='vi'],
+html[data-lang='en'] .page-actions a[lang='vi'] {
   display: none;
 }
 
 body:has(#lang-en:target) .site-footer a[lang='en'],
 body:has(#lang-en :target) .site-footer a[lang='en'],
 body:has(#lang-en:target) .page-actions a[lang='en'],
-body:has(#lang-en :target) .page-actions a[lang='en'] {
+body:has(#lang-en :target) .page-actions a[lang='en'],
+html[data-lang='en'] .site-footer a[lang='en'],
+html[data-lang='en'] .page-actions a[lang='en'] {
   display: inline-flex;
 }
 
@@ -564,7 +571,8 @@ body:has(#lang-en :target) .page-actions a[lang='en'] {
 .form-field--checkbox .form-label--checkbox {
   display: flex;
   flex-wrap: wrap;
-  align-items: flex-start;
+  align-items: center;
+  min-height: 2.75rem;
   gap: 0.5rem 0.75rem;
   font-weight: 500;
   margin-bottom: 0;
@@ -713,21 +721,24 @@ body.home {
 }
 
 /* Vietnamese is the default view; English is active
-   whenever the English pane is targeted or contains the target. */
-body:not(:has(#lang-en:target)):not(:has(#lang-en :target)) .home-lang[href="#lang-vi"],
+   whenever the English pane is targeted, contains the target, or restored via data-lang. */
+html:not([data-lang='en']) body:not(:has(#lang-en:target)):not(:has(#lang-en :target)) .home-lang[href="#lang-vi"],
 body:has(#lang-en:target) .home-lang[href="#lang-en"],
-body:has(#lang-en :target) .home-lang[href="#lang-en"] {
+body:has(#lang-en :target) .home-lang[href="#lang-en"],
+html[data-lang='en'] .home-lang[href="#lang-en"] {
   color: var(--logo-on-brand);
   background-color: var(--btn-bg);
   border-color: var(--btn-bg);
 }
 
 .home-localized[lang="en"],
-.home:has(#lang-en:target, #lang-en :target) .home-localized[lang="vi"] {
+.home:has(#lang-en:target, #lang-en :target) .home-localized[lang="vi"],
+html[data-lang='en'] .home .home-localized[lang="vi"] {
   display: none;
 }
 
-.home:has(#lang-en:target, #lang-en :target) .home-localized[lang="en"] {
+.home:has(#lang-en:target, #lang-en :target) .home-localized[lang="en"],
+html[data-lang='en'] .home .home-localized[lang="en"] {
   display: inline-flex;
 }
 
@@ -757,7 +768,8 @@ body:has(#lang-en :target) .home-lang[href="#lang-en"] {
 }
 
 #lang-en:target,
-#lang-en:has(:target) {
+#lang-en:has(:target),
+html[data-lang='en'] #lang-en {
   display: block;
 }
 
@@ -765,7 +777,8 @@ body:has(#lang-en :target) .home-lang[href="#lang-en"] {
    general-sibling rule: the home page orders English before Vietnamese, while
    the secondary pages order Vietnamese before English. */
 body:has(#lang-en:target) #lang-vi,
-body:has(#lang-en :target) #lang-vi {
+body:has(#lang-en :target) #lang-vi,
+html[data-lang='en'] #lang-vi {
   display: none;
 }
 
@@ -1190,6 +1203,17 @@ body:has(#lang-en :target) #lang-vi {
   grid-template-columns: minmax(0, 1fr);
   gap: 1rem;
   margin: 1.5rem 0 2rem;
+}
+
+@media (min-width: 48rem) {
+  .container:has(.card--prose),
+  body:has(.card--prose) .site-footer {
+    max-width: 50rem;
+  }
+
+  .platform-grid {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
 }
 
 .platform-card {

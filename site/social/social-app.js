@@ -19,6 +19,7 @@ const HEART = '❤️';
 const REACTION_EMOJIS = ['❤️', '👍', '😂', '😮', '😢', '🔥'];
 const THEME_KEY = 'social.theme';
 const LANGUAGE_KEY = 'social.language';
+const SITE_LANGUAGE_KEY = 'nexachat-lang';
 
 const TEXT = {
   vi: {
@@ -172,6 +173,7 @@ const TEXT = {
     chatBackToInbox: 'Hộp thư',
     chatLoadOlder: 'Tải tin nhắn cũ hơn',
     chatAttach: 'Đính kèm',
+    chatComposerLabel: 'Nhập tin nhắn',
     chatSend: 'Gửi',
     chatCancel: 'Hủy',
     chatRemoveAttachment: 'Gỡ tệp',
@@ -328,6 +330,7 @@ const TEXT = {
     chatBackToInbox: 'Inbox',
     chatLoadOlder: 'Load older messages',
     chatAttach: 'Attach',
+    chatComposerLabel: 'Write a message',
     chatSend: 'Send',
     chatCancel: 'Cancel',
     chatRemoveAttachment: 'Remove file',
@@ -761,7 +764,8 @@ function preferredLanguage(hash) {
   const explicit = languageFromHash(hash);
   if (explicit) return explicit;
   try {
-    if (env.localStorage?.getItem(LANGUAGE_KEY) === 'en') return 'en';
+    const stored = env.localStorage?.getItem(LANGUAGE_KEY) || env.localStorage?.getItem(SITE_LANGUAGE_KEY);
+    if (stored === 'en') return 'en';
   } catch {
     // Storage can be unavailable in privacy mode.
   }
@@ -859,6 +863,7 @@ function createAvatarNode(userOrAuthor, sizeClass = '') {
   const name = displayName(userOrAuthor);
   const tone = avatarPaletteIndex(name);
   const node = el('span', `avatar-initial avatar-tone-${tone} ${sizeClass}`.trim(), initials(name));
+  node.setAttribute('aria-hidden', 'true');
   node.dataset.avatarName = name;
   const safePath = safeAvatarFilePath(userOrAuthor && userOrAuthor.avatarUrl);
   if (safePath) {

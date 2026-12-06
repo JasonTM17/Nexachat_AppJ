@@ -55,7 +55,13 @@ const LABELS = {
     historyError: 'Không thể tải tin nhắn.',
     retryHistory: 'Tải lại tin nhắn',
     noMessages: 'Chưa có tin nhắn. Hãy gửi lời chào!',
+    composerLabel: 'Nhập tin nhắn',
     composerPlaceholder: 'Nhập tin nhắn…',
+    memberFallback: 'Thành viên',
+    youFallback: 'Bạn',
+    mediaLoadFailed: 'Không thể tải tệp phương tiện.',
+    reactWithEmoji: 'Thả cảm xúc {emoji}',
+    reactionPickerLabel: 'Chọn cảm xúc',
     send: 'Gửi',
     sending: 'Đang gửi…',
     attachFile: 'Đính kèm',
@@ -141,7 +147,13 @@ const LABELS = {
     historyError: 'Could not load messages.',
     retryHistory: 'Retry loading messages',
     noMessages: 'No messages yet. Say hello!',
+    composerLabel: 'Write a message',
     composerPlaceholder: 'Write a message…',
+    memberFallback: 'Member',
+    youFallback: 'You',
+    mediaLoadFailed: 'Could not load media.',
+    reactWithEmoji: 'React with {emoji}',
+    reactionPickerLabel: 'Choose a reaction',
     send: 'Send',
     sending: 'Sending…',
     attachFile: 'Attach',
@@ -305,6 +317,7 @@ export function initSocialChat({
   let enabled = false;
   let activeView = 'feed'; // 'feed' | 'chat'
   let mobileView = 'inbox';
+  let pageForeground = true;
   let sessionEpoch = 0;
 
   let conversations = [];
@@ -740,7 +753,8 @@ export function initSocialChat({
     const { inserted } = mergeMessageIntoList(convId, message);
 
     const isOwn = account && message.senderId === account.id;
-    const viewingThisThread = activeView === 'chat' && mobileView === 'thread' && activeConversationId === convId;
+    const threadOpen = activeView === 'chat' && mobileView === 'thread' && activeConversationId === convId;
+    const viewingThisThread = threadOpen && pageForeground && doc.hidden !== true;
     const convIdx = conversations.findIndex((c) => c.id === convId);
     if (convIdx !== -1) {
       const conv = conversations[convIdx];
@@ -775,11 +789,13 @@ export function initSocialChat({
       void refreshInbox();
     }
 
-    if (viewingThisThread) {
+    if (threadOpen) {
       renderThreadHeader();
       renderMessages();
-      if (!isOwn && Number.isFinite(message.seq)) {
+      if (viewingThisThread && !isOwn && Number.isFinite(message.seq)) {
         void acknowledgeRead(convId, message.seq);
+      } else if (!viewingThisThread && !isOwn && Number.isFinite(message.seq)) {
+        stompClient?.sendDelivered?.(convId, message.seq);
       }
     } else if (!isOwn && Number.isFinite(message.seq)) {
       stompClient?.sendDelivered?.(convId, message.seq);
@@ -811,7 +827,10 @@ export function initSocialChat({
     const senderId = message?.senderId ?? message?.sender?.id;
     if (senderId && senderId === account?.id) return;
     els.newMessageStatus.textContent = '';
-    requestAnimationFrame(() => {
+    const scheduleFrame = typeof win?.requestAnimationFrame === 'function'
+      ? (fn) => win.requestAnimationFrame(fn)
+      : (typeof requestAnimationFrame === 'function' ? requestAnimationFrame : (fn) => fn());
+    scheduleFrame(() => {
       if (els.newMessageStatus) els.newMessageStatus.textContent = tr('newMessage');
     });
   }
@@ -1048,7 +1067,9 @@ export function initSocialChat({
     if (!beforeSeq) {
       failedHistory.delete(convId);
       if (els.loadOlderBtn) els.loadOlderBtn.hidden = true;
-      els.messagesList?.replaceChildren(el('p', 'status-message', tr('loadingMessages')));
+      const loadingEl = el('p', 'status-message info', tr('loadingMessages'));
+      loadingEl.setAttribute('role', 'status');
+      els.messagesList?.replaceChildren(loadingEl);
     }
     try {
       const page = await client.listMessages(convId, { beforeSeq, limit: PAGE_LIMIT });
@@ -1255,7 +1276,7 @@ export function initSocialChat({
     }
   }
 
-  async function populateAuthenticatedImage(path, imgEl) {
+  async function populateAuthenticatedImage(path, mediaEl, containerEl = null) {
     const epoch = sessionEpoch;
     let entry = attachmentUrls.get(path);
     try {
@@ -1283,11 +1304,25 @@ export function initSocialChat({
         }
         url = await entry.promise;
       }
-      if (epoch === sessionEpoch && imgEl.isConnected && url) {
-        imgEl.src = url;
+      if (epoch === sessionEpoch && mediaEl.isConnected && url) {
+        mediaEl.src = url;
       }
     } catch (error) {
-      if (epoch === sessionEpoch) handleChatError(error);
+      if (epoch !== sessionEpoch) return;
+      if (handleChatError(error)) return;
+      if (containerEl && containerEl.isConnected) {
+        const fallback = el('div', 'chat-attachment-error');
+        fallback.setAttribute('role', 'status');
+        fallback.append(el('span', '', tr('mediaLoadFailed')));
+        const retryBtn = el('button', 'button button-secondary', tr('tryAgain'));
+        retryBtn.type = 'button';
+        retryBtn.addEventListener('click', () => {
+          containerEl.replaceChildren(mediaEl);
+          void populateAuthenticatedImage(path, mediaEl, containerEl);
+        });
+        fallback.append(retryBtn);
+        containerEl.replaceChildren(fallback);
+      }
     }
   }
 
@@ -1321,7 +1356,7 @@ export function initSocialChat({
       img.alt = att.originalName || tr('attachmentImageAlt');
       img.loading = 'lazy';
       wrap.append(img);
-      void populateAuthenticatedImage(path, img);
+      void populateAuthenticatedImage(path, img, wrap);
       return wrap;
     }
     if (isAudio && path) {
@@ -1329,7 +1364,7 @@ export function initSocialChat({
       audio.controls = true;
       audio.preload = 'metadata';
       wrap.append(audio);
-      void populateAuthenticatedImage(path, audio);
+      void populateAuthenticatedImage(path, audio, wrap);
       return wrap;
     }
     if (isVideo && path) {
@@ -1338,7 +1373,7 @@ export function initSocialChat({
       video.playsInline = true;
       video.preload = 'metadata';
       wrap.append(video);
-      void populateAuthenticatedImage(path, video);
+      void populateAuthenticatedImage(path, video, wrap);
       return wrap;
     }
     const label = att.originalName || tr('attachmentLabel');
@@ -1377,7 +1412,9 @@ export function initSocialChat({
     }
     if (!msgs.length) {
       if (!failedHistory.has(activeConversationId)) {
-        els.messagesList.append(el('p', 'status-message', tr('noMessages')));
+        const emptyEl = el('p', 'status-message info', tr('noMessages'));
+        emptyEl.setAttribute('role', 'status');
+        els.messagesList.append(emptyEl);
       }
       return;
     }
@@ -1400,7 +1437,7 @@ export function initSocialChat({
       row.dataset.messageId = msg.id;
 
       if (!own && conv?.type === 'GROUP') {
-        row.append(el('span', 'chat-msg-sender', msg.senderDisplayName || 'Member'));
+        row.append(el('span', 'chat-msg-sender', msg.senderDisplayName || tr('memberFallback')));
       }
 
       const bubble = el('div', 'chat-msg-bubble');
@@ -1454,6 +1491,8 @@ export function initSocialChat({
         for (const r of reactions) {
           const pill = el('button', `chat-reaction-pill ${r.byMe ? 'is-mine' : ''}`, `${r.emoji} ${r.count}`);
           pill.type = 'button';
+          pill.setAttribute('aria-pressed', String(Boolean(r.byMe)));
+          pill.setAttribute('aria-label', `${tr('reactWithEmoji', { emoji: r.emoji })} (${r.count})`);
           pill.addEventListener('click', () => void toggleReaction(msg, r.emoji, r.byMe));
           tray.append(pill);
         }
@@ -1471,9 +1510,19 @@ export function initSocialChat({
 
         const reactBtn = el('button', 'chat-msg-action', tr('reactAction'));
         reactBtn.type = 'button';
+        reactBtn.dataset.reactTriggerFor = msg.id;
+        reactBtn.setAttribute('aria-expanded', String(openReactionMessageId === msg.id));
         reactBtn.addEventListener('click', () => {
-          openReactionMessageId = openReactionMessageId === msg.id ? null : msg.id;
+          const opening = openReactionMessageId !== msg.id;
+          openReactionMessageId = opening ? msg.id : null;
           renderMessages({ preserveScroll: true });
+          const targetRow = Array.from(els.messagesList?.children || [])
+            .find((item) => item.dataset?.messageId === msg.id);
+          if (opening) {
+            targetRow?.querySelector?.('.chat-reaction-choice')?.focus?.();
+          } else {
+            targetRow?.querySelector?.('[data-react-trigger-for]')?.focus?.();
+          }
         });
         actions.append(reactBtn);
 
@@ -1495,10 +1544,24 @@ export function initSocialChat({
 
         if (openReactionMessageId === msg.id) {
           const picker = el('div', 'chat-reaction-picker');
+          picker.setAttribute('role', 'group');
+          picker.setAttribute('aria-label', tr('reactionPickerLabel'));
+          picker.addEventListener('keydown', (event) => {
+            if (event.key === 'Escape') {
+              event.preventDefault();
+              openReactionMessageId = null;
+              renderMessages({ preserveScroll: true });
+              const targetRow = Array.from(els.messagesList?.children || [])
+                .find((item) => item.dataset?.messageId === msg.id);
+              targetRow?.querySelector?.('[data-react-trigger-for]')?.focus?.();
+            }
+          });
           for (const emoji of REACTION_EMOJIS) {
             const mine = reactions.some((r) => r.emoji === emoji && r.byMe);
             const eBtn = el('button', `chat-reaction-choice ${mine ? 'is-mine' : ''}`, emoji);
             eBtn.type = 'button';
+            eBtn.setAttribute('aria-pressed', String(mine));
+            eBtn.setAttribute('aria-label', tr('reactWithEmoji', { emoji }));
             eBtn.addEventListener('click', () => {
               openReactionMessageId = null;
               void toggleReaction(msg, emoji, mine);
@@ -1529,7 +1592,10 @@ export function initSocialChat({
 
   function startEdit(msg) {
     if (submitting.has(activeConversationId)) return;
-    contextMode = { kind: 'edit', message: msg };
+    const prevDraft = contextMode?.kind === 'edit'
+      ? (contextMode.previousDraft ?? '')
+      : (els.messageInput?.value || '');
+    contextMode = { kind: 'edit', message: msg, previousDraft: prevDraft };
     renderContextBar();
     if (els.messageInput) {
       els.messageInput.value = msg.content || '';
@@ -1539,8 +1605,16 @@ export function initSocialChat({
   }
 
   function clearContextBar() {
+    const previous = contextMode;
     contextMode = null;
+    if (previous?.kind === 'edit' && els.messageInput) {
+      els.messageInput.value = previous.previousDraft || '';
+      resizeComposer();
+    }
     renderContextBar();
+    if (previous) {
+      els.messageInput?.focus?.();
+    }
   }
 
   function renderContextBar() {
@@ -1712,7 +1786,7 @@ export function initSocialChat({
         id: optimisticId,
         conversationId: convId,
         senderId: account.id,
-        senderDisplayName: account.displayName || 'You',
+        senderDisplayName: account.displayName || tr('youFallback'),
         type,
         content: text,
         clientMessageId,
@@ -1868,7 +1942,10 @@ export function initSocialChat({
   function toggleNewDmPanel(forceOpen) {
     newDmOpen = typeof forceOpen === 'boolean' ? forceOpen : !newDmOpen;
     if (els.newPanel) els.newPanel.hidden = !newDmOpen;
-    if (els.newBtn) els.newBtn.textContent = tr(newDmOpen ? 'cancel' : 'newChat');
+    if (els.newBtn) {
+      els.newBtn.textContent = tr(newDmOpen ? 'cancel' : 'newChat');
+      els.newBtn.setAttribute('aria-expanded', String(newDmOpen));
+    }
     if (newDmOpen) {
       if (els.newSearchInput) {
         els.newSearchInput.value = '';
@@ -2037,8 +2114,14 @@ export function initSocialChat({
       els.newSearchInput.placeholder = tr('newSearchPlaceholder');
       els.newSearchInput.setAttribute('aria-label', tr('newSearchLabel'));
     }
-    if (els.messageInput) els.messageInput.placeholder = tr('composerPlaceholder');
-    if (els.newBtn) els.newBtn.textContent = tr(newDmOpen ? 'cancel' : 'newChat');
+    if (els.messageInput) {
+      els.messageInput.placeholder = tr('composerPlaceholder');
+      els.messageInput.setAttribute('aria-label', tr('composerLabel'));
+    }
+    if (els.newBtn) {
+      els.newBtn.textContent = tr(newDmOpen ? 'cancel' : 'newChat');
+      els.newBtn.setAttribute('aria-expanded', String(newDmOpen));
+    }
     if (newDmOpen && newDmStatusKey) renderNewDmStatus(newDmStatusKey);
     renderContextBar();
     renderAttachmentPreview();
@@ -2053,13 +2136,27 @@ export function initSocialChat({
   }
 
   function setForeground(isForeground) {
+    pageForeground = Boolean(isForeground);
     if (!enabled || !account) return;
-    if (!isForeground) {
+    if (!pageForeground) {
       stopSyncPoll();
       return;
     }
     if (activeView === 'chat') {
       ensureStompConnected();
+      if (mobileView === 'thread' && activeConversationId && doc.hidden !== true) {
+        const idx = conversations.findIndex((c) => c.id === activeConversationId);
+        if (idx !== -1 && Number(conversations[idx].unreadCount || 0) > 0) {
+          const msgs = messagesByConv.get(activeConversationId) || [];
+          const latestSeq = msgs.reduce((max, m) => (Number.isFinite(m.seq) && m.seq > max ? m.seq : max), 0);
+          const copy = [...conversations];
+          copy[idx] = { ...copy[idx], unreadCount: 0 };
+          conversations = copy;
+          notifyUnreadCount();
+          renderInbox();
+          if (latestSeq > 0) void acknowledgeRead(activeConversationId, latestSeq);
+        }
+      }
       void runDeltaSync();
     } else {
       void refreshInbox();
