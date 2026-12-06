@@ -1,6 +1,7 @@
 package com.nexachat.feed;
 
 import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.MultipartTempDirectory;
 import com.nexachat.attachment.UploadAdmission;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
@@ -38,7 +39,7 @@ class FeedImageServiceTest {
         when(provider.getIfAvailable()).thenReturn(txManager);
 
         FeedImageService service = new FeedImageService(
-                store, rateLimits, storageService, uploadAdmission,
+                store, rateLimits, storageService, uploadAdmission, new MultipartTempDirectory(""),
                 Clock.fixed(NOW, ZoneOffset.UTC), provider);
 
         UUID ownerId = UUID.randomUUID();

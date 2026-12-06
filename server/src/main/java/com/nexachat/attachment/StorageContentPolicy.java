@@ -4,12 +4,19 @@ import com.nexachat.common.MagicBytes;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 
+import java.io.IOException;
+import java.io.InputStream;
+import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.file.Files;
+import java.nio.file.LinkOption;
+import java.nio.file.Path;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
 import java.util.Set;
+import java.util.UUID;
 
 /** Shared key and content checks for every {@link StorageService} backend. */
 final class StorageContentPolicy {
@@ -49,6 +56,33 @@ final class StorageContentPolicy {
             sniffed = sniffTextContent(contentTypeDeclared, bytes);
         }
         return sniffed != null && MagicBytes.ALLOWED_MIMES.contains(sniffed) ? sniffed : null;
+    }
+
+    static StillImage inspectStillImage(Path source) {
+        try {
+            if (source == null || !Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) {
+                throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Invalid staged image");
+            }
+            long size = Files.size(source);
+            if (size > StorageService.MAX_FILE_SIZE_BYTES) {
+                throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+            }
+            try (InputStream input = Files.newInputStream(source)) {
+                String mime = MagicBytes.sniff(input);
+                if (mime == null || !StorageService.STILL_IMAGE_MIME_TYPES.contains(mime)) {
+                    throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+                }
+                return new StillImage(size, mime);
+            }
+        } catch (IOException | UncheckedIOException failure) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to read staged image");
+        }
+    }
+
+    record StillImage(long sizeBytes, String mimeType) {}
+
+    static String newStorageKey(String subdir, String mimeType) {
+        return safeSubdir(subdir) + "/" + UUID.randomUUID() + extensionFor(mimeType);
     }
 
     static String safeSubdir(String subdir) {
