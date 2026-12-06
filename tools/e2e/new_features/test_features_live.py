@@ -8,6 +8,9 @@ from __future__ import annotations
 
 import sys
 import unittest
+import json
+from contextlib import redirect_stdout
+from io import StringIO
 from pathlib import Path
 
 HERE = Path(__file__).resolve().parent
@@ -16,6 +19,7 @@ for path in (HERE, HERE.parent, HERE.parent / "p0"):
         sys.path.insert(0, str(path))
 
 import features_live  # noqa: E402
+from e2e_common import Response  # noqa: E402
 from features_helpers import (  # noqa: E402
     CheckLog,
     anonymous_poll_leaks_nobody,
@@ -82,6 +86,43 @@ class RedactionTest(unittest.TestCase):
         self.assertNotIn("eyJhbGciOiJIUzI1NiJ9", text)
         self.assertIn("[REDACTED_PHONE]", text)
         self.assertIn("[REDACTED_TOKEN]", text)
+
+    def test_error_diagnostics_preserve_only_known_enums(self):
+        cases = (
+            ("RECALL_WINDOW_EXPIRED", "RECALL_WINDOW_EXPIRED"),
+            ("RATE_LIMITED", "RATE_LIMITED"),
+            ("SECRET_OTP_123456", None),
+            ("UNKNOWN_SENSITIVE_CODE", None),
+            ({"authorization": "secret"}, None),
+            (["secret"], None),
+            (None, None),
+        )
+        for code, expected in cases:
+            with self.subTest(code=code, path="scenario"):
+                response = Response(409, {}, json.dumps({"error": {"code": code}}).encode())
+                self.assertEqual(features_live._error_code(response), expected)
+            with self.subTest(code=code, path="status logger"):
+                response = Response(409, {}, json.dumps({"error": {"code": code}}).encode())
+                log = CheckLog()
+                output = StringIO()
+                with redirect_stdout(output):
+                    log.expect_status("recall", response, 204, "DELETE", "/messages/id")
+                self.assertEqual(log.failed, 1)
+                self.assertIn("got 409", output.getvalue())
+                if expected is None and code is not None:
+                    self.assertNotIn(str(code), output.getvalue())
+                elif expected:
+                    self.assertIn(expected, output.getvalue())
+
+    def test_non_json_error_still_records_http_failure(self):
+        response = Response(502, {}, b"<html>secret gateway response</html>")
+        log = CheckLog()
+        output = StringIO()
+        with redirect_stdout(output):
+            log.expect_status("recall", response, 204, "DELETE", "/messages/id")
+        self.assertEqual(log.failed, 1)
+        self.assertIn("got 502", output.getvalue())
+        self.assertNotIn("secret gateway response", output.getvalue())
 
 
 class StompFramePredicateTest(unittest.TestCase):
