@@ -872,6 +872,29 @@ def test_no_inline_scripts_and_styles():
     return failures
 
 
+PWA_CAPABILITY_META_PATTERN = re.compile(
+    r"<meta\b[^>]*\bname=[\"'](apple-mobile-web-app-capable|mobile-web-app-capable)[\"'][^>]*>",
+    re.IGNORECASE,
+)
+PWA_CAPABILITY_CONTENT_PATTERN = re.compile(r"\bcontent=[\"']([^\"']*)[\"']", re.IGNORECASE)
+
+
+def pwa_capability_meta_failures(rel_path, body):
+    """Pure per-page check so the gate self-tests can pin the old markup."""
+    found = {}
+    for match in PWA_CAPABILITY_META_PATTERN.finditer(body):
+        content = PWA_CAPABILITY_CONTENT_PATTERN.search(match.group(0))
+        found[match.group(1).lower()] = content.group(1).strip().lower() if content else ""
+    if not found:
+        return []
+    return [
+        f"{rel_path} must declare <meta name=\"{name}\" content=\"yes\"> "
+        "alongside the other web-app-capable form"
+        for name in ("mobile-web-app-capable", "apple-mobile-web-app-capable")
+        if found.get(name) != "yes"
+    ]
+
+
 def test_pwa_capability_meta_pair():
     """Chrome reads mobile-web-app-capable; iOS Safari only the apple- form.
 
@@ -880,11 +903,6 @@ def test_pwa_capability_meta_pair():
     """
     failures = []
     scanned = 0
-    meta_pattern = re.compile(
-        r"<meta\b[^>]*\bname=[\"'](apple-mobile-web-app-capable|mobile-web-app-capable)[\"'][^>]*>",
-        re.IGNORECASE,
-    )
-    content_pattern = re.compile(r"\bcontent=[\"']([^\"']*)[\"']", re.IGNORECASE)
     for root, _, files in os.walk(SITE_DIR):
         for f in files:
             if not f.endswith(".html"):
@@ -895,19 +913,11 @@ def test_pwa_capability_meta_pair():
                 continue
             with open(path, "r", encoding="utf-8") as handle:
                 body = handle.read()
-            found = {}
-            for match in meta_pattern.finditer(body):
-                content = content_pattern.search(match.group(0))
-                found[match.group(1).lower()] = content.group(1).strip().lower() if content else ""
-            if not found:
-                continue
-            scanned += 1
-            for name in ("mobile-web-app-capable", "apple-mobile-web-app-capable"):
-                if found.get(name) != "yes":
-                    failures.append(
-                        f"{rel_path} must declare <meta name=\"{name}\" content=\"yes\"> "
-                        "alongside the other web-app-capable form"
-                    )
+            page_failures = pwa_capability_meta_failures(rel_path, body)
+            if page_failures:
+                failures.extend(page_failures)
+            elif PWA_CAPABILITY_META_PATTERN.search(body):
+                scanned += 1
     if not failures:
         log_pass(f"PWA capability meta pair present on {scanned} installable page(s)")
     return failures
@@ -1349,6 +1359,21 @@ def run_gate_self_tests():
     if contrast_ratio("#64748b", "#ffffff") < MIN_NON_TEXT_CONTRAST_RATIO:
         failures.append("self-test: new light input border should meet 3:1")
 
+    pwa_head = '<!DOCTYPE html><html lang="vi"><head><meta charset="utf-8">'
+    pwa_cases = (
+        (pwa_head + '<meta name="apple-mobile-web-app-capable" content="yes"></head>', True),
+        (pwa_head + '<meta name="mobile-web-app-capable" content="yes"></head>', True),
+        (pwa_head + '<meta name="mobile-web-app-capable" content="yes">'
+         '<meta name="apple-mobile-web-app-capable" content="yes"></head>', False),
+        (pwa_head + "</head>", False),
+    )
+    for markup, should_fail in pwa_cases:
+        got = bool(pwa_capability_meta_failures("self-test.html", markup))
+        if got != should_fail:
+            failures.append(
+                f"self-test: PWA capability pair expected_fail={should_fail} got_fail={got}"
+            )
+
     csp_cases = (
         ("", "default-src 'none'; connect-src 'none'", True),
         ("", "default-src 'none'; connect-src https://api.example.com", False),
@@ -1425,6 +1450,14 @@ def run_gate_self_tests():
         {"source": "/api/social/v1/authors/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/authors/:path*"},
         {"source": "/api/social/v1/notes", "destination": "https://api.nexachat.io.vn/api/social/v1/notes"},
         {"source": "/api/social/v1/notes/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/notes/:path*"},
+        {"source": "/api/social/v1/chat/conversations", "destination": "https://api.nexachat.io.vn/api/v1/conversations"},
+        {"source": "/api/social/v1/chat/conversations/:path*", "destination": "https://api.nexachat.io.vn/api/v1/conversations/:path*"},
+        {"source": "/api/social/v1/chat/messages/:path*", "destination": "https://api.nexachat.io.vn/api/v1/messages/:path*"},
+        {"source": "/api/social/v1/chat/sync", "destination": "https://api.nexachat.io.vn/api/v1/sync"},
+        {"source": "/api/social/v1/chat/attachments", "destination": "https://api.nexachat.io.vn/api/v1/attachments"},
+        {"source": "/api/social/v1/chat/attachments/:path*", "destination": "https://api.nexachat.io.vn/api/v1/attachments/:path*"},
+        {"source": "/api/social/v1/chat/users/search", "destination": "https://api.nexachat.io.vn/api/v1/users/search"},
+        {"source": "/api/social/v1/chat/contacts", "destination": "https://api.nexachat.io.vn/api/v1/contacts"},
         {"source": "/api/v1/files/:path*", "destination": "https://api.nexachat.io.vn/api/v1/files/:path*"},
     ]
     _, ok_proxy_failures = validate_social_and_files_proxy(valid_headers_by_source, valid_rewrites)
