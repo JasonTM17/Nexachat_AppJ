@@ -2,8 +2,10 @@ package com.nexachat.attachment;
 
 import java.io.IOException;
 import java.io.InputStream;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.List;
+import java.util.Set;
 
 /**
  * Stores uploaded bytes under a server-generated key and resolves an API URL
@@ -18,6 +20,9 @@ public interface StorageService {
     /** Maximum allowed upload size, enforced before upload bytes are buffered by service code. */
     long MAX_FILE_SIZE_BYTES = 25L * 1024 * 1024;
 
+    /** Still-image formats accepted by the feed and staged-image storage path. */
+    Set<String> STILL_IMAGE_MIME_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
+
     /**
      * Persists {@code bytes} under {@code subdir}.
      *
@@ -30,6 +35,14 @@ public interface StorageService {
      *                                                {@code FILE_TOO_LARGE}
      */
     StoredFile store(String subdir, String originalFilename, String contentTypeDeclared, byte[] bytes);
+
+    /**
+     * Stores a still image from a private, stable staging file without loading
+     * the whole file into a byte array. Rechecks actual size and signature;
+     * only JPEG, PNG and WebP are accepted. The caller retains ownership of
+     * the staging file and must keep it unchanged until this call returns.
+     */
+    StoredFile storeStillImage(String subdir, Path source);
 
     /**
      * Reads back the bytes stored under {@code storageKey}.

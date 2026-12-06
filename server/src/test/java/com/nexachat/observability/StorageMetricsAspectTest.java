@@ -10,6 +10,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.aop.aspectj.annotation.AspectJProxyFactory;
 
+import java.nio.file.Files;
 import java.nio.file.Path;
 import java.util.Set;
 import java.util.stream.Collectors;
@@ -92,6 +93,20 @@ class StorageMetricsAspectTest {
         assertThat(operationCount(StorageMetricsAspect.STORE, "SUCCESS")).isEqualTo(1);
         assertThat(operationCount(StorageMetricsAspect.DELETE, "FAILURE")).isEqualTo(1);
         assertThat(operationCount(StorageMetricsAspect.DELETE, "SUCCESS")).isEqualTo(1);
+    }
+
+    @Test
+    void stagedStillImageStoresKeepSuccessFailureAndByteMetrics() throws Exception {
+        Path source = Files.write(tempDir.resolve("valid.tmp"), PNG);
+        var stored = storage.storeStillImage("feed", source);
+        assertThat(stored.sizeBytes()).isEqualTo(PNG.length);
+        Path invalid = Files.write(tempDir.resolve("bad.tmp"), new byte[] {1, 2, 3});
+        assertThatThrownBy(() -> storage.storeStillImage("feed", invalid))
+                .isInstanceOf(ApiException.class);
+        assertThat(operationCount(StorageMetricsAspect.STORE, "SUCCESS")).isEqualTo(1);
+        assertThat(operationCount(StorageMetricsAspect.STORE, "FAILURE")).isEqualTo(1);
+        assertThat(operationBytes(StorageMetricsAspect.STORE, "SUCCESS")).isEqualTo(PNG.length);
+        assertThat(operationBytes(StorageMetricsAspect.STORE, "FAILURE")).isEqualTo(3);
     }
 
     @Test

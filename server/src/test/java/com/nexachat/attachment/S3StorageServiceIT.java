@@ -3,6 +3,7 @@ package com.nexachat.attachment;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.testcontainers.containers.GenericContainer;
 import org.testcontainers.containers.wait.strategy.Wait;
 import org.testcontainers.junit.jupiter.Container;
@@ -12,6 +13,8 @@ import software.amazon.awssdk.services.s3.S3Client;
 import software.amazon.awssdk.services.s3.model.CreateBucketRequest;
 
 import java.net.URI;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Duration;
 
 import static org.assertj.core.api.Assertions.assertThat;
@@ -77,6 +80,20 @@ class S3StorageServiceIT {
         assertThat(storage.deleteIfExists(stored.storageKey())).isTrue();
         assertThat(storage.deleteIfExists(stored.storageKey())).isFalse();
         assertThat(storage.exists(stored.storageKey())).isFalse();
+    }
+
+    @Test
+    void stagedStillImageRoundTripsThroughS3CompatibleApi(@TempDir Path tempDir) throws Exception {
+        Path source = Files.write(tempDir.resolve("stage.tmp"), PNG_BYTES);
+        var stored = storage.storeStillImage("feed", source);
+        try {
+            assertThat(stored.mimeType()).isEqualTo("image/png");
+            assertThat(stored.sizeBytes()).isEqualTo(PNG_BYTES.length);
+            assertThat(storage.read(stored.storageKey())).containsExactly(PNG_BYTES);
+            assertThat(Files.readAllBytes(source)).containsExactly(PNG_BYTES);
+        } finally {
+            storage.deleteIfExists(stored.storageKey());
+        }
     }
 
     @Test
