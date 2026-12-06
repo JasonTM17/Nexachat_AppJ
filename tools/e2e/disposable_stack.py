@@ -38,6 +38,7 @@ from __future__ import annotations
 
 import argparse
 import base64
+import errno
 import json
 import os
 import re
@@ -63,6 +64,7 @@ RANDOM_DB_NAME_ATTEMPTS = 5
 
 DEFAULT_PORT_RANGE = (18000, 18999)  # device-E2E backend scan range (18xxx)
 SERVER_BIND_HOST = "127.0.0.1"  # loopback bind; adb reverse maps device localhost here
+PORT_START_ATTEMPTS = 3
 
 DEFAULT_READINESS_TIMEOUT = 90.0
 DEFAULT_READINESS_POLL_INTERVAL = 0.5
@@ -402,12 +404,15 @@ def find_free_port(
     host: str = SERVER_BIND_HOST,
     probe: Optional[Callable[[str, int], bool]] = None,
 ) -> int:
-    """Scans the range for a bindable port; injectable probe for tests."""
+    """Scans the range from a random offset for a bindable port."""
     start, end = port_range
     if not isinstance(start, int) or not isinstance(end, int) or end < start:
         raise ValueError(f"invalid port range {port_range!r}")
     probe = probe or socket_bind_probe
-    for port in range(start, end + 1):
+    size = end - start + 1
+    offset = secrets.randbelow(size)
+    for step in range(size):
+        port = start + (offset + step) % size
         if probe(host, port):
             return port
     raise PortUnavailableError(f"no free TCP port in {start}-{end} on {host}")
@@ -978,7 +983,8 @@ class DisposableStack:
                 f"no free database name found after {attempts} random attempts"
             )
 
-        if app_port is None:
+        auto_app_port = app_port is None
+        if auto_app_port:
             app_port = self.port_picker()
         else:
             app_port = int(app_port)
@@ -1006,6 +1012,7 @@ class DisposableStack:
             "db_port": self.db_port,
             "jdbc_url": jdbc_url_for(chosen, host=self.db_host, port=self.db_port),
             "app_port": app_port,
+            "auto_app_port": auto_app_port,
             "base_url": base_url_for(app_port),
             "readiness_url": readiness_url_for(app_port),
             "jwt_secret": generate_jwt_secret(),
@@ -1055,11 +1062,13 @@ class DisposableStack:
             *state.get("extra_java_args", []),
         ]
 
-    def _wait_ready(self, url: str, timeout: float, poll_interval: float) -> None:
+    def _wait_ready(self, url: str, timeout: float, poll_interval: float, pid: int) -> None:
         """Polls /actuator/health/readiness until it reports status UP."""
         deadline = time.monotonic() + max(0.0, timeout)
         last_error = "no probe attempted"
         while True:
+            if not self.process_controller.is_alive(pid):
+                raise ProcessError(f"backend pid {pid} exited before reporting readiness")
             try:
                 status, payload = self.health_probe(url, timeout=HEALTH_PROBE_TIMEOUT)
             except HealthProbeError as err:
@@ -1098,7 +1107,7 @@ class DisposableStack:
         readiness_timeout: float = DEFAULT_READINESS_TIMEOUT,
         poll_interval: float = DEFAULT_READINESS_POLL_INTERVAL,
     ) -> Dict[str, Any]:
-        """Spawns `java -jar` for this stack and waits for readiness."""
+        """Starts the backend and returns the ready state, with a new auto port after a collision."""
         state = self.load_state_required()
         pid = read_pid_file(self.run_dir)
         if pid is not None and self.process_controller.is_alive(pid):
@@ -1109,20 +1118,54 @@ class DisposableStack:
             raise ProvisionError(f"jar not found: {jar_path}")
         state["jar_path"] = os.path.abspath(jar_path)
 
+        # Ports explicitly chosen by the caller may already be wired to a device.
+        attempts = PORT_START_ATTEMPTS if state.get("auto_app_port") else 1
+        for _ in range(attempts - 1):
+            try:
+                return self._start_on_port(state, readiness_timeout, poll_interval)
+            except PortUnavailableError:
+                port = self.port_picker()
+                state.update(
+                    app_port=port, base_url=base_url_for(port), readiness_url=readiness_url_for(port)
+                )
+                write_env_file(state)
+                save_state(self.run_dir, state)
+        return self._start_on_port(state, readiness_timeout, poll_interval)
+
+    def _start_on_port(
+        self, state: Dict[str, Any], readiness_timeout: float, poll_interval: float
+    ) -> Dict[str, Any]:
+        port = state["app_port"]
+        if not socket_bind_probe(SERVER_BIND_HOST, port):
+            raise PortUnavailableError(f"cannot bind TCP port {port} on {SERVER_BIND_HOST}")
+
+        log_file = state["log_file"]
+        log_offset = os.path.getsize(log_file) if os.path.isfile(log_file) else 0
         env = dict(os.environ)
         env.update(build_env(state))
         command = ["java", "-jar", state["jar_path"], *self._java_args(state)]
 
-        pid = self.process_controller.spawn(command, env, state["log_file"])
+        try:
+            pid = self.process_controller.spawn(command, env, log_file)
+        except OSError as error:
+            if error.errno in (errno.EADDRINUSE, getattr(errno, "WSAEADDRINUSE", errno.EADDRINUSE)):
+                raise PortUnavailableError(f"TCP port {port} is already in use") from error
+            raise
         write_pid_file(self.run_dir, pid)
         state["pid"] = pid
         state["started_at"] = utc_now_iso()
         save_state(self.run_dir, state)
         try:
-            self._wait_ready(state["readiness_url"], readiness_timeout, poll_interval)
-        except BaseException:
+            self._wait_ready(state["readiness_url"], readiness_timeout, poll_interval, pid)
+        except BaseException as error:
             # Never leave an orphaned process behind a failed start.
             self._terminate_pid(state, pid)
+            if isinstance(error, ProcessError) and os.path.isfile(log_file):
+                # Tomcat binds in the child after Popen, so check this attempt's diagnostic.
+                with open(log_file, "rb") as log:
+                    log.seek(log_offset)
+                    if f"Port {port} was already in use.".encode("ascii") in log.read():
+                        raise PortUnavailableError(f"TCP port {port} is already in use") from error
             raise
         state["ready_at"] = utc_now_iso()
         save_state(self.run_dir, state)

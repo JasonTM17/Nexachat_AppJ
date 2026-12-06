@@ -414,6 +414,10 @@ def main() -> int:
     expected.update(FIREBASE_WIRE_MODELS)
     group_counts["Firebase/presence/typing wire models"] = len(FIREBASE_WIRE_MODELS)
 
+    empty_groups = [label for label, count in group_counts.items() if count <= 0]
+    if empty_groups:
+        return fail(f"no expected release classes found for: {', '.join(empty_groups)}")
+
     missing = sorted(name for name in expected if name not in mapped)
     renamed = sorted((name, mapped[name]) for name in expected if name in mapped and mapped[name] != name)
     renamed_fields = [

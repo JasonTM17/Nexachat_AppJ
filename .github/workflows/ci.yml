@@ -82,7 +82,7 @@ jobs:
             android/app/build.gradle
       - name: Android tests, lint and debug assembly
         working-directory: android
-        run: ./gradlew testDebugUnitTest lintDebug assembleDebug --no-daemon
+        run: ./gradlew testDebugUnitTest lintDebug assembleDebug :app:assembleDebugAndroidTest --no-daemon
       - name: Android release E2EE activation policy
         working-directory: android
         run: ./gradlew :app:testReleaseUnitTest --tests 'com.nexachat.feature.encryption.EncryptionReleasePolicyTest' -Pe2eeV1ActivationEnabled=true --no-daemon
@@ -159,7 +159,7 @@ jobs:
         run: python -m unittest tools/checks/test_check_release_r8_mapping.py
       - name: Test offline tool unit tests
         run: |
-          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py
+          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py tools/checks/test_before_migrate_callback.py
           python -m unittest tools.release.test_verify_release_assets
           python -B tools/demo/test_seed_demo_chat.py
           bash tools/release/test-release-version.sh
@@ -168,14 +168,15 @@ jobs:
       - name: Install dependencies for hermetic tooling tests
         run: python -m pip install websocket-client==1.9.2 Pillow==13.0.0
       - name: Test additional hermetic Python tooling
+        shell: bash
+        env:
+          PYTHONPATH: tools/e2e/calls:tools/e2e/device
         run: |
-          python -m unittest tools/checks/test_compose_env_contract.py tools/backup/test_backup.py tools/backup/test_restore.py tools/e2e/test_reminder_clock.py tools/e2e/device/test_inject_push.py tools/e2e/device/test_patch_window.py tools/e2e/device/test_stable_journeys.py tools/e2e/test_readme_runnable_rows.py tools/e2e/test_e2e_accounts.py tools/e2e/journeys/test_realtime_fanout_e2e.py tools/e2e/new_features/test_features_live.py tools/e2e/p0/test_p0_helpers.py tools/e2e/p0/test_p0_live.py tools/e2e/summary/test_summary_e2e.py tools/gif/test_record.py
-          python -m unittest tools/e2e/journeys/test_admin_streak_e2e.py tools/e2e/journeys/test_ai_privacy_e2e.py
-          python -m unittest discover -s tools/e2e/calls -p 'test_*.py'
-      - name: Test release QA and smoke tooling offline
-        run: |
-          python -m unittest tools/e2e/release_qa/test_release_qa.py tools/e2e/social_suite/test_social_suite.py tools/e2e/device/test_social_emulator_e2e.py
-          bash tools/ops/prod-smoke.sh --self-test
+          # Only unittest modules match test_*.py. Live and device runners use separate entry points.
+          mapfile -d '' -t e2e_tests < <(find tools/e2e -type f -name 'test_*.py' -print0 | sort -z)
+          python -m unittest tools/checks/test_compose_env_contract.py tools/backup/test_backup.py tools/backup/test_restore.py tools/gif/test_record.py "${e2e_tests[@]}"
+      - name: Test production smoke tooling offline
+        run: bash tools/ops/prod-smoke.sh --self-test
       - name: Check Android layout accessibility
         run: python tools/checks/check-android-a11y.py
       - name: Test API contract checker

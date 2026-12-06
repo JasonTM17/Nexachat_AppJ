@@ -593,6 +593,16 @@ objects: it realigns recorded checksums with the files in the repository
 (logs `Repairing Schema History table for version 36 ... Checksum: ...`) and
 is a no-op on a database that never applied an old version.
 
+**Legacy Google link nonces.** A database that ran the pre-V28 link issuance
+can hold `purpose='link'` nonces without the `user_id` and
+`access_token_id_hash` bindings that V28's edited schema requires. V45 adds
+`ck_google_nonce_binding`, so those rows would abort the boot even after
+repair. The Flyway `beforeMigrate` callback
+(`server/src/main/resources/db/callback/beforeMigrate.sql`) now clears those
+unusable transient rows before V45 validates the constraint; it is guarded by
+`to_regclass` and the column check, so it is a no-op on fresh databases and on
+databases that never created the table. No manual SQL step is needed.
+
 **Special case: a database that applied the old `V27__google_signin.sql`.**
 The rename left that database with version 27 applied under the old name and
 no row for 28. After repair, the version-27 row is realigned to the current
