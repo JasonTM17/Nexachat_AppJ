@@ -21,6 +21,8 @@ import software.amazon.awssdk.services.s3.model.S3Object;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Path;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
@@ -51,20 +53,32 @@ public class S3StorageService implements StorageService {
         if (mimeType == null) {
             throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
         }
-        String safeDirectory = StorageContentPolicy.safeSubdir(subdir);
-        String key = safeDirectory + "/" + java.util.UUID.randomUUID()
-                + StorageContentPolicy.extensionFor(mimeType);
+        return put(subdir, mimeType, bytes.length, RequestBody.fromBytes(bytes));
+    }
+
+    @Override
+    public StoredFile storeStillImage(String subdir, Path source) {
+        var image = StorageContentPolicy.inspectStillImage(source);
+        try {
+            return put(subdir, image.mimeType(), image.sizeBytes(), RequestBody.fromFile(source));
+        } catch (UncheckedIOException | SdkException failure) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file");
+        }
+    }
+
+    private StoredFile put(String subdir, String mimeType, long sizeBytes, RequestBody body) {
+        String key = StorageContentPolicy.newStorageKey(subdir, mimeType);
         try {
             s3Client.putObject(PutObjectRequest.builder()
                             .bucket(properties.bucket())
                             .key(key)
                             .contentType(mimeType)
                             .build(),
-                    RequestBody.fromBytes(bytes));
+                    body);
         } catch (SdkException failure) {
             throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file");
         }
-        return new StoredFile(key, bytes.length, mimeType);
+        return new StoredFile(key, sizeBytes, mimeType);
     }
 
     @Override

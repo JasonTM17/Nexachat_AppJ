@@ -11,16 +11,17 @@ import org.springframework.stereotype.Service;
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
+import java.io.OutputStream;
 import java.nio.file.DirectoryStream;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.NoSuchFileException;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
-import java.util.UUID;
 
 /**
  * Filesystem-backed {@link StorageService}: writes below
@@ -69,9 +70,7 @@ public class LocalStorageService implements StorageService {
         if (sniffed == null) {
             throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
         }
-        String safeDirectory = StorageContentPolicy.safeSubdir(subdir);
-        String storageKey = safeDirectory + "/" + UUID.randomUUID()
-                + StorageContentPolicy.extensionFor(sniffed);
+        String storageKey = StorageContentPolicy.newStorageKey(subdir, sniffed);
         Path target = root.resolve(storageKey).normalize();
         if (!target.startsWith(root)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid storage path");
@@ -83,6 +82,35 @@ public class LocalStorageService implements StorageService {
             throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file");
         }
         return new StoredFile(storageKey, bytes.length, sniffed);
+    }
+
+    @Override
+    public StoredFile storeStillImage(String subdir, Path source) {
+        var image = StorageContentPolicy.inspectStillImage(source);
+        String key = StorageContentPolicy.newStorageKey(subdir, image.mimeType());
+        Path target = root.resolve(key).normalize();
+        if (!target.startsWith(root)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid storage path");
+        }
+        boolean created = false;
+        try {
+            Files.createDirectories(target.getParent());
+            try (OutputStream output = Files.newOutputStream(target, StandardOpenOption.CREATE_NEW,
+                    StandardOpenOption.WRITE)) {
+                created = true;
+                Files.copy(source, output);
+            }
+        } catch (IOException failure) {
+            if (created) {
+                try {
+                    Files.deleteIfExists(target);
+                } catch (IOException cleanup) {
+                    failure.addSuppressed(cleanup);
+                }
+            }
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file");
+        }
+        return new StoredFile(key, image.sizeBytes(), image.mimeType());
     }
 
     @Override

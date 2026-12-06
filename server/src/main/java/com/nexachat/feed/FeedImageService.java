@@ -1,6 +1,7 @@
 package com.nexachat.feed;
 
 import com.nexachat.attachment.ByteRanges;
+import com.nexachat.attachment.MultipartTempDirectory;
 import com.nexachat.attachment.StorageService;
 import com.nexachat.attachment.StorageTransactionCleanup;
 import com.nexachat.attachment.UploadAdmission;
@@ -18,6 +19,11 @@ import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.io.InputStream;
+import java.io.OutputStream;
+import java.io.UncheckedIOException;
+import java.nio.file.Files;
+import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
 import java.util.Set;
@@ -55,7 +61,7 @@ public class FeedImageService {
     static final String STORAGE_SUBDIR = "feed";
 
     /** The feed accepts these still-image types; the sniffed type decides, never the client. */
-    static final Set<String> ALLOWED_MIME_TYPES = Set.of("image/jpeg", "image/png", "image/webp");
+    static final Set<String> ALLOWED_MIME_TYPES = StorageService.STILL_IMAGE_MIME_TYPES;
 
     /** The only video container the feed accepts. */
     public static final String VIDEO_MIME = "video/mp4";
@@ -74,6 +80,7 @@ public class FeedImageService {
     private final FeedRateLimits rateLimits;
     private final StorageService storageService;
     private final UploadAdmission uploadAdmission;
+    private final MultipartTempDirectory multipartTempDirectory;
     private final Clock clock;
     private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
 
@@ -81,12 +88,14 @@ public class FeedImageService {
                             FeedRateLimits rateLimits,
                             StorageService storageService,
                             UploadAdmission uploadAdmission,
+                            MultipartTempDirectory multipartTempDirectory,
                             Clock clock,
                             ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this.store = store;
         this.rateLimits = rateLimits;
         this.storageService = storageService;
         this.uploadAdmission = uploadAdmission;
+        this.multipartTempDirectory = multipartTempDirectory;
         this.clock = clock;
         this.transactionManagerProvider = transactionManagerProvider;
     }
@@ -163,28 +172,9 @@ public class FeedImageService {
         validateDimension("width", width);
         validateDimension("height", height);
 
-        try (UploadAdmission.Permit permit = uploadAdmission.acquire()) {
-            final byte[] bytes;
-            try {
-                bytes = file.getBytes();
-            } catch (IOException failure) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                        video ? "Could not read the uploaded video"
-                                : "Could not read the uploaded image");
-            }
-            if (bytes.length > maxBytes) {
-                throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
-            }
-            if (video) {
-                if (!MagicBytes.hasMp4VideoTrack(bytes)) {
-                    throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
-                }
-            } else {
-                String sniffed = MagicBytes.sniff(bytes);
-                if (sniffed == null || !ALLOWED_MIME_TYPES.contains(sniffed)) {
-                    throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
-                }
-            }
+        try (UploadAdmission.Permit permit = uploadAdmission.acquire();
+             StillImageSpool stillImage = video ? null : spoolStillImage(file, maxBytes)) {
+            final byte[] bytes = video ? readVideoBytes(file, maxBytes) : null;
             long measuredDuration = video ? MagicBytes.mp4VideoDurationMs(bytes).orElse(0) : 0;
             Integer videoDuration = measuredDuration > 0 && measuredDuration <= Integer.MAX_VALUE
                     ? (int) measuredDuration : null;
@@ -204,9 +194,9 @@ public class FeedImageService {
             // The declared content type passed to storage is the sniffed one
             // for video; it is informational only and re-sniffed inside.
             StorageService.StoredFile stored = StorageTransactionCleanup.outsideCallerTransaction(
-                    transactionManagerProvider.getObject(), () -> storageService.store(
-                            STORAGE_SUBDIR, file.getOriginalFilename(),
-                            video ? VIDEO_MIME : file.getContentType(), bytes));
+                    transactionManagerProvider.getObject(), () -> video
+                            ? storageService.store(STORAGE_SUBDIR, file.getOriginalFilename(), VIDEO_MIME, bytes)
+                            : storageService.storeStillImage(STORAGE_SUBDIR, stillImage.path()));
             boolean storedTypeMatches = video
                     ? VIDEO_MIME.equals(stored.mimeType())
                     : ALLOWED_MIME_TYPES.contains(stored.mimeType());
@@ -226,6 +216,82 @@ public class FeedImageService {
                                 (video ? FeedService.VIDEO_PATH : FeedService.IMAGE_PATH) + imageId,
                                 width, height, stored.mimeType());
                     });
+        }
+    }
+
+    private static byte[] readVideoBytes(MultipartFile file, long maxBytes) {
+        final byte[] bytes;
+        try {
+            bytes = file.getBytes();
+        } catch (IOException failure) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded video");
+        }
+        if (bytes.length > maxBytes) {
+            throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+        }
+        if (!MagicBytes.hasMp4VideoTrack(bytes)) {
+            throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+        }
+        return bytes;
+    }
+
+    /**
+     * Stage one immutable, request-owned image on disk while holding admission.
+     * Count actual bytes (not the multipart metadata), never write beyond the
+     * ceiling, and validate magic bytes before consuming quota.
+     */
+    private StillImageSpool spoolStillImage(MultipartFile file, long maxBytes) {
+        Path path = null;
+        boolean complete = false;
+        try {
+            path = multipartTempDirectory.createUploadSpool();
+            try (InputStream input = file.getInputStream();
+                 OutputStream output = Files.newOutputStream(path)) {
+                byte[] buffer = new byte[16 * 1024];
+                long total = 0;
+                int count;
+                while ((count = input.read(buffer, 0,
+                        (int) Math.min(buffer.length, maxBytes - total + 1))) != -1) {
+                    if (count == 0) {
+                        throw new IOException("Upload stream made no progress");
+                    }
+                    total += count;
+                    if (total > maxBytes) {
+                        throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+                    }
+                    output.write(buffer, 0, count);
+                }
+            }
+            try (InputStream header = Files.newInputStream(path)) {
+                String sniffed = MagicBytes.sniff(header);
+                if (sniffed == null || !ALLOWED_MIME_TYPES.contains(sniffed)) {
+                    throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+                }
+            }
+            complete = true;
+            return new StillImageSpool(path);
+        } catch (IOException | UncheckedIOException failure) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded image");
+        } finally {
+            if (!complete && path != null) {
+                deleteSpool(path);
+            }
+        }
+    }
+
+    private static void deleteSpool(Path path) {
+        try {
+            Files.deleteIfExists(path);
+        } catch (IOException | SecurityException failure) {
+            // Do not turn a committed upload into an ambiguous failed response.
+            log.warn("Could not remove feed image upload spool");
+        }
+    }
+
+    private record StillImageSpool(Path path) implements AutoCloseable {
+        @Override
+        public void close() {
+            deleteSpool(path);
         }
     }
 

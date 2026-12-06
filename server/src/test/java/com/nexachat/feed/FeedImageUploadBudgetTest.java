@@ -1,6 +1,7 @@
 package com.nexachat.feed;
 
 import com.nexachat.attachment.LocalStorageService;
+import com.nexachat.attachment.MultipartTempDirectory;
 import com.nexachat.attachment.StorageService;
 import com.nexachat.attachment.UploadAdmission;
 import com.nexachat.common.error.ApiErrorCode;
@@ -140,15 +141,17 @@ class FeedImageUploadBudgetTest {
         @SuppressWarnings("unchecked")
         ObjectProvider<PlatformTransactionManager> provider = mock(ObjectProvider.class);
         when(provider.getObject()).thenReturn(new StubTransactionManager());
-        return new FeedImageService(store, rateLimits, storage, admission, Clock.fixed(NOW, ZoneOffset.UTC), provider);
+        var spool = new MultipartTempDirectory(tempDir.resolve("spool").toString());
+        spool.afterPropertiesSet();
+        return new FeedImageService(store, rateLimits, storage, admission, spool,
+                Clock.fixed(NOW, ZoneOffset.UTC), provider);
     }
 
     private void assertSpoolEmpty() throws IOException {
         Path spool = tempDir.resolve("spool");
-        if (Files.exists(spool)) {
-            try (var entries = Files.list(spool)) {
-                assertThat(entries.toList()).isEmpty();
-            }
+        assertThat(Files.isDirectory(spool)).isTrue();
+        try (var entries = Files.list(spool)) {
+            assertThat(entries.toList()).isEmpty();
         }
     }
 
