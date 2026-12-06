@@ -43,9 +43,13 @@
                 android:background="@drawable/bg_call_avatar"
                 android:gravity="center"
                 android:importantForAccessibility="no"
+                android:padding="8dp"
                 android:textAppearance="?attr/textAppearanceDisplaySmall"
                 android:textColor="@color/call_avatar_foreground"
-                android:textStyle="bold" />
+                android:textStyle="bold"
+                app:autoSizeMaxTextSize="36sp"
+                app:autoSizeMinTextSize="16sp"
+                app:autoSizeTextType="uniform" />
         </FrameLayout>
 
         <!-- Peer Name -->
