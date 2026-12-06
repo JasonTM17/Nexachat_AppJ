@@ -200,9 +200,7 @@ public class InboxService {
                         .collect(Collectors.toMap(MessageRow::id, row -> row));
         Set<UUID> encryptedLastMessageIds = lastMessageIds.isEmpty()
                 ? Set.of()
-                : messageRepository.findE2eeByIdIn(lastMessageIds).stream()
-                        .map(com.nexachat.message.dto.MessageE2eeRow::id)
-                        .collect(Collectors.toSet());
+                : messageRepository.findEncryptedIdsByIdIn(lastMessageIds);
 
         Map<UUID, Long> unreadByConversation =
                 memberRepository.countUnreadByConversation(userId, conversationIds).stream()
