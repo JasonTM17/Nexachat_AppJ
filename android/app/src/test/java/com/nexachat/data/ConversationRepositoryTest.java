@@ -2561,10 +2561,13 @@ public final class ConversationRepositoryTest {
 
         @Override
         public Completable upsertAll(List<ConversationEntity> conversations) {
-            return Completable.fromAction(() -> {
-                for (ConversationEntity row : conversations) rows.put(row.getId(), row);
-                publish();
-            });
+            return Completable.fromAction(() -> upsertAllInTransaction(conversations));
+        }
+
+        @Override
+        public void upsertAllInTransaction(List<ConversationEntity> conversations) {
+            for (ConversationEntity row : conversations) rows.put(row.getId(), row);
+            publish();
         }
 
         @Override
@@ -2597,16 +2600,22 @@ public final class ConversationRepositoryTest {
         @Override
         public Single<List<ConversationEntity>> byIds(List<String> ids) {
             return Single.fromCallable(() -> {
-                List<ConversationEntity> found = new ArrayList<>();
-                for (String id : ids) {
-                    ConversationEntity row = rows.get(id);
-                    if (row != null) found.add(row);
-                }
+                List<ConversationEntity> found = byIdsSync(ids);
                 Runnable race = beforeNextByIdsResult;
                 beforeNextByIdsResult = null;
                 if (race != null) race.run();
                 return found;
             });
+        }
+
+        @Override
+        public List<ConversationEntity> byIdsSync(List<String> ids) {
+            List<ConversationEntity> found = new ArrayList<>();
+            for (String id : ids) {
+                ConversationEntity row = rows.get(id);
+                if (row != null) found.add(row);
+            }
+            return found;
         }
 
         @Override
