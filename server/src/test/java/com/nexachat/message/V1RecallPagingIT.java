@@ -71,6 +71,17 @@ class V1RecallPagingIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
+    void emptyRecallPageDoesNotCapTheCursor() {
+        User owner = user("Owner");
+        User reader = user("Reader");
+        UUID conversation = group(owner, reader);
+        SyncResponse response = sync(reader, since, watermark(conversation));
+        assertThat(response.deltas().getFirst().deletedMessageIds()).isEmpty();
+        assertThat(response.deltas().getFirst().hasMore()).isFalse();
+        assertThat(response.serverTime()).isAfter(since);
+    }
+
+    @Test
     void allTiedRowsAreReturnedWithoutFalseContinuation() {
         User owner = user("Owner");
         User reader = user("Reader");

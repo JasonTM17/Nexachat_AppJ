@@ -36,19 +36,19 @@ jobs:
             report=server/target/failsafe-reports/TEST-com.nexachat.message.V1RecallPagingIT.xml
             cp "$report" /tmp/v1-recall-paging/before.xml
             python - <<'PY'
-            import xml.etree.ElementTree as ET
-            root = ET.parse('/tmp/v1-recall-paging/before.xml').getroot()
-            assert root.attrib['tests'] == '1' and root.attrib['failures'] == '1' and root.attrib['errors'] == '0'
-            case = root.find('testcase')
-            assert case is not None and case.attrib['name'] == 'boundedRecallReadUsesOnePageAndWitness'
-            failure = case.find('failure')
-            assert failure is not None
-            assert 'AssertionError' in failure.attrib.get('type', '')
-            assert 'V1 recall DB budget' in (failure.text or '') + failure.attrib.get('message', '')
-            output = case.findtext('system-out', '')
-            assert 'V1_RECALL_DB_BUDGET queries=2 rows=20' in output, output
-            print('BEFORE: 2 actual queries transferred 20 rows for a page of 3 tied recalls.')
-            PY
+          import xml.etree.ElementTree as ET
+          root = ET.parse('/tmp/v1-recall-paging/before.xml').getroot()
+          assert root.attrib['tests'] == '1' and root.attrib['failures'] == '1' and root.attrib['errors'] == '0'
+          case = root.find('testcase')
+          assert case is not None and case.attrib['name'] == 'boundedRecallReadUsesOnePageAndWitness'
+          failure = case.find('failure')
+          assert failure is not None
+          assert 'AssertionError' in failure.attrib.get('type', '')
+          assert 'V1 recall DB budget' in (failure.text or '') + failure.attrib.get('message', '')
+          output = case.findtext('system-out', '')
+          assert 'V1_RECALL_DB_BUDGET queries=2 rows=20' in output, output
+          print('BEFORE: 2 actual queries transferred 20 rows for a page of 3 tied recalls.')
+          PY
           else
             mvn -B -f server/pom.xml -Dtest=SyncControllerTest,BackendM1Iteration2RegressionTest -Dit.test=V1RecallPagingIT verify
             cp server/target/failsafe-reports/TEST-com.nexachat.message.V1RecallPagingIT.xml /tmp/v1-recall-paging/after.xml
