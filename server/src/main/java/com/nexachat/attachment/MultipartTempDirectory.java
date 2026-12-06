@@ -27,6 +27,7 @@ import java.nio.file.Path;
 public class MultipartTempDirectory implements InitializingBean {
 
     private final String location;
+    private Path preparedLocation;
 
     public MultipartTempDirectory(
             @Value("${spring.servlet.multipart.location:}") String location) {
@@ -35,7 +36,14 @@ public class MultipartTempDirectory implements InitializingBean {
 
     @Override
     public void afterPropertiesSet() {
-        prepare(location);
+        preparedLocation = prepare(location);
+    }
+
+    /** Creates a private temporary file in the configured upload scratch directory. */
+    public Path createUploadSpool() throws IOException {
+        return preparedLocation == null
+                ? Files.createTempFile(".feed-image-", ".tmp")
+                : Files.createTempFile(preparedLocation, ".feed-image-", ".tmp");
     }
 
     /**

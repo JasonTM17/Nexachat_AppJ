@@ -9,6 +9,7 @@ import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.conversation.dto.MemberFlagsRow;
+import com.nexachat.message.dto.MessageDeletionChange;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.MessageRow;
 import com.nexachat.message.dto.ReactionEventId;
@@ -37,6 +38,7 @@ import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
+import static com.nexachat.testutil.MessageProjectionFixture.projection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
@@ -273,10 +275,12 @@ class SyncControllerTest {
 
         when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(100L), any(Pageable.class)))
                 .thenReturn(List.of());
-        when(messageRepository.findSyncEditedRowsSince(userId, conversationId, 100L, since))
-                .thenReturn(List.of(editedRow));
-        when(messageRepository.findSyncDeletedMessageIdsSince(userId, conversationId, 100L, since))
-                .thenReturn(List.of(deletedId));
+        when(messageRepository.findSyncEditedRowsPage(userId, conversationId, 100L, since, 50))
+                .thenReturn(List.of(projection(editedRow)));
+        MessageDeletionChange deletedChange = mock(MessageDeletionChange.class);
+        when(deletedChange.getMessageId()).thenReturn(deletedId);
+        when(messageRepository.findSyncDeletedChangesPage(userId, conversationId, 100L, since, 50))
+                .thenReturn(List.of(deletedChange));
         when(reactionEventRepository.findSyncEventIdsSince(eq(userId), eq(conversationId), eq(since), any(), anyInt()))
                 .thenReturn(List.of(new ReactionEventIdRow(1L, reactionMsgId)));
         when(reactionRepository.findRowsByMessageIdIn(any()))

@@ -200,23 +200,28 @@ public class InboxService {
                         .collect(Collectors.toMap(MessageRow::id, row -> row));
         Set<UUID> encryptedLastMessageIds = lastMessageIds.isEmpty()
                 ? Set.of()
-                : messageRepository.findE2eeByIdIn(lastMessageIds).stream()
-                        .map(com.nexachat.message.dto.MessageE2eeRow::id)
-                        .collect(Collectors.toSet());
+                : messageRepository.findEncryptedIdsByIdIn(lastMessageIds);
 
         Map<UUID, Long> unreadByConversation =
                 memberRepository.countUnreadByConversation(userId, conversationIds).stream()
                         .collect(Collectors.toMap(
                                 UnreadCountRow::conversationId, UnreadCountRow::unreadCount));
+        // Presence and conversation streaks are DIRECT-only projections. Do not
+        // query them for group-only pages, or send group ids to their readers.
+        List<UUID> directConversationIds = rows.stream()
+                .filter(row -> row.type() == Conversation.Type.DIRECT)
+                .map(InboxConversationRow::id)
+                .toList();
         Map<UUID, InboxEntry.PeerPresence> peerPresenceByConversation =
-                presenceService.peerPresence(userId, conversationIds);
+                directConversationIds.isEmpty() ? Map.of()
+                        : presenceService.peerPresence(userId, directConversationIds);
         Map<UUID, List<UUID>> labelsByConversation =
                 labelReader.findInboxLabelIds(userId, conversationIds);
 
         Set<UUID> optedOutConversations = aiOptOuts.optedOutConversationIds(userId);
         // One batched read for the page; only DIRECT chats ever have a row.
-        Map<UUID, StreakService.InboxStreak> streaks = streakService == null
-                ? Map.of() : streakService.inboxStreaks(conversationIds);
+        Map<UUID, StreakService.InboxStreak> streaks = streakService == null || directConversationIds.isEmpty()
+                ? Map.of() : streakService.inboxStreaks(directConversationIds);
         Instant now = clock.instant();
         return rows.stream()
                 .map(row -> {

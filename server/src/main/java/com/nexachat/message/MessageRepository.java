@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface MessageRepository extends JpaRepository<Message, UUID> {
@@ -229,36 +230,99 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
                                             @Param("changeCursor") long changeCursor,
                                             @Param("changeUpperBound") long changeUpperBound, Pageable pageable);
 
-    @Query("""
-            SELECT new com.nexachat.message.dto.MessageRow(
-                       m.id, m.conversation.id, m.seq, u.id, u.displayName, m.type,
-                       m.content, m.clientMessageId, r.id, m.createdAt, m.editedAt, m.deletedAt,
-                       m.mentionAll, m.changeVersion, m.conversation.syncGeneration, m.expiresAt)
-            FROM Message m JOIN m.sender u LEFT JOIN m.replyTo r
-            WHERE m.conversation.id = :conversationId AND m.seq <= :lastSeq
-              AND m.editedAt > :since AND m.deletedAt IS NULL
-              AND (m.expiresAt IS NULL OR m.expiresAt > CURRENT_TIMESTAMP)
-              AND (m.peerSuppressed = false OR m.sender.id = :userId)
-              AND EXISTS (SELECT 1 FROM ConversationMember member
-                          WHERE member.conversation.id = m.conversation.id AND member.user.id = :userId
-                            AND m.createdAt >= member.joinedAt)
-            ORDER BY m.editedAt ASC, m.id ASC
-            """)
-    List<MessageRow> findSyncEditedRowsSince(@Param("userId") UUID userId,
-                                             @Param("conversationId") UUID conversationId,
-                                             @Param("lastSeq") long lastSeq, @Param("since") Instant since);
+    /**
+     * Legacy edit pagination carries every boundary timestamp tie and one
+     * later witness. Select only identities first, then project message
+     * payloads for that bounded set within the same PostgreSQL snapshot.
+     */
+    @Query(value = """
+            WITH eligible AS NOT MATERIALIZED (
+                SELECT m.id, m.edited_at
+                FROM messages m
+                WHERE m.conversation_id = :conversationId
+                  AND m.seq <= :lastSeq
+                  AND m.edited_at > :since AND m.deleted_at IS NULL
+                  AND (m.expires_at IS NULL OR m.expires_at > CURRENT_TIMESTAMP)
+                  AND (m.peer_suppressed = false OR m.sender_id = :userId)
+                  AND EXISTS (SELECT 1 FROM conversation_members member
+                              WHERE member.conversation_id = m.conversation_id
+                                AND member.user_id = :userId
+                                AND m.created_at >= member.joined_at)
+            ), page AS MATERIALIZED (
+                SELECT id, edited_at FROM eligible
+                ORDER BY edited_at
+                FETCH FIRST (:limit) ROWS WITH TIES
+            ), next_change AS (
+                SELECT id, edited_at FROM eligible
+                WHERE edited_at > (SELECT MAX(edited_at) FROM page)
+                ORDER BY edited_at, id
+                LIMIT 1
+            )
+            SELECT m.id AS id, m.conversation_id AS "conversationId", m.seq AS seq,
+                   m.sender_id AS "senderId", u.display_name AS "senderDisplayName",
+                   m.type AS type, m.content AS content,
+                   m.client_message_id AS "clientMessageId", reply.id AS "replyToId",
+                   m.created_at AS "createdAt", m.edited_at AS "editedAt",
+                   m.deleted_at AS "deletedAt", m.mention_all AS "mentionAll",
+                   m.change_version AS "changeVersion", c.sync_generation AS generation,
+                   m.expires_at AS "expiresAt"
+            FROM (
+                SELECT id, edited_at FROM page
+                UNION ALL
+                SELECT id, edited_at FROM next_change
+            ) edit_page
+            JOIN messages m ON m.id = edit_page.id
+            JOIN conversations c ON c.id = m.conversation_id
+            JOIN users u ON u.id = m.sender_id
+            LEFT JOIN messages reply ON reply.id = m.reply_to_id
+            ORDER BY edit_page.edited_at, m.id
+            """, nativeQuery = true)
+    List<MessageSearchProjection> findSyncEditedRowsPage(@Param("userId") UUID userId,
+                                                        @Param("conversationId") UUID conversationId,
+                                                        @Param("lastSeq") long lastSeq,
+                                                        @Param("since") Instant since,
+                                                        @Param("limit") int limit);
 
-    @Query("""
-            SELECT m.id FROM Message m
-            WHERE m.conversation.id = :conversationId AND m.seq <= :lastSeq AND m.deletedAt > :since
-              AND (m.peerSuppressed = false OR m.sender.id = :userId)
-              AND EXISTS (SELECT 1 FROM ConversationMember member
-                          WHERE member.conversation.id = m.conversation.id AND member.user.id = :userId
-                            AND m.createdAt >= member.joinedAt)
-            """)
-    List<UUID> findSyncDeletedMessageIdsSince(@Param("userId") UUID userId,
-                                              @Param("conversationId") UUID conversationId,
-                                              @Param("lastSeq") long lastSeq, @Param("since") Instant since);
+    /**
+     * Legacy recalls use a timestamp cursor: every tie at the page boundary
+     * must be returned, plus one later witness to distinguish a full tie from
+     * a truncated stream. Both reads share one PostgreSQL statement snapshot.
+     */
+    @Query(value = """
+            WITH eligible AS NOT MATERIALIZED (
+                SELECT m.id, m.deleted_at
+                FROM messages m
+                WHERE m.conversation_id = :conversationId
+                  AND m.seq <= :lastSeq
+                  AND m.deleted_at > :since
+                  AND (m.peer_suppressed = false OR m.sender_id = :userId)
+                  AND EXISTS (SELECT 1 FROM conversation_members member
+                              WHERE member.conversation_id = m.conversation_id
+                                AND member.user_id = :userId
+                                AND m.created_at >= member.joined_at)
+            ), page AS MATERIALIZED (
+                SELECT id, deleted_at FROM eligible
+                ORDER BY deleted_at
+                FETCH FIRST (:limit) ROWS WITH TIES
+            ), next_change AS (
+                SELECT id, deleted_at FROM eligible
+                WHERE deleted_at > (SELECT MAX(deleted_at) FROM page)
+                ORDER BY deleted_at, id
+                LIMIT 1
+            )
+            SELECT id AS "messageId", deleted_at AS "deletedAt"
+            FROM (
+                SELECT id, deleted_at FROM page
+                UNION ALL
+                SELECT id, deleted_at FROM next_change
+            ) recall_page
+            ORDER BY deleted_at, id
+            """, nativeQuery = true)
+    List<MessageDeletionChange> findSyncDeletedChangesPage(@Param("userId") UUID userId,
+                                                             @Param("conversationId") UUID conversationId,
+                                                             @Param("lastSeq") long lastSeq,
+                                                             @Param("since") Instant since,
+                                                             @Param("limit") int limit);
 
     /** Capture H/G and maxSeq from the same snapshot that proves current membership. */
     @Query("""
@@ -317,34 +381,6 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
     List<UUID> findDeletedMessageIdsSince(@Param("conversationId") UUID conversationId,
                                          @Param("lastSeq") long lastSeq,
                                          @Param("since") Instant since);
-
-    @Query("""
-            SELECT new com.nexachat.message.dto.MessageDeletionChange(m.id, m.deletedAt)
-            FROM Message m
-            WHERE m.conversation.id = :conversationId
-              AND m.seq <= :lastSeq
-              AND m.deletedAt > :since
-            ORDER BY m.deletedAt ASC, m.id ASC
-            """)
-    List<MessageDeletionChange> findDeletedChangesSince(@Param("conversationId") UUID conversationId,
-                                                         @Param("lastSeq") long lastSeq,
-                                                         @Param("since") Instant since);
-
-    @Query("""
-            SELECT new com.nexachat.message.dto.MessageDeletionChange(m.id, m.deletedAt)
-            FROM Message m
-            WHERE m.conversation.id = :conversationId
-              AND m.seq <= :lastSeq
-              AND m.deletedAt > :since
-              AND (m.peerSuppressed = false OR m.sender.id = :userId)
-              AND EXISTS (SELECT 1 FROM ConversationMember member
-                          WHERE member.conversation.id = m.conversation.id AND member.user.id = :userId
-                            AND m.createdAt >= member.joinedAt)
-            ORDER BY m.deletedAt ASC, m.id ASC
-            """)
-    List<MessageDeletionChange> findSyncDeletedChangesSince(@Param("userId") UUID userId, @Param("conversationId") UUID conversationId,
-                                                         @Param("lastSeq") long lastSeq,
-                                                         @Param("since") Instant since);
 
     /**
      * Conversation-scoped literal substring search, ordered through
@@ -426,6 +462,10 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
             WHERE m.id IN :ids AND m.encryption IS NOT NULL
             """)
     List<MessageE2eeRow> findE2eeByIdIn(@Param("ids") Collection<UUID> ids);
+
+    /** Inbox only needs the encryption flag, not the raw envelope payload. */
+    @Query("SELECT m.id FROM Message m WHERE m.id IN :ids AND m.encryption IS NOT NULL")
+    Set<UUID> findEncryptedIdsByIdIn(@Param("ids") Collection<UUID> ids);
 
     /**
      * Batch reply-target fetch for shared realtime frames — deliberately

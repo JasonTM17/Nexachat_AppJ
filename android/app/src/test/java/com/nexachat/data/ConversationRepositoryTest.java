@@ -22,6 +22,7 @@ import android.net.Uri;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.database.AppDatabase;
+import com.nexachat.core.database.ComposerDraftDao;
 import com.nexachat.core.database.ConversationDao;
 import com.nexachat.core.database.ConversationEntity;
 import com.nexachat.core.database.ConversationWatermark;
@@ -76,6 +77,7 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import okhttp3.Headers;
 import okhttp3.MultipartBody;
 import okhttp3.Request;
@@ -549,13 +551,15 @@ public final class ConversationRepositoryTest {
     }
 
     @Test
-    public void completeWalkPrunesOnlyRowsOlderThanItsOldestFetchedSequence() throws Exception {
+    public void completeWalkKeepsEveryOmittedRowWhenConfirmationFails() throws Exception {
         buildRepository();
         dao().upsertAll(List.of(
                 conversation("local-old", 10), conversation("local-newer", 120),
                 conversation("local-empty", 0)))
                 .blockingAwait();
         stubInboxPage(null, "cursor-page-2", inboxJson("server-new", 100));
+        when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(asCall(Response.error(
+                500, ResponseBody.create(okhttp3.MediaType.parse("text/plain"), "sync down"))));
 
         Result<Boolean> first = repository.refreshInboxPage().blockingGet();
         assertTrue(((Result.Success<Boolean>) first).getValue());
@@ -565,8 +569,93 @@ public final class ConversationRepositoryTest {
         Result<Boolean> last = repository.loadNextInboxPage().blockingGet();
 
         assertFalse(((Result.Success<Boolean>) last).getValue());
+        assertTrue("confirmation failure must keep the lower sequence row",
+                dao().rows.containsKey("local-old"));
         assertEquals(java.util.Set.of(
-                "local-newer", "local-empty", "server-new", "server-old"), dao().rows.keySet());
+                "local-old", "local-newer", "local-empty", "server-new", "server-old"),
+                dao().rows.keySet());
+        verify(messageDao, never()).deleteForConversationInTransaction(any());
+        verify(outboxDao, never()).deleteForConversationInTransaction(any(), any());
+    }
+
+    @Test
+    public void completedWalkPreservesMovedConversationAndPrunesConfirmedLoss() throws Exception {
+        buildRepository();
+        dao().upsertAll(List.of(conversation("conv-moved", 3), conversation("conv-gone", 2)))
+                .blockingAwait();
+        ComposerDraftDao draftDao = org.mockito.Mockito.mock(ComposerDraftDao.class);
+        when(appDatabase.composerDraftDao()).thenReturn(draftDao);
+        TestSubscriber<ConversationRepository.SelfRemovalNotice> notices =
+                repository.selfRemovals().test();
+
+        // A complete first page has sequences 33..4. Both cached rows lie below
+        // its cursor. A new message moves conv-moved to seq 5 before page two;
+        // conv-gone loses membership. Neither is returned by the final page.
+        Object[] firstPage = new Object[60];
+        for (int i = 0; i < 30; i++) {
+            firstPage[i * 2] = "first-" + i;
+            firstPage[i * 2 + 1] = 33L - i;
+        }
+        stubInboxPage(null, "cursor-at-4", inboxJson(firstPage));
+        assertTrue(((Result.Success<Boolean>) repository.refreshInboxPage().blockingGet())
+                .getValue());
+        verify(messageApi, never()).syncDeltas(any(SyncRequest.class));
+
+        stubInboxPage("cursor-at-4", null, "[]");
+        when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(asCall(Response.success(
+                new SyncResponse(List.of(new SyncResponse.ConversationDeltaDto(
+                        "conv-moved", List.of(), List.of(), List.of(), List.of(), 5L, false)),
+                        "2026-11-08T10:00:00Z"))));
+
+        assertFalse(((Result.Success<Boolean>) repository.loadNextInboxPage().blockingGet())
+                .getValue());
+        assertTrue("moved conversation must survive a completed walk",
+                dao().rows.containsKey("conv-moved"));
+        assertFalse(dao().rows.containsKey("conv-gone"));
+        assertEquals(31, dao().rows.size());
+        verify(messageDao, never()).deleteForConversationInTransaction("conv-moved");
+        verify(draftDao, never()).deleteInTransaction("conv-moved");
+        verify(outboxDao, never()).deleteForConversationInTransaction("conv-moved", MY_ID);
+        verify(messageDao).deleteForConversationInTransaction("conv-gone");
+        verify(draftDao).deleteInTransaction("conv-gone");
+        verify(outboxDao).deleteForConversationInTransaction("conv-gone", MY_ID);
+        ArgumentCaptor<SyncRequest> confirm = ArgumentCaptor.forClass(SyncRequest.class);
+        verify(messageApi).syncDeltas(confirm.capture());
+        assertEquals(java.util.Set.of("conv-moved", "conv-gone"),
+                confirm.getValue().getWatermarks().stream()
+                        .map(SyncRequest.Watermark::getConversationId)
+                        .collect(java.util.stream.Collectors.toSet()));
+        notices.assertValueCount(1);
+        assertEquals("conv-gone", notices.values().get(0).conversationId());
+    }
+
+    @Test
+    public void supersededConfirmationCannotPruneLocalRows() throws Exception {
+        buildRepository();
+        dao().upsert(conversation("conv-kept", 3)).blockingAwait();
+        ComposerDraftDao draftDao = org.mockito.Mockito.mock(ComposerDraftDao.class);
+        when(appDatabase.composerDraftDao()).thenReturn(draftDao);
+        TestSubscriber<ConversationRepository.SelfRemovalNotice> notices =
+                repository.selfRemovals().test();
+        stubInboxPage(null, null, inboxJson("conv-top", 10));
+        AtomicReference<Single<Result<Boolean>>> nextRefresh = new AtomicReference<>();
+        when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(racingCall(
+                Response.success(new SyncResponse(List.of(), "2026-11-08T10:00:00Z")),
+                () -> nextRefresh.set(repository.refreshInboxPage())));
+
+        Result<Boolean> superseded = repository.refreshInboxPage().blockingGet();
+
+        assertTrue(superseded instanceof Result.Failure<?>);
+        assertTrue("superseded confirmation must not delete its local row",
+                dao().rows.containsKey("conv-kept"));
+        verify(messageDao, never()).deleteForConversationInTransaction("conv-kept");
+        verify(draftDao, never()).deleteInTransaction("conv-kept");
+        verify(outboxDao, never()).deleteForConversationInTransaction("conv-kept", MY_ID);
+        notices.assertNoValues();
+
+        stubInboxPage(null, null, inboxJson("conv-top", 10, "conv-kept", 5));
+        assertTrue(nextRefresh.get().blockingGet() instanceof Result.Success<?>);
+        assertTrue(dao().rows.containsKey("conv-kept"));
     }
 
     @Test
@@ -777,6 +866,69 @@ public final class ConversationRepositoryTest {
         assertEquals(
                 new ApiError.Unknown(ConversationRepository.ERROR_INBOX_PAGE_STALE),
                 ((Result.Failure<?>) stale).getError());
+    }
+
+    @Test
+    public void supersededPageCannotPersistOrSeedReadWatermark() throws Exception {
+        buildRepository();
+        java.util.concurrent.atomic.AtomicReference<Single<Result<Boolean>>> latest =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        racePageBeforeWrite(() -> latest.set(repository.refreshInboxPage()));
+
+        stubInboxPage(null, null, "[{\"id\":\"old-only\",\"type\":\"GROUP\","
+                + "\"title\":\"Old\",\"members\":[],\"lastReadSeq\":20}]");
+        Result<Boolean> old = repository.refreshInboxPage().blockingGet();
+
+        assertTrue(latest.get() != null);
+        assertTrue(old instanceof Result.Failure<?>);
+        assertFalse("superseded page must not write its stale rows", dao().rows.containsKey("old-only"));
+        assertEquals(0L, repository.peekMyLastReadSeq("old-only"));
+        verify(messageRepository, never()).adoptInboxReadSeqFromCache(eq("old-only"), org.mockito.ArgumentMatchers.anyLong());
+        verify(messageRepository, never()).onInboxPagePersistCompleted();
+
+        stubInboxPage(null, null, "[{\"id\":\"new-only\",\"type\":\"GROUP\","
+                + "\"title\":\"New\",\"members\":[],\"lastReadSeq\":30}]");
+        assertTrue(latest.get().blockingGet() instanceof Result.Success<?>);
+        assertEquals(java.util.Set.of("new-only"), dao().rows.keySet());
+        assertEquals(30L, repository.peekMyLastReadSeq("new-only"));
+        verify(messageRepository).onInboxPagePersistCompleted();
+    }
+
+    @Test
+    public void pageMergePreservesLocalActivityAndReceiptWhileWaitingForWriter() throws Exception {
+        buildRepository();
+        dao().upsert(conversation("conv-a", 20)).blockingAwait();
+        racePageBeforeWrite(() -> {
+            dao().updateLastMessage("conv-a", 60L, "local-newer", "peer", 60L,
+                    false, "TEXT").blockingAwait();
+            dao().bumpPeerReadSeq("conv-a", 40L).blockingAwait();
+        });
+        stubInboxPage(null, null, inboxJson("conv-a", 30));
+
+        assertTrue(repository.refreshInboxPage().blockingGet() instanceof Result.Success<?>);
+
+        ConversationEntity row = dao().rows.get("conv-a");
+        assertEquals("page must not overwrite a newer local activity", 60L, row.getLastMessageSeq());
+        assertEquals("local-newer", row.getLastMessageContent());
+        assertEquals(40L, row.getPeerReadSeq());
+    }
+
+    /** Same race at either old async snapshot or new writer acquisition boundary. */
+    private void racePageBeforeWrite(Runnable race) {
+        AtomicBoolean once = new AtomicBoolean();
+        Runnable runOnce = () -> {
+            if (once.compareAndSet(false, true)) race.run();
+        };
+        // Old path: Room's asynchronous read has snapshotted existing rows.
+        dao().beforeNextByIdsResult = runOnce;
+        // Transactional path: a writer was queued and the race happened before
+        // its callback acquired the writer (no lock or DB transaction held yet).
+        doAnswer(invocation -> {
+            runOnce.run();
+            Runnable transaction = invocation.getArgument(0);
+            transaction.run();
+            return null;
+        }).when(appDatabase).runInTransaction(any(Runnable.class));
     }
 
     @Test
@@ -1198,20 +1350,42 @@ public final class ConversationRepositoryTest {
     public void markUnreadDoesNotBumpWhenAlreadyUnread() {
         buildRepository();
         dao().upsert(conversation("conv-u", 5)).blockingAwait();
-        dao().incrementUnread("conv-u", 2).blockingAwait();
+        dao().incrementUnread("conv-u", 3).blockingAwait();
+        inboxReadWatermarkCache.adopt("conv-u", 2L);
+        // The server only rewinds an exactly fully-read conversation. This
+        // 204 was an idempotent no-op: messages 3, 4 and 5 are still unread.
         when(settingsApi.markUnread("conv-u"))
                 .thenReturn(asCall(Response.<Void>success(204, null)));
 
         Result<Void> result = repository.markUnread("conv-u").blockingGet();
 
         assertTrue(result instanceof Result.Success<?>);
-        assertEquals(2, dao().rows.get("conv-u").getUnreadCount());
+        assertEquals(3, dao().rows.get("conv-u").getUnreadCount());
+        assertEquals("mark-unread replay must preserve the existing bookmark",
+                2L, inboxReadWatermarkCache.peek("conv-u"));
+        verify(settingsApi).markUnread("conv-u");
+    }
+
+    @Test
+    public void markUnreadDoesNotInventBookmarkForAnAlreadyUnreadRow() {
+        buildRepository();
+        dao().upsert(conversation("conv-u", 5)).blockingAwait();
+        dao().incrementUnread("conv-u", 5).blockingAwait();
+        when(settingsApi.markUnread("conv-u"))
+                .thenReturn(asCall(Response.<Void>success(204, null)));
+
+        assertTrue(repository.markUnread("conv-u").blockingGet() instanceof Result.Success<?>);
+
+        assertEquals(5, dao().rows.get("conv-u").getUnreadCount());
+        assertEquals("mark-unread replay must not invent a read watermark",
+                0L, inboxReadWatermarkCache.peek("conv-u"));
     }
 
     @Test
     public void failedMarkUnreadRollsTheLocalBadgeBack() {
         buildRepository();
         dao().upsert(conversation("conv-u", 5)).blockingAwait();
+        inboxReadWatermarkCache.adopt("conv-u", 5L);
         when(settingsApi.markUnread("conv-u")).thenReturn(asCall(Response.error(403,
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"),
                         "{\"error\":{\"code\":\"NOT_MEMBER\"}}"))));
@@ -1220,6 +1394,7 @@ public final class ConversationRepositoryTest {
 
         assertTrue(result instanceof Result.Failure<?>);
         assertEquals(0, dao().rows.get("conv-u").getUnreadCount());
+        assertEquals(5L, inboxReadWatermarkCache.peek("conv-u"));
     }
 
     @Test
@@ -2484,6 +2659,7 @@ public final class ConversationRepositoryTest {
 
     private final class FakeConversationDao implements ConversationDao {
         private final Map<String, ConversationEntity> rows = new LinkedHashMap<>();
+        private Runnable beforeNextByIdsResult;
         private final BehaviorProcessor<List<ConversationEntity>> inbox =
                 BehaviorProcessor.createDefault(Collections.emptyList());
 
@@ -2497,10 +2673,13 @@ public final class ConversationRepositoryTest {
 
         @Override
         public Completable upsertAll(List<ConversationEntity> conversations) {
-            return Completable.fromAction(() -> {
-                for (ConversationEntity row : conversations) rows.put(row.getId(), row);
-                publish();
-            });
+            return Completable.fromAction(() -> upsertAllInTransaction(conversations));
+        }
+
+        @Override
+        public void upsertAllInTransaction(List<ConversationEntity> conversations) {
+            for (ConversationEntity row : conversations) rows.put(row.getId(), row);
+            publish();
         }
 
         @Override
@@ -2533,13 +2712,22 @@ public final class ConversationRepositoryTest {
         @Override
         public Single<List<ConversationEntity>> byIds(List<String> ids) {
             return Single.fromCallable(() -> {
-                List<ConversationEntity> found = new ArrayList<>();
-                for (String id : ids) {
-                    ConversationEntity row = rows.get(id);
-                    if (row != null) found.add(row);
-                }
+                List<ConversationEntity> found = byIdsSync(ids);
+                Runnable race = beforeNextByIdsResult;
+                beforeNextByIdsResult = null;
+                if (race != null) race.run();
                 return found;
             });
+        }
+
+        @Override
+        public List<ConversationEntity> byIdsSync(List<String> ids) {
+            List<ConversationEntity> found = new ArrayList<>();
+            for (String id : ids) {
+                ConversationEntity row = rows.get(id);
+                if (row != null) found.add(row);
+            }
+            return found;
         }
 
         @Override

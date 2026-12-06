@@ -11,14 +11,15 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 /**
- * Bounds how many uploads may hold their whole file on the heap at once.
+ * Bounds how many uploads may concurrently use upload-processing resources.
  *
- * <p>Every upload path buffers the multipart part with
+ * <p>Several upload paths buffer the multipart part with
  * {@code MultipartFile.getBytes()} (up to 25 MB) before the storage layer
  * re-sniffs and persists it. On the 512 MB Render box a burst of concurrent
  * uploads would otherwise add several hundred megabytes of byte arrays to the
- * heap and can exhaust it. This gate admits a bounded number of concurrent
- * buffers; the rest wait briefly and then fail with the standard
+ * heap and can exhaust it. Feed still-image uploads instead stage a bounded
+ * file on disk under the same admission gate. This gate admits a bounded number
+ * of concurrent uploads; the rest wait briefly and then fail with the standard
  * {@code 429 RATE_LIMITED} envelope instead of growing the heap.</p>
  *
  * <p>Configure with {@code nexachat.uploads.max-concurrent} (default 16) and
