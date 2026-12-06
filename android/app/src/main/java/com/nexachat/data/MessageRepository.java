@@ -519,7 +519,11 @@ public final class MessageRepository {
                 Flowable.combineLatest(pinDao.pinnedFor(conversationId),
                         messageDao.messagesForConversation(conversationId), PinSnapshot::new),
                 tokenStore.observeLocallyHiddenMessageIds(),
-                (snapshot, hiddenIds) -> snapshot.withHiddenIds(hiddenIds))
+                // Re-evaluate pinned expiry while the banner is open. Without this
+                // tick an expired pinned preview kept its plaintext until an
+                // unrelated pin/history emission arrived.
+                pinExpiryTicks(),
+                (snapshot, hiddenIds, tick) -> snapshot.withHiddenIds(hiddenIds))
                 .concatMapSingle(snapshot -> currentUserId().map(Optional::of)
                         .defaultIfEmpty(Optional.empty()).map(myId -> {
                     Map<String, MessageEntity> byId = new java.util.HashMap<>();
@@ -533,6 +537,12 @@ public final class MessageRepository {
                     }
                     return result;
                 })).subscribeOn(Schedulers.io());
+    }
+
+    /** Expiry re-evaluation source for the pinned banner; replaced in tests. */
+    Flowable<Long> pinExpiryTicks() {
+        return Flowable.interval(30, java.util.concurrent.TimeUnit.SECONDS,
+                Schedulers.computation()).startWithItem(0L);
     }
 
     /**
@@ -1126,11 +1136,24 @@ public final class MessageRepository {
         return send(conversationId, content, replyToId, type, attachments, List.of(), false);
     }
 
+    /**
+     * The outbox row is durable; only the immediate delivery attempt failed.
+     * Callers must keep the composer text out of the box: a later resend would
+     * mint a second client message id for the same words.
+     */
+    public static final class QueuedForDeliveryException extends RuntimeException {
+        public QueuedForDeliveryException(@NonNull Throwable cause) {
+            super(cause);
+        }
+    }
+
     public Completable send(String conversationId, String content, @Nullable String replyToId,
             String type, List<AttachmentDto> attachments, List<MessageMention> mentions,
             boolean mentionAll) {
         if (removedConversations.contains(conversationId)) {
-            return operationTracker.trackCancellable(Completable.fromAction(this::emitNotMember));
+            return operationTracker.trackCancellable(Completable.fromAction(this::emitNotMember)
+                    .andThen(Completable.error(
+                            new IllegalStateException("Not a member of this conversation"))));
         }
         return operationTracker.trackCancellable(Completable.defer(() -> {
             AtomicReference<OutboxEntity> accepted = new AtomicReference<>();
@@ -1163,7 +1186,10 @@ public final class MessageRepository {
                         })).subscribeOn(Schedulers.io());
             return outboxWrites.enqueue(conversationId, write)
                     .andThen(Completable.defer(() -> currentUserId().flatMapCompletable(current ->
-                            dispatchWhenReady(accepted.get(), current, false))));
+                            dispatchWhenReady(accepted.get(), current, false))
+                            .onErrorResumeNext(error -> accepted.get() == null
+                                    ? Completable.error(error)
+                                    : Completable.error(new QueuedForDeliveryException(error)))));
         }));
     }
 

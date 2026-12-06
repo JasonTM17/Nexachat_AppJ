@@ -10,7 +10,16 @@ import sys
 from pathlib import Path
 
 INSTALLER_PLATFORMS = {".dmg": "mac", ".zip": "mac", ".exe": "win", ".AppImage": "linux"}
-REQUIRED_INSTALLER_EXTENSIONS = {".dmg", ".exe", ".AppImage"}
+# Exactly what desktop/package.json builds: both Mac architectures as dmg and
+# zip, one Windows exe and one Linux AppImage.
+REQUIRED_INSTALLER_NAMES = (
+    "NexaChat-{version}-mac-arm64.dmg",
+    "NexaChat-{version}-mac-x64.dmg",
+    "NexaChat-{version}-mac-arm64.zip",
+    "NexaChat-{version}-mac-x64.zip",
+    "NexaChat-{version}-win-x64.exe",
+    "NexaChat-{version}-linux-x64.AppImage",
+)
 
 
 def verify_desktop_run(run: object, expected_workflow_id: int, tag_commit: str) -> None:
@@ -32,7 +41,6 @@ def verify_desktop_installers(directory: Path, tag: str) -> list[Path]:
         raise ValueError("Expected a release tag in vMAJOR.MINOR.PATCH format.")
     version = tag[1:]
     installers: dict[str, Path] = {}
-    extensions: set[str] = set()
     for path in sorted(directory.rglob("*")):
         platform = INSTALLER_PLATFORMS.get(path.suffix)
         if platform is None or not path.is_file():
@@ -45,11 +53,11 @@ def verify_desktop_installers(directory: Path, tag: str) -> list[Path]:
         if path.name in installers:
             raise ValueError(f"Duplicate desktop installer {path.name!r}.")
         installers[path.name] = path
-        extensions.add(path.suffix)
 
-    missing = REQUIRED_INSTALLER_EXTENSIONS - extensions
+    missing = [name.format(version=version) for name in REQUIRED_INSTALLER_NAMES
+               if name.format(version=version) not in installers]
     if missing:
-        raise ValueError(f"Missing desktop installers for extensions {', '.join(sorted(missing))}.")
+        raise ValueError(f"Missing desktop installers: {', '.join(missing)}.")
     return list(installers.values())
 
 

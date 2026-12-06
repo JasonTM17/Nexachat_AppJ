@@ -30,8 +30,12 @@ public final class ScheduledMessagesViewModel extends ViewModel {
 
     public static final String ARG_CONVERSATION_ID = "conversationId";
     static final int MAX_BODY_LENGTH = 10_000;
+    private static final String PENDING_CREATE_ID = "scheduled.pendingCreateId";
+    private static final String PENDING_CREATE_BODY = "scheduled.pendingCreateBody";
+    private static final String PENDING_CREATE_SEND_AT = "scheduled.pendingCreateSendAt";
 
     private final String conversationId;
+    private final SavedStateHandle savedState;
     private final ScheduledMessageRepository repository;
     private final Clock clock;
     private final MutableLiveData<ScheduledMessageUiState> uiState =
@@ -70,11 +74,21 @@ public final class ScheduledMessagesViewModel extends ViewModel {
             @NonNull Clock clock,
             @NonNull ScheduledMessageEventSource eventSource) {
         Objects.requireNonNull(savedState, "savedState");
+        this.savedState = savedState;
         this.repository = Objects.requireNonNull(repository, "repository");
         this.clock = Objects.requireNonNull(clock, "clock");
         Objects.requireNonNull(eventSource, "eventSource");
         String savedId = savedState.get(ARG_CONVERSATION_ID);
         conversationId = savedId == null ? "" : savedId;
+        // A schedule whose response was lost keeps its idempotency key across
+        // process death so the retry replays the committed row server-side.
+        pendingCreateId = savedState.get(PENDING_CREATE_ID);
+        String pendingBody = savedState.get(PENDING_CREATE_BODY);
+        Long pendingSendAt = savedState.get(PENDING_CREATE_SEND_AT);
+        if (pendingCreateId != null && pendingBody != null && pendingSendAt != null) {
+            pendingCreateDraft = new ScheduledMessageDraft(
+                    pendingBody, Instant.ofEpochMilli(pendingSendAt));
+        }
         disposables.add(eventSource.updates()
                 .filter(update -> conversationId.equals(update.getConversationId()))
                 .observeOn(AndroidSchedulers.mainThread())
@@ -263,8 +277,7 @@ public final class ScheduledMessagesViewModel extends ViewModel {
 
     private void onScheduled(ScheduledMessage message, boolean wasEdit) {
         scheduling = false;
-        pendingCreateId = null;
-        pendingCreateDraft = null;
+        clearPendingCreate();
         replaceOrAdd(message);
         messages.sort(Comparator.comparing(ScheduledMessage::getSendAt));
         loaded = true;
@@ -281,8 +294,7 @@ public final class ScheduledMessagesViewModel extends ViewModel {
         activeMutation = null;
         if (failure == ScheduledMessageRepository.Failure.CONFLICT) {
             // The id can no longer resolve to a live row; the next attempt mints a new one.
-            pendingCreateId = null;
-            pendingCreateDraft = null;
+            clearPendingCreate();
         }
         editorError = ScheduledMessageEditorError.fromFailure(failure);
         publish();
@@ -378,9 +390,25 @@ public final class ScheduledMessagesViewModel extends ViewModel {
         if (pendingCreateId != null && draft.equals(pendingCreateDraft)) {
             return pendingCreateId;
         }
-        pendingCreateId = UUID.randomUUID().toString();
+        String id = UUID.randomUUID().toString();
+        rememberPendingCreate(id, draft);
+        return id;
+    }
+
+    private void rememberPendingCreate(@NonNull String id, @NonNull ScheduledMessageDraft draft) {
+        pendingCreateId = id;
         pendingCreateDraft = draft;
-        return pendingCreateId;
+        savedState.set(PENDING_CREATE_ID, id);
+        savedState.set(PENDING_CREATE_BODY, draft.getBody());
+        savedState.set(PENDING_CREATE_SEND_AT, draft.getSendAt().toEpochMilli());
+    }
+
+    private void clearPendingCreate() {
+        pendingCreateId = null;
+        pendingCreateDraft = null;
+        savedState.remove(PENDING_CREATE_ID);
+        savedState.remove(PENDING_CREATE_BODY);
+        savedState.remove(PENDING_CREATE_SEND_AT);
     }
 
     private void publish() {

@@ -144,6 +144,24 @@ public final class ProfileViewModelTest {
     }
 
     @Test
+    public void renameKeepsTheCurrentAvatarWhenTheSaveResponseIsStale() {
+        UserDto withAvatar = new UserDto(me.getId(), me.getPhone(), me.getDisplayName(),
+                "https://cdn.example/a.png");
+        UserDto staleResponse = new UserDto(me.getId(), me.getPhone(), "Tien Son", null);
+        when(contactsRepository.updateDisplayName(anyString()))
+                .thenReturn(Single.just(new Result.Success<>(staleResponse)));
+
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(withAvatar));
+        viewModel.startEditName();
+        viewModel.onNameInputChange("Tien Son");
+        viewModel.saveDisplayName();
+
+        UserDto saved = viewModel.getUiState().getValue().getUser();
+        assertEquals("Tien Son", saved.getDisplayName());
+        assertEquals("https://cdn.example/a.png", saved.getAvatarUrl());
+    }
+
+    @Test
     public void blankNameInputIsBlockedBeforeRepository() {
         ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
         viewModel.startEditName();

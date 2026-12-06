@@ -32,6 +32,7 @@ import com.nexachat.data.PeerPresence;
 import com.nexachat.data.TranslationRepository;
 import com.nexachat.data.TypingEvent;
 import com.nexachat.feature.media.PendingAttachment;
+import com.nexachat.feature.safety.SafetyRepository;
 import io.reactivex.rxjava3.android.plugins.RxAndroidPlugins;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.core.Flowable;
@@ -52,6 +53,7 @@ import com.nexachat.core.network.dto.MessageMention;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
+import java.util.Set;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import java.util.concurrent.atomic.AtomicReference;
@@ -550,9 +552,23 @@ public final class ChatViewModelTest {
         vm.send();
         saveGate.onComplete();
 
-        // If the in-flight save can commit after the clear, the sent text is
-        // resurrected as a draft row.
-        assertEquals(List.of("save", "clear"), order);
+        // If an in-flight or follow-up save can commit after the clear, the
+        // sent text is resurrected as a draft row. send() also flushes a
+        // durable copy, so more than one save is expected; the clear must come
+        // last and only once.
+        long deadline = System.currentTimeMillis() + 2000;
+        while (!order.contains("clear") && System.currentTimeMillis() < deadline) {
+            try {
+                Thread.sleep(10);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+                break;
+            }
+        }
+        assertEquals(1, order.stream().filter("clear"::equals).count());
+        assertEquals("clear", order.get(order.size() - 1));
+        assertEquals("save", order.get(0));
+        assertTrue(order.size() >= 2);
     }
 
     @Test
@@ -1454,6 +1470,33 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void sendKeepsThePersistedDraftUntilTheSendCompletes() {
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        when(drafts.save(anyString(), any())).thenReturn(Completable.complete());
+        when(drafts.clear(anyString())).thenReturn(Completable.complete());
+        CompletableSubject sendResult = CompletableSubject.create();
+        when(messageRepository.send(anyString(), any(), any(), anyString(), any()))
+                .thenReturn(sendResult);
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, null, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.onInputChange("durable text");
+        vm.send();
+
+        verify(drafts).save(eq(CONVERSATION_ID),
+                ArgumentMatchers.argThat(d -> "durable text".equals(d.getContent())));
+        Mockito.verify(drafts, Mockito.never()).clear(CONVERSATION_ID);
+
+        sendResult.onComplete();
+
+        verify(drafts).clear(CONVERSATION_ID);
+    }
+
+    @Test
     public void refusedSendRestoresTheComposerText() {
         when(messageRepository.send(anyString(), any(), any(), anyString(), any()))
                 .thenReturn(Completable.error(new IllegalStateException("offline")));
@@ -1509,6 +1552,32 @@ public final class ChatViewModelTest {
         conversationFlow.onNext(Optional.of(summary("DIRECT", null, "u-peer", null)));
         assertTrue(messagesFlow.getValue().isEmpty());
         assertEquals("u-peer", state().getOtherUserId());
+    }
+
+    @Test
+    public void blockConfirmationRunsOnlyAfterTheServerConfirms() {
+        SafetyRepository safety = Mockito.mock(SafetyRepository.class);
+        CompletableSubject blockResult = CompletableSubject.create();
+        when(safety.blockUser("u-peer")).thenReturn(blockResult);
+        when(safety.blockStatus("u-peer")).thenReturn(Single.just(false));
+        when(safety.starredIds(anyString())).thenReturn(Flowable.<Set<String>>empty());
+        ComposerDraftRepository drafts = Mockito.mock(ComposerDraftRepository.class);
+        when(drafts.load(anyString())).thenReturn(Maybe.empty());
+        when(drafts.save(anyString(), any())).thenReturn(Completable.complete());
+        when(drafts.clear(anyString())).thenReturn(Completable.complete());
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, null, null, safety, null, drafts);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+        conversationFlow.onNext(Optional.of(summary("DIRECT", null, "u-peer", null)));
+
+        AtomicInteger confirmed = new AtomicInteger();
+        vm.blockPeer(confirmed::incrementAndGet);
+        assertEquals("no confirmation before the server answers", 0, confirmed.get());
+
+        blockResult.onComplete();
+        assertEquals("confirmation once the block committed", 1, confirmed.get());
     }
 
     @Test

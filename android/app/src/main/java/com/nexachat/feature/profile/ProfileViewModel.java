@@ -141,6 +141,15 @@ public final class ProfileViewModel extends ViewModel {
                 .withSaveError(null));
     }
 
+    /** A late name-save response must not revert a newer avatar, and vice versa. */
+    private static UserDto mergeSavedName(@Nullable UserDto current, UserDto saved) {
+        return current == null ? saved : saved.withAvatarUrl(current.getAvatarUrl());
+    }
+
+    private static UserDto mergeSavedAvatar(@Nullable UserDto current, UserDto saved) {
+        return current == null ? saved : saved.withDisplayName(current.getDisplayName());
+    }
+
     public void saveDisplayName() {
         UiState state = currentState();
         String name = trimWhitespace(state.getNameInput());
@@ -156,7 +165,8 @@ public final class ProfileViewModel extends ViewModel {
                         result -> updateStateIfCurrent(generation, current ->
                                 result instanceof Result.Success<?> success
                                         ? current.withSaving(false).withEditingName(false)
-                                                .withUser((UserDto) success.getValue())
+                                                .withUser(mergeSavedName(current.getUser(),
+                                                        (UserDto) success.getValue()))
                                         : current.withSaving(false).withSaveError(
                                                 ((Result.Failure<?>) result).getError())),
                         error -> updateStateIfCurrent(generation, current -> current.withSaving(false)
@@ -376,7 +386,8 @@ public final class ProfileViewModel extends ViewModel {
                         result -> updateStateIfCurrent(generation, state ->
                                 result instanceof Result.Success<?> success
                                         ? state.withAvatarUploading(false)
-                                                .withUser((UserDto) success.getValue())
+                                                .withUser(mergeSavedAvatar(state.getUser(),
+                                                        (UserDto) success.getValue()))
                                         : state.withAvatarUploading(false).withAvatarError(
                                                 ((Result.Failure<?>) result).getError())),
                         error -> updateStateIfCurrent(generation, state -> state.withAvatarUploading(false)
