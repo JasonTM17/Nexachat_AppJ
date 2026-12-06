@@ -984,14 +984,16 @@ public class MessageService {
             // 2. Edited messages since timestamp (with seq <= lastSeq)
             List<MessageResponse> editedMessages = List.of();
             if (since != null) {
-                List<MessageRow> editedRows = messageRepository.findSyncEditedRowsSince(userId, conversationId, lastSeq, since);
-                TimestampedPage<MessageRow> editedPage = pageTimestampedChanges(
-                        editedRows, limit, MessageRow::editedAt);
+                List<MessageSearchProjection> editedRows = messageRepository.findSyncEditedRowsPage(
+                        userId, conversationId, lastSeq, since, limit);
+                TimestampedPage<MessageSearchProjection> editedPage = pageTimestampedChanges(
+                        editedRows, limit, MessageSearchProjection::getEditedAt);
                 if (editedPage.hasMore()) {
                     hasMore = true;
                     legacyServerTime = earlier(legacyServerTime, editedPage.boundaryTimestamp());
                 }
-                editedMessages = hydrateResponses(editedPage.items(), userId, true);
+                editedMessages = hydrateResponses(editedPage.items().stream()
+                        .map(MessageService::toMessageRow).toList(), userId, true);
             }
 
             // 3. Deleted message IDs since timestamp (with seq <= lastSeq)

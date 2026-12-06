@@ -3,6 +3,7 @@ package com.nexachat.message.dto;
 import java.time.Instant;
 import java.util.UUID;
 
+/** Shared native message projection for search and legacy edit paging. */
 public interface MessageSearchProjection {
     UUID getId();
     UUID getConversationId();
