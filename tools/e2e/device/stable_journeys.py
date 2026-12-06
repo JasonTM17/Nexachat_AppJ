@@ -2961,6 +2961,24 @@ def _open_chat_menu(context: dict[str, Any], item_labels: tuple[str, ...]) -> No
     _tap_dialog_item(context, item_labels)
 
 
+def _inbox_list_container(nodes: list) -> Any | None:
+    """The inbox RecyclerView, by resource-id or class when the dump drops ids.
+
+    Variant dumps occasionally omit the RecyclerView's resource-id while its
+    rows and bounds are present (a11y sweep at 320x640, 200% text), which
+    made every row lookup report the row missing. The class fallback keeps
+    the bounds check honest: presence-strip nodes sit above the list box.
+    """
+    for node in nodes:
+        if _rid_ends(node, "conversationList"):
+            return node
+    for node in nodes:
+        if str(getattr(node, "attrs", {}).get("class", "") or "").endswith("RecyclerView") \
+                and getattr(node, "box", None):
+            return node
+    return None
+
+
 def _inbox_conversation_row(context: dict[str, Any], title: str | tuple,
                             nodes: list | None = None) -> Any | None:
     """Title/avatar node of a conversation row INSIDE the conversationList.
@@ -2983,8 +3001,7 @@ def _inbox_conversation_row(context: dict[str, Any], title: str | tuple,
     titles = (title,) if isinstance(title, str) else tuple(title)
     if nodes is None:
         nodes = _ui_nodes(context)
-    container = next((node for node in nodes
-                      if _rid_ends(node, "conversationList")), None)
+    container = _inbox_list_container(nodes)
     if container is None or not container.box:
         # An empty variant drops the RecyclerView from the a11y dump entirely
         # (verified: only 'No archived chats' remains) — no row can render,
@@ -3017,8 +3034,7 @@ def _inbox_conversation_row_visible(context: dict[str, Any], title: str | tuple,
     titles = (title,) if isinstance(title, str) else tuple(title)
     if nodes is None:
         nodes = _ui_nodes(context)
-    container = next((node for node in nodes
-                      if _rid_ends(node, "conversationList")), None)
+    container = _inbox_list_container(nodes)
     if container is None or not container.box:
         return None
     top, bottom = container.box[1], container.box[3]
@@ -6795,8 +6811,7 @@ def _offline_inbox_scroll(context: dict[str, Any]) -> None:
     rows. ~28% of the list height over 650ms advances roughly two rows per
     drag, so consecutive viewports always overlap."""
     nodes = _ui_nodes(context)
-    container = next((node for node in nodes
-                      if _rid_ends(node, "conversationList")), None)
+    container = _inbox_list_container(nodes)
     box = getattr(container, "box", None) or (0, 0, 320, 640)
     cx = (box[0] + box[2]) // 2
     height = box[3] - box[1]
