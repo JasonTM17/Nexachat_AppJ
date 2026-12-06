@@ -2796,15 +2796,17 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 .setMessage(R.string.block_user_dialog_body)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.block_user, (dialog, which) -> {
-                    viewModel.blockPeer();
-                    if (binding != null) {
+                    viewModel.blockPeer(() -> {
+                        if (binding == null) {
+                            return;
+                        }
                         anchoredSnackbar(binding.getRoot(), R.string.user_blocked_snackbar,
                                         Snackbar.LENGTH_LONG)
                                 .setDuration(SnackbarDurations.UNDO_MS)
                                 .setAction(R.string.action_undo,
                                         ignored -> viewModel.unblockPeer())
                                 .show();
-                    }
+                    });
                 })
                 .show();
     }
