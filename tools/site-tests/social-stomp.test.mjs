@@ -196,3 +196,122 @@ test('createStompClient fires onConnectError instead of onDisconnected when hand
   stomp.disconnect();
   assert.equal(connectErrorCount, 1);
 });
+
+function handshakeFixture() {
+  const sockets = [];
+  const timers = new Map();
+  let now = 0;
+  let sequence = 0;
+  let connectedCount = 0;
+  let errorCount = 0;
+  let disconnectedCount = 0;
+  class AsyncCloseSocket {
+    constructor() {
+      this.readyState = 0;
+      this.sent = [];
+      this.closeCount = 0;
+      sockets.push(this);
+    }
+    send(frame) {
+      this.sent.push(frame);
+    }
+    close() {
+      // The browser delivers the close event asynchronously.
+      this.closeCount += 1;
+      this.readyState = 2;
+    }
+    open() {
+      this.readyState = 1;
+      this.onopen?.();
+    }
+    connected() {
+      this.onmessage?.({ data: encodeStompFrame('CONNECTED', { version: '1.2' }) });
+    }
+  }
+  const stomp = createStompClient({
+    url: 'wss://example.test/ws',
+    getAccessToken: () => 'fixture-token',
+    WebSocketImpl: AsyncCloseSocket,
+    setTimer: (callback, ms) => {
+      const id = ++sequence;
+      timers.set(id, { callback, deadline: now + ms });
+      return id;
+    },
+    clearTimer: (id) => timers.delete(id),
+    setIntervalFn: () => 99,
+    clearIntervalFn: () => {},
+    onConnected: () => { connectedCount += 1; },
+    onConnectError: () => { errorCount += 1; },
+    onDisconnected: () => { disconnectedCount += 1; },
+  });
+  const advance = (ms) => {
+    const target = now + ms;
+    for (;;) {
+      const next = [...timers.entries()].sort((a, b) => a[1].deadline - b[1].deadline)[0];
+      if (!next || next[1].deadline > target) break;
+      now = next[1].deadline;
+      timers.delete(next[0]);
+      next[1].callback();
+    }
+    now = target;
+  };
+  return {
+    stomp, sockets, advance,
+    counts: () => ({ connectedCount, errorCount, disconnectedCount }),
+  };
+}
+
+for (const opens of [false, true]) {
+  test(`STOMP retries if transport never ${opens ? 'receives CONNECTED' : 'opens'}`, () => {
+    const { stomp, sockets, advance, counts } = handshakeFixture();
+    try {
+      stomp.connect();
+      const oldSocket = sockets[0];
+      const oldClose = oldSocket.onclose;
+      const oldMessage = oldSocket.onmessage;
+      if (opens) oldSocket.open();
+
+      // Neither CONNECTED nor close arrives. The client must recover itself,
+      // not remain permanently in HTTP fallback for a stuck transport.
+      advance(20_000);
+      assert.deepEqual(counts(), { connectedCount: 0, errorCount: 1, disconnectedCount: 0 });
+      assert.equal(oldSocket.closeCount, 1);
+      assert.equal(stomp.isConnected(), false);
+      advance(1_500);
+      assert.equal(sockets.length, 2);
+      sockets[1].open();
+      sockets[1].connected();
+      assert.equal(stomp.isConnected(), true);
+
+      // A delayed old close or frame must not tear down the healthy replacement.
+      oldClose?.();
+      oldMessage?.({ data: encodeStompFrame('ERROR', { message: 'late frame' }) });
+      advance(25_000);
+      assert.equal(stomp.isConnected(), true);
+      assert.equal(sockets[1].closeCount, 0);
+      assert.equal(sockets.length, 2);
+      assert.deepEqual(counts(), { connectedCount: 1, errorCount: 1, disconnectedCount: 0 });
+    } finally {
+      stomp.disconnect();
+    }
+  });
+}
+
+test('healthy handshake and explicit disconnect cancel the STOMP deadline', () => {
+  const { stomp, sockets, advance, counts } = handshakeFixture();
+  stomp.connect();
+  sockets[0].open();
+  advance(5_000);
+  sockets[0].connected();
+  advance(30_000);
+  assert.equal(stomp.isConnected(), true);
+  assert.equal(sockets[0].closeCount, 0);
+  stomp.disconnect();
+
+  stomp.connect();
+  sockets[1].open();
+  stomp.disconnect();
+  advance(60_000);
+  assert.equal(sockets.length, 2);
+  assert.deepEqual(counts(), { connectedCount: 1, errorCount: 0, disconnectedCount: 1 });
+});

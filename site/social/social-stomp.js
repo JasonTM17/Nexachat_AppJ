@@ -1,6 +1,8 @@
 const PRODUCTION_WS_URL = 'wss://api.nexachat.io.vn/ws';
 const RECONNECT_DELAYS_MS = [1500, 3000, 6000, 12000, 20000];
 const DEFAULT_HEARTBEAT_MS = 10000;
+// Bound both WebSocket opening and the STOMP CONNECTED acknowledgement.
+const HANDSHAKE_TIMEOUT_MS = 20000;
 
 function escapeHeader(value) {
   return String(value)
@@ -109,6 +111,7 @@ export function createStompClient({
   let connected = false;
   let carry = '';
   let heartbeatTimer = null;
+  let handshakeTimer = null;
   let reconnectTimer = null;
   let reconnectAttempt = 0;
   let subSeq = 0;
@@ -117,7 +120,15 @@ export function createStompClient({
   let wantedTopicConvId = null;
   const fixedSubs = new Map();
 
+  function stopHandshakeTimer() {
+    if (handshakeTimer !== null) {
+      clearTimer(handshakeTimer);
+      handshakeTimer = null;
+    }
+  }
+
   function stopTimers() {
+    stopHandshakeTimer();
     if (heartbeatTimer) {
       clearIntervalFn(heartbeatTimer);
       heartbeatTimer = null;
@@ -193,6 +204,7 @@ export function createStompClient({
   }
 
   function handleClose() {
+    stopHandshakeTimer();
     const wasConnected = connected;
     connected = false;
     topicSubId = null;
@@ -246,7 +258,10 @@ export function createStompClient({
       return;
     }
     carry = '';
+    const attemptSocket = socket;
     socket.onopen = () => {
+      if (!active || socket !== attemptSocket) return;
+
       const currentToken = typeof getAccessToken === 'function' ? getAccessToken() : token;
       if (!active || !currentToken) {
         disconnect();
@@ -266,10 +281,13 @@ export function createStompClient({
       }));
     };
     socket.onmessage = (event) => {
+      if (!active || socket !== attemptSocket) return;
       const parsed = parseStompFrames(event?.data || '', carry);
       carry = parsed.rest;
       for (const frame of parsed.frames) {
+        if (!active || socket !== attemptSocket) break;
         if (frame.command === 'CONNECTED') {
+          stopHandshakeTimer();
           connected = true;
           reconnectAttempt = 0;
           if (heartbeatTimer) {
@@ -284,7 +302,7 @@ export function createStompClient({
         } else if (frame.command === 'MESSAGE') {
           handleMessageFrame(frame);
         } else if (frame.command === 'ERROR') {
-          socket?.close?.();
+          attemptSocket.close?.();
         }
       }
     };
@@ -292,15 +310,27 @@ export function createStompClient({
       // onclose drives reconnection cleanly.
     };
     socket.onclose = () => {
-      handleClose();
+      if (socket === attemptSocket) handleClose();
     };
+    handshakeTimer = setTimer(() => {
+      if (!active || socket !== attemptSocket || connected) return;
+      // Retire this attempt even if closing the transport never emits onclose.
+      // Its late callbacks must not reset a replacement connection.
+      socket = null;
+      try {
+        attemptSocket.close?.();
+      } catch {
+        // Retry even if transport teardown failed.
+      }
+      handleClose();
+    }, HANDSHAKE_TIMEOUT_MS);
   }
 
   function connect() {
     if (!url || typeof WebSocketImpl !== 'function') {
       return false;
     }
-    if (active && socket && (socket.readyState === 0 || socket.readyState === 1)) {
+    if (active && socket) {
       return true;
     }
     active = true;
