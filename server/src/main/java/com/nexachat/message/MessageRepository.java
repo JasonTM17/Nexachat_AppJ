@@ -18,6 +18,7 @@ import java.time.Instant;
 import java.util.Collection;
 import java.util.List;
 import java.util.Optional;
+import java.util.Set;
 import java.util.UUID;
 
 public interface MessageRepository extends JpaRepository<Message, UUID> {
@@ -426,6 +427,10 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
             WHERE m.id IN :ids AND m.encryption IS NOT NULL
             """)
     List<MessageE2eeRow> findE2eeByIdIn(@Param("ids") Collection<UUID> ids);
+
+    /** Inbox only needs the encryption flag, not the raw envelope payload. */
+    @Query("SELECT m.id FROM Message m WHERE m.id IN :ids AND m.encryption IS NOT NULL")
+    Set<UUID> findEncryptedIdsByIdIn(@Param("ids") Collection<UUID> ids);
 
     /**
      * Batch reply-target fetch for shared realtime frames — deliberately
