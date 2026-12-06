@@ -1198,20 +1198,42 @@ public final class ConversationRepositoryTest {
     public void markUnreadDoesNotBumpWhenAlreadyUnread() {
         buildRepository();
         dao().upsert(conversation("conv-u", 5)).blockingAwait();
-        dao().incrementUnread("conv-u", 2).blockingAwait();
+        dao().incrementUnread("conv-u", 3).blockingAwait();
+        inboxReadWatermarkCache.adopt("conv-u", 2L);
+        // The server only rewinds an exactly fully-read conversation. This
+        // 204 was an idempotent no-op: messages 3, 4 and 5 are still unread.
         when(settingsApi.markUnread("conv-u"))
                 .thenReturn(asCall(Response.<Void>success(204, null)));
 
         Result<Void> result = repository.markUnread("conv-u").blockingGet();
 
         assertTrue(result instanceof Result.Success<?>);
-        assertEquals(2, dao().rows.get("conv-u").getUnreadCount());
+        assertEquals(3, dao().rows.get("conv-u").getUnreadCount());
+        assertEquals("mark-unread replay must preserve the existing bookmark",
+                2L, inboxReadWatermarkCache.peek("conv-u"));
+        verify(settingsApi).markUnread("conv-u");
+    }
+
+    @Test
+    public void markUnreadDoesNotInventBookmarkForAnAlreadyUnreadRow() {
+        buildRepository();
+        dao().upsert(conversation("conv-u", 5)).blockingAwait();
+        dao().incrementUnread("conv-u", 5).blockingAwait();
+        when(settingsApi.markUnread("conv-u"))
+                .thenReturn(asCall(Response.<Void>success(204, null)));
+
+        assertTrue(repository.markUnread("conv-u").blockingGet() instanceof Result.Success<?>);
+
+        assertEquals(5, dao().rows.get("conv-u").getUnreadCount());
+        assertEquals("mark-unread replay must not invent a read watermark",
+                0L, inboxReadWatermarkCache.peek("conv-u"));
     }
 
     @Test
     public void failedMarkUnreadRollsTheLocalBadgeBack() {
         buildRepository();
         dao().upsert(conversation("conv-u", 5)).blockingAwait();
+        inboxReadWatermarkCache.adopt("conv-u", 5L);
         when(settingsApi.markUnread("conv-u")).thenReturn(asCall(Response.error(403,
                 ResponseBody.create(okhttp3.MediaType.parse("application/json"),
                         "{\"error\":{\"code\":\"NOT_MEMBER\"}}"))));
@@ -1220,6 +1242,7 @@ public final class ConversationRepositoryTest {
 
         assertTrue(result instanceof Result.Failure<?>);
         assertEquals(0, dao().rows.get("conv-u").getUnreadCount());
+        assertEquals(5L, inboxReadWatermarkCache.peek("conv-u"));
     }
 
     @Test
