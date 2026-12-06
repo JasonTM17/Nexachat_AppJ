@@ -697,6 +697,211 @@ test('Email OTP 2-step registration signs in directly, shows post-signup banner,
   assert.equal(h.doc.getElementById('account-phone-status').dataset.accountStatusKey, 'phoneLinkedSuccess');
 });
 
+const signupCodePath = '/api/social/v1/session/register/email-code';
+const signupRegisterPath = '/api/social/v1/session/register/email';
+
+function fillEmailSignup(get, email) {
+  get('auth-tab-register').click();
+  get('reg-method-email').click();
+  get('reg-email-name').value = 'OTP Test';
+  get('reg-email-address').value = email;
+  get('reg-email-password').value = 'strong-pass-123';
+  get('reg-email-confirm').value = 'strong-pass-123';
+}
+
+function signupCodeRecipients(requests) {
+  return requests.filter(({ url }) => url === signupCodePath).map(({ init }) => JSON.parse(init.body).email);
+}
+
+test('Email OTP challenge binds displayed and confirmed email to the original request', async () => {
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  const h = makeHarness({
+    async handler(url) {
+      if (url === signupCodePath) {
+        await pending;
+        return jsonRes(202, {});
+      }
+      if (url === signupRegisterPath) {
+        return jsonRes(400, { error: { code: 'INVALID_OR_EXPIRED_CODE' } });
+      }
+      return null;
+    },
+  });
+  const get = (id) => h.doc.getElementById(id);
+  await h.ready;
+  fillEmailSignup(get, 'first@example.test');
+  try {
+    get('reg-email-send').click();
+    const lockedDuringRequest = get('reg-email-address').readOnly;
+    // Even a programmatic/autofill change cannot retarget an outstanding challenge.
+    get('reg-email-address').value = 'second@example.test';
+    release();
+    await flush();
+    assert.equal(get('reg-email-step2').hidden, false);
+    const target = get('reg-email-target').textContent;
+    get('reg-email-code').value = '123456';
+    get('reg-email-form').dispatchEvent({ type: 'submit' });
+    await flush();
+    const confirmation = h.requests.find(({ url }) => url === signupRegisterPath);
+    assert.deepEqual(signupCodeRecipients(h.requests), ['first@example.test']);
+    assert.equal(JSON.parse(confirmation.init.body).email, 'first@example.test', 'OTP confirmation must use the requested recipient');
+    assert.match(target, /first@example\.test/, 'OTP target must show the requested recipient');
+    assert.equal(lockedDuringRequest, true, 'email input must be locked while sending');
+  } finally {
+    release();
+    await flush();
+    get('reg-email-change').click();
+  }
+  assert.equal(get('reg-email-step1').hidden, false);
+  assert.equal(get('reg-email-address').readOnly, false);
+  assert.equal(get('reg-email-code').value, '');
+});
+
+test('Email OTP challenge ignores duplicate form submissions while sending', async () => {
+  let release;
+  const pending = new Promise((resolve) => { release = resolve; });
+  const h = makeHarness({
+    async handler(url) {
+      if (url !== signupCodePath) return null;
+      await pending;
+      return jsonRes(202, {});
+    },
+  });
+  const get = (id) => h.doc.getElementById(id);
+  await h.ready;
+  fillEmailSignup(get, 'first@example.test');
+  try {
+    get('reg-email-send').click();
+    // Enter/submit bypasses the disabled send button.
+    get('reg-email-form').dispatchEvent({ type: 'submit' });
+    get('reg-email-form').dispatchEvent({ type: 'submit' });
+    assert.deepEqual(signupCodeRecipients(h.requests), ['first@example.test'], 'only one OTP request may be in flight');
+  } finally {
+    release();
+    await flush();
+    get('reg-email-change').click();
+  }
+});
+
+for (const [label, away, back] of [
+  ['login tab', 'auth-tab-login', 'auth-tab-register'],
+  ['phone registration', 'reg-method-phone', 'reg-method-email'],
+]) {
+  test(`Email OTP challenge rejects a late response after switching away and back via ${label}`, async () => {
+    let release;
+    const pending = new Promise((resolve) => { release = resolve; });
+    let releaseNew;
+    const pendingNew = new Promise((resolve) => { releaseNew = resolve; });
+    const h = makeHarness({
+      async handler(url, init) {
+        if (url !== signupCodePath) return null;
+        await (JSON.parse(init.body).email === 'first@example.test' ? pending : pendingNew);
+        return jsonRes(202, {});
+      },
+    });
+    const get = (id) => h.doc.getElementById(id);
+    await h.ready;
+    fillEmailSignup(get, 'first@example.test');
+    try {
+      get('reg-email-send').click();
+      get(away).click();
+      get(back).click();
+      get('reg-email-address').value = 'second@example.test';
+      get('reg-email-send').click();
+      release();
+      await flush();
+      assert.equal(get('reg-email-step2').hidden, true, 'abandoned request must not reopen step 2');
+      assert.equal(get('reg-email-send').disabled, true, 'old response must not unlock a newer request');
+      assert.deepEqual(signupCodeRecipients(h.requests), ['first@example.test', 'second@example.test']);
+      releaseNew();
+      await flush();
+      assert.equal(get('reg-email-step2').hidden, false);
+      assert.match(get('reg-email-target').textContent, /second@example\.test/);
+    } finally {
+      release();
+      releaseNew();
+      await flush();
+      get('reg-email-change').click();
+    }
+  });
+}
+
+test('Email OTP challenge resends only to its recipient and ignores an abandoned resend', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let release;
+  let count = 0;
+  const pending = new Promise((resolve) => { release = resolve; });
+  const h = makeHarness({
+    async handler(url) {
+      if (url !== signupCodePath) return null;
+      count += 1;
+      if (count === 2) await pending;
+      return jsonRes(202, {});
+    },
+  });
+  const get = (id) => h.doc.getElementById(id);
+  await h.ready;
+  fillEmailSignup(get, 'first@example.test');
+  try {
+    get('reg-email-send').click();
+    await flush();
+    t.mock.timers.tick(60_000);
+    assert.equal(get('reg-email-resend').disabled, false);
+    get('reg-email-address').value = 'second@example.test';
+    get('reg-email-resend').click();
+    assert.deepEqual(signupCodeRecipients(h.requests), ['first@example.test', 'first@example.test'], 'resend must use the requested recipient');
+    get('reg-email-change').click();
+    release();
+    await flush();
+    assert.equal(get('reg-email-step2').hidden, true);
+    assert.equal(get('reg-email-resend').disabled, false, 'abandoned resend must not restart cooldown');
+    get('reg-email-send').click();
+    await flush();
+    assert.deepEqual(signupCodeRecipients(h.requests), ['first@example.test', 'first@example.test', 'second@example.test']);
+    assert.match(get('reg-email-target').textContent, /second@example\.test/);
+  } finally {
+    get('reg-email-change').click();
+    release();
+    await flush();
+    get('reg-email-change').click();
+  }
+});
+
+test('Email OTP challenge retries after a failed send and then resends successfully', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval'] });
+  let count = 0;
+  const h = makeHarness({
+    async handler(url) {
+      if (url !== signupCodePath) return null;
+      count += 1;
+      return count === 1 ? jsonRes(503, { error: { code: 'MAIL_UNAVAILABLE' } }) : jsonRes(202, {});
+    },
+  });
+  const get = (id) => h.doc.getElementById(id);
+  await h.ready;
+  fillEmailSignup(get, 'first@example.test');
+  try {
+    get('reg-email-send').click();
+    await flush();
+    assert.equal(get('reg-email-step1').hidden, false);
+    assert.equal(get('reg-email-send').disabled, false);
+    assert.equal(Boolean(get('reg-email-address').readOnly), false);
+    assert.equal(get('reg-mail-fallback-btn').hidden, false);
+    get('reg-email-address').value = 'second@example.test';
+    get('reg-email-send').click();
+    await flush();
+    t.mock.timers.tick(60_000);
+    get('reg-email-resend').click();
+    await flush();
+    assert.deepEqual(signupCodeRecipients(h.requests), ['first@example.test', 'second@example.test', 'second@example.test']);
+    assert.equal(get('reg-email-step2-status').dataset.authStatusKey, 'codeResent');
+    assert.equal(get('reg-email-resend').disabled, true);
+  } finally {
+    get('reg-email-change').click();
+  }
+});
+
 test('MAIL_UNAVAILABLE exposes phone signup fallback preserving draft, and password reset returns to login', async () => {
   const h = makeHarness({
     hash: '#lang-en',
