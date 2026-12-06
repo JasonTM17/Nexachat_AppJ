@@ -186,7 +186,8 @@ public class SecurityConfig {
         // The admin web console lives on its own origin (dev :5173, deployed
         // domain configured per environment). Its allow-list is deliberately
         // separate from the public web origins, and it additionally needs the
-        // session-issue routes so the login form can cross origins.
+        // session-issue routes so the login form can cross origins, plus the
+        // logout route so the console can revoke its refresh token on sign-out.
         List<String> adminOrigins = adminProperties.allowedOrigins();
         if (adminOrigins.contains("*")) {
             throw new IllegalStateException(
@@ -203,6 +204,7 @@ public class SecurityConfig {
             source.registerCorsConfiguration("/api/v1/admin/**", adminConfig);
             source.registerCorsConfiguration("/api/v1/auth/login", adminConfig);
             source.registerCorsConfiguration("/api/v1/auth/refresh", adminConfig);
+            source.registerCorsConfiguration("/api/v1/auth/logout", adminConfig);
         }
         return source;
     }
