@@ -1,0 +1,68 @@
+name: Group A2 STOMP quote regression proof
+
+on:
+  push:
+    branches: [fix/20261206-group-a2-stomp-quote-fail-closed]
+
+permissions:
+  contents: read
+
+jobs:
+  quote-regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Run outbound membership and quote tests
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=server/src/main/java/com/nexachat/ws/StompConversationMembershipOutboundInterceptor.java
+          export ACTUAL_SOURCE="$(git hash-object "$source")"
+          export TEST_STATUS=0
+          (cd server && mvn -B -Dtest=StompConversationMembershipOutboundInterceptorTest test) || TEST_STATUS=$?
+          python3 - <<'PY'
+          import os
+          import xml.etree.ElementTree as ET
+          report = "server/target/surefire-reports/TEST-com.nexachat.ws.StompConversationMembershipOutboundInterceptorTest.xml"
+          tests = {t.attrib["name"]: t for t in ET.parse(report).findall(".//testcase")}
+          expected = {
+              "quoteStripCastFailureNeverReleasesTheUnredactedFrame": "cast failure must not release the unredacted quote",
+              "quoteStripSerializationFailureNeverReleasesTheUnredactedFrame": "serialization failure must not release the unredacted quote",
+          }
+          normal = {
+              "quotePreviewOfAMessageFromBeforeTheRecipientJoinedIsRemovedFromTheFrame",
+              "quotePreviewTheRecipientMayReadIsKept",
+              "quotePreviewOfAPeerSuppressedMessageIsRemovedForEveryoneButItsSender",
+          }
+          assert set(expected) | normal <= set(tests), sorted(tests)
+          assert not any(t.find("error") is not None or t.find("skipped") is not None for t in tests.values())
+          failed = {name for name, test in tests.items() if test.find("failure") is not None}
+          baseline = os.environ["ACTUAL_SOURCE"] == "9adb0c735a65a0fe43edb5ed0f3dd97cf19bbbb6"
+          if baseline:
+              assert int(os.environ["TEST_STATUS"]) != 0
+              assert failed == set(expected), failed
+              for name, description in expected.items():
+                  failure = tests[name].find("failure")
+                  assert failure.get("type") in ("java.lang.AssertionError", "org.opentest4j.AssertionFailedError"), failure.attrib
+                  assert description in failure.get("message", ""), (name, failure.attrib)
+                  print(f"BASELINE REPRODUCED: {name}")
+          else:
+              assert os.environ["TEST_STATUS"] == "0"
+              assert not failed, failed
+              print("FIX VERIFIED: both scrub-failure tests pass; normal behavior tests also pass")
+          print(f"TOTAL={len(tests)} FAILED={len(failed)}")
+          PY
+      - name: Upload JUnit evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: group-a2-stomp-quote-proof
+          path: server/target/surefire-reports/TEST-com.nexachat.ws.StompConversationMembershipOutboundInterceptorTest.xml
+          if-no-files-found: ignore
+          retention-days: 7
