@@ -1,0 +1,49 @@
+name: Isolated live contract audit 430
+on:
+  push:
+    branches:
+      - 'audit/20261206-live-contracts-430'
+permissions:
+  contents: read
+jobs:
+  contracts:
+    name: Contract ${{ matrix.lane }}
+    runs-on: ubuntu-24.04
+    timeout-minutes: 35
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [auth, idempotency, ai, admin]
+    env:
+      CONTRACT_LANE: ${{ matrix.lane }}
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - name: Verify exact source and audit oracle
+        run: |
+          set -euo pipefail
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          test "$(git rev-parse HEAD:server)" = 8142998db14383e6a1a01e02671275cfea882f70
+          test "$(git rev-parse HEAD:android)" = 3f5a7c40edb1880d4ef478a56a9d78f944770d26
+          test "$(git rev-parse HEAD:site)" = d3b5dd028c4c743290765b469406f55e570b8753
+          mkdir -p "$RUNNER_TEMP/nexa-contract"
+          printf 'commit=%s\nserver_tree=%s\nandroid_tree=%s\nsite_tree=%s\n' "$GITHUB_SHA" "$(git rev-parse HEAD:server)" "$(git rev-parse HEAD:android)" "$(git rev-parse HEAD:site)" > "$RUNNER_TEMP/nexa-contract/identity.txt"
+          python3 -m unittest tools.e2e.device.test_live_contracts_430 -v
+          python3 -m venv "$RUNNER_TEMP/contract-venv"
+          "$RUNNER_TEMP/contract-venv/bin/pip" install --disable-pip-version-check --timeout 20 --retries 2 websocket-client==1.8.0
+      - name: Create disposable loopback stack (no external providers)
+        run: bash tools/e2e/device/live_contracts_430_fixture.sh start
+      - name: Execute scoped case with fresh fixture
+        run: |
+          "$RUNNER_TEMP/contract-venv/bin/python" -m tools.e2e.device.live_contracts_430
+      - name: Destroy owned fixture
+        if: always()
+        run: bash tools/e2e/device/live_contracts_430_fixture.sh cleanup
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: contract-430-${{ matrix.lane }}-${{ github.run_id }}
+          path: ${{ runner.temp }}/nexa-contract/
+          retention-days: 7
+          if-no-files-found: error
