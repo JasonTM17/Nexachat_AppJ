@@ -504,23 +504,32 @@ public final class CallManager implements AutoCloseable {
 
     /** Ends the current call, using CANCEL/REJECT while ringing and END after acceptance. */
     public void hangUp() {
+        scheduler.execute(this::hangUpCurrent);
+    }
+
+    /** Ends only the identified call, including when the action waited in the scheduler queue. */
+    public void hangUp(String callId) {
         scheduler.execute(() -> {
-            CallState state = currentSession.getState();
-            if (!isCallInProgress(state)) return;
-            CallSignal.Type signalType =
-                    CallTerminalSignal.forLocalFailure(state, false).signalType();
-            CallEndReason reason;
-            if (state == CallState.OUTGOING_RINGING) {
-                reason = CallEndReason.CANCELLED;
-            } else if (state == CallState.INCOMING_RINGING || state == CallState.PENDING_INCOMING) {
-                reason = CallEndReason.REJECTED;
-            } else {
-                reason = state == CallState.ACTIVE
-                        ? CallEndReason.COMPLETED
-                        : CallEndReason.CANCELLED;
-            }
-            finish(reason, signalType, null);
+            if (matches(callId)) hangUpCurrent();
         });
+    }
+
+    private void hangUpCurrent() {
+        CallState state = currentSession.getState();
+        if (!isCallInProgress(state)) return;
+        CallSignal.Type signalType =
+                CallTerminalSignal.forLocalFailure(state, false).signalType();
+        CallEndReason reason;
+        if (state == CallState.OUTGOING_RINGING) {
+            reason = CallEndReason.CANCELLED;
+        } else if (state == CallState.INCOMING_RINGING || state == CallState.PENDING_INCOMING) {
+            reason = CallEndReason.REJECTED;
+        } else {
+            reason = state == CallState.ACTIVE
+                    ? CallEndReason.COMPLETED
+                    : CallEndReason.CANCELLED;
+        }
+        finish(reason, signalType, null);
     }
 
     /** Changes the local microphone mute state. */

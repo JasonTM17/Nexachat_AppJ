@@ -80,6 +80,37 @@ public final class CallManagerTest {
     }
 
     @Test
+    public void queuedHangupDoesNotAffectNewCallWithDifferentId() {
+        manager.startOutgoing("conversation-1", "peer-1", "Peer");
+        scheduler.runCurrent();
+        assertEquals("call-1", manager.currentSessionSnapshot().getCallId());
+
+        signaling.emit(event(CallEvent.Type.CALL_CANCELLED, "call-1", null));
+        signaling.emit(invite("new-call", "conversation-2", "peer-2"));
+        // A notification action for the old call arrives before the queued events run.
+        assertEquals("call-1", manager.currentSessionSnapshot().getCallId());
+        manager.hangUp("call-1");
+        scheduler.runCurrent();
+
+        assertEquals("new-call", session().getCallId());
+        assertEquals(CallState.INCOMING_RINGING, session().getState());
+        assertEquals(CallSignal.Type.INVITE, signaling.lastSignal().getType());
+    }
+
+    @Test
+    public void matchingIdBoundHangupStillCancelsOutgoingCall() {
+        manager.startOutgoing("conversation-1", "peer-1", "Peer");
+        scheduler.runCurrent();
+        manager.hangUp("call-1");
+        scheduler.runCurrent();
+
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.CANCELLED, session().getEndReason());
+        assertEquals(CallSignal.Type.CANCEL, signaling.lastSignal().getType());
+        assertEquals("call-1", signaling.lastSignal().getCallId());
+    }
+
+    @Test
     public void incomingCallCanBeAcceptedAndRemoteSdpAndIceAreDelivered() {
         signaling.emit(invite("call-in", "conversation-1", "peer-1"));
         scheduler.runCurrent();
