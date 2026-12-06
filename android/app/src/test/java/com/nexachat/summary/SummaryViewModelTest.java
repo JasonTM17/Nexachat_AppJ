@@ -206,6 +206,63 @@ public final class SummaryViewModelTest {
     }
 
     @Test
+    public void repeatedSelectedCountKeepsPendingRequestButOtherActionsStillStart() {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            SummaryRepositoryTest.ControlledApi api = new SummaryRepositoryTest.ControlledApi();
+            SummaryViewModel viewModel = new SummaryViewModel(conversationHandle(),
+                    new SummaryRepository(api));
+
+            viewModel.request(SummaryScope.LAST_N, 20);
+            viewModel.request(SummaryScope.LAST_N, 20);
+            viewModel.request(SummaryScope.LAST_N, 20);
+            assertEquals(1, api.calls.size());
+            assertFalse(api.calls.get(0).isCanceled());
+
+            viewModel.request(SummaryScope.LAST_N, 50);
+            assertEquals(2, api.calls.size());
+            assertTrue(api.calls.get(0).isCanceled());
+            api.calls.get(1).error(500, "{}");
+            viewModel.request(SummaryScope.LAST_N, 50);
+            assertEquals(3, api.calls.size());
+
+            viewModel.refresh();
+            assertEquals(4, api.calls.size());
+            assertTrue(api.calls.get(2).isCanceled());
+            viewModel.refreshWithMode(SummaryViewModel.Mode.LOCAL);
+            assertTrue(api.calls.get(3).isCanceled());
+            assertEquals(List.of(false, false, false, false, true), api.localCalls);
+        }
+    }
+
+    @Test
+    public void identicalCountAfterInvalidationOrConversationSwitchStartsNewRequest() {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            SummaryRepositoryTest.ControlledApi api = new SummaryRepositoryTest.ControlledApi();
+            SummaryRepository repository = new SummaryRepository(api);
+            QueuedExecutor main = new QueuedExecutor();
+            SavedStateHandle saved = conversationHandle();
+            SummaryViewModel viewModel = new SummaryViewModel(saved, repository, main,
+                    System::currentTimeMillis);
+
+            viewModel.request(SummaryScope.LAST_N, 20);
+            viewModel.request(SummaryScope.LAST_N, 20);
+            assertEquals(1, api.calls.size());
+
+            repository.clearCache();
+            viewModel.request(SummaryScope.LAST_N, 20);
+            assertEquals(2, api.calls.size());
+            assertTrue(api.calls.get(0).isCanceled());
+
+            saved.set(SummaryViewModel.ARG_CONVERSATION_ID, "conversation-2");
+            viewModel.request(SummaryScope.LAST_N, 20);
+            assertEquals(3, api.calls.size());
+            assertTrue(api.calls.get(1).isCanceled());
+            main.drain();
+            assertFalse(api.calls.get(2).isCanceled());
+        }
+    }
+
+    @Test
     public void requestSendsTheDeviceZoneAndKeepsTheChosenCount() throws Exception {
         try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
             AtomicReference<String> body = new AtomicReference<>();
