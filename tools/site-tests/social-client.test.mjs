@@ -39,7 +39,7 @@ function deferred() {
   return { promise, resolve, reject };
 }
 
-function installFakeLocks(events = []) {
+function installFakeLocks(events = [], enabled = true) {
   const originalDescriptor = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
   let tail = Promise.resolve();
   const locks = {
@@ -55,7 +55,7 @@ function installFakeLocks(events = []) {
   };
   const originalNavigator = globalThis.navigator;
   const fakeNavigator = originalNavigator ? Object.create(originalNavigator) : {};
-  Object.defineProperty(fakeNavigator, 'locks', { value: locks, configurable: true });
+  Object.defineProperty(fakeNavigator, 'locks', { value: enabled ? locks : undefined, configurable: true });
   Object.defineProperty(globalThis, 'navigator', { value: fakeNavigator, configurable: true });
   return () => {
     if (originalDescriptor) {
@@ -803,9 +803,10 @@ test('restoreSession silently ignores 204, establishes session on 200, and drops
   });
   const pendingRestore = raceClient.restoreSession();
   await restoreIsStarted;
-  await raceClient.login('user@example.com', 'secret');
+  const login = raceClient.login('user@example.com', 'secret');
   restoreGate.resolve();
   assert.equal(await pendingRestore, null);
+  await login;
   assert.equal((await raceClient.restoreSession()).user.displayName, 'Test User');
 });
 
@@ -912,6 +913,8 @@ test('concurrent refreshes from separate clients are serialized and never send a
     await clientA.login('a@example.com', 'secret');
     const clientB = createSocialClient(fetchImpl);
     await clientB.login('b@example.com', 'secret');
+    // Only count locks acquired by the refreshes below.
+    lockEvents.length = 0;
 
     const requestA = clientA.request('/posts/a');
     const requestB = clientB.request('/posts/b');
@@ -984,4 +987,88 @@ test('social chat REST helpers call scoped /api/social/v1/chat/* endpoints with 
   assert.equal(chatCalls[12].url, '/api/social/v1/chat/users/search?email=alice%40example.com');
   assert.equal(chatCalls[14].url, '/api/social/v1/chat/attachments');
   assert.equal(chatCalls[15].url, '/api/social/v1/chat/attachments/44444444-4444-4444-4444-444444444444/content');
+});
+
+for (const useWebLocks of [true, false]) {
+  test(`a deferred restore cannot overwrite a newer login cookie (Web Locks: ${useWebLocks})`, async () => {
+    const restoreNavigator = installFakeLocks([], useWebLocks);
+    const restoreStarted = deferred();
+    const releaseRestore = deferred();
+    const events = [];
+    let cookie = 'old-account';
+    const client = createSocialClient(async (url, init) => {
+      if (url === '/api/social/v1/session/restore') {
+        assert.equal(init.credentials, 'same-origin');
+        const accountAtStart = cookie;
+        events.push('restore:start');
+        restoreStarted.resolve();
+        await releaseRestore.promise;
+        // The real restore endpoint rotates the HttpOnly cookie as part of
+        // the HTTP response, before the JS client can discard stale payloads.
+        cookie = accountAtStart;
+        events.push('restore:cookie');
+        return jsonResponse(200, authPayload('old-access', 'old-rotated'));
+      }
+      if (url === '/api/social/v1/session/login') {
+        assert.equal(init.credentials, 'same-origin');
+        events.push('login:start');
+        cookie = 'new-account';
+        events.push('login:cookie');
+        return jsonResponse(200, authPayload('new-access', 'new-refresh'));
+      }
+      throw new Error(`unexpected URL ${url}`);
+    });
+    try {
+      const restore = client.restoreSession();
+      await restoreStarted.promise;
+      const login = client.login('new@example.com', 'secret');
+      // Let any runnable login work reach fetch while restore is in flight.
+      await new Promise(setImmediate);
+      releaseRestore.resolve();
+      assert.equal(await restore, null);
+      await login;
+      assert.equal(client.getAccessToken(), 'new-access');
+      assert.equal(cookie, 'new-account');
+      assert.deepEqual(events, ['restore:start', 'restore:cookie', 'login:start', 'login:cookie']);
+    } finally {
+      releaseRestore.resolve();
+      restoreNavigator();
+    }
+  });
+}
+
+test('a restore superseded while waiting for the session lock never makes a cookie-changing request', async () => {
+  const restoreNavigator = installFakeLocks();
+  const holderStarted = deferred();
+  const releaseHolder = deferred();
+  const events = [];
+  const client = createSocialClient(async (url) => {
+    if (url === '/api/social/v1/session/restore') {
+      events.push('restore');
+      return jsonResponse(200, authPayload('stale-access', 'stale-refresh'));
+    }
+    if (url === '/api/social/v1/session/login') {
+      events.push('login');
+      return jsonResponse(200, authPayload('new-access', 'new-refresh'));
+    }
+    throw new Error(`unexpected URL ${url}`);
+  });
+  try {
+    const holder = navigator.locks.request('nexachat-social-session', async () => {
+      holderStarted.resolve();
+      await releaseHolder.promise;
+    });
+    await holderStarted.promise;
+    const restore = client.restoreSession();
+    const login = client.login('new@example.com', 'secret');
+    releaseHolder.resolve();
+    await holder;
+    assert.equal(await restore, null);
+    await login;
+    assert.equal(client.getAccessToken(), 'new-access');
+    assert.deepEqual(events, ['login']);
+  } finally {
+    releaseHolder.resolve();
+    restoreNavigator();
+  }
 });

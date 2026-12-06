@@ -2,6 +2,9 @@ const API = '/api/social/v1';
 const SOCIAL_CLIENT_HEADER = { 'X-NexaChat-Social-Client': 'web' };
 const LOGOUT_PROOF_HEADER = 'X-NexaChat-Social-Logout-Proof';
 const SESSION_LOCK_NAME = 'nexachat-social-session';
+// Web Locks coordinates tabs; this FIFO also serializes cookie changes within
+// the current page on browsers that do not provide Web Locks.
+let localSessionLockTail = Promise.resolve();
 
 export class SocialApiError extends Error {
   constructor(status, payload, message) {
@@ -76,10 +79,12 @@ function randomIdempotencyKey() {
 
 function withSessionLock(callback) {
   const locks = globalThis.navigator?.locks;
-  if (!locks || typeof locks.request !== 'function') {
-    return callback();
+  if (locks && typeof locks.request === 'function') {
+    return locks.request(SESSION_LOCK_NAME, callback);
   }
-  return locks.request(SESSION_LOCK_NAME, callback);
+  const pending = localSessionLockTail.then(callback);
+  localSessionLockTail = pending.then(() => undefined, () => undefined);
+  return pending;
 }
 
 function apiError(response, payload) {
@@ -191,29 +196,36 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     generation = loginGeneration;
     session = null;
     refreshInFlight = null;
-    const response = await fetchImpl(`${API}${path}`, {
-      method: 'POST',
-      headers: {
-        'Content-Type': 'application/json',
-        ...SOCIAL_CLIENT_HEADER,
-      },
-      body: JSON.stringify(body),
-      credentials: 'same-origin',
-      cache: 'no-store',
-      redirect: 'error',
+    // Login and registration set the same HttpOnly cookie as restore/refresh.
+    // A stale response can overwrite it even if its JS payload is discarded.
+    return withSessionLock(async () => {
+      if (generation !== loginGeneration) {
+        throw new SocialSessionError();
+      }
+      const response = await fetchImpl(`${API}${path}`, {
+        method: 'POST',
+        headers: {
+          'Content-Type': 'application/json',
+          ...SOCIAL_CLIENT_HEADER,
+        },
+        body: JSON.stringify(body),
+        credentials: 'same-origin',
+        cache: 'no-store',
+        redirect: 'error',
+      });
+      const payload = await readPayload(response, false);
+      if (generation !== loginGeneration) {
+        throw new SocialSessionError();
+      }
+      if (!response.ok) {
+        throw apiError(response, payload);
+      }
+      if (!payload || !payload.accessToken || !payload.refreshToken) {
+        throw new SocialApiError(response.status, payload, 'Session response did not include session tokens');
+      }
+      storeSession(payload, readLogoutProof(response));
+      return { user: payload.user || null, newAccount: Boolean(payload.newAccount) };
     });
-    const payload = await readPayload(response, false);
-    if (generation !== loginGeneration) {
-      throw new SocialSessionError();
-    }
-    if (!response.ok) {
-      throw apiError(response, payload);
-    }
-    if (!payload || !payload.accessToken || !payload.refreshToken) {
-      throw new SocialApiError(response.status, payload, 'Session response did not include session tokens');
-    }
-    storeSession(payload, readLogoutProof(response));
-    return { user: payload.user || null, newAccount: Boolean(payload.newAccount) };
   }
 
   async function restoreSession() {
@@ -222,7 +234,10 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     }
     const restoreGeneration = generation;
     return withSessionLock(async () => {
-      if (session && generation === restoreGeneration) {
+      if (generation !== restoreGeneration) {
+        return null;
+      }
+      if (session) {
         return { user: session.user || null, newAccount: false };
       }
       let response;
