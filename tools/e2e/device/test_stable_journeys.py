@@ -2021,6 +2021,73 @@ class AuthSessionLifecycleExecutorTest(unittest.TestCase):
                 # Without a bounded numeric hint the 429 is returned untouched.
                 self.assertEqual(response.status, 429)
                 self.assertEqual(sleeps, [])
+
+    def test_actor_session_backs_off_once_on_a_rate_limited_fixture_login(self):
+        phone = "+84991110009"
+        posts = []
+
+        class Recorder:
+            def post(self, path, token=None, body=None, headers=None):
+                posts.append((path, body))
+                if len(posts) == 1:
+                    return AuthSessionLifecycleExecutorTest.Response(
+                        429, {"error": {"details": {"retryAfterSeconds": 2}}})
+                return AuthSessionLifecycleExecutorTest.Response(
+                    200, {"accessToken": "at-actor",
+                          "user": {"id": "uid-actor", "phone": phone}})
+
+        stored = []
+
+        class Api:
+            PASSWORD = "password123"
+
+            @staticmethod
+            def _cached_session(recorder, phone_):
+                return None
+
+            @staticmethod
+            def _store_session(phone_, session, user_id):
+                stored.append((phone_, session, user_id))
+
+        sleeps = []
+        with mock.patch.object(journeys.time, "sleep",
+                               lambda seconds: sleeps.append(seconds)):
+            data = journeys._actor_session(Api, Recorder(), phone)
+        self.assertEqual(data["accessToken"], "at-actor")
+        self.assertEqual(posts, [("/api/v1/auth/login",
+                                  {"phone": phone, "password": "password123"})] * 2)
+        self.assertEqual(len(sleeps), 1)
+        self.assertEqual(stored, [(phone, "at-actor", "uid-actor")])
+
+    def test_actor_session_surfaces_a_second_rate_limited_fixture_login(self):
+        posts = []
+
+        class Recorder:
+            def post(self, path, token=None, body=None, headers=None):
+                posts.append(path)
+                return AuthSessionLifecycleExecutorTest.Response(
+                    429, {"error": {"details": {"retryAfterSeconds": 2}}})
+
+        class Api:
+            PASSWORD = "password123"
+
+            @staticmethod
+            def _cached_session(recorder, phone_):
+                return None
+
+            @staticmethod
+            def _store_session(phone_, session, user_id):
+                raise AssertionError("a rejected login must not be stored")
+
+        sleeps = []
+        with mock.patch.object(journeys.time, "sleep",
+                               lambda seconds: sleeps.append(seconds)):
+            with self.assertRaises(journeys.EnvironmentFailure) as caught:
+                journeys._actor_session(Api, Recorder(), "+84991110009")
+        self.assertIn("HTTP 429", str(caught.exception))
+        self.assertEqual(len(posts), 2)
+        self.assertEqual(len(sleeps), 1)
+
     def test_rest_only_stack_reports_the_stomp_hold_as_unproven(self):
         """Plan 2.3(b): without a WS hold tunnel the row still passes its
         REST-provable core and names the paused-frame hold as unproven."""

@@ -1322,7 +1322,7 @@ def _actor_session(api: Any, recorder: RecordingClient, phone: str) -> dict[str,
     cached = api._cached_session(recorder, phone)
     if cached is not None:
         return cached
-    response = recorder.post("/api/v1/auth/login", body={"phone": phone, "password": api.PASSWORD})
+    response = _auth_login_with_rate_limit_backoff(recorder, phone, api.PASSWORD)
     if response.status != 200:
         raise EnvironmentFailure(f"local fixture login returned HTTP {response.status}")
     data = response.json() or {}
