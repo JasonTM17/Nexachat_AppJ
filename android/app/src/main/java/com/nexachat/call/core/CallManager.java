@@ -459,12 +459,7 @@ public final class CallManager implements AutoCloseable {
 
     private void acceptInternal(String callId, boolean voiceOnly) {
         scheduler.execute(() -> {
-            if (isCurrentPushSession() && !isIncomingPushAdmissionCurrent(callId)) {
-                discardStalePushCall(pushAdmission);
-                return;
-            }
-            if (!matches(callId) || (currentSession.getState() != CallState.INCOMING_RINGING
-                    && currentSession.getState() != CallState.PENDING_INCOMING)) return;
+            if (!canResolveIncomingCall(callId)) return;
             if (voiceOnly && currentSession.getMediaType() == CallMediaType.VIDEO) {
                 currentSession = currentSession.withMedia(CallMediaType.AUDIO, false);
                 publishSession();
@@ -483,14 +478,20 @@ public final class CallManager implements AutoCloseable {
     /** Declines the matching incoming call. */
     public void reject(String callId) {
         scheduler.execute(() -> {
-            if (isCurrentPushSession() && !isIncomingPushAdmissionCurrent(callId)) {
-                discardStalePushCall(pushAdmission);
-                return;
-            }
-            if (!matches(callId) || (currentSession.getState() != CallState.INCOMING_RINGING
-                    && currentSession.getState() != CallState.PENDING_INCOMING)) return;
+            if (!canResolveIncomingCall(callId)) return;
             finish(CallEndReason.REJECTED, CallSignal.Type.REJECT, null);
         });
+    }
+
+    /** A delayed action for a different call must not invalidate the current push admission. */
+    private boolean canResolveIncomingCall(String callId) {
+        if (!matches(callId)) return false;
+        if (isCurrentPushSession() && !isIncomingPushAdmissionCurrent(callId)) {
+            discardStalePushCall(pushAdmission);
+            return false;
+        }
+        return currentSession.getState() == CallState.INCOMING_RINGING
+                || currentSession.getState() == CallState.PENDING_INCOMING;
     }
 
     /** Cancels an outgoing call that is still ringing. */
