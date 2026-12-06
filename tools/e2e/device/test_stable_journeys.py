@@ -4078,10 +4078,11 @@ class InboxRowVisibilityTest(unittest.TestCase):
     """
 
     class Node:
-        def __init__(self, text="", desc="", rid="", box=None):
+        def __init__(self, text="", desc="", rid="", box=None, cls=""):
             self.text = text
             self.desc = desc
-            self.attrs = {"resource-id": ("com.nexachat.debug:id/" + rid) if rid else ""}
+            self.attrs = {"resource-id": ("com.nexachat.debug:id/" + rid) if rid else "",
+                          "class": cls}
             self.box = box
 
     class Device:
@@ -4133,6 +4134,21 @@ class InboxRowVisibilityTest(unittest.TestCase):
         # the container top while most of the row remains visible.
         context = self._context(self._inbox((76, 330, 263, 390)))
         self.assertIsNone(journeys._inbox_conversation_row(context, "Binh"))
+        self.assertIsNotNone(
+            journeys._inbox_conversation_row_visible(context, "Binh"))
+
+    def test_missing_recycler_id_falls_back_to_the_class_container(self):
+        # The a11y sweep at 320x640/200% text saw dumps where the RecyclerView
+        # carried no resource-id while its rows were fully rendered. The class
+        # fallback must find the row and still reject the presence-strip card.
+        N = self.Node
+        nodes = [
+            N(text="Binh", desc="Binh, Active now", box=(100, 196, 184, 283)),
+            N(cls="androidx.recyclerview.widget.RecyclerView", box=(0, 380, 320, 640)),
+            N(text="Binh", desc="Binh, Offline", box=(76, 460, 263, 484)),
+        ]
+        context = self._context(nodes)
+        self.assertIsNotNone(journeys._inbox_conversation_row(context, "Binh"))
         self.assertIsNotNone(
             journeys._inbox_conversation_row_visible(context, "Binh"))
 
