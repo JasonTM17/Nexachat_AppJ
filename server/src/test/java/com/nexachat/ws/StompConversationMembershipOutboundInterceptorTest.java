@@ -322,17 +322,16 @@ class StompConversationMembershipOutboundInterceptorTest {
     }
 
     @Test
-    void quoteStripFailureReleasesTheOriginalFrameInsteadOfDroppingIt() throws Exception {
+    void quoteStripCastFailureNeverReleasesTheUnredactedFrame() throws Exception {
         UUID userId = UUID.randomUUID();
         UUID conversationId = UUID.randomUUID();
         Message<byte[]> frame = replyFrame(conversationId, "2026-01-01T10:00:00Z", "2026-01-01T09:00:00Z");
-        // The strip's cast assumes the payload node is an ObjectNode: a node
-        // that passes the replyTo checks but is not an ObjectNode detonates
-        // the strip after the frame already passed admission, block and
-        // membership checks — the released frame must survive the failure.
+        // The quote must be redacted. Inject a tree shape that breaks the
+        // cast, exercising the existing exception path without changing the
+        // real wire fixture (whose original bytes still contain the secret).
         com.fasterxml.jackson.databind.node.ObjectNode quoted =
                 new com.fasterxml.jackson.databind.ObjectMapper().createObjectNode();
-        quoted.put("id", "quoted-id");
+        quoted.put("id", UUID.randomUUID().toString());
         quoted.put("createdAt", "2026-01-01T09:00:00Z");
         com.fasterxml.jackson.databind.JsonNode payload =
                 mock(com.fasterxml.jackson.databind.JsonNode.class);
@@ -342,16 +341,57 @@ class StompConversationMembershipOutboundInterceptorTest {
         when(root.path("eventType"))
                 .thenReturn(com.fasterxml.jackson.databind.node.TextNode.valueOf("MESSAGE_CREATED"));
         when(root.path("payload")).thenReturn(payload);
+        Instant quotedAt = Instant.parse("2026-01-01T09:00:00Z");
+        when(memberRepository.existsAdmittedAt(conversationId, userId, quotedAt)).thenReturn(false);
 
+        Message<?> released = invokeQuoteStrip(conversationId, userId, frame, root);
+
+        verify(memberRepository).existsAdmittedAt(conversationId, userId, quotedAt);
+        assertThat(released)
+                .as("cast failure must not release the unredacted quote")
+                .isNull();
+    }
+
+    @Test
+    void quoteStripSerializationFailureNeverReleasesTheUnredactedFrame() throws Exception {
+        UUID userId = UUID.randomUUID();
+        UUID conversationId = UUID.randomUUID();
+        Message<byte[]> frame = replyFrame(conversationId, "2026-01-01T10:00:00Z", "2026-01-01T09:00:00Z");
+        Instant quotedAt = Instant.parse("2026-01-01T09:00:00Z");
+        when(memberRepository.existsAdmittedAt(conversationId, userId, quotedAt)).thenReturn(false);
+        var mapper = new com.fasterxml.jackson.databind.ObjectMapper();
+        var attempted = new java.util.concurrent.atomic.AtomicBoolean();
+        // Use a parsed, otherwise ordinary payload. Fault injection at Jackson's
+        // serialization boundary occurs after the forbidden quote is removed.
+        var root = new com.fasterxml.jackson.databind.node.ObjectNode(
+                com.fasterxml.jackson.databind.node.JsonNodeFactory.instance) {
+            @Override
+            public void serialize(com.fasterxml.jackson.core.JsonGenerator generator,
+                                  com.fasterxml.jackson.databind.SerializerProvider provider) throws IOException {
+                attempted.set(true);
+                throw new IOException("injected quote re-serialization failure");
+            }
+        };
+        root.setAll((com.fasterxml.jackson.databind.node.ObjectNode) mapper.readTree(frame.getPayload()));
+
+        Message<?> released = invokeQuoteStrip(conversationId, userId, frame, root);
+
+        assertThat(attempted.get()).isTrue();
+        assertThat(root.path("payload").has("replyTo")).isFalse();
+        assertThat(mapper.readTree(frame.getPayload()).path("payload").path("replyTo")
+                .path("content").asText()).isEqualTo("secret from the absence");
+        assertThat(released)
+                .as("serialization failure must not release the unredacted quote")
+                .isNull();
+    }
+
+    private Message<?> invokeQuoteStrip(UUID conversationId, UUID userId, Message<byte[]> frame,
+                                        com.fasterxml.jackson.databind.JsonNode root) throws Exception {
         java.lang.reflect.Method strip = StompConversationMembershipOutboundInterceptor.class
                 .getDeclaredMethod("withoutUnadmittedQuote",
                         UUID.class, UUID.class, Message.class, com.fasterxml.jackson.databind.JsonNode.class);
         strip.setAccessible(true);
-        Message<?> released = (Message<?>) strip.invoke(interceptor, conversationId, userId, frame, root);
-
-        assertThat(released)
-                .as("a frame that already passed admission must not vanish on a strip failure")
-                .isSameAs(frame);
+        return (Message<?>) strip.invoke(interceptor, conversationId, userId, frame, root);
     }
 
     // ------------------------------------------------------------- V38 blocks

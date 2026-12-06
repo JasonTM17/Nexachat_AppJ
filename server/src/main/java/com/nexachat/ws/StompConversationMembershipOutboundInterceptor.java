@@ -109,6 +109,7 @@ public class StompConversationMembershipOutboundInterceptor implements ChannelIn
      * A message frame may quote an older message. The quote preview is removed for a recipient who
      * was not a member when the quoted message was sent, matching what history shows them.
      */
+    @Nullable
     private Message<?> withoutUnadmittedQuote(UUID conversationId, UUID userId, Message<?> message,
                                               JsonNode root) {
         try {
@@ -130,11 +131,10 @@ public class StompConversationMembershipOutboundInterceptor implements ChannelIn
             return org.springframework.messaging.support.MessageBuilder
                     .createMessage(FRAME_READER.writeValueAsBytes(root), message.getHeaders());
         } catch (java.io.IOException | ClassCastException e) {
-            // The frame already passed admission, block and membership checks;
-            // a re-serialization failure must not drop it entirely. Release it
-            // unchanged — the unstripped quote stays, which is the accepted
-            // trade-off versus deleting a delivered frame.
-            return message;
+            // Admission of the outer message does not authorize its quote.
+            // If stripping fails, releasing the original bytes leaks the
+            // forbidden preview; drop the frame instead.
+            return null;
         }
     }
 
