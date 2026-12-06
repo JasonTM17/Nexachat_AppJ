@@ -594,7 +594,7 @@ public final class ConversationRepository implements AutoCloseable {
                                     return conversationDao.decrementUnread(conversationId)
                                             .andThen(Single.just(result));
                                 }
-                                if (result instanceof Result.Success<?> && row != null) {
+                                if (result instanceof Result.Success<?> && bump) {
                                     inboxReadWatermarkCache.rewind(
                                             conversationId,
                                             Math.max(0L, row.getLastMessageSeq() - 1L));
