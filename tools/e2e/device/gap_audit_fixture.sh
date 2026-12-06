@@ -1,6 +1,18 @@
 #!/usr/bin/env bash
 # Invoke only on an isolated GitHub hosted runner; one new disposable fixture & AVD.
 set -Eeuo pipefail
+# Video is supplementary evidence, not a dependency of functional testing.
+video_tools_available() {
+  local tool
+  for tool in Xvfb ffmpeg ffprobe xwininfo; do
+    command -v "$tool" >/dev/null 2>&1 || return 1
+  done
+}
+# Read-only capability probe, also exercised against synthetic PATHs in selftest.
+if [[ "${1:-}" == probe-video ]]; then
+  if video_tools_available; then echo VIDEO_TOOLS_AVAILABLE; else echo VIDEO_TOOLS_UNAVAILABLE; fi
+  exit 0
+fi
 [[ "${GITHUB_ACTIONS:-}" == true && "${RUNNER_OS:-}" == Linux && "${RUNNER_ENVIRONMENT:-}" == github-hosted ]] || { echo TERMINATION_TAG=BLOCKED_ENVIRONMENT; exit 2; }
 mode=${1:?start, start-backend or cleanup}
 root=${RUNNER_TEMP:?}/nexa-gap-private
@@ -110,7 +122,7 @@ if [[ "$mode" == start ]]; then
 [[ -e /dev/kvm ]] || { echo TERMINATION_TAG=BLOCKED_KVM; exit 2; }
 sudo chmod 0666 /dev/kvm
 sdk="$ANDROID_HOME"; export PATH="$sdk/emulator:$sdk/platform-tools:$sdk/cmdline-tools/latest/bin:$PATH"
-command -v sdkmanager; command -v avdmanager; command -v ffprobe
+command -v sdkmanager; command -v avdmanager
 image='system-images;android-36;google_apis;x86_64'
 timeout --kill-after=10s 10m sdkmanager --install emulator platform-tools "$image"
 timeout 30s emulator -accel-check
@@ -156,7 +168,7 @@ fi
 # Refuse any pre-existing serial/device; exact owned PID retained for cleanup.
 if timeout 10s adb -s emulator-5554 get-state >/dev/null 2>&1; then echo TERMINATION_TAG=RESOURCE_CONFLICT; exit 1; fi
 window=(-no-window)
-if command -v Xvfb >/dev/null && command -v ffmpeg >/dev/null && command -v xwininfo >/dev/null; then
+if video_tools_available; then
   Xvfb :97 -screen 0 1400x2100x24 -nolisten tcp > "$out/xvfb.log" 2>&1 &
   xvfb_pid=$!; printf '%s\n' "$xvfb_pid" > "$root/xvfb.pid"
   export DISPLAY=:97
@@ -165,8 +177,10 @@ if command -v Xvfb >/dev/null && command -v ffmpeg >/dev/null && command -v xwin
     window=()
     printf 'DISPLAY=:97\n' >> "$GITHUB_ENV"
   else
-    echo VIDEO_NOT_AVAILABLE
+    echo VIDEO_NOT_AVAILABLE_WINDOW
   fi
+else
+  echo VIDEO_NOT_AVAILABLE_TOOLS
 fi
 emulator -avd nexachat-audit -port 5554 "${window[@]}" -no-audio -no-snapshot -gpu swiftshader_indirect -memory 2048 -camera-back none -camera-front none -accel on > "$out/emulator.log" 2>&1 &
 pid=$!; printf '%s\n' "$pid" > "$root/emulator.pid"

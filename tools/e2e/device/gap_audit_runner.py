@@ -68,7 +68,8 @@ def execute(command, log, timeout=300):
 def capture_video(row, context):
     """Capture actual emulator display; unreviewed diagnostic, not visual PASS."""
     target = Path(context["row_dir"]) / "continuous-screen.mp4"
-    meta = {"status": "VIDEO_NOT_AVAILABLE", "visual_acceptance": "NOT_REVIEWED"}
+    meta = {"status": "VIDEO_NOT_AVAILABLE", "visual_acceptance": "NOT_REVIEWED",
+            "reason": "No verified recording display; functional assertions remain independent."}
     proc = None
     log = None
     start = time.monotonic()
@@ -108,6 +109,7 @@ def capture_video(row, context):
                 if measured >= max(1, elapsed - 25):
                     meta.update(status="CAPTURED_UNREVIEWED", duration_seconds=measured,
                                 path=target.name)
+                    meta.pop("reason", None)
                 else:
                     meta["reason"] = "recorded duration shorter than elapsed row"
             except Exception as exc:

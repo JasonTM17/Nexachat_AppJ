@@ -91,6 +91,20 @@ jobs:
           cd "$RUNNER_TEMP/gap-apks"
           test "$(cat HEAD)" = "$GITHUB_SHA"
           sha256sum -c SHA256SUMS
+      - name: Provision optional continuous-video tools
+        run: |
+          fixture=tools/e2e/device/gap_audit_fixture.sh
+          if [[ "$(bash "$fixture" probe-video)" != VIDEO_TOOLS_AVAILABLE ]]; then
+            if timeout --kill-after=5s 90s sudo apt-get update -qq && \
+               timeout --kill-after=5s 180s sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg xvfb x11-utils; then
+              echo "Requested video dependencies installed"
+            else
+              echo "::warning::Video dependency installation unavailable; functional audit will still run"
+            fi
+          fi
+          if [[ "$(bash "$fixture" probe-video)" != VIDEO_TOOLS_AVAILABLE ]]; then
+            echo "::warning::Continuous video unavailable; visual acceptance stays NOT_REVIEWED"
+          fi
       - name: Start isolated API, DB and API36 device
         env:
           GAP_RECALL_WINDOW: PT24H
