@@ -1,0 +1,217 @@
+name: NexaChat comprehensive gap audit (one shot)
+on:
+  push:
+    branches: [audit/20261207-device-6c525ba]
+    paths:
+      - '.github/workflows/gap-audit.yml'
+      - 'tools/e2e/device/gap_audit_*'
+permissions:
+  contents: read
+concurrency:
+  group: gap-audit-${{ github.sha }}
+  cancel-in-progress: false
+env:
+  GAP_BASELINE: 6c525baa500fe0598f2275b6c7d58d695039f500
+  NEXACHAT_UI_ONE_ATTEMPT: '1'
+jobs:
+  build:
+    name: Build exact local debug and test APKs
+    runs-on: ubuntu-latest
+    timeout-minutes: 35
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - name: Test audit registry and fail-closed reporting
+        run: python3 tools/e2e/device/gap_audit_selftest.py
+      - name: Verify unchanged product source
+        run: |
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          for tree in android server site; do
+            test "$(git rev-parse "HEAD:$tree")" = "$(git rev-parse "$GAP_BASELINE:$tree")"
+          done
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            android/gradle/libs.versions.toml
+            android/gradle/wrapper/gradle-wrapper.properties
+            android/build.gradle
+            android/app/build.gradle
+      - name: Build only offline-local configuration
+        working-directory: android
+        run: |
+          ./gradlew :app:assembleDebug :app:assembleDebugAndroidTest --no-daemon --max-workers=2 \
+            -PapiBaseUrl=http://10.0.2.2:8080 -PfirebaseRealtimeEnabled=false \
+            -PfirebaseCallStatusEnabled=false -PgoogleWebClientId=
+      - name: Hash the exact inputs
+        run: |
+          mkdir -p "$RUNNER_TEMP/gap-apks"
+          cp android/app/build/outputs/apk/debug/app-debug.apk "$RUNNER_TEMP/gap-apks/"
+          cp android/app/build/outputs/apk/androidTest/debug/app-debug-androidTest.apk "$RUNNER_TEMP/gap-apks/"
+          cd "$RUNNER_TEMP/gap-apks"
+          printf '%s\n' "$GITHUB_SHA" > HEAD
+          sha256sum app-debug.apk app-debug-androidTest.apk > SHA256SUMS
+          cat SHA256SUMS
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gap-apks
+          path: ${{ runner.temp }}/gap-apks/
+          retention-days: 7
+          if-no-files-found: error
+
+  device:
+    name: Audit device / ${{ matrix.lane }}
+    needs: build
+    runs-on: ubuntu-latest
+    timeout-minutes: 150
+    strategy:
+      fail-fast: false
+      matrix:
+        lane: [storage, conversation, advanced, media, mail]
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.13'
+      - name: Install pinned E2E tooling
+        run: python -m pip install websocket-client==1.9.2 Pillow==13.0.0
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        with:
+          name: gap-apks
+          path: ${{ runner.temp }}/gap-apks
+      - name: Verify shared APK provenance
+        run: |
+          cd "$RUNNER_TEMP/gap-apks"
+          test "$(cat HEAD)" = "$GITHUB_SHA"
+          sha256sum -c SHA256SUMS
+      - name: Provision optional continuous-video tools
+        run: |
+          fixture=tools/e2e/device/gap_audit_fixture.sh
+          if [[ "$(bash "$fixture" probe-video)" != VIDEO_TOOLS_AVAILABLE ]]; then
+            if timeout --kill-after=5s 90s sudo apt-get update -qq && \
+               timeout --kill-after=5s 180s sudo env DEBIAN_FRONTEND=noninteractive apt-get install -y --no-install-recommends ffmpeg xvfb x11-utils; then
+              echo "Requested video dependencies installed"
+            else
+              echo "::warning::Video dependency installation unavailable; functional audit will still run"
+            fi
+          fi
+          if [[ "$(bash "$fixture" probe-video)" != VIDEO_TOOLS_AVAILABLE ]]; then
+            echo "::warning::Continuous video unavailable; visual acceptance stays NOT_REVIEWED"
+          fi
+      - name: Start isolated API, DB and API36 device
+        env:
+          GAP_RECALL_WINDOW: PT24H
+          GAP_MAIL: ${{ matrix.lane == 'mail' && '1' || '0' }}
+        run: bash tools/e2e/device/gap_audit_fixture.sh start
+      - name: Execute each row exactly once; continue independently
+        env:
+          GAP_LANE: ${{ matrix.lane }}
+        run: |
+          python tools/e2e/device/gap_audit_runner.py "$GAP_LANE" \
+            --out "$RUNNER_TEMP/nexa-gap" --apk "$RUNNER_TEMP/gap-apks/app-debug.apk" \
+            --test-apk "$RUNNER_TEMP/gap-apks/app-debug-androidTest.apk"
+      - name: Destroy only owned fixture
+        if: always()
+        run: bash tools/e2e/device/gap_audit_fixture.sh cleanup
+      - name: Upload diagnostic evidence (no fixture credentials)
+        if: always() && matrix.lane != 'mail'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gap-lane-${{ matrix.lane }}
+          path: |
+            ${{ runner.temp }}/nexa-gap/**/*.json
+            ${{ runner.temp }}/nexa-gap/**/*.log
+            ${{ runner.temp }}/nexa-gap/**/*.txt
+            ${{ runner.temp }}/nexa-gap/**/*.png
+            ${{ runner.temp }}/nexa-gap/**/*.mp4
+            !${{ runner.temp }}/nexa-gap/**/*.private
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload redacted mail diagnostics only (no credential-entry images)
+        if: always() && matrix.lane == 'mail'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gap-lane-mail
+          path: |
+            ${{ runner.temp }}/nexa-gap/**/lane-findings.json
+            ${{ runner.temp }}/nexa-gap/**/summary.json
+            ${{ runner.temp }}/nexa-gap/**/run-summary.json
+            ${{ runner.temp }}/nexa-gap/**/rest-transcript.json
+            ${{ runner.temp }}/nexa-gap/**/stomp-transcript.json
+            ${{ runner.temp }}/nexa-gap/**/crash-attribution.json
+            ${{ runner.temp }}/nexa-gap/**/cleanup.log
+            ${{ runner.temp }}/nexa-gap/**/server-diagnostic.log
+          retention-days: 7
+          if-no-files-found: warn
+
+  backend:
+    name: Audit backend / recall, group boundary, signaling
+    runs-on: ubuntu-latest
+    timeout-minutes: 45
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          fetch-depth: 0
+          persist-credentials: false
+      - uses: actions/setup-python@5fda3b95a4ea91299a34e894583c3862153e4b97
+        with:
+          python-version: '3.13'
+      - run: python -m pip install websocket-client==1.9.2 Pillow==13.0.0
+      - name: Start separate short-window backend
+        env:
+          GAP_RECALL_WINDOW: PT1M
+        run: bash tools/e2e/device/gap_audit_fixture.sh start-backend
+      - name: Run actual API and STOMP contract
+        run: python tools/e2e/device/gap_audit_runner.py backend --out "$RUNNER_TEMP/nexa-gap"
+      - name: Destroy only owned fixture
+        if: always()
+        run: bash tools/e2e/device/gap_audit_fixture.sh cleanup
+      - name: Upload diagnostic evidence
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gap-lane-backend
+          path: |
+            ${{ runner.temp }}/nexa-gap/**/*.json
+            ${{ runner.temp }}/nexa-gap/**/*.log
+            !${{ runner.temp }}/nexa-gap/**/*.private
+          retention-days: 7
+          if-no-files-found: warn
+
+  findings:
+    name: Consolidate findings before product changes
+    runs-on: ubuntu-latest
+    needs: [build, device, backend]
+    if: always()
+    timeout-minutes: 15
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
+        with:
+          persist-credentials: false
+      - uses: actions/download-artifact@9000827ccba6bdab643e8b6fd33ac0654aef8333
+        continue-on-error: true
+        with:
+          pattern: gap-lane-*
+          path: ${{ runner.temp }}/gap-lanes
+      - name: Preserve complete findings, missing rows and blockers
+        env:
+          BUILD_RESULT: ${{ needs.build.result }}
+          DEVICE_RESULT: ${{ needs.device.result }}
+          BACKEND_RESULT: ${{ needs.backend.result }}
+        run: python tools/e2e/device/gap_audit_report.py "$RUNNER_TEMP/gap-lanes" "$RUNNER_TEMP/gap-findings"
+      - uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        if: always()
+        with:
+          name: comprehensive-gap-findings
+          path: ${{ runner.temp }}/gap-findings/
+          retention-days: 7
+          if-no-files-found: error
+
