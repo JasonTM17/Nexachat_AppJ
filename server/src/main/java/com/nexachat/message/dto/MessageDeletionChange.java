@@ -3,6 +3,8 @@ package com.nexachat.message.dto;
 import java.time.Instant;
 import java.util.UUID;
 
-/** Lightweight timestamped identity used to page legacy recall changes. */
-public record MessageDeletionChange(UUID messageId, Instant deletedAt) {
+/** Lightweight native projection of a legacy recall page and its continuation witness. */
+public interface MessageDeletionChange {
+    UUID getMessageId();
+    Instant getDeletedAt();
 }

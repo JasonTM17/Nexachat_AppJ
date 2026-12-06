@@ -997,22 +997,14 @@ public class MessageService {
             // 3. Deleted message IDs since timestamp (with seq <= lastSeq)
             List<UUID> deletedMessageIds = List.of();
             if (since != null) {
-                List<UUID> allDeleted = messageRepository.findSyncDeletedMessageIdsSince(userId, conversationId, lastSeq, since);
-                if (allDeleted.size() > limit) {
-                    List<MessageDeletionChange> deletedChanges = messageRepository.findSyncDeletedChangesSince(
-                            userId, conversationId, lastSeq, since);
-                    TimestampedPage<MessageDeletionChange> deletedPage = pageTimestampedChanges(
-                            deletedChanges, limit, MessageDeletionChange::deletedAt);
-                    deletedMessageIds = deletedPage.items().stream()
-                            .map(MessageDeletionChange::messageId)
-                            .toList();
-                    if (deletedPage.hasMore()) {
-                        hasMore = true;
-                        legacyServerTime = earlier(legacyServerTime, deletedPage.boundaryTimestamp());
-                    }
-                } else {
-                    // Keep the existing query and order for ordinary small syncs.
-                    deletedMessageIds = allDeleted;
+                List<MessageDeletionChange> deletedChanges = messageRepository.findSyncDeletedChangesPage(
+                        userId, conversationId, lastSeq, since, limit);
+                TimestampedPage<MessageDeletionChange> deletedPage = pageTimestampedChanges(
+                        deletedChanges, limit, MessageDeletionChange::getDeletedAt);
+                deletedMessageIds = deletedPage.items().stream().map(MessageDeletionChange::getMessageId).toList();
+                if (deletedPage.hasMore()) {
+                    hasMore = true;
+                    legacyServerTime = earlier(legacyServerTime, deletedPage.boundaryTimestamp());
                 }
             }
 
