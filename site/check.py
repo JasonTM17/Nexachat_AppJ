@@ -872,6 +872,47 @@ def test_no_inline_scripts_and_styles():
     return failures
 
 
+def test_pwa_capability_meta_pair():
+    """Chrome reads mobile-web-app-capable; iOS Safari only the apple- form.
+
+    Declaring just one silently drops standalone mode on the other platform,
+    so the pair is enforced on every page that declares either.
+    """
+    failures = []
+    scanned = 0
+    meta_pattern = re.compile(
+        r"<meta\b[^>]*\bname=[\"'](apple-mobile-web-app-capable|mobile-web-app-capable)[\"'][^>]*>",
+        re.IGNORECASE,
+    )
+    content_pattern = re.compile(r"\bcontent=[\"']([^\"']*)[\"']", re.IGNORECASE)
+    for root, _, files in os.walk(SITE_DIR):
+        for f in files:
+            if not f.endswith(".html"):
+                continue
+            path = os.path.join(root, f)
+            rel_path = os.path.relpath(path, SITE_DIR)
+            if rel_path.split(os.sep)[0] == "admin":
+                continue
+            with open(path, "r", encoding="utf-8") as handle:
+                body = handle.read()
+            found = {}
+            for match in meta_pattern.finditer(body):
+                content = content_pattern.search(match.group(0))
+                found[match.group(1).lower()] = content.group(1).strip().lower() if content else ""
+            if not found:
+                continue
+            scanned += 1
+            for name in ("mobile-web-app-capable", "apple-mobile-web-app-capable"):
+                if found.get(name) != "yes":
+                    failures.append(
+                        f"{rel_path} must declare <meta name=\"{name}\" content=\"yes\"> "
+                        "alongside the other web-app-capable form"
+                    )
+    if not failures:
+        log_pass(f"PWA capability meta pair present on {scanned} installable page(s)")
+    return failures
+
+
 REQUIRED_HTML_PAGES = (
     "index.html",
     DOWNLOAD_PAGE,
@@ -2188,6 +2229,9 @@ def main():
     # 7. Inline scripts/styles
     f7 = test_no_inline_scripts_and_styles()
     all_failures.extend(f7)
+
+    f7b = test_pwa_capability_meta_pair()
+    all_failures.extend(f7b)
 
     # 8. Token validator
     f8 = test_token_validator()
