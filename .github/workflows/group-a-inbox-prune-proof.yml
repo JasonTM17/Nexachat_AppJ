@@ -1,0 +1,101 @@
+name: Group A inbox-prune regression proof
+
+on:
+  push:
+    branches: [fix/20261206-group-a-confirm-inbox-prune]
+
+permissions:
+  contents: read
+
+jobs:
+  before-after:
+    runs-on: ubuntu-latest
+    timeout-minutes: 25
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: gradle
+          cache-dependency-path: |
+            android/gradle/libs.versions.toml
+            android/gradle/wrapper/gradle-wrapper.properties
+            android/build.gradle
+            android/app/build.gradle
+      - name: Reproduce on unchanged baseline implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline=177b1b16791d57c17017ac8a509d4936611772f4
+          source=android/app/src/main/java/com/nexachat/data/ConversationRepository.java
+          test_source=android/app/src/test/java/com/nexachat/data/ConversationRepositoryTest.java
+          test "$(git rev-parse "$baseline:$source")" = 1e2371f6162effac743d294372a4660cb4b3d856
+          test "$(git rev-parse "$baseline:$test_source")" = "$(git rev-parse "HEAD:$test_source")"
+          git restore --source="$baseline" -- "$source"
+          test "$(git hash-object "$source")" = 1e2371f6162effac743d294372a4660cb4b3d856
+          trap 'git restore --source=HEAD -- "$source"' EXIT
+          mkdir -p proof
+          status=0
+          (
+            cd android
+            ./gradlew :app:testDebugUnitTest --no-daemon \
+              --tests 'com.nexachat.data.ConversationRepositoryTest.completeWalkKeepsEveryOmittedRowWhenConfirmationFails' \
+              --tests 'com.nexachat.data.ConversationRepositoryTest.completedWalkPreservesMovedConversationAndPrunesConfirmedLoss' \
+              --tests 'com.nexachat.data.ConversationRepositoryTest.supersededConfirmationCannotPruneLocalRows'
+          ) || status=$?
+          test "$status" -ne 0
+          cp android/app/build/test-results/testDebugUnitTest/TEST-com.nexachat.data.ConversationRepositoryTest.xml proof/baseline.xml
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          expected = {
+              "completeWalkKeepsEveryOmittedRowWhenConfirmationFails": "confirmation failure must keep the lower sequence row",
+              "completedWalkPreservesMovedConversationAndPrunesConfirmedLoss": "moved conversation must survive a completed walk",
+              "supersededConfirmationCannotPruneLocalRows": "superseded confirmation must not delete its local row",
+          }
+          tests = {test.attrib["name"]: test for test in ET.parse("proof/baseline.xml").findall(".//testcase")}
+          assert set(tests) == set(expected), sorted(tests)
+          for name, message in expected.items():
+              failure = tests[name].find("failure")
+              assert failure is not None and failure.get("type") == "java.lang.AssertionError", name
+              assert message in failure.get("message", ""), (name, failure.get("message"))
+              assert tests[name].find("error") is None and tests[name].find("skipped") is None, name
+              print(f"BASELINE REPRODUCED: {name}: {message}")
+          PY
+      - name: Verify same regressions against fixed implementation
+        shell: bash
+        run: |
+          set -euo pipefail
+          source=android/app/src/main/java/com/nexachat/data/ConversationRepository.java
+          test "$(git hash-object "$source")" = "$(git rev-parse "HEAD:$source")"
+          (
+            cd android
+            ./gradlew :app:testDebugUnitTest --no-daemon \
+              --tests 'com.nexachat.data.ConversationRepositoryTest.completeWalkKeepsEveryOmittedRowWhenConfirmationFails' \
+              --tests 'com.nexachat.data.ConversationRepositoryTest.completedWalkPreservesMovedConversationAndPrunesConfirmedLoss' \
+              --tests 'com.nexachat.data.ConversationRepositoryTest.supersededConfirmationCannotPruneLocalRows'
+          )
+          cp android/app/build/test-results/testDebugUnitTest/TEST-com.nexachat.data.ConversationRepositoryTest.xml proof/fixed.xml
+          python3 - <<'PY'
+          import xml.etree.ElementTree as ET
+          names = {
+              "completeWalkKeepsEveryOmittedRowWhenConfirmationFails",
+              "completedWalkPreservesMovedConversationAndPrunesConfirmedLoss",
+              "supersededConfirmationCannotPruneLocalRows",
+          }
+          tests = {test.attrib["name"]: test for test in ET.parse("proof/fixed.xml").findall(".//testcase")}
+          assert set(tests) == names, sorted(tests)
+          for name, test in tests.items():
+              assert all(test.find(tag) is None for tag in ("failure", "error", "skipped")), name
+              print(f"FIX VERIFIED: {name}")
+          PY
+      - name: Retain before/after JUnit reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: group-a-inbox-prune-proof
+          path: proof/*.xml
+          if-no-files-found: ignore
+          retention-days: 7
