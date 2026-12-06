@@ -105,6 +105,15 @@ class DesktopInstallerTest(unittest.TestCase):
         with self.assertRaisesRegex(ValueError, r"Missing desktop installers.*mac-x64\.zip"):
             verifier.verify_desktop_installers(self.downloads, TAG)
 
+    def test_x86_64_appimage_arch_token_is_accepted(self) -> None:
+        renamed = self.installers[-1].with_name("NexaChat-1.2.49-linux-x86_64.AppImage")
+        self.installers[-1].rename(renamed)
+        output = self.root / "alias"
+        output.mkdir()
+        args = ["desktop-installers", TAG, str(self.downloads), str(output)]
+        self.assertEqual(verifier.main(args), 0)
+        self.assertIn(renamed.name, {path.name for path in output.iterdir()})
+
     def test_empty_installer_is_rejected(self) -> None:
         self.installers[0].write_bytes(b"")
         with self.assertRaisesRegex(ValueError, "nonempty regular file"):
