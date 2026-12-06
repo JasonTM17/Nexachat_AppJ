@@ -27,7 +27,7 @@ jobs:
           mkdir -p "$out"
           printf 'source=%s\nbaseline=4a20c8f89d950e47801a2a750e6529e9091135ae\nserver=%s\nandroid=%s\nsite=%s\n' \
             "$GITHUB_SHA" "$(git rev-parse HEAD:server)" "$(git rev-parse HEAD:android)" "$(git rev-parse HEAD:site)" > "$out/identity.txt"
-          python3 -m unittest discover -s tools/e2e/perf -p test_data_flow_baseline.py -v
+          python3 -m unittest tools/e2e/perf/test_data_flow_baseline.py -v
       - name: Run five bounded data-flow probes on owned isolated fixture
         shell: bash
         run: |
@@ -58,7 +58,6 @@ jobs:
           docker exec "$db" pg_isready -U nexachat -d nexachat_l1 -h localhost
           docker exec "$db" psql -U nexachat -d nexachat_l1 -v ON_ERROR_STOP=1 -c 'CREATE EXTENSION IF NOT EXISTS pg_stat_statements'
           docker run -d --name "$app" --network "$net" --cpus=0.1 --memory=512m --memory-swap=512m \
-            -p 127.0.0.1:18093:8080 \
             -e JAVA_OPTS="$java_opts" -e SPRING_PROFILES_ACTIVE=prod,render,json-logs \
             -e SERVER_TOMCAT_THREADS_MAX=20 \
             -e DATABASE_URL=jdbc:postgresql://db:5432/nexachat_l1 \
@@ -74,14 +73,33 @@ jobs:
             -e NEXACHAT_RETENTION_ENABLED=false -e NEXACHAT_STREAKS_REMINDERS_ENABLED=false \
             nexa-flow:"$GITHUB_SHA"
           docker inspect --format 'CPU={{.HostConfig.NanoCpus}} memory={{.HostConfig.Memory}} swap={{.HostConfig.MemorySwap}} image={{.Image}}' "$app" > "$out/container-limits.txt"
+          export AUDIT_APP="$app" AUDIT_DB="$db"
+          # Internal bridges do not require host port publishing. Resolve and
+          # validate the owned endpoint; preserve isolation from external networks.
+          fixture_url=$(python tools/e2e/perf/data_flow_baseline.py --fixture-url)
+          printf '%s\n' "$fixture_url" > "$out/fixture-url.txt"
+          ready=false
           for _ in $(seq 1 240); do
-            if curl --max-time 3 -fsS http://127.0.0.1:18093/actuator/health/readiness > "$out/readiness.json"; then break; fi
-            if [[ $(docker inspect --format '{{.State.Running}}' "$app") != true ]]; then echo BLOCKED_BACKEND_EXITED; exit 1; fi
+            if curl --noproxy '*' --max-time 3 -fs "$fixture_url/actuator/health/readiness" > "$out/readiness.json"; then
+              ready=true
+              break
+            fi
+            if [[ $(docker inspect --format '{{.State.Running}}' "$app") != true ]]; then break; fi
             sleep 2
           done
-          curl --max-time 5 -fsS http://127.0.0.1:18093/actuator/health/readiness > "$out/readiness.json"
+          if [[ "$ready" != true ]]; then
+            # Report whether the backend itself is ready, without dumping secrets
+            # from inspect/config or echoing the body of a failed readiness probe.
+            docker inspect --format 'running={{.State.Running}} oom={{.State.OOMKilled}} exit={{.State.ExitCode}} health={{if .State.Health}}{{.State.Health.Status}}{{else}}none{{end}}' "$app" | tee "$out/startup-state.txt"
+            if docker exec "$app" curl --max-time 5 -fs http://127.0.0.1:8080/actuator/health/readiness >/dev/null; then
+              echo BLOCKED_HOST_NETWORK_PATH | tee -a "$out/startup-state.txt"
+            else
+              echo BLOCKED_BACKEND_READINESS | tee -a "$out/startup-state.txt"
+            fi
+            exit 1
+          fi
+          curl --noproxy '*' --max-time 5 -fsS "$fixture_url/actuator/health/readiness" > "$out/readiness.json"
           docker exec -i "$db" psql -U nexachat -d nexachat_l1 -v ON_ERROR_STOP=1 < demo/seed.sql > /dev/null
-          export AUDIT_APP="$app" AUDIT_DB="$db"
           timeout --signal=TERM --kill-after=20s 16m python -u tools/e2e/perf/data_flow_baseline.py 2>&1 | tee "$out/run.log"
       - if: always()
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9

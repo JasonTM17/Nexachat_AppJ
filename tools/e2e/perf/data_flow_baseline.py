@@ -5,11 +5,13 @@ Only run on the owned isolated GitHub-hosted runner. No production targets,
 no user data, no AI/FTL calls. A successful run is a baseline, not a speedup.
 """
 import concurrent.futures
+import ipaddress
 import json
 import os
 from pathlib import Path
 import statistics
 import subprocess
+import sys
 import time
 import uuid
 
@@ -17,6 +19,50 @@ import uuid
 def require(ok, message):
     if not ok:
         raise AssertionError(message)
+
+
+def validate_fixture_network(net, app, db, app_info, network_info):
+    """Resolve only the owned internal bridge's API endpoint; no arbitrary URL."""
+    require(network_info["Name"] == net and network_info["Internal"] is True
+            and network_info["Driver"] == "bridge", "BLOCKED_NOT_INTERNAL_BRIDGE")
+    require(app_info["Name"] == "/" + app and app_info["State"]["Running"] is True,
+            "BLOCKED_NOT_RUNNING_FIXTURE")
+    members = network_info["Containers"]
+    require(len(members) == 2 and {m["Name"] for m in members.values()} == {app, db},
+            "BLOCKED_UNEXPECTED_NETWORK_MEMBERS")
+    settings = app_info["NetworkSettings"]
+    require(set(settings["Networks"]) == {net}
+            and settings["Networks"][net]["NetworkID"] == network_info["Id"]
+            and not any((settings.get("Ports") or {}).values()),
+            "BLOCKED_UNEXPECTED_APP_NETWORK_OR_PUBLISH")
+    endpoint = settings["Networks"][net]["IPAddress"]
+    ip = ipaddress.IPv4Address(endpoint)
+    require(any(ip in ipaddress.IPv4Network(block) for block in
+                ("10.0.0.0/8", "172.16.0.0/12", "192.168.0.0/16")),
+            "BLOCKED_NOT_PRIVATE_FIXTURE_IP")
+    require(app_info["Id"] in members and members[app_info["Id"]]["Name"] == app
+            and ipaddress.IPv4Interface(members[app_info["Id"]]["IPv4Address"]).ip == ip,
+            "BLOCKED_ENDPOINT_MISMATCH")
+    return f"http://{ip}:8080"
+
+
+def owned_fixture_url():
+    require(os.environ.get("GITHUB_ACTIONS") == "true"
+            and os.environ.get("RUNNER_ENVIRONMENT") == "github-hosted",
+            "BLOCKED_NOT_OWNED_RUNNER")
+    run_id = os.environ["GITHUB_RUN_ID"]
+    require(run_id.isascii() and run_id.isdigit(), "BLOCKED_INVALID_RUN_ID")
+    net = f"nexa-data-{run_id}"
+    app, db = os.environ["AUDIT_APP"], os.environ["AUDIT_DB"]
+    require(app == f"{net}-app" and db == f"{net}-db", "BLOCKED_WRONG_CONTAINER")
+
+    def inspect(*argv):
+        # Never echo the full Docker inspect payload (contains fixture secrets).
+        raw = subprocess.check_output(["docker", *argv], text=True, timeout=15)
+        return json.loads(raw)[0]
+
+    return validate_fixture_network(net, app, db, inspect("inspect", app),
+                                    inspect("network", "inspect", net))
 
 
 def validate_scope(deltas, requested):
@@ -120,12 +166,12 @@ def main():
     import reconnect_workload as rw
     out = Path(os.environ["RUNNER_TEMP"]) / "nexa-data-flow"
     require((out / "identity.txt").is_file(), "BLOCKED_NO_SOURCE_IDENTITY")
-    app = os.environ["AUDIT_APP"]
-    db = os.environ["AUDIT_DB"]
-    run_id = os.environ["GITHUB_RUN_ID"]
-    require(app == f"nexa-data-{run_id}-app" and db == f"nexa-data-{run_id}-db",
-            "BLOCKED_WRONG_CONTAINER")
-    c = rw.Client("http://127.0.0.1:18093", timeout=30)
+    base = owned_fixture_url()
+    app, db = os.environ["AUDIT_APP"], os.environ["AUDIT_DB"]
+    # Host-to-owned-internal-bridge requests must never use an HTTP proxy.
+    ip = base.removeprefix("http://").removesuffix(":8080")
+    os.environ["NO_PROXY"] = os.environ["no_proxy"] = ip
+    c = rw.Client(base, timeout=30)
     users = [rw.login_local(c, f"+8490000000{i}") for i in (1, 2, 3, 4)]
     tokens = [u["accessToken"] for u in users]
     fixture = {}
@@ -239,4 +285,8 @@ def main():
 
 
 if __name__ == "__main__":
-    main()
+    if sys.argv[1:] == ["--fixture-url"]:
+        print(owned_fixture_url())
+    else:
+        require(not sys.argv[1:], "unexpected arguments")
+        main()
