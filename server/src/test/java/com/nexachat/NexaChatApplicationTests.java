@@ -9,6 +9,7 @@ import com.nexachat.auth.RefreshTokenRepository;
 import com.nexachat.call.CallRecordRepository;
 import com.nexachat.contact.ContactRepository;
 import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.conversation.ConversationPinWriteRepository;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.invite.GroupInviteBanRepository;
 import com.nexachat.invite.GroupInviteLinkRepository;
@@ -68,6 +69,9 @@ class NexaChatApplicationTests {
 
     @MockitoBean
     private ConversationMemberRepository conversationMemberRepository;
+
+    @MockitoBean
+    private ConversationPinWriteRepository conversationPinWriteRepository;
 
     @MockitoBean
     private MessageRepository messageRepository;

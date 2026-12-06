@@ -7,6 +7,7 @@ import com.nexachat.auth.google.UserIdentityRepository;
 import com.nexachat.call.CallRecordRepository;
 import com.nexachat.contact.ContactRepository;
 import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.conversation.ConversationPinWriteRepository;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.invite.GroupInviteBanRepository;
 import com.nexachat.invite.GroupInviteLinkRepository;
@@ -73,6 +74,9 @@ abstract class ObservabilityHealthTestBase {
     protected ConversationRepository conversationRepository;
     @MockitoBean
     protected ConversationMemberRepository conversationMemberRepository;
+
+    @MockitoBean
+    protected ConversationPinWriteRepository conversationPinWriteRepository;
     @MockitoBean
     protected MessageRepository messageRepository;
     @MockitoBean

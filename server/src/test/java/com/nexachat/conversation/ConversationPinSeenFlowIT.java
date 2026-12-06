@@ -28,6 +28,9 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
 import org.springframework.test.web.servlet.ResultActions;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.socket.WebSocketHttpHeaders;
 import org.springframework.web.socket.client.standard.StandardWebSocketClient;
 import org.springframework.web.socket.messaging.WebSocketStompClient;
@@ -101,6 +104,10 @@ class ConversationPinSeenFlowIT {
     private SimpUserRegistry simpUserRegistry;
     @Autowired
     private ConversationPinService pinService;
+    @Autowired
+    private ConversationMemberRepository memberRepository;
+    @Autowired
+    private PlatformTransactionManager transactionManager;
 
     private record TestUser(UUID id, String accessToken) {
     }
@@ -467,6 +474,61 @@ class ConversationPinSeenFlowIT {
                 .andExpect(status().isUnauthorized());
         mockMvc.perform(delete("/api/v1/conversations/" + aliceBob + "/pin"))
                 .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void pinWithStaleMembershipPreservesReceiptWatermarks() throws Exception {
+        assertPinMutationPreservesReceipts(true);
+    }
+
+    @Test
+    void unpinWithStaleMembershipPreservesReceiptWatermarks() throws Exception {
+        assertPinMutationPreservesReceipts(false);
+    }
+
+    private void assertPinMutationPreservesReceipts(boolean pin) throws Exception {
+        UUID conversationId = openDirectConversation(alice, bob);
+        long seq = sendMessage(conversationId, alice, "receipt before pin preference");
+        UUID recipient = bob.id();
+        if (!pin) {
+            pinService.pin(recipient, conversationId);
+        }
+
+        TransactionTemplate preference = new TransactionTemplate(transactionManager);
+        TransactionTemplate receipt = new TransactionTemplate(transactionManager);
+        receipt.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+
+        // An initialized JPA member in the preference transaction must not
+        // overwrite receipts committed by another device in a later transaction.
+        preference.executeWithoutResult(status -> {
+            ConversationMember stale = memberRepository
+                    .findByConversation_IdAndUser_Id(conversationId, recipient).orElseThrow();
+            assertThat(stale.isPinned()).isEqualTo(!pin);
+            assertThat(stale.getLastReadSeq()).isLessThan(seq);
+            assertThat(stale.getLastDeliveredSeq()).isLessThan(seq);
+            receipt.executeWithoutResult(inner -> {
+                assertThat(memberRepository.advanceReadWatermark(conversationId, recipient, seq))
+                        .isEqualTo(1);
+                assertThat(memberRepository.advanceDeliveredWatermark(conversationId, recipient, seq))
+                        .isEqualTo(1);
+            });
+            if (pin) {
+                pinService.pin(recipient, conversationId);
+            } else {
+                pinService.unpin(recipient, conversationId);
+            }
+        });
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT pinned FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                Boolean.class, conversationId, recipient)).isEqualTo(pin);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT pinned_at IS NOT NULL FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
+                Boolean.class, conversationId, recipient)).isEqualTo(pin);
+        assertThat(memberRepository.findReadWatermark(conversationId, recipient))
+                .as("pin mutation must preserve the later committed read watermark").isEqualTo(seq);
+        assertThat(memberRepository.findDeliveredWatermark(conversationId, recipient))
+                .as("pin mutation must preserve the later committed delivery watermark").isEqualTo(seq);
     }
 
     @Test
