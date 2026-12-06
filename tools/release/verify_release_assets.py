@@ -20,6 +20,13 @@ REQUIRED_INSTALLER_NAMES = (
     "NexaChat-{version}-win-x64.exe",
     "NexaChat-{version}-linux-x64.AppImage",
 )
+# electron-builder writes the AppImage architecture token as x86_64 even though
+# the target arch is x64, so either spelling proves the same installer.
+INSTALLER_NAME_ALIASES = {
+    "NexaChat-{version}-linux-x64.AppImage": (
+        "NexaChat-{version}-linux-x86_64.AppImage",
+    ),
+}
 
 
 def verify_desktop_run(run: object, expected_workflow_id: int, tag_commit: str) -> None:
@@ -54,8 +61,14 @@ def verify_desktop_installers(directory: Path, tag: str) -> list[Path]:
             raise ValueError(f"Duplicate desktop installer {path.name!r}.")
         installers[path.name] = path
 
-    missing = [name.format(version=version) for name in REQUIRED_INSTALLER_NAMES
-               if name.format(version=version) not in installers]
+    missing = [
+        name.format(version=version)
+        for name in REQUIRED_INSTALLER_NAMES
+        if not any(
+            candidate.format(version=version) in installers
+            for candidate in (name, *INSTALLER_NAME_ALIASES.get(name, ()))
+        )
+    ]
     if missing:
         raise ValueError(f"Missing desktop installers: {', '.join(missing)}.")
     return list(installers.values())
