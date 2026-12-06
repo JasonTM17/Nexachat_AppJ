@@ -363,6 +363,8 @@ export function initSocialAuth({
   let mode = 'login'; // 'login' | 'register' | 'reset'
   let registerMethod = 'email'; // 'email' | 'phone'
   let emailStep = 1;
+  let emailCodeRecipient = '';
+  let emailCodeRequest = null;
   let resetStep = 1;
   let resetAttempt = 0;
   let resendTimer = null;
@@ -476,9 +478,25 @@ export function initSocialAuth({
       els.emailResendBtn.disabled = true;
       els.emailResendBtn.textContent = t('resendCooldown', { seconds: resendRemaining });
     } else {
-      els.emailResendBtn.disabled = false;
-      els.emailResendBtn.textContent = t('resendCode');
+      els.emailResendBtn.disabled = Boolean(emailCodeRequest);
+      els.emailResendBtn.textContent = t(emailCodeRequest ? 'sendingCode' : 'resendCode');
     }
+  };
+
+  const updateEmailCodeControls = () => {
+    if (els.emailAddress) els.emailAddress.readOnly = Boolean(emailCodeRequest) || emailStep === 2;
+    if (els.emailSendBtn) {
+      els.emailSendBtn.disabled = Boolean(emailCodeRequest);
+      els.emailSendBtn.textContent = t(emailCodeRequest ? 'sendingCode' : 'sendCode');
+    }
+    updateResendButton();
+  };
+
+  // Invalidating the request identity also prevents stale finally blocks from unlocking a newer request.
+  const cancelEmailCodeRequest = () => {
+    if (emailCodeRequest?.resend && els.emailSubmitBtn) els.emailSubmitBtn.disabled = false;
+    emailCodeRequest = null;
+    updateEmailCodeControls();
   };
 
   const startResendCooldown = (seconds = 60) => {
@@ -519,8 +537,8 @@ export function initSocialAuth({
 
     if (els.emailStep1) els.emailStep1.hidden = emailStep !== 1;
     if (els.emailStep2) els.emailStep2.hidden = emailStep !== 2;
-    if (els.emailTargetText && els.emailAddress) {
-      els.emailTargetText.textContent = t('codeSentTitle', { email: els.emailAddress.value.trim() });
+    if (els.emailTargetText) {
+      els.emailTargetText.textContent = t('codeSentTitle', { email: emailCodeRecipient });
     }
 
     if (els.resetStep1) els.resetStep1.hidden = resetStep !== 1;
@@ -528,6 +546,7 @@ export function initSocialAuth({
   };
 
   const switchMode = (nextMode, focusTarget) => {
+    if (mode === 'register' && nextMode !== 'register' && emailCodeRequest) cancelEmailCodeRequest();
     mode = nextMode;
     renderMode();
     if (focusTarget) focusTarget.focus();
@@ -541,6 +560,7 @@ export function initSocialAuth({
 
   const switchRegisterMethod = (method, focusPanel = true) => {
     const prevMethod = registerMethod;
+    if (prevMethod === 'email' && method !== 'email' && emailCodeRequest) cancelEmailCodeRequest();
     registerMethod = method;
     if (prevMethod === 'email' && method === 'phone') {
       if (els.phoneName && els.emailName && !els.phoneName.value) {
@@ -603,6 +623,7 @@ export function initSocialAuth({
   };
 
   const handleRequestEmailCode = async () => {
+    if (mode !== 'register' || registerMethod !== 'email' || emailStep !== 1 || emailCodeRequest) return;
     clearInvalid(els.emailName, els.emailAddress, els.emailPassword, els.emailConfirm);
     if (els.mailFallbackBtn) els.mailFallbackBtn.hidden = true;
     setMsg(els.emailStatus, '');
@@ -633,46 +654,58 @@ export function initSocialAuth({
       return;
     }
 
-    els.emailSendBtn.disabled = true;
-    els.emailSendBtn.textContent = t('sendingCode');
+    const request = { resend: false };
+    emailCodeRequest = request;
+    updateEmailCodeControls();
     try {
       await client.requestEmailSignupCode(email);
+      if (emailCodeRequest !== request) return;
+      emailCodeRecipient = email;
+      els.emailAddress.value = email;
       emailStep = 2;
       setMsg(els.emailStep2Status, '');
       renderMode();
       startResendCooldown(60);
       els.emailCode?.focus();
     } catch (error) {
+      if (emailCodeRequest !== request) return;
       const mapped = extractAuthApiError(error);
       setMsg(els.emailStatus, mapped.key, mapped.values);
       if (mapped.code === 'MAIL_UNAVAILABLE' && els.mailFallbackBtn) {
         els.mailFallbackBtn.hidden = false;
       }
     } finally {
-      els.emailSendBtn.disabled = false;
-      els.emailSendBtn.textContent = t('sendCode');
+      if (emailCodeRequest === request) cancelEmailCodeRequest();
     }
   };
 
   const handleResendEmailCode = async () => {
-    if (resendRemaining > 0) return;
-    const email = (els.emailAddress?.value || '').trim();
-    if (!isLikelyEmail(email)) return;
-    els.emailResendBtn.disabled = true;
+    if (mode !== 'register' || registerMethod !== 'email' || emailStep !== 2
+        || resendRemaining > 0 || emailCodeRequest || els.emailSubmitBtn.disabled) return;
+    const email = emailCodeRecipient;
+    if (!email) return;
+    const request = { resend: true };
+    emailCodeRequest = request;
+    els.emailSubmitBtn.disabled = true;
+    updateEmailCodeControls();
     setMsg(els.emailStep2Status, '');
     try {
       await client.requestEmailSignupCode(email);
+      if (emailCodeRequest !== request) return;
       startResendCooldown(60);
       setMsg(els.emailStep2Status, 'codeResent', {}, true);
     } catch (error) {
+      if (emailCodeRequest !== request) return;
       const mapped = extractAuthApiError(error);
       setMsg(els.emailStep2Status, mapped.key, mapped.values);
-      updateResendButton();
+    } finally {
+      if (emailCodeRequest === request) cancelEmailCodeRequest();
     }
   };
 
   const handleSubmitEmailRegister = async (event) => {
     event.preventDefault();
+    if (mode !== 'register' || registerMethod !== 'email' || emailCodeRequest || els.emailSubmitBtn.disabled) return;
     if (emailStep === 1) {
       await handleRequestEmailCode();
       return;
@@ -687,7 +720,8 @@ export function initSocialAuth({
     }
 
     const displayName = (els.emailName?.value || '').trim();
-    const email = (els.emailAddress?.value || '').trim();
+    const email = emailCodeRecipient;
+    if (!email) return;
     const password = els.emailPassword?.value || '';
 
     els.emailSubmitBtn.disabled = true;
@@ -953,6 +987,8 @@ export function initSocialAuth({
   function resetFormStates() {
     stopResendTimer();
     emailStep = 1;
+    emailCodeRecipient = '';
+    cancelEmailCodeRequest();
     clearRecovery();
     mode = 'login';
     for (const input of [
@@ -994,7 +1030,7 @@ export function initSocialAuth({
       const pressed = btn.getAttribute('aria-pressed') === 'true';
       btn.setAttribute('aria-label', t(pressed ? 'hidePassword' : 'showPassword'));
     }
-    updateResendButton();
+    updateEmailCodeControls();
     renderMode();
   }
 
@@ -1022,6 +1058,10 @@ export function initSocialAuth({
   els.emailChangeBtn?.addEventListener('click', () => {
     stopResendTimer();
     emailStep = 1;
+    emailCodeRecipient = '';
+    cancelEmailCodeRequest();
+    if (els.emailCode) els.emailCode.value = '';
+    clearInvalid(els.emailCode);
     setMsg(els.emailStep2Status, '');
     renderMode();
     els.emailAddress?.focus();
