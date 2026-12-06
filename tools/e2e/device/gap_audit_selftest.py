@@ -9,7 +9,7 @@ import unittest
 from unittest import mock
 from pathlib import Path
 import stable_journeys as sj
-from gap_audit_runner import LANES, BASE, row_result, capture_video
+from gap_audit_runner import LANES, BASE, row_result, capture_video, migration_evidence, release_gap
 from gap_audit_report import consolidate
 import gap_audit_device as device
 import gap_audit_mail as mail
@@ -108,6 +108,46 @@ class AuditGuards(unittest.TestCase):
         right = mock.Mock(attrs={"package": "com.google.android.documentsui"}, box=(1, 2, 3, 4))
         with mock.patch.object(sj, "_ui_nodes", return_value=[wrong, right]):
             self.assertIs(media.picker_nodes({}, "com.google.android.documentsui/Picker", lambda n: True), right)
+
+    def test_night_init_recognizes_actual_bedtime_without_guessing(self):
+        fixture = Path(__file__).with_name("gap_audit_fixture.sh")
+        for mode in ("no", "yes", "auto", "custom_bedtime", "custom_schedule"):
+            proc = subprocess.run(["bash", str(fixture), "probe-night-mode", "Night mode: " + mode])
+            self.assertEqual(proc.returncode, 0, mode)
+        for invalid in ("Night mode: unknown", "", "Night mode: no\nNoise"):
+            proc = subprocess.run(["bash", str(fixture), "probe-night-mode", invalid])
+            self.assertNotEqual(proc.returncode, 0, invalid)
+
+    def test_mail_crash_attribution_never_exports_raw_messages(self):
+        fake = [
+            "E/AndroidRuntime( 42): FATAL EXCEPTION: credential-string",
+            "E/AndroidRuntime( 42): Process: com.nexachat.debug, PID: 42",
+            "E/AndroidRuntime( 42): java.lang.IllegalStateException: secret123456",
+            "E/AndroidRuntime( 42): at com.nexachat.MainActivity.onCreate(MainActivity.java:10)",
+            "E/ActivityManager( 20): ANR in com.android.systemui (some private reason)",
+        ]
+        events = mail.crash_attribution(fake)
+        self.assertEqual(events, [
+            {"kind": "FATAL_EXCEPTION", "process": "com.nexachat.debug",
+             "exception_class": "java.lang.IllegalStateException",
+             "frames": ["com.nexachat.MainActivity.onCreate"]},
+            {"kind": "ANR", "process": "com.android.systemui", "frames": []},
+        ])
+        self.assertNotIn("secret", json.dumps(events))
+        self.assertNotIn("credential", json.dumps(events))
+
+    def test_release_gap_does_not_confuse_schema_with_signed_apk_upgrade(self):
+        raw = ("INSTRUMENTATION_STATUS: class=com.nexachat.core.database.RoomV14MigrationInstrumentedTest\n"
+               "INSTRUMENTATION_STATUS: test=upgradePreservesHistoryAndBothOutboxesAndResetsLostCache")
+        checks = migration_evidence(raw)
+        self.assertTrue(checks["room_13_14"])
+        self.assertFalse(checks["full_schema_chain"])
+        reason = release_gap("room-13-14-upgrade", 23, checks)
+        self.assertIn("Room 23", reason)
+        self.assertIn("instrumentation passed", reason)
+        self.assertIn("remains unverified", reason)
+        self.assertNotIn("passed", release_gap("room-13-14-upgrade", 23, {}))
+        self.assertIn("same-signer", release_gap("v111-rc-upgrade", 23, checks))
 
     def test_missing_wrong_duplicate_blocked_or_invalid_cannot_pass(self):
         with tempfile.TemporaryDirectory() as tmp:

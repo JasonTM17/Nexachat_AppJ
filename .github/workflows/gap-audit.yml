@@ -146,6 +146,7 @@ jobs:
             ${{ runner.temp }}/nexa-gap/**/run-summary.json
             ${{ runner.temp }}/nexa-gap/**/rest-transcript.json
             ${{ runner.temp }}/nexa-gap/**/stomp-transcript.json
+            ${{ runner.temp }}/nexa-gap/**/crash-attribution.json
             ${{ runner.temp }}/nexa-gap/**/cleanup.log
             ${{ runner.temp }}/nexa-gap/**/server-diagnostic.log
           retention-days: 7

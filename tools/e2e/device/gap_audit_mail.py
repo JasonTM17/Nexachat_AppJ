@@ -90,3 +90,47 @@ def run_mail_row(row, context):
     finally:
         context.pop("mail_sink", None)
         context.pop("apply_server_env", None)
+
+
+def crash_attribution(lines):
+    """Allowlist crash evidence only; never export exception messages or input text."""
+    events = []
+    event = None
+    remaining = 0
+    package = r"[A-Za-z_][A-Za-z0-9_]*(?:\.[A-Za-z_][A-Za-z0-9_]*)+(?::[A-Za-z0-9_]+)?"
+    # Only qualified Java symbols; never include argument values, file paths,
+    # exception messages or raw logs from the credential-sensitive lane.
+    symbol = r"(?:java|javax|android|androidx|kotlin|kotlinx|com\.nexachat|com\.android|com\.google)\.[A-Za-z0-9_$]+(?:\.[A-Za-z0-9_$]+)*"
+    for line in lines:
+        anr = re.search(r"\bANR in (" + package + r")(?=\s|$)", line)
+        if anr:
+            event = {"kind": "ANR", "process": anr[1], "frames": []}
+        elif "FATAL EXCEPTION" in line:
+            event = {"kind": "FATAL_EXCEPTION", "process": None, "frames": []}
+        elif event is not None and remaining > 0:
+            remaining -= 1
+            if event["kind"] == "FATAL_EXCEPTION":
+                proc = re.search(r"\bProcess: (" + package + r"), PID: [0-9]+", line)
+                if proc:
+                    event["process"] = proc[1]
+                # No exception/stack messages, only class and method names.
+                exc = re.search(r"(?:^|:\s+)(" + symbol + r"(?:Exception|Error))(?=[:\s]|$)", line)
+                if exc and "exception_class" not in event:
+                    event["exception_class"] = exc[1]
+                frame = re.search(r"\bat (" + symbol + r")\(", line)
+                if frame and len(event["frames"]) < 12:
+                    event["frames"].append(frame[1])
+            continue
+        else:
+            continue
+        events.append(event)
+        remaining = 40
+    return events
+
+
+def write_crash_attribution(run_root):
+    """Preserve attribution from the existing gate without changing its verdict."""
+    for raw in run_root.rglob("logcat.txt"):
+        events = crash_attribution(raw.read_text(encoding="utf-8", errors="replace").splitlines())
+        sj._write_json(raw.with_name("crash-attribution.json"),
+                       {"source": "filtered logcat", "events": events})

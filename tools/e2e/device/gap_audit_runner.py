@@ -15,7 +15,7 @@ HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import stable_journeys as sj
 from gap_audit_device import DiagnosticAdb, device_overrides
-from gap_audit_mail import run_mail_row
+from gap_audit_mail import run_mail_row, write_crash_attribution
 from gap_audit_media import run_row as run_media_checked_row
 
 BASE = "76143a909afd74954d73cc10cc88d5f3669c1ae4"
@@ -131,6 +131,43 @@ def row_result(case, status, reason="", **extra):
     return {"id": case, "status": status, "reason": reason, **extra}
 
 
+def migration_evidence(raw):
+    """Only count named migration checks once the whole instrumentation suite passed."""
+    return {
+        "room_13_14": (
+            "INSTRUMENTATION_STATUS: class=com.nexachat.core.database.RoomV14MigrationInstrumentedTest" in raw
+            and "INSTRUMENTATION_STATUS: test=upgradePreservesHistoryAndBothOutboxesAndResetsLostCache" in raw),
+        "full_schema_chain": (
+            "INSTRUMENTATION_STATUS: class=com.nexachat.core.database.RoomMigrationInstrumentedTest" in raw
+            and "INSTRUMENTATION_STATUS: test=fullChainFromOldestExportedSchemaPreservesRows" in raw),
+    }
+
+
+def current_room_version():
+    source = sj.ROOT / "android/app/src/main/java/com/nexachat/core/database/AppDatabase.java"
+    match = re.search(r"@Database\(.*?\bversion\s*=\s*(\d+)", source.read_text(encoding="utf-8"), re.S)
+    if not match:
+        raise RuntimeError("could not read checked-out Room schema version")
+    return int(match[1])
+
+
+def release_gap(case, version, migration):
+    # Keep the distinct signed APK lifecycle gate blocked. Instrumentation
+    # migration coverage cannot certify an install-in-place release upgrade.
+    if case == "room-13-14-upgrade":
+        observation = ("Room 13->14 instrumentation passed." if migration.get("room_13_14")
+                       else "Room 13->14 instrumentation was not established in this run.")
+        return (f"Current source declares Room {version}. {observation} "
+                "Historical signed APK 13->14 in-place upgrade with queued sends remains unverified; "
+                "need an attested same-package, same-signer release pair configured for the isolated backend.")
+    if case == "v111-rc-upgrade":
+        return (f"Current source declares Room {version}. The campaign APK is com.nexachat.debug; "
+                "a debug install cannot replace the release package com.nexachat. "
+                "The historical v1.1.1 to release-candidate in-place upgrade remains unverified; "
+                "need an attested same-signer isolated-backend APK pair.")
+    raise ValueError("unexpected release gap")
+
+
 def instrument(apk, test_apk, out):
     adb = ["adb", "-s", SERIAL]
     for suffix, cmd in (("app", adb + ["install", "-r", str(apk)]),
@@ -147,7 +184,7 @@ def instrument(apk, test_apk, out):
     if ec == 0 and count and int(count.group(1)) > 0 and not re.search(
             r"FAILURES!!!|INSTRUMENTATION_FAILED|INSTRUMENTATION_ABORTED", raw):
         return row_result("android-instrumentation", "PASS", tests=int(count.group(1)),
-                          evidence="instrumentation.log")
+                          evidence="instrumentation.log", migration_checks=migration_evidence(raw))
     state = "FAIL_TEST" if "FAILURES!!!" in raw else "FAIL_HARNESS_OR_ENVIRONMENT"
     return row_result("android-instrumentation", state,
                       "Inspect class/test assertion and stack trace; root cause not yet established.",
@@ -171,9 +208,16 @@ def devices(lane, out, apk, test_apk):
                 evidence_dir=out / "rows", reset_app_data=True,
                 runner=run_mail_row if lane == "mail" else capture_video,
                 adb_adapter=DiagnosticAdb(SERIAL))
+        if lane == "mail":
+            write_crash_attribution(out / "rows" / summary["run_id"])
         for row in summary.get("rows", []):
+            reason = str(row.get("reason") or "")
+            if row["id"] in {"room-13-14-upgrade", "v111-rc-upgrade"} and row["status"] == "BLOCKED_CAPABILITY":
+                instrumentation = next((r for r in results if r["id"] == "android-instrumentation"), {})
+                checks = instrumentation.get("migration_checks", {}) if instrumentation.get("status") == "PASS" else {}
+                reason = release_gap(row["id"], current_room_version(), checks)
             results.append(row_result(row["id"], row["status"],
-                                      sj.sanitize_text(str(row.get("reason") or ""))[:600],
+                                      sj.sanitize_text(reason)[:600],
                                       attempts=len(row.get("attempts", [])),
                                       evidence=f"rows/{summary['run_id']}/{row['id']}",
                                       visual_acceptance="NOT_REVIEWED"))
