@@ -844,7 +844,8 @@ public final class InboxFragment extends Fragment {
     private void applyFilterChipRowLayout() {
         if (binding == null || !InboxFilterChipLayoutRules.chipsWrapOntoMultipleRows(
                 getResources().getConfiguration().fontScale,
-                getResources().getConfiguration().screenWidthDp)) {
+                getResources().getConfiguration().screenWidthDp,
+                getResources().getConfiguration().screenHeightDp)) {
             return;
         }
         WidthDrivenLayoutAction action = new WidthDrivenLayoutAction(
