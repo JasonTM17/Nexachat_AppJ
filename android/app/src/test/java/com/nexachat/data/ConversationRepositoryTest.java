@@ -780,6 +780,69 @@ public final class ConversationRepositoryTest {
     }
 
     @Test
+    public void supersededPageCannotPersistOrSeedReadWatermark() throws Exception {
+        buildRepository();
+        java.util.concurrent.atomic.AtomicReference<Single<Result<Boolean>>> latest =
+                new java.util.concurrent.atomic.AtomicReference<>();
+        racePageBeforeWrite(() -> latest.set(repository.refreshInboxPage()));
+
+        stubInboxPage(null, null, "[{\"id\":\"old-only\",\"type\":\"GROUP\","
+                + "\"title\":\"Old\",\"members\":[],\"lastReadSeq\":20}]");
+        Result<Boolean> old = repository.refreshInboxPage().blockingGet();
+
+        assertTrue(latest.get() != null);
+        assertTrue(old instanceof Result.Failure<?>);
+        assertFalse("superseded page must not write its stale rows", dao().rows.containsKey("old-only"));
+        assertEquals(0L, repository.peekMyLastReadSeq("old-only"));
+        verify(messageRepository, never()).adoptInboxReadSeqFromCache(eq("old-only"), org.mockito.ArgumentMatchers.anyLong());
+        verify(messageRepository, never()).onInboxPagePersistCompleted();
+
+        stubInboxPage(null, null, "[{\"id\":\"new-only\",\"type\":\"GROUP\","
+                + "\"title\":\"New\",\"members\":[],\"lastReadSeq\":30}]");
+        assertTrue(latest.get().blockingGet() instanceof Result.Success<?>);
+        assertEquals(java.util.Set.of("new-only"), dao().rows.keySet());
+        assertEquals(30L, repository.peekMyLastReadSeq("new-only"));
+        verify(messageRepository).onInboxPagePersistCompleted();
+    }
+
+    @Test
+    public void pageMergePreservesLocalActivityAndReceiptWhileWaitingForWriter() throws Exception {
+        buildRepository();
+        dao().upsert(conversation("conv-a", 20)).blockingAwait();
+        racePageBeforeWrite(() -> {
+            dao().updateLastMessage("conv-a", 60L, "local-newer", "peer", 60L,
+                    false, "TEXT").blockingAwait();
+            dao().bumpPeerReadSeq("conv-a", 40L).blockingAwait();
+        });
+        stubInboxPage(null, null, inboxJson("conv-a", 30));
+
+        assertTrue(repository.refreshInboxPage().blockingGet() instanceof Result.Success<?>);
+
+        ConversationEntity row = dao().rows.get("conv-a");
+        assertEquals("page must not overwrite a newer local activity", 60L, row.getLastMessageSeq());
+        assertEquals("local-newer", row.getLastMessageContent());
+        assertEquals(40L, row.getPeerReadSeq());
+    }
+
+    /** Same race at either old async snapshot or new writer acquisition boundary. */
+    private void racePageBeforeWrite(Runnable race) {
+        AtomicBoolean once = new AtomicBoolean();
+        Runnable runOnce = () -> {
+            if (once.compareAndSet(false, true)) race.run();
+        };
+        // Old path: Room's asynchronous read has snapshotted existing rows.
+        dao().beforeNextByIdsResult = runOnce;
+        // Transactional path: a writer was queued and the race happened before
+        // its callback acquired the writer (no lock or DB transaction held yet).
+        doAnswer(invocation -> {
+            runOnce.run();
+            Runnable transaction = invocation.getArgument(0);
+            transaction.run();
+            return null;
+        }).when(appDatabase).runInTransaction(any(Runnable.class));
+    }
+
+    @Test
     public void duplicateConversationAcrossPagesIsUpsertedOnceWithoutActivityRegression()
             throws Exception {
         buildRepository();
@@ -2484,6 +2547,7 @@ public final class ConversationRepositoryTest {
 
     private final class FakeConversationDao implements ConversationDao {
         private final Map<String, ConversationEntity> rows = new LinkedHashMap<>();
+        private Runnable beforeNextByIdsResult;
         private final BehaviorProcessor<List<ConversationEntity>> inbox =
                 BehaviorProcessor.createDefault(Collections.emptyList());
 
@@ -2538,6 +2602,9 @@ public final class ConversationRepositoryTest {
                     ConversationEntity row = rows.get(id);
                     if (row != null) found.add(row);
                 }
+                Runnable race = beforeNextByIdsResult;
+                beforeNextByIdsResult = null;
+                if (race != null) race.run();
                 return found;
             });
         }
