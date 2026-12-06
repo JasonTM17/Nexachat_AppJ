@@ -1285,3 +1285,136 @@ test('loadThreadMessages deduplicates optimistic messages by clientMessageId and
   });
   await flush();
 });
+
+test('delta sync sends every known conversation in server-sized batches with one initial watermark time', async () => {
+  const conversations = Array.from({ length: 205 }, (_, i) => ({
+    id: `conversation-${i}`, type: 'DIRECT', unreadCount: 0,
+    members: [{ userId: 'u-me' }, { userId: `peer-${i}`, displayName: `Peer ${i}` }],
+    lastMessage: { seq: i + 1, createdAt: '2026-12-01T12:00:00Z' },
+  }));
+  const requests = [];
+  const env = makeMockChatEnv({ conversations, overrides: { client: {
+    async syncChatDelta(req) {
+      requests.push(req);
+      // Model the production client/server cap: any conversation after #100 is lost.
+      return {
+        deltas: req.watermarks.slice(0, 100).map(({ conversationId }) => ({
+          conversationId, pinned: conversationId === 'conversation-204',
+        })),
+        serverTime: `2026-12-01T12:00:0${requests.length}Z`,
+      };
+    },
+  } } });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me' });
+  await flush();
+  await env.chat.runDeltaSync();
+  assert.deepEqual(requests.map((req) => req.watermarks.length), [100, 100, 5]);
+  assert.deepEqual(requests.flatMap((req) => req.watermarks), conversations.map((conv) => ({
+    conversationId: conv.id, lastSeq: conv.lastMessage.seq,
+  })));
+  assert.ok(requests.every((req) => req.since === requests[0].since));
+  assert.equal(env.doc.querySelectorAll('.chat-inbox-row')[0].dataset.conversationId, 'conversation-204');
+  await env.chat.runDeltaSync();
+  assert.equal(requests[3].since, '2026-12-01T12:00:01Z');
+  env.chat.clear();
+});
+
+test('delta sync does not advance the cursor if a later batch fails', async () => {
+  const conversations = Array.from({ length: 101 }, (_, i) => ({
+    id: `conversation-${i}`, type: 'DIRECT', members: [{ userId: 'u-me' }],
+  }));
+  const requests = [];
+  let failSecond = true;
+  const env = makeMockChatEnv({ conversations, overrides: { client: {
+    async syncChatDelta(req) {
+      requests.push(req);
+      if (req.watermarks.length === 1 && failSecond) throw Error('network failure');
+      return { deltas: [], serverTime: '2026-12-01T12:00:01Z' };
+    },
+  } } });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me' });
+  await flush();
+  await env.chat.runDeltaSync();
+  failSecond = false;
+  await env.chat.runDeltaSync();
+  assert.deepEqual(requests.map((req) => req.watermarks.length), [100, 1, 100, 1]);
+  assert.ok(requests.every((req) => req.since === requests[0].since));
+  env.chat.clear();
+});
+
+test('delta sync stops subsequent batches when the account is cleared', async () => {
+  const conversations = Array.from({ length: 101 }, (_, i) => ({
+    id: `conversation-${i}`, type: 'DIRECT', members: [{ userId: 'u-me' }],
+  }));
+  const pending = deferred();
+  const requests = [];
+  const env = makeMockChatEnv({ conversations, overrides: { client: {
+    async syncChatDelta(req) {
+      requests.push(req);
+      return pending.promise;
+    },
+  } } });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me' });
+  await flush();
+  const sync = env.chat.runDeltaSync();
+  env.chat.clear();
+  pending.resolve({ deltas: [{ conversationId: 'conversation-0', pinned: true }], serverTime: '2026-12-01T12:00:01Z' });
+  await sync;
+  assert.deepEqual(requests.map((req) => req.watermarks.length), [100]);
+  assert.equal(env.doc.querySelectorAll('.chat-inbox-row').length, 0);
+});
+
+test('overlapping delta triggers share one in-flight request', async () => {
+  const pending = deferred();
+  let calls = 0;
+  const env = await openMessengerFixture({
+    async syncChatDelta() {
+      calls += 1;
+      return pending.promise;
+    },
+  });
+  const first = env.chat.runDeltaSync();
+  const second = env.chat.runDeltaSync();
+  pending.resolve({ deltas: [], serverTime: '2026-12-01T12:00:01Z' });
+  await Promise.all([first, second]);
+  assert.equal(calls, 1);
+  await env.chat.runDeltaSync();
+  assert.equal(calls, 2);
+  env.chat.clear();
+});
+
+test('inbox metadata refresh does not advance the last delta timestamp', async () => {
+  const requests = [];
+  const env = await openMessengerFixture({
+    async syncChatDelta(req) {
+      requests.push(req);
+      return { deltas: [], serverTime: '2026-12-01T12:00:01Z' };
+    },
+  });
+  await env.chat.runDeltaSync();
+  await env.chat.refreshInbox();
+  await env.chat.runDeltaSync();
+  assert.equal(requests[1].since, '2026-12-01T12:00:01Z');
+  env.chat.clear();
+});
+
+test('delta preferences still update pin order, unread badge and archived visibility', async () => {
+  const env = await openMessengerFixture({
+    async syncChatDelta() {
+      return { deltas: [
+        { conversationId: 'alice', muted: true, archived: true },
+        { conversationId: 'bob', pinned: true },
+      ], serverTime: '2026-12-01T12:00:01Z' };
+    },
+  }, { aliceUnread: 4 });
+  assert.equal(env.chat.getUnreadCount(), 4);
+  await env.chat.runDeltaSync();
+  const rows = env.doc.querySelectorAll('.chat-inbox-row');
+  assert.deepEqual(rows.map((row) => row.dataset.conversationId), ['bob']);
+  assert.ok(rows[0].querySelector('.chat-pin-tag'));
+  assert.equal(env.chat.getUnreadCount(), 0);
+  env.chat.clear();
+});
