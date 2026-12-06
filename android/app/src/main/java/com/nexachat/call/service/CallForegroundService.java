@@ -89,7 +89,7 @@ public class CallForegroundService extends Service {
             IncomingCallPushData pushData = IncomingCallIntentCodec.readPushData(intent);
             if (pushData != null) {
                 if (!pushData.getCallId().equals(requestedCallId)) {
-                    discardIncomingDecline(startId);
+                    discardIncomingDecline(startId, requestedCallId);
                     return START_NOT_STICKY;
                 }
                 pendingIntents.add(incomingCallPushAdmission.admitAndRunIfCurrent(
@@ -97,10 +97,10 @@ public class CallForegroundService extends Service {
                         .observeOn(AndroidSchedulers.mainThread())
                         .subscribe(declined -> {
                             if (!declined) {
-                                discardIncomingDecline(startId);
+                                discardIncomingDecline(startId, requestedCallId);
                             }
-                        }, ignored -> discardIncomingDecline(startId),
-                                () -> discardIncomingDecline(startId)));
+                        }, ignored -> discardIncomingDecline(startId, requestedCallId),
+                                () -> discardIncomingDecline(startId, requestedCallId)));
                 return START_NOT_STICKY;
             }
             CallSession session = callManager.currentSessionSnapshot();
@@ -109,7 +109,7 @@ public class CallForegroundService extends Service {
                 CallNotifications.clearIncoming(this);
                 callManager.reject(requestedCallId);
             } else {
-                discardIncomingDecline(startId);
+                discardIncomingDecline(startId, requestedCallId);
             }
             return START_NOT_STICKY;
         }
@@ -193,12 +193,14 @@ public class CallForegroundService extends Service {
         callManager.reject(callId);
     }
 
-    private void discardIncomingDecline(int startId) {
+    private void discardIncomingDecline(int startId, @Nullable String requestedCallId) {
         // Re-admission can fail after another call has already started. The incoming
-        // notification ID is shared, so only clear it when no current call is ringing.
+        // notification ID is shared, so only clear it when no current call is ringing
+        // and the posted notification still belongs to the retired call: a newer
+        // push can post its ring before CallManager publishes the new session.
         CallSession session = callManager.currentSessionSnapshot();
         if (!isIncomingRinging(session)) {
-            CallNotifications.clearIncoming(this);
+            CallNotifications.clearIncomingIfBelongsTo(this, requestedCallId);
         }
         retainLiveCallOrStop(startId, session);
     }

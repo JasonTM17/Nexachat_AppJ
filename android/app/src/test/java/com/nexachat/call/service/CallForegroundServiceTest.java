@@ -88,6 +88,19 @@ public final class CallForegroundServiceTest {
     }
 
     @Test
+    public void staleDeclineWithNoLiveCallClearsOnlyTheRetiredNotification() {
+        when(manager.currentSessionSnapshot()).thenReturn(CallSession.idle());
+
+        try (MockedStatic<CallNotifications> notifications = mockStatic(CallNotifications.class)) {
+            decline("old");
+
+            notifications.verify(() -> CallNotifications.clearIncomingIfBelongsTo(service, "old"));
+            notifications.verify(() -> CallNotifications.clearIncoming(any()), never());
+            verify(manager, never()).reject(anyString());
+        }
+    }
+
+    @Test
     public void matchingDeclineCleans() {
         when(manager.currentSessionSnapshot()).thenReturn(
                 call("new", CallSession.Direction.INCOMING, CallState.PENDING_INCOMING));
@@ -108,7 +121,7 @@ public final class CallForegroundServiceTest {
         try (MockedStatic<CallNotifications> notifications = mockStatic(CallNotifications.class)) {
             decline("old");
 
-            notifications.verify(() -> CallNotifications.clearIncoming(service));
+            notifications.verify(() -> CallNotifications.clearIncomingIfBelongsTo(service, "old"));
             verify(service).stopSelf(START_ID);
             verify(manager, never()).reject(anyString());
         }
