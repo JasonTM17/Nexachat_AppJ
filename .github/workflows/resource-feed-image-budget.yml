@@ -1,0 +1,64 @@
+name: Feed still-image upload resource regression
+
+on:
+  push:
+    branches: [perf/resource-feed-image-spool-20261206]
+permissions:
+  contents: read
+
+jobs:
+  regression:
+    runs-on: ubuntu-latest
+    timeout-minutes: 20
+    steps:
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+        with:
+          fetch-depth: 0
+      - uses: actions/setup-java@77dd5b2ce225ea11469928ac317850245a74ae78 # v6.2.0
+        with:
+          distribution: temurin
+          java-version: '21'
+          cache: maven
+      - name: Verify full-array budget and upload integrity
+        shell: bash
+        run: |
+          set -euo pipefail
+          baseline=76143a909afd74954d73cc10cc88d5f3669c1ae4
+          source=server/src/main/java/com/nexachat/feed/FeedImageService.java
+          mkdir -p /tmp/feed-image-budget
+          test "$(git rev-parse HEAD)" = "$GITHUB_SHA"
+          if git diff --quiet "$baseline" HEAD -- "$source"; then
+            set +e
+            mvn -B -f server/pom.xml -Dtest=FeedImageUploadBudgetTest#largeStillImageUsesBoundedStreamAndPreservesBytes test
+            status=$?
+            set -e
+            test "$status" -ne 0
+            report=server/target/surefire-reports/TEST-com.nexachat.feed.FeedImageUploadBudgetTest.xml
+            cp "$report" /tmp/feed-image-budget/before.xml
+          python - <<'PY'
+          import xml.etree.ElementTree as ET
+          root = ET.parse('/tmp/feed-image-budget/before.xml').getroot()
+          assert root.attrib['tests'] == '1' and root.attrib['failures'] == '1' and root.attrib['errors'] == '0'
+          case = root.find('testcase')
+          assert case is not None and case.attrib['name'] == 'largeStillImageUsesBoundedStreamAndPreservesBytes'
+          failure = case.find('failure')
+          assert failure is not None
+          assert failure.attrib.get('type', '') in ('java.lang.AssertionError', 'org.opentest4j.AssertionFailedError')
+          assert 'feed upload full-array budget' in (failure.text or '') + failure.attrib.get('message', '')
+          output = case.findtext('system-out', '')
+          assert 'FEED_IMAGE_BUDGET getBytesCalls=1 materializedBytes=26214400 streamBytes=0 maxRequested=0 streamsClosed=0' in output, output
+          print('BEFORE: one service call materialised a full 25 MiB image array.')
+          PY
+          else
+            mvn -B -f server/pom.xml -Dtest=FeedImageUploadBudgetTest,FeedImageServiceTest,FeedControllerTest,LocalStorageServiceTest,StillImageStorageTest,MultipartTempDirectoryTest,UploadAdmissionTest,StorageMetricsAspectTest,MagicBytesTest test
+            cp server/target/surefire-reports/TEST-com.nexachat.feed.FeedImageUploadBudgetTest.xml /tmp/feed-image-budget/after.xml
+            cp server/target/surefire-reports/TEST-com.nexachat.attachment.StillImageStorageTest.xml /tmp/feed-image-budget/storage.xml
+          fi
+      - name: Upload scoped regression reports
+        if: always()
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
+        with:
+          name: feed-image-budget
+          path: /tmp/feed-image-budget/*.xml
+          if-no-files-found: error
+          retention-days: 7
