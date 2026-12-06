@@ -2,6 +2,12 @@ name: Desktop Release
 
 on:
   workflow_dispatch:
+  pull_request:
+    paths:
+      - '.github/workflows/desktop-release.yml'
+      - 'desktop/package.json'
+      - 'tools/release/verify_release_assets.py'
+      - 'tools/release/test_verify_release_assets.py'
   push:
     tags:
       - 'desktop-v*.*.*'
@@ -22,12 +28,15 @@ jobs:
       matrix:
         include:
           - os: macos-latest
+            platform: mac
             script: dist:mac
             artifact_name: nexachat-desktop-macos
           - os: windows-latest
+            platform: win
             script: dist:win
             artifact_name: nexachat-desktop-windows
           - os: ubuntu-latest
+            platform: linux
             script: dist:linux
             artifact_name: nexachat-desktop-linux
     runs-on: ${{ matrix.os }}
@@ -76,6 +85,14 @@ jobs:
             cp "$f" "$RUNNER_TEMP/desktop-assets/"
           done
           ls -la "$RUNNER_TEMP/desktop-assets/"
+      - name: Verify platform installer contract before upload
+        shell: bash
+        env:
+          DESKTOP_VERSION: ${{ steps.version.outputs.version }}
+          DESKTOP_PLATFORM: ${{ matrix.platform }}
+        run: |
+          python tools/release/verify_release_assets.py desktop-platform \
+            "v$DESKTOP_VERSION" "$RUNNER_TEMP/desktop-assets" "$DESKTOP_PLATFORM"
       - name: Upload desktop artifact
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9 # v7.0.2
         with:

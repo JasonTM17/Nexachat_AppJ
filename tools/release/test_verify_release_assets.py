@@ -72,7 +72,7 @@ class DesktopInstallerTest(unittest.TestCase):
             ("macos", "NexaChat-1.2.49-mac-arm64.zip"),
             ("macos", "NexaChat-1.2.49-mac-x64.zip"),
             ("windows", "NexaChat-1.2.49-win-x64.exe"),
-            ("linux", "NexaChat-1.2.49-linux-x64.AppImage"),
+            ("linux", "NexaChat-1.2.49-linux-x86_64.AppImage"),
         ):
             path = self.downloads / f"nexachat-desktop-{platform}" / filename
             path.parent.mkdir(parents=True, exist_ok=True)
@@ -88,6 +88,25 @@ class DesktopInstallerTest(unittest.TestCase):
             {path.name: path.read_bytes() for path in output.iterdir()},
             {path.name: path.read_bytes() for path in self.installers},
         )
+
+    def test_appimage_uses_actual_builder_arch_name(self) -> None:
+        self.installers[-1].rename(self.installers[-1].with_name("NexaChat-1.2.49-linux-x64.AppImage"))
+        with self.assertRaisesRegex(ValueError, r"Missing desktop installers.*linux-x86_64\.AppImage"):
+            verifier.verify_desktop_installers(self.downloads, TAG)
+
+    def test_platform_gate_accepts_actual_linux_artifact(self) -> None:
+        directory = self.installers[-1].parent
+        self.assertEqual(verifier.main(["desktop-platform", TAG, str(directory), "linux"]), 0)
+        self.assertEqual(verifier.verify_desktop_installers(directory, TAG, "linux"), [self.installers[-1]])
+
+    def test_platform_gate_requires_all_mac_variants(self) -> None:
+        self.installers[3].unlink()
+        with self.assertRaisesRegex(ValueError, r"Missing desktop installers.*mac-x64\.zip"):
+            verifier.verify_desktop_installers(self.installers[0].parent, TAG, "mac")
+
+    def test_platform_gate_rejects_foreign_installer(self) -> None:
+        with self.assertRaisesRegex(ValueError, "Unexpected installer"):
+            verifier.verify_desktop_installers(self.downloads, TAG, "linux")
 
     def test_mismatched_version_is_rejected_even_with_current_installers(self) -> None:
         stale = self.installers[4].with_name("NexaChat-1.2.4-win-x64.exe")
