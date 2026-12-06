@@ -72,3 +72,27 @@ test('BrowserWindow and preload enforce Electron security hardening flags and pa
   assert.ok(PKG_JSON.build.files.includes('offline.css'));
   assert.ok(PKG_JSON.build.files.includes('offline.js'));
 });
+
+test('all local main-process JavaScript imports are included in the desktop package', () => {
+  for (const [, localPath] of MAIN_JS.matchAll(/\brequire\(['"]\.\/([^'"]+)['"]\)/g)) {
+    const fileName = localPath.endsWith('.js') ? localPath : `${localPath}.js`;
+    assert.ok(PKG_JSON.build.files.includes(fileName), `${fileName} is required by main.js but missing from build.files`);
+  }
+});
+
+test('URL policies retain distinct override, navigation, and external-link rules', () => {
+  const env = { NEXACHAT_DESKTOP_ORIGIN: '  http://localhost:8080/other  ' };
+  assert.equal(resolveStartUrl(env), 'http://localhost:8080/social/');
+  assert.equal(isAllowedOrigin('  http://localhost:8080/social/  ', env), true);
+  assert.equal(isAllowedOrigin('http://localhost:8081/social/', env), false);
+  assert.equal(sanitizeExternalUrl('http://localhost:8080/social/'), null);
+  assert.equal(sanitizeExternalUrl('  https://example.org/path  '), 'https://example.org/path');
+  for (const input of [null, undefined, '', 'not a URL', 'https://user:pass@nexachat.io.vn/']) {
+    assert.equal(isAllowedOrigin(input, env), false);
+    assert.equal(sanitizeExternalUrl(input), null);
+  }
+  const malformed = { toString() { throw new Error('invalid URL value'); } };
+  assert.equal(resolveStartUrl({ NEXACHAT_DESKTOP_ORIGIN: malformed }), `${DEFAULT_START_ORIGIN}/social/`);
+  assert.equal(isAllowedOrigin(malformed, env), false);
+  assert.equal(sanitizeExternalUrl(malformed), null);
+});

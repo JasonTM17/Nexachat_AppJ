@@ -13,20 +13,25 @@ const ALLOWED_PERMISSIONS = new Set([
   'clipboard-sanitized-write',
 ]);
 
-function normalizeOrigin(candidate) {
+function parseUrl(candidate) {
   try {
-    const parsed = new URL(String(candidate || '').trim());
-    if (parsed.protocol === 'https:') {
-      return parsed.origin;
-    }
-    if (
-      parsed.protocol === 'http:'
-      && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
-    ) {
-      return parsed.origin;
-    }
+    return new URL(String(candidate || '').trim());
   } catch {
     return null;
+  }
+}
+
+function normalizeOrigin(candidate) {
+  const parsed = parseUrl(candidate);
+  if (!parsed) return null;
+  if (parsed.protocol === 'https:') {
+    return parsed.origin;
+  }
+  if (
+    parsed.protocol === 'http:'
+    && (parsed.hostname === '127.0.0.1' || parsed.hostname === 'localhost')
+  ) {
+    return parsed.origin;
   }
   return null;
 }
@@ -47,11 +52,9 @@ function resolveStartUrl(env = process.env) {
 }
 
 function isAllowedOrigin(targetUrl, env = process.env) {
+  const parsed = parseUrl(targetUrl);
+  if (!parsed || parsed.username || parsed.password) return false;
   try {
-    const parsed = new URL(String(targetUrl || '').trim());
-    if (parsed.username || parsed.password) {
-      return false;
-    }
     return getAllowedOrigins(env).has(parsed.origin);
   } catch {
     return false;
@@ -66,18 +69,11 @@ function isAllowedPermission(permission, originUrl, env = process.env) {
 }
 
 function sanitizeExternalUrl(targetUrl) {
-  try {
-    const parsed = new URL(String(targetUrl || '').trim());
-    if (parsed.protocol !== 'https:') {
-      return null;
-    }
-    if (parsed.username || parsed.password) {
-      return null;
-    }
-    return parsed.toString();
-  } catch {
+  const parsed = parseUrl(targetUrl);
+  if (!parsed || parsed.protocol !== 'https:' || parsed.username || parsed.password) {
     return null;
   }
+  return parsed.toString();
 }
 
 function parseUnreadCount(value) {
