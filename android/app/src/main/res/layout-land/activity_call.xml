@@ -60,9 +60,13 @@
                     android:background="@drawable/bg_call_avatar"
                     android:gravity="center"
                     android:importantForAccessibility="no"
+                    android:padding="6dp"
                     android:textAppearance="?attr/textAppearanceHeadlineMedium"
                     android:textColor="@color/call_avatar_foreground"
-                    android:textStyle="bold" />
+                    android:textStyle="bold"
+                    app:autoSizeMaxTextSize="28sp"
+                    app:autoSizeMinTextSize="14sp"
+                    app:autoSizeTextType="uniform" />
             </FrameLayout>
 
             <TextView

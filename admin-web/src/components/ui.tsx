@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useLayoutEffect, useRef, useState, type ReactNode, type RefObject } from 'react';
 import { ApiException } from '../api';
 import { useI18n } from '../i18n';
 import { timeLocale } from '../lib/locale';
@@ -292,6 +292,10 @@ export function ConfirmDialog({
     }
     onConfirm(reason);
   };
+  const titleId = useId();
+  const descId = useId();
+  const reasonId = useId();
+  const reasonErrorId = useId();
   useModalLayer(
     () => {
       if (!busyRef.current) onCancel();
@@ -305,20 +309,21 @@ export function ConfirmDialog({
         className="dialog"
         role="alertdialog"
         aria-modal="true"
-        aria-label={title}
+        aria-labelledby={titleId}
+        aria-describedby={children ? descId : undefined}
         aria-busy={busy || undefined}
         tabIndex={-1}
         ref={dialogRef}
       >
-        <h3>{title}</h3>
-        {children}
+        <h2 id={titleId}>{title}</h2>
+        {children && <div id={descId}>{children}</div>}
         {(requireReason || allowReason) && (
           <div className="field">
-            <label htmlFor="confirm-reason">
+            <label htmlFor={reasonId}>
               {t('common.reason')}{requireReason ? ' *' : ''}
             </label>
             <textarea
-              id="confirm-reason"
+              id={reasonId}
               className="textarea"
               rows={2}
               ref={reasonRef}
@@ -326,11 +331,11 @@ export function ConfirmDialog({
               required={requireReason}
               disabled={busy}
               aria-invalid={reasonError || undefined}
-              aria-describedby={reasonError ? 'confirm-reason-error' : undefined}
+              aria-describedby={reasonError ? reasonErrorId : undefined}
               onInput={() => reasonError && setReasonError(false)}
             />
             {reasonError && (
-              <div className="form-error" id="confirm-reason-error" role="alert">
+              <div className="form-error" id={reasonErrorId} role="alert">
                 {t('common.reason.required')}
               </div>
             )}
@@ -488,7 +493,7 @@ export function truncateJson(value: string, max = 80): string {
 }
 
 export function fmtBytes(bytes: number): string {
-  if (bytes < 1024) return `${bytes} B`;
+  if (bytes < 1024) return `${fmtNum(bytes)} B`;
   const units = ['KB', 'MB', 'GB', 'TB'];
   let v = bytes;
   let i = -1;
@@ -496,5 +501,9 @@ export function fmtBytes(bytes: number): string {
     v /= 1024;
     i++;
   } while (v >= 1024 && i < units.length - 1);
-  return `${v.toFixed(1)} ${units[i]}`;
+  const formatted = new Intl.NumberFormat(timeLocale(), {
+    minimumFractionDigits: 1,
+    maximumFractionDigits: 1,
+  }).format(v);
+  return `${formatted} ${units[i]}`;
 }

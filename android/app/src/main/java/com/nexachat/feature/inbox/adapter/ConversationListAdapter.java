@@ -243,7 +243,8 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                     if (label == null) continue;
                     Chip chip = new Chip(itemView.getContext());
                     chip.setText(label.getName());
-                    chip.setTextColor(android.graphics.Color.WHITE);
+                    chip.setTextColor(androidx.core.content.ContextCompat.getColor(
+                            itemView.getContext(), R.color.brand_on_fill));
                     chip.setChipBackgroundColor(android.content.res.ColorStateList.valueOf(
                             label.getColor().getBackgroundColor()));
                     chip.setClickable(false);

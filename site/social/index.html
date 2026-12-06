@@ -61,7 +61,7 @@
           <span data-i18n="navMessages">Tin nhắn</span>
           <span class="nav-unread-badge" id="chat-unread-badge" hidden>0</span>
         </button>
-        <button class="header-nav-tab" id="nav-tab-shorts" type="button" data-i18n="navShorts">Video ngắn</button>
+        <button class="header-nav-tab" id="nav-tab-shorts" type="button" aria-haspopup="dialog" data-i18n="navShorts">Video ngắn</button>
       </nav>
 
       <nav class="header-actions" aria-label="Cài đặt / Settings">
@@ -421,10 +421,10 @@
         <aside class="chat-inbox-pane" id="chat-inbox-pane" aria-label="Danh sách cuộc trò chuyện / Conversations">
           <div class="chat-inbox-header">
             <div class="chat-inbox-title-row">
-              <h2 class="chat-inbox-heading" data-i18n="chatInboxHeading">Tin nhắn</h2>
+              <h1 class="chat-inbox-heading" data-i18n="chatInboxHeading">Tin nhắn</h1>
               <span class="chat-sync-pill" id="chat-sync-status" data-sync-state="connecting">Đang kết nối…</span>
             </div>
-            <button class="button button-secondary chat-new-btn" id="chat-new-btn" type="button" data-i18n="chatNewChat">Nhắn mới</button>
+            <button class="button button-secondary chat-new-btn" id="chat-new-btn" type="button" aria-controls="chat-new-panel" aria-expanded="false" data-i18n="chatNewChat">Nhắn mới</button>
           </div>
 
           <div class="chat-inbox-controls">
@@ -482,7 +482,8 @@
             <p class="status-message chat-attachment-status" id="chat-attachment-status" role="status" aria-live="polite" aria-atomic="true"></p>
 
             <form class="chat-composer-form" id="chat-composer-form">
-              <textarea class="text-input chat-message-input" id="chat-message-input" rows="1" maxlength="10000" placeholder="Nhập tin nhắn…"></textarea>
+              <label class="sr-only" for="chat-message-input" data-i18n="chatComposerLabel">Nhập tin nhắn</label>
+              <textarea class="text-input chat-message-input" id="chat-message-input" rows="1" maxlength="10000" placeholder="Nhập tin nhắn…" aria-label="Nhập tin nhắn"></textarea>
               <label class="button button-secondary chat-attach-label" for="chat-file-input" data-i18n="chatAttach">Đính kèm</label>
               <input class="chat-file-input-hidden" id="chat-file-input" type="file" aria-describedby="chat-attachment-status">
               <button class="button button-primary chat-send-btn" id="chat-send-btn" type="submit" data-i18n="chatSend">Gửi</button>

@@ -5,7 +5,7 @@ import {
   type UserDetail,
   type UserSummary,
 } from '../api';
-import { useI18n, type StringKey } from '../i18n';
+import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { useSession } from '../auth';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
 import {
@@ -17,6 +17,7 @@ import {
   Loading,
   Pager,
   Toast,
+  fmtNum,
   fmtTime,
   useApiErrorMessage,
   useToast,
@@ -51,6 +52,8 @@ export default function UsersPage() {
   const [busy, setBusy] = useState(false);
   const [showDeleted, setShowDeleted] = useState(false);
   const [deleted, setDeleted] = useState<UserSummary[] | null>(null);
+  const [deletedBusy, setDeletedBusy] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [actionError, setActionError] = useState<unknown>(null);
   const [loadError, setLoadError] = useState<unknown>(null);
   const [detailBusy, setDetailBusy] = useState<string | null>(null);
@@ -74,7 +77,9 @@ export default function UsersPage() {
 
   const load = useCallback(() => {
     setFailed(false);
+    setRefreshing(true);
     latest(api<Page<UserSummary>>(`/api/v1/admin/users?${params}`), (res, err) => {
+      setRefreshing(false);
       if (!res) {
         setLoadError(err);
         setFailed(true);
@@ -173,12 +178,15 @@ export default function UsersPage() {
       setShowDeleted(false);
       return;
     }
+    if (deletedBusy) return;
+    setDeletedBusy(true);
     api<UserSummary[]>('/api/v1/admin/users/deleted?limit=50')
       .then((rows) => {
         setDeleted(rows);
         setShowDeleted(true);
       })
-      .catch((err) => setActionError(err));
+      .catch((err) => setActionError(err))
+      .finally(() => setDeletedBusy(false));
   };
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
@@ -228,13 +236,13 @@ export default function UsersPage() {
             }}
           >
             <option value="">{t('common.all')}</option>
-            <option value="USER">USER</option>
-            <option value="MODERATOR">MODERATOR</option>
-            <option value="ADMIN">ADMIN</option>
+            <option value="USER">{labelFromMap(ROLE_KEYS, 'USER', t)}</option>
+            <option value="MODERATOR">{labelFromMap(ROLE_KEYS, 'MODERATOR', t)}</option>
+            <option value="ADMIN">{labelFromMap(ROLE_KEYS, 'ADMIN', t)}</option>
           </select>
         </label>
-        <button className="btn ghost" onClick={toggleDeleted} aria-pressed={showDeleted}>
-          {t('users.deleted')}
+        <button className="btn ghost" onClick={toggleDeleted} disabled={deletedBusy} aria-pressed={showDeleted}>
+          {deletedBusy ? t('common.loading') : t('users.deleted')}
         </button>
       </div>
 
@@ -297,7 +305,7 @@ export default function UsersPage() {
         />
       ) : (
         <>
-          <div className="table-wrap">
+          <div className="table-wrap" aria-busy={refreshing || undefined}>
             <table>
               <thead>
                 <tr>
@@ -327,7 +335,7 @@ export default function UsersPage() {
                       <div>{u.displayName ?? '—'}</div>
                       <div className="muted mono">{u.phone ?? '—'}</div>
                       {detailBusy === u.id && (
-                        <div className="muted" style={{ fontSize: 12 }}>
+                        <div className="muted meta-copy">
                           {t('common.loading')}
                         </div>
                       )}
@@ -338,7 +346,7 @@ export default function UsersPage() {
                       )}
                     </td>
                     <td className="col-lo">
-                      <Chip>{u.role}</Chip>
+                      <Chip>{labelFromMap(ROLE_KEYS, u.role, t)}</Chip>
                     </td>
                     <td>
                       <Chip
@@ -405,7 +413,7 @@ export default function UsersPage() {
               {isAdmin && (
                 <>
                   <select
-                    className="select"
+                    className="select sm"
                     style={{ width: 'auto' }}
                     aria-label={t('users.action.role')}
                     value=""
@@ -418,7 +426,7 @@ export default function UsersPage() {
                     {['USER', 'MODERATOR', 'ADMIN']
                       .filter((r) => r !== selected.user.role)
                       .map((r) => (
-                        <option key={r} value={r}>{r}</option>
+                        <option key={r} value={r}>{labelFromMap(ROLE_KEYS, r, t)}</option>
                       ))}
                   </select>
                 </>
@@ -437,7 +445,7 @@ export default function UsersPage() {
               <Chip tone={selected.user.suspendedAt ? 'high' : selected.user.deletedAt ? 'low' : 'success'}>
                 {t(statusOf(selected.user))}
               </Chip>{' '}
-              <Chip>{selected.user.role}</Chip>
+              <Chip>{labelFromMap(ROLE_KEYS, selected.user.role, t)}</Chip>
             </div>
             {selected.user.suspendedReason && (
               <div className="snippet">{selected.user.suspendedReason}</div>
@@ -449,19 +457,19 @@ export default function UsersPage() {
               <tbody>
                 <tr className="plain">
                   <td className="muted">{t('users.detail.sessions')}</td>
-                  <td>{selected.sessionCount}</td>
+                  <td>{fmtNum(selected.sessionCount)}</td>
                 </tr>
                 <tr className="plain">
                   <td className="muted">{t('users.detail.devices')}</td>
-                  <td>{selected.deviceCount}</td>
+                  <td>{fmtNum(selected.deviceCount)}</td>
                 </tr>
                 <tr className="plain">
                   <td className="muted">{t('users.detail.conversations')}</td>
-                  <td>{selected.conversationCount}</td>
+                  <td>{fmtNum(selected.conversationCount)}</td>
                 </tr>
                 <tr className="plain">
                   <td className="muted">{t('users.detail.alerts')}</td>
-                  <td>{selected.alertCount}</td>
+                  <td>{fmtNum(selected.alertCount)}</td>
                 </tr>
                 {/* Joined/Last seen are dropped from the table on narrow
                     screens; the drawer must still carry them. */}
@@ -491,7 +499,7 @@ export default function UsersPage() {
                   ? t('users.action.revoke')
                   : action.kind === 'warn'
                     ? t('users.action.warn')
-                    : t('users.action.role.to', { role: action.role })
+                    : t('users.action.role.to', { role: labelFromMap(ROLE_KEYS, action.role, t) })
           }
           requireReason={action.kind !== 'revoke' && action.kind !== 'unsuspend'}
           confirmDanger={
@@ -502,7 +510,14 @@ export default function UsersPage() {
           busy={busy}
           onConfirm={(reason) => void runAction(reason)}
           onCancel={() => setAction(null)}
-        />
+        >
+          {selected && (
+            <p className="muted meta-copy">
+              {selected.user.displayName ?? selected.user.phone ?? selected.user.id}
+              {selected.user.phone && selected.user.displayName ? ` · ${selected.user.phone}` : ''}
+            </p>
+          )}
+        </ConfirmDialog>
       )}
     </>
   );

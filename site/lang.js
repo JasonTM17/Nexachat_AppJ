@@ -1,4 +1,5 @@
 const STORAGE_KEY = 'nexachat-lang';
+const SOCIAL_STORAGE_KEY = 'social.language';
 const LANGUAGES = new Set(['vi', 'en']);
 
 export function languageFromHash(hash) {
@@ -12,7 +13,10 @@ export function preferredLanguage(stored, hasPane) {
 
 function readStored() {
   try {
-    return localStorage.getItem(STORAGE_KEY);
+    const primary = localStorage.getItem(STORAGE_KEY);
+    if (LANGUAGES.has(primary)) return primary;
+    const shared = localStorage.getItem(SOCIAL_STORAGE_KEY);
+    return LANGUAGES.has(shared) ? shared : null;
   } catch {
     return null;
   }
@@ -21,6 +25,7 @@ function readStored() {
 function store(language) {
   try {
     localStorage.setItem(STORAGE_KEY, language);
+    localStorage.setItem(SOCIAL_STORAGE_KEY, language);
   } catch {
     // Storage can be unavailable in private browsing; the page still works.
   }
@@ -30,22 +35,55 @@ function paneFor(language) {
   return typeof document === 'undefined' ? null : document.getElementById('lang-' + language);
 }
 
+function applyDocumentLanguage(language) {
+  if (typeof document === 'undefined' || !document.documentElement) return;
+  const resolved = language === 'en' ? 'en' : 'vi';
+  document.documentElement.dataset.lang = resolved;
+  document.documentElement.lang = resolved;
+}
+
+function resolveActiveLanguage() {
+  const fromHash = languageFromHash(location.hash);
+  if (fromHash) return fromHash;
+  const hashId = location.hash ? location.hash.slice(1) : '';
+  if (hashId) {
+    const target = document.getElementById(hashId);
+    if (target && paneFor('en')?.contains(target)) return 'en';
+  }
+  const stored = readStored();
+  if (LANGUAGES.has(stored)) return stored;
+  return 'vi';
+}
+
 if (typeof document !== 'undefined') {
   const fromHash = languageFromHash(location.hash);
   if (fromHash) {
     store(fromHash);
+    applyDocumentLanguage(fromHash);
   } else {
-    const stored = preferredLanguage(readStored(), (language) => Boolean(paneFor(language)));
-    const pane = stored && paneFor(stored);
+    const stored = readStored();
+    const preferred = preferredLanguage(stored, (language) => Boolean(paneFor(language)));
+    const pane = preferred && paneFor(preferred);
     if (pane) {
-      history.replaceState(null, '', '#lang-' + stored);
-      pane.scrollIntoView();
+      history.replaceState(null, '', '#lang-' + preferred);
+      applyDocumentLanguage(preferred);
+    } else {
+      applyDocumentLanguage(resolveActiveLanguage());
     }
   }
+
+  window.addEventListener('hashchange', () => {
+    const next = resolveActiveLanguage();
+    if (languageFromHash(location.hash)) store(next);
+    applyDocumentLanguage(next);
+  });
 
   document.addEventListener('click', (event) => {
     const link = event.target?.closest?.('a[href$="#lang-vi"], a[href$="#lang-en"]');
     const language = link && languageFromHash(link.getAttribute('href'));
-    if (language) store(language);
+    if (language) {
+      store(language);
+      applyDocumentLanguage(language);
+    }
   });
 }

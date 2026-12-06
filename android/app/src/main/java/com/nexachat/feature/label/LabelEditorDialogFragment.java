@@ -104,15 +104,17 @@ public final class LabelEditorDialogFragment extends DialogFragment {
         colorGroup.setSingleLine(false);
         colorGroup.setChipSpacingHorizontal(dimenPx(R.dimen.space_sm));
         colorGroup.setChipSpacingVertical(dimenPx(R.dimen.space_sm));
+        int onFillColor = androidx.core.content.ContextCompat.getColor(
+                requireContext(), R.color.brand_on_fill);
         for (LabelColor color : LabelColor.values()) {
             Chip chip = new Chip(requireContext());
             chip.setId(View.generateViewId());
             chip.setCheckable(true);
             chip.setCheckedIconVisible(true);
-            chip.setCheckedIconTint(ColorStateList.valueOf(Color.WHITE));
+            chip.setCheckedIconTint(ColorStateList.valueOf(onFillColor));
             chip.setChipCornerRadius(getResources().getDimension(R.dimen.corner_sm));
             chip.setText(LabelText.colorName(color));
-            chip.setTextColor(Color.WHITE);
+            chip.setTextColor(onFillColor);
             chip.setChipBackgroundColor(ColorStateList.valueOf(color.getBackgroundColor()));
             chip.setMinHeight(dimenPx(R.dimen.row_min_height_dialog));
             chip.setTag(color);

@@ -1,6 +1,6 @@
 import { useCallback, useEffect, useMemo, useState } from 'react';
 import { api, type AuditEntry, type Page } from '../api';
-import { useI18n } from '../i18n';
+import { ROLE_KEYS, labelFromMap, useI18n } from '../i18n';
 import { useDebouncedValue, useLatestRequest } from '../lib/async';
 import { Chip, Empty, ErrorBlock, Loading, Pager, fmtTime, truncateJson } from '../components/ui';
 
@@ -19,11 +19,14 @@ export default function AuditPage() {
   const [page, setPage] = useState(0);
   const [data, setData] = useState<Page<AuditEntry> | null>(null);
   const [failed, setFailed] = useState(false);
+  const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
   const actorInput = useDebouncedValue(actor, SEARCH_DEBOUNCE_MS);
   const actionInput = useDebouncedValue(action, SEARCH_DEBOUNCE_MS);
   const targetInput = useDebouncedValue(target, SEARCH_DEBOUNCE_MS);
   const latest = useLatestRequest();
+  const actorTrimmed = actor.trim();
+  const actorInvalid = actorTrimmed.length > 0 && !UUID_RE.test(actorTrimmed);
   const actorApplied = UUID_RE.test(actorInput.trim());
 
   const params = useMemo(() => {
@@ -39,7 +42,9 @@ export default function AuditPage() {
 
   const load = useCallback(() => {
     setFailed(false);
+    setRefreshing(true);
     latest(api<Page<AuditEntry>>(`/api/v1/admin/audit?${params}`), (data, err) => {
+      setRefreshing(false);
       if (data) {
         setData(data);
         setLoadError(null);
@@ -65,13 +70,19 @@ export default function AuditPage() {
             className="input mono"
             placeholder={t('audit.filter.actor')}
             aria-label={t('audit.filter.actor')}
-            aria-describedby="audit-actor-hint"
+            aria-invalid={actorInvalid || undefined}
+            aria-describedby={actorInvalid ? 'audit-actor-invalid audit-actor-hint' : 'audit-actor-hint'}
             value={actor}
             onChange={(e) => {
               setActor(e.target.value);
               setPage(0);
             }}
           />
+          {actorInvalid && (
+            <span className="form-error" id="audit-actor-invalid" role="alert">
+              {t('audit.filter.actorInvalid')}
+            </span>
+          )}
           <span className="filter-field-hint" id="audit-actor-hint">
             {t('audit.filter.actorHint')}
           </span>
@@ -125,7 +136,7 @@ export default function AuditPage() {
         />
       ) : (
         <>
-          <div className="table-wrap responsive-cards">
+          <div className="table-wrap responsive-cards" aria-busy={refreshing || undefined}>
             <table>
               <thead>
                 <tr>
@@ -143,7 +154,7 @@ export default function AuditPage() {
                     <td data-label={t('audit.col.time')} className="col-time">{fmtTime(e.createdAt)}</td>
                     <td data-label={t('audit.col.actor')} className="col-lo">
                       <div className="mono micro-copy">{e.actorId}</div>
-                      <Chip>{e.actorRole}</Chip>
+                      <Chip>{labelFromMap(ROLE_KEYS, e.actorRole, t)}</Chip>
                     </td>
                     <td data-label={t('audit.col.action')}>
                       <Chip tone={e.action.endsWith('_DENIED') ? 'high' : undefined}>

@@ -1,6 +1,13 @@
 import { useCallback, useEffect, useState } from 'react';
 import { api, type AlertRule } from '../api';
-import { ALERT_CATEGORY_KEYS, useI18n, type StringKey } from '../i18n';
+import {
+  ALERT_CATEGORY_KEYS,
+  RULE_TYPE_KEYS,
+  SEVERITY_KEYS,
+  labelFromMap,
+  useI18n,
+  type StringKey,
+} from '../i18n';
 import { useLatestRequest } from '../lib/async';
 import { Chip, ConfirmDialog, Empty, ErrorBlock, Loading, Toast, useApiErrorMessage, useToast } from '../components/ui';
 import { useSession } from '../auth';
@@ -251,7 +258,7 @@ export default function RulesPage() {
                 onChange={(e) => setForm({ ...form, severity: e.target.value })}
               >
                 {SEVERITIES.map((s) => (
-                  <option key={s}>{s}</option>
+                  <option key={s} value={s}>{labelFromMap(SEVERITY_KEYS, s, t)}</option>
                 ))}
               </select>
             </div>
@@ -264,7 +271,7 @@ export default function RulesPage() {
                 onChange={(e) => setForm({ ...form, patternType: e.target.value })}
               >
                 {TYPES.map((tp) => (
-                  <option key={tp}>{tp}</option>
+                  <option key={tp} value={tp}>{labelFromMap(RULE_TYPE_KEYS, tp, t)}</option>
                 ))}
               </select>
             </div>
@@ -338,14 +345,14 @@ export default function RulesPage() {
                         onChange={(e) => changeSeverity(r, e.target.value)}
                       >
                         {SEVERITIES.map((s) => (
-                          <option key={s}>{s}</option>
+                          <option key={s} value={s}>{labelFromMap(SEVERITY_KEYS, s, t)}</option>
                         ))}
                       </select>
                     ) : (
-                      <Chip tone={r.severity.toLowerCase()}>{r.severity}</Chip>
+                      <Chip tone={r.severity.toLowerCase()}>{labelFromMap(SEVERITY_KEYS, r.severity, t)}</Chip>
                     )}
                   </td>
-                  <td data-label={t('rules.col.type')} className="col-lo">{r.patternType}</td>
+                  <td data-label={t('rules.col.type')} className="col-lo">{labelFromMap(RULE_TYPE_KEYS, r.patternType, t)}</td>
                   <td data-label={t('rules.col.pattern')} className="mono truncate col-lo" title={r.pattern ?? undefined}>
                     {r.pattern ?? '—'}
                   </td>
@@ -377,8 +384,8 @@ export default function RulesPage() {
         </div>
       )}
 
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>{t('rules.test')}</h3>
+      <section className="card" aria-labelledby="rules-test-title">
+        <h2 id="rules-test-title" style={{ marginTop: 0, fontSize: '1rem' }}>{t('rules.test')}</h2>
         <div className="filters">
           <select
             className="select"
@@ -387,7 +394,7 @@ export default function RulesPage() {
             onChange={(e) => setTestType(e.target.value)}
           >
             {TYPES.map((tp) => (
-              <option key={tp}>{tp}</option>
+              <option key={tp} value={tp}>{labelFromMap(RULE_TYPE_KEYS, tp, t)}</option>
             ))}
           </select>
           {testType !== 'CARD' && (
@@ -434,14 +441,14 @@ export default function RulesPage() {
             {testResult.matches.map((m, i) => (
               <div className="snippet" key={i}>
                 {m.snippet}
-                <div className="muted" style={{ fontSize: 11 }}>
+                <div className="muted micro-copy">
                   {t('rules.test.hit', { offset: m.offset, length: m.length })}
                 </div>
               </div>
             ))}
           </div>
         )}
-      </div>
+      </section>
 
       {confirmDelete && (
         <ConfirmDialog

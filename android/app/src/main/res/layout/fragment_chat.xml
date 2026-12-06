@@ -36,7 +36,7 @@
         android:id="@+id/chatHeaderAvatarHit"
         android:layout_width="@dimen/min_touch_target"
         android:layout_height="@dimen/min_touch_target"
-        android:layout_marginStart="42dp"
+        android:layout_marginStart="@dimen/min_touch_target"
         app:layout_constraintBottom_toBottomOf="@id/chatToolbar"
         app:layout_constraintStart_toStartOf="@id/chatToolbar"
         app:layout_constraintTop_toTopOf="@id/chatToolbar">
@@ -285,6 +285,7 @@
             android:layout_height="wrap_content"
             android:layout_marginEnd="@dimen/space_sm"
             android:layout_weight="1"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
             android:textColor="?attr/colorOnErrorContainer" />
 
         <com.google.android.material.button.MaterialButton
@@ -314,6 +315,7 @@
         android:orientation="vertical"
         android:paddingHorizontal="@dimen/space_md"
         android:paddingVertical="@dimen/space_xs"
+        android:textColor="?attr/colorOnErrorContainer"
         android:visibility="gone"
         app:layout_constraintBottom_toTopOf="@id/keysetNotice"
         app:layout_constraintEnd_toEndOf="parent"

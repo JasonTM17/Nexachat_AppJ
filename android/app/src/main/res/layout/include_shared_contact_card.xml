@@ -20,7 +20,10 @@
             android:gravity="center"
             android:importantForAccessibility="no"
             android:textAppearance="?attr/textAppearanceTitleMedium"
-            android:textStyle="bold" />
+            android:textStyle="bold"
+            app:autoSizeMaxTextSize="16sp"
+            app:autoSizeMinTextSize="10sp"
+            app:autoSizeTextType="uniform" />
 
         <LinearLayout
             android:layout_width="0dp"

@@ -34,13 +34,16 @@ export function serviceStatus(status: string): { tone: string; key: StringKey } 
   return { tone: 'critical', key: 'system.unknown' };
 }
 
-function fmtUptime(seconds: number): string {
+function fmtUptime(
+  seconds: number,
+  t: (key: StringKey, vars?: Record<string, string | number>) => string,
+): string {
   const d = Math.floor(seconds / 86400);
   const h = Math.floor((seconds % 86400) / 3600);
   const m = Math.floor((seconds % 3600) / 60);
-  if (d > 0) return `${d}d ${h}h`;
-  if (h > 0) return `${h}h ${m}m`;
-  return `${m}m`;
+  if (d > 0) return t('system.uptime.daysHours', { d, h });
+  if (h > 0) return t('system.uptime.hoursMinutes', { h, m });
+  return t('system.uptime.minutes', { m });
 }
 
 function fmtMetric(value: number): string {
@@ -129,13 +132,13 @@ function RagStatsSection() {
     : null;
 
   return (
-    <div className="card rag-panel" aria-labelledby="rag-panel-title">
+    <section className="card rag-panel" aria-labelledby="rag-panel-title">
       <div className="rag-panel-head">
         <div>
-          <h3 id="rag-panel-title">{t('rag.title')}</h3>
+          <h2 id="rag-panel-title">{t('rag.title')}</h2>
           <div className="sub muted">{t('rag.sinceRestart')}</div>
           {updatedAt && (
-            <div className="muted" style={{ fontSize: 12 }}>
+            <div className="muted meta-copy">
               {t('common.updatedAt', { time: fmtClock(updatedAt) })}
             </div>
           )}
@@ -158,7 +161,7 @@ function RagStatsSection() {
           <div className="rag-grid">
             {groups.map((group) => (
               <section key={group.title}>
-                <h4>{t(group.title)}</h4>
+                <h3>{t(group.title)}</h3>
                 <dl>
                   {group.rows.map((row) => (
                     <div className="rag-stat" key={row.label}>
@@ -178,7 +181,7 @@ function RagStatsSection() {
           </div>
         </>
       )}
-    </div>
+    </section>
   );
 }
 
@@ -270,18 +273,18 @@ export default function SystemPage() {
         </div>
         <div className="card kpi">
           <div className="label">{t('system.uptime')}</div>
-          <div className="value">{fmtUptime(health.uptimeSeconds)}</div>
+          <div className="value">{fmtUptime(health.uptimeSeconds, t)}</div>
         </div>
       </div>
       <RagStatsSection />
-      <div className="card">
-        <h3 style={{ marginTop: 0 }}>{t('system.services')}</h3>
+      <section className="card" aria-labelledby="system-services-title">
+        <h2 id="system-services-title" style={{ marginTop: 0, fontSize: '1rem' }}>{t('system.services')}</h2>
         <div className="status-grid">
           {health.services.map((svc) => (
             <div className="card status-item" key={svc.name}>
               <div>
                 <div style={{ fontWeight: 600 }}>{svc.name}</div>
-                {svc.detail && <div className="muted" style={{ fontSize: 12 }}>{svc.detail}</div>}
+                {svc.detail && <div className="muted meta-copy">{svc.detail}</div>}
               </div>
               <Chip tone={serviceStatus(svc.status).tone}>
                 {t(serviceStatus(svc.status).key)}
@@ -289,7 +292,7 @@ export default function SystemPage() {
             </div>
           ))}
         </div>
-      </div>
+      </section>
     </>
   );
 }

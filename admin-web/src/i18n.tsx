@@ -318,6 +318,32 @@ export const STRINGS = {
     'system.down': 'DOWN',
     'system.unknown': 'Unknown',
     'system.stale': 'Data may be stale — last updated {time}',
+    'system.uptime.daysHours': '{d}d {h}h',
+    'system.uptime.hoursMinutes': '{h}h {m}m',
+    'system.uptime.minutes': '{m}m',
+    'role.USER': 'USER',
+    'role.MODERATOR': 'MODERATOR',
+    'role.ADMIN': 'ADMIN',
+    'severity.LOW': 'LOW',
+    'severity.MEDIUM': 'MEDIUM',
+    'severity.HIGH': 'HIGH',
+    'severity.CRITICAL': 'CRITICAL',
+    'ruleType.KEYWORD': 'KEYWORD',
+    'ruleType.REGEX': 'REGEX',
+    'ruleType.CARD': 'CARD',
+    'feedReason.SPAM': 'SPAM',
+    'feedReason.HARASSMENT': 'HARASSMENT',
+    'feedReason.HATE': 'HATE',
+    'feedReason.HATE_SPEECH': 'HATE_SPEECH',
+    'feedReason.SCAM': 'SCAM',
+    'feedReason.VIOLENCE': 'VIOLENCE',
+    'feedReason.NUDITY': 'NUDITY',
+    'feedReason.SELF_HARM': 'SELF_HARM',
+    'feedReason.MISINFORMATION': 'MISINFORMATION',
+    'feedReason.OTHER': 'OTHER',
+    'audit.filter.actorInvalid': 'Enter a full 36-character UUID to apply the actor filter.',
+    'social.cms.unsavedHint': 'Save draft before publishing so your latest edits are included.',
+    'social.cms.requiredHint': 'All Vietnamese and English title and body fields are required.',
     'theme.light': 'Light',
     'theme.dark': 'Dark',
     'theme.toggle': 'Toggle theme',
@@ -628,6 +654,32 @@ export const STRINGS = {
     'system.down': 'LỖI',
     'system.unknown': 'Không rõ',
     'system.stale': 'Dữ liệu có thể đã cũ — cập nhật lần cuối {time}',
+    'system.uptime.daysHours': '{d} ngày {h} giờ',
+    'system.uptime.hoursMinutes': '{h} giờ {m} phút',
+    'system.uptime.minutes': '{m} phút',
+    'role.USER': 'Người dùng',
+    'role.MODERATOR': 'Kiểm duyệt viên',
+    'role.ADMIN': 'Quản trị viên',
+    'severity.LOW': 'Thấp',
+    'severity.MEDIUM': 'Trung bình',
+    'severity.HIGH': 'Cao',
+    'severity.CRITICAL': 'Nghiêm trọng',
+    'ruleType.KEYWORD': 'Từ khóa',
+    'ruleType.REGEX': 'Biểu thức chính quy',
+    'ruleType.CARD': 'Số thẻ',
+    'feedReason.SPAM': 'Thư rác (Spam)',
+    'feedReason.HARASSMENT': 'Quấy rối',
+    'feedReason.HATE': 'Ngôn từ thù ghét',
+    'feedReason.HATE_SPEECH': 'Ngôn từ thù ghét',
+    'feedReason.SCAM': 'Lừa đảo',
+    'feedReason.VIOLENCE': 'Bạo lực',
+    'feedReason.NUDITY': 'Nội dung nhạy cảm',
+    'feedReason.SELF_HARM': 'Tự gây hại',
+    'feedReason.MISINFORMATION': 'Thông tin sai lệch',
+    'feedReason.OTHER': 'Khác',
+    'audit.filter.actorInvalid': 'Nhập đủ UUID 36 ký tự để áp dụng bộ lọc người thực hiện.',
+    'social.cms.unsavedHint': 'Hãy lưu bản nháp trước khi phát hành để áp dụng các chỉnh sửa mới nhất.',
+    'social.cms.requiredHint': 'Cần điền đủ tiêu đề và nội dung cho cả Tiếng Việt và English.',
     'theme.light': 'Sáng',
     'theme.dark': 'Tối',
     'theme.toggle': 'Đổi giao diện',
@@ -651,6 +703,47 @@ export const ALERT_CATEGORY_KEYS: Partial<Record<string, StringKey>> = {
   CUSTOM: 'category.custom',
 };
 
+export const ROLE_KEYS: Partial<Record<string, StringKey>> = {
+  USER: 'role.USER',
+  MODERATOR: 'role.MODERATOR',
+  ADMIN: 'role.ADMIN',
+};
+
+export const SEVERITY_KEYS: Partial<Record<string, StringKey>> = {
+  LOW: 'severity.LOW',
+  MEDIUM: 'severity.MEDIUM',
+  HIGH: 'severity.HIGH',
+  CRITICAL: 'severity.CRITICAL',
+};
+
+export const RULE_TYPE_KEYS: Partial<Record<string, StringKey>> = {
+  KEYWORD: 'ruleType.KEYWORD',
+  REGEX: 'ruleType.REGEX',
+  CARD: 'ruleType.CARD',
+};
+
+export const FEED_REASON_KEYS: Partial<Record<string, StringKey>> = {
+  SPAM: 'feedReason.SPAM',
+  HARASSMENT: 'feedReason.HARASSMENT',
+  HATE: 'feedReason.HATE',
+  HATE_SPEECH: 'feedReason.HATE_SPEECH',
+  SCAM: 'feedReason.SCAM',
+  VIOLENCE: 'feedReason.VIOLENCE',
+  NUDITY: 'feedReason.NUDITY',
+  SELF_HARM: 'feedReason.SELF_HARM',
+  MISINFORMATION: 'feedReason.MISINFORMATION',
+  OTHER: 'feedReason.OTHER',
+};
+
+export function labelFromMap(
+  map: Partial<Record<string, StringKey>>,
+  raw: string,
+  t: (key: StringKey) => string,
+): string {
+  const key = map[raw];
+  return key ? t(key) : raw;
+}
+
 const LangContext = createContext<{
   lang: Lang;
   setLang: (lang: Lang) => void;
@@ -660,7 +753,9 @@ const LangContext = createContext<{
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => {
     const stored = localStorage.getItem('admin.lang');
-    return stored === 'vi' ? 'vi' : 'en';
+    const initial: Lang = stored === 'vi' ? 'vi' : 'en';
+    setTimeLang(initial);
+    return initial;
   });
   // Keep <html lang> in sync so assistive tech reads the right language,
   // and keep pure formatters (fmtTime) on the same display locale.
@@ -673,6 +768,7 @@ export function I18nProvider({ children }: { children: ReactNode }) {
       lang,
       setLang: (next: Lang) => {
         localStorage.setItem('admin.lang', next);
+        setTimeLang(next);
         setLangState(next);
       },
       t: (key: StringKey, vars?: Record<string, string | number>) => {

@@ -337,14 +337,11 @@ public final class InboxFragment extends Fragment {
             group.removeAllViews();
             labelFiltersInitialized = true;
             renderedLabels = List.copyOf(state.getLabels());
-            Chip all = new Chip(requireContext(), null, R.style.Widget_NexaChat_Chip_Filter);
+            LayoutInflater chipInflater = LayoutInflater.from(requireContext());
+            int onFillColor = ContextCompat.getColor(requireContext(), R.color.brand_on_fill);
+            Chip all = (Chip) chipInflater.inflate(R.layout.item_inbox_label_chip, group, false);
             all.setId(View.generateViewId());
             all.setCheckable(true);
-            // Chips built in code never pick up android:clickable from the
-            // style (the constructor arg is a defStyleAttr, not a style), and
-            // setCheckable alone does not make them clickable — without this
-            // every tap is swallowed by the scroll container and the label
-            // filter can never be selected.
             all.setClickable(true);
             all.setCheckedIconVisible(true);
             all.setText(R.string.label_filter_all);
@@ -353,23 +350,24 @@ public final class InboxFragment extends Fragment {
             group.addView(all, new ChipGroup.LayoutParams(
                     ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             for (ConversationLabel label : state.getLabels()) {
-                Chip chip = new Chip(requireContext(), null, R.style.Widget_NexaChat_Chip_Filter);
+                Chip chip = (Chip) chipInflater.inflate(R.layout.item_inbox_label_chip, group, false);
                 chip.setId(View.generateViewId());
                 chip.setCheckable(true);
                 chip.setClickable(true);
                 chip.setCheckedIconVisible(true);
-                chip.setCheckedIconTint(ColorStateList.valueOf(Color.WHITE));
+                chip.setCheckedIconTint(ColorStateList.valueOf(onFillColor));
                 chip.setText(label.getName());
                 chip.setTag(label.getId());
-                chip.setTextColor(Color.WHITE);
+                chip.setTextColor(onFillColor);
                 chip.setChipBackgroundColor(ColorStateList.valueOf(label.getColor().getBackgroundColor()));
                 chip.setContentDescription(getString(R.string.label_filter_description, label.getName()));
                 group.addView(chip, new ChipGroup.LayoutParams(
                         ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
             }
-            Chip manage = new Chip(requireContext(), null, R.style.Widget_NexaChat_Chip_Filter);
+            Chip manage = (Chip) chipInflater.inflate(R.layout.item_inbox_label_chip, group, false);
             manage.setId(View.generateViewId());
             manage.setCheckable(false);
+            manage.setClickable(true);
             manage.setText(R.string.label_manage);
             manage.setContentDescription(getString(R.string.label_manage_description));
             manage.setOnClickListener(v -> LabelDialogFragment.show(requireActivity(), null));

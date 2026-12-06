@@ -83,8 +83,7 @@
         android:gravity="center_vertical"
         android:minHeight="@dimen/min_touch_target"
         android:orientation="horizontal"
-        android:paddingVertical="@dimen/space_sm"
-        android:contentDescription="@string/translate_target_language_title">
+        android:paddingVertical="@dimen/space_sm">
 
         <TextView
             android:id="@+id/translateLangLabel"
@@ -122,8 +121,7 @@
         android:gravity="center_vertical"
         android:minHeight="@dimen/min_touch_target"
         android:orientation="horizontal"
-        android:paddingVertical="@dimen/space_sm"
-        android:contentDescription="@string/translate_glossary_title">
+        android:paddingVertical="@dimen/space_sm">
 
         <TextView
             android:id="@+id/glossaryLabel"

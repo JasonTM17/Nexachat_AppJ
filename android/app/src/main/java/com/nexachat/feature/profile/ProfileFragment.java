@@ -584,8 +584,8 @@ public final class ProfileFragment extends Fragment {
             linkedAccountsViewModel.consumeInlineError();
             UserDto me = viewModel.getUiState().getValue() != null
                     ? viewModel.getUiState().getValue().getUser() : null;
-            boolean hasPhone = me != null && me.getPhone() != null && !me.getPhone().isBlank();
-            if (hasPhone) {
+            boolean requiresPassword = me != null && me.isPasswordSet();
+            if (requiresPassword) {
                 showGooglePasswordDialog(R.string.action_unlink_google,
                         R.string.google_unlink_confirm,
                         password -> linkedAccountsViewModel.unlink(password));

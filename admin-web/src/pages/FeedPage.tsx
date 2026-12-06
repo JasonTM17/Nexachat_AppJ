@@ -15,7 +15,7 @@ import {
   type Page,
 } from '../api';
 import { useSession } from '../auth';
-import { useI18n, type StringKey } from '../i18n';
+import { FEED_REASON_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import {
   Chip,
@@ -173,38 +173,35 @@ export default function FeedPage() {
   };
 
   const hide = (report: FeedReport, reason: string) => {
-    setHiding(null);
     void run(report, () =>
       api(feedModerationPath(report, 'hide'), {
         method: 'POST',
         body: { reason },
       }),
     t('feed.success.hidden'),
-    );
+    ).finally(() => setHiding(null));
   };
 
   const unhide = (report: FeedReport, reason: string) => {
-    setUnhiding(null);
     void run(report, () =>
       api(
         feedModerationPath(report, 'unhide'),
         reason ? { method: 'POST', body: { reason } } : { method: 'POST' },
       ),
     t('feed.success.unhidden'),
-    );
+    ).finally(() => setUnhiding(null));
   };
 
   const resolve = (report: FeedReport, next: 'REVIEWED' | 'DISMISSED', reason: string) =>
     void run(report, () =>
       api(feedResolvePath(report.id), { method: 'POST', body: { status: next, ...(reason && { reason }) } }),
     t('feed.success.resolved'),
-    );
+    ).finally(() => setResolving(null));
 
   const assign = (report: FeedReport, userId: string | null) => {
-    setEditingAssignment(null);
     void run(report, () => api(feedAssignmentPath(report.id), {
       method: 'PATCH', body: { assigneeId: userId, expectedRevision: report.assignmentRevision },
-    }), t('feed.success.assigned'));
+    }), t('feed.success.assigned')).finally(() => setEditingAssignment(null));
   };
 
   const toggle = (id: string) => {
@@ -373,16 +370,16 @@ export default function FeedPage() {
                             screens; repeat their data here so phones lose
                             nothing (shown via .feed-mobile-meta). */}
                         <div className="feed-mobile-meta">
-                          <div className="muted" style={{ fontSize: 12 }}>
+                          <div className="muted meta-copy">
                             {typeLabel} · {r.authorName ?? r.authorId ?? '—'} · {fmtTime(r.createdAt)}
                           </div>
                           <div style={{ marginTop: 6 }}>
-                            <Chip>{r.reason}</Chip>
+                            <Chip>{labelFromMap(FEED_REASON_KEYS, r.reason, t)}</Chip>
                           </div>
                         </div>
                       </td>
                       <td data-label={t('feed.col.reason')} className="col-lo">
-                        <Chip>{r.reason}</Chip>
+                        <Chip>{labelFromMap(FEED_REASON_KEYS, r.reason, t)}</Chip>
                       </td>
                       <td data-label={t('feed.col.author')} className="col-lo">{r.authorName ?? r.authorId ?? '—'}</td>
                       <td data-label={t('feed.col.state')} className="col-lo">
@@ -461,6 +458,7 @@ export default function FeedPage() {
           requireReason
           confirmDanger
           maxReasonLength={MAX_REASON}
+          busy={busy === hiding.id}
           onConfirm={(reason) => hide(hiding, reason)}
           onCancel={() => setHiding(null)}
         />
@@ -489,7 +487,6 @@ export default function FeedPage() {
           busy={busy === resolving.report.id}
           onConfirm={(reason) => {
             const { report, next } = resolving;
-            setResolving(null);
             resolve(report, next, reason);
           }}
           onCancel={() => setResolving(null)}
@@ -498,6 +495,7 @@ export default function FeedPage() {
       {editingAssignment && (
         <ConfirmDialog
           title={t('feed.assignment.edit')}
+          busy={busy === editingAssignment.report.id}
           confirmDisabled={editingAssignment.userId === (editingAssignment.report.assigneeId ?? '')}
           onConfirm={() => assign(editingAssignment.report, editingAssignment.userId || null)}
           onCancel={() => setEditingAssignment(null)}
@@ -518,7 +516,14 @@ export default function FeedPage() {
               ))}
             </select>
           </label>
-          {assigneesFailed && <ErrorBlock onRetry={loadAssignees} />}
+          {assigneesFailed && (
+            <div className="form-error dialog-inline-error" role="alert">
+              <span>{t('common.error')}</span>
+              <button type="button" className="btn ghost sm" onClick={loadAssignees}>
+                {t('common.retry')}
+              </button>
+            </div>
+          )}
         </ConfirmDialog>
       )}
       <Toast message={toast.message} />

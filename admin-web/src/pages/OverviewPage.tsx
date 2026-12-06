@@ -200,8 +200,8 @@ export default function OverviewPage() {
       key: 'kpi.queue',
       value: fmtNum(k.queue.depth),
       sub: t('kpi.queue.detail', {
-        dropped: k.queue.dropped,
-        scanned: k.queue.scanned,
+        dropped: fmtNum(k.queue.dropped),
+        scanned: fmtNum(k.queue.scanned),
       }),
     },
   ];

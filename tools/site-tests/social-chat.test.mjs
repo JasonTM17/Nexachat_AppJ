@@ -1418,3 +1418,79 @@ test('delta preferences still update pin order, unread badge and archived visibi
   assert.equal(env.chat.getUnreadCount(), 0);
   env.chat.clear();
 });
+
+test('messenger empty/loading states use info tone, composer updates aria-label, and cancel edit restores draft', async () => {
+  const { chat, get } = await openMessengerFixture({
+    listMessages: async () => ({ items: [], nextBeforeSeq: null, hasMore: false }),
+  });
+  await chat.openConversation('alice');
+  const emptyStatus = get('chat-messages-list').querySelector('.status-message');
+  assert.ok(emptyStatus);
+  assert.equal(emptyStatus.classList.contains('info'), true);
+  assert.equal(emptyStatus.getAttribute('role'), 'status');
+
+  chat.setLanguage('vi');
+  assert.equal(get('chat-message-input').getAttribute('aria-label'), 'Nhập tin nhắn');
+  chat.setLanguage('en');
+  assert.equal(get('chat-message-input').getAttribute('aria-label'), 'Write a message');
+
+  const ownMsg = {
+    id: 'msg-own-1',
+    conversationId: 'alice',
+    senderId: 'u-me',
+    senderDisplayName: 'Me',
+    type: 'TEXT',
+    content: 'Hello edited',
+    seq: 10,
+    createdAt: '2026-12-01T12:00:00Z',
+    reactions: [],
+    attachments: [],
+  };
+  const env2 = await openMessengerFixture({
+    listMessages: async () => ({ items: [ownMsg], nextBeforeSeq: 10, hasMore: false }),
+  });
+  await env2.chat.openConversation('alice');
+  const input = env2.get('chat-message-input');
+  input.value = 'My unsent draft';
+  const editBtn = env2.get('chat-messages-list').querySelectorAll('.chat-msg-action')
+    .find((btn) => btn.textContent === 'Edit');
+  assert.ok(editBtn);
+  editBtn.click();
+  assert.equal(input.value, 'Hello edited');
+  env2.get('chat-context-cancel').click();
+  assert.equal(input.value, 'My unsent draft');
+  env2.chat.clear();
+  chat.clear();
+});
+
+test('background tab keeps unread count for incoming open-thread messages until foreground returns', async () => {
+  let ackedSeq = null;
+  const env = await openMessengerFixture({
+    markConversationRead: async (_convId, seq) => { ackedSeq = seq; },
+    syncChatDelta: async () => ({ deltas: [], serverTime: '2026-12-01T12:06:00Z' }),
+  });
+  await env.chat.openConversation('alice');
+  ackedSeq = null;
+  env.chat.setForeground(false);
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_CREATED',
+    conversationId: 'alice',
+    payload: {
+      id: 'msg-bg-1',
+      conversationId: 'alice',
+      senderId: 'u-alice',
+      senderDisplayName: 'Alice',
+      type: 'TEXT',
+      content: 'Ping while minimized',
+      seq: 42,
+      createdAt: '2026-12-01T12:05:00Z',
+    },
+  });
+  assert.equal(env.chat.getUnreadCount(), 1);
+  assert.equal(ackedSeq, null);
+  env.chat.setForeground(true);
+  await flush();
+  assert.equal(env.chat.getUnreadCount(), 0);
+  assert.equal(ackedSeq, 42);
+  env.chat.clear();
+});

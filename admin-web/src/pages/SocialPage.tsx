@@ -228,6 +228,13 @@ export default function SocialPage() {
   );
   const previewTitle = previewLang === 'vi' ? draftForm.titleVi : draftForm.titleEn;
   const previewBody = previewLang === 'vi' ? draftForm.bodyVi : draftForm.bodyEn;
+  const savedDraft = state.draft;
+  const draftDirty = Boolean(savedDraft) && (
+    draftForm.titleVi.trim() !== savedDraft!.titleVi.trim()
+    || draftForm.bodyVi.trim() !== savedDraft!.bodyVi.trim()
+    || draftForm.titleEn.trim() !== savedDraft!.titleEn.trim()
+    || draftForm.bodyEn.trim() !== savedDraft!.bodyEn.trim()
+  );
 
   return (
     <>
@@ -345,12 +352,13 @@ export default function SocialPage() {
                       className="input"
                       maxLength={TITLE_MAX + 20}
                       value={titleValue}
+                      required
                       aria-invalid={titleTooLong || undefined}
                       aria-describedby={titleTooLong ? titleErrorId : undefined}
                       onChange={(e) => setDraftForm((prev) => ({ ...prev, [`title${suffix}`]: e.target.value }))}
                     />
                     {titleTooLong && (
-                      <span id={titleErrorId} className="form-error">
+                      <span id={titleErrorId} className="form-error" role="alert">
                         {t('social.cms.tooLong', { max: TITLE_MAX })}
                       </span>
                     )}
@@ -364,12 +372,13 @@ export default function SocialPage() {
                       rows={3}
                       maxLength={BODY_MAX + 50}
                       value={bodyValue}
+                      required
                       aria-invalid={bodyTooLong || undefined}
                       aria-describedby={bodyTooLong ? bodyErrorId : undefined}
                       onChange={(e) => setDraftForm((prev) => ({ ...prev, [`body${suffix}`]: e.target.value }))}
                     />
                     {bodyTooLong && (
-                      <span id={bodyErrorId} className="form-error">
+                      <span id={bodyErrorId} className="form-error" role="alert">
                         {t('social.cms.tooLong', { max: BODY_MAX })}
                       </span>
                     )}
@@ -398,6 +407,12 @@ export default function SocialPage() {
             </div>
           </div>
 
+          {!draftValid && (
+            <p className="state-hint">{t('social.cms.requiredHint')}</p>
+          )}
+          {draftDirty && (
+            <p className="state-hint">{t('social.cms.unsavedHint')}</p>
+          )}
           <div className="social-cms-actions">
             <button
               className="btn ghost"
@@ -441,6 +456,9 @@ export default function SocialPage() {
                 <>{' · '}{t('social.flags.clips')}: {pending.shortVideosVisible ? t('common.on') : t('social.flags.clipsPaused')}</>
               )}
             </p>
+          )}
+          {pending.kind === 'publish' && draftDirty && (
+            <p className="muted meta-copy">{t('social.cms.unsavedHint')}</p>
           )}
         </ConfirmDialog>
       )}
