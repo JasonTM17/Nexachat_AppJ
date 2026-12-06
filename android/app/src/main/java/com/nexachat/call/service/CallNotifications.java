@@ -33,6 +33,9 @@ public final class CallNotifications {
 
     private static final long[] VIBRATION_PATTERN = {0L, 700L, 500L, 700L, 1800L};
 
+    /** Call id behind the shared incoming notification, so stale actions cannot clear a newer ring. */
+    private static volatile String postedIncomingCallId;
+
     private CallNotifications() { }
 
     public static boolean showIncoming(Context context, CallSession session) {
@@ -117,7 +120,11 @@ public final class CallNotifications {
         } else {
             builder.setPriority(NotificationCompat.PRIORITY_MAX);
         }
-        return notifySafely(appContext, INCOMING_NOTIFICATION_ID, builder.build());
+        boolean posted = notifySafely(appContext, INCOMING_NOTIFICATION_ID, builder.build());
+        if (posted) {
+            postedIncomingCallId = session.getCallId();
+        }
+        return posted;
     }
 
     /**
@@ -140,8 +147,27 @@ public final class CallNotifications {
 
     public static void clearIncoming(Context context) {
         if (context == null) return;
+        postedIncomingCallId = null;
         NotificationManagerCompat.from(context.getApplicationContext())
                 .cancel(INCOMING_NOTIFICATION_ID);
+    }
+
+    /**
+     * Clears the shared incoming notification only while it still belongs to the
+     * identified call. A stale decline for a retired call must not cancel a ring
+     * that a newer push has already posted.
+     */
+    public static boolean clearIncomingIfBelongsTo(Context context, @Nullable String callId) {
+        if (!shouldClearIncoming(postedIncomingCallId, callId)) {
+            return false;
+        }
+        clearIncoming(context);
+        return true;
+    }
+
+    static boolean shouldClearIncoming(@Nullable String postedCallId, @Nullable String requestedCallId) {
+        return postedCallId == null || requestedCallId == null
+                || postedCallId.equals(requestedCallId);
     }
 
     public static android.app.Notification buildOngoing(Context context, CallSession session) {
