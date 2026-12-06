@@ -681,23 +681,44 @@ def run_idempotency_scenario(
                     response = client.post(path, token=user_a["token"], body=body)
             return response
 
+        def message_identity(payload):
+            # A matching pair of malformed or unrelated rows is not a replay.
+            if not isinstance(payload, dict):
+                return None
+            message_id, seq = payload.get("id"), payload.get("seq")
+            if not isinstance(message_id, str) or type(seq) is not int or seq <= 0:
+                return None
+            try:
+                uuid.UUID(message_id)
+            except ValueError:
+                return None
+            if (payload.get("clientMessageId") != cid
+                    or payload.get("conversationId") != conv_id
+                    or payload.get("senderId") != user_a["id"]):
+                return None
+            return message_id, seq
+
         r1 = send()
-        if r1.status not in (200, 201):
-            log.fail_test("idempotency_send", f"First send returned {r1.status}")
+        # The key is freshly generated for this run, so its first use must create.
+        if r1.status != 201:
+            log.fail_test("idempotency_send", f"Expected 201 on first send, got {r1.status}")
             return
-        m1 = r1.json()
+        m1 = message_identity(r1.json())
+        if m1 is None:
+            log.fail_test("idempotency_send", "Created row has an invalid or unrelated identity")
+            return
 
         # Second send with identical clientMessageId -> 200 OK with identical row
         r2 = send()
         if r2.status != 200:
             log.fail_test("idempotency_send", f"Expected 200 on dedup, got {r2.status}")
             return
-        m2 = r2.json()
+        m2 = message_identity(r2.json())
 
-        if m1["id"] == m2["id"] and m1["seq"] == m2["seq"]:
-            log.pass_test("idempotency_dedup", f"Duplicate send returned same message (id={mask_id(m1['id'])})")
+        if m1 == m2:
+            log.pass_test("idempotency_dedup", f"Duplicate send returned same message (id={mask_id(m1[0])})")
         else:
-            log.fail_test("idempotency_dedup", f"Duplicate send returned different message: {m1} vs {m2}")
+            log.fail_test("idempotency_dedup", "Duplicate send returned a different or invalid message identity")
 
     except Exception as e:
         log.fail_test("idempotency_scenario", f"Exception during idempotency scenario: {e}")

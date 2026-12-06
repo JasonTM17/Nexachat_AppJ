@@ -7,6 +7,7 @@ import sys
 import json
 import unittest
 from pathlib import Path
+from unittest.mock import Mock, patch
 
 REPO_ROOT = Path(__file__).resolve().parents[3]
 if str(REPO_ROOT) not in sys.path:
@@ -57,12 +58,99 @@ from tools.e2e.social_suite.run_social_e2e import (  # noqa: E402
     parse_tiers,
     select_checks,
 )
+from tools.e2e.social_suite import stack_harness  # noqa: E402
 from tools.e2e.social_suite.stack_harness import is_executable_spring_jar, is_loopback_url  # noqa: E402
 from tools.e2e.social_suite.tier1_feature_api import get_tier1_checks  # noqa: E402
 from tools.e2e.social_suite.tier2_boundary_edge import get_tier2_checks  # noqa: E402
 from tools.e2e.social_suite.tier3_cross_feature import get_tier3_checks  # noqa: E402
 from tools.e2e.social_suite import tier4_browser_e2e  # noqa: E402
 from tools.e2e.social_suite.tier4_browser_e2e import _expected_avatar_tone, _t4_s7_android_emulator_ui, get_tier4_checks  # noqa: E402
+
+
+class TestBackendJdkFallback(unittest.TestCase):
+    def setUp(self):
+        self.harness = stack_harness.StackHarness(run_dir=Path("/scratch/ops-test"))
+        self.stack = Mock()
+        self.stack.provision.return_value = {"base_url": "http://127.0.0.1:18200"}
+        self.bins = [Path("/jdk21/bin"), Path("/jdk24/bin")]
+        for name, value in (
+            ("resolve_executable_jar", Path("server.jar")),
+            ("find_fallback_jdk_bins", self.bins),
+        ):
+            patcher = patch.object(stack_harness, name, return_value=value)
+            self.addCleanup(patcher.stop)
+            patcher.start()
+        for name, value in (("DisposableStack", self.stack), ("find_free_port", 18200)):
+            patcher = patch.object(stack_harness.ds, name, return_value=value)
+            self.addCleanup(patcher.stop)
+            patcher.start()
+
+    def start_with(self, results):
+        attempted_paths = []
+        outcomes = iter(results)
+
+        def start(**kwargs):
+            attempted_paths.append(os.environ.get("PATH"))
+            result = next(outcomes)
+            if isinstance(result, BaseException):
+                raise result
+
+        self.stack.start.side_effect = start
+        return attempted_paths
+
+    def test_skip_same_java_for_fallback(self):
+        original = "host-path"
+        new_java_path = str(self.bins[1]) + os.pathsep + original
+        paths = []
+
+        def start(**kwargs):
+            paths.append(os.environ["PATH"])
+            if paths[-1] != new_java_path:
+                raise stack_harness.ds.ProcessError("failed")
+
+        self.stack.start.side_effect = start
+        with patch.dict(os.environ, {"PATH": original}), patch.object(
+            stack_harness.shutil, "which", return_value=str(self.bins[0] / "java.exe")
+        ):
+            self.harness._start_disposable_backend()
+        self.assertEqual(paths, [original, new_java_path])
+        self.assertEqual(self.stack.start.call_count, 2)
+
+    def test_restore_path_after_fallback_success(self):
+        self.start_with([stack_harness.ds.ProcessError("initial failed"), None])
+        with patch.dict(os.environ, {"PATH": "host-path"}), patch.object(
+            stack_harness.shutil, "which", return_value="/other/java.exe"
+        ):
+            self.harness._start_disposable_backend()
+            self.assertEqual(os.environ["PATH"], "host-path")
+
+    def test_restore_absent_path_after_unexpected_fallback_error(self):
+        self.start_with([stack_harness.ds.ProcessError("initial failed"), RuntimeError("unexpected")])
+        with patch.dict(os.environ, {}), patch.object(stack_harness.shutil, "which", return_value=None):
+            os.environ.pop("PATH", None)
+            with self.assertRaisesRegex(RuntimeError, "unexpected"):
+                self.harness._start_disposable_backend()
+            self.assertIsNone(os.environ.get("PATH"))
+
+    def test_try_each_distinct_candidate_and_restore_path_on_failure(self):
+        errors = [stack_harness.ds.ProcessError(name) for name in ("initial", "jdk21", "jdk24")]
+        paths = self.start_with(errors)
+        original = "host-path"
+        with patch.dict(os.environ, {"PATH": original}), patch.object(
+            stack_harness.shutil, "which", return_value="/other/java.exe"
+        ):
+            with self.assertRaises(stack_harness.ds.ProcessError) as cm:
+                self.harness._start_disposable_backend()
+            self.assertIs(cm.exception, errors[-1])
+            self.assertEqual(os.environ["PATH"], original)
+        self.assertEqual(paths, [original, *(str(p) + os.pathsep + original for p in self.bins)])
+
+    def test_successful_initial_start_does_not_retry(self):
+        paths = self.start_with([None])
+        with patch.dict(os.environ, {"PATH": "host-path"}):
+            self.harness._start_disposable_backend()
+            self.assertEqual(os.environ["PATH"], "host-path")
+        self.assertEqual(paths, ["host-path"])
 
 
 class TestProxyRewritesAndHeaders(unittest.TestCase):

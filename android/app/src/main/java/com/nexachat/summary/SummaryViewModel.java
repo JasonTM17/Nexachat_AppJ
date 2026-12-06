@@ -94,6 +94,14 @@ public final class SummaryViewModel extends ViewModel {
     }
 
     public void request(SummaryScope scope, Integer limit) {
+        // Repeated taps on the selected count must not restart a pending generation.
+        // A different count, retry/refresh, or a session boundary still starts fresh.
+        if (scope == SummaryScope.LAST_N && activeRequest != null
+                && lastScope == scope && Objects.equals(lastLimit, limit)
+                && Objects.equals(boundConversationId, savedStateHandle.get(ARG_CONVERSATION_ID))
+                && boundCacheEpoch == repository.cacheEpoch() && remainingRetryMillis() == 0) {
+            return;
+        }
         start(scope, limit, false);
     }
 

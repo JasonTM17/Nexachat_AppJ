@@ -68,6 +68,53 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
                              @Param("userId") UUID userId,
                              @Param("seq") long seq);
 
+    /**
+     * Writes only the archive flag so an overlapping read/delivery receipt (or
+     * another preference) cannot be reverted by a stale membership snapshot.
+     *
+     * @return 1 for an existing member (including an identical replay), 0 otherwise
+     */
+    @Modifying
+    @Query("""
+            UPDATE ConversationMember m SET m.archived = :archived
+            WHERE m.conversation.id = :conversationId AND m.user.id = :userId
+            """)
+    int updateArchived(@Param("conversationId") UUID conversationId,
+                       @Param("userId") UUID userId,
+                       @Param("archived") boolean archived);
+
+    /**
+     * Mute state is a pair: update both fields together without touching
+     * receipts or other member preferences.
+     */
+    @Modifying
+    @Query("""
+            UPDATE ConversationMember m SET m.muted = :muted, m.mutedUntil = :until
+            WHERE m.conversation.id = :conversationId AND m.user.id = :userId
+            """)
+    int updateMute(@Param("conversationId") UUID conversationId,
+                   @Param("userId") UUID userId,
+                   @Param("muted") boolean muted,
+                   @Param("until") Instant until);
+
+    /**
+     * Mark only the current latest fully-read message unread. Using the
+     * persisted sequence pointer and exact equality guard, rather than a
+     * managed entity snapshot, avoids rewinding newer reads or conversations
+     * that already have unread messages. Delivery receipts stay monotonic.
+     */
+    @Modifying
+    @Query(value = """
+            UPDATE conversation_members m
+            SET last_read_seq = c.last_message_seq - 1
+            FROM conversations c
+            WHERE c.id = :conversationId AND m.conversation_id = c.id
+              AND m.user_id = :userId AND c.last_message_seq > 0
+              AND m.last_read_seq = c.last_message_seq
+            """, nativeQuery = true)
+    int markLatestUnread(@Param("conversationId") UUID conversationId,
+                         @Param("userId") UUID userId);
+
     /** Read back the persisted monotonic watermark for the post-commit event. */
     @Query("SELECT m.lastReadSeq FROM ConversationMember m "
             + "WHERE m.conversation.id = :conversationId AND m.user.id = :userId")

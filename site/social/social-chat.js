@@ -3,6 +3,7 @@ import { createStompClient, resolveDefaultStompUrl } from './social-stomp.js';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const SYNC_POLL_INTERVAL_MS = 8000;
+const SYNC_BATCH_LIMIT = 100;
 const TYPING_THROTTLE_MS = 2000;
 const TYPING_EXPIRE_MS = 4500;
 const PAGE_LIMIT = 40;
@@ -320,6 +321,7 @@ export function initSocialChat({
   let loadingInbox = false;
   let inboxLoadFailed = false;
   let lastSyncIso = null;
+  let deltaSyncPromise = null;
 
   let syncStatus = 'connecting'; // 'live' | 'connecting' | 'fallback'
   let stompClient = null;
@@ -856,7 +858,7 @@ export function initSocialChat({
       conversations = sortConversations(Array.isArray(data) ? data : []);
       inboxLoaded = true;
       inboxLoadFailed = false;
-      lastSyncIso = new Date().toISOString();
+      if (!lastSyncIso) lastSyncIso = new Date().toISOString();
       notifyUnreadCount();
       if (activeConversationId) {
         renderThreadHeader();
@@ -873,9 +875,18 @@ export function initSocialChat({
     }
   }
 
-  async function runDeltaSync() {
-    if (!enabled || !account || !inboxLoaded) return;
-    if (!conversations.length) return;
+  function runDeltaSync() {
+    if (!enabled || !account || !inboxLoaded || !conversations.length) return Promise.resolve();
+    if (!deltaSyncPromise) {
+      const request = syncDeltas().finally(() => {
+        if (deltaSyncPromise === request) deltaSyncPromise = null;
+      });
+      deltaSyncPromise = request;
+    }
+    return deltaSyncPromise;
+  }
+
+  async function syncDeltas() {
     const epoch = sessionEpoch;
     const watermarks = [];
     for (const conv of conversations) {
@@ -889,30 +900,35 @@ export function initSocialChat({
     }
     if (!watermarks.length) return;
     try {
-      const res = await client.syncChatDelta({
-        since: lastSyncIso || undefined,
-        watermarks,
-      });
-      if (epoch !== sessionEpoch || !account || !res) return;
-      if (res.serverTime) lastSyncIso = res.serverTime;
-      if (!Array.isArray(res.deltas)) return;
+      const since = lastSyncIso || undefined;
+      const deltas = [];
+      let nextSyncIso;
+      // Every batch uses the same starting time. Do not advance it unless all batches succeed.
+      for (let i = 0; i < watermarks.length; i += SYNC_BATCH_LIMIT) {
+        const res = await client.syncChatDelta({
+          since,
+          watermarks: watermarks.slice(i, i + SYNC_BATCH_LIMIT),
+        });
+        if (epoch !== sessionEpoch || !enabled || !account || !Array.isArray(res?.deltas)) return;
+        deltas.push(...res.deltas);
+        if (i === 0) nextSyncIso = res.serverTime;
+      }
+      // Later batches may include changes after the first batch's snapshot.
+      if (nextSyncIso) lastSyncIso = nextSyncIso;
       let threadDirty = false;
       let inboxDirty = false;
       let prefDirty = false;
-      for (const delta of res.deltas) {
+      const conversationsById = new Map(conversations.map((conv) => [conv.id, conv]));
+      for (const delta of deltas) {
         const cid = delta.conversationId;
         if (!cid) continue;
-        if (typeof delta.muted === 'boolean' || typeof delta.archived === 'boolean' || typeof delta.pinned === 'boolean') {
-          conversations = conversations.map((c) => (c.id === cid
-            ? {
-                ...c,
-                muted: typeof delta.muted === 'boolean' ? delta.muted : c.muted,
-                mutedUntil: delta.mutedUntil !== undefined ? delta.mutedUntil : c.mutedUntil,
-                archived: typeof delta.archived === 'boolean' ? delta.archived : c.archived,
-                pinned: typeof delta.pinned === 'boolean' ? delta.pinned : c.pinned,
-                pinnedAt: delta.pinnedAt !== undefined ? delta.pinnedAt : c.pinnedAt,
-              }
-            : c));
+        const conv = conversationsById.get(cid);
+        if (conv && (typeof delta.muted === 'boolean' || typeof delta.archived === 'boolean' || typeof delta.pinned === 'boolean')) {
+          if (typeof delta.muted === 'boolean') conv.muted = delta.muted;
+          if (delta.mutedUntil !== undefined) conv.mutedUntil = delta.mutedUntil;
+          if (typeof delta.archived === 'boolean') conv.archived = delta.archived;
+          if (typeof delta.pinned === 'boolean') conv.pinned = delta.pinned;
+          if (delta.pinnedAt !== undefined) conv.pinnedAt = delta.pinnedAt;
           prefDirty = true;
         }
         if (Array.isArray(delta.newMessages)) {
@@ -960,7 +976,7 @@ export function initSocialChat({
       if (inboxDirty) {
         await refreshInbox();
       }
-      if (threadDirty) {
+      if (threadDirty && epoch === sessionEpoch) {
         renderMessages();
       }
     } catch (error) {
@@ -1982,6 +1998,7 @@ export function initSocialChat({
     submitting.clear();
     newDmContacts = null;
     lastSyncIso = null;
+    deltaSyncPromise = null;
     lastAuthRefreshAttemptAt = 0;
     messagesByConv.clear();
     hasOlderByConv.clear();
