@@ -10,6 +10,7 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.List;
 import java.util.Map;
@@ -83,16 +84,17 @@ public class DisappearingMessagePurger {
         int purged = 0;
         int scanned = 0;
         int parkedSkipped = 0;
-        int attempted = 0;
-        // expireMessage tombstones rows while the sweep walks, so a later page
-        // can repeat an earlier id; every row is attempted at most once per run.
-        Set<UUID> attemptedIds = new HashSet<>();
-        for (int page = 0; page < MAX_SCAN_PAGES; page++) {
+        int batchSize = properties.getBatchSize();
+        // Collect candidates before tombstoning any row. Mutating the expired
+        // set between offset pages would skip the newly shifted earlier rows.
+        List<UUID> candidates = new ArrayList<>(batchSize);
+        Set<UUID> seenIds = new HashSet<>();
+        for (int page = 0; page < MAX_SCAN_PAGES && candidates.size() < batchSize; page++) {
             List<UUID> expired = messageRepository.findExpiredIds(
-                    now, PageRequest.of(page, properties.getBatchSize()));
+                    now, PageRequest.of(page, batchSize));
             scanned += expired.size();
             for (UUID id : expired) {
-                if (!attemptedIds.add(id)) {
+                if (!seenIds.add(id)) {
                     continue;
                 }
                 PoisonRow poison = poisonRows.get(id);
@@ -100,22 +102,25 @@ public class DisappearingMessagePurger {
                     parkedSkipped++;
                     continue;
                 }
-                try {
-                    if (messageService.expireMessage(id)) {
-                        purged++;
-                    }
-                    poisonRows.remove(id);
-                } catch (RuntimeException failure) {
-                    parkAfterRepeatedFailure(id, now, failure);
+                candidates.add(id);
+                if (candidates.size() == batchSize) {
+                    break;
                 }
-                attempted++;
             }
-            // A short page is the end of the expired backlog; otherwise the
-            // sweep keeps reading pages only while parked poison rows are
-            // still consuming this batch's slots.
-            if (attempted >= properties.getBatchSize()
-                    || expired.size() < properties.getBatchSize()) {
+            if (expired.size() < batchSize) {
                 break;
+            }
+        }
+        // Each candidate gets its own locked expiry transaction, which
+        // rechecks its state. The batch never attempts more than batchSize rows.
+        for (UUID id : candidates) {
+            try {
+                if (messageService.expireMessage(id)) {
+                    purged++;
+                }
+                poisonRows.remove(id);
+            } catch (RuntimeException failure) {
+                parkAfterRepeatedFailure(id, now, failure);
             }
         }
         if (scanned > 0) {
