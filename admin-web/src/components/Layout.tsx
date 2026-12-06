@@ -1,7 +1,7 @@
 import { useEffect } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../auth';
-import { useI18n, type StringKey } from '../i18n';
+import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { tokenStore } from '../api';
 import { NavIcon, type NavIconName } from './NavIcon';
 import { AdminPreferences } from './AdminPreferences';
@@ -97,7 +97,7 @@ export default function Layout() {
             {me && (
               <span className="who">
                 {me.displayName && <span className="who-name">{me.displayName}</span>}
-                <span className="chip">{me.role}</span>
+                <span className="chip">{labelFromMap(ROLE_KEYS, me.role, t)}</span>
               </span>
             )}
             <AdminPreferences />

@@ -6,7 +6,7 @@ import {
   type Page,
   type RevealedMessage,
 } from '../api';
-import { ALERT_CATEGORY_KEYS, useI18n, type StringKey } from '../i18n';
+import { ALERT_CATEGORY_KEYS, SEVERITY_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
 import { useSession } from '../auth';
 import { useLatestRequest, useVisiblePolling } from '../lib/async';
 import {
@@ -318,7 +318,7 @@ export default function AlertsPage() {
           >
             <option value="">{t('common.all')}</option>
             {SEVERITIES.map((s) => (
-              <option key={s} value={s}>{s}</option>
+              <option key={s} value={s}>{labelFromMap(SEVERITY_KEYS, s, t)}</option>
             ))}
           </select>
         </label>
@@ -420,9 +420,9 @@ export default function AlertsPage() {
                       </label>
                     </td>
                     <td>
-                      <Chip tone={a.severity.toLowerCase()}>{a.severity}</Chip>
+                      <Chip tone={a.severity.toLowerCase()}>{labelFromMap(SEVERITY_KEYS, a.severity, t)}</Chip>
                       {detailBusy === a.id && (
-                        <div className="muted" style={{ fontSize: 12 }}>
+                        <div className="muted meta-copy">
                           {t('common.loading')}
                         </div>
                       )}
@@ -463,7 +463,7 @@ export default function AlertsPage() {
 
       {detail && (
         <Drawer
-          title={`${categoryLabel(detail.alert.category, t)} · ${detail.alert.severity}`}
+          title={`${categoryLabel(detail.alert.category, t)} · ${labelFromMap(SEVERITY_KEYS, detail.alert.severity, t)}`}
           sub={detail.alert.id}
           onClose={() => {
             // Cancel any in-flight detail fetch so a late response cannot
@@ -541,7 +541,7 @@ export default function AlertsPage() {
             </Chip>{' '}
             {detail.alert.escalated && <Chip tone="high">{t('alerts.escalated')}</Chip>}{' '}
             {detail.alert.dryRun && <Chip tone="medium">{t('alerts.dryRun')}</Chip>}
-            <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+            <div className="muted meta-copy" style={{ marginTop: 6 }}>
               {t('alerts.col.created')}: {fmtTime(detail.alert.createdAt)}
             </div>
           </section>
@@ -553,7 +553,7 @@ export default function AlertsPage() {
             ) : (
               <div className="snippet">{detail.alert.snippet ?? '—'}</div>
             )}
-            <div className="muted" style={{ fontSize: 12, marginTop: 6 }}>
+            <div className="muted meta-copy" style={{ marginTop: 6 }}>
               {detail.senderDisplayName ?? String(detail.alert.senderId)}
             </div>
           </section>
@@ -573,7 +573,7 @@ export default function AlertsPage() {
               {revealed.map((m) => (
                 <div className="snippet" key={m.id}>
                   {m.content ?? '—'}
-                  <div className="muted" style={{ fontSize: 11, marginTop: 4 }}>
+                  <div className="muted micro-copy" style={{ marginTop: 4 }}>
                     #{m.seq} · {fmtTime(m.createdAt)}
                   </div>
                 </div>
@@ -622,6 +622,9 @@ export default function AlertsPage() {
         >
           {pending.kind === 'reveal' && (
             <p className="muted">{t('alerts.reveal.reason')}</p>
+          )}
+          {pending.kind === 'bulk' && (
+            <p className="muted meta-copy">{t('common.selected', { n: checked.size })}</p>
           )}
         </ConfirmDialog>
       )}

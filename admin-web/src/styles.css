@@ -36,8 +36,10 @@
   --danger: #b3261e;
   --on-danger: #ffffff;
   --danger-container: #fddad6;
+  --on-danger-container: #b3261e;
   --warn-container: #ffe4c7;
   --warn-text: #7a3b00;
+  --warn-border: #c77f1f;
   --success-container: #d6ecc8;
   --success-text: #2f5b1d;
   --info-container: #d9e4f8;
@@ -72,8 +74,10 @@
   --danger: #f2b8b5;
   --on-danger: #601410;
   --danger-container: #6b221e;
+  --on-danger-container: #ffc9c6;
   --warn-container: #5a3d17;
   --warn-text: #ffd9ae;
+  --warn-border: #c77f1f;
   --success-container: #2e4423;
   --success-text: #c4e3ab;
   --info-container: #273a5c;
@@ -132,7 +136,7 @@ button, input, select, textarea {
 
 /* ---------- Layout ---------- */
 
-.shell { display: flex; min-height: 100vh; position: relative; }
+.shell { display: flex; min-height: 100dvh; position: relative; }
 
 .sidebar {
   width: 220px;
@@ -144,7 +148,7 @@ button, input, select, textarea {
   padding: 20px 12px;
   position: sticky;
   top: 0;
-  height: 100vh;
+  height: 100dvh;
   overflow-y: auto;
 }
 
@@ -248,7 +252,8 @@ button, input, select, textarea {
 
 /* Disabled form controls (busy login, busy dialog) need a visible state too,
    not just the browser default. */
-.input:disabled, .select:disabled, .textarea:disabled {
+.input:disabled, .select:disabled, .textarea:disabled,
+.login-card form[aria-busy='true'] .input {
   opacity: 0.65;
   background: var(--surface-2);
   cursor: not-allowed;
@@ -268,15 +273,13 @@ button, input, select, textarea {
   border: 1px solid var(--border);
 }
 
-.chip.critical { background: var(--danger-container); color: var(--danger); border-color: transparent; }
-[data-theme='dark'] .chip.critical { color: #ffc9c6; }
+.chip.critical { background: var(--danger-container); color: var(--on-danger-container); border-color: transparent; }
 .chip.high { background: var(--warn-container); color: var(--warn-text); border-color: transparent; }
 .chip.medium { background: var(--info-container); color: var(--info-text); border-color: transparent; }
 .chip.low { background: var(--surface-2); color: var(--text-2); }
 .chip.success { background: var(--success-container); color: var(--success-text); border-color: transparent; }
 /* Outlined so the status chip reads differently from a filled severity chip. */
-.chip.status-open { background: var(--danger-container); color: var(--danger); border-color: var(--danger); }
-[data-theme='dark'] .chip.status-open { color: #ffc9c6; }
+.chip.status-open { background: var(--danger-container); color: var(--on-danger-container); border-color: var(--danger); }
 .chip.status-acknowledged, .chip.status-ack { background: var(--info-container); color: var(--info-text); border-color: transparent; }
 .chip.status-resolved { background: var(--success-container); color: var(--success-text); border-color: transparent; }
 .chip.status-dismissed { background: var(--surface-2); color: var(--text-2); }
@@ -291,6 +294,21 @@ button, input, select, textarea {
   transition: border-color 0.15s ease, box-shadow 0.15s ease;
 }
 .input, .select { min-height: 2.75rem; }
+.select.sm { min-height: 2.25rem; padding: 6px 12px; font-size: 0.875rem; }
+.meta-copy { font-size: 0.75rem; }
+
+.row-link-btn {
+  display: inline-block;
+  max-width: 100%;
+  padding: 0;
+  border: 0;
+  background: transparent;
+  color: inherit;
+  font: inherit;
+  text-align: left;
+  cursor: pointer;
+}
+.row-link-btn:hover { color: var(--primary); text-decoration: underline; text-underline-offset: 2px; }
 
 /* Quiet hover deepening; suppressed while focused so the two states never
    fight over the same border. */
@@ -301,7 +319,8 @@ button, input, select, textarea {
 }
 
 .input:focus, .select:focus, .textarea:focus {
-  outline: none;
+  outline: 2px solid transparent;
+  outline-offset: 2px;
   border-color: var(--primary);
   box-shadow: var(--focus);
 }
@@ -364,11 +383,11 @@ th.col-actions { position: sticky; right: 0; z-index: 1; box-shadow: -10px 0 12p
 
 .pager { display: flex; gap: 10px; justify-content: flex-end; align-items: center; padding: 10px 4px; font-size: 0.75rem; color: var(--text-2); }
 
-.filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; align-items: flex-end; }
+.filters { display: flex; gap: 10px; flex-wrap: wrap; margin-bottom: 16px; align-items: flex-start; }
 .filters .input { max-width: 260px; }
-.filters .select { max-width: 170px; width: auto; }
+.filters .select { max-width: 220px; width: auto; }
 
-.filter-field { display: flex; flex-direction: column; gap: 4px; }
+.filter-field { display: flex; flex-direction: column; gap: 4px; min-width: 0; max-width: 100%; }
 .filter-field > span:first-child {
   font-size: 0.6875rem;
   font-weight: 700;
@@ -470,10 +489,11 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 
 /* ---------- Dialog ---------- */
 
-.dialog-backdrop { position: fixed; inset: 0; background: rgba(20, 8, 18, 0.45); z-index: 60; display: grid; place-items: center; padding: 20px; }
-.dialog { background: var(--surface); border-radius: var(--radius); border: 1px solid var(--border); padding: 22px; width: min(440px, 100%); box-shadow: var(--shadow); }
-.dialog h3 { margin: 0 0 12px; font-size: 0.9375rem; }
-.dialog .dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.dialog-backdrop { position: fixed; inset: 0; background: rgba(20, 8, 18, 0.45); z-index: 60; display: grid; place-items: center; padding: 20px; overflow-y: auto; }
+.dialog { background: var(--surface); border-radius: var(--radius); border: 1px solid var(--border); padding: 22px; width: min(440px, 100%); max-height: calc(100dvh - 40px); overflow-y: auto; box-shadow: var(--shadow); }
+.dialog h2, .dialog h3 { margin: 0 0 12px; font-size: 0.9375rem; }
+.dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 16px; }
+.dialog-inline-error { display: flex; align-items: center; justify-content: space-between; gap: 10px; flex-wrap: wrap; }
 
 /* ---------- Login ---------- */
 
@@ -860,11 +880,11 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 
 .rag-panel { margin-bottom: 22px; }
 .rag-panel-head { display: flex; justify-content: space-between; align-items: flex-start; gap: 12px; margin-bottom: 12px; }
-.rag-panel-head h3 { margin: 0; }
+.rag-panel-head h2, .rag-panel-head h3 { margin: 0; font-size: 1rem; }
 .rag-panel-head .sub { margin-top: 2px; }
 .rag-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(190px, 1fr)); gap: 14px; }
-.rag-grid section { border: 1px solid var(--border); border-radius: 12px; padding: 12px 14px; background: var(--surface-2); }
-.rag-grid h4 { margin: 0 0 8px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); }
+.rag-grid section { border: 1px solid var(--border); border-radius: var(--radius); padding: 12px 14px; background: var(--surface-2); }
+.rag-grid h3, .rag-grid h4 { margin: 0 0 8px; font-size: 0.75rem; text-transform: uppercase; letter-spacing: 0.05em; color: var(--text-2); }
 .rag-grid dl { margin: 0; }
 .rag-stat { display: flex; justify-content: space-between; gap: 12px; padding: 5px 0; border-top: 1px solid var(--border); }
 .rag-stat:first-of-type { border-top: none; }
@@ -891,6 +911,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   .feed-table th.col-actions { width: 46%; }
   .feed-table td { overflow-wrap: anywhere; }
   .feed-table .action-row .btn { white-space: normal; text-align: center; }
+  .filters .select { max-width: 100%; }
 
   th, td { padding: 10px; }
   .truncate { max-width: 120px; }

@@ -16,6 +16,9 @@ export default function LoginPage() {
   useEffect(() => {
     if (sessionExpired) sessionStorage.removeItem('admin.sessionExpired');
   }, [sessionExpired]);
+  useEffect(() => {
+    document.title = `${t('login.title')} · ${t('app.name')}`;
+  }, [t]);
 
   const submit = async (e: FormEvent) => {
     e.preventDefault();

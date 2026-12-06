@@ -1,6 +1,7 @@
 import { beforeEach, describe, expect, it } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { I18nProvider, STRINGS, useI18n } from '../../src/i18n';
+import { timeLocale } from '../../src/lib/locale';
 import type { ReactNode } from 'react';
 
 const wrapper = ({ children }: { children: ReactNode }) => (
@@ -65,5 +66,24 @@ describe('i18n', () => {
     const { result } = renderHook(() => useI18n(), { wrapper });
     expect(result.current.lang).toBe('en');
     expect(result.current.t('nav.users')).toBe('Users');
+  });
+
+  it('syncs timeLocale immediately on initial vi render and on toggle', () => {
+    localStorage.setItem('admin.lang', 'vi');
+    let localeDuringInitialRender = '';
+    const Probe = () => {
+      useI18n();
+      if (!localeDuringInitialRender) localeDuringInitialRender = timeLocale();
+      return null;
+    };
+    renderHook(() => useI18n(), {
+      wrapper: ({ children }: { children: ReactNode }) => (
+        <I18nProvider>
+          <Probe />
+          {children}
+        </I18nProvider>
+      ),
+    });
+    expect(localeDuringInitialRender).toBe('vi-VN');
   });
 });

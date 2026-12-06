@@ -8,6 +8,7 @@ import {
   type ReactNode,
 } from 'react';
 import {
+  API_BASE,
   api,
   login as apiLogin,
   requireCurrentSession,
@@ -86,8 +87,24 @@ export function SessionProvider({ children }: { children: ReactNode }) {
   }, []);
 
   const signOut = useCallback(() => {
+    const refreshToken = tokenStore.refresh;
+    const accessToken = tokenStore.access;
     tokenStore.clear();
     setMe(null);
+    if (refreshToken && typeof fetch === 'function') {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+      void Promise.resolve()
+        .then(() =>
+          fetch(`${API_BASE}/api/v1/auth/logout`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ refreshToken }),
+            keepalive: true,
+          }),
+        )
+        .catch(() => {});
+    }
   }, []);
 
   const value = useMemo<SessionState>(
