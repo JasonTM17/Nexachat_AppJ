@@ -143,6 +143,11 @@ class V1RecallPagingIT extends ConcurrentDatabaseITSupport {
         assertThat(firstSeen).containsExactlyInAnyOrderElementsOf(firstDeleted)
                 .doesNotContain(preAdmission, suppressed, beyondWatermark);
         assertThat(secondSeen).containsExactlyInAnyOrderElementsOf(secondDeleted);
+        // The sender retains visibility of their own peer-suppressed recall.
+        SyncResponse sender = sync(owner, since, firstWatermark);
+        assertThat(sender.deltas().getFirst().deletedMessageIds())
+                .contains(suppressed)
+                .doesNotContain(preAdmission, beyondWatermark);
     }
 
     private List<UUID> recalls(User owner, UUID conversation, int... offsets) {

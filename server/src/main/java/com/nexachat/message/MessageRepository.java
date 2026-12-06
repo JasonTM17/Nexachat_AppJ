@@ -249,17 +249,46 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
                                              @Param("conversationId") UUID conversationId,
                                              @Param("lastSeq") long lastSeq, @Param("since") Instant since);
 
-    @Query("""
-            SELECT m.id FROM Message m
-            WHERE m.conversation.id = :conversationId AND m.seq <= :lastSeq AND m.deletedAt > :since
-              AND (m.peerSuppressed = false OR m.sender.id = :userId)
-              AND EXISTS (SELECT 1 FROM ConversationMember member
-                          WHERE member.conversation.id = m.conversation.id AND member.user.id = :userId
-                            AND m.createdAt >= member.joinedAt)
-            """)
-    List<UUID> findSyncDeletedMessageIdsSince(@Param("userId") UUID userId,
-                                              @Param("conversationId") UUID conversationId,
-                                              @Param("lastSeq") long lastSeq, @Param("since") Instant since);
+    /**
+     * Legacy recalls use a timestamp cursor: every tie at the page boundary
+     * must be returned, plus one later witness to distinguish a full tie from
+     * a truncated stream. Both reads share one PostgreSQL statement snapshot.
+     */
+    @Query(value = """
+            WITH eligible AS NOT MATERIALIZED (
+                SELECT m.id, m.deleted_at
+                FROM messages m
+                WHERE m.conversation_id = :conversationId
+                  AND m.seq <= :lastSeq
+                  AND m.deleted_at > :since
+                  AND (m.peer_suppressed = false OR m.sender_id = :userId)
+                  AND EXISTS (SELECT 1 FROM conversation_members member
+                              WHERE member.conversation_id = m.conversation_id
+                                AND member.user_id = :userId
+                                AND m.created_at >= member.joined_at)
+            ), page AS MATERIALIZED (
+                SELECT id, deleted_at FROM eligible
+                ORDER BY deleted_at
+                FETCH FIRST (:limit) ROWS WITH TIES
+            ), next_change AS (
+                SELECT id, deleted_at FROM eligible
+                WHERE deleted_at > (SELECT MAX(deleted_at) FROM page)
+                ORDER BY deleted_at, id
+                LIMIT 1
+            )
+            SELECT id AS "messageId", deleted_at AS "deletedAt"
+            FROM (
+                SELECT id, deleted_at FROM page
+                UNION ALL
+                SELECT id, deleted_at FROM next_change
+            ) recall_page
+            ORDER BY deleted_at, id
+            """, nativeQuery = true)
+    List<MessageDeletionChange> findSyncDeletedChangesPage(@Param("userId") UUID userId,
+                                                             @Param("conversationId") UUID conversationId,
+                                                             @Param("lastSeq") long lastSeq,
+                                                             @Param("since") Instant since,
+                                                             @Param("limit") int limit);
 
     /** Capture H/G and maxSeq from the same snapshot that proves current membership. */
     @Query("""
@@ -318,34 +347,6 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
     List<UUID> findDeletedMessageIdsSince(@Param("conversationId") UUID conversationId,
                                          @Param("lastSeq") long lastSeq,
                                          @Param("since") Instant since);
-
-    @Query("""
-            SELECT new com.nexachat.message.dto.MessageDeletionChange(m.id, m.deletedAt)
-            FROM Message m
-            WHERE m.conversation.id = :conversationId
-              AND m.seq <= :lastSeq
-              AND m.deletedAt > :since
-            ORDER BY m.deletedAt ASC, m.id ASC
-            """)
-    List<MessageDeletionChange> findDeletedChangesSince(@Param("conversationId") UUID conversationId,
-                                                         @Param("lastSeq") long lastSeq,
-                                                         @Param("since") Instant since);
-
-    @Query("""
-            SELECT new com.nexachat.message.dto.MessageDeletionChange(m.id, m.deletedAt)
-            FROM Message m
-            WHERE m.conversation.id = :conversationId
-              AND m.seq <= :lastSeq
-              AND m.deletedAt > :since
-              AND (m.peerSuppressed = false OR m.sender.id = :userId)
-              AND EXISTS (SELECT 1 FROM ConversationMember member
-                          WHERE member.conversation.id = m.conversation.id AND member.user.id = :userId
-                            AND m.createdAt >= member.joinedAt)
-            ORDER BY m.deletedAt ASC, m.id ASC
-            """)
-    List<MessageDeletionChange> findSyncDeletedChangesSince(@Param("userId") UUID userId, @Param("conversationId") UUID conversationId,
-                                                         @Param("lastSeq") long lastSeq,
-                                                         @Param("since") Instant since);
 
     /**
      * Conversation-scoped literal substring search, ordered through

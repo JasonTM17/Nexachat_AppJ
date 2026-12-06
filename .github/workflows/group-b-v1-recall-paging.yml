@@ -43,7 +43,7 @@ jobs:
           assert case is not None and case.attrib['name'] == 'boundedRecallReadUsesOnePageAndWitness'
           failure = case.find('failure')
           assert failure is not None
-          assert 'AssertionError' in failure.attrib.get('type', '')
+          assert failure.attrib.get('type', '') in ('java.lang.AssertionError', 'org.opentest4j.AssertionFailedError')
           assert 'V1 recall DB budget' in (failure.text or '') + failure.attrib.get('message', '')
           output = case.findtext('system-out', '')
           assert 'V1_RECALL_DB_BUDGET queries=2 rows=20' in output, output
