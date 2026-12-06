@@ -11,7 +11,6 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 import time
 import unittest
@@ -202,11 +201,7 @@ class LocalQaEnv:
         from tools.e2e import disposable_stack as ds
         from tools.e2e import mail_sink
         from tools.e2e.social_suite.fixtures import ADMIN_PHONES_CSV
-        from tools.e2e.social_suite.stack_harness import (
-            StackHarness,
-            find_fallback_jdk_bins,
-            resolve_executable_jar,
-        )
+        from tools.e2e.social_suite.stack_harness import StackHarness
 
         # Best-effort Mailpit start for local email-code & OTP checks
         mail_env: Dict[str, str] = {}
@@ -230,44 +225,20 @@ class LocalQaEnv:
         parent_env = self
 
         class _ReleaseStackHarness(StackHarness):
-            def _start_disposable_backend(self) -> None:
-                assert self.run_dir is not None
-                jar_path = resolve_executable_jar(self.repo_root, self.run_dir, self.explicit_jar)
-                self.stack = ds.DisposableStack(
-                    str(self.run_dir),
-                    server_target=str(self.repo_root / "server" / "target"),
-                )
-                isolated_port = ds.find_free_port(port_range=(18200, 18699))
+            def _provision_backend(self, app_port: int) -> dict:
+                assert self.stack is not None
                 state = self.stack.provision(
-                    app_port=isolated_port,
+                    app_port=app_port,
                     admin_phones=ADMIN_PHONES_CSV,
                     extra_env=extra_env,
                     extra_java_args=extra_java_args,
                 )
-                self.spring_base_url = state["base_url"]
                 parent_env.db_info = {
                     "container": state["container"],
                     "db_name": state["db_name"],
                     "db_user": state["db_user"],
                 }
-
-                orig_path = os.environ.get("PATH", "")
-                try:
-                    self.stack.start(jar=str(jar_path), readiness_timeout=110.0)
-                except ds.DisposableStackError as first_err:
-                    fallback_bins = find_fallback_jdk_bins()
-                    if not fallback_bins:
-                        raise first_err
-                    last_err: BaseException = first_err
-                    for jdk_bin in fallback_bins:
-                        os.environ["PATH"] = str(jdk_bin) + os.pathsep + orig_path
-                        try:
-                            self.stack.start(jar=str(jar_path), readiness_timeout=110.0)
-                            return
-                        except ds.DisposableStackError as err:
-                            last_err = err
-                    os.environ["PATH"] = orig_path
-                    raise last_err
+                return state
 
         self._harness = _ReleaseStackHarness(
             base_url=self.base_url,

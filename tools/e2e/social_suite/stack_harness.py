@@ -283,26 +283,41 @@ class StackHarness:
             server_target=str(self.repo_root / "server" / "target"),
         )
         isolated_port = ds.find_free_port(port_range=(18200, 18699))
-        state = self.stack.provision(app_port=isolated_port, admin_phones=ADMIN_PHONES_CSV)
+        state = self._provision_backend(isolated_port)
         self.spring_base_url = state["base_url"]
 
-        orig_path = os.environ.get("PATH", "")
         try:
             self.stack.start(jar=str(jar_path), readiness_timeout=110.0)
         except ds.DisposableStackError as first_err:
             fallback_bins = find_fallback_jdk_bins()
             if not fallback_bins:
-                raise first_err
-            last_err: BaseException = first_err
-            for jdk_bin in fallback_bins:
-                os.environ["PATH"] = str(jdk_bin) + os.pathsep + orig_path
-                try:
-                    self.stack.start(jar=str(jar_path), readiness_timeout=110.0)
-                    return
-                except ds.DisposableStackError as err:
-                    last_err = err
-            os.environ["PATH"] = orig_path
-            raise last_err
+                raise
+            original_path = os.environ.get("PATH")
+            original_java = shutil.which("java")
+            attempted = {Path(original_java).resolve()} if original_java else set()
+            last_err = first_err
+            try:
+                for jdk_bin in fallback_bins:
+                    candidate = (jdk_bin / "java.exe").resolve()
+                    if candidate in attempted:
+                        continue
+                    attempted.add(candidate)
+                    os.environ["PATH"] = str(jdk_bin) + os.pathsep + (original_path or "")
+                    try:
+                        self.stack.start(jar=str(jar_path), readiness_timeout=110.0)
+                        return
+                    except ds.DisposableStackError as err:
+                        last_err = err
+                raise last_err
+            finally:
+                if original_path is None:
+                    os.environ.pop("PATH", None)
+                else:
+                    os.environ["PATH"] = original_path
+
+    def _provision_backend(self, app_port: int) -> dict:
+        assert self.stack is not None
+        return self.stack.provision(app_port=app_port, admin_phones=ADMIN_PHONES_CSV)
 
     def _start_vite_dev(self, port: int, spring_url: str) -> None:
         admin_dir = self.repo_root / "admin-web"
