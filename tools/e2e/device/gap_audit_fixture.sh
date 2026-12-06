@@ -85,6 +85,13 @@ if recall not in ('PT24H','PT1M'): raise SystemExit('invalid recall fixture wind
 if src.count('\n  db:\n')!=1 or src.count('      NEXACHAT_STORAGE_PROVIDER:')!=1: raise SystemExit('unexpected Compose anchor')
 src=src.replace('\n  db:\n','\n  db:\n    labels:\n      io.nexachat.e2e.fixture: "'+fixture_id+'"\n      io.nexachat.e2e.db: "nexachat"\n',1)
 src=src.replace('      NEXACHAT_STORAGE_PROVIDER:', '      NEXACHAT_MESSAGE_RECALL_WINDOW: "'+recall+'"\n      NEXACHAT_STORAGE_PROVIDER:',1)
+mail=os.environ.get('GAP_MAIL','0')
+if mail not in ('0','1'): raise SystemExit('invalid mail fixture')
+if mail=='1':
+    srv='  mailpit:\n    image: axllent/mailpit\n    ports:\n      - "127.0.0.1:18025:8025"\n    environment:\n      MP_SMTP_AUTH_ACCEPT_ANY: "true"\n      MP_SMTP_AUTH_ALLOW_INSECURE: "true"\n'
+    if src.count('services:\n')!=1: raise SystemExit('unexpected Compose services anchor')
+    src=src.replace('services:\n','services:\n'+srv,1)
+    src=src.replace('      NEXACHAT_STORAGE_PROVIDER:', '      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE: "false"\n      SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED: "false"\n      NEXACHAT_STORAGE_PROVIDER:',1)
 (out/'fixture-id').write_text(fixture_id)
 (out/'compose.yml').write_text(src)
 values={'DATABASE_URL':'jdbc:postgresql://db:5432/nexachat','DATABASE_USER':'nexachat',
@@ -95,6 +102,9 @@ values={'DATABASE_URL':'jdbc:postgresql://db:5432/nexachat','DATABASE_USER':'nex
 'FCM_ENABLED':'false','FIREBASE_REALTIME_ENABLED':'false','FIREBASE_CALL_STATUS_ENABLED':'false',
 'NEXACHAT_SUMMARY_LLM_ENABLED':'false','NEXACHAT_SUMMARY_LLM_FALLBACK_ENABLED':'false','NEXACHAT_SUMMARY_LOCAL_LLM_ENABLED':'false',
 'NEXACHAT_AVATAR_SWEEP_ENABLED':'false','NEXACHAT_RETENTION_ENABLED':'false','NEXACHAT_STREAKS_REMINDERS_ENABLED':'false'}
+if mail=='1':
+    values.update(NEXACHAT_MAIL_PROVIDER='smtp', MAIL_SMTP_HOST='mailpit', MAIL_SMTP_PORT='1025',
+                  MAIL_SMTP_USERNAME='e2e-mailpit', MAIL_SMTP_PASSWORD='e2e-mailpit', MAIL_FROM='nexachat@example.test')
 p=out/'fixture.env';p.write_text(''.join(k+'='+v+'\n' for k,v in values.items()));p.chmod(0o600)
 PY
 # timeout cannot invoke shell functions directly. Use an array of exact argv.
@@ -102,17 +112,25 @@ C=(env -i "PATH=$PATH" "HOME=$HOME" docker compose --project-name "$project" --p
 # Never echo this secret-bearing resolved config.
 timeout --kill-after=5s 30s "${C[@]}" config --format json > "$root/config.json"
 python3 - "$root/config.json" <<'PY'
-import json,sys
+import json,sys,os
 config=json.load(open(sys.argv[1])); services=config['services'];
-assert set(services)=={'db','app'}
+mail=os.environ.get('GAP_MAIL','0')=='1'
+assert set(services)==({'db','app','mailpit'} if mail else {'db','app'})
 for name,host,target in [('db','5433',5432),('app','8080',8080)]:
     p=services[name]['ports']; assert len(p)==1 and p[0]['host_ip']=='127.0.0.1' and str(p[0]['published'])==host and int(p[0]['target'])==target
 app=services['app']['environment']; assert app['DATABASE_URL']=='jdbc:postgresql://db:5432/nexachat'
 assert app['NEXACHAT_STORAGE_PROVIDER']=='local'
 for k in ('FCM_ENABLED','FIREBASE_REALTIME_ENABLED','FIREBASE_CALL_STATUS_ENABLED','NEXACHAT_GOOGLE_SIGNIN_ENABLED','NEXACHAT_GOOGLE_SIGNUP_ENABLED','NEXACHAT_SUMMARY_LLM_ENABLED','NEXACHAT_SUMMARY_LLM_FALLBACK_ENABLED','NEXACHAT_SUMMARY_LOCAL_LLM_ENABLED','NEXACHAT_AVATAR_SWEEP_ENABLED','NEXACHAT_RETENTION_ENABLED','NEXACHAT_STREAKS_REMINDERS_ENABLED'):
     assert app[k]=='false', k
-for k in ('FCM_SERVICE_ACCOUNT_JSON','NEXACHAT_STORAGE_S3_ACCESS_KEY_ID','NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY','NEXACHAT_SUMMARY_LLM_API_KEY','NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY','MAIL_SMTP_USERNAME','MAIL_SMTP_PASSWORD','RESEND_API_KEY','NEXACHAT_MAIL_PROVIDER'):
+for k in ('FCM_SERVICE_ACCOUNT_JSON','NEXACHAT_STORAGE_S3_ACCESS_KEY_ID','NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY','NEXACHAT_SUMMARY_LLM_API_KEY','NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY','RESEND_API_KEY'):
     assert not app.get(k), k
+if mail:
+    p=services['mailpit']['ports']; assert len(p)==1 and p[0]['host_ip']=='127.0.0.1' and str(p[0]['published'])=='18025' and int(p[0]['target'])==8025
+    assert services['mailpit']['environment']=={'MP_SMTP_AUTH_ACCEPT_ANY':'true','MP_SMTP_AUTH_ALLOW_INSECURE':'true'}
+    for k,v in {'NEXACHAT_MAIL_PROVIDER':'smtp','MAIL_SMTP_HOST':'mailpit','MAIL_SMTP_PORT':'1025','MAIL_SMTP_USERNAME':'e2e-mailpit','MAIL_SMTP_PASSWORD':'e2e-mailpit','MAIL_FROM':'nexachat@example.test','SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_ENABLE':'false','SPRING_MAIL_PROPERTIES_MAIL_SMTP_STARTTLS_REQUIRED':'false'}.items():
+        assert app.get(k)==v,k
+else:
+    for k in ('MAIL_SMTP_USERNAME','MAIL_SMTP_PASSWORD','NEXACHAT_MAIL_PROVIDER'): assert not app.get(k),k
 assert app['NEXACHAT_MESSAGE_RECALL_WINDOW'] in ('PT1M','PT24H')
 assert services['db']['labels']['io.nexachat.e2e.db']=='nexachat'
 print('DISPOSABLE_COMPOSE_CONFIG_VERIFIED')
@@ -140,7 +158,16 @@ timeout 15s emulator -list-avds | grep -Fx nexachat-audit
 fi
 # Cold disposable DB/API; fail closed on bounded build.
 timeout --kill-after=15s 15m "${C[@]}" build app
-timeout --kill-after=10s 4m "${C[@]}" up -d --no-build db app
+services=(db app)
+if [[ "${GAP_MAIL:-0}" == 1 ]]; then services+=(mailpit); fi
+timeout --kill-after=10s 4m "${C[@]}" up -d --no-build "${services[@]}"
+if [[ "${GAP_MAIL:-0}" == 1 ]]; then
+  deadline=$((SECONDS+60))
+  until curl --noproxy '*' --silent --fail --max-time 4 http://127.0.0.1:18025/api/v1/messages >/dev/null; do
+    ((SECONDS<deadline)) || { echo TERMINATION_TAG=BLOCKED_MAILPIT_READINESS; exit 1; }; sleep 2
+  done
+  printf '%s\n' GAP_MAIL_READY=1 GAP_MAIL_HTTP=http://127.0.0.1:18025 >> "$GITHUB_ENV"
+fi
 # Wait for real Flyway migrated service and seed only this project database.
 deadline=$((SECONDS+180))
 until curl --silent --fail --max-time 4 http://127.0.0.1:8080/actuator/health/readiness >/dev/null; do ((SECONDS<deadline)) || { echo TERMINATION_TAG=BLOCKED_BACKEND_READINESS; exit 1; }; sleep 3; done
@@ -209,4 +236,5 @@ printf 'NIGHT_MODE_FIXTURE_BASELINE=%s\n' "$night_after"
 [[ "$night_after" == 'Night mode: no' ]] || { echo TERMINATION_TAG=BLOCKED_NIGHT_MODE_INIT; exit 1; }
 # END FIXTURE013 NIGHT MODE INITIALIZATION
 echo TERMINATION_TAG=FIXTURE_AND_EMULATOR_READY
+
 

@@ -14,6 +14,9 @@ from pathlib import Path
 HERE = Path(__file__).resolve().parent
 sys.path.insert(0, str(HERE))
 import stable_journeys as sj
+from gap_audit_device import DiagnosticAdb, device_overrides
+from gap_audit_mail import run_mail_row
+from gap_audit_media import run_row as run_media_checked_row
 
 BASE = "76143a909afd74954d73cc10cc88d5f3669c1ae4"
 LANES = {
@@ -21,7 +24,8 @@ LANES = {
     "conversation": ["chat-send-receive", "chat-interactions", "groups-contacts", "labels-lifecycle", "archive-preferences"],
     "advanced": ["polls-reminders", "summary-ask", "accessibility-sweep"],
     "media": ["media", "calls-injected-notification", "injected-notifications", "auth-login", "auth-session-lifecycle"],
-    "backend": ["recall-window", "group-minimum", "calls-signaling", "otp-forgot-password", "account-deletion"],
+    "backend": ["recall-window", "group-minimum", "calls-signaling"],
+    "mail": ["otp-forgot-password", "account-deletion"],
 }
 URL = "http://127.0.0.1:8080"
 SERIAL = "emulator-5554"
@@ -92,7 +96,7 @@ def capture_video(row, context):
     except Exception as exc:
         meta["reason"] = sj.sanitize_text(str(exc))[:200]
     try:
-        return sj.run_registered_row(row, context)
+        return run_media_checked_row(row, context)
     finally:
         # Preserve the original row outcome; a video is supplementary and
         # cannot convert functional assertions into a visual acceptance.
@@ -161,9 +165,12 @@ def devices(lane, out, apk, test_apk):
     ids = [case for case in LANES[lane] if case != "android-instrumentation"]
     os.environ["NEXACHAT_UI_ONE_ATTEMPT"] = "1"
     try:
-        summary = sj.run_campaign(
-            sj.select_rows(",".join(ids)), base_url=URL, serial=SERIAL, apk=apk,
-            evidence_dir=out / "rows", reset_app_data=True, runner=capture_video)
+        with device_overrides():
+            summary = sj.run_campaign(
+                sj.select_rows(",".join(ids)), base_url=URL, serial=SERIAL, apk=apk,
+                evidence_dir=out / "rows", reset_app_data=True,
+                runner=run_mail_row if lane == "mail" else capture_video,
+                adb_adapter=DiagnosticAdb(SERIAL))
         for row in summary.get("rows", []):
             results.append(row_result(row["id"], row["status"],
                                       sj.sanitize_text(str(row.get("reason") or ""))[:600],
@@ -238,12 +245,6 @@ def backend(out):
                               "PASS" if code == 0 and passes == 5 else "FAIL_TEST",
                               "Actual STOMP only, not physical audio or FCM.",
                               passed=passes, exit_code=code, evidence="calls-signaling.log"))
-    results.extend([
-        row_result("otp-forgot-password", "BLOCKED_CAPABILITY",
-                   "No isolated Mailpit plus disposable-stack integration in this campaign; never send real mail."),
-        row_result("account-deletion", "BLOCKED_CAPABILITY",
-                   "Mail/OTP fixture required for account-deletion journey; no real user accounts accessed."),
-    ])
     return results
 
 
@@ -280,3 +281,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+

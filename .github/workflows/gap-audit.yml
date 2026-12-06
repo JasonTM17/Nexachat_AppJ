@@ -71,7 +71,7 @@ jobs:
     strategy:
       fail-fast: false
       matrix:
-        lane: [storage, conversation, advanced, media]
+        lane: [storage, conversation, advanced, media, mail]
     steps:
       - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1
         with:
@@ -108,6 +108,7 @@ jobs:
       - name: Start isolated API, DB and API36 device
         env:
           GAP_RECALL_WINDOW: PT24H
+          GAP_MAIL: ${{ matrix.lane == 'mail' && '1' || '0' }}
         run: bash tools/e2e/device/gap_audit_fixture.sh start
       - name: Execute each row exactly once; continue independently
         env:
@@ -120,7 +121,7 @@ jobs:
         if: always()
         run: bash tools/e2e/device/gap_audit_fixture.sh cleanup
       - name: Upload diagnostic evidence (no fixture credentials)
-        if: always()
+        if: always() && matrix.lane != 'mail'
         uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
         with:
           name: gap-lane-${{ matrix.lane }}
@@ -131,6 +132,22 @@ jobs:
             ${{ runner.temp }}/nexa-gap/**/*.png
             ${{ runner.temp }}/nexa-gap/**/*.mp4
             !${{ runner.temp }}/nexa-gap/**/*.private
+          retention-days: 7
+          if-no-files-found: warn
+
+      - name: Upload redacted mail diagnostics only (no credential-entry images)
+        if: always() && matrix.lane == 'mail'
+        uses: actions/upload-artifact@cf430e030ddbb5b0abf93d22962f4752f3646cd9
+        with:
+          name: gap-lane-mail
+          path: |
+            ${{ runner.temp }}/nexa-gap/**/lane-findings.json
+            ${{ runner.temp }}/nexa-gap/**/summary.json
+            ${{ runner.temp }}/nexa-gap/**/run-summary.json
+            ${{ runner.temp }}/nexa-gap/**/rest-transcript.json
+            ${{ runner.temp }}/nexa-gap/**/stomp-transcript.json
+            ${{ runner.temp }}/nexa-gap/**/cleanup.log
+            ${{ runner.temp }}/nexa-gap/**/server-diagnostic.log
           retention-days: 7
           if-no-files-found: warn
 
@@ -196,3 +213,4 @@ jobs:
           path: ${{ runner.temp }}/gap-findings/
           retention-days: 7
           if-no-files-found: error
+

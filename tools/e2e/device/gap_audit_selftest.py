@@ -11,6 +11,9 @@ from pathlib import Path
 import stable_journeys as sj
 from gap_audit_runner import LANES, BASE, row_result, capture_video
 from gap_audit_report import consolidate
+import gap_audit_device as device
+import gap_audit_mail as mail
+import gap_audit_media as media
 
 
 class AuditGuards(unittest.TestCase):
@@ -39,7 +42,7 @@ class AuditGuards(unittest.TestCase):
         with tempfile.TemporaryDirectory() as tmp, \
              mock.patch.dict(os.environ, {"DISPLAY": ""}), \
              mock.patch.object(sj, "run_registered_row", return_value={"status": "PASS"}) as run:
-            row = object()
+            row = sj.ROW_BY_ID["auth-login"]
             context = {"row_dir": tmp}
             self.assertEqual(capture_video(row, context), {"status": "PASS"})
             run.assert_called_once_with(row, context)
@@ -49,11 +52,62 @@ class AuditGuards(unittest.TestCase):
 
     def test_registry_complete_and_disjoint(self):
         cases = [case for group in LANES.values() for case in group]
-        self.assertEqual(len(LANES), 5)
+        self.assertEqual(len(LANES), 6)
         self.assertTrue(all(len(group) <= 5 for group in LANES.values()))
         self.assertEqual(len(cases), len(set(cases)))
         self.assertEqual(set(cases) - {"android-instrumentation", "recall-window", "group-minimum"},
                          set(sj.ROW_BY_ID))
+
+    def test_app_locale_readback_and_reset(self):
+        adb = mock.Mock()
+        adb.command.side_effect = ["", "Locales for com.nexachat.debug for user 0 are [vi-VN]",
+                                   "", "Locales for com.nexachat.debug for user 0 are []"]
+        device.set_app_locales(adb, "vi-VN")
+        device.set_app_locales(adb, "")
+        self.assertEqual(adb.command.call_args_list[0].args[-2:], ("--locales", "vi-VN"))
+        self.assertEqual(adb.command.call_args_list[2].args[-2:], ("--user", "0"))
+        adb.command.side_effect = ["", "Locales for com.nexachat.debug for user 0 are [en-US]"]
+        with self.assertRaises(sj.EnvironmentFailure):
+            device.set_app_locales(adb, "vi-VN")
+
+    def test_restore_custom_bedtime_and_null_setting_exactly(self):
+        before = {"night_mode": "Night mode: custom_bedtime", "system_locales": "null",
+                  "device_locale": "", "app_locales": ""}
+        helper = mock.Mock()
+        adb = mock.Mock()
+        adb.command.side_effect = ["en-US", "", "Night mode: custom_bedtime",
+                                   "Locales for com.nexachat.debug for user 0 are []"]
+        with mock.patch.object(device, "snapshot", return_value=before):
+            self.assertEqual(device.restore(adb, helper, before), before)
+        self.assertIn(mock.call("shell", "settings", "delete", "system", "system_locales"), adb.command.call_args_list)
+        self.assertNotIn(mock.call("shell", "cmd", "uimode", "night", "custom_bedtime"), adb.command.call_args_list)
+        self.assertEqual(device.night_value(before["night_mode"]), "custom_bedtime")
+        with self.assertRaises(sj.HarnessError):
+            sj._night_mode_value(before["night_mode"])
+
+    def test_restore_readback_mismatch_fails(self):
+        before = {"night_mode": "Night mode: no", "system_locales": "null", "device_locale": ""}
+        adb = mock.Mock()
+        adb.command.side_effect = ["null", "Night mode: no"]
+        with mock.patch.object(device, "snapshot", return_value={**before, "device_locale": "vi-VN"}):
+            with self.assertRaises(sj.HarnessError):
+                device.restore(adb, mock.Mock(), before)
+
+    def test_mail_refuses_unattested_sink_and_arbitrary_sql(self):
+        with mock.patch.object(sj, "_import_mail_sink", return_value=mock.Mock()), \
+             mock.patch.dict(os.environ, {"GAP_MAIL_READY": "0"}):
+            with self.assertRaises(sj.CapabilityBlocked):
+                mail.FixtureMail().start()
+        with self.assertRaises(sj.HarnessError):
+            mail.fixture_sql("DELETE FROM users")
+        with self.assertRaises(sj.HarnessError):
+            mail.fixture_sql("UPDATE users SET password_hash = NULL WHERE phone = '+84900000001'")
+
+    def test_picker_node_must_match_visible_package(self):
+        wrong = mock.Mock(attrs={"package": "com.nexachat.debug"}, box=(1, 2, 3, 4))
+        right = mock.Mock(attrs={"package": "com.google.android.documentsui"}, box=(1, 2, 3, 4))
+        with mock.patch.object(sj, "_ui_nodes", return_value=[wrong, right]):
+            self.assertIs(media.picker_nodes({}, "com.google.android.documentsui/Picker", lambda n: True), right)
 
     def test_missing_wrong_duplicate_blocked_or_invalid_cannot_pass(self):
         with tempfile.TemporaryDirectory() as tmp:
@@ -89,3 +143,4 @@ class AuditGuards(unittest.TestCase):
 
 if __name__ == "__main__":
     unittest.main()
+

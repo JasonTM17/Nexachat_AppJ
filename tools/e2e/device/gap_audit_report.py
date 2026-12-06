@@ -46,6 +46,8 @@ def consolidate(lanes_dir, head, job_results):
             "job_results": job_results, "findings": output,
             "unverified_physical_or_external": [
                 "actual two-device audio/video/WebRTC transport and background FCM delivery",
+                "device-wide language change (accessibility sweep uses Android per-app locale)",
+                "continuous recording of OTP/deletion is omitted to protect credential-entry evidence",
                 "release-signed APK upgrade from historical official artifacts",
                 "actual image/document system picker selection, upload, download and playback beyond the existing media slice",
                 "continuous visual review with >=3 seconds for each visible action; recorded clips are not visual acceptance",
@@ -79,3 +81,4 @@ def main():
 
 if __name__ == "__main__":
     raise SystemExit(main())
+
