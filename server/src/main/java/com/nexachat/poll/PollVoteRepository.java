@@ -17,12 +17,29 @@ import java.util.UUID;
  */
 public interface PollVoteRepository extends JpaRepository<PollVote, PollVoteId> {
 
-    @Query("""
-            SELECT new com.nexachat.poll.dto.PollVoteRow(v.poll.id, v.option.id, v.user.id)
-            FROM PollVote v
-            WHERE v.poll.id IN :pollIds
-            """)
-    List<PollVoteRow> findRowsByPollIds(@Param("pollIds") Collection<UUID> pollIds);
+    // Public polls still need one row per vote for their voter lists. Anonymous
+    // polls need only per-option counts, own selection, and a distinct-voter
+    // total (the grouping-set row with a null optionId). A single statement
+    // keeps all results on the same snapshot, including mixed pages.
+    @Query(value = """
+            SELECT v.poll_id AS "pollId", v.option_id AS "optionId",
+                   v.user_id AS "userId", CAST(1 AS bigint) AS "voteCount",
+                   (v.user_id = :viewerId) AS "viewerSelected"
+            FROM poll_votes v
+            JOIN polls p ON p.id = v.poll_id
+            WHERE v.poll_id IN (:pollIds) AND NOT p.anonymous
+            UNION ALL
+            SELECT v.poll_id, v.option_id, CAST(NULL AS uuid),
+                   CASE WHEN GROUPING(v.option_id) = 1 THEN COUNT(DISTINCT v.user_id)
+                        ELSE COUNT(*) END,
+                   BOOL_OR(v.user_id = :viewerId)
+            FROM poll_votes v
+            JOIN polls p ON p.id = v.poll_id
+            WHERE v.poll_id IN (:pollIds) AND p.anonymous
+            GROUP BY GROUPING SETS ((v.poll_id, v.option_id), (v.poll_id))
+            """, nativeQuery = true)
+    List<PollVoteRow> findResultRowsByPollIds(@Param("pollIds") Collection<UUID> pollIds,
+                                             @Param("viewerId") UUID viewerId);
 
     @Query("""
             SELECT v.option.id FROM PollVote v

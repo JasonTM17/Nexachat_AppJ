@@ -4,6 +4,9 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.poll.dto.VoteRequest;
 import com.nexachat.testutil.PostgresTestDatabase;
+import jakarta.persistence.EntityManagerFactory;
+import org.hibernate.SessionFactory;
+import org.hibernate.stat.Statistics;
 import org.junit.jupiter.api.AfterAll;
 import org.junit.jupiter.api.BeforeAll;
 import org.junit.jupiter.api.Test;
@@ -30,6 +33,7 @@ import java.util.ArrayList;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Set;
 import java.util.UUID;
@@ -109,6 +113,8 @@ class PollFlowTest {
     private JdbcTemplate jdbcTemplate;
     @Autowired
     private PollService pollService;
+    @Autowired
+    private EntityManagerFactory entityManagerFactory;
 
     private record TestUser(UUID id, String phone, String displayName, String accessToken) {
     }
@@ -612,6 +618,84 @@ class PollFlowTest {
         // The creator sees counts but no voter list either.
         assertThat(optionCount(listed, 0)).isEqualTo(2);
         assertThat(optionCount(listed, 1)).isEqualTo(1);
+    }
+
+    @Test
+    void mixedPollPageBoundsAnonymousVoteReadRowsWithoutChangingResults() throws Exception {
+        UUID group = createGroup(alice, List.of(bob, carol, dave), "Vote read budget " + System.nanoTime());
+        JsonNode secret = createPoll(alice, group, "Secret", List.of("A", "B", "C", "D"), true, true, null);
+        JsonNode open = createPoll(alice, group, "Public", List.of("A", "B"), true, false, null);
+        JsonNode empty = createPoll(alice, group, "Empty", List.of("A", "B"), true, true, null);
+        List<UUID> secretOptions = optionIds(secret);
+        List<UUID> publicOptions = optionIds(open);
+
+        // 12 anonymous votes from 4 distinct voters; the fourth option has no votes.
+        for (TestUser voter : List.of(alice, bob, carol, dave)) {
+            putVote(voter, group, id(secret.get("id")), secretOptions.get(2),
+                    secretOptions.get(0), secretOptions.get(1));
+        }
+        putVote(carol, group, id(open.get("id")), publicOptions.get(0));
+        putVote(bob, group, id(open.get("id")), publicOptions.get(0));
+
+        Statistics statistics = entityManagerFactory.unwrap(SessionFactory.class).getStatistics();
+        boolean previous = statistics.isStatisticsEnabled();
+        statistics.setStatisticsEnabled(true);
+        statistics.clear();
+        try {
+            JsonNode page = objectMapper.readTree(getJson(pollsPath(group), bob.accessToken())
+                    .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
+            Map<String, JsonNode> byId = new LinkedHashMap<>();
+            page.get("items").forEach(poll -> byId.put(poll.get("id").asText(), poll));
+            assertThat(byId).hasSize(3);
+
+            JsonNode anonymous = byId.get(secret.get("id").asText());
+            assertThat(anonymous.get("voterCount").asLong()).isEqualTo(4);
+            for (int i = 0; i < 4; i++) {
+                assertThat(optionCount(anonymous, i)).isEqualTo(i == 3 ? 0 : 4);
+                assertThat(anonymous.get("options").get(i).has("voterIds")).isFalse();
+            }
+            assertThat(myOptionIds(anonymous)).containsExactlyElementsOf(
+                    secretOptions.subList(0, 3).stream().map(UUID::toString).toList());
+            assertThat(anonymous.toString()).doesNotContain(bob.id().toString(),
+                    carol.id().toString(), dave.id().toString());
+
+            JsonNode publicPoll = byId.get(open.get("id").asText());
+            assertThat(publicPoll.get("voterCount").asLong()).isEqualTo(2);
+            assertThat(optionCount(publicPoll, 0)).isEqualTo(2);
+            assertThat(voterIds(publicPoll, 0)).containsExactlyElementsOf(
+                    List.of(bob.id().toString(), carol.id().toString()).stream().sorted().toList());
+            assertThat(publicPoll.get("options").get(1).get("voterIds").isArray()).isTrue();
+            assertThat(optionCount(publicPoll, 1)).isZero();
+            assertThat(voterIds(publicPoll, 1)).isEmpty();
+            assertThat(myOptionIds(publicPoll)).containsExactly(publicOptions.get(0).toString());
+
+            JsonNode emptyPoll = byId.get(empty.get("id").asText());
+            assertThat(emptyPoll.get("voterCount").asLong()).isZero();
+            assertThat(myOptionIds(emptyPoll)).isEmpty();
+            for (int i = 0; i < 2; i++) {
+                assertThat(optionCount(emptyPoll, i)).isZero();
+                assertThat(emptyPoll.get("options").get(i).has("voterIds")).isFalse();
+            }
+
+            long executions = 0;
+            long rows = 0;
+            for (String query : statistics.getQueries()) {
+                String normalized = query.toLowerCase(Locale.ROOT);
+                if (normalized.contains("from pollvote ") || normalized.contains("from poll_votes ")) {
+                    var queryStatistics = statistics.getQueryStatistics(query);
+                    executions += queryStatistics.getExecutionCount();
+                    rows += queryStatistics.getExecutionRowCount();
+                }
+            }
+            System.out.printf("POLL_VOTE_DB_BUDGET queries=%d rows=%d%n", executions, rows);
+            // 3 nonempty anonymous options + 1 distinct-voter total + 2 public rows.
+            // The original flat projection transfers all 14 votes.
+            assertThat(List.of(executions, rows)).as("Poll DB budget (queries, rows)")
+                    .containsExactly(1L, 6L);
+        } finally {
+            statistics.clear();
+            statistics.setStatisticsEnabled(previous);
+        }
     }
 
     @Test
