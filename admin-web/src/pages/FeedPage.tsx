@@ -89,7 +89,7 @@ export default function FeedPage() {
   const [stale, setStale] = useState(false);
   const [updatedAt, setUpdatedAt] = useState<Date | null>(null);
   const [refreshing, setRefreshing] = useState(false);
-  const [busy, setBusy] = useState<string | null>(null);
+  const [busyIds, setBusyIds] = useState<Set<string>>(new Set());
   const [expanded, setExpanded] = useState<Set<string>>(new Set());
   const [hiding, setHiding] = useState<FeedReport | null>(null);
   const [unhiding, setUnhiding] = useState<FeedReport | null>(null);
@@ -105,20 +105,19 @@ export default function FeedPage() {
   const toast = useToast();
   const hasData = useRef(false);
 
-  const load = useCallback(() => {
-    // A reload (retry, filter or page change, or a post-action refresh) means
-    // the failed-action banner no longer describes the view on screen.
-    setActionError(null);
+  const load = useCallback((clearBanner = true) => {
+    if (clearBanner) setActionError(null);
     setFailed(false);
     setRefreshing(true);
-    // A new list can reuse report ids from a previous view; drop stale
-    // per-report expansion so a row never renders open by accident.
-    setExpanded(new Set());
     latest(api<Page<FeedReport>>(feedReportsPath(status, page, PAGE_SIZE, content, assigneeFilter)), (res, err) => {
       setRefreshing(false);
       if (res) {
         hasData.current = true;
         setData(res);
+        setExpanded((previous) => {
+          const visible = new Set(res.items.map((item) => item.id));
+          return new Set([...previous].filter((id) => visible.has(id)));
+        });
         setUpdatedAt(new Date());
         setLoadError(null);
         setStale(false);
@@ -135,6 +134,8 @@ export default function FeedPage() {
     });
   }, [status, page, content, assigneeFilter, latest]);
 
+  const pollLoad = useCallback(() => load(false), [load]);
+
   const loadAssignees = useCallback(() => {
     setAssigneesFailed(false);
     latestAssignees(api<FeedAssignee[]>('/api/v1/admin/feed/assignees'), (res) => {
@@ -144,31 +145,36 @@ export default function FeedPage() {
   }, [latestAssignees]);
 
   useEffect(() => {
-    load();
+    setExpanded(new Set());
+    load(true);
   }, [load]);
   useEffect(() => {
     if (isAdmin) loadAssignees();
   }, [isAdmin, loadAssignees]);
-  useVisiblePolling(load, POLL_MS);
+  useVisiblePolling(pollLoad, POLL_MS);
 
   const run = async (
     report: FeedReport,
     call: () => Promise<unknown>,
     success: string,
   ) => {
-    setBusy(report.id);
+    setBusyIds((prev) => new Set(prev).add(report.id));
     setActionError(null);
     try {
       await call();
       toast.show(success);
-      load();
+      load(true);
     } catch (err) {
       if (err instanceof ApiException && ['REPORT_ASSIGNMENT_CONFLICT', 'NOTE_CONFLICT', 'NOTE_UNAVAILABLE'].includes(err.code)) {
-        load();
+        load(false);
       }
       setActionError(err);
     } finally {
-      setBusy(null);
+      setBusyIds((prev) => {
+        const next = new Set(prev);
+        next.delete(report.id);
+        return next;
+      });
     }
   };
 
@@ -393,7 +399,7 @@ export default function FeedPage() {
                           {targetState === 'VISIBLE' && !r.targetChanged && (
                             <button
                               className="btn danger sm"
-                              disabled={busy === r.id}
+                              disabled={busyIds.has(r.id)}
                               onClick={() => setHiding(r)}
                             >
                               {t('feed.action.hide')}
@@ -402,21 +408,21 @@ export default function FeedPage() {
                           {targetState === 'HIDDEN' && !r.targetChanged && (
                             <button
                               className="btn sm"
-                              disabled={busy === r.id}
+                              disabled={busyIds.has(r.id)}
                               onClick={() => setUnhiding(r)}
                             >
                               {t('feed.action.unhide')}
                             </button>
                           )}
                           {canAssign && isAdmin && (
-                            <button className="btn sm" disabled={busy === r.id} onClick={() => {
+                            <button className="btn sm" disabled={busyIds.has(r.id)} onClick={() => {
                               setEditingAssignment({ report: r, userId: r.assigneeId ?? '' });
                             }}>
                               {t('feed.assignment.edit')}
                             </button>
                           )}
                           {canAssign && !isAdmin && me && (!r.assigneeId || assignedToMe) && (
-                            <button className="btn sm" disabled={busy === r.id} onClick={() => {
+                            <button className="btn sm" disabled={busyIds.has(r.id)} onClick={() => {
                               assign(r, assignedToMe ? null : me.userId);
                             }}>
                               {t(assignedToMe ? 'feed.assignment.release' : 'feed.assignment.claim')}
@@ -426,14 +432,14 @@ export default function FeedPage() {
                             <>
                               <button
                                 className="btn ghost sm"
-                                disabled={busy === r.id}
+                                disabled={busyIds.has(r.id)}
                                 onClick={() => setResolving({ report: r, next: 'DISMISSED' })}
                               >
                                 {t('feed.action.dismiss')}
                               </button>
                               <button
                                 className="btn primary sm"
-                                disabled={busy === r.id}
+                                disabled={busyIds.has(r.id)}
                                 onClick={() => setResolving({ report: r, next: 'REVIEWED' })}
                               >
                                 {t('feed.action.review')}
@@ -458,7 +464,7 @@ export default function FeedPage() {
           requireReason
           confirmDanger
           maxReasonLength={MAX_REASON}
-          busy={busy === hiding.id}
+          busy={busyIds.has(hiding.id)}
           onConfirm={(reason) => hide(hiding, reason)}
           onCancel={() => setHiding(null)}
         />
@@ -470,7 +476,7 @@ export default function FeedPage() {
           allowReason
           requireReason={unhiding.targetType === 'NOTE'}
           maxReasonLength={MAX_REASON}
-          busy={busy === unhiding.id}
+          busy={busyIds.has(unhiding.id)}
           onConfirm={(reason) => unhide(unhiding, reason)}
           onCancel={() => setUnhiding(null)}
         />
@@ -484,7 +490,7 @@ export default function FeedPage() {
           requireReason={resolving.report.targetType === 'NOTE'}
           maxReasonLength={MAX_REASON}
           confirmDanger={resolving.next === 'DISMISSED'}
-          busy={busy === resolving.report.id}
+          busy={busyIds.has(resolving.report.id)}
           onConfirm={(reason) => {
             const { report, next } = resolving;
             resolve(report, next, reason);
@@ -495,7 +501,7 @@ export default function FeedPage() {
       {editingAssignment && (
         <ConfirmDialog
           title={t('feed.assignment.edit')}
-          busy={busy === editingAssignment.report.id}
+          busy={busyIds.has(editingAssignment.report.id)}
           confirmDisabled={editingAssignment.userId === (editingAssignment.report.assigneeId ?? '')}
           onConfirm={() => assign(editingAssignment.report, editingAssignment.userId || null)}
           onCancel={() => setEditingAssignment(null)}

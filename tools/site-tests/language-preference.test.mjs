@@ -25,3 +25,10 @@ for (const path of ['index.html', 'download.html', 'privacy.html', 'terms.html',
     assert.match(html, /<script type="module" src="\/lang\.js"><\/script>/);
   });
 }
+
+test('lang.js preserves non-language deep-link anchors and social-app.js syncs nexachat-lang', () => {
+  const langJs = readFileSync(new URL('../../site/lang.js', import.meta.url), 'utf8');
+  assert.match(langJs, /if\s*\(!location\.hash\s*&&\s*pane\)/);
+  const socialAppJs = readFileSync(new URL('../../site/social/social-app.js', import.meta.url), 'utf8');
+  assert.match(socialAppJs, /setItem\(SITE_LANGUAGE_KEY,\s*lang\)/);
+});

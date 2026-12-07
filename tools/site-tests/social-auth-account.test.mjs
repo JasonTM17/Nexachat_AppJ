@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { initSocialApp } from '../../site/social/social-app.js';
-import { acquireGoogleOidcToken, extractAuthApiError } from '../../site/social/social-auth.js';
+import { acquireGoogleOidcToken, extractAuthApiError, initSocialAuth } from '../../site/social/social-auth.js';
 import { SocialApiError } from '../../site/social/social-client.js';
 import { buildQrSvg } from '../../site/social/social-qr.js';
 
@@ -1287,4 +1287,76 @@ test('Account Hub hides redundant unlinked Google card when email is already ver
   const state = parsedUrl.searchParams.get('state');
   listeners[0]({ origin: 'https://nexachat.io.vn', data: { type: 'nexachat-google-oidc', state, idToken: 'tok-ok' } });
   assert.equal(await tokenPromise, 'tok-ok');
+
+  // Verify Desktop loopback bridge delegation & canonical /social/ redirectUri from /social/clip/<id>
+  let desktopArgs = null;
+  const desktopWin = {
+    location: { origin: 'https://nexachat.io.vn', pathname: '/social/clip/11111111-1111-1111-1111-111111111111', search: '', hash: '' },
+    nexachatDesktop: {
+      acquireGoogleOidcToken: async (args) => {
+        desktopArgs = args;
+        return 'desktop-loopback-id-token';
+      },
+    },
+  };
+  const desktopToken = await acquireGoogleOidcToken({
+    document: h.doc,
+    window: desktopWin,
+    nonce: 'nonce-desktop',
+    clientId: '987654-runtime.apps.googleusercontent.com',
+  });
+  assert.equal(desktopToken, 'desktop-loopback-id-token');
+  assert.deepEqual(desktopArgs, {
+    clientId: '987654-runtime.apps.googleusercontent.com',
+    nonce: 'nonce-desktop',
+    redirectUri: 'https://nexachat.io.vn/social/',
+  });
+
+  // Verify completeGooglePopupCallback scrubs fragment before !opener and relays desk.<port> callbacks
+  let replacedUrl = '';
+  let historyStateUrl = '';
+  initSocialAuth({
+    document: h.doc,
+    window: {
+      location: {
+        origin: 'https://nexachat.io.vn',
+        pathname: '/social/',
+        search: '',
+        hash: '#state=desk.45123.0123456789abcdef0123456789abcdef.fedcba9876543210fedcba9876543210&id_token=loopback-jwt',
+        replace(u) { replacedUrl = u; },
+      },
+      history: {
+        replaceState(_s, _t, u) { historyStateUrl = u; },
+      },
+    },
+    client: {},
+  });
+  assert.equal(historyStateUrl, '/social/');
+  assert.match(replacedUrl, /^http:\/\/127\.0\.0\.1:45123\/oauth\/callback#/);
+  const relayHash = new URL(replacedUrl).hash.slice(1);
+  const relayParams = new URLSearchParams(relayHash);
+  assert.equal(relayParams.get('id_token'), 'loopback-jwt');
+  assert.equal(relayParams.get('state'), 'desk.45123.0123456789abcdef0123456789abcdef.fedcba9876543210fedcba9876543210');
+
+  // Verify fragment is STILL scrubbed even when opener is missing and state is not a desktop loopback state
+  let orphanHistoryUrl = '';
+  let orphanReplaced = '';
+  initSocialAuth({
+    document: h.doc,
+    window: {
+      location: {
+        origin: 'https://nexachat.io.vn',
+        pathname: '/social/',
+        search: '',
+        hash: '#state=web-state&id_token=should-not-linger',
+        replace(u) { orphanReplaced = u; },
+      },
+      history: {
+        replaceState(_s, _t, u) { orphanHistoryUrl = u; },
+      },
+    },
+    client: {},
+  });
+  assert.equal(orphanHistoryUrl, '/social/');
+  assert.equal(orphanReplaced, '');
 });
