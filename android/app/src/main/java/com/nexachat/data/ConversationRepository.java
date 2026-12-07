@@ -1161,15 +1161,34 @@ public final class ConversationRepository implements AutoCloseable {
                 }
             }
 
-            List<ConversationEntity> rows = mapInboxRows(fetch.items, myId);
-            List<String> pageIds = new ArrayList<>(rows.size());
-            for (ConversationEntity row : rows) pageIds.add(row.getId());
+            List<ConversationEntity> rows = new ArrayList<>(fetch.items.size());
+            List<String> pageIds = new ArrayList<>(fetch.items.size());
             Map<String, PeerPresence> presenceSeeds = presenceSeeds(fetch.items, myId);
             AtomicBoolean fullWalkComplete = new AtomicBoolean();
-            return upsertPreservingClientColumns(rows)
-                    .andThen(Completable.fromAction(() -> {
+            AtomicBoolean persisted = new AtomicBoolean(fetch.items.isEmpty());
+            AtomicBoolean pageAccepted = new AtomicBoolean();
+            // Room's asynchronous read and REPLACE can wait independently.
+            // Acquire the writer first, then fence generation and merge the
+            // current client columns inside the same short transaction.
+            Completable persist = fetch.items.isEmpty()
+                    ? Completable.complete()
+                    : Completable.fromAction(() -> appDatabase.runInTransaction(() -> {
                         synchronized (inboxPagingLock) {
                             if (generation != inboxPageGeneration
+                                    || (!firstPage && !Objects.equals(nextInboxCursor, cursor))) {
+                                return;
+                            }
+                            rows.addAll(mapInboxRows(fetch.items, myId));
+                            for (ConversationEntity row : rows) pageIds.add(row.getId());
+                            conversationDao.upsertAllInTransaction(mergePreservingClientColumns(
+                                    rows, conversationDao.byIdsSync(pageIds)));
+                            persisted.set(true);
+                        }
+                    })).subscribeOn(Schedulers.io());
+            return persist
+                    .andThen(Completable.fromAction(() -> {
+                        synchronized (inboxPagingLock) {
+                            if (!persisted.get() || generation != inboxPageGeneration
                                     || (!firstPage && !Objects.equals(nextInboxCursor, cursor))) {
                                 return;
                             }
@@ -1192,14 +1211,19 @@ public final class ConversationRepository implements AutoCloseable {
                                 fullWalkComplete.set(true);
                                 inboxWalkStartedAtFirstPage = false;
                             }
+                            pageAccepted.set(true);
                         }
                     }))
-                    // Issue #270: the persist just became durable; hand the
-                    // epoch-guarded sync re-trigger to the engine before the
+                    // Issue #270: the accepted page just became durable; hand
+                    // the epoch-guarded sync re-trigger to the engine before
                     // reconcile's confirm calls delay this chain.
-                    .andThen(Completable.fromAction(this::notifyInboxPagePersistCompleted))
                     .andThen(Completable.fromAction(() -> {
-                        if (isInboxPageGenerationCurrent(generation)) {
+                        if (pageAccepted.get() && isInboxPageGenerationCurrent(generation)) {
+                            notifyInboxPagePersistCompleted();
+                        }
+                    }))
+                    .andThen(Completable.fromAction(() -> {
+                        if (pageAccepted.get() && isInboxPageGenerationCurrent(generation)) {
                             presenceRepository.seed(presenceSeeds);
                             clearHiddenDirectPeers(fetch.items, presenceSeeds, myId);
                             if (!archived) {
@@ -1207,12 +1231,13 @@ public final class ConversationRepository implements AutoCloseable {
                             }
                         }
                     }))
-                    .andThen(Completable.defer(() ->
-                            reconcileInboxRows(generation, firstPage, fullWalkComplete.get(),
-                                    pageIds, oldestInboxSequence, archived, myId)))
+                    .andThen(Completable.defer(() -> pageAccepted.get()
+                            ? reconcileInboxRows(generation, firstPage, fullWalkComplete.get(),
+                                    pageIds, oldestInboxSequence, archived, myId)
+                            : Completable.complete()))
                     .andThen(Single.fromCallable(() -> {
                         synchronized (inboxPagingLock) {
-                            if (generation != inboxPageGeneration) {
+                            if (!pageAccepted.get() || generation != inboxPageGeneration) {
                                 return staleInboxPageResult();
                             }
                             return new Result.Success<Boolean>(hasMoreInboxPages);
@@ -1855,70 +1880,75 @@ public final class ConversationRepository implements AutoCloseable {
         if (rows.isEmpty()) return Completable.complete();
         List<String> ids = new ArrayList<>(rows.size());
         for (ConversationEntity row : rows) ids.add(row.getId());
-        return conversationDao.byIds(ids).flatMapCompletable(priorRows -> {
-            Map<String, ConversationEntity> prior = new HashMap<>();
-            for (ConversationEntity row : priorRows) prior.put(row.getId(), row);
-            List<ConversationEntity> merged = new ArrayList<>(rows.size());
-            for (ConversationEntity row : rows) {
-                ConversationEntity old = prior.get(row.getId());
-                String conversationId = row.getId();
-                if (!preferenceLanes.preserveLocalOverServer(
-                        conversationId, ConversationPreferenceLanes.Kind.MUTE)) {
-                    preferenceNetwork.noteServerMute(
-                            conversationId, row.isMuted(), row.getMutedUntilEpochMs());
-                }
-                if (!preferenceLanes.preserveLocalOverServer(
-                        conversationId, ConversationPreferenceLanes.Kind.ARCHIVE)) {
-                    preferenceNetwork.noteServerArchive(conversationId, row.isArchived());
-                }
-                if (!preferenceLanes.preserveLocalOverServer(
-                        conversationId, ConversationPreferenceLanes.Kind.PIN)) {
-                    preferenceNetwork.noteServerPin(
-                            conversationId, row.isPinned(), row.getPinnedAt());
-                }
-                boolean keepNewerLocalActivity = old != null
-                        && old.getLastMessageSeq() > row.getLastMessageSeq();
-                merged.add(new ConversationEntity(
-                        row.getId(),
-                        row.getType(),
-                        row.getTitle(),
-                        keepNewerLocalActivity ? old.getLastMessageSeq() : row.getLastMessageSeq(),
-                        keepNewerLocalActivity ? old.getLastMessageContent() : row.getLastMessageContent(),
-                        keepNewerLocalActivity ? old.getLastMessageSenderName() : row.getLastMessageSenderName(),
-                        keepNewerLocalActivity ? old.getLastMessageAt() : row.getLastMessageAt(),
-                        keepNewerLocalActivity ? old.getUnreadCount() : row.getUnreadCount(),
-                        row.getOtherUserName(),
-                        row.getOtherUserAvatar(),
-                        row.getAvatarUrl(),
-                        old != null ? old.getPeerReadSeq() : 0L,
-                        row.getMyRole() != null ? row.getMyRole() : old != null ? old.getMyRole() : null,
-                        row.getOtherUserId() != null
-                                ? row.getOtherUserId()
-                                : old != null ? old.getOtherUserId() : null,
-                        keepNewerLocalActivity
-                                ? old.getLastMessageDeleted()
-                                : row.getLastMessageDeleted(),
-                        old != null ? old.getPeerDeliveredSeq() : 0L,
-                        preservePreferenceMuted(old, row, row.getId()),
-                        preservePreferenceMutedUntil(old, row, row.getId()),
-                        preservePreferenceArchived(old, row, row.getId()),
-                        row.isAiOptOut(),
-                        preservePreferencePinned(old, row, row.getId()),
-                        preservePreferencePinnedAt(old, row, row.getId()),
-                        row.getLabelIdsCsv(),
-                        row.isE2eeEnabled(),
-                        keepNewerLocalActivity
-                                ? old.isLastMessageEncrypted()
-                                : row.isLastMessageEncrypted(),
-                        keepNewerLocalActivity
-                                ? old.getLastMessageType()
-                                : row.getLastMessageType(),
-                        row.getDisappearingSeconds(),
-                        row.getStreakCount(),
-                        row.isStreakAtRisk()));
+        return conversationDao.byIds(ids).flatMapCompletable(priorRows ->
+                conversationDao.upsertAll(mergePreservingClientColumns(rows, priorRows)))
+                .subscribeOn(Schedulers.io());
+    }
+
+    private List<ConversationEntity> mergePreservingClientColumns(
+            List<ConversationEntity> rows, List<ConversationEntity> priorRows) {
+        Map<String, ConversationEntity> prior = new HashMap<>();
+        for (ConversationEntity row : priorRows) prior.put(row.getId(), row);
+        List<ConversationEntity> merged = new ArrayList<>(rows.size());
+        for (ConversationEntity row : rows) {
+            ConversationEntity old = prior.get(row.getId());
+            String conversationId = row.getId();
+            if (!preferenceLanes.preserveLocalOverServer(
+                    conversationId, ConversationPreferenceLanes.Kind.MUTE)) {
+                preferenceNetwork.noteServerMute(
+                        conversationId, row.isMuted(), row.getMutedUntilEpochMs());
             }
-            return conversationDao.upsertAll(merged);
-        }).subscribeOn(Schedulers.io());
+            if (!preferenceLanes.preserveLocalOverServer(
+                    conversationId, ConversationPreferenceLanes.Kind.ARCHIVE)) {
+                preferenceNetwork.noteServerArchive(conversationId, row.isArchived());
+            }
+            if (!preferenceLanes.preserveLocalOverServer(
+                    conversationId, ConversationPreferenceLanes.Kind.PIN)) {
+                preferenceNetwork.noteServerPin(
+                        conversationId, row.isPinned(), row.getPinnedAt());
+            }
+            boolean keepNewerLocalActivity = old != null
+                    && old.getLastMessageSeq() > row.getLastMessageSeq();
+            merged.add(new ConversationEntity(
+                    row.getId(),
+                    row.getType(),
+                    row.getTitle(),
+                    keepNewerLocalActivity ? old.getLastMessageSeq() : row.getLastMessageSeq(),
+                    keepNewerLocalActivity ? old.getLastMessageContent() : row.getLastMessageContent(),
+                    keepNewerLocalActivity ? old.getLastMessageSenderName() : row.getLastMessageSenderName(),
+                    keepNewerLocalActivity ? old.getLastMessageAt() : row.getLastMessageAt(),
+                    keepNewerLocalActivity ? old.getUnreadCount() : row.getUnreadCount(),
+                    row.getOtherUserName(),
+                    row.getOtherUserAvatar(),
+                    row.getAvatarUrl(),
+                    old != null ? old.getPeerReadSeq() : 0L,
+                    row.getMyRole() != null ? row.getMyRole() : old != null ? old.getMyRole() : null,
+                    row.getOtherUserId() != null
+                            ? row.getOtherUserId()
+                            : old != null ? old.getOtherUserId() : null,
+                    keepNewerLocalActivity
+                            ? old.getLastMessageDeleted()
+                            : row.getLastMessageDeleted(),
+                    old != null ? old.getPeerDeliveredSeq() : 0L,
+                    preservePreferenceMuted(old, row, row.getId()),
+                    preservePreferenceMutedUntil(old, row, row.getId()),
+                    preservePreferenceArchived(old, row, row.getId()),
+                    row.isAiOptOut(),
+                    preservePreferencePinned(old, row, row.getId()),
+                    preservePreferencePinnedAt(old, row, row.getId()),
+                    row.getLabelIdsCsv(),
+                    row.isE2eeEnabled(),
+                    keepNewerLocalActivity
+                            ? old.isLastMessageEncrypted()
+                            : row.isLastMessageEncrypted(),
+                    keepNewerLocalActivity
+                            ? old.getLastMessageType()
+                            : row.getLastMessageType(),
+                    row.getDisappearingSeconds(),
+                    row.getStreakCount(),
+                    row.isStreakAtRisk()));
+        }
+        return merged;
     }
 
     /** Caller read watermark remembered for inbox rendering and unread divider anchoring. */
