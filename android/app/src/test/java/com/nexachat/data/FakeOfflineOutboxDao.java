@@ -291,6 +291,36 @@ public final class FakeOfflineOutboxDao implements OfflineOutboxDao {
         });
     }
 
+    @Override public long maxCreatedAtBlocking() {
+        long max = 0L;
+        for (OfflineOutboxEntity row : rows) {
+            if (row.getCreatedAtEpochMs() > max) {
+                max = row.getCreatedAtEpochMs();
+            }
+        }
+        return max;
+    }
+
+    @Override public List<OfflineOutboxEntity> getActiveInteractionsBlocking() {
+        List<OfflineOutboxEntity> active = new ArrayList<>();
+        for (OfflineOutboxEntity row : sorted(rows)) {
+            String s = row.getState();
+            String a = row.getActionType();
+            if (("PENDING".equals(s) || "SENDING".equals(s) || "IN_PROGRESS".equals(s))
+                    && ("REACTION_ADD".equals(a) || "REACTION_REMOVE".equals(a)
+                    || "PIN".equals(a) || "UNPIN".equals(a))) {
+                active.add(row);
+            }
+        }
+        return active;
+    }
+
+    @Override public Completable deleteTerminalBefore(long cutoffEpochMs) {
+        return Completable.fromAction(() -> rows.removeIf(row ->
+                ("SENT".equals(row.getState()) || "FAILED".equals(row.getState()))
+                        && row.getLastAttemptEpochMs() < cutoffEpochMs));
+    }
+
     @Override public Completable clear() {
         return Completable.fromAction(this::clearBlocking);
     }

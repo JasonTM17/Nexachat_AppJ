@@ -8,6 +8,7 @@ import com.nexachat.call.core.CallSignalingClient;
 import com.nexachat.call.core.RoomCallPeerNameResolver;
 import com.nexachat.call.core.StompCallSignalingClient;
 import com.nexachat.core.database.ConversationDao;
+import com.nexachat.core.network.SessionEvents;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.network.stomp.StompClient;
 import com.squareup.moshi.Moshi;
@@ -16,6 +17,7 @@ import dagger.Provides;
 import dagger.hilt.InstallIn;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import dagger.hilt.components.SingletonComponent;
+import io.reactivex.rxjava3.disposables.Disposable;
 import javax.inject.Singleton;
 import retrofit2.Retrofit;
 
@@ -59,7 +61,19 @@ public final class CallModule {
     public static CallManager provideCallManager(
             CallSignalingClient signalingClient,
             CallRepository repository,
-            CallPeerNameResolver peerNameResolver) {
-        return new CallManager(signalingClient, repository, peerNameResolver);
+            CallPeerNameResolver peerNameResolver,
+            SessionEvents sessionEvents) {
+        CallManager manager = new CallManager(signalingClient, repository, peerNameResolver);
+        @SuppressWarnings("unused")
+        Disposable lifecycleSub = sessionEvents.getLifecycleEvents()
+                .filter(event -> event instanceof SessionEvents.Event.SessionClosing)
+                .subscribe(event -> manager.onSessionBoundary(), error -> { });
+        @SuppressWarnings("unused")
+        Disposable authSub = sessionEvents.getEvents()
+                .filter(event -> event instanceof SessionEvents.Event.LoggedOut
+                        || event instanceof SessionEvents.Event.ReauthenticationRequired
+                        || event instanceof SessionEvents.Event.SessionAvailable)
+                .subscribe(event -> manager.onSessionBoundary(), error -> { });
+        return manager;
     }
 }

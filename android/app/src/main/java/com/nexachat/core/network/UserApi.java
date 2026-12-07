@@ -3,6 +3,7 @@ package com.nexachat.core.network;
 import androidx.annotation.Nullable;
 import com.nexachat.core.network.dto.AddContactRequest;
 import com.nexachat.core.network.dto.AvatarResponse;
+import com.nexachat.core.network.dto.ConfirmPasswordRequest;
 import com.nexachat.core.network.dto.ContactDto;
 import com.nexachat.core.network.dto.ContactEnvelopeDto;
 import com.nexachat.core.network.dto.DeleteAccountRequest;
@@ -79,16 +80,16 @@ public interface UserApi {
     @POST("api/v1/users/me/email/verify")
     Call<VerifyRecoveryEmailResponse> verifyRecoveryEmail(@Body VerifyRecoveryEmailRequest body);
 
-    @DELETE("api/v1/users/me/email")
-    Call<Void> removeRecoveryEmail();
+    @HTTP(method = "DELETE", path = "api/v1/users/me/email", hasBody = true)
+    Call<Void> removeRecoveryEmail(@Body ConfirmPasswordRequest body);
 
     /** Adds or replaces the account phone; the number is not verified by SMS. */
     @PUT("api/v1/users/me/phone")
     Call<UserDto> linkPhone(@Body LinkPhoneRequest body);
 
-    /** Removes the account phone; fails with LAST_SIGN_IN_METHOD when it is the only way in. */
-    @DELETE("api/v1/users/me/phone")
-    Call<UserDto> removePhone();
+    /** Removes the account phone after password confirmation when a password exists. */
+    @HTTP(method = "DELETE", path = "api/v1/users/me/phone", hasBody = true)
+    Call<UserDto> removePhone(@Body ConfirmPasswordRequest body);
 
     @GET("api/v1/contacts")
     Call<List<ContactDto>> getContacts(@Tag SessionBoundRequest session);

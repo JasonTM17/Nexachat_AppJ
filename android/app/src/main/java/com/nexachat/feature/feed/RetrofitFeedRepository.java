@@ -172,10 +172,11 @@ public final class RetrofitFeedRepository implements FeedRepository {
      */
     @Override
     public Single<UploadedImage> uploadImage(@NonNull Uri uri) {
-        return Single.fromCallable(() -> prepare(uri))
+        return Single.using(
+                        () -> prepare(uri),
+                        prepared -> operationTracker.track(requiredBody(api.uploadImage(prepared.part))),
+                        prepared -> deleteQuietly(prepared.temporaryFile))
                 .subscribeOn(Schedulers.io())
-                .flatMap(prepared -> requiredBody(api.uploadImage(prepared.part))
-                        .doFinally(() -> deleteQuietly(prepared.temporaryFile)))
                 .map(dto -> {
                     if (dto.getImageId() == null) {
                         throw new FeedApiException(200, "EMPTY_RESPONSE");
@@ -191,9 +192,9 @@ public final class RetrofitFeedRepository implements FeedRepository {
 
     @Override
     public Single<UploadedVideo> uploadVideo(@NonNull Uri uri) {
-        return Single.fromCallable(() -> prepareVideo(uri))
+        return operationTracker.track(Single.fromCallable(() -> prepareVideo(uri))
+                        .flatMap(part -> requiredBody(api.uploadVideo(part))))
                 .subscribeOn(Schedulers.io())
-                .flatMap(part -> requiredBody(api.uploadVideo(part)))
                 .map(dto -> {
                     if (dto.getVideoId() == null) {
                         throw new FeedApiException(200, "EMPTY_RESPONSE");

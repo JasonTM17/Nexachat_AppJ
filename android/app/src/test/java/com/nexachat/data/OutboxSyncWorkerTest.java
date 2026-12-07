@@ -279,8 +279,16 @@ public final class OutboxSyncWorkerTest {
                 case "claimLease" -> claim((String) args[0], (long) args[1]);
                 case "findById" -> find((String) args[0]);
                 case "markSent" -> markSent((String) args[0], (long) args[1]);
+                case "deleteTerminalBefore" -> deleteTerminalBefore((long) args[0]);
                 default -> throw new UnsupportedOperationException(method.getName());
             };
+        }
+
+        private Completable deleteTerminalBefore(long cutoffEpochMs) {
+            items.values().removeIf(item ->
+                    ("SENT".equals(item.getState()) || "FAILED".equals(item.getState()))
+                            && item.getLastAttemptEpochMs() < cutoffEpochMs);
+            return Completable.complete();
         }
 
         private List<OfflineOutboxEntity> claimableItems() {

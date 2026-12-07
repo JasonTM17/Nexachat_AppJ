@@ -272,6 +272,9 @@ public final class MessageEntity {
                 && Objects.equals(deletedAtEpochMs, that.deletedAtEpochMs)
                 && Objects.equals(mentionsJson, that.mentionsJson)
                 && mentionAll == that.mentionAll
+                && encrypted == that.encrypted
+                && decryptFailed == that.decryptFailed
+                && replyToEncrypted == that.replyToEncrypted
                 && Objects.equals(expiresAtEpochMs, that.expiresAtEpochMs);
     }
 
@@ -279,7 +282,7 @@ public final class MessageEntity {
         return Objects.hash(id, conversationId, seq, senderId, senderDisplayName, type, content,
                 clientMessageId, replyToId, replyToSenderName, replyToSnippet, createdAt,
                 attachmentsJson, editedAtEpochMs, deletedAtEpochMs, mentionsJson, mentionAll,
-                changeVersion, generation, expiresAtEpochMs);
+                changeVersion, generation, encrypted, decryptFailed, replyToEncrypted, expiresAtEpochMs);
     }
 
     @NonNull @Override public String toString() {

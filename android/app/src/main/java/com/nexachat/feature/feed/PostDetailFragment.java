@@ -352,8 +352,12 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
                 return true;
             }
             if (id == MENU_REPORT) {
-                ReportSheetFragment.forComment(comment.id(), comment.body())
-                        .show(getChildFragmentManager(), ReportSheetFragment.TAG);
+                if (!isAdded()) return true;
+                androidx.fragment.app.FragmentManager fm = getChildFragmentManager();
+                if (!fm.isStateSaved() && fm.findFragmentByTag(ReportSheetFragment.TAG) == null) {
+                    ReportSheetFragment.forComment(comment.id(), comment.body())
+                            .show(fm, ReportSheetFragment.TAG);
+                }
                 return true;
             }
             if (id == MENU_COPY && comment.body() != null) {
@@ -482,7 +486,13 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
             videoController.release();
             videoController = null;
         }
-        binding = null;
+        if (binding != null) {
+            binding.detailList.setAdapter(null);
+            binding = null;
+        }
+        postAdapter = null;
+        commentAdapter = null;
+        commentsEmptyAdapter = null;
         super.onDestroyView();
     }
 }

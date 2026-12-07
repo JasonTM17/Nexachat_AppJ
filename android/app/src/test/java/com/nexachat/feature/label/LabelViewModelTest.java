@@ -294,6 +294,37 @@ public final class LabelViewModelTest {
     }
 
     @Test
+    public void sessionClosingAndReauthenticationResetLabelsAndFilters() {
+        repository.labels.add(label("work", "Work"));
+        repository.cached.put("conversation-a", List.of("work"));
+        repository.filteredIds = Set.of("conversation-a");
+        SavedStateHandle savedState = new SavedStateHandle(Map.of(FILTER_KEY, "work"));
+        SessionEvents sessionEvents = new SessionEvents();
+        LabelViewModel viewModel = new LabelViewModel(repository, savedState, sessionEvents);
+        viewModel.load();
+        viewModel.loadAssignment("conversation-a");
+        assertEquals("work", state(viewModel).getSelectedFilterId());
+
+        sessionEvents.emitSessionClosing();
+
+        assertTrue(state(viewModel).getLabels().isEmpty());
+        assertNull(state(viewModel).getSelectedFilterId());
+        assertNull(savedState.get(FILTER_KEY));
+        assertTrue(state(viewModel).getFilteredConversationIds().isEmpty());
+
+        viewModel.load();
+        viewModel.selectFilter("work");
+        assertEquals("work", state(viewModel).getSelectedFilterId());
+
+        sessionEvents.emitReauthenticationRequired();
+
+        assertTrue(state(viewModel).getLabels().isEmpty());
+        assertNull(state(viewModel).getSelectedFilterId());
+        assertNull(savedState.get(FILTER_KEY));
+        assertTrue(state(viewModel).getAssignmentIds().isEmpty());
+    }
+
+    @Test
     public void labelListResponseClearsStaleSavedFilterOnMainThreadScheduler() throws Exception {
         SingleSubject<List<ConversationLabel>> labelsResponse = SingleSubject.create();
         repository.labelsResponse = labelsResponse;

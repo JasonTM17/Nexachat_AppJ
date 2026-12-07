@@ -1,15 +1,23 @@
 package com.nexachat.feature.profile;
 
+import android.content.res.ColorStateList;
+import android.graphics.Typeface;
 import android.os.Bundle;
+import android.text.InputType;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import com.google.android.material.textfield.TextInputEditText;
+import com.google.android.material.textfield.TextInputLayout;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.network.dto.UserDto;
@@ -52,6 +60,63 @@ public final class RecoveryEmailManageFragment extends Fragment {
     }
 
     private void confirmRemove() {
+        RecoveryEmailManageViewModel.UiState current = viewModel.getUiState().getValue();
+        UserDto user = current == null ? null : current.getUser();
+        if (user != null && user.isPasswordSet()) {
+            TextInputLayout layout = new TextInputLayout(
+                    FormDialogs.dialogContext(requireContext()),
+                    null,
+                    com.google.android.material.R.attr.textInputStyle);
+            layout.setHint(getString(R.string.auth_current_password_label));
+            layout.setStartIconDrawable(R.drawable.ic_lock);
+            layout.setStartIconTintList(ColorStateList.valueOf(MaterialColors.getColor(
+                    layout, com.google.android.material.R.attr.colorOnSurfaceVariant)));
+            layout.setEndIconMode(TextInputLayout.END_ICON_PASSWORD_TOGGLE);
+            layout.setEndIconContentDescription(getString(R.string.cd_password_visibility));
+            int pad = getResources().getDimensionPixelSize(R.dimen.space_md);
+            layout.setPadding(pad, getResources().getDimensionPixelSize(R.dimen.space_sm), pad, 0);
+            TextInputEditText input = new TextInputEditText(layout.getContext());
+            input.setSaveEnabled(false);
+            input.setSingleLine(true);
+            Typeface bodyTypeface = input.getTypeface();
+            input.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_VARIATION_PASSWORD);
+            input.setTypeface(bodyTypeface);
+            input.setAutofillHints(View.AUTOFILL_HINT_PASSWORD);
+            input.setImeOptions(EditorInfo.IME_ACTION_DONE);
+            layout.addView(input);
+
+            AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                    .setTitle(R.string.recovery_email_remove)
+                    .setMessage(R.string.recovery_email_remove_confirm)
+                    .setView(layout)
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .setPositiveButton(R.string.recovery_email_remove, null)
+                    .create();
+            dialog.setOnShowListener(ignored -> {
+                FormDialogs.resizeAboveIme(dialog);
+                FormDialogs.markDestructive(dialog);
+                android.widget.Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                positive.setOnClickListener(v -> {
+                    String value = input.getText() == null ? "" : input.getText().toString();
+                    if (value.isBlank()) {
+                        layout.setError(getString(R.string.error_current_password_required));
+                        return;
+                    }
+                    layout.setError(null);
+                    dialog.dismiss();
+                    viewModel.removeEmail(value);
+                });
+                input.setOnEditorActionListener((v, actionId, event) -> {
+                    if (actionId == EditorInfo.IME_ACTION_DONE) {
+                        positive.performClick();
+                        return true;
+                    }
+                    return false;
+                });
+            });
+            dialog.show();
+            return;
+        }
         FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.recovery_email_remove)
                 .setMessage(R.string.recovery_email_remove_confirm)

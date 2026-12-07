@@ -85,18 +85,20 @@ public final class RetrofitSafetyRepository implements SafetyRepository {
     @Override public Completable starMessage(String messageId, String conversationId) {
         StarredMessageEntity row =
                 new StarredMessageEntity(messageId, conversationId, System.currentTimeMillis());
-        return operationTracker.track(starDao.upsert(row)
+        return operationTracker.trackCancellable(starDao.upsert(row)
                 .andThen(emptyBody(api.starMessage(messageId)))
-                .doOnError(ignored -> starDao.delete(messageId).onErrorComplete().subscribe()));
+                .onErrorResumeNext(error -> starDao.delete(messageId)
+                        .onErrorComplete()
+                        .andThen(Completable.error(error))));
     }
 
     @Override public Completable unstarMessage(String messageId, String conversationId) {
-        return operationTracker.track(starDao.delete(messageId)
+        return operationTracker.trackCancellable(starDao.delete(messageId)
                 .andThen(emptyBody(api.unstarMessage(messageId)))
-                .doOnError(ignored -> starDao.upsert(new StarredMessageEntity(
+                .onErrorResumeNext(error -> starDao.upsert(new StarredMessageEntity(
                                 messageId, conversationId, System.currentTimeMillis()))
                         .onErrorComplete()
-                        .subscribe()));
+                        .andThen(Completable.error(error))));
     }
 
     @Override public Single<StarredPage> listStarred(int limit, String cursor) {

@@ -206,7 +206,8 @@ public class IncomingCallActivity extends ComponentActivity {
                     || currentSession.getState() == CallState.PENDING_INCOMING)) {
             stopRingtone();
             if (isCurrentPushSession(currentSession)) {
-                CallNotifications.showIncoming(this, currentSession);
+                CallNotifications.showIncoming(this, currentSession,
+                        callManager.currentIncomingPushData(currentSession.getCallId()));
             } else {
                 CallNotifications.clearIncoming(this);
             }

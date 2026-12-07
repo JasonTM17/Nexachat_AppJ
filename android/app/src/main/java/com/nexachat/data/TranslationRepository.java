@@ -40,15 +40,25 @@ public final class TranslationRepository {
     private final TranslateApi api;
     private final MessageTranslationDao translationDao;
     private final MessageDao messageDao;
+    private final SessionOperationTracker operationTracker;
+
+    public TranslationRepository(
+            @NonNull TranslateApi api,
+            @NonNull MessageTranslationDao translationDao,
+            @NonNull MessageDao messageDao) {
+        this(api, translationDao, messageDao, new SessionOperationTracker());
+    }
 
     @Inject
     public TranslationRepository(
             @NonNull TranslateApi api,
             @NonNull MessageTranslationDao translationDao,
-            @NonNull MessageDao messageDao) {
+            @NonNull MessageDao messageDao,
+            @NonNull SessionOperationTracker operationTracker) {
         this.api = api;
         this.translationDao = translationDao;
         this.messageDao = messageDao;
+        this.operationTracker = operationTracker;
     }
 
     /**
@@ -61,11 +71,11 @@ public final class TranslationRepository {
     public Single<Result<TranslateResponseDto>> translate(
             @NonNull String messageId, @NonNull String targetLang) {
         String normalized = normalize(targetLang);
-        return messageDao.byId(messageId)
+        return operationTracker.track(messageDao.byId(messageId)
                 .flatMapSingle(entity -> fetchFor(entity, normalized))
                 .switchIfEmpty(Single.just(Result.failure(
                         new ApiError.Unknown("MESSAGE_NOT_FOUND"))))
-                .subscribeOn(Schedulers.io());
+                .subscribeOn(Schedulers.io()));
     }
 
     private Single<Result<TranslateResponseDto>> fetchFor(
@@ -113,18 +123,18 @@ public final class TranslationRepository {
             @NonNull List<String> messageIds,
             @NonNull String targetLang) {
         String normalized = normalize(targetLang);
-        return messageDao.byIds(messageIds)
+        return operationTracker.track(messageDao.byIds(messageIds)
                 .flatMap(entities -> {
                     Map<String, Long> versions = new HashMap<>();
                     for (MessageEntity message : entities) {
                         versions.put(message.getId(), message.getChangeVersion());
                     }
-                    return call(api.translateBatch(conversationId,
+                    return rawCall(api.translateBatch(conversationId,
                             new TranslateBatchRequest(messageIds, normalized)))
                             .flatMap(result -> persistBatch(result, conversationId, normalized,
                                     versions));
                 })
-                .subscribeOn(Schedulers.io());
+                .subscribeOn(Schedulers.io()));
     }
 
     private Single<Result<TranslateBatchResponse>> persistBatch(
@@ -213,7 +223,11 @@ public final class TranslationRepository {
         return result instanceof Result.Success<?> success ? (T) success.getValue() : null;
     }
 
-    private static <T> Single<Result<T>> call(@NonNull Call<T> call) {
+    private <T> Single<Result<T>> call(@NonNull Call<T> call) {
+        return operationTracker.track(rawCall(call));
+    }
+
+    private static <T> Single<Result<T>> rawCall(@NonNull Call<T> call) {
         return ApiResult.safeApiCall(call).map(TranslationRepository::toDomain)
                 .subscribeOn(Schedulers.io());
     }

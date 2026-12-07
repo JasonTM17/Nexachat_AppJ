@@ -23,9 +23,10 @@ public final class ChatArchiveExitContractTest {
     public void archiveUndoGoesThroughTheSurvivingInboxViewModel() throws Exception {
         String source = readUtf8(locateJavaFile(
                 "com/nexachat/feature/chat/ChatFragment.java"));
-        assertTrue("the chat view model is cleared after popBackStack, so undo must run "
-                        + "through the surviving activity-scoped inbox view model",
-                source.contains("sharedInboxViewModel.setConversationArchived"));
+        assertTrue("archive undo must survive chat popBackStack without retaining an orphaned "
+                        + "activity-scoped InboxViewModel",
+                !source.contains("ViewModelProvider(requireActivity()).get(InboxViewModel.class)")
+                        && source.contains(".setConversationArchived("));
     }
 
     @Test

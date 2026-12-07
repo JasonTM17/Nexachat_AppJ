@@ -97,7 +97,11 @@ public final class StarredMessagesFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
-        binding = null;
+        if (binding != null) {
+            binding.starredList.setAdapter(null);
+            binding = null;
+        }
+        adapter = null;
         super.onDestroyView();
     }
 }

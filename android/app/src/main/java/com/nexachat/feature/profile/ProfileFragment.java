@@ -947,6 +947,50 @@ public final class ProfileFragment extends Fragment {
     }
 
     private void showRemovePhoneConfirm() {
+        ProfileViewModel.UiState current = viewModel.getUiState().getValue();
+        UserDto me = current == null ? null : current.getUser();
+        if (me != null && me.isPasswordSet()) {
+            TextInputLayout layout = passwordInputLayout(R.string.auth_current_password_label);
+            TextInputEditText input = (TextInputEditText) layout.getEditText();
+            int pad = getResources().getDimensionPixelSize(R.dimen.space_md);
+            layout.setPadding(pad, getResources().getDimensionPixelSize(R.dimen.space_sm), pad, 0);
+            if (input != null && current.getPhonePassword() != null && !current.getPhonePassword().isEmpty()) {
+                input.setText(current.getPhonePassword());
+            }
+            AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
+                    .setMessage(R.string.profile_phone_remove_confirm)
+                    .setView(layout)
+                    .setNegativeButton(R.string.action_cancel, null)
+                    .setPositiveButton(R.string.action_remove, null)
+                    .create();
+            dialog.setOnShowListener(ignored -> {
+                FormDialogs.resizeAboveIme(dialog);
+                FormDialogs.markDestructive(dialog);
+                android.widget.Button positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+                positive.setOnClickListener(v -> {
+                    String value = input == null || input.getText() == null
+                            ? "" : input.getText().toString();
+                    if (value.isBlank()) {
+                        layout.setError(getString(R.string.error_current_password_required));
+                        return;
+                    }
+                    layout.setError(null);
+                    dialog.dismiss();
+                    viewModel.removePhone(value);
+                });
+                if (input != null) {
+                    input.setOnEditorActionListener((v, actionId, event) -> {
+                        if (actionId == EditorInfo.IME_ACTION_DONE) {
+                            positive.performClick();
+                            return true;
+                        }
+                        return false;
+                    });
+                }
+            });
+            dialog.show();
+            return;
+        }
         FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
                 .setMessage(R.string.profile_phone_remove_confirm)
                 .setNegativeButton(R.string.action_cancel, null)

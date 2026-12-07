@@ -177,4 +177,35 @@ public final class AccountDataCleanerTest {
         assertEquals(1, saves.get());
         assertTrue(tracker.isActive());
     }
+
+    @Test
+    public void sessionBoundaryWipesContactsCacheAndMediaCacheCleaner() {
+        AppDatabase database = mock(AppDatabase.class);
+        OfflineOutboxScheduler outboxScheduler = mock(OfflineOutboxScheduler.class);
+        when(outboxScheduler.cancelPending()).thenReturn(Completable.complete());
+        AttachmentRepository attachments = mock(AttachmentRepository.class);
+        com.nexachat.core.crypto.E2eeSession e2ee = mock(com.nexachat.core.crypto.E2eeSession.class);
+        InboxReadWatermarkCache watermarks = mock(InboxReadWatermarkCache.class);
+        com.nexachat.core.media.MediaCacheCleaner mediaCleaner =
+                mock(com.nexachat.core.media.MediaCacheCleaner.class);
+        when(mediaCleaner.clearForSessionBoundary()).thenReturn(Completable.complete());
+        ContactsRepository contacts = mock(ContactsRepository.class);
+        AccountDataCleaner cleaner = new AccountDataCleaner(
+                database,
+                outboxScheduler,
+                new SessionOperationTracker(),
+                () -> attachments,
+                () -> e2ee,
+                () -> watermarks,
+                () -> mediaCleaner,
+                () -> contacts);
+
+        cleaner.clearForSessionBoundary().blockingAwait();
+
+        verify(contacts).clearCache();
+        verify(mediaCleaner).clearForSessionBoundary();
+        verify(attachments).clearWorkingCopies();
+        verify(watermarks).clear();
+        verify(e2ee).wipeCurrent();
+    }
 }

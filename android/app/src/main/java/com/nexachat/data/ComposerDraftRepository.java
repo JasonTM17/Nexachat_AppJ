@@ -21,10 +21,18 @@ import javax.inject.Singleton;
 public final class ComposerDraftRepository {
 
     private final ComposerDraftDao dao;
+    private final SessionOperationTracker operationTracker;
+
+    public ComposerDraftRepository(@NonNull ComposerDraftDao dao) {
+        this(dao, new SessionOperationTracker());
+    }
 
     @Inject
-    public ComposerDraftRepository(@NonNull ComposerDraftDao dao) {
+    public ComposerDraftRepository(
+            @NonNull ComposerDraftDao dao,
+            @NonNull SessionOperationTracker operationTracker) {
         this.dao = Objects.requireNonNull(dao, "dao");
+        this.operationTracker = Objects.requireNonNull(operationTracker, "operationTracker");
     }
 
     @NonNull
@@ -33,7 +41,7 @@ public final class ComposerDraftRepository {
         // coordinates until send so reopening a chat cannot remove indentation
         // or trailing separators from an unsent message.
         if (draft.trimmed().getContent().isEmpty()) {
-            return dao.delete(conversationId).subscribeOn(Schedulers.io());
+            return operationTracker.track(dao.delete(conversationId).subscribeOn(Schedulers.io()));
         }
         ComposerDraftEntity row = new ComposerDraftEntity(
                 conversationId,
@@ -42,12 +50,12 @@ public final class ComposerDraftRepository {
                 draft.getMentionAllOffset(),
                 draft.getMentionAllLength(),
                 System.currentTimeMillis());
-        return dao.upsert(row).subscribeOn(Schedulers.io());
+        return operationTracker.track(dao.upsert(row).subscribeOn(Schedulers.io()));
     }
 
     @NonNull
     public Completable clear(@NonNull String conversationId) {
-        return dao.delete(conversationId).subscribeOn(Schedulers.io());
+        return operationTracker.track(dao.delete(conversationId).subscribeOn(Schedulers.io()));
     }
 
     @NonNull
