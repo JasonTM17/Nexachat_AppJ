@@ -449,7 +449,8 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
               AND (m.peerSuppressed = false OR m.sender.id = :userId)
               AND EXISTS (SELECT 1 FROM ConversationMember member
                           WHERE member.conversation.id = m.conversation.id
-                            AND member.user.id = :userId)
+                            AND member.user.id = :userId
+                            AND member.joinedAt <= m.createdAt)
             """)
     List<MessageRow> findStarredRowsByIdIn(@Param("ids") Collection<UUID> ids,
                                            @Param("userId") UUID userId);

@@ -190,7 +190,7 @@ public class FeedService {
             // and image/video type confusion must not reveal which one failed.
             String assetError = video ? "videoId is not an uploaded feed video"
                     : "imageId is not an uploaded feed image";
-            FeedStore.ImageRow image = store.findImage(assetId)
+            FeedStore.ImageRow image = store.findImageForUpdate(assetId)
                     .orElseThrow(() -> ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                             assetError));
             if (!image.ownerId().equals(authorId)) {

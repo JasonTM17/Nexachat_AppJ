@@ -109,9 +109,9 @@ public class UserService {
         }
     }
 
-    /** Removes the phone number; a verified email must remain as the way to sign in. */
+    /** Removes the phone number; a verified email must remain and passworded accounts must confirm. */
     @Transactional
-    public User removePhone(UUID userId) {
+    public User removePhone(UUID userId, String currentPassword) {
         User user = ActiveUserSupport.requireActiveForUpdate(userRepository, userId);
         if (user.getPhone() == null) {
             return user;
@@ -120,6 +120,7 @@ public class UserService {
             throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
                     "The last sign-in method cannot be removed");
         }
+        requirePasswordToReplacePhone(user, currentPassword);
         user.removePhone();
         userRepository.save(user);
         return user;

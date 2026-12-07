@@ -181,7 +181,7 @@ public class ReactionService {
             throw ApiException.of(ApiErrorCode.INTERNAL_ERROR,
                     "Message conversation changed while locking the reaction");
         }
-        if (!memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+        if (!memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt())) {
             throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
         }
         if (message.isPeerSuppressed() && !message.getSender().getId().equals(userId)) {

@@ -28,12 +28,18 @@ import org.springframework.test.context.ActiveProfiles;
 import org.springframework.test.context.DynamicPropertyRegistry;
 import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.Future;
+import java.util.concurrent.TimeUnit;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -100,7 +106,15 @@ class AlertPipelineIT {
     @Autowired
     private AlertService alertService;
     @Autowired
+    private AdminAuditService auditService;
+    @Autowired
+    private com.nexachat.user.AccountDeletionService accountDeletionService;
+    @Autowired
+    private org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+    @Autowired
     private ConversationAiOptOutService optOutService;
+    @Autowired
+    private TransactionTemplate transactionTemplate;
 
     private User admin;
     private User sender;
@@ -533,6 +547,7 @@ class AlertPipelineIT {
         // A conversation-less actor: deleting the real fixture admin would trip
         // conversations.created_by before the audit-log assertion is reached.
         User actor = createUser("Doomed Actor");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", actor.getId());
         adminUserService.suspend(sender.getId(), "deletion probe", actor.getId(),
                 User.Role.ADMIN, "127.0.0.1");
         jdbcTemplate.update("DELETE FROM user_notices WHERE user_id = ?", actor.getId());
@@ -597,23 +612,205 @@ class AlertPipelineIT {
         // this shared DB — is demoted so soleAdmin is genuinely the last one.
         jdbcTemplate.update("UPDATE users SET role = 'USER' WHERE role = 'ADMIN' AND id <> ?",
                 soleAdmin.getId());
-        UUID fabricatedActor = UUID.randomUUID();
 
+        // Self-demote and self-suspend are rejected before the last-admin check.
         assertThatThrownBy(() -> adminUserService.changeRole(soleAdmin.getId(), User.Role.USER,
-                "probe", fabricatedActor, User.Role.ADMIN, "127.0.0.1"))
+                "self demote", soleAdmin.getId(), User.Role.ADMIN, "127.0.0.1"))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getCode())
-                .isEqualTo(com.nexachat.common.error.ApiErrorCode.LAST_ADMIN);
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.FORBIDDEN);
         assertThatThrownBy(() -> adminUserService.suspend(soleAdmin.getId(),
-                "probe", fabricatedActor, User.Role.ADMIN, "127.0.0.1"))
+                "self suspend", soleAdmin.getId(), User.Role.ADMIN, "127.0.0.1"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.FORBIDDEN);
+
+        // The denied self-role-change attempt still landed in the audit log (REQUIRES_NEW).
+        Integer denied = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM admin_audit_log WHERE detail::text LIKE '%self-role-change%'",
+                Integer.class);
+        assertThat(denied).isGreaterThanOrEqualTo(1);
+
+        String soleAdminPassword = passwordEncoder.encode("admin-pass-1");
+        jdbcTemplate.update("UPDATE users SET password_hash = ? WHERE id = ?", soleAdminPassword, soleAdmin.getId());
+        assertThatThrownBy(() -> accountDeletionService.deleteAccount(soleAdmin.getId(), "admin-pass-1"))
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getCode())
                 .isEqualTo(com.nexachat.common.error.ApiErrorCode.LAST_ADMIN);
-        // The denied attempts still landed in the audit log (REQUIRES_NEW).
-        Integer denied = jdbcTemplate.queryForObject(
-                "SELECT count(*) FROM admin_audit_log WHERE detail::text LIKE '%last-admin%'",
-                Integer.class);
-        assertThat(denied).isGreaterThanOrEqualTo(2);
+
+        // Suspended second admin cannot act on soleAdmin and must not unlock soleAdmin deletion.
+        User suspendedAdmin = createUser("Suspended Admin");
+        jdbcTemplate.update(
+                "UPDATE users SET role = 'ADMIN', suspended_at = now(), suspended_reason = 'hold' WHERE id = ?",
+                suspendedAdmin.getId());
+        assertThatThrownBy(() -> adminUserService.suspend(soleAdmin.getId(),
+                "probe", suspendedAdmin.getId(), User.Role.ADMIN, "127.0.0.1"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.FORBIDDEN);
+        assertThatThrownBy(() -> adminUserService.changeRole(soleAdmin.getId(), User.Role.USER,
+                "probe", suspendedAdmin.getId(), User.Role.ADMIN, "127.0.0.1"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.FORBIDDEN);
+        assertThatThrownBy(() -> accountDeletionService.deleteAccount(soleAdmin.getId(), "admin-pass-1"))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(com.nexachat.common.error.ApiErrorCode.LAST_ADMIN);
+
+        // With 1 active admin remaining, an already-suspended second admin can still have suspension updated or be demoted.
+        adminUserService.suspend(suspendedAdmin.getId(),
+                "updated hold", soleAdmin.getId(), User.Role.ADMIN, "127.0.0.1");
+        adminUserService.changeRole(suspendedAdmin.getId(), User.Role.USER,
+                "demote suspended", soleAdmin.getId(), User.Role.ADMIN, "127.0.0.1");
+    }
+
+    @Test
+    void concurrentSuspensionOrDemotionFailsClosedUnderActorLock() throws Exception {
+        User adminB = createUser("Racing Admin B");
+        User adminC = createUser("Target Admin C");
+        jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE id IN (?, ?)",
+                adminB.getId(), adminC.getId());
+
+        ExecutorService executor = Executors.newFixedThreadPool(2);
+        try {
+            // 1) Admin A suspends Admin B in an uncommitted transaction; Admin B races to suspend sender.
+            CountDownLatch suspendLocked = new CountDownLatch(1);
+            CountDownLatch releaseSuspend = new CountDownLatch(1);
+            CountDownLatch racingSuspendEntered = new CountDownLatch(1);
+            Future<Void> writerSuspend = executor.submit(() -> transactionTemplate.execute(status -> {
+                jdbcTemplate.update(
+                        "UPDATE users SET suspended_at = now(), suspended_reason = 'race suspend' WHERE id = ?",
+                        adminB.getId());
+                suspendLocked.countDown();
+                try {
+                    assertThat(releaseSuspend.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                return null;
+            }));
+            assertThat(suspendLocked.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<Throwable> racingSuspend = executor.submit(() -> {
+                racingSuspendEntered.countDown();
+                try {
+                    adminUserService.suspend(sender.getId(), "stale actor suspend",
+                            adminB.getId(), User.Role.ADMIN, "127.0.0.1");
+                    return null;
+                } catch (Throwable t) {
+                    return t;
+                }
+            });
+            assertThat(racingSuspendEntered.await(10, TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(150);
+            assertThat(racingSuspend.isDone()).isFalse();
+            releaseSuspend.countDown();
+
+            writerSuspend.get(10, TimeUnit.SECONDS);
+            Throwable suspendFailure = racingSuspend.get(10, TimeUnit.SECONDS);
+            assertThat(suspendFailure).isInstanceOf(ApiException.class);
+            assertThat(((ApiException) suspendFailure).getCode())
+                    .isEqualTo(com.nexachat.common.error.ApiErrorCode.FORBIDDEN);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT suspended_at IS NULL FROM users WHERE id = ?",
+                    Boolean.class, sender.getId())).isTrue();
+
+            // 2) Unsuspend Admin B, then Admin A demotes Admin B in an uncommitted transaction while
+            // Admin B races to demote Admin C.
+            jdbcTemplate.update(
+                    "UPDATE users SET suspended_at = NULL, suspended_reason = NULL WHERE id = ?",
+                    adminB.getId());
+            CountDownLatch demoteLocked = new CountDownLatch(1);
+            CountDownLatch releaseDemote = new CountDownLatch(1);
+            CountDownLatch racingDemoteEntered = new CountDownLatch(1);
+            Future<Void> writerDemote = executor.submit(() -> transactionTemplate.execute(status -> {
+                jdbcTemplate.update("UPDATE users SET role = 'USER' WHERE id = ?", adminB.getId());
+                demoteLocked.countDown();
+                try {
+                    assertThat(releaseDemote.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException e) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(e);
+                }
+                return null;
+            }));
+            assertThat(demoteLocked.await(10, TimeUnit.SECONDS)).isTrue();
+            Future<Throwable> racingDemote = executor.submit(() -> {
+                racingDemoteEntered.countDown();
+                try {
+                    adminUserService.changeRole(adminC.getId(), User.Role.USER, "stale actor demote",
+                            adminB.getId(), User.Role.ADMIN, "127.0.0.1");
+                    return null;
+                } catch (Throwable t) {
+                    return t;
+                }
+            });
+            assertThat(racingDemoteEntered.await(10, TimeUnit.SECONDS)).isTrue();
+            Thread.sleep(150);
+            assertThat(racingDemote.isDone()).isFalse();
+            releaseDemote.countDown();
+
+            writerDemote.get(10, TimeUnit.SECONDS);
+            Throwable demoteFailure = racingDemote.get(10, TimeUnit.SECONDS);
+            assertThat(demoteFailure).isInstanceOf(ApiException.class);
+            assertThat(((ApiException) demoteFailure).getCode())
+                    .isEqualTo(com.nexachat.common.error.ApiErrorCode.NOT_ADMIN);
+            assertThat(jdbcTemplate.queryForObject(
+                    "SELECT role FROM users WHERE id = ?", String.class, adminC.getId()))
+                    .isEqualTo("ADMIN");
+        } finally {
+            executor.shutdownNow();
+        }
+    }
+
+    @Test
+    void revealFindsNeighborsAcrossLargeSeqGaps() {
+        UUID prevId = insertTextMessageWithSeq(sender, 1_000L, "before large seq gap");
+        UUID centerId = insertTextMessageWithSeq(sender, 5_000L, "send me the code 482913 please");
+        UUID nextId = insertTextMessageWithSeq(sender, 9_000L, "after large seq gap");
+
+        scanService.process(new AlertScanQueue.ScanTask(
+                centerId, conversationId, sender.getId(), 5_000L,
+                "send me the code 482913 please", Instant.now(), false));
+        UUID alertId = jdbcTemplate.queryForObject(
+                "SELECT id FROM message_alerts WHERE message_id = ?", UUID.class, centerId);
+
+        AlertService.RevealResult revealed = alertService.reveal(
+                alertId, "seq gap probe", admin.getId(), User.Role.ADMIN, "127.0.0.1");
+        assertThat(revealed.messages())
+                .extracting(AlertService.RevealedMessage::id)
+                .containsExactly(prevId, centerId, nextId);
+    }
+
+    @Test
+    void bulkDismissOverFiftyAlertsAvoidsAuditBtreeOverflowAndDateFiltersWork() {
+        List<UUID> ids = new java.util.ArrayList<>();
+        for (int i = 0; i < 85; i++) {
+            UUID msgId = UUID.randomUUID();
+            jdbcTemplate.update("""
+                    INSERT INTO messages (id, conversation_id, sender_id, type, content, client_message_id, created_at)
+                    VALUES (?, ?, ?, 'TEXT', 'alert payload', ?, now())
+                    """, msgId, conversationId, sender.getId(), UUID.randomUUID());
+            UUID alertId = UUID.randomUUID();
+            jdbcTemplate.update("""
+                    INSERT INTO message_alerts (id, conversation_id, message_id, message_seq, sender_id, category, severity, matched_rule_ids, snippet, status)
+                    VALUES (?, ?, ?, ?, ?, 'OTP_PHISH', 'HIGH', '{}'::uuid[], 'alert payload', 'OPEN')
+                    """, alertId, conversationId, msgId, nextSeq++, sender.getId());
+            ids.add(alertId);
+        }
+        int dismissed = alertService.bulkDismiss(ids, "mass cleanup", admin.getId(), User.Role.ADMIN, "127.0.0.1");
+        assertThat(dismissed).isEqualTo(85);
+        String targetId = jdbcTemplate.queryForObject(
+                "SELECT target_id FROM admin_audit_log WHERE action = 'ALERT_BULK_DISMISS' ORDER BY id DESC LIMIT 1",
+                String.class);
+        assertThat(targetId).startsWith("bulk:85:");
+
+        Instant now = Instant.now();
+        assertThat(adminUserService.list(null, null, null, now.minusSeconds(3600), now.plusSeconds(3600), 0, 10)
+                .items()).isNotEmpty();
+        assertThat(auditService.search(admin.getId(), "ALERT_BULK_DISMISS", null, null,
+                now.minusSeconds(3600), now.plusSeconds(3600), 0, 10).items()).isNotEmpty();
     }
 
     // ------------------------------------------------------------- fixtures
@@ -695,6 +892,15 @@ class AlertPipelineIT {
     private User createUser(String displayName) {
         String phone = ItPhoneRanges.nextPhone(AlertPipelineIT.class);
         return userRepository.save(User.create(phone, "x".repeat(60), displayName));
+    }
+
+    private UUID insertTextMessageWithSeq(User author, long seq, String content) {
+        UUID id = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO messages (id, conversation_id, sender_id, client_message_id, type, content, seq)
+                VALUES (?, ?, ?, ?, 'TEXT', ?, ?)
+                """, id, conversationId, author.getId(), UUID.randomUUID(), content, seq);
+        return id;
     }
 
     /** Same LEAST:GREATEST pair-key the service uses, inlined (it's package-private). */

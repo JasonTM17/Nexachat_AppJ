@@ -160,19 +160,35 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
     public List<RagMessage> messagesAroundSeq(
             UUID conversationId, long centerSeq, int radius, Instant admittedFrom) {
         int boundedRadius = Math.clamp(radius, 0, 20);
-        StringBuilder sql = new StringBuilder("SELECT " + MESSAGE_COLUMNS + MESSAGE_WHERE)
-                .append(" AND m.seq BETWEEN ? AND ?");
-        List<Object> parameters = new ArrayList<>();
-        parameters.add(conversationId);
-        parameters.add(Math.max(0, centerSeq - boundedRadius));
-        parameters.add(centerSeq + boundedRadius);
+        StringBuilder beforeSql = new StringBuilder("SELECT " + MESSAGE_COLUMNS + MESSAGE_WHERE)
+                .append(" AND m.seq <= ?");
+        List<Object> beforeParams = new ArrayList<>();
+        beforeParams.add(conversationId);
+        beforeParams.add(centerSeq);
         if (admittedFrom != null) {
-            sql.append(" AND m.created_at >= ?");
-            parameters.add(OffsetDateTime.ofInstant(admittedFrom, ZoneOffset.UTC));
+            beforeSql.append(" AND m.created_at >= ?");
+            beforeParams.add(OffsetDateTime.ofInstant(admittedFrom, ZoneOffset.UTC));
         }
-        sql.append(" ORDER BY m.seq ASC LIMIT ?");
-        parameters.add(boundedRadius * 2 + 1);
-        return List.copyOf(jdbcTemplate.query(sql.toString(), MESSAGE_MAPPER, parameters.toArray()));
+        beforeSql.append(" ORDER BY m.seq DESC LIMIT ?");
+        beforeParams.add(boundedRadius + 1);
+
+        StringBuilder afterSql = new StringBuilder("SELECT " + MESSAGE_COLUMNS + MESSAGE_WHERE)
+                .append(" AND m.seq > ?");
+        List<Object> afterParams = new ArrayList<>();
+        afterParams.add(conversationId);
+        afterParams.add(centerSeq);
+        if (admittedFrom != null) {
+            afterSql.append(" AND m.created_at >= ?");
+            afterParams.add(OffsetDateTime.ofInstant(admittedFrom, ZoneOffset.UTC));
+        }
+        afterSql.append(" ORDER BY m.seq ASC LIMIT ?");
+        afterParams.add(boundedRadius);
+
+        String combinedSql = "SELECT * FROM ((" + beforeSql + ") UNION ALL (" + afterSql + ")) window_msgs ORDER BY seq ASC";
+        List<Object> allParams = new ArrayList<>(beforeParams.size() + afterParams.size());
+        allParams.addAll(beforeParams);
+        allParams.addAll(afterParams);
+        return List.copyOf(jdbcTemplate.query(combinedSql, MESSAGE_MAPPER, allParams.toArray()));
     }
 
     @Override

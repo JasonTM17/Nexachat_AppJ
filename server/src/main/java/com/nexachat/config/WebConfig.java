@@ -54,6 +54,7 @@ public class WebConfig implements WebMvcConfigurer {
                         "/api/v1/auth/identities/google/nonce"));
         registry.addInterceptor(rateLimitInterceptor)
                 .addPathPatterns("/api/v1/auth/**", "/api/social/v1/session/**", "/api/v1/account-deletion/**",
+                        "/api/v1/users/me/phone", "/api/v1/users/me/deletion-code",
                         "/api/v1/users/me/email", "/api/v1/users/me/email/verify");
         registry.addInterceptor(userSearchRateLimitInterceptor)
                 .addPathPatterns("/api/v1/users/search");
@@ -62,7 +63,8 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(messageRateLimitInterceptor)
                 .addPathPatterns("/api/v1/conversations/**", "/api/v1/notes/*/reply", "/api/social/v1/notes/*/reply");
         registry.addInterceptor(sensitiveCredentialRateLimitInterceptor)
-                .addPathPatterns("/api/v1/auth/password", "/api/v1/users/me");
+                .addPathPatterns("/api/v1/auth/password", "/api/v1/users/me",
+                        "/api/v1/users/me/phone", "/api/v1/users/me/email");
         // The web alias kill switch covers every Social feed route; the
         // public config bootstrap stays reachable so the page can learn the
         // surface is disabled. /api/v1/feed is deliberately not listed.

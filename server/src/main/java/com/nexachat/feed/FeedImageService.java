@@ -244,38 +244,75 @@ public class FeedImageService {
         Path path = null;
         boolean complete = false;
         try {
-            path = multipartTempDirectory.createUploadSpool();
-            try (InputStream input = file.getInputStream();
-                 OutputStream output = Files.newOutputStream(path)) {
-                byte[] buffer = new byte[16 * 1024];
-                long total = 0;
-                int count;
-                while ((count = input.read(buffer, 0,
-                        (int) Math.min(buffer.length, maxBytes - total + 1))) != -1) {
-                    if (count == 0) {
-                        throw new IOException("Upload stream made no progress");
+            try {
+                path = multipartTempDirectory.createUploadSpool();
+            } catch (IOException | RuntimeException failure) {
+                throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not buffer the uploaded image");
+            }
+            try (InputStream input = openUploadStream(file)) {
+                try (OutputStream output = openSpoolOutput(path)) {
+                    byte[] buffer = new byte[16 * 1024];
+                    long total = 0;
+                    while (true) {
+                        int count;
+                        try {
+                            count = input.read(buffer, 0,
+                                    (int) Math.min(buffer.length, maxBytes - total + 1));
+                        } catch (IOException | UncheckedIOException failure) {
+                            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded image");
+                        }
+                        if (count == -1) {
+                            break;
+                        }
+                        if (count == 0) {
+                            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded image");
+                        }
+                        total += count;
+                        if (total > maxBytes) {
+                            throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+                        }
+                        try {
+                            output.write(buffer, 0, count);
+                        } catch (IOException failure) {
+                            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not buffer the uploaded image");
+                        }
                     }
-                    total += count;
-                    if (total > maxBytes) {
-                        throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
-                    }
-                    output.write(buffer, 0, count);
+                } catch (IOException failure) {
+                    throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not buffer the uploaded image");
                 }
+            } catch (IOException | UncheckedIOException failure) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded image");
             }
             try (InputStream header = Files.newInputStream(path)) {
                 String sniffed = MagicBytes.sniff(header);
                 if (sniffed == null || !ALLOWED_MIME_TYPES.contains(sniffed)) {
                     throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
                 }
+            } catch (IOException | UncheckedIOException failure) {
+                throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not verify the uploaded image");
             }
             complete = true;
             return new StillImageSpool(path);
-        } catch (IOException | UncheckedIOException failure) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded image");
         } finally {
             if (!complete && path != null) {
                 deleteSpool(path);
             }
+        }
+    }
+
+    private static InputStream openUploadStream(MultipartFile file) {
+        try {
+            return file.getInputStream();
+        } catch (IOException | UncheckedIOException failure) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded image");
+        }
+    }
+
+    private static OutputStream openSpoolOutput(Path path) {
+        try {
+            return Files.newOutputStream(path);
+        } catch (IOException failure) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not buffer the uploaded image");
         }
     }
 

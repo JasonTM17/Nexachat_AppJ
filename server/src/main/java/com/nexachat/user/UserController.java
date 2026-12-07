@@ -87,8 +87,10 @@ public class UserController {
     }
 
     @DeleteMapping("/me/phone")
-    public MyProfileResponse removePhone(@AuthenticationPrincipal JwtPrincipal principal) {
-        return MyProfileResponse.from(userService.removePhone(requireUserId(principal)));
+    public MyProfileResponse removePhone(@AuthenticationPrincipal JwtPrincipal principal,
+                                         @Valid @RequestBody(required = false) com.nexachat.user.dto.ConfirmPasswordRequest request) {
+        return MyProfileResponse.from(userService.removePhone(
+                requireUserId(principal), request == null ? null : request.password()));
     }
 
     @PutMapping("/me/email")
@@ -107,8 +109,9 @@ public class UserController {
 
     @DeleteMapping("/me/email")
     @ResponseStatus(HttpStatus.NO_CONTENT)
-    public void deleteEmail(@AuthenticationPrincipal JwtPrincipal principal) {
-        emailRecoveryService.remove(requireUserId(principal));
+    public void deleteEmail(@AuthenticationPrincipal JwtPrincipal principal,
+                            @Valid @RequestBody(required = false) com.nexachat.user.dto.ConfirmPasswordRequest request) {
+        emailRecoveryService.remove(requireUserId(principal), request == null ? null : request.password());
     }
 
     /**

@@ -141,12 +141,16 @@ public class PinService {
         // Identity-first authorization stays first (no join on a foreign id);
         // the pinning user is then locked FOR KEY SHARE before the conversation
         // row so the pinned_messages user FK never inverts user -> conversation.
-        ConversationMember member = requireMember(conversationId, userId);
+        requireMember(conversationId, userId);
         userRepository.lockForKeyShareSorted(List.of(userId));
         Conversation conversation = lockConversation(conversationId);
-        member = requireMember(conversationId, userId);
-        requirePinRole(conversation, member);
-        Message message = requireConversationMessage(conversationId, messageId);
+        ConversationMember.Role currentRole = memberRepository.findCurrentRole(conversationId, userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
+        requirePinRole(conversation, currentRole);
+        Message message = requireConversationMessage(conversationId, messageId, true);
+        if (!memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt())) {
+            throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
+        }
 
         // A suppressed row is invisible to everyone but its sender: a member
         // who could not see it must not pin it into shared visibility either —
@@ -156,6 +160,7 @@ public class PinService {
         }
 
         if (!pinRepository.existsByConversation_IdAndMessage_Id(conversationId, messageId)) {
+            pinRepository.deleteExpiredForConversation(conversationId, java.time.Instant.now());
             if (pinRepository.countByConversation_Id(conversationId) >= MAX_PINS_PER_CONVERSATION) {
                 throw ApiException.of(ApiErrorCode.PIN_LIMIT,
                         "At most " + MAX_PINS_PER_CONVERSATION + " pins per conversation");
@@ -177,13 +182,18 @@ public class PinService {
      */
     @Transactional
     public void unpin(UUID userId, UUID conversationId, UUID messageId) {
-        ConversationMember member = requireMember(conversationId, userId);
+        requireMember(conversationId, userId);
         userRepository.lockForKeyShareSorted(List.of(userId));
         Conversation conversation = lockConversation(conversationId);
-        requirePinRole(conversation, member);
-        // Same-conversation check as pin() — without it a member could
-        // inject a spurious PIN_UPDATED{pinned:false} for a foreign id.
-        Message message = requireConversationMessage(conversationId, messageId);
+        ConversationMember.Role currentRole = memberRepository.findCurrentRole(conversationId, userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
+        requirePinRole(conversation, currentRole);
+        // Same-conversation + admission check as pin() — allow unpinning stale
+        // deleted or expired disappearing pins while blocking pre-join leaks.
+        Message message = requireConversationMessage(conversationId, messageId, false);
+        if (!memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt())) {
+            throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
+        }
 
         int removed = pinRepository.deleteOne(conversationId, messageId);
         if (removed > 0) {
@@ -213,15 +223,15 @@ public class PinService {
     }
 
     /** DIRECT: any member; GROUP: ADMIN only (plan §10.2 authz column). */
-    private static void requirePinRole(Conversation conversation, ConversationMember member) {
+    private static void requirePinRole(Conversation conversation, ConversationMember.Role role) {
         if (conversation.getType() == Conversation.Type.GROUP
-                && member.getRole() != ConversationMember.Role.ADMIN) {
+                && role != ConversationMember.Role.ADMIN) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Group admin role required");
         }
     }
 
     /** The pinned target must live in THIS conversation — same rule as reply targets. */
-    private Message requireConversationMessage(UUID conversationId, UUID messageId) {
+    private Message requireConversationMessage(UUID conversationId, UUID messageId, boolean requireAlive) {
         Message message = messageRepository.findById(messageId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found"));
@@ -229,9 +239,9 @@ public class PinService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "messageId belongs to a different conversation");
         }
-        if (message.getDeletedAt() != null
+        if (requireAlive && (message.getDeletedAt() != null
                 || (message.getExpiresAt() != null
-                && !message.getExpiresAt().isAfter(java.time.Instant.now()))) {
+                && !message.getExpiresAt().isAfter(java.time.Instant.now())))) {
             throw ApiException.of(ApiErrorCode.MESSAGE_DELETED, "Message was deleted");
         }
         return message;

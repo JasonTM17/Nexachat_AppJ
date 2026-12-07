@@ -69,6 +69,25 @@ class EmailOtpClockBoundaryTest {
                 .isInstanceOf(com.nexachat.common.error.ApiException.class);
     }
 
+    @Test
+    void removeEmailFailsClosedWhenPasswordEncoderIsUnavailableOnPasswordedAccount() {
+        UserRepository users = mock(UserRepository.class);
+        EmailOtpRepository otps = mock(EmailOtpRepository.class);
+        OtpCodeHasher hasher = mock(OtpCodeHasher.class);
+        OtpAttemptRecorder attempts = mock(OtpAttemptRecorder.class);
+        User user = mock(User.class);
+        when(user.getDeletedAt()).thenReturn(null);
+        when(user.getPhone()).thenReturn("+84905551122");
+        when(user.getPasswordHash()).thenReturn("$2a$10$hash");
+        when(users.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+        EmailOtpService service = service(users, otps, hasher, attempts);
+
+        assertThatThrownBy(() -> service.removeEmail(USER_ID, "secret123"))
+                .isInstanceOf(IllegalStateException.class)
+                .hasMessageContaining("PasswordEncoder");
+        verify(users, never()).save(any());
+    }
+
     private static EmailOtpService service(UserRepository users,
                                            EmailOtpRepository otps,
                                            OtpCodeHasher hasher,

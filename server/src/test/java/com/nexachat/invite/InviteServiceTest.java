@@ -60,6 +60,8 @@ class InviteServiceTest {
     @Mock
     private UserRepository userRepository;
     @Mock
+    private com.nexachat.user.UserBlockRepository blockRepository;
+    @Mock
     private GroupService groupService;
     @Mock
     private InviteRateLimiter rateLimiter;
@@ -96,7 +98,7 @@ class InviteServiceTest {
         inviteService = new InviteService(
                 linkRepository, joinRequestRepository, banRepository,
                 conversationRepository, memberRepository, userRepository,
-                org.mockito.Mockito.mock(com.nexachat.user.UserBlockRepository.class),
+                blockRepository,
                 groupService, tokenGenerator, rateLimiter, entityManager, 5);
 
         lenient().when(joinRequestRepository.findByIdForUpdate(any()))
@@ -340,6 +342,21 @@ class InviteServiceTest {
         assertThat(preview.requiresApproval()).isTrue();
         assertThat(preview.isMember()).isFalse();
         verify(rateLimiter).checkResolve(strangerId, "127.0.0.1");
+    }
+
+    @Test
+    void resolvePreview_blockedCreator_throwsUniformNotFound() {
+        String rawToken = "blocked_preview_token";
+        String hash = tokenGenerator.hashToken(rawToken);
+        GroupInviteLink link = new GroupInviteLink(
+                groupConversation, adminUser, hash, true, null, null);
+        when(linkRepository.findByTokenHash(hash)).thenReturn(Optional.of(link));
+        when(blockRepository.existsBetweenEitherDirection(strangerId, adminId)).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(
+                () -> inviteService.resolvePreview(strangerId, rawToken, "127.0.0.1"),
+                ApiException.class);
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_FOUND);
     }
 
     @Test

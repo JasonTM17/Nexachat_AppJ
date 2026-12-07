@@ -61,6 +61,7 @@ public class E2eeConversationService {
 
     @Transactional
     public ConversationE2eeStateResponse setEnabled(UUID userId, UUID conversationId, boolean enabled) {
+        userRepository.lockForKeyShareSorted(List.of(userId));
         Conversation conversation = conversationRepository.findByIdForUpdate(conversationId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));

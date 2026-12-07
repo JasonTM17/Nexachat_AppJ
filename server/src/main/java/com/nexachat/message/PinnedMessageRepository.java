@@ -46,6 +46,18 @@ public interface PinnedMessageRepository extends JpaRepository<PinnedMessage, Pi
     /** Pin count for the ≤ 3 ceiling — read under the conversation row lock. */
     long countByConversation_Id(UUID conversationId);
 
+    @Modifying
+    @Query(value = """
+            DELETE FROM pinned_messages p
+            USING messages m
+            WHERE p.message_id = m.id
+              AND p.conversation_id = :conversationId
+              AND (m.deleted_at IS NOT NULL
+                   OR (m.expires_at IS NOT NULL AND m.expires_at <= :now))
+            """, nativeQuery = true)
+    int deleteExpiredForConversation(@Param("conversationId") UUID conversationId,
+                                     @Param("now") java.time.Instant now);
+
     /** Pinned-list read for {@code GET /conversations/{id}/pins}, newest pin first. */
     List<PinnedMessage> findByConversation_IdOrderByPinnedAtDesc(UUID conversationId);
 }

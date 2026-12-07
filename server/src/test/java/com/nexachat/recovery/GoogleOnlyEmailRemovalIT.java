@@ -42,6 +42,7 @@ class GoogleOnlyEmailRemovalIT {
     @Autowired MockMvc mvc;
     @Autowired UserRepository users;
     @Autowired JwtService jwt;
+    @Autowired org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
 
     @Test
     void googleOnlyAccountKeepsItsLastAnchorAndReturnsConflict() throws Exception {
@@ -73,16 +74,52 @@ class GoogleOnlyEmailRemovalIT {
 
     @Test
     void phoneAnchoredAccountsCanRemoveEmail() throws Exception {
-        User user = User.create(ItPhoneRanges.nextPhone(GoogleOnlyEmailRemovalIT.class), "test-hash", "Anchored user");
+        User user = User.create(
+                ItPhoneRanges.nextPhone(GoogleOnlyEmailRemovalIT.class),
+                passwordEncoder.encode("secret-pass-1"),
+                "Anchored user");
         user.changeEmail(email());
         user.verifyEmail(Instant.now());
         user = users.saveAndFlush(user);
         mvc.perform(delete("/api/v1/users/me/email").accept("application/json")
-                        .header("Authorization", "Bearer " + jwt.generateAccessToken(user)))
+                        .header("Authorization", "Bearer " + jwt.generateAccessToken(user))
+                        .contentType(org.springframework.http.MediaType.APPLICATION_JSON)
+                        .content("{\"password\":\"secret-pass-1\"}"))
                 .andExpect(status().isNoContent());
         User persisted = users.findById(user.getId()).orElseThrow();
         assertThat(persisted.getEmail()).isNull();
         assertThat(persisted.hasVerifiedEmail()).isFalse();
+    }
+
+    @Test
+    void passwordlessAccountWithBothPhoneAndVerifiedEmailCanRemoveEmailOrPhoneWithEmptyBody() throws Exception {
+        String phone = ItPhoneRanges.nextPhone(GoogleOnlyEmailRemovalIT.class);
+        User emailRemovalUser = User.createGoogleOnly("Google + Phone user", email(), Instant.now());
+        emailRemovalUser.changePhone(phone);
+        emailRemovalUser = users.saveAndFlush(emailRemovalUser);
+
+        mvc.perform(delete("/api/v1/users/me/email").accept("application/json")
+                        .header("Authorization", "Bearer " + jwt.generateAccessToken(emailRemovalUser)))
+                .andExpect(status().isNoContent());
+        User afterEmailRemoval = users.findById(emailRemovalUser.getId()).orElseThrow();
+        assertThat(afterEmailRemoval.getEmail()).isNull();
+        assertThat(afterEmailRemoval.hasVerifiedEmail()).isFalse();
+        assertThat(afterEmailRemoval.getPhone()).isEqualTo(phone);
+
+        String secondPhone = ItPhoneRanges.nextPhone(GoogleOnlyEmailRemovalIT.class);
+        String secondEmail = email();
+        User phoneRemovalUser = User.createGoogleOnly("Google + Phone user 2", secondEmail, Instant.now());
+        phoneRemovalUser.changePhone(secondPhone);
+        phoneRemovalUser = users.saveAndFlush(phoneRemovalUser);
+
+        mvc.perform(delete("/api/v1/users/me/phone").accept("application/json")
+                        .header("Authorization", "Bearer " + jwt.generateAccessToken(phoneRemovalUser)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.phone").value((Object) null));
+        User afterPhoneRemoval = users.findById(phoneRemovalUser.getId()).orElseThrow();
+        assertThat(afterPhoneRemoval.getPhone()).isNull();
+        assertThat(afterPhoneRemoval.getEmail()).isEqualTo(secondEmail);
+        assertThat(afterPhoneRemoval.hasVerifiedEmail()).isTrue();
     }
 
     private static String email() {

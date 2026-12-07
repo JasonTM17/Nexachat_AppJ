@@ -18,6 +18,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     @Autowired private MessageService messages;
     @Autowired private PinService pins;
+    @Autowired private StarService stars;
     @Autowired private com.nexachat.archive.ArchiveService archive;
     @Autowired private com.nexachat.summary.SummaryWindowService summaryWindows;
     @Autowired private com.nexachat.rag.RagMessageIndex ragIndex;
@@ -185,6 +186,29 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
                 .extracting(MessageResponse::id).contains(first.id(), second.id());
         assertThat(messages.search(reader.getId(), conversation, "needle", 50, null).items())
                 .extracting(MessageResponse::id).contains(first.id(), second.id());
+    }
+
+    @Test
+    void archiveBrowseAndStarredLookupEnforceSuppressionAndAdmissionBoundaries() {
+        Scenario s = rejoined();
+        MessageResponse suppressedLink = messages.send(s.owner(), s.conversation(), new SendMessageRequest(
+                UUID.randomUUID(), "TEXT", "https://example.test/blocked-link", null, List.of())).message();
+        jdbc.update("UPDATE messages SET peer_suppressed = true WHERE id = ?", suppressedLink.id());
+
+        var readerArchive = archive.browse(s.reader(), s.conversation(), "LINK", null, null, null, 50, null);
+        assertThat(readerArchive.items()).extracting(i -> i.messageId())
+                .doesNotContain(suppressedLink.id(), s.hidden().id())
+                .contains(s.visible().id());
+        var ownerArchive = archive.browse(s.owner(), s.conversation(), "LINK", null, null, null, 50, null);
+        assertThat(ownerArchive.items()).extracting(i -> i.messageId())
+                .contains(suppressedLink.id(), s.visible().id());
+
+        // Even if a stale star row pre-dates removal/rejoin, starred lookup enforces joined_at.
+        jdbc.update("INSERT INTO message_stars (user_id, message_id) VALUES (?, ?)",
+                s.reader(), s.hidden().id());
+        assertThat(stars.listStarred(s.reader(), 50, null).items())
+                .extracting(i -> i.message().id())
+                .doesNotContain(s.hidden().id());
     }
 
     private MessageResponse send(UUID user, UUID conversation, String content) {

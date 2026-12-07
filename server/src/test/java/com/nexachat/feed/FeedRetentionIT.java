@@ -311,6 +311,42 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
+    void unhiddenPostBetweenCandidateScanAndDeleteIsPreserved() throws Exception {
+        Actor author = newUser("Unhidden Race Author");
+        Actor moderator = withRole(newUser("Unhidden Race Moderator"), "MODERATOR");
+        String image1 = uploadImage(author);
+        String key1 = storageKeyOf(image1);
+        String image2 = uploadImage(author);
+        String key2 = storageKeyOf(image2);
+        UUID post1 = createPost(author, "stay hidden", image1);
+        UUID post2 = createPost(author, "restore before purge", image2);
+        postAs(moderator, "/api/v1/admin/feed/posts/" + post1 + "/hide", Map.of("reason", "spam"))
+                .andExpect(status().isNoContent());
+        postAs(moderator, "/api/v1/admin/feed/posts/" + post2 + "/hide", Map.of("reason", "spam"))
+                .andExpect(status().isNoContent());
+        jdbcTemplate.update(
+                "UPDATE public_posts SET hidden_at = now() - interval '41 days' WHERE id = ?",
+                post1);
+        jdbcTemplate.update(
+                "UPDATE public_posts SET hidden_at = now() - interval '40 days' WHERE id = ?",
+                post2);
+
+        org.mockito.Mockito.doAnswer(invocation -> {
+            jdbcTemplate.update("UPDATE public_posts SET hidden_at = NULL WHERE id = ?", post2);
+            return invocation.callRealMethod();
+        }).when(storageService).deleteIfExists(key1);
+
+        RetentionJobRunner.JobRunResult result = runFeedRetention();
+
+        assertThat(result.errors()).isZero();
+        assertThat(countRows("SELECT count(*) FROM public_posts WHERE id = ?", post1)).isZero();
+        assertThat(countRows("SELECT count(*) FROM public_posts WHERE id = ?", post2)).isEqualTo(1);
+        assertThat(countRows("SELECT count(*) FROM public_images WHERE id = ?",
+                UUID.fromString(image2))).isEqualTo(1);
+        assertThat(storageService.exists(key2)).isTrue();
+    }
+
+    @Test
     void accountDeletionSoftDeletesFeedContentAndDropsReactions() throws Exception {
         Actor author = newUser("Leaving Author");
         Actor other = newUser("Staying Author");

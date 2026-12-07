@@ -72,8 +72,8 @@ public class EmailRecoveryService {
         return otpService.verifyEmail(userId, code);
     }
 
-    public void remove(UUID userId) {
-        otpService.removeEmail(userId);
+    public void remove(UUID userId, String currentPassword) {
+        otpService.removeEmail(userId, currentPassword);
     }
 
     /**

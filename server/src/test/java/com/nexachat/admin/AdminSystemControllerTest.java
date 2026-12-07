@@ -69,6 +69,27 @@ class AdminSystemControllerTest {
         assertThat(storage.detail()).isEqualTo("usable=0MiB");
     }
 
+    @Test
+    void flywayStatusOrdersLatestByInstalledRankRatherThanLexicographicVersion() {
+        signInAsAdmin();
+        when(jdbcTemplate.queryForObject(anyString(), org.mockito.ArgumentMatchers.eq(Integer.class)))
+                .thenReturn(1);
+        when(jdbcTemplate.queryForMap(anyString()))
+                .thenAnswer(inv -> {
+                    String sql = inv.getArgument(0, String.class);
+                    assertThat(sql.replaceAll("\\s+", " "))
+                            .contains("ORDER BY installed_rank DESC LIMIT 1");
+                    return Map.of("applied", 56L, "latest", "56");
+                });
+
+        AdminSystemController.ServiceStatus flyway = controller(Path.of("uploads").toString())
+                .health().services().stream()
+                .filter(s -> "flyway".equals(s.name()))
+                .findFirst().orElseThrow();
+
+        assertThat(flyway.detail()).isEqualTo("applied=56 latest=56");
+    }
+
     private AdminSystemController controller(String storageRoot) {
         return new AdminSystemController(jdbcTemplate, callRegistry, scanQueue, storageRoot);
     }

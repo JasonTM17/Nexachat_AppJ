@@ -110,6 +110,7 @@ public class AccountDeletionService {
     @Transactional
     public void deleteAccount(UUID userId, String password, String code) {
         revocationFence.holdWriteUntilTransactionCompletion(userId);
+        Integer activeAdmins = lockAdminSetIfTargetIsAdmin(userId);
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (user.getDeletedAt() != null) {
@@ -123,13 +124,34 @@ public class AccountDeletionService {
         } else if (!emailOtpService.consume(user, OtpPurpose.DELETE_ACCOUNT, code)) {
             throw ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE, "Code is invalid or expired");
         }
+        requireNotLastActiveAdmin(user, activeAdmins);
 
         deleteLockedAccount(user);
+    }
+
+    /**
+     * Pre-locks active-admin rows in canonical {@code id} order when the target
+     * is currently an admin, preventing AB-BA deadlocks when callers subsequently
+     * acquire {@code findByIdForUpdate(userId)}. Returns {@code -1} otherwise so
+     * concurrent admin promotion still fails closed.
+     */
+    public Integer lockAdminSetIfTargetIsAdmin(UUID userId) {
+        return isAdminTarget(userId) ? jdbcSupport.lockedActiveAdminCount() : Integer.valueOf(-1);
     }
 
     /** Uses the same tombstoning path after the recovery-email OTP is consumed. */
     @Transactional
     public void deleteAccountByVerifiedRecovery(UUID userId) {
+        revocationFence.holdWriteUntilTransactionCompletion(userId);
+        deleteAccountByVerifiedRecovery(userId, lockAdminSetIfTargetIsAdmin(userId));
+    }
+
+    /**
+     * Variant used when the caller has already acquired the admin lock set in
+     * canonical order before locking {@code userId}.
+     */
+    @Transactional
+    public void deleteAccountByVerifiedRecovery(UUID userId, Integer activeAdmins) {
         revocationFence.holdWriteUntilTransactionCompletion(userId);
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE,
@@ -137,7 +159,23 @@ public class AccountDeletionService {
         if (user.getDeletedAt() != null || !user.hasVerifiedEmail()) {
             throw ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE, "Code is invalid or expired");
         }
+        requireNotLastActiveAdmin(user, activeAdmins);
         deleteLockedAccount(user);
+    }
+
+    private boolean isAdminTarget(UUID userId) {
+        return userRepository.findRoleById(userId)
+                .map(role -> role == User.Role.ADMIN)
+                .orElse(false);
+    }
+
+    private static void requireNotLastActiveAdmin(User user, Integer activeAdmins) {
+        if (user.getRole() == User.Role.ADMIN
+                && activeAdmins != null
+                && activeAdmins <= 1
+                && !user.isSuspended()) {
+            throw ApiException.of(ApiErrorCode.LAST_ADMIN, "Cannot delete the last admin");
+        }
     }
 
     private void deleteLockedAccount(User user) {

@@ -123,6 +123,8 @@ class SyncMembershipCursorIT extends ConcurrentDatabaseITSupport {
         Instant joined = Instant.now().minusSeconds(10);
         jdbc.update("UPDATE messages SET created_at=? WHERE conversation_id=?", Timestamp.from(joined.minusSeconds(1)), conversation);
         jdbc.update("UPDATE conversation_members SET joined_at=? WHERE conversation_id=? AND user_id=?",
+                Timestamp.from(joined.minusSeconds(60)), conversation, owner.getId());
+        jdbc.update("UPDATE conversation_members SET joined_at=? WHERE conversation_id=? AND user_id=?",
                 Timestamp.from(joined), conversation, reader.getId());
         jdbc.update("UPDATE messages SET created_at=? WHERE id=?", Timestamp.from(joined.plusSeconds(1)), visible.id());
         jdbc.update("UPDATE reaction_events SET created_at=? WHERE conversation_id=?", Timestamp.from(joined.minusSeconds(1)), conversation);

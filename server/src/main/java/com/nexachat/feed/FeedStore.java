@@ -468,6 +468,14 @@ class FeedStore {
                         """, single(imageMapper()), imageId));
     }
 
+    Optional<ImageRow> findImageForUpdate(UUID imageId) {
+        return Optional.ofNullable(jdbc.query("""
+                        SELECT id, owner_id, storage_key, mime_type, size_bytes, width, height,
+                               bound_at
+                        FROM public_images WHERE id = ? FOR UPDATE
+                        """, single(imageMapper()), imageId));
+    }
+
     Optional<ImageRow> findImageByStorageKey(String storageKey) {
         return Optional.ofNullable(jdbc.query("""
                         SELECT id, owner_id, storage_key, mime_type, size_bytes, width, height,

@@ -43,6 +43,7 @@ public interface ArchiveRepository extends Repository<Message, UUID> {
               AND EXISTS (SELECT 1 FROM conversation_members cm
                           WHERE cm.conversation_id = m.conversation_id AND cm.user_id = :userId
                             AND m.created_at >= cm.joined_at)
+              AND (m.peer_suppressed = false OR m.sender_id = :userId)
               AND m.deleted_at IS NULL
               AND (m.expires_at IS NULL OR m.expires_at > now())
               AND m.encryption IS NULL
@@ -81,6 +82,7 @@ public interface ArchiveRepository extends Repository<Message, UUID> {
               AND EXISTS (SELECT 1 FROM conversation_members cm
                           WHERE cm.conversation_id = m.conversation_id AND cm.user_id = :userId
                             AND m.created_at >= cm.joined_at)
+              AND (m.peer_suppressed = false OR m.sender_id = :userId)
               AND m.deleted_at IS NULL
               AND (m.expires_at IS NULL OR m.expires_at > now())
               AND m.encryption IS NULL
@@ -120,6 +122,7 @@ public interface ArchiveRepository extends Repository<Message, UUID> {
               AND EXISTS (SELECT 1 FROM conversation_members cm
                           WHERE cm.conversation_id = m.conversation_id AND cm.user_id = :userId
                             AND m.created_at >= cm.joined_at)
+              AND (m.peer_suppressed = false OR m.sender_id = :userId)
               AND m.deleted_at IS NULL
               AND (m.expires_at IS NULL OR m.expires_at > now())
               AND m.encryption IS NULL

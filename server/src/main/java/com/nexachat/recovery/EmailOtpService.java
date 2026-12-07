@@ -7,7 +7,9 @@ import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
+import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -32,17 +34,29 @@ public class EmailOtpService {
     private final OtpCodeHasher codeHasher;
     private final OtpAttemptRecorder attemptRecorder;
     private final Clock clock;
+    private final PasswordEncoder passwordEncoder;
 
     public EmailOtpService(UserRepository userRepository,
                            EmailOtpRepository otpRepository,
                            OtpCodeHasher codeHasher,
                            OtpAttemptRecorder attemptRecorder,
                            Clock clock) {
+        this(userRepository, otpRepository, codeHasher, attemptRecorder, clock, null);
+    }
+
+    @Autowired
+    public EmailOtpService(UserRepository userRepository,
+                           EmailOtpRepository otpRepository,
+                           OtpCodeHasher codeHasher,
+                           OtpAttemptRecorder attemptRecorder,
+                           Clock clock,
+                           PasswordEncoder passwordEncoder) {
         this.userRepository = userRepository;
         this.otpRepository = otpRepository;
         this.codeHasher = codeHasher;
         this.attemptRecorder = attemptRecorder;
         this.clock = clock;
+        this.passwordEncoder = passwordEncoder;
     }
 
     @Transactional
@@ -154,13 +168,22 @@ public class EmailOtpService {
     }
 
     @Transactional
-    public void removeEmail(UUID userId) {
+    public void removeEmail(UUID userId, String currentPassword) {
         User user = lockActiveUser(userId);
         if (user.getPhone() == null) {
             // A password hash is not an identifier: password login still needs a
             // phone or verified email, so an email-only account would lock itself out.
             throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
                     "Add a phone number before removing the email");
+        }
+        String hash = user.getPasswordHash();
+        if (hash != null && !hash.isBlank()) {
+            if (passwordEncoder == null) {
+                throw new IllegalStateException("PasswordEncoder is required to verify password");
+            }
+            if (currentPassword == null || !passwordEncoder.matches(currentPassword, hash)) {
+                throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+            }
         }
         user.removeEmail();
         userRepository.save(user);

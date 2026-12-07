@@ -111,6 +111,29 @@ class FeedImageUploadBudgetTest {
     }
 
     @Test
+    void localSpoolIoFailureReturnsInternalErrorAndReleasesAdmission() throws Exception {
+        var storage = new LocalStorageService(tempDir.resolve("stored").toString());
+        @SuppressWarnings("unchecked")
+        ObjectProvider<PlatformTransactionManager> provider = mock(ObjectProvider.class);
+        when(provider.getObject()).thenReturn(new StubTransactionManager());
+        MultipartTempDirectory brokenSpool = mock(MultipartTempDirectory.class);
+        when(brokenSpool.createUploadSpool()).thenThrow(new IOException("scratch disk full"));
+        FeedImageService brokenService = new FeedImageService(store, rateLimits, storage, admission, brokenSpool,
+                Clock.fixed(NOW, ZoneOffset.UTC), provider);
+
+        var file = new GeneratedPart(1024, 1024, true, -1);
+        ApiException failure = catchThrowableOfType(ApiException.class,
+                () -> brokenService.upload(owner, file, null, null));
+
+        assertThat(failure.getCode()).isEqualTo(ApiErrorCode.INTERNAL_ERROR);
+        verifyNoInteractions(rateLimits);
+        assertThat(storage.list("feed")).isEmpty();
+        try (var permit = admission.acquire()) {
+            // Spool failure must still release the upload permit.
+        }
+    }
+
+    @Test
     void quotaDenialAndBindFailureCleanTheSpoolAndStoredObject() throws Exception {
         var storage = new LocalStorageService(tempDir.resolve("stored").toString());
         var service = service(storage);

@@ -22,6 +22,23 @@ class AccountDeletionJdbcSupport {
         return jdbcTemplateProvider.getIfAvailable();
     }
 
+    Integer lockedActiveAdminCount() {
+        JdbcTemplate jdbcTemplate = jdbc();
+        if (jdbcTemplate == null) {
+            return null;
+        }
+        List<java.sql.Timestamp> suspendedTimestamps = jdbcTemplate.query(
+                "SELECT suspended_at FROM users WHERE role = 'ADMIN' AND deleted_at IS NULL ORDER BY id FOR UPDATE",
+                (rs, rowNum) -> rs.getTimestamp("suspended_at"));
+        int active = 0;
+        for (java.sql.Timestamp suspendedAt : suspendedTimestamps) {
+            if (suspendedAt == null) {
+                active++;
+            }
+        }
+        return active;
+    }
+
     void scrubAiData(UUID userId) {
         JdbcTemplate jdbcTemplate = jdbc();
         if (jdbcTemplate == null) {
