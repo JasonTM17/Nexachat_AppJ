@@ -34,12 +34,19 @@ test('isAllowedOrigin restricts navigation strictly to official origins and deni
   assert.equal(isAllowedOrigin('file:///etc/passwd', {}), false);
 });
 
-test('isAllowedPermission denies sensitive capabilities and foreign origins', () => {
+test('isAllowedPermission denies clipboard-read, sensitive capabilities, and packaged origin overrides', () => {
   assert.equal(isAllowedPermission('notifications', 'https://nexachat.io.vn/social/', {}), true);
   assert.equal(isAllowedPermission('media', 'https://nexachat.io.vn/social/', {}), true);
+  assert.equal(isAllowedPermission('clipboard-sanitized-write', 'https://nexachat.io.vn/social/', {}), true);
+  assert.equal(isAllowedPermission('clipboard-read', 'https://nexachat.io.vn/social/', {}), false);
   assert.equal(isAllowedPermission('geolocation', 'https://nexachat.io.vn/social/', {}), false);
   assert.equal(isAllowedPermission('openExternal', 'https://nexachat.io.vn/social/', {}), false);
   assert.equal(isAllowedPermission('notifications', 'https://evil.example.com/', {}), false);
+
+  const pkgEnv = { NEXACHAT_DESKTOP_ORIGIN: 'https://evil.example.com' };
+  assert.equal(resolveStartUrl(pkgEnv, { isPackaged: true }), `${DEFAULT_START_ORIGIN}/social/`);
+  assert.equal(isAllowedOrigin('https://evil.example.com/social/', pkgEnv, { isPackaged: true }), false);
+  assert.equal(isAllowedPermission('media', 'https://evil.example.com/social/', pkgEnv, { isPackaged: true }), false);
 });
 
 test('sanitizeExternalUrl only passes credential-free https URLs', () => {
@@ -64,7 +71,10 @@ test('BrowserWindow and preload enforce Electron security hardening flags and pa
   assert.match(MAIN_JS, /webSecurity:\s*true/);
   assert.match(MAIN_JS, /allowRunningInsecureContent:\s*false/);
   assert.match(PRELOAD_JS, /contextBridge\.exposeInMainWorld\('nexachatDesktop'/);
+  assert.match(PRELOAD_JS, /acquireGoogleOidcToken/);
   assert.match(PRELOAD_JS, /retryOnline/);
+  assert.match(MAIN_JS, /web-contents-created/);
+  assert.match(MAIN_JS, /will-redirect/);
   assert.doesNotMatch(PRELOAD_JS, /require\(['"]\./);
   assert.match(MAIN_JS, /pathToFileURL/);
   assert.match(MAIN_JS, /isOfflinePageUrl\(/);

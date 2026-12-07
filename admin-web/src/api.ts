@@ -157,7 +157,9 @@ async function tryRefresh(generation: number): Promise<boolean> {
         signal: controller.signal,
       });
       if (!res.ok) {
-        expireSession(generation);
+        if (res.status === 401 || res.status === 403) {
+          expireSession(generation);
+        }
         return false;
       }
       if (generation !== sessionGeneration) return false;
@@ -169,7 +171,6 @@ async function tryRefresh(generation: number): Promise<boolean> {
       sessionStorage.removeItem(IDEMPOTENCY_KEY);
       return true;
     } catch {
-      expireSession(generation);
       return false;
     } finally {
       clearTimeout(timer);

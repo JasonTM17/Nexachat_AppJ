@@ -51,9 +51,7 @@ import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.processors.FlowableProcessor;
 import io.reactivex.rxjava3.processors.PublishProcessor;
 import io.reactivex.rxjava3.schedulers.Schedulers;
-import java.io.ByteArrayOutputStream;
 import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.Collections;
 import java.util.HashMap;
@@ -130,7 +128,6 @@ public final class ConversationRepository implements AutoCloseable {
     private static final int INBOX_PAGE_SIZE = 30;
     private static final int MEMBERS_PAGE_LIMIT = 100;
     private static final int MAX_AVATAR_BYTES = 25 * 1024 * 1024;
-    private static final int AVATAR_READ_BUFFER_BYTES = 64 * 1024;
     private static final String ERROR_UNEXPECTED_EMPTY_BODY = "UNEXPECTED_EMPTY_BODY";
     /**
      * Local paging signal: the page's walk was superseded by a newer refresh,
@@ -155,6 +152,7 @@ public final class ConversationRepository implements AutoCloseable {
     private final TokenStore tokenStore;
     private final Moshi moshi;
     private final Context context;
+    @Nullable private final com.nexachat.core.media.ImageCompressor imageCompressor;
     private final JsonAdapter<ConversationsPageDto> pageAdapter;
     private final JsonAdapter<List<ConversationInboxDto>> listAdapter;
     /** Small fan-in that coalesces push events and resync requests into one inbox pull. */
@@ -222,7 +220,6 @@ public final class ConversationRepository implements AutoCloseable {
                 inboxReadWatermarkCache, messageRepository, null);
     }
 
-    @Inject
     public ConversationRepository(
             @NonNull MessageApi messageApi,
             @NonNull GroupApi groupApi,
@@ -238,7 +235,30 @@ public final class ConversationRepository implements AutoCloseable {
             @NonNull InboxReadWatermarkCache inboxReadWatermarkCache,
             @NonNull MessageRepository messageRepository,
             @Nullable E2eeSession e2eeSession) {
+        this(messageApi, groupApi, settingsApi, conversationDao, presenceRepository, session,
+                tokenStore, moshi, context, appDatabase, operationTracker,
+                inboxReadWatermarkCache, messageRepository, e2eeSession, null);
+    }
+
+    @Inject
+    public ConversationRepository(
+            @NonNull MessageApi messageApi,
+            @NonNull GroupApi groupApi,
+            @NonNull ConversationSettingsApi settingsApi,
+            @NonNull ConversationDao conversationDao,
+            @NonNull PresenceRepository presenceRepository,
+            @NonNull RealtimeSession session,
+            @NonNull TokenStore tokenStore,
+            @NonNull Moshi moshi,
+            @ApplicationContext @NonNull Context context,
+            @NonNull AppDatabase appDatabase,
+            @NonNull SessionOperationTracker operationTracker,
+            @NonNull InboxReadWatermarkCache inboxReadWatermarkCache,
+            @NonNull MessageRepository messageRepository,
+            @Nullable E2eeSession e2eeSession,
+            @Nullable com.nexachat.core.media.ImageCompressor imageCompressor) {
         this.e2eeSession = e2eeSession;
+        this.imageCompressor = imageCompressor;
         this.messageApi = messageApi;
         this.groupApi = groupApi;
         this.settingsApi = settingsApi;
@@ -813,23 +833,21 @@ public final class ConversationRepository implements AutoCloseable {
      */
     @NonNull
     public Single<Result<Void>> setGroupAvatar(@NonNull String conversationId, @NonNull Uri uri) {
-        return operationTracker.track(Maybe.fromCallable(() -> readBoundedAvatar(uri))
+        return operationTracker.track(Maybe.fromCallable(() ->
+                        AvatarUploadSanitizer.prepare(
+                                context, imageCompressor, uri, "group-avatar", MAX_AVATAR_BYTES))
                 .map(Optional::of)
                 .defaultIfEmpty(Optional.empty())
                 .subscribeOn(Schedulers.io())
-                .flatMap(bytesOpt -> {
-                    if (bytesOpt.isEmpty()) {
+                .flatMap(payloadOpt -> {
+                    if (payloadOpt.isEmpty()) {
                         return Single.just(Result.<Void>failure(
                                 new ApiError.Network("avatar read failed")));
                     }
-                    byte[] bytes = bytesOpt.get();
-                    String mime = resolveMime(uri);
-                    String fileName = uri.getLastPathSegment() != null
-                            ? uri.getLastPathSegment()
-                            : "group-avatar";
+                    AvatarUploadSanitizer.Payload payload = payloadOpt.get();
                     MultipartBody.Part part = MultipartBody.Part.createFormData(
-                            "file", fileName,
-                            RequestBody.create(MediaType.parse(mime), bytes));
+                            "file", payload.fileName,
+                            RequestBody.create(MediaType.parse(payload.mimeType), payload.bytes));
                     return call(groupApi.uploadAvatar(conversationId, part))
                             .flatMap(result -> {
                                 if (result instanceof Result.Failure<?>) {
@@ -2105,42 +2123,6 @@ public final class ConversationRepository implements AutoCloseable {
 
     private ConversationEntity withAvatarUrl(ConversationEntity row, @Nullable String avatarUrl) {
         return row.withAvatarUrl(avatarUrl);
-    }
-
-    private String resolveMime(Uri uri) {
-        try {
-            String mime = context.getContentResolver().getType(uri);
-            return mime != null ? mime : "image/jpeg";
-        } catch (RuntimeException ignored) {
-            return "image/jpeg";
-        }
-    }
-
-    /** Reads a picked avatar without trusting content-provider size metadata. */
-    private byte[] readBoundedAvatar(Uri uri) {
-        try (InputStream input = context.getContentResolver().openInputStream(uri)) {
-            if (input == null) return null;
-            byte[] buffer = new byte[AVATAR_READ_BUFFER_BYTES];
-            ByteArrayOutputStream output = new ByteArrayOutputStream();
-            int total = 0;
-            while (true) {
-                int read = input.read(buffer);
-                if (read < 0) return output.toByteArray();
-                if (read == 0) {
-                    int single = input.read();
-                    if (single < 0) return output.toByteArray();
-                    if (total == MAX_AVATAR_BYTES) return null;
-                    output.write(single);
-                    total++;
-                    continue;
-                }
-                if (total + read > MAX_AVATAR_BYTES) return null;
-                output.write(buffer, 0, read);
-                total += read;
-            }
-        } catch (IOException ignored) {
-            return null;
-        }
     }
 
     /** Maps network-layer outcomes to the domain Result vocabulary. */

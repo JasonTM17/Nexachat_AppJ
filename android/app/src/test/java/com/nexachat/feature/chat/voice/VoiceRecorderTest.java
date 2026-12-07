@@ -129,4 +129,15 @@ public class VoiceRecorderTest {
         assertFalse(recorder.isRecording());
         assertFalse(outputFile.exists());
     }
+
+    @Test
+    public void recordingWritesInsideTransientAttachmentDirectory() {
+        VoiceRecorder recorder = new VoiceRecorder(mockContext, mockFactory);
+        assertTrue(recorder.start());
+        File outputFile = recorder.getOutputFile();
+        assertNotNull(outputFile);
+        File expectedParent = com.nexachat.core.media.MediaCacheConfig
+                .transientAttachmentDirectory(cacheDir);
+        assertEquals(expectedParent, outputFile.getParentFile());
+    }
 }

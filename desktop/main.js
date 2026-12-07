@@ -9,10 +9,23 @@ const {
   sanitizeExternalUrl,
 } = require('./security');
 const { menuLabels } = require('./menu-labels');
+const { createDesktopGoogleOAuthManager } = require('./google-oauth');
 
 let mainWindow = null;
 let tray = null;
 let isQuitting = false;
+let googleOAuth = null;
+
+function securityOptions() {
+  return { isPackaged: app.isPackaged };
+}
+
+function focusMainWindow() {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  if (mainWindow.isMinimized()) mainWindow.restore();
+  mainWindow.show();
+  mainWindow.focus();
+}
 
 const ICON_PATH = path.join(__dirname, 'assets', 'icon.png');
 const OFFLINE_HTML = path.join(__dirname, 'offline.html');
@@ -143,8 +156,47 @@ function createTray() {
   }
 }
 
+function attachNavigationGuards(contents) {
+  contents.on('will-navigate', (event, targetUrl) => {
+    if (isOfflinePageUrl(targetUrl)) {
+      return;
+    }
+    if (!isAllowedOrigin(targetUrl, process.env, securityOptions())) {
+      event.preventDefault();
+      const safeExternal = sanitizeExternalUrl(targetUrl);
+      if (safeExternal) {
+        void shell.openExternal(safeExternal);
+      }
+    }
+  });
+
+  contents.on('will-redirect', (event, targetUrl) => {
+    if (isOfflinePageUrl(targetUrl)) {
+      return;
+    }
+    if (!isAllowedOrigin(targetUrl, process.env, securityOptions())) {
+      event.preventDefault();
+      const safeExternal = sanitizeExternalUrl(targetUrl);
+      if (safeExternal) {
+        void shell.openExternal(safeExternal);
+      }
+    }
+  });
+
+  contents.setWindowOpenHandler(({ url }) => {
+    if (isAllowedOrigin(url, process.env, securityOptions())) {
+      return { action: 'allow' };
+    }
+    const safeExternal = sanitizeExternalUrl(url);
+    if (safeExternal) {
+      void shell.openExternal(safeExternal);
+    }
+    return { action: 'deny' };
+  });
+}
+
 function createMainWindow() {
-  const startUrl = resolveStartUrl(process.env);
+  const startUrl = resolveStartUrl(process.env, securityOptions());
   mainWindow = new BrowserWindow({
     width: 1220,
     height: 820,
@@ -168,39 +220,16 @@ function createMainWindow() {
 
   const ses = mainWindow.webContents.session;
   ses.setPermissionRequestHandler((webContents, permission, callback) => {
-    callback(isAllowedPermission(permission, webContents.getURL(), process.env));
+    callback(isAllowedPermission(permission, webContents.getURL(), process.env, securityOptions()));
   });
   ses.setPermissionCheckHandler((webContents, permission, requestingOrigin) => (
-    isAllowedPermission(permission, requestingOrigin || webContents?.getURL(), process.env)
+    isAllowedPermission(permission, requestingOrigin || webContents?.getURL(), process.env, securityOptions())
   ));
-
-  mainWindow.webContents.on('will-navigate', (event, targetUrl) => {
-    if (isOfflinePageUrl(targetUrl)) {
-      return;
-    }
-    if (!isAllowedOrigin(targetUrl, process.env)) {
-      event.preventDefault();
-      const safeExternal = sanitizeExternalUrl(targetUrl);
-      if (safeExternal) {
-        void shell.openExternal(safeExternal);
-      }
-    }
-  });
-
-  mainWindow.webContents.setWindowOpenHandler(({ url }) => {
-    if (isAllowedOrigin(url, process.env)) {
-      return { action: 'allow' };
-    }
-    const safeExternal = sanitizeExternalUrl(url);
-    if (safeExternal) {
-      void shell.openExternal(safeExternal);
-    }
-    return { action: 'deny' };
-  });
 
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedUrl, isMainFrame) => {
     // -3 is aborted navigation (normal redirect/cancel).
     if (!isMainFrame || errorCode === -3) return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     if (validatedUrl && !isOfflinePageUrl(validatedUrl)) {
       void mainWindow.loadFile(OFFLINE_HTML);
     }
@@ -210,6 +239,7 @@ function createMainWindow() {
   // unexpected renderer failure to the same recovery page used for network errors.
   mainWindow.webContents.on('render-process-gone', (_event, details) => {
     if (details && details.reason === 'clean-exit') return;
+    if (!mainWindow || mainWindow.isDestroyed()) return;
     if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
     console.error(`[nexachat] renderer gone (${(details && details.reason) || 'unknown'})`);
     void mainWindow.loadFile(OFFLINE_HTML);
@@ -220,16 +250,16 @@ function createMainWindow() {
     const labels = menuLabels(app.getLocale());
     const choice = dialog.showMessageBoxSync(mainWindow, {
       type: 'warning',
-      buttons: [labels.reload, labels.quit],
-      defaultId: 0,
-      cancelId: 0,
+      buttons: [labels.reload, labels.quit, labels.wait],
+      defaultId: 2,
+      cancelId: 2,
       title: labels.unresponsiveTitle,
       message: labels.unresponsiveMessage,
     });
     if (choice === 1) {
       isQuitting = true;
       app.quit();
-    } else {
+    } else if (choice === 0 && mainWindow && !mainWindow.isDestroyed()) {
       mainWindow.webContents.reload();
     }
   });
@@ -252,8 +282,12 @@ const singleLock = app.requestSingleInstanceLock();
 if (!singleLock) {
   app.quit();
 } else {
+  app.on('web-contents-created', (_event, contents) => {
+    attachNavigationGuards(contents);
+  });
+
   app.on('child-process-gone', (_event, details) => {
-    if (!details || details.reason === 'clean-exit' || details.type === 'Utility') return;
+    if (!details || details.reason === 'clean-exit' || details.type === 'Utility' || details.type === 'GPU') return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
     console.error(`[nexachat] child process gone (${details.type || 'unknown'}:${details.reason || 'unknown'})`);
@@ -261,36 +295,56 @@ if (!singleLock) {
   });
 
   app.on('second-instance', () => {
-    if (mainWindow) {
-      if (mainWindow.isMinimized()) mainWindow.restore();
-      mainWindow.show();
-      mainWindow.focus();
-    }
+    focusMainWindow();
   });
 
   app.on('before-quit', () => {
     isQuitting = true;
+    googleOAuth?.cancelActive('GOOGLE_CANCELLED');
   });
 
   app.whenReady().then(() => {
     createApplicationMenu();
+    googleOAuth = createDesktopGoogleOAuthManager({
+      openExternal: (targetUrl) => {
+        const safeUrl = sanitizeExternalUrl(targetUrl);
+        if (!safeUrl) {
+          return Promise.reject(new Error('GOOGLE_UNAVAILABLE'));
+        }
+        return shell.openExternal(safeUrl);
+      },
+      isAllowedRedirectUri: (redirectUri) => isAllowedOrigin(redirectUri, process.env, securityOptions()),
+      getLocale: () => app.getLocale(),
+      onFocusWindow: focusMainWindow,
+    });
     ipcMain.on('nexachat:unread', (event, count) => {
-      if (!isAllowedOrigin(event.senderFrame?.url, process.env)) return;
+      if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) return;
       applyUnreadBadge(count);
     });
     ipcMain.handle('nexachat:open-external', async (event, targetUrl) => {
-      if (!isAllowedOrigin(event.senderFrame?.url, process.env)) return false;
+      if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) return false;
       const safeUrl = sanitizeExternalUrl(targetUrl);
       if (!safeUrl) return false;
       await shell.openExternal(safeUrl);
       return true;
     });
+    ipcMain.handle('nexachat:google-oauth', async (event, params) => {
+      if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) {
+        return { ok: false, errorCode: 'GOOGLE_UNAVAILABLE' };
+      }
+      try {
+        const token = await googleOAuth.acquireGoogleOidcToken(params || {});
+        return { ok: true, token };
+      } catch (err) {
+        return { ok: false, errorCode: String(err?.message || 'GOOGLE_UNAVAILABLE') };
+      }
+    });
     ipcMain.on('nexachat:retry-online', (event) => {
       const senderUrl = String(event.senderFrame?.url || '');
       const fromOffline = isOfflinePageUrl(senderUrl);
-      if (!fromOffline && !isAllowedOrigin(senderUrl, process.env)) return;
+      if (!fromOffline && !isAllowedOrigin(senderUrl, process.env, securityOptions())) return;
       if (mainWindow && !mainWindow.isDestroyed()) {
-        void mainWindow.loadURL(resolveStartUrl(process.env));
+        void mainWindow.loadURL(resolveStartUrl(process.env, securityOptions()));
       }
     });
 

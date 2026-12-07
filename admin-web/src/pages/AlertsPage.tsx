@@ -230,6 +230,7 @@ export default function AlertsPage() {
     })
       .then(() => {
         toast.show(t('alerts.success.action'));
+        load();
         if (openIdRef.current === id) openDetail(id);
       })
       .catch((err) => {
@@ -248,9 +249,11 @@ export default function AlertsPage() {
       body: { body: noteText.trim() },
     })
       .then(() => {
-        setNoteText('');
         toast.show(t('alerts.success.note'));
-        if (openIdRef.current === id) openDetail(id);
+        if (openIdRef.current === id) {
+          setNoteText('');
+          openDetail(id);
+        }
       })
       .catch((err) => {
         if (openIdRef.current === id) setActionError(err);

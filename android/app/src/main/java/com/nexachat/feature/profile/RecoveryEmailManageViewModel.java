@@ -56,11 +56,18 @@ public final class RecoveryEmailManageViewModel extends ViewModel {
     }
 
     public void removeEmail() {
+        removeEmail(null);
+    }
+
+    public void removeEmail(@Nullable String password) {
         if (currentState().isRemoving()) {
             return;
         }
         updateState(state -> state.withRemoving(true).withError(null));
-        disposables.add(recoveryEmailRepository.removeVerifiedEmail()
+        var call = password == null || password.isBlank()
+                ? recoveryEmailRepository.removeVerifiedEmail()
+                : recoveryEmailRepository.removeVerifiedEmail(password);
+        disposables.add(call
                 .subscribeOn(Schedulers.io())
                 .subscribe(
                         result -> updateState(state -> {

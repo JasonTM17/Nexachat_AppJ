@@ -2499,11 +2499,11 @@ public final class MessageRepository {
         }).subscribeOn(Schedulers.io()));
     }
 
-    private void rebaseAfterFailureBlocking(OfflineOutboxAction failed) {
+        private void rebaseAfterFailureBlocking(OfflineOutboxAction failed) {
         boolean state = failed.getStateBefore();
         int count = failed.getReactionCountBefore();
         long pinnedAt = failed.getPinnedAtBefore();
-        for (OfflineOutboxEntity queued : offlineOutboxDao.getAllOrderedBlocking()) {
+        for (OfflineOutboxEntity queued : offlineOutboxDao.getActiveInteractionsBlocking()) {
             if (!isActive(queued) || queued.getCreatedAtEpochMs() <= failed.getCreatedAt()) continue;
             OfflineOutboxAction action;
             try {
@@ -2567,17 +2567,14 @@ public final class MessageRepository {
     }
 
     private long nextOfflineActionCreatedAtBlocking() {
-        long lastCreatedAt = 0L;
-        for (OfflineOutboxEntity row : offlineOutboxDao.getAllOrderedBlocking()) {
-            lastCreatedAt = Math.max(lastCreatedAt, row.getCreatedAtEpochMs());
-        }
+        long lastCreatedAt = offlineOutboxDao.maxCreatedAtBlocking();
         return Math.max(System.currentTimeMillis(), lastCreatedAt + 1L);
     }
 
     private QueuedInteraction latestInteractionBlocking(String messageId, String conversationId,
             @Nullable String emoji, boolean reaction) {
         QueuedInteraction latest = null;
-        for (OfflineOutboxEntity row : offlineOutboxDao.getAllOrderedBlocking()) {
+        for (OfflineOutboxEntity row : offlineOutboxDao.getActiveInteractionsBlocking()) {
             if (!isActive(row)) continue;
             try {
                 OfflineOutboxAction action = OfflineOutboxAction.fromJson(row.getPayloadJson(), moshi);

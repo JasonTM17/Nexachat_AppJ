@@ -81,7 +81,21 @@ export function SessionProvider({ children }: { children: ReactNode }) {
       setMe(res);
       return res;
     } catch (error) {
-      if (generation === tokenStore.generation) tokenStore.clear();
+      if (generation === tokenStore.generation) {
+        const refreshToken = tokenStore.refresh;
+        const accessToken = tokenStore.access;
+        tokenStore.clear();
+        if (refreshToken && typeof fetch === 'function') {
+          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+          if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
+          void fetch(`${API_BASE}/api/v1/auth/logout`, {
+            method: 'POST',
+            headers,
+            body: JSON.stringify({ refreshToken }),
+            keepalive: true,
+          }).catch(() => {});
+        }
+      }
       throw error;
     }
   }, []);

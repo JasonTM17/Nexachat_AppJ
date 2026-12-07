@@ -90,7 +90,11 @@ public final class BlockedUsersFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
-        binding = null;
+        if (binding != null) {
+            binding.blockedList.setAdapter(null);
+            binding = null;
+        }
+        adapter = null;
         super.onDestroyView();
     }
 }

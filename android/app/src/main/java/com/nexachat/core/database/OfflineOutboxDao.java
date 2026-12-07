@@ -133,6 +133,17 @@ public interface OfflineOutboxDao {
     @Query("SELECT COUNT(*) FROM offline_outbox WHERE state NOT IN ('FAILED', 'SENT')")
     Flowable<Integer> countActive();
 
+    @Query("SELECT COALESCE(MAX(createdAtEpochMs), 0) FROM offline_outbox")
+    long maxCreatedAtBlocking();
+
+    @Query("SELECT * FROM offline_outbox WHERE state IN ('PENDING', 'SENDING', 'IN_PROGRESS') "
+            + "AND actionType IN ('REACTION_ADD', 'REACTION_REMOVE', 'PIN', 'UNPIN') "
+            + "ORDER BY createdAtEpochMs ASC")
+    List<OfflineOutboxEntity> getActiveInteractionsBlocking();
+
+    @Query("DELETE FROM offline_outbox WHERE state IN ('SENT', 'FAILED') AND lastAttemptEpochMs < :cutoffEpochMs")
+    Completable deleteTerminalBefore(long cutoffEpochMs);
+
     @Query("DELETE FROM offline_outbox")
     Completable clear();
 }

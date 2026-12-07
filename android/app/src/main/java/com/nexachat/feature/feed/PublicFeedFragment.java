@@ -341,12 +341,16 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
 
     private void openAuthorSheet(@NonNull FeedRepository.Author author, boolean isMine) {
         String authorId = author.id();
-        if (authorId == null || authorId.isBlank()) {
+        if (authorId == null || authorId.isBlank() || !isAdded()) {
+            return;
+        }
+        androidx.fragment.app.FragmentManager fm = getChildFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag(AuthorProfileSheetFragment.TAG) != null) {
             return;
         }
         AuthorProfileSheetFragment.newInstance(
                         authorId, author.displayName(), author.avatarUrl(), isMine)
-                .show(getChildFragmentManager(), AuthorProfileSheetFragment.TAG);
+                .show(fm, AuthorProfileSheetFragment.TAG);
     }
 
     private void showPostMenu(@NonNull FeedRepository.Post post, @NonNull View anchor) {
@@ -373,8 +377,12 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 return true;
             }
             if (id == MENU_REPORT) {
-                ReportSheetFragment.forPost(post.id(), post.body())
-                        .show(getChildFragmentManager(), ReportSheetFragment.TAG);
+                if (!isAdded()) return true;
+                androidx.fragment.app.FragmentManager fm = getChildFragmentManager();
+                if (!fm.isStateSaved() && fm.findFragmentByTag(ReportSheetFragment.TAG) == null) {
+                    ReportSheetFragment.forPost(post.id(), post.body())
+                            .show(fm, ReportSheetFragment.TAG);
+                }
                 return true;
             }
             if (id == MENU_MESSAGE) {
@@ -494,7 +502,11 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             videoController.release();
             videoController = null;
         }
-        binding = null;
+        if (binding != null) {
+            binding.feedList.setAdapter(null);
+            binding = null;
+        }
+        adapter = null;
         super.onDestroyView();
     }
 }

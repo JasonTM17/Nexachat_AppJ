@@ -1,5 +1,6 @@
 package com.nexachat.core.media;
 
+import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
@@ -81,5 +82,46 @@ public final class MediaCacheCleanerTest {
         assertFalse(transientDir.exists());
         assertFalse("legacy plaintext OkHttp cache must be wiped on app start", legacyOkhttpDir.exists());
         assertTrue("encrypted store must survive the transient wipe", encrypted.exists());
+    }
+
+    @Test
+    public void clearForSessionBoundaryClearsMediaCachesAndPreservesPendingUploads() throws Exception {
+        File cacheDir = temp.newFolder("cache3");
+        File glideDir = MediaCacheConfig.glideDirectory(cacheDir);
+        File okhttpDir = MediaCacheConfig.okHttpDirectory(cacheDir);
+        File attachmentsDir = MediaCacheConfig.attachmentDirectory(cacheDir);
+        File transientDir = MediaCacheConfig.transientAttachmentDirectory(cacheDir);
+        File uploadsDir = new File(cacheDir, "media-uploads");
+        assertTrue(glideDir.mkdirs());
+        assertTrue(okhttpDir.mkdirs());
+        assertTrue(attachmentsDir.mkdirs());
+        assertTrue(transientDir.mkdirs());
+        assertTrue(uploadsDir.mkdirs());
+        File queuedUpload = new File(uploadsDir, "queued.bin");
+        assertTrue(queuedUpload.createNewFile());
+        assertTrue(new File(attachmentsDir, "att-1-pic.png").createNewFile());
+        assertTrue(new File(transientDir, "voice_1.m4a").createNewFile());
+
+        String hash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj";
+        AttachmentBlurHashRegistry.remember("att-cache-1", hash);
+        assertEquals(hash, AttachmentBlurHashRegistry.get("att-cache-1"));
+        Context context = Mockito.mock(Context.class);
+        Mockito.when(context.getCacheDir()).thenReturn(cacheDir);
+        Mockito.when(context.getApplicationContext()).thenReturn(context);
+
+        OkHttpClient client = new OkHttpClient.Builder()
+                .cache(new Cache(okhttpDir, 1024))
+                .build();
+        new MediaCacheCleaner(context, client).clearForSessionBoundary().blockingAwait();
+
+        assertTrue("queued uploads must survive transient session boundaries", queuedUpload.exists());
+        assertFalse(attachmentsDir.exists());
+        assertFalse(transientDir.exists());
+        assertFalse(glideDir.exists());
+        assertNullOrEmpty(AttachmentBlurHashRegistry.get("att-cache-1"));
+    }
+
+    private static void assertNullOrEmpty(String value) {
+        assertTrue(value == null || value.isEmpty());
     }
 }

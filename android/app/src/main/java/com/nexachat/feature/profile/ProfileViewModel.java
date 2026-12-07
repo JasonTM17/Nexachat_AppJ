@@ -17,6 +17,8 @@ import com.nexachat.feature.auth.AuthFieldValidators;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
+import io.reactivex.rxjava3.observers.DisposableSingleObserver;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
@@ -35,6 +37,7 @@ public final class ProfileViewModel extends ViewModel {
     private final AuthRepository authRepository;
     private final SettingsRepository settingsRepository;
     private final CompositeDisposable disposables = new CompositeDisposable();
+    private final SerialDisposable profileLoadRequest = new SerialDisposable();
     private final MutableLiveData<UiState> mutableUiState = new MutableLiveData<>(new UiState());
     private final MutableLiveData<Boolean> showPresence = new MutableLiveData<>(true);
     private final MutableLiveData<Boolean> showSeen = new MutableLiveData<>(true);
@@ -42,6 +45,7 @@ public final class ProfileViewModel extends ViewModel {
     private final PrivacySave seenSave = new PrivacySave();
     private UiState currentState = mutableUiState.getValue();
     private long sessionGeneration;
+    private long profileLoadGeneration;
 
     @Inject
     public ProfileViewModel(
@@ -76,6 +80,7 @@ public final class ProfileViewModel extends ViewModel {
         disposables.add(settingsRepository.getShowSeen()
                 .subscribeOn(Schedulers.io())
                 .subscribe(showSeen::postValue, error -> { }));
+        disposables.add(profileLoadRequest);
         load();
     }
 
@@ -102,19 +107,39 @@ public final class ProfileViewModel extends ViewModel {
     }
 
     public void load() {
-        long generation = currentSessionGeneration();
-        updateStateIfCurrent(generation,
-                state -> state.withLoading(true).withError(null));
-        disposables.add(contactsRepository.getMe()
+        DisposableSingleObserver<Result<UserDto>> request;
+        synchronized (this) {
+            long session = sessionGeneration;
+            long generation = ++profileLoadGeneration;
+            request = new DisposableSingleObserver<>() {
+                @Override public void onSuccess(Result<UserDto> result) {
+                    completeProfileLoad(session, generation, state ->
+                            result instanceof Result.Success<?> success
+                                    ? state.withLoading(false).withUser((UserDto) success.getValue())
+                                    : state.withLoading(false).withError(
+                                            ((Result.Failure<?>) result).getError()));
+                }
+
+                @Override public void onError(Throwable error) {
+                    completeProfileLoad(session, generation, state -> state.withLoading(false)
+                            .withError(new ApiError.Network(error.getMessage())));
+                }
+            };
+            // Install before posting state or subscribing: a newer refresh, sign-out,
+            // or onCleared can cancel this request even before its IO task starts.
+            if (!profileLoadRequest.set(request)) return;
+            updateState(state -> state.withLoading(true).withError(null));
+        }
+        Single.defer(contactsRepository::getMe)
                 .subscribeOn(Schedulers.io())
-                .subscribe(
-                        result -> updateStateIfCurrent(generation, state ->
-                                result instanceof Result.Success<?> success
-                                        ? state.withLoading(false).withUser((UserDto) success.getValue())
-                                        : state.withLoading(false).withError(
-                                                ((Result.Failure<?>) result).getError())),
-                        error -> updateStateIfCurrent(generation, state -> state.withLoading(false)
-                                .withError(new ApiError.Network(error.getMessage())))));
+                .subscribe(request);
+    }
+
+    private synchronized void completeProfileLoad(
+            long session, long generation, UnaryOperator<UiState> reducer) {
+        if (session == sessionGeneration && generation == profileLoadGeneration) {
+            updateState(reducer);
+        }
     }
 
     public void startEditName() {
@@ -314,6 +339,11 @@ public final class ProfileViewModel extends ViewModel {
 
     /** Removes the stored phone after the fragment-level confirmation. */
     public void removePhone() {
+        removePhone(null);
+    }
+
+    /** Removes the stored phone with optional current-password confirmation. */
+    public void removePhone(@Nullable String password) {
         UiState state = currentState();
         if (state.isPhoneSaving()) {
             return;
@@ -321,7 +351,7 @@ public final class ProfileViewModel extends ViewModel {
         long generation = currentSessionGeneration();
         updateStateIfCurrent(generation,
                 current -> current.withPhoneSaving(true).withPhoneError(null));
-        disposables.add(contactsRepository.removePhone()
+        disposables.add(contactsRepository.removePhone(password)
                 .subscribeOn(Schedulers.io())
                 .subscribe(
                         result -> updateStateIfCurrent(generation, current ->
@@ -348,18 +378,20 @@ public final class ProfileViewModel extends ViewModel {
         boolean oldBad = oldPassword.isEmpty();
         boolean newBad = newPassword.length() < 8;
         boolean mismatch = !newPassword.equals(state.getConfirmPassword());
+        long generation = currentSessionGeneration();
         if (oldBad || newBad || mismatch) {
-            updateState(current -> current
+            updateStateIfCurrent(generation, current -> current
                     .withOldPasswordError(oldBad)
                     .withNewPasswordError(newBad)
                     .withConfirmMismatch(mismatch));
             return;
         }
-        updateState(current -> current.withPasswordSaving(true).withPasswordError(null));
+        updateStateIfCurrent(generation,
+                current -> current.withPasswordSaving(true).withPasswordError(null));
         disposables.add(authRepository.changePassword(oldPassword, newPassword)
                 .subscribeOn(Schedulers.io())
                 .subscribe(
-                        result -> updateState(current -> result instanceof Result.Success<?>
+                        result -> updateStateIfCurrent(generation, current -> result instanceof Result.Success<?>
                                 ? current.withPasswordSaving(false).withShowPasswordDialog(false)
                                         .withOldPassword("")
                                         .withNewPassword("")
@@ -367,7 +399,7 @@ public final class ProfileViewModel extends ViewModel {
                                         .withPasswordChanged(true)
                                 : current.withPasswordSaving(false).withPasswordError(
                                         ((Result.Failure<?>) result).getError())),
-                        error -> updateState(current -> current.withPasswordSaving(false)
+                        error -> updateStateIfCurrent(generation, current -> current.withPasswordSaving(false)
                                 .withPasswordError(new ApiError.Network(error.getMessage())))));
     }
 
@@ -451,6 +483,7 @@ public final class ProfileViewModel extends ViewModel {
         // slip between the reset and the generation check that drops stale writes.
         synchronized (this) {
             sessionGeneration++;
+            profileLoadRequest.set(null);
             presenceSave.publish(PrivacySaveState.IDLE);
             seenSave.publish(PrivacySaveState.IDLE);
             updateState(state -> new UiState().withLoading(false));

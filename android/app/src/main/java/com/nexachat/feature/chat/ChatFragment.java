@@ -70,14 +70,17 @@ import com.nexachat.core.ui.components.DateSeparatorLabels;
 import com.nexachat.core.ui.RecallWindowRules;
 import com.nexachat.data.ChatMessage;
 import com.nexachat.data.ContactsRepository;
+import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.data.DeliveryStatus;
 import com.nexachat.data.GroupMember;
 import com.nexachat.data.MessageJump;
 import com.nexachat.databinding.FragmentChatBinding;
+import com.nexachat.feature.auth.ApiErrorText;
 import com.nexachat.feature.chat.ui.MessageActionListener;
 import com.nexachat.feature.chat.voice.VoiceRecorder;
 import java.io.File;
+import java.util.concurrent.CancellationException;
 import com.nexachat.feature.chat.adapter.ChatActionImageButton;
 import com.nexachat.feature.chat.adapter.MessageListAdapter;
 import com.nexachat.feature.chat.adapter.MessageListItem;
@@ -132,6 +135,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         ReportSheetFragment.Host {
     @Inject ForegroundConversationTracker foregroundConversationTracker;
     @Inject ContactsRepository contactsRepository;
+    @Inject ConversationRepository conversationRepository;
     private static final String PREFS_VOICE_PERMISSION = "chat_voice_permission";
     private static final String KEY_RECORD_AUDIO_REQUESTED = "record_audio_requested";
     private static final String PREFS_LOCATION_PERMISSION = "chat_location_permission";
@@ -2437,8 +2441,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             return false;
         }
         View hostView = requireActivity().findViewById(android.R.id.content);
-        InboxViewModel sharedInboxViewModel =
-                new ViewModelProvider(requireActivity()).get(InboxViewModel.class);
+        ConversationRepository repo = conversationRepository;
         String archivedId = conversationId;
         boolean popped;
         try {
@@ -2449,21 +2452,24 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (!popped) {
             return false;
         }
-        hostView.post(() -> showArchivedUndoSnackbar(hostView, sharedInboxViewModel, archivedId, 0));
+        hostView.post(() -> showArchivedUndoSnackbar(hostView, repo, archivedId, 0));
         return true;
     }
 
     /** Waits up to two layout frames so InboxFragment attaches createGroupFab before anchoring. */
     private void showArchivedUndoSnackbar(
             @NonNull View hostView,
-            @NonNull InboxViewModel sharedInboxViewModel,
+            @NonNull ConversationRepository repo,
             @NonNull String archivedId,
             int attempt) {
+        if (!hostView.isAttachedToWindow()) {
+            return;
+        }
         View root = hostView.getRootView();
         View inboxFab = root.findViewById(R.id.createGroupFab);
         if (inboxFab == null && attempt < 2) {
             hostView.post(() -> showArchivedUndoSnackbar(
-                    hostView, sharedInboxViewModel, archivedId, attempt + 1));
+                    hostView, repo, archivedId, attempt + 1));
             return;
         }
         Snackbar bar = Snackbar.make(
@@ -2472,9 +2478,39 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             bar.setAnchorView(inboxFab);
         }
         bar.setDuration(SnackbarDurations.UNDO_MS);
-        bar.setAction(R.string.action_undo,
-                        ignored -> sharedInboxViewModel.setConversationArchived(archivedId, false))
-                .show();
+        bar.setAction(R.string.action_undo, ignored -> {
+            @SuppressWarnings("unused")
+            io.reactivex.rxjava3.disposables.Disposable sub = repo
+                    .setConversationArchived(archivedId, false)
+                    .subscribeOn(Schedulers.io())
+                    .observeOn(io.reactivex.rxjava3.android.schedulers.AndroidSchedulers.mainThread())
+                    .subscribe(
+                            result -> {
+                                if (result instanceof Result.Failure<?> failure) {
+                                    showUndoArchiveFailure(hostView,
+                                            ApiErrorText.text(hostView.getContext(), failure.getError()));
+                                }
+                            },
+                            error -> {
+                                if (!(error instanceof CancellationException)) {
+                                    showUndoArchiveFailure(hostView,
+                                            hostView.getContext().getString(R.string.error_network));
+                                }
+                            });
+        }).show();
+    }
+
+    private static void showUndoArchiveFailure(
+            @NonNull View hostView, @NonNull CharSequence message) {
+        if (!hostView.isAttachedToWindow()) {
+            return;
+        }
+        Snackbar failBar = Snackbar.make(hostView, message, Snackbar.LENGTH_SHORT);
+        View anchor = hostView.getRootView().findViewById(R.id.createGroupFab);
+        if (anchor != null) {
+            failBar.setAnchorView(anchor);
+        }
+        failBar.show();
     }
 
     /** Single-choice timer picker; the server allow-list is the row order. */

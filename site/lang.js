@@ -64,7 +64,7 @@ if (typeof document !== 'undefined') {
     const stored = readStored();
     const preferred = preferredLanguage(stored, (language) => Boolean(paneFor(language)));
     const pane = preferred && paneFor(preferred);
-    if (pane) {
+    if (!location.hash && pane) {
       history.replaceState(null, '', '#lang-' + preferred);
       applyDocumentLanguage(preferred);
     } else {

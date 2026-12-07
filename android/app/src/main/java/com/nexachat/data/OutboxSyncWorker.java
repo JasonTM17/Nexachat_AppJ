@@ -137,7 +137,9 @@ public final class OutboxSyncWorker extends RxWorker {
                 new IllegalStateException("offline outbox dispatcher is unavailable"));
         long now = System.currentTimeMillis();
         long staleThreshold = now - 60_000L;
-        return operationTracker.track(drainClaimableItems(staleThreshold));
+        Completable prune = offlineOutboxDao.deleteTerminalBefore(now - 86_400_000L);
+        Completable pruneSafe = prune != null ? prune.onErrorComplete() : Completable.complete();
+        return operationTracker.track(pruneSafe.andThen(drainClaimableItems(staleThreshold)));
     }
 
     private Completable drainClaimableItems(long staleThreshold) {

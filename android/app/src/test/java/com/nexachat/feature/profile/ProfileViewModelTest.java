@@ -112,6 +112,62 @@ public final class ProfileViewModelTest {
     }
 
     @Test
+    public void newerProfileLoadCancelsPendingRequestAndWins() {
+        SingleSubject<Result<UserDto>> first = SingleSubject.create();
+        SingleSubject<Result<UserDto>> second = SingleSubject.create();
+        when(contactsRepository.getMe()).thenReturn(first, second);
+        ProfileViewModel viewModel = new ProfileViewModel(
+                contactsRepository, authRepository, settingsRepository);
+        assertTrue(first.hasObservers());
+
+        viewModel.load();
+
+        assertFalse("The superseded request must release its observer", first.hasObservers());
+        assertTrue(second.hasObservers());
+        assertTrue(viewModel.getUiState().getValue().isLoading());
+        UserDto updated = me.withDisplayName("Updated");
+        second.onSuccess(new Result.Success<>(updated));
+        first.onSuccess(new Result.Success<>(me));
+
+        assertEquals(updated, viewModel.getUiState().getValue().getUser());
+        assertFalse(viewModel.getUiState().getValue().isLoading());
+        assertNull(viewModel.getUiState().getValue().getError());
+    }
+
+    @Test
+    public void supersededFailureDoesNotStopCurrentLoadingOrShowError() {
+        SingleSubject<Result<UserDto>> first = SingleSubject.create();
+        SingleSubject<Result<UserDto>> second = SingleSubject.create();
+        when(contactsRepository.getMe()).thenReturn(first, second);
+        ProfileViewModel viewModel = new ProfileViewModel(
+                contactsRepository, authRepository, settingsRepository);
+
+        viewModel.load();
+        first.onSuccess(Result.failure(new ApiError.Network("old request failed")));
+
+        assertTrue(viewModel.getUiState().getValue().isLoading());
+        assertNull(viewModel.getUiState().getValue().getError());
+        second.onSuccess(new Result.Success<>(me));
+        assertEquals(me, viewModel.getUiState().getValue().getUser());
+    }
+
+    @Test
+    public void signOutCancelsProfileLoadInsteadOfOnlyIgnoringItsResult() {
+        SingleSubject<Result<UserDto>> pending = SingleSubject.create();
+        when(contactsRepository.getMe()).thenReturn(pending);
+        SessionEvents events = new SessionEvents();
+        ProfileViewModel viewModel = new ProfileViewModel(
+                contactsRepository, authRepository, settingsRepository, events);
+        assertTrue(pending.hasObservers());
+
+        events.emitLoggedOut();
+
+        assertFalse(pending.hasObservers());
+        assertFalse(viewModel.getUiState().getValue().isLoading());
+        assertNull(viewModel.getUiState().getValue().getUser());
+    }
+
+    @Test
     public void startEditNamePrefillsFieldAndCancelClearsIt() {
         ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
 
@@ -719,7 +775,7 @@ public final class ProfileViewModelTest {
     @Test
     public void removePhoneSuccessUpdatesUserAndClosesDialog() {
         UserDto phoneless = new UserDto("me-1", null, "Son", null);
-        when(contactsRepository.removePhone())
+        when(contactsRepository.removePhone(null))
                 .thenReturn(Single.just(new Result.Success<>(phoneless)));
 
         ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
@@ -731,13 +787,29 @@ public final class ProfileViewModelTest {
         assertNull(state.getUser().getPhone());
         assertFalse(state.isShowPhoneDialog());
         assertFalse(state.isPhoneSaving());
-        verify(contactsRepository, times(1)).removePhone();
+        verify(contactsRepository, times(1)).removePhone(null);
+    }
+
+    @Test
+    public void removePhoneWithPasswordPassesPasswordToRepository() {
+        UserDto phoneless = new UserDto("me-1", null, "Son", null);
+        when(contactsRepository.removePhone("current-pass-1"))
+                .thenReturn(Single.just(new Result.Success<>(phoneless)));
+
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+        viewModel.openPhoneDialog();
+        viewModel.removePhone("current-pass-1");
+
+        ProfileViewModel.UiState state = viewModel.getUiState().getValue();
+        assertEquals(phoneless, state.getUser());
+        assertFalse(state.isShowPhoneDialog());
+        verify(contactsRepository, times(1)).removePhone("current-pass-1");
     }
 
     @Test
     public void removePhoneFailureKeepsDialogOpenWithError() {
         ApiError lastMethod = new ApiError.Unknown("LAST_SIGN_IN_METHOD", 409);
-        when(contactsRepository.removePhone()).thenReturn(Single.just(
+        when(contactsRepository.removePhone(null)).thenReturn(Single.just(
                 Result.failure(lastMethod)));
 
         ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
@@ -768,6 +840,24 @@ public final class ProfileViewModelTest {
         ProfileViewModel.UiState state = viewModel.getUiState().getValue();
         assertNull(state.getUser());
         assertFalse(state.isPhoneSaving());
+    }
+
+    @Test
+    public void latePasswordChangeAfterSignOutIsIgnoredWithoutSettingPasswordChanged() {
+        SessionEvents sessionEvents = new SessionEvents();
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me), sessionEvents);
+        SingleSubject<Result<Unit>> pendingChange = SingleSubject.create();
+        when(authRepository.changePassword(anyString(), anyString())).thenReturn(pendingChange);
+        openAndFillPassword(viewModel, "old-pass-1", "new-pass-1", "new-pass-1");
+        viewModel.submitPasswordChange();
+
+        sessionEvents.emitLoggedOut();
+        pendingChange.onSuccess(new Result.Success<>(Unit.INSTANCE));
+
+        ProfileViewModel.UiState state = viewModel.getUiState().getValue();
+        assertNull(state.getUser());
+        assertFalse(state.isPasswordSaving());
+        assertFalse(state.isPasswordChanged());
     }
 
     private static void openAndFillPassword(

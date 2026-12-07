@@ -11,7 +11,6 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.Optional;
-import java.util.TimeZone;
 import java.util.concurrent.Executor;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicLong;
@@ -164,8 +163,8 @@ public final class SummaryViewModel extends ViewModel {
                 || period.isTimeZoneDefaulted()) {
             return false;
         }
-        String zone = TimeZone.getDefault().getID();
-        return !zone.equals(period.getTimeZone()) || !today(zone).equals(period.getDate());
+        String zone = ZoneId.systemDefault().getId();
+        return !zone.equals(period.getTimeZone()) || !today(ZoneId.systemDefault()).equals(period.getDate());
     }
 
     public void dismiss() {
@@ -305,7 +304,7 @@ public final class SummaryViewModel extends ViewModel {
             return SummaryRequest.withoutTimeZone(scope, limit, SummaryLanguage.AUTO, refresh);
         }
         return new SummaryRequest(scope, limit, SummaryLanguage.AUTO, refresh,
-                TimeZone.getDefault().getID());
+                ZoneId.systemDefault().getId());
     }
 
     private boolean isCurrent(long token, String conversationId) {
@@ -414,9 +413,9 @@ public final class SummaryViewModel extends ViewModel {
         return saved == null ? DEFAULT_LAST_N : saved;
     }
 
-    private String today(String zone) {
+    private String today(ZoneId zoneId) {
         return Instant.ofEpochMilli(clock.getAsLong())
-                .atZone(ZoneId.of(zone))
+                .atZone(zoneId)
                 .toLocalDate()
                 .toString();
     }

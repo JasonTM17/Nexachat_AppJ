@@ -12,8 +12,12 @@ import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import android.Manifest;
 import android.app.Service;
+import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
+import androidx.core.content.ContextCompat;
 import androidx.lifecycle.LiveData;
 import com.nexachat.call.CallLauncher;
 import com.nexachat.call.core.CallManager;
@@ -211,6 +215,77 @@ public final class CallForegroundServiceTest {
             verify(service, never()).stopSelf(anyInt());
             notifications.verifyNoInteractions();
         }
+    }
+
+    @Test
+    public void startActionWhileSessionIsIdleDoesNotImmediatelyTearDownService() throws Exception {
+        doNothing().when(service).stopSelf();
+        doNothing().when(service).startForeground(anyInt(), any());
+        when(published.getValue()).thenReturn(CallSession.idle());
+        setServiceField("listener", new CallManager.CallListener() {
+            @Override public void onCallChanged(CallSession session) { }
+            @Override public void onCallError(com.nexachat.call.core.CallError error) { }
+        });
+
+        Intent start = startAction(false);
+        try (MockedStatic<ContextCompat> compat = mockStatic(ContextCompat.class);
+             MockedStatic<CallNotifications> notifications = mockStatic(CallNotifications.class)) {
+            compat.when(() -> ContextCompat.checkSelfPermission(service, Manifest.permission.RECORD_AUDIO))
+                    .thenReturn(PackageManager.PERMISSION_GRANTED);
+            notifications.when(() -> CallNotifications.buildOngoing(any(), any()))
+                    .thenReturn(mock(android.app.Notification.class));
+
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(start, 0, START_ID));
+
+            verify(service).startForeground(anyInt(), any());
+            verify(service, never()).stopSelf();
+            verify(service, never()).stopForeground(anyInt());
+        }
+    }
+
+    @Test
+    public void startActionWhilePriorSessionEndedDoesNotTearDownBeforeOutgoingStarts() throws Exception {
+        doNothing().when(service).stopSelf();
+        doNothing().when(service).startForeground(anyInt(), any());
+        when(published.getValue()).thenReturn(
+                call("previous", CallSession.Direction.OUTGOING, CallState.ENDED));
+
+        Intent start = startAction(true);
+        try (MockedStatic<ContextCompat> compat = mockStatic(ContextCompat.class);
+             MockedStatic<CallNotifications> notifications = mockStatic(CallNotifications.class)) {
+            compat.when(() -> ContextCompat.checkSelfPermission(service, Manifest.permission.RECORD_AUDIO))
+                    .thenReturn(PackageManager.PERMISSION_GRANTED);
+            compat.when(() -> ContextCompat.checkSelfPermission(service, Manifest.permission.CAMERA))
+                    .thenReturn(PackageManager.PERMISSION_GRANTED);
+            notifications.when(() -> CallNotifications.buildOngoing(any(), any()))
+                    .thenReturn(mock(android.app.Notification.class));
+
+            assertEquals(Service.START_NOT_STICKY, service.onStartCommand(start, 0, START_ID));
+
+            verify(service).startForeground(anyInt(), any());
+            verify(service, never()).stopSelf();
+            verify(service, never()).stopForeground(anyInt());
+        }
+    }
+
+    @Test
+    public void startForCallWithoutRecordAudioPermissionSkipsStartForegroundService() {
+        Context appContext = mock(Context.class);
+        try (MockedStatic<ContextCompat> compat = mockStatic(ContextCompat.class)) {
+            compat.when(() -> ContextCompat.checkSelfPermission(appContext, Manifest.permission.RECORD_AUDIO))
+                    .thenReturn(PackageManager.PERMISSION_DENIED);
+
+            CallForegroundService.startForCall(appContext, true);
+
+            compat.verify(() -> ContextCompat.startForegroundService(any(), any()), never());
+        }
+    }
+
+    private static Intent startAction(boolean video) {
+        Intent intent = mock(Intent.class);
+        when(intent.getAction()).thenReturn(CallForegroundService.ACTION_START);
+        when(intent.getBooleanExtra(CallForegroundService.EXTRA_VIDEO, false)).thenReturn(video);
+        return intent;
     }
 
     private void decline(String callId) {

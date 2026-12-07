@@ -80,12 +80,15 @@ export default function RulesPage() {
   const [patchBusy, setPatchBusy] = useState(false);
   const [deleteBusy, setDeleteBusy] = useState(false);
 
+  const latestRules = useLatestRequest();
+
   const load = useCallback(() => {
     setLoadError(null);
-    api<AlertRule[]>('/api/v1/admin/rules')
-      .then(setRules)
-      .catch((error) => setLoadError(error ?? true));
-  }, []);
+    latestRules(api<AlertRule[]>('/api/v1/admin/rules'), (res, err) => {
+      if (res) setRules(res);
+      else setLoadError(err ?? true);
+    });
+  }, [latestRules]);
 
   useEffect(() => {
     load();
@@ -125,7 +128,7 @@ export default function RulesPage() {
     setPendingPatch({
       rule,
       body: { severity },
-      title: `${rule.name} — ${t('rules.col.severity')}: ${severity}`,
+      title: `${rule.name} — ${t('rules.col.severity')}: ${labelFromMap(SEVERITY_KEYS, severity, t)}`,
     });
   };
 

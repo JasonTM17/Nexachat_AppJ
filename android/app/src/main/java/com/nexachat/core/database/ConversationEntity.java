@@ -510,6 +510,8 @@ public final class ConversationEntity {
                 && muted == that.muted && archived == that.archived
                 && aiOptOut == that.aiOptOut
                 && pinned == that.pinned
+                && e2eeEnabled == that.e2eeEnabled
+                && lastMessageEncrypted == that.lastMessageEncrypted
                 && Objects.equals(pinnedAt, that.pinnedAt)
                 && Objects.equals(id, that.id) && Objects.equals(type, that.type)
                 && Objects.equals(title, that.title)

@@ -1,9 +1,11 @@
 package com.nexachat.call.service;
 
+import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Service;
 import android.content.Context;
 import android.content.Intent;
+import android.content.pm.PackageManager;
 import android.content.pm.ServiceInfo;
 import android.os.Build;
 import android.os.IBinder;
@@ -45,6 +47,10 @@ public class CallForegroundService extends Service {
      * before the session exists, so the caller states whether the camera will be used.
      */
     public static void startForCall(Context context, boolean video) {
+        if (ContextCompat.checkSelfPermission(context, Manifest.permission.RECORD_AUDIO)
+                != PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
         Intent intent = new Intent(context, CallForegroundService.class)
                 .setAction(ACTION_START)
                 .putExtra(EXTRA_VIDEO, video);
@@ -121,7 +127,11 @@ public class CallForegroundService extends Service {
 
         startForegroundForCurrentCall(intent != null && intent.getBooleanExtra(EXTRA_VIDEO, false));
         CallSession session = callManager.session().getValue();
-        if (session != null) onSessionChanged(session);
+        // startForCall runs before startOutgoing updates IDLE or replaces a prior ENDED session;
+        // lifecycle teardowns arrive asynchronously via CallListener.onCallChanged.
+        if (foregroundStarted && isLiveCall(session)) {
+            CallNotifications.showOngoing(this, session);
+        }
         return START_NOT_STICKY;
     }
 
@@ -142,30 +152,65 @@ public class CallForegroundService extends Service {
     @SuppressLint("InlinedApi")
     private void startForegroundForCurrentCall(boolean video) {
         if (foregroundStarted) return;
+        boolean hasMic = ContextCompat.checkSelfPermission(
+                this, Manifest.permission.RECORD_AUDIO) == PackageManager.PERMISSION_GRANTED;
+        boolean videoWithCamera = video && ContextCompat.checkSelfPermission(
+                this, Manifest.permission.CAMERA) == PackageManager.PERMISSION_GRANTED;
         CallSession session = callManager.session().getValue();
         android.app.Notification notification = CallNotifications.buildOngoing(this, session);
-        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
-            int foregroundType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
-            // API 34 throws when the camera type is declared without CAMERA granted;
-            // a voice fallback still keeps the microphone type.
-            boolean videoWithCamera = video
-                    && ContextCompat.checkSelfPermission(
-                            this, android.Manifest.permission.CAMERA)
-                            == android.content.pm.PackageManager.PERMISSION_GRANTED;
-            if (videoWithCamera) {
-                foregroundType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+        if (!hasMic) {
+            // Enter and exit foreground cleanly when started without mic permission so
+            // Android 12+ does not throw ForegroundServiceDidNotStartInTimeException.
+            try {
+                if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.UPSIDE_DOWN_CAKE) {
+                    if (videoWithCamera) {
+                        startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification,
+                                ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA);
+                        stopForeground(STOP_FOREGROUND_REMOVE);
+                    }
+                } else if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                    startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification, 0);
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                } else {
+                    startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification);
+                    stopForeground(STOP_FOREGROUND_REMOVE);
+                }
+            } catch (RuntimeException ignored) {
             }
-            startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification,
-                    foregroundType);
-        } else {
-            startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification);
+            stopSelf();
+            return;
         }
-        foregroundStarted = true;
+        try {
+            if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+                int foregroundType = ServiceInfo.FOREGROUND_SERVICE_TYPE_MICROPHONE;
+                // API 34 throws when the camera type is declared without CAMERA granted;
+                // a voice fallback still keeps the microphone type.
+                if (videoWithCamera) {
+                    foregroundType |= ServiceInfo.FOREGROUND_SERVICE_TYPE_CAMERA;
+                }
+                startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification,
+                        foregroundType);
+            } else {
+                startForeground(CallNotifications.ONGOING_NOTIFICATION_ID, notification);
+            }
+            foregroundStarted = true;
+        } catch (RuntimeException failure) {
+            stopSelf();
+        }
     }
 
     private void onSessionChanged(CallSession session) {
         if (session == null) return;
-        if (session.getState() == CallState.IDLE) return;
+        if (session.getState() == CallState.IDLE) {
+            CallNotifications.clearIncoming(this);
+            CallNotifications.clearOngoing(this);
+            if (foregroundStarted) {
+                stopForeground(STOP_FOREGROUND_REMOVE);
+                foregroundStarted = false;
+                stopSelf();
+            }
+            return;
+        }
         if (session.getState() == CallState.ENDED) {
             CallNotifications.clearIncoming(this);
             CallNotifications.clearOngoing(this);
@@ -180,12 +225,17 @@ public class CallForegroundService extends Service {
     }
 
     private void retainLiveCallOrStop(int startId, @Nullable CallSession session) {
-        if (foregroundStarted && session != null
-                && session.getState() != CallState.IDLE && session.getState() != CallState.ENDED) {
+        if (foregroundStarted && isLiveCall(session)) {
             CallNotifications.showOngoing(this, session);
         } else {
             stopSelf(startId);
         }
+    }
+
+    private static boolean isLiveCall(@Nullable CallSession session) {
+        return session != null
+                && session.getState() != CallState.IDLE
+                && session.getState() != CallState.ENDED;
     }
 
     private void declineAdmittedCall(String callId) {
