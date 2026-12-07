@@ -189,9 +189,7 @@ $env:V31_SOURCE_SHA = '9216773920fc59684564170eebde13b33ca7fbc1'
 ```
 
 With `NEXACHAT_ROLLBACK_DRILL=1`, a missing or invalid `V31_SERVER_JAR` or
-`V31_SOURCE_SHA` still fails the test (fail-closed). The helper script
-[`server/scripts/rehearse-sync-v2-rollback.ps1`](../../server/scripts/rehearse-sync-v2-rollback.ps1)
-builds the frozen V31 artifact, sets these variables, and runs the drill. Contract
+`V31_SOURCE_SHA` still fails the test (fail-closed). Contract
 context lives in [docs/architecture/api-contract.md](../architecture/api-contract.md) (sync v2 rollback section).
 
 ## Firebase rules tests

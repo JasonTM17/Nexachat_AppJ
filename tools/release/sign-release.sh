@@ -36,7 +36,6 @@ Set RELEASE_SIGNING_PROPERTIES to read a properties file outside the repo.
 Signed releases require an HTTPS API_BASE_URL. The explicit --allow-http-smoke
 flag permits HTTP only for a local smoke build.
 Requires ANDROID_HOME or ANDROID_SDK_ROOT, JDK 21+, and a configured keystore.
-PowerShell twin: tools/release/sign-release.ps1.
 USAGE
     exit 0
 fi

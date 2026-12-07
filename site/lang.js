@@ -40,6 +40,12 @@ function applyDocumentLanguage(language) {
   const resolved = language === 'en' ? 'en' : 'vi';
   document.documentElement.dataset.lang = resolved;
   document.documentElement.lang = resolved;
+  const nextTitle = resolved === 'en'
+    ? document.documentElement.dataset?.titleEn
+    : document.documentElement.dataset?.titleVi;
+  if (nextTitle) {
+    document.title = nextTitle;
+  }
 }
 
 function resolveActiveLanguage() {
@@ -60,6 +66,12 @@ if (typeof document !== 'undefined') {
   if (fromHash) {
     store(fromHash);
     applyDocumentLanguage(fromHash);
+    if (typeof window !== 'undefined') {
+      const resetTop = () => window.scrollTo?.(0, 0);
+      window.requestAnimationFrame?.(resetTop);
+      window.setTimeout?.(resetTop, 0);
+      window.addEventListener?.('load', resetTop, { once: true });
+    }
   } else {
     const stored = readStored();
     const preferred = preferredLanguage(stored, (language) => Boolean(paneFor(language)));
@@ -80,10 +92,15 @@ if (typeof document !== 'undefined') {
 
   document.addEventListener('click', (event) => {
     const link = event.target?.closest?.('a[href$="#lang-vi"], a[href$="#lang-en"]');
-    const language = link && languageFromHash(link.getAttribute('href'));
+    const href = link?.getAttribute?.('href') || '';
+    const language = link && languageFromHash(href);
     if (language) {
       store(language);
       applyDocumentLanguage(language);
+      if (href.startsWith('#lang-') && typeof history !== 'undefined' && history.replaceState) {
+        event.preventDefault?.();
+        history.replaceState(null, '', href);
+      }
     }
   });
 }

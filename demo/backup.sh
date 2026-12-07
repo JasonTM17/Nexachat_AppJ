@@ -11,7 +11,6 @@ Usage: demo/backup.sh
 
 Write a plain SQL snapshot of the running Compose database to
 demo/backups/nexachat-<timestamp>.sql. Existing backups are never replaced.
-PowerShell twin: demo/backup.ps1.
 USAGE
   exit 0
 fi

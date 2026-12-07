@@ -8,7 +8,7 @@ demo/CI smoke tools, not part of the app build.
 
 | Kind | Entry points | Requires running backend |
 | --- | --- | --- |
-| **Live API/STOMP evidence** | `smoke_api.py` (and `smoke-api.sh` / `smoke-api.ps1`), `stomp_e2e.py`, `p0/p0_live.py`, `new_features/features_live.py`, `final/final_live.py`, `final/final_extended.py`, `summary/summary_e2e.py`, `calls/call_e2e.py`, `calls/call_media_e2e.py` | Yes (or explicit `--allow-skip` / `NOT_RUN` where documented) |
+| **Live API/STOMP evidence** | `smoke_api.py` (and `smoke-api.sh`), `stomp_e2e.py`, `p0/p0_live.py`, `new_features/features_live.py`, `final/final_live.py`, `final/final_extended.py`, `summary/summary_e2e.py`, `calls/call_e2e.py`, `calls/call_media_e2e.py` | Yes (or explicit `--allow-skip` / `NOT_RUN` where documented) |
 | **Live journey suites** | `journeys/run_journeys.py` (sequential runner for `journeys/*_e2e.py`; see `journeys/README.md`) | Yes (admin phones + local AI fallbacks; `NOT_RUN` for missing scripts/preconditions) |
 
 ## Prerequisites
@@ -19,7 +19,7 @@ demo/CI smoke tools, not part of the app build.
   - `stomp_e2e.py`: `websocket-client` (`pip install websocket-client`).
 - `jq` is **not** installed on the reference machine, so the smoke script is a
   Python-stdlib implementation of the same checks (the brief's sanctioned
-  fallback); `smoke-api.sh` / `smoke-api.ps1` are thin wrappers.
+  fallback); `smoke-api.sh` is a thin wrapper.
 
 Accounts: `smoke_api.py` uses the seed users **An** (`+84900000001`) and **Chi**
 (`+84900000003`) plus **Binh** (`+84900000002`) as the non-member; all use
@@ -36,7 +36,7 @@ login. Tokens are never printed.
 ## Run
 
 ```bash
-bash tools/e2e/smoke-api.sh              # or: pwsh tools/e2e/smoke-api.ps1
+bash tools/e2e/smoke-api.sh              # or: python tools/e2e/smoke_api.py
 python tools/e2e/stomp_e2e.py            # ~30 s: events, presence, rate limit
 python tools/e2e/perf_e2e.py             # ~2 min: 550-message corpus + latency
 python tools/e2e/summary/summary_e2e.py    # AI summary API (fixture +849000003xx)

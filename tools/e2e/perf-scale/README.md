@@ -6,13 +6,12 @@ to have been applied there by the integration-test harness. It never restarts
 a container and never reads or writes the public data tables. Its search path
 contains only the QA schema; shared extension functions are schema-qualified.
 
-From the repository root, run:
+From the repository root, run `benchmark.sql` against the running `nexachat-db-1`
+container:
 
-    .\tools\e2e\perf-scale\run.ps1
+    Get-Content tools\e2e\perf-scale\benchmark.sql -Raw | docker exec -i nexachat-db-1 psql -U nexachat -d nexachat -v ON_ERROR_STOP=1
 
-The wrapper streams benchmark.sql to the already-running nexachat-db-1
-container using the compose database role. Pass -ContainerName if the
-container has a different name. The SQL transaction removes any previous
+The SQL transaction removes any previous
 benchmark fixtures, seeds 200,000 synthetic TEXT messages across 50 DIRECT
 conversations, runs the requested EXPLAIN (ANALYZE, BUFFERS) plans, builds a
 temporary immutable-unaccent/trigram index for the after comparison, and

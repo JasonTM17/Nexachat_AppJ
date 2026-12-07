@@ -22,8 +22,7 @@ Run commands from the repository root unless a package README says otherwise. Th
 | --- | --- | --- | --- |
 | `release/release-version.sh` | Shared version tag parser; source from Bash or run `bash tools/release/test-release-version.sh`. | `repo-hygiene` test; `android-release` sources it | Git Bash |
 | `release/release-url-guard.sh` | Shared release API URL guard; source from Bash or run `bash tools/release/test-sign-release-url-guard.sh`. | `repo-hygiene` test; `android-release` sources it | Git Bash |
-| `release/sign-release.sh` | Build and sign a local APK: `bash tools/release/sign-release.sh [version] [options]`. See [`release/README.md`](release/README.md). | No | `release/sign-release.ps1` |
-| `release/sign-release.ps1` | PowerShell entry point for local signing: `pwsh -File tools/release/sign-release.ps1 [version] [options]`. | No | `release/sign-release.sh` |
+| `release/sign-release.sh` | Build and sign a local APK: `bash tools/release/sign-release.sh [version] [options]`. See [`release/README.md`](release/README.md). | No | Git Bash |
 | `release/test-release-version.sh` | Test accepted and rejected version tags: `bash tools/release/test-release-version.sh`. | `repo-hygiene` | Git Bash |
 | `release/test-sign-release-url-guard.sh` | Test the release URL policy: `bash tools/release/test-sign-release-url-guard.sh`. | `repo-hygiene` | Git Bash |
 | `release/test-vercel-ignore-command.sh` | Test Vercel build-skip behavior in temporary Git repositories: `bash tools/release/test-vercel-ignore-command.sh`. | `repo-hygiene` (also called by `site/check.py`) | Git Bash |
@@ -44,14 +43,14 @@ Run commands from the repository root unless a package README says otherwise. Th
 | --- | --- | --- | --- |
 | `backup/` | PostgreSQL and attachment backup/restore; see [`backup/`](backup/). | No | Python |
 | `domain/` | DNS, TLS and App Links checker: `bash tools/domain/check-domain.sh`; self-test with `--self-test`. | No | Git Bash |
-| `e2e/` | Backend and device journeys; see [`e2e/README.md`](e2e/README.md). | Some unit tests; live journeys are operator-run | Mixed; Bash scripts use Git Bash, PowerShell pair `smoke-api.ps1` |
+| `e2e/` | Backend and device journeys; see [`e2e/README.md`](e2e/README.md). | Some unit tests; live journeys are operator-run | Mixed; Bash scripts use Git Bash and Python stdlib |
 | `fcm-live-check/` | Optional FCM delivery probe; see [`fcm-live-check/README.md`](fcm-live-check/README.md). | No | Python |
 | `firebase-rules/` | Firebase RTDB rules and emulator contract suite; see [`firebase-rules/README.md`](firebase-rules/README.md). | `firebase-rules` job | Node |
 | `gif/` | Screen recording helpers; see [`gif/README.md`](gif/README.md). | No | Python |
 | `observability/` | Operator Prometheus alert rule files. | No | N/A |
 | `perf/` | Database fixtures and JVM footprint scripts. | No | Bash requires Git Bash |
-| `rag-eval/` | Offline RAG evaluation; see [`rag-eval/README.md`](rag-eval/README.md). | No | Bash and PowerShell variants |
+| `rag-eval/` | Offline RAG evaluation; see [`rag-eval/README.md`](rag-eval/README.md). | No | Git Bash |
 | `site-tests/` | JavaScript tests for the static site: `cd tools/site-tests; npm test`. | `site-js-test` job | Node |
-| `summary-eval/` | Conversation summary evaluation and optional live-model smoke scripts. | No | Bash and PowerShell variants |
+| `summary-eval/` | Conversation summary evaluation and optional live-model smoke scripts. | No | Git Bash |
 
 CI syntax-checks every `demo/**/*.sh` and `tools/**/*.sh` with `bash -n`. A syntax pass does not run each script's external or live behavior.

@@ -263,7 +263,7 @@ here. Resend uses HTTPS and is the configured provider.
   summary, then uploads eight 20 MB files).
 - **Supported keep-alive setup:** the `prod-keep-warm` GitHub workflow
   (`.github/workflows/keep-warm.yml`) pings
-  `https://nexachat-api-rl1v.onrender.com/actuator/health/liveness` **every 10
+  `https://<your-render-service>.onrender.com/actuator/health/liveness` **every 10
   minutes** (`cron: "*/10 * * * *"`, `workflow_dispatch` for a manual ping,
   `--max-time 20`, `200` required), which sits inside Render's 15-minute idle
   window with five minutes of margin. It keeps Render awake and it targets the
@@ -386,7 +386,7 @@ provisioning plus Spring boot end to end.
    request:
 
    ```sh
-   BASE=https://nexachat-api-rl1v.onrender.com
+   BASE=https://<your-render-service>.onrender.com
    start=$(date +%s%3N)
    while :; do
      code=$(curl -s -o /dev/null -w '%{http_code}' --max-time 20 "$BASE/actuator/health/liveness")

@@ -42,7 +42,7 @@ cd android
 adb install app/build/outputs/apk/debug/app-debug.apk
 ```
 
-`demo/lan-up.sh` (Git Bash) or `demo/lan-up.ps1` (PowerShell) performs steps
+`demo/lan-up.sh` (Git Bash on Windows, or Bash on macOS/Linux) performs steps
 1–2, detects the LAN IP, and prints the URLs and demo accounts. See
 [docs/operations/operations.md](docs/operations/operations.md) for deployment and runtime configuration details.
 

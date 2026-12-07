@@ -778,7 +778,7 @@ docker compose start db app
 ```
 
 Use `http://10.0.2.2:8080` from the Android emulator. A physical phone needs
-the LAN URL printed by `demo/lan-up.sh` or `demo/lan-up.ps1`; the scripts refuse
+the LAN URL printed by `demo/lan-up.sh`; the script refuses
 to start if a non-NexaChat process is listening on host port `8080` or `5433`.
 
 ## Production smoke test
@@ -991,8 +991,7 @@ Create a timestamped SQL backup under the gitignored `demo/backups/` directory:
 bash demo/backup.sh
 ```
 
-PowerShell users can run `powershell.exe -NoProfile -File demo/backup.ps1`.
-Both scripts discover the database name and user from the running DB container,
+The script discovers the database name and user from the running DB container,
 keep existing backup files, and remove a partial temporary dump on failure.
 
 Restore is destructive to the current database contents. Stop the app first,
@@ -1018,7 +1017,7 @@ If a port is in use, inspect the services first:
 docker compose ps
 ```
 
-`demo/lan-up.sh` and `demo/lan-up.ps1` stop with an error when host port 8080
+`demo/lan-up.sh` stops with an error when host port 8080
 or 5433 belongs to a process outside this Compose project. Stop that process
 or choose another deployment host before retrying; do not remove the database
 volume to resolve a port conflict.
@@ -1375,7 +1374,7 @@ examples whose effects were intentionally not triggered during the audit.
 | `curl -fsS http://localhost:8080/actuator/health` | PASS — `{"status":"UP"}` |
 | `docker compose stop app db` / `docker compose start db app` | NOT_RUN — would change shared service state |
 | `docker compose logs --tail=200 -f app` / `docker compose logs --tail=200 db` | NOT_RUN — live log inspection not required |
-| `bash demo/backup.sh` / `powershell.exe -NoProfile -File demo/backup.ps1` | NOT_RUN — would create a local DB backup |
+| `bash demo/backup.sh` | NOT_RUN — would create a local DB backup |
 | Restore command above | NOT_RUN — writes/replaces database data |
 | `docker compose build app` / `docker compose up -d app` | NOT_RUN — would replace/restart the shared app |
 | `docker build --tag nexachat-app:ops-check ./server` | PASS — fresh source snapshot; image size 493 MB; Maven test execution skipped in image build |
@@ -1389,7 +1388,6 @@ examples whose effects were intentionally not triggered during the audit.
 | `python -B tools/checks/check-markdown-links.py docs/operations/operations.md` | PASS — no broken relative links |
 | `python -B tools/checks/check-markdown-links.py` | PASS — 56 relative links checked across 43 files |
 | `bash -n demo/*.sh tools/*.sh` | PASS |
-| PowerShell parser and `--help` checks for the four `.ps1` scripts | PASS |
 | Python syntax and `--help` checks for the root `tools/*.py` scripts | PASS |
 | `python -B tools/demo/test_seed_demo_chat.py` | PASS — 5 tests |
 | `shellcheck demo/*.sh tools/*.sh` | NOT_RUN — ShellCheck is not installed |

@@ -1214,6 +1214,32 @@ html[data-lang='en'] #lang-vi {
   .platform-grid {
     grid-template-columns: repeat(2, minmax(0, 1fr));
   }
+
+  .platform-grid > .platform-card:last-child:nth-child(odd) {
+    grid-column: 1 / -1;
+  }
+}
+
+@media (min-width: 62rem) {
+  .container:has(.platform-grid),
+  body:has(.platform-grid) .site-footer {
+    max-width: 64rem;
+  }
+
+  .platform-grid {
+    grid-template-columns: repeat(3, minmax(0, 1fr));
+  }
+
+  .platform-grid > .platform-card:last-child:nth-child(odd) {
+    grid-column: auto;
+  }
+}
+
+html[data-lang='en'] .language-section + .language-section,
+body:has(#lang-en:target, #lang-en :target) .language-section + .language-section {
+  margin-top: 0;
+  padding-top: 0;
+  border-top: 0;
 }
 
 .platform-card {

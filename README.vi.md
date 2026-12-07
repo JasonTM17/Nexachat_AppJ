@@ -1,22 +1,48 @@
+<p align="center">
+  <img src="docs/media/logo/banner.png" alt="Biểu ngữ NexaChat" width="720" />
+</p>
+
 # NexaChat
 
 [Tiếng Anh / English](README.md) · **Tiếng Việt**
 
-NexaChat là nền tảng nhắn tin thời gian thực trên Android, tự triển khai được:
-ứng dụng Java 21 (XML Views, Material 3, offline-first bằng Room) đi kèm máy chủ
-Spring Boot modular monolith, PostgreSQL và STOMP qua WebSocket — với tích hợp
-Firebase và nhà cung cấp AI tùy chọn, mặc định đều tắt.
+NexaChat là nền tảng nhắn tin thời gian thực và mạng xã hội tự triển khai được:
+ứng dụng Android Java 21 (XML Views, Material 3, offline-first bằng Room), Web
+Messenger & Social SPA (`site/social/`), ứng dụng máy tính Electron (`desktop/`),
+và bảng điều khiển quản trị React (`admin-web/`) — vận hành trên máy chủ Spring
+Boot modular monolith, PostgreSQL và STOMP qua WebSocket, với tích hợp Firebase
+và nhà cung cấp AI tùy chọn (mặc định đều tắt).
 
 [![CI](https://github.com/JasonTM17/Nexachat_AppJ/actions/workflows/ci.yml/badge.svg)](https://github.com/JasonTM17/Nexachat_AppJ/actions/workflows/ci.yml)
+[![Phát hành mới nhất](https://img.shields.io/github/v/release/JasonTM17/Nexachat_AppJ?label=release)](https://github.com/JasonTM17/Nexachat_AppJ/releases/latest)
+[![Giấy phép: MIT](https://img.shields.io/badge/License-MIT-733f68.svg)](LICENSE)
+
+## Demo trực quan (GIF)
+
+| Trải nghiệm Web, Social, Download & Admin | Giao diện ứng dụng Android (Tonal Plum) |
+| :---: | :---: |
+| ![GIF demo Web & Admin của NexaChat](docs/media/gif/nexachat-web-tour.gif) | ![GIF giới thiệu app Android NexaChat](docs/media/gif/nexachat-android-showcase.gif) |
 
 ## Ảnh chụp màn hình
 
+### Web, Social, Trang tải & Admin Console
+
+| Trang chủ (`nexachat.io.vn`) | Trang tải đa nền tảng (`v1.2.52`) |
+| :---: | :---: |
+| ![Trang chủ web NexaChat](docs/media/screens/web-landing-dark.png) | ![Trang tải đa nền tảng NexaChat](docs/media/screens/web-download.png) |
+
+| NexaChat Social & Web Messenger | Bảng điều khiển Admin (`admin-web`) |
+| :---: | :---: |
+| ![Đăng nhập NexaChat Social trên web](docs/media/screens/web-social-auth.png) | ![Đăng nhập Admin Console NexaChat](docs/media/screens/web-admin-login.png) |
+
+### Ứng dụng Android (Material 3 · Tonal Plum)
+
 | Hộp thư (tối) | Trò chuyện (tối) | Danh bạ (tối) |
-| --- | --- | --- |
+| :---: | :---: | :---: |
 | ![Hộp thư ở chế độ tối](docs/media/screens/01-inbox-dark.png) | ![Trò chuyện ở chế độ tối](docs/media/screens/02-chat-dark.png) | ![Danh bạ ở chế độ tối](docs/media/screens/03-contacts-dark.png) |
 
 | Hồ sơ (sáng) | Cuộc gọi đi | Tóm tắt AI (tối) |
-| --- | --- | --- |
+| :---: | :---: | :---: |
 | ![Hồ sơ ở chế độ sáng](docs/media/screens/04-profile-light.png) | ![Màn hình gọi đi](docs/media/screens/05-call-dark.png) | ![Bảng tóm tắt ở chế độ tối](docs/media/screens/06-summary-dark.png) |
 
 ## Tính năng
@@ -43,11 +69,17 @@ Firebase và nhà cung cấp AI tùy chọn, mặc định đều tắt.
 
 - Gọi thoại và gọi video 1-1 bằng WebRTC, báo hiệu qua STOMP, nhật ký cuộc gọi đã bản địa hóa, mời gọi qua FCM
 
-**Bảng tin & chuỗi ngày**
+**Bảng tin Social, ghi chú 24h, video ngắn & chuỗi ngày**
 
-- Chuỗi ngày trò chuyện cho chat 1-1 và chuỗi điểm danh hằng ngày, kèm push nhắc nhở có chọn tham gia — [docs](docs/architecture/streaks.md)
-- Bảng tin công khai dạng văn bản thuần với bài viết, ảnh, bình luận và cảm xúc — [docs](docs/architecture/public-feed.md)
-- Ghi chú 24 giờ cho Bạn bè hoặc Bạn thân trong Hộp thư và Social, có trả lời qua chat riêng — [tài liệu](docs/architecture/notes.md)
+- Chuỗi ngày trò chuyện cho chat 1-1 và chuỗi điểm danh hằng ngày, kèm push nhắc nhở có chọn tham gia — [tài liệu](docs/architecture/streaks.md)
+- Bảng tin công khai dạng văn bản thuần với bài viết, ảnh, video ngắn, bình luận và cảm xúc — [tài liệu](docs/architecture/public-feed.md)
+- Ghi chú 24 giờ cho Bạn bè hoặc Mọi người trong Hộp thư và Social, có trả lời qua chat riêng — [tài liệu](docs/architecture/notes.md)
+
+**Web Messenger, Desktop & Admin Console**
+
+- Web Social & Messenger (`site/social/`) đồng bộ trực tiếp với Android qua REST + STOMP 1.2 (kèm fallback polling)
+- Ứng dụng máy tính Electron 45 (`desktop/`) cho macOS, Windows và Linux với preload cô lập, allowlist origin nghiêm ngặt và Google OAuth qua loopback — [tài liệu](desktop/README.md)
+- Bảng điều khiển quản trị (`admin-web/`, triển khai tại `/admin/`) cho kiểm duyệt người dùng, cảnh báo, xử lý báo cáo bảng tin, bộ lọc từ khóa, nhật ký audit và cờ tính năng Social
 
 **Bảo mật & riêng tư**
 
@@ -57,8 +89,9 @@ Firebase và nhà cung cấp AI tùy chọn, mặc định đều tắt.
 
 **AI (cần sự đồng ý)**
 
-- Tóm tắt bắt kịp hội thoại: engine trích xuất sẵn có cùng các tầng model tương thích OpenAI hoặc model nội bộ tùy chọn
-- "Hỏi đoạn chat này": RAG trên hội thoại với truy xuất lai, trích dẫn được kiểm chứng và phương án từ vựng ngoại tuyến
+- Tóm tắt bắt kịp hội thoại: engine trích xuất sẵn có cùng các tầng model tương thích OpenAI hoặc model nội bộ tùy chọn — [tài liệu](docs/architecture/ai-summary.md)
+- "Hỏi đoạn chat này": RAG trên hội thoại với truy xuất lai, trích dẫn được kiểm chứng và phương án từ vựng ngoại tuyến — [tài liệu](docs/architecture/rag.md)
+- Dịch tin nhắn có ngữ cảnh RAG, bảng thuật ngữ, cache và kiểm tra đồng ý — [tài liệu](docs/architecture/ai-translation.md)
 
 **Ngoại tuyến & đồng bộ**
 
@@ -67,24 +100,24 @@ Firebase và nhà cung cấp AI tùy chọn, mặc định đều tắt.
 
 **Nền tảng**
 
-- Giao diện song ngữ Việt/Anh với ngôn ngữ riêng theo ứng dụng; Material 3 sáng/tối
-- Java 21 xuyên suốt — một ngôn ngữ cho cả client lẫn server
+- Giao diện song ngữ Việt/Anh xuyên suốt Android, Web, Desktop và Admin Console; giao diện Material 3 / Tonal Plum sáng & tối
+- Java 21 xuyên suốt cả client Android lẫn server
 
 ## Kiến trúc
 
 ```mermaid
 flowchart LR
-    subgraph Client["android/ — Java 21, XML Views + ViewBinding, Hilt"]
-        UI["Fragments + ViewModels"] --> REPO["Repositories<br/>(Room = nguồn render)"]
-        REPO --> ROOM[("Room v23<br/>SSOT · outbox · sync cursors")]
-        REPO --> RETRO["Retrofit / OkHttp"]
-        REPO --> ST["STOMP client"]
+    subgraph Clients["Ứng dụng Client"]
+        AND["android/ · Java 21<br/>Room v23 · Retrofit · STOMP"]
+        WEB["site/social/ · Web SPA<br/>Messenger · Feed · Notes · Shorts"]
+        DSK["desktop/ · Electron 45<br/>Loopback OAuth · Preload cô lập"]
+        ADM["admin-web/ · React 18 + Vite<br/>Kiểm duyệt · Cảnh báo · Audit"]
     end
 
     subgraph Server["server/ — Spring Boot 3.5 modular monolith"]
-        API["REST /api/v1<br/>JWT bearer + rate limits"]
-        WSX["STOMP /ws<br/>CONNECT auth · channel authZ"]
-        SVC["Services: auth · message · conversation · e2ee<br/>call · summary · rag · reminder · poll · …"]
+        API["REST /api/v1<br/>JWT bearer + giới hạn tần suất"]
+        WSX["STOMP /ws<br/>xác thực CONNECT · phân quyền kênh"]
+        SVC["Services: auth · message · conversation · e2ee<br/>call · summary · rag · feed · notes · admin · …"]
         BRK["SimpleBroker<br/>sự kiện phát AFTER_COMMIT"]
         API --> SVC
         WSX --> SVC
@@ -96,11 +129,15 @@ flowchart LR
     FCM[["Firebase (tùy chọn)<br/>FCM push · cầu RTDB tạm thời"]]
     LLM[["Nhà cung cấp AI (tùy chọn)<br/>tương thích OpenAI hoặc model nội bộ"]]
 
-    RETRO -- "HTTPS" --> API
-    ST -- "WSS" --> WSX
+    AND -- "HTTPS / WSS" --> API
+    AND -- "WSS" --> WSX
+    WEB -- "HTTPS / WSS" --> API
+    WEB -- "WSS" --> WSX
+    DSK -. "hiển thị" .-> WEB
+    ADM -- "HTTPS" --> API
     SVC --> DB
     SVC --> STORE
-    BRK -. "MESSAGE_* · RECEIPTS · TYPING · PRESENCE" .-> ST
+    BRK -. "MESSAGE_* · RECEIPTS · TYPING · PRESENCE" .-> WSX
     SVC -.-> FCM
     SVC -.-> LLM
 ```
@@ -110,25 +147,23 @@ STOMP `/ws` cho đẩy realtime đều đi qua cùng các service. Máy chủ co
 khi phát sóng, nên một frame nhận được luôn mô tả một bản ghi đã commit. Chi
 tiết: [docs/architecture/architecture.md](docs/architecture/architecture.md)
 · [api-contract.md](docs/architecture/api-contract.md) ·
-[websocket-protocol.md](docs/architecture/websocket-protocol.md).
+[websocket-protocol.md](docs/architecture/websocket-protocol.md) ·
+[social-api.md](docs/architecture/social-api.md).
 
 ## Công nghệ
 
-Các phiên bản dưới đây được đọc từ `server/pom.xml`,
-`android/gradle/libs.versions.toml`, `android/app/build.gradle` và
+Các phiên bản dưới đây được đối chiếu từ `server/pom.xml`,
+`android/gradle/libs.versions.toml`, `android/app/build.gradle`,
+`desktop/package.json`, `admin-web/package.json` và
 `server/src/main/resources/db/migration/`.
 
-| Tầng | Server (`server/`) | Android (`android/`) |
-|---|---|---|
-| Ngôn ngữ | Java 21 | Java 21 |
-| Framework | Spring Boot 3.5.16 (Web, WebSocket, Security, Data JPA, Actuator) | Material 3 1.12.0, AppCompat, Navigation, Fragments, ViewBinding |
-| Xác thực & mã hóa | jjwt 0.12.6 (HS256), BCrypt cost 12, Google OIDC qua JWKS công khai, OTP HMAC-SHA256 | Kho token AES-GCM qua AndroidKeyStore, Tink 1.24.0 (E2EE), Credential Manager 1.6.0 |
-| Realtime | STOMP qua WebSocket (SimpleBroker); cầu Firebase RTDB tùy chọn | WebSocket OkHttp 4.12.0 + STOMP; stream-webrtc 1.3.10 cho cuộc gọi |
-| Lưu trữ | PostgreSQL 16, Flyway 11.13.3 (`V1–V56`; V21/V23 dự phòng) | Room 2.6.1 (schema v23), RxDataStore 1.1.1 |
-| Media/tệp | Kiểm tra magic bytes, giới hạn 25 MB, stream theo Range | Glide 4.16.0, Media3 1.5.1, nén phía client + BlurHash |
-| Khác | libphonenumber 8.13.45, giới hạn tần suất bucket4j 8.10.1 | Hilt 2.52, Retrofit 2.11.0 + Moshi 1.15.1, RxJava 3.1.9, WorkManager 2.9.1 |
-| Build & kiểm thử | Maven 3.9+ (không có wrapper), JUnit + failsafe `*IT`, Testcontainers 1.21.4 | Gradle wrapper 8.14.3, AGP 8.9.3, JUnit 4 + Mockito 5.14.2 |
-| Triển khai | `server/Dockerfile`, `docker-compose.yml` | APK có chữ ký qua workflow `android-release` |
+| Tầng | Công nghệ |
+|---|---|
+| **Server (`server/`)** | Java 21, Spring Boot 3.5.16 (Web, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.13.3 (`V1–V56`, V21/V23 dự phòng), jjwt 0.12.6, BCrypt 12, bucket4j 8.10.1, libphonenumber 8.13.45, Maven 3.9+, Testcontainers 1.21.4 |
+| **Android (`android/`)** | Java 21, Material 3 1.12.0, XML Views + ViewBinding, Hilt 2.52, Room 2.6.1 (schema v23), Retrofit 2.11.0 + OkHttp 4.12.0 + Moshi 1.15.1, RxJava 3.1.9, WorkManager 2.9.1, Tink 1.24.0, stream-webrtc 1.3.10, Glide 4.16.0, Media3 1.5.1, Gradle 8.14.3 / AGP 8.9.3 |
+| **Web & Social (`site/`)** | HTML/CSS/JS tĩnh không phụ thuộc bên ngoài + SPA ES module (`site/social/`) dùng STOMP 1.2 + polling fallback, triển khai trên Vercel (`nexachat.io.vn`) |
+| **Desktop (`desktop/`)** | Electron 45.5.0, `electron-builder` 26.0.12, preload cô lập ngữ cảnh, allowlist origin/quyền nghiêm ngặt, Google OAuth loopback (`macOS` `.dmg`, `Windows` `.exe`, `Linux` `.AppImage`) |
+| **Admin Console (`admin-web/`)** | React 18.3, TypeScript 5.6, Vite 5.4, React Router 7.18, ESLint 9, Vitest 2.1, Playwright 1.49 (bundle build sẵn phục vụ tại `nexachat.io.vn/admin/`) |
 
 ## Bắt đầu nhanh
 
@@ -140,6 +175,7 @@ Các phiên bản dưới đây được đọc từ `server/pom.xml`,
 | Maven | 3.9+ (`mvn` hệ thống; không có `server/mvnw`) |
 | Docker | bản gần đây, cho PostgreSQL 16 và image ứng dụng |
 | Android SDK | compileSdk/targetSdk 36, minSdk 26 |
+| Node.js | 22+ (cho `desktop/`, `admin-web/`, `tools/site-tests`, `tools/firebase-rules`) |
 
 ### Server
 
@@ -168,20 +204,9 @@ docker compose up -d db          # PostgreSQL trên localhost:5433
 cd server && mvn spring-boot:run # Flyway migrate ở lần khởi động đầu
 ```
 
-### Android
+### Android, Desktop & Admin Console
 
-1. Tạo `android/local.properties` (đã gitignore) với đường dẫn SDK và host API:
-
-   ```properties
-   sdk.dir=<đường-dẫn-Android-SDK>
-   API_BASE_URL=http://10.0.2.2:8080   # loopback của emulator; dùng IP LAN cho thiết bị thật
-   # GOOGLE_WEB_CLIENT_ID=             # tùy chọn; để trống sẽ ẩn đăng nhập Google
-   ```
-
-   `API_BASE_URL` và `GOOGLE_WEB_CLIENT_ID` cũng có thể truyền qua thuộc tính
-   Gradle `-PapiBaseUrl=` / `-PgoogleWebClientId=`.
-
-2. Build và cài đặt:
+1. **Android:** Tạo `android/local.properties` (đã gitignore) với đường dẫn SDK và host API (`API_BASE_URL=http://10.0.2.2:8080` cho emulator, hoặc IP LAN cho thiết bị thật), rồi build:
 
    ```bash
    cd android
@@ -189,7 +214,19 @@ cd server && mvn spring-boot:run # Flyway migrate ở lần khởi động đầ
    adb install app/build/outputs/apk/debug/app-debug.apk
    ```
 
-APK có chữ ký dựng sẵn: [nexachat.io.vn/download.html](https://nexachat.io.vn/download.html)
+2. **Desktop (Electron):**
+
+   ```bash
+   cd desktop && npm ci && npm start
+   ```
+
+3. **Admin Console:**
+
+   ```bash
+   cd admin-web && npm ci && npm run dev
+   ```
+
+APK có chữ ký dựng sẵn và bộ cài Desktop: [nexachat.io.vn/download.html](https://nexachat.io.vn/download.html)
 hoặc [GitHub Releases](https://github.com/JasonTM17/Nexachat_AppJ/releases).
 
 ## Kiểm thử và cổng chất lượng
@@ -200,28 +237,28 @@ cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug
 python tools/checks/check-markdown-links.py      # liên kết tương đối trong tài liệu
 python tools/checks/check-api-contract.py        # route controller đối chiếu api-contract.md
 python tools/checks/check-android-strings.py     # tương thích tài nguyên Vi/En
-python site/check.py                             # kiểm tra site tĩnh
-cd tools/site-tests && npm test                  # unit test JS của site
+python tools/checks/check-android-a11y.py        # quét trợ năng layout Android
+python site/check.py                             # kiểm tra site tĩnh & CSP
+cd tools/site-tests && npm test                  # unit test JS của site & Social
+cd desktop && npm test                           # unit test bảo mật Electron & OAuth
 cd tools/firebase-rules && npm test              # hợp đồng rules RTDB (emulator nội bộ)
-cd admin-web && npm run lint && npm test && npm run build && npm run e2e
+cd admin-web && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e
 ```
 
 Integration test (`*IT`) cần PostgreSQL thật — cục bộ là database Compose trên
 `localhost:5433`, hoặc qua `IT_DB_URL`/`IT_DB_USER`/`IT_DB_PASSWORD`; xem
 [docs/quality/testing.md](docs/quality/testing.md). CI (`.github/workflows/ci.yml`)
-chạy bộ test server và Android, các checker repo-hygiene, test site, test rules
-Firebase và quét secret trên mọi PR và push lên `main`/`develop`; bản `main`
-xanh cũng publish image server lên `ghcr.io`.
+chạy toàn bộ bộ test server, Android, repo-hygiene, site, Firebase rules,
+admin-web, desktop và quét secret trên mọi PR và push lên `main`/`develop`;
+bản `main` xanh cũng publish image server lên `ghcr.io`.
 
 ## Phát hành
 
-Tag điều khiển phát hành. Push tag `v*` (hoặc dispatch workflow với một tag)
-chạy `Android APK Release` (`.github/workflows/android-release.yml`): workflow
-suy ra `versionName`/`versionCode` từ tag, build APK release có chữ ký, đối
-chiếu người ký với fingerprint đầu tiên trong
-[`site/.well-known/assetlinks.json`](site/.well-known/assetlinks.json), và
-publish `nexachat-<tag>.apk` cùng tệp `.sha256` lên GitHub Release. Ghi chú lấy
-từ `docs/release-notes/<tag>.md` nếu có. Các bước cho operator:
+Push tag `v*` trên `main` sẽ chạy `Android APK Release`
+(`.github/workflows/android-release.yml`) và `Desktop Release`
+(`.github/workflows/desktop-release.yml`), tạo APK/AAB có chữ ký được đối chiếu
+với [`site/.well-known/assetlinks.json`](site/.well-known/assetlinks.json) cùng
+bộ cài macOS, Windows, Linux và mã băm `.sha256`. Xem quy trình tại
 [docs/release/release-checklist.md](docs/release/release-checklist.md).
 
 ## Cấu trúc kho mã
@@ -230,7 +267,7 @@ từ `docs/release-notes/<tag>.md` nếu có. Các bước cho operator:
 server/    Spring Boot modular monolith (REST /api/v1 + STOMP /ws)
   src/main/java/com/nexachat/{auth,user,contact,conversation,message,attachment,
     retention,presence,call,summary,notification,rag,reminder,poll,label,invite,
-    archive,observability,ops,recovery,google,mail,firebase,e2ee,ws,common,config}/
+    archive,observability,ops,recovery,google,mail,firebase,e2ee,ws,admin,common,config}/
   src/main/resources/db/migration/   Flyway V1–V56 (V21/V23 dự phòng)
 android/   ứng dụng Java 21 (XML Views, Fragments, ViewBinding, RxJava 3)
   app/src/main/java/com/nexachat/
@@ -242,38 +279,39 @@ android/   ứng dụng Java 21 (XML Views, Fragments, ViewBinding, RxJava 3)
     feature/   auth · chat · contacts · group · inbox · archive · ask · invite · label · poll
                · reminder · groupboard · media · profile · splash · summary · encryption · ui
   gradle/libs.versions.toml          catalog phiên bản phụ thuộc
-site/      site tĩnh (Vercel): landing, download, delete-account, assetlinks
+site/      site tĩnh & Web Social/Messenger SPA (Vercel: trang chủ, tải app, social, admin, assetlinks)
+desktop/   ứng dụng Electron 45 đa nền tảng (loopback Google OAuth, preload cô lập)
+admin-web/ mã nguồn Admin Console React + TypeScript (build xuất vào site/admin/)
 docs/      tài liệu nhóm theo đối tượng đọc — mục lục: docs/README.md
 demo/      seed.sql + script khởi động LAN
-tools/     checks/ release/ ops/ backup/ e2e/ firebase-rules/ site-tests/ rag-eval/ …
-.github/   workflows/ci.yml, android-release.yml, mẫu PR + issue
+tools/     checks/ release/ ops/ backup/ e2e/ gif/ firebase-rules/ site-tests/ rag-eval/ …
+.github/   workflows/ci.yml, android-release.yml, desktop-release.yml, keep-warm.yml, publish-release.yml
 ```
 
 ## Tài liệu
 
-[docs/README.md](docs/README.md) lập mục lục theo đối tượng đọc. Các điểm vào:
+[docs/README.md](docs/README.md) tổng hợp toàn bộ tài liệu theo đối tượng đọc.
+Các điểm vào chính:
 [kiến trúc](docs/architecture/architecture.md) ·
 [hợp đồng API](docs/architecture/api-contract.md) ·
 [giao thức WebSocket](docs/architecture/websocket-protocol.md) ·
+[Social API](docs/architecture/social-api.md) ·
 [E2EE](docs/architecture/e2ee.md) ·
 [cuộc gọi](docs/architecture/calls.md) ·
 [tóm tắt AI](docs/architecture/ai-summary.md) ·
 [RAG](docs/architecture/rag.md) ·
-[cầu Firebase](docs/architecture/firebase-realtime.md) ·
+[dịch AI](docs/architecture/ai-translation.md) ·
 [vận hành](docs/operations/operations.md) ·
-[ghi chú bảo mật](docs/quality/security.md) ·
+[bảo mật](docs/quality/security.md) ·
 [giới hạn đã biết](docs/quality/known-limitations.md) ·
 [ghi chú thiết kế](docs/design/design-notes.md) ·
 [CHANGELOG](CHANGELOG.md).
 
-## Bảo mật
+## Bảo mật & Đóng góp
 
-Phiên bản được hỗ trợ và báo cáo lỗ hổng riêng tư: [SECURITY.md](SECURITY.md).
-
-## Đóng góp
-
-Cài đặt, kiểm thử, quy tắc nhánh và PR: [CONTRIBUTING.md](CONTRIBUTING.md).
-Không bao giờ commit secret, keystore, `.env*` hay `local.properties`.
+- Phiên bản được hỗ trợ và kênh báo lỗi bảo mật: [SECURITY.md](SECURITY.md).
+- Thiết lập, kiểm thử, quy tắc nhánh và PR: [CONTRIBUTING.md](CONTRIBUTING.md).
+  Không bao giờ commit secret, keystore, `.env*` hoặc `local.properties`.
 
 ## Giấy phép
 

@@ -117,8 +117,7 @@ The manual Render deploy in §4 boots the API from `server/Dockerfile`; Flyway
 applies pending migrations on that boot. There is no separate migration command.
 
 1. **Backup first** (destructive restore is the only rollback):
-   - **Local Compose demo only:** `bash demo/backup.sh` (or PowerShell
-     `demo/backup.ps1`). This script inspects `docker compose ps -q db` and
+   - **Local Compose demo only:** `bash demo/backup.sh`. This script inspects `docker compose ps -q db` and
      dumps only the local container database to `demo/backups/`. It does
      **not** connect to hosted Neon Postgres and does **not** back up Supabase
      S3 object storage.
