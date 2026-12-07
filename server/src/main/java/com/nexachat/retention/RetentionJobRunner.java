@@ -91,10 +91,17 @@ public class RetentionJobRunner {
     /** Executes one job batch; package visibility keeps it an internal operator/test seam. */
     JobRunResult runNow(Job job, boolean dryRun) {
         try {
-            JobRunResult result = transactionTemplate.execute(status -> {
-                jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
-                return execute(job, dryRun);
-            });
+            JobRunResult result;
+            if (!dryRun && job == Job.ATTACHMENTS) {
+                result = attachmentCleaner.run(transactionTemplate, properties.getStatementTimeoutMs());
+            } else if (!dryRun && job == Job.PUBLIC_FEED) {
+                result = feedCleaner.run(transactionTemplate, properties.getStatementTimeoutMs());
+            } else {
+                result = transactionTemplate.execute(status -> {
+                    jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
+                    return execute(job, dryRun);
+                });
+            }
             if (result == null) {
                 throw new IllegalStateException("Retention transaction returned no result");
             }

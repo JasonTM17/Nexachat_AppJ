@@ -11,6 +11,7 @@ import com.nexachat.user.PhoneService;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import com.nexachat.ws.StompRevocationFence;
+import jakarta.persistence.EntityManager;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -36,6 +37,7 @@ public class AccountRecoveryService {
     private final AccountDeletionService accountDeletionService;
     private final AuthService authService;
     private final StompRevocationFence revocationFence;
+    private final EntityManager entityManager;
 
     public AccountRecoveryService(UserRepository userRepository,
                                   PhoneService phoneService,
@@ -46,6 +48,21 @@ public class AccountRecoveryService {
                                   AccountDeletionService accountDeletionService,
                                   AuthService authService,
                                   StompRevocationFence revocationFence) {
+        this(userRepository, phoneService, otpService, mailDispatcher, mailSender,
+                rateLimitService, accountDeletionService, authService, revocationFence, null);
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AccountRecoveryService(UserRepository userRepository,
+                                  PhoneService phoneService,
+                                  EmailOtpService otpService,
+                                  OtpMailDispatcher mailDispatcher,
+                                  MailSender mailSender,
+                                  RateLimitService rateLimitService,
+                                  AccountDeletionService accountDeletionService,
+                                  AuthService authService,
+                                  StompRevocationFence revocationFence,
+                                  EntityManager entityManager) {
         this.userRepository = userRepository;
         this.phoneService = phoneService;
         this.otpService = otpService;
@@ -55,6 +72,7 @@ public class AccountRecoveryService {
         this.accountDeletionService = accountDeletionService;
         this.authService = authService;
         this.revocationFence = revocationFence;
+        this.entityManager = entityManager;
     }
 
     public void requestAccountDeletion(String rawPhone) {
@@ -89,12 +107,16 @@ public class AccountRecoveryService {
             throw invalidCode();
         }
         revocationFence.holdWriteUntilTransactionCompletion(user.getId());
+        if (entityManager != null) {
+            entityManager.detach(user);
+        }
+        Integer activeAdmins = accountDeletionService.lockAdminSetIfTargetIsAdmin(user.getId());
         User locked = userRepository.findByIdForUpdate(user.getId()).orElse(null);
         if (locked == null || locked.getDeletedAt() != null || !phone.equals(locked.getPhone())
                 || !otpService.consume(locked, OtpPurpose.DELETE_ACCOUNT, code)) {
             throw invalidCode();
         }
-        accountDeletionService.deleteAccountByVerifiedRecovery(locked.getId());
+        accountDeletionService.deleteAccountByVerifiedRecovery(locked.getId(), activeAdmins);
     }
 
     @Transactional
@@ -123,6 +145,9 @@ public class AccountRecoveryService {
             throw invalidCode();
         }
         revocationFence.holdWriteUntilTransactionCompletion(user.getId());
+        if (entityManager != null) {
+            entityManager.detach(user);
+        }
         User locked = userRepository.findByIdForUpdate(user.getId()).orElse(null);
         if (locked == null || locked.getDeletedAt() != null || !subject.stillOwnedBy(locked)
                 || !otpService.consume(locked, OtpPurpose.RESET_PASSWORD, code)) {

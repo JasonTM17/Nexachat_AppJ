@@ -165,6 +165,13 @@ class EmailSignupFlowTest extends SecurityITBase {
 
         mockMvc.perform(delete("/api/v1/users/me/phone")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + token))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("WRONG_PASSWORD"));
+
+        mockMvc.perform(delete("/api/v1/users/me/phone")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token)
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("password", PASSWORD))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.phone").doesNotExist());
     }

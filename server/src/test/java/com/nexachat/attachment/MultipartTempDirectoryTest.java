@@ -6,6 +6,8 @@ import org.junit.jupiter.api.io.TempDir;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.nio.file.attribute.FileTime;
+import java.time.Instant;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
@@ -83,5 +85,30 @@ class MultipartTempDirectoryTest {
         try (var entries = Files.list(scratch)) {
             assertThat(entries.toList()).hasSize(1);
         }
+    }
+
+    @Test
+    void prepareSweepsStaleFeedUploadSpoolsAndKeepsFreshOrUnrelatedFiles() throws IOException {
+        Path scratch = tempDir.resolve("spool-sweep");
+        Files.createDirectories(scratch);
+        Instant now = Instant.parse("2026-12-07T12:00:00Z");
+
+        Path staleSpool = Files.createTempFile(scratch, MultipartTempDirectory.UPLOAD_SPOOL_PREFIX,
+                MultipartTempDirectory.UPLOAD_SPOOL_SUFFIX);
+        Path freshSpool = Files.createTempFile(scratch, MultipartTempDirectory.UPLOAD_SPOOL_PREFIX,
+                MultipartTempDirectory.UPLOAD_SPOOL_SUFFIX);
+        Path unrelatedOldFile = Files.writeString(scratch.resolve("keep-me.tmp"), "keep");
+
+        Instant staleTime = now.minus(MultipartTempDirectory.STALE_SPOOL_MAX_AGE).minusSeconds(10);
+        Instant freshTime = now.minus(MultipartTempDirectory.STALE_SPOOL_MAX_AGE).plusSeconds(10);
+        Files.setLastModifiedTime(staleSpool, FileTime.from(staleTime));
+        Files.setLastModifiedTime(unrelatedOldFile, FileTime.from(staleTime));
+        Files.setLastModifiedTime(freshSpool, FileTime.from(freshTime));
+
+        MultipartTempDirectory.prepare(scratch.toString(), now);
+
+        assertThat(Files.exists(staleSpool)).isFalse();
+        assertThat(Files.exists(freshSpool)).isTrue();
+        assertThat(Files.exists(unrelatedOldFile)).isTrue();
     }
 }

@@ -457,6 +457,32 @@ class RetentionJobsIT {
     }
 
     @Test
+    void unboundAttachmentClaimedBeforePerRowLockIsNotDeleted() throws Exception {
+        String first = insertAttachment(null, "now() - interval '42 days'");
+        String second = insertAttachment(null, "now() - interval '41 days'");
+        UUID liveMessageId = insertMessage("Live message claiming attachment", null);
+        doAnswer(invocation -> {
+            String key = invocation.getArgument(0);
+            if (key.equals(first)) {
+                jdbcTemplate.update("UPDATE message_attachments SET message_id = ? WHERE storage_key = ?",
+                        liveMessageId, second);
+            }
+            return invocation.callRealMethod();
+        }).when(storageService).deleteIfExists(anyString());
+
+        RetentionJobRunner.JobRunResult result = retentionJobRunner.runNow(
+                RetentionJobRunner.Job.ATTACHMENTS, false);
+
+        assertThat(result.errors()).isZero();
+        assertThat(result.rowsAffected()).isEqualTo(1);
+        assertThat(attachmentExists(first)).isFalse();
+        assertThat(Files.exists(storagePath(first))).isFalse();
+        assertThat(attachmentExists(second)).isTrue();
+        assertThat(Files.exists(storagePath(second))).isTrue();
+        verify(storageService, times(0)).deleteIfExists(second);
+    }
+
+    @Test
     void failedPartOfAttachmentBatchResumesWithoutDeletingCompletedObjectTwice() throws Exception {
         String first = insertAttachment(null, "now() - interval '42 days'");
         String second = insertAttachment(null, "now() - interval '41 days'");

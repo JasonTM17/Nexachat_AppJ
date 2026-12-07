@@ -49,7 +49,7 @@ class FeedServiceTest {
     void createFailsWhenTheImageWasClaimedByAnotherPostInBetween() {
         UUID authorId = UUID.randomUUID();
         UUID imageId = UUID.randomUUID();
-        when(store.findImage(imageId)).thenReturn(Optional.of(new FeedStore.ImageRow(
+        when(store.findImageForUpdate(imageId)).thenReturn(Optional.of(new FeedStore.ImageRow(
                 imageId, authorId, "key", "image/png", 4L, 16, 16, null)));
         when(store.insertPost(any(), any(), any(), any(), any(), any())).thenReturn(1);
         // A concurrent create bound the image after the bound-state check.
@@ -65,7 +65,7 @@ class FeedServiceTest {
     void createFailsWithVideoMessageWhenVideoWasAlreadyBoundOrClaimedInBetween() {
         UUID authorId = UUID.randomUUID();
         UUID videoId = UUID.randomUUID();
-        when(store.findImage(videoId)).thenReturn(Optional.of(new FeedStore.ImageRow(
+        when(store.findImageForUpdate(videoId)).thenReturn(Optional.of(new FeedStore.ImageRow(
                 videoId, authorId, "feed/v.mp4", FeedImageService.VIDEO_MIME,
                 1024L, null, null, NOW.minusSeconds(30))));
         when(store.findOwnPostByClientId(eq(authorId), any())).thenReturn(Optional.empty());
@@ -76,7 +76,7 @@ class FeedServiceTest {
                 .hasMessage("videoId is already attached to a post");
         verify(rateLimits, never()).consume(anyString(), any(Long.class), any(), anyString());
 
-        when(store.findImage(videoId)).thenReturn(Optional.of(new FeedStore.ImageRow(
+        when(store.findImageForUpdate(videoId)).thenReturn(Optional.of(new FeedStore.ImageRow(
                 videoId, authorId, "feed/v.mp4", FeedImageService.VIDEO_MIME,
                 1024L, null, null, null)));
         when(store.insertPost(any(), any(), any(), any(), any(), any())).thenReturn(1);
@@ -93,7 +93,7 @@ class FeedServiceTest {
         UUID authorId = UUID.randomUUID();
         UUID clientPostId = UUID.randomUUID();
         UUID imageId = UUID.randomUUID();
-        when(store.findImage(imageId)).thenReturn(Optional.of(new FeedStore.ImageRow(
+        when(store.findImageForUpdate(imageId)).thenReturn(Optional.of(new FeedStore.ImageRow(
                 imageId, authorId, "feed/img.png", "image/png", 10L, 16, 16, NOW.minusSeconds(60))));
         when(store.existsDeadPostByClientId(authorId, clientPostId)).thenReturn(true);
 

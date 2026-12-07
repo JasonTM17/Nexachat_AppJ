@@ -94,11 +94,12 @@ class ReactionServiceTest {
     private void memberMessage() {
         when(messageRepository.findConversationIdById(messageId))
                 .thenReturn(Optional.of(conversationId));
+        Message message = messageInConversation();
         when(messageRepository.findByIdForUpdate(messageId))
-                .thenReturn(Optional.of(messageInConversation()));
+                .thenReturn(Optional.of(message));
         when(conversationRepository.findByIdForUpdate(conversationId))
-                .thenReturn(Optional.of(messageInConversation().getConversation()));
-        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId))
+                .thenReturn(Optional.of(message.getConversation()));
+        when(memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt()))
                 .thenReturn(true);
     }
 
@@ -166,7 +167,7 @@ class ReactionServiceTest {
         when(messageRepository.findByIdForUpdate(messageId)).thenReturn(Optional.of(hidden));
         when(conversationRepository.findByIdForUpdate(conversationId))
                 .thenReturn(Optional.of(hidden.getConversation()));
-        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId))
+        when(memberRepository.existsAdmittedAt(conversationId, userId, hidden.getCreatedAt()))
                 .thenReturn(true);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
@@ -185,7 +186,7 @@ class ReactionServiceTest {
         when(messageRepository.findByIdForUpdate(messageId)).thenReturn(Optional.of(expired));
         when(conversationRepository.findByIdForUpdate(conversationId))
                 .thenReturn(Optional.of(expired.getConversation()));
-        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId))
+        when(memberRepository.existsAdmittedAt(conversationId, userId, expired.getCreatedAt()))
                 .thenReturn(true);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
@@ -198,13 +199,14 @@ class ReactionServiceTest {
 
     @Test
     void toggle_notMember_throwsNotMember() {
+        Message message = messageInConversation();
         when(messageRepository.findConversationIdById(messageId))
                 .thenReturn(Optional.of(conversationId));
         when(messageRepository.findByIdForUpdate(messageId))
-                .thenReturn(Optional.of(messageInConversation()));
+                .thenReturn(Optional.of(message));
         when(conversationRepository.findByIdForUpdate(conversationId))
-                .thenReturn(Optional.of(messageInConversation().getConversation()));
-        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId))
+                .thenReturn(Optional.of(message.getConversation()));
+        when(memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt()))
                 .thenReturn(false);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
@@ -213,6 +215,26 @@ class ReactionServiceTest {
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
         assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.FORBIDDEN.value());
         verify(reactionRepository, never()).deleteOne(any(), any(), any());
+    }
+
+    @Test
+    void toggle_preJoinGroupMessage_throwsNotMember() {
+        Message preJoin = messageInConversation();
+        when(messageRepository.findConversationIdById(messageId))
+                .thenReturn(Optional.of(conversationId));
+        when(messageRepository.findByIdForUpdate(messageId))
+                .thenReturn(Optional.of(preJoin));
+        when(conversationRepository.findByIdForUpdate(conversationId))
+                .thenReturn(Optional.of(preJoin.getConversation()));
+        when(memberRepository.existsAdmittedAt(conversationId, userId, preJoin.getCreatedAt()))
+                .thenReturn(false);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> reactionService.toggle(userId, messageId, new ReactRequest("👍")));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
+        verify(reactionRepository, never()).deleteOne(any(), any(), any());
+        verify(reactionRepository, never()).insertIgnoringConflict(any(), any(), any());
     }
 
     @Test

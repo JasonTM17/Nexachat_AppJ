@@ -78,6 +78,7 @@ public class DisappearingMessagesService {
     @Transactional
     public ConversationUpdatePayload setTimer(UUID userId, UUID conversationId,
                                               DisappearingRequest request) {
+        userRepository.lockForKeyShareSorted(List.of(userId));
         Conversation conversation = conversationRepository.findByIdForUpdate(conversationId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));

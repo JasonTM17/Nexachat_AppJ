@@ -65,9 +65,12 @@ public class RateLimitInterceptor implements HandlerInterceptor {
             new Rule(HttpMethod.POST, "password-reset-confirm", "/api/v1/auth/password-reset/confirm",
                     30, Duration.ofMinutes(5)),
             new Rule(HttpMethod.PUT, "link-phone", "/api/v1/users/me/phone", 30, Duration.ofMinutes(5)),
+            new Rule(HttpMethod.DELETE, "remove-phone", "/api/v1/users/me/phone", 30, Duration.ofMinutes(5)),
             new Rule(HttpMethod.PUT, "recovery-email-request", "/api/v1/users/me/email",
                     30, Duration.ofMinutes(5)),
             new Rule(HttpMethod.POST, "recovery-email-confirm", "/api/v1/users/me/email/verify",
+                    30, Duration.ofMinutes(5)),
+            new Rule(HttpMethod.DELETE, "recovery-email-remove", "/api/v1/users/me/email",
                     30, Duration.ofMinutes(5)),
             new Rule(HttpMethod.POST, "account-deletion-code", "/api/v1/users/me/deletion-code",
                     30, Duration.ofMinutes(5)));

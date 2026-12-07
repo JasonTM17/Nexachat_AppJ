@@ -7,6 +7,8 @@ import org.springframework.stereotype.Component;
 import java.io.IOException;
 import java.nio.file.Files;
 import java.nio.file.Path;
+import java.time.Duration;
+import java.time.Instant;
 
 /**
  * Prepares the servlet-container directory that receives multipart parts.
@@ -26,8 +28,12 @@ import java.nio.file.Path;
 @Component
 public class MultipartTempDirectory implements InitializingBean {
 
+    static final String UPLOAD_SPOOL_PREFIX = ".feed-image-";
+    static final String UPLOAD_SPOOL_SUFFIX = ".tmp";
+    static final Duration STALE_SPOOL_MAX_AGE = Duration.ofHours(2);
+
     private final String location;
-    private Path preparedLocation;
+    private volatile Path preparedLocation;
 
     public MultipartTempDirectory(
             @Value("${spring.servlet.multipart.location:}") String location) {
@@ -41,13 +47,16 @@ public class MultipartTempDirectory implements InitializingBean {
 
     /** Creates a private temporary file in the configured upload scratch directory. */
     public Path createUploadSpool() throws IOException {
-        return preparedLocation == null
-                ? Files.createTempFile(".feed-image-", ".tmp")
-                : Files.createTempFile(preparedLocation, ".feed-image-", ".tmp");
+        Path locationSnapshot = preparedLocation;
+        return locationSnapshot == null
+                ? Files.createTempFile(UPLOAD_SPOOL_PREFIX, UPLOAD_SPOOL_SUFFIX)
+                : Files.createTempFile(locationSnapshot, UPLOAD_SPOOL_PREFIX, UPLOAD_SPOOL_SUFFIX);
     }
 
     /**
-     * Creates {@code location} when configured and checks it with a real write.
+     * Creates {@code location} when configured, checks it with a real write,
+     * and sweeps any abandoned {@code .feed-image-*.tmp} spools past the stale
+     * age threshold.
      *
      * @return the normalized directory, or {@code null} when the container
      *         default is in use
@@ -56,6 +65,10 @@ public class MultipartTempDirectory implements InitializingBean {
      *                               create and delete a probe file there
      */
     static Path prepare(String location) {
+        return prepare(location, Instant.now());
+    }
+
+    static Path prepare(String location, Instant now) {
         if (location == null || location.isEmpty()) {
             return null;
         }
@@ -77,6 +90,30 @@ public class MultipartTempDirectory implements InitializingBean {
                     "spring.servlet.multipart.location (NEXACHAT_MULTIPART_TEMP_DIR) is not a "
                             + "writable directory: " + location, failure);
         }
+        sweepStaleSpools(directory, now.minus(STALE_SPOOL_MAX_AGE));
         return directory;
+    }
+
+    private static void sweepStaleSpools(Path directory, Instant cutoff) {
+        try (var entries = Files.list(directory)) {
+            entries.filter(Files::isRegularFile)
+                    .filter(MultipartTempDirectory::isFeedUploadSpoolFile)
+                    .forEach(candidate -> {
+                        try {
+                            if (Files.getLastModifiedTime(candidate).toInstant().isBefore(cutoff)) {
+                                Files.deleteIfExists(candidate);
+                            }
+                        } catch (IOException | RuntimeException ignored) {
+                            // Best-effort orphan cleanup; keep startup resilient.
+                        }
+                    });
+        } catch (IOException | RuntimeException ignored) {
+            // Best-effort orphan cleanup; directory writability was already verified.
+        }
+    }
+
+    private static boolean isFeedUploadSpoolFile(Path path) {
+        String name = path.getFileName().toString();
+        return name.startsWith(UPLOAD_SPOOL_PREFIX) && name.endsWith(UPLOAD_SPOOL_SUFFIX);
     }
 }

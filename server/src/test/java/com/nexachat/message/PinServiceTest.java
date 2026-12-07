@@ -111,6 +111,8 @@ class PinServiceTest {
                 .thenReturn(Optional.of(conversation));
         when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
                 .thenReturn(Optional.of(member(conversation, role)));
+        when(memberRepository.findCurrentRole(conversationId, userId))
+                .thenReturn(Optional.of(role));
     }
 
     private void groupConversationWith(ConversationMember.Role role) {
@@ -119,11 +121,16 @@ class PinServiceTest {
                 .thenReturn(Optional.of(conversation));
         when(memberRepository.findByConversation_IdAndUser_Id(conversationId, userId))
                 .thenReturn(Optional.of(member(conversation, role)));
+        when(memberRepository.findCurrentRole(conversationId, userId))
+                .thenReturn(Optional.of(role));
     }
 
     private void messageFound() {
+        Message message = messageIn(conversationId);
         when(messageRepository.findById(messageId))
-                .thenReturn(Optional.of(messageIn(conversationId)));
+                .thenReturn(Optional.of(message));
+        when(memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt()))
+                .thenReturn(true);
     }
 
     private PinRequest request() {
@@ -326,6 +333,52 @@ class PinServiceTest {
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
         verify(pinRepository, never()).deleteOne(any(), any());
         verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void pin_preJoinMessage_throwsNotMember() {
+        groupConversationWith(ConversationMember.Role.ADMIN);
+        Message oldMsg = messageIn(conversationId);
+        when(messageRepository.findById(messageId)).thenReturn(Optional.of(oldMsg));
+        when(memberRepository.existsAdmittedAt(conversationId, userId, oldMsg.getCreatedAt()))
+                .thenReturn(false);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> pinService.pin(userId, conversationId, request()));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
+        verify(pinRepository, never()).insertIgnoringConflict(any(), any(), any());
+    }
+
+    @Test
+    void pin_reclaimsExpiredPinsBeforeLimitCheck() {
+        directConversationWith(ConversationMember.Role.MEMBER);
+        messageFound();
+        when(pinRepository.existsByConversation_IdAndMessage_Id(conversationId, messageId))
+                .thenReturn(false);
+        when(pinRepository.countByConversation_Id(conversationId)).thenReturn(2L);
+        when(pinRepository.insertIgnoringConflict(conversationId, messageId, userId)).thenReturn(1);
+
+        pinService.pin(userId, conversationId, request());
+
+        verify(pinRepository).deleteExpiredForConversation(org.mockito.ArgumentMatchers.eq(conversationId), any());
+        verify(pinRepository).insertIgnoringConflict(conversationId, messageId, userId);
+    }
+
+    @Test
+    void unpin_expiredDisappearingMessage_succeeds() {
+        directConversationWith(ConversationMember.Role.MEMBER);
+        Message expired = messageIn(conversationId);
+        expired.setExpiresAt(Instant.now().minusSeconds(60));
+        when(messageRepository.findById(messageId)).thenReturn(Optional.of(expired));
+        when(memberRepository.existsAdmittedAt(conversationId, userId, expired.getCreatedAt()))
+                .thenReturn(true);
+        when(pinRepository.deleteOne(conversationId, messageId)).thenReturn(1);
+
+        pinService.unpin(userId, conversationId, messageId);
+
+        verify(pinRepository).deleteOne(conversationId, messageId);
+        verify(eventPublisher).publishEvent(any(PinUpdatedEvent.class));
     }
 
     // -------------------------------------------------------------- listPins

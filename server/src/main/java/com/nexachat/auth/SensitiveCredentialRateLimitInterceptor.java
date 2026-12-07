@@ -17,8 +17,9 @@ import java.util.Map;
 
 /**
  * Per-user rate limit on credential-confirming writes: PATCH
- * {@code /api/v1/auth/password} and DELETE {@code /api/v1/users/me}. A single
- * budget stops brute-forcing either surface in isolation.
+ * {@code /api/v1/auth/password}, DELETE {@code /api/v1/users/me},
+ * PUT/DELETE {@code /api/v1/users/me/phone}, and DELETE {@code /api/v1/users/me/email}.
+ * A single budget stops brute-forcing any surface in isolation.
  */
 @Component
 public class SensitiveCredentialRateLimitInterceptor implements HandlerInterceptor {
@@ -38,11 +39,16 @@ public class SensitiveCredentialRateLimitInterceptor implements HandlerIntercept
                              @NonNull HttpServletResponse response,
                              @NonNull Object handler) {
         String uri = request.getRequestURI();
-        boolean passwordChange = HttpMethod.PATCH.matches(request.getMethod())
+        String method = request.getMethod();
+        boolean passwordChange = HttpMethod.PATCH.matches(method)
                 && "/api/v1/auth/password".equals(uri);
-        boolean accountDeletion = HttpMethod.DELETE.matches(request.getMethod())
+        boolean accountDeletion = HttpMethod.DELETE.matches(method)
                 && "/api/v1/users/me".equals(uri);
-        if (!passwordChange && !accountDeletion) {
+        boolean phoneMutation = (HttpMethod.PUT.matches(method) || HttpMethod.DELETE.matches(method))
+                && "/api/v1/users/me/phone".equals(uri);
+        boolean emailRemoval = HttpMethod.DELETE.matches(method)
+                && "/api/v1/users/me/email".equals(uri);
+        if (!passwordChange && !accountDeletion && !phoneMutation && !emailRemoval) {
             return true;
         }
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();

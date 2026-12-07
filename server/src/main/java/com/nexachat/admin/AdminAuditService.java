@@ -11,6 +11,8 @@ import org.springframework.transaction.annotation.Transactional;
 import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -119,11 +121,11 @@ public class AdminAuditService {
         }
         if (from != null) {
             where.append(" AND created_at >= ?");
-            params.add(from);
+            params.add(OffsetDateTime.ofInstant(from, ZoneOffset.UTC));
         }
         if (to != null) {
             where.append(" AND created_at <= ?");
-            params.add(to);
+            params.add(OffsetDateTime.ofInstant(to, ZoneOffset.UTC));
         }
         Long total = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM admin_audit_log" + where, Long.class, params.toArray());

@@ -69,7 +69,12 @@ public class AdminSystemController {
     private ServiceStatus flywayStatus() {
         try {
             Map<String, Object> row = jdbcTemplate.queryForMap("""
-                    SELECT count(*) AS applied, max(version) AS latest
+                    SELECT count(*) AS applied,
+                           (SELECT version
+                            FROM flyway_schema_history
+                            WHERE success AND version IS NOT NULL
+                            ORDER BY installed_rank DESC
+                            LIMIT 1) AS latest
                     FROM flyway_schema_history WHERE success
                     """);
             return new ServiceStatus("flyway", "UP",

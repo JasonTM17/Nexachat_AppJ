@@ -176,9 +176,15 @@ public class AlertService {
                     "A dismissal reason is required");
         }
         int dismissed = alertRepository.bulkDismiss(ids, actorId);
+        List<String> idStrings = ids.stream().map(UUID::toString).toList();
+        // Keep target_id well under PostgreSQL's 2704-byte B-tree index limit while
+        // preserving exact ids in JSONB detail (and single/small batches in target_id).
+        String auditTargetId = idStrings.size() <= 50
+                ? String.join(",", idStrings)
+                : "bulk:" + idStrings.size() + ":" + idStrings.get(0);
         auditService.record(actorId, actorRole, "ALERT_BULK_DISMISS", "alert",
-                ids.stream().map(UUID::toString).collect(Collectors.joining(",")),
-                reason.trim(), Map.of("dismissed", dismissed), ip);
+                auditTargetId,
+                reason.trim(), Map.of("dismissed", dismissed, "alertIds", idStrings), ip);
         return dismissed;
     }
 
@@ -226,27 +232,39 @@ public class AlertService {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                     "Too many reveal requests — try again later");
         }
+        int radius = Math.max(0, properties.alerts().revealContextRadius());
         List<RevealedMessage> messages = jdbcTemplate.query("""
-                        SELECT id, seq, sender_id, content, created_at
-                        FROM messages
-                        WHERE conversation_id = ? AND seq BETWEEN ? AND ?
-                          AND deleted_at IS NULL AND type = 'TEXT'
-                          AND (expires_at IS NULL OR expires_at > now())
-                          AND encryption IS NULL AND content IS NOT NULL
-                          AND sender_id NOT IN (
-                              SELECT user_id FROM conversation_ai_opt_outs
-                              WHERE conversation_id = ?)
-                        ORDER BY seq LIMIT ?
+                        SELECT id, seq, sender_id, content, created_at FROM (
+                            (SELECT id, seq, sender_id, content, created_at
+                             FROM messages
+                             WHERE conversation_id = ? AND seq <= ?
+                               AND deleted_at IS NULL AND type = 'TEXT'
+                               AND (expires_at IS NULL OR expires_at > now())
+                               AND encryption IS NULL AND content IS NOT NULL
+                               AND sender_id NOT IN (
+                                   SELECT user_id FROM conversation_ai_opt_outs
+                                   WHERE conversation_id = ?)
+                             ORDER BY seq DESC LIMIT ?)
+                            UNION ALL
+                            (SELECT id, seq, sender_id, content, created_at
+                             FROM messages
+                             WHERE conversation_id = ? AND seq > ?
+                               AND deleted_at IS NULL AND type = 'TEXT'
+                               AND (expires_at IS NULL OR expires_at > now())
+                               AND encryption IS NULL AND content IS NOT NULL
+                               AND sender_id NOT IN (
+                                   SELECT user_id FROM conversation_ai_opt_outs
+                                   WHERE conversation_id = ?)
+                             ORDER BY seq ASC LIMIT ?)
+                        ) window_msgs
+                        ORDER BY seq ASC
                         """,
                 (rs, rowNum) -> new RevealedMessage(
                         rs.getObject("id", UUID.class), rs.getLong("seq"),
                         rs.getObject("sender_id", UUID.class), rs.getString("content"),
                         timestamp(rs, "created_at")),
-                row.conversationId(),
-                Math.max(0, row.messageSeq() - properties.alerts().revealContextRadius()),
-                row.messageSeq() + properties.alerts().revealContextRadius(),
-                row.conversationId(),
-                properties.alerts().revealContextRadius() * 2 + 1);
+                row.conversationId(), row.messageSeq(), row.conversationId(), radius + 1,
+                row.conversationId(), row.messageSeq(), row.conversationId(), radius);
         // REQUIRES_NEW: this method runs in a read-only transaction, and the
         // evidence of a successful reveal must survive regardless.
         auditService.recordAttempt(actorId, actorRole, "ALERT_REVEAL", "alert",

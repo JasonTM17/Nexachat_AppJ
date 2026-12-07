@@ -17,6 +17,8 @@ import java.sql.ResultSet;
 import java.sql.SQLException;
 import java.sql.Timestamp;
 import java.time.Instant;
+import java.time.OffsetDateTime;
+import java.time.ZoneOffset;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
@@ -121,11 +123,11 @@ public class AdminUserService {
         }
         if (createdFrom != null) {
             where.append(" AND created_at >= ?");
-            params.add(createdFrom);
+            params.add(OffsetDateTime.ofInstant(createdFrom, ZoneOffset.UTC));
         }
         if (createdTo != null) {
             where.append(" AND created_at <= ?");
-            params.add(createdTo);
+            params.add(OffsetDateTime.ofInstant(createdTo, ZoneOffset.UTC));
         }
         Long total = jdbcTemplate.queryForObject(
                 "SELECT count(*) FROM users" + where, Long.class, params.toArray());
@@ -187,21 +189,25 @@ public class AdminUserService {
     @Transactional
     public void suspend(UUID targetId, String reason, UUID actorId, User.Role actorRole, String ip) {
         requireReason(reason);
+        requireNonSelfIds(targetId, actorId);
         revocationFence.holdWriteUntilTransactionCompletion(targetId);
         // Lock the admin set only when the target can actually be an admin —
         // an unlocked pre-read sizes the lock set so plain-account suspends
-        // never queue behind unrelated admin rows. The authoritative role is
-        // re-read under the target's row lock in requireActionableTarget.
-        int activeAdmins = isAdminTarget(targetId) ? lockedAdminCount() : -1;
-        User target = requireActionableTarget(targetId, actorId, actorRole);
+        // never queue behind unrelated admin rows. Both actor and target are
+        // included in the ORDER BY id lock set when lockedAdminCount runs, and
+        // authoritative state for both is verified under the lock.
+        int activeAdmins = isAdminTarget(targetId) ? lockedAdminCount(actorId, targetId) : -1;
+        ActionContext ctx = requireActionableTarget(targetId, actorId);
+        User actor = ctx.actor();
+        User target = ctx.target();
         // The final administrator cannot lose their account — demotion has the
         // same guard, and suspension is the operational equivalent. When the
         // pre-read was stale (role became ADMIN between read and lock,
         // activeAdmins stays -1) the guard fails closed: the admin set was
         // never locked, so no count it yields can be trusted.
         if (target.getRole() == User.Role.ADMIN
-                && activeAdmins <= 1) {
-            denyAudit(actorId, actorRole, "USER_SUSPEND", targetId, reason, ip, "last-admin");
+                && (activeAdmins < 0 || (!target.isSuspended() && activeAdmins <= 1))) {
+            denyAudit(actorId, actor.getRole(), "USER_SUSPEND", targetId, reason, ip, "last-admin");
             throw ApiException.of(ApiErrorCode.LAST_ADMIN, "Cannot suspend the last admin");
         }
         if (!target.isSuspended()) {
@@ -213,31 +219,34 @@ public class AdminUserService {
             target.suspend(target.getSuspendedAt(), reason.trim(), actorId);
             userRepository.save(target);
         }
-        auditService.record(actorId, actorRole, "USER_SUSPEND", "user", targetId.toString(),
+        auditService.record(actorId, actor.getRole(), "USER_SUSPEND", "user", targetId.toString(),
                 reason.trim(), Map.of("phone", maskPhone(target)), ip);
     }
 
     @Transactional
     public void unsuspend(UUID targetId, String reason, UUID actorId, User.Role actorRole, String ip) {
-        User target = requireActionableTarget(targetId, actorId, actorRole);
+        ActionContext ctx = requireActionableTarget(targetId, actorId);
+        User target = ctx.target();
         if (target.isSuspended()) {
             target.unsuspend();
             userRepository.save(target);
             // Tokens stay valid; only the cached validity snapshot is stale.
             eventPublisher.publishEvent(new AccessTokenValidityChangedEvent(targetId));
         }
-        auditService.record(actorId, actorRole, "USER_UNSUSPEND", "user", targetId.toString(),
+        auditService.record(actorId, ctx.actor().getRole(), "USER_UNSUSPEND", "user", targetId.toString(),
                 reason == null ? null : reason.trim(), Map.of("phone", maskPhone(target)), ip);
     }
 
     /** Force-logout: every refresh token revoked plus the access-token cutoff. */
     @Transactional
     public void revokeSessions(UUID targetId, String reason, UUID actorId, User.Role actorRole, String ip) {
+        requireNonSelfIds(targetId, actorId);
         revocationFence.holdWriteUntilTransactionCompletion(targetId);
-        User target = requireActionableTarget(targetId, actorId, actorRole);
+        ActionContext ctx = requireActionableTarget(targetId, actorId);
+        User target = ctx.target();
         tokenService.revokeAllForUser(targetId);
         accessTokenRevocationService.revoke(targetId);
-        auditService.record(actorId, actorRole, "USER_REVOKE_SESSIONS", "user", targetId.toString(),
+        auditService.record(actorId, ctx.actor().getRole(), "USER_REVOKE_SESSIONS", "user", targetId.toString(),
                 reason == null ? null : reason.trim(), Map.of("phone", maskPhone(target)), ip);
     }
 
@@ -253,6 +262,12 @@ public class AdminUserService {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Admin role required");
         }
         requireReason(reason);
+        if (actorId == null) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
+        if (targetId == null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
         if (targetId.equals(actorId)) {
             denyAudit(actorId, actorRole, "USER_CHANGE_ROLE", targetId, reason, ip,
                     "self-role-change");
@@ -261,24 +276,35 @@ public class AdminUserService {
         revocationFence.holdWriteUntilTransactionCompletion(targetId);
         // Only a demotion can hit the last-admin invariant, and only an ADMIN
         // target needs the set locked first — the same unlocked pre-read and
-        // under-lock re-validation as suspend.
+        // under-lock re-validation as suspend. Including actorId and targetId
+        // in lockedAdminCount keeps every lock acquisition in canonical id order.
         int activeAdmins = newRole != User.Role.ADMIN && isAdminTarget(targetId)
-                ? lockedAdminCount() : -1;
-        User target = userRepository.findByIdForUpdate(targetId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-        if (target.getDeletedAt() != null) {
+                ? lockedAdminCount(actorId, targetId) : -1;
+        ActionContext ctx = lockActorAndTarget(actorId, targetId);
+        User actor = ctx.actor();
+        if (actor == null) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Actor account is not active");
+        }
+        if (actor.isSuspended()) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Account is suspended");
+        }
+        if (actor.getRole() != User.Role.ADMIN) {
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Admin role required");
+        }
+        User target = ctx.target();
+        if (target == null || target.getDeletedAt() != null) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
         if (target.getRole() == User.Role.ADMIN && newRole != User.Role.ADMIN
-                && activeAdmins <= 1) {
-            denyAudit(actorId, actorRole, "USER_CHANGE_ROLE", targetId, reason, ip, "last-admin");
+                && (activeAdmins < 0 || (!target.isSuspended() && activeAdmins <= 1))) {
+            denyAudit(actorId, actor.getRole(), "USER_CHANGE_ROLE", targetId, reason, ip, "last-admin");
             throw ApiException.of(ApiErrorCode.LAST_ADMIN, "Cannot demote the last admin");
         }
         target.changeRole(newRole);
         userRepository.save(target);
         tokenService.revokeAllForUser(targetId);
         accessTokenRevocationService.revoke(targetId);
-        auditService.record(actorId, actorRole, "USER_CHANGE_ROLE", "user", targetId.toString(),
+        auditService.record(actorId, actor.getRole(), "USER_CHANGE_ROLE", "user", targetId.toString(),
                 reason.trim(), Map.of("newRole", newRole.name(), "phone", maskPhone(target)), ip);
     }
 
@@ -290,14 +316,29 @@ public class AdminUserService {
     }
 
     /**
-     * Counts active admins while holding a row lock on all of them, so two
-     * concurrent suspend/demote actions on different admins serialize and the
-     * last-admin invariant cannot be bypassed.
+     * Counts active (non-suspended) admins while holding a row lock on all
+     * non-deleted admin rows (plus {@code actorId} and {@code targetId}) in
+     * canonical {@code id} order, so concurrent suspend/demote/delete actions
+     * serialize without AB-BA deadlocks and the last-active-admin invariant
+     * cannot be bypassed.
      */
-    private int lockedAdminCount() {
-        return jdbcTemplate.queryForList(
-                "SELECT id FROM users WHERE role = 'ADMIN' AND deleted_at IS NULL ORDER BY id FOR UPDATE",
-                UUID.class).size();
+    private int lockedAdminCount(UUID actorId, UUID targetId) {
+        List<Boolean> activeAdminFlags = jdbcTemplate.query("""
+                        SELECT (role = 'ADMIN' AND suspended_at IS NULL) AS active_admin
+                        FROM users
+                        WHERE deleted_at IS NULL AND (role = 'ADMIN' OR id IN (?, ?))
+                        ORDER BY id
+                        FOR UPDATE
+                        """,
+                (rs, rowNum) -> rs.getBoolean("active_admin"),
+                actorId, targetId);
+        int active = 0;
+        for (Boolean activeAdmin : activeAdminFlags) {
+            if (Boolean.TRUE.equals(activeAdmin)) {
+                active++;
+            }
+        }
+        return active;
     }
 
     /** Staff warning notice shown to the user; optionally bound to an alert. */
@@ -305,7 +346,7 @@ public class AdminUserService {
     public NoticeResult warnUser(UUID targetId, UUID alertId, String reason,
                                  UUID actorId, User.Role actorRole, String ip) {
         requireReason(reason);
-        requireActionableTarget(targetId, actorId, actorRole);
+        ActionContext ctx = requireActionableTarget(targetId, actorId);
         // The cited alert must be the target's own: a warning notice bound to
         // an alert raised on someone else's message would mislink evidence.
         if (alertId != null && !Boolean.TRUE.equals(jdbcTemplate.queryForObject(
@@ -319,27 +360,68 @@ public class AdminUserService {
                 VALUES (?, ?, 'WARNING', ?, ?) RETURNING id
                 """, UUID.class, targetId, alertId, body.length() > 1000
                 ? body.substring(0, 1000) : body, actorId);
-        auditService.record(actorId, actorRole, "USER_WARN", "user", targetId.toString(),
+        auditService.record(actorId, ctx.actor().getRole(), "USER_WARN", "user", targetId.toString(),
                 reason.trim(), Map.of("noticeId", String.valueOf(noticeId),
                         "alertId", alertId == null ? "" : alertId.toString()), ip);
         return new NoticeResult(noticeId, "WARNING", body, Instant.now());
     }
 
-    private User requireActionableTarget(UUID targetId, UUID actorId, User.Role actorRole) {
+    private record ActionContext(User actor, User target) {
+    }
+
+    private static void requireNonSelfIds(UUID targetId, UUID actorId) {
+        if (actorId == null) {
+            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
+        }
+        if (targetId == null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
         if (targetId.equals(actorId)) {
             throw ApiException.of(ApiErrorCode.FORBIDDEN, "You cannot perform this action on yourself");
         }
-        User target = userRepository.findByIdForUpdate(targetId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-        if (target.getDeletedAt() != null) {
+    }
+
+    private ActionContext requireActionableTarget(UUID targetId, UUID actorId) {
+        requireNonSelfIds(targetId, actorId);
+        ActionContext ctx = lockActorAndTarget(actorId, targetId);
+        User actor = ctx.actor();
+        if (actor == null) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Actor account is not active");
+        }
+        if (actor.isSuspended()) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Account is suspended");
+        }
+        if (actor.getRole() != User.Role.ADMIN && actor.getRole() != User.Role.MODERATOR) {
+            throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Staff role required");
+        }
+        User target = ctx.target();
+        if (target == null || target.getDeletedAt() != null) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
         // A moderator's reach stops at plain accounts: staff accounts always
         // require an ADMIN actor, otherwise a moderator could silence an admin.
-        if (actorRole == User.Role.MODERATOR && target.getRole() != User.Role.USER) {
+        if (actor.getRole() == User.Role.MODERATOR && target.getRole() != User.Role.USER) {
             throw ApiException.of(ApiErrorCode.NOT_ADMIN, "Admin role required for staff accounts");
         }
-        return target;
+        return ctx;
+    }
+
+    private ActionContext lockActorAndTarget(UUID actorId, UUID targetId) {
+        List<UUID> ids = actorId.compareTo(targetId) < 0
+                ? List.of(actorId, targetId)
+                : (actorId.equals(targetId) ? List.of(actorId) : List.of(targetId, actorId));
+        List<User> locked = userRepository.findActiveUsersByIdsForUpdate(ids);
+        User actor = null;
+        User target = null;
+        for (User user : locked) {
+            if (user.getId().equals(actorId)) {
+                actor = user;
+            }
+            if (user.getId().equals(targetId)) {
+                target = user;
+            }
+        }
+        return new ActionContext(actor, target);
     }
 
     private void denyAudit(UUID actorId, User.Role actorRole, String action, UUID targetId,

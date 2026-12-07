@@ -1,6 +1,7 @@
 package com.nexachat.auth;
 
 import com.nexachat.recovery.OtpPurpose;
+import com.nexachat.ws.StompRevocationFence;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
@@ -17,12 +18,14 @@ import org.awaitility.Awaitility;
 import java.sql.Timestamp;
 import java.time.Duration;
 import java.time.Instant;
+import java.util.Arrays;
 import java.util.Map;
 import java.util.concurrent.CountDownLatch;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.concurrent.Future;
 import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicReference;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.delete;
@@ -43,6 +46,9 @@ class AccountRecoverySecurityTest extends SecurityITBase {
 
     @Autowired
     private JdbcTemplate jdbcTemplate;
+
+    @Autowired
+    private StompRevocationFence revocationFence;
 
     @DynamicPropertySource
     static void recoveryMailTestProperties(DynamicPropertyRegistry registry) {
@@ -99,6 +105,13 @@ class AccountRecoverySecurityTest extends SecurityITBase {
 
         mockMvc.perform(delete("/api/v1/users/me/email")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.accessToken()))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("WRONG_PASSWORD"));
+
+        mockMvc.perform(delete("/api/v1/users/me/email")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("password", "secret123"))))
                 .andExpect(status().isNoContent());
         mockMvc.perform(get("/api/v1/users/me")
                         .header(HttpHeaders.AUTHORIZATION, "Bearer " + owner.accessToken()))
@@ -632,6 +645,117 @@ class AccountRecoverySecurityTest extends SecurityITBase {
                 .andExpect(status().isUnauthorized());
         postJson("/api/v1/auth/login", Map.of("phone", "+84905552009", "password", "new-secret123"))
                 .andExpect(status().isOk());
+    }
+
+    @Test
+    void confirmPasswordResetSeesCommittedPhoneUnlinkBeforeRowLock() throws Exception {
+        String phone = "+84905552930";
+        Registered user = registerWithVerifiedEmail(phone, "detach-reset@example.com");
+        requestPasswordReset(phone);
+        AccountRecoveryFlowTest.SentOtp reset = mailSender.take();
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        AtomicReference<Thread> workerThread = new AtomicReference<>();
+        try (StompRevocationFence.ReadLease lease = revocationFence.acquireRead(user.userId())) {
+            Future<Integer> responseStatus = executor.submit(() -> {
+                workerThread.set(Thread.currentThread());
+                return confirmPasswordReset(phone, reset.code(), "new-secret123")
+                        .andReturn().getResponse().getStatus();
+            });
+            Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> {
+                Thread thread = workerThread.get();
+                return thread != null
+                        && thread.getState() == Thread.State.WAITING
+                        && Arrays.stream(thread.getStackTrace())
+                                .anyMatch(frame -> frame.getClassName().equals(StompRevocationFence.class.getName()));
+            });
+
+            // Initial lookup already cached the User entity in the worker's L1 cache;
+            // unlink the phone before releasing the fence so detach + findByIdForUpdate
+            // must observe the committed row state.
+            jdbcTemplate.update("UPDATE users SET phone = NULL WHERE id = ?", user.userId());
+            lease.close();
+
+            assertThat(responseStatus.get(10, TimeUnit.SECONDS)).isEqualTo(400);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT count(*) FROM email_otps
+                WHERE user_id = ? AND purpose = 'RESET_PASSWORD' AND consumed_at IS NULL
+                """, Integer.class, user.userId())).isEqualTo(1);
+        postJson("/api/v1/auth/login", Map.of("identifier", "detach-reset@example.com", "password", "secret123"))
+                .andExpect(status().isOk());
+        postJson("/api/v1/auth/login", Map.of("identifier", "detach-reset@example.com", "password", "new-secret123"))
+                .andExpect(status().isUnauthorized());
+    }
+
+    @Test
+    void confirmAccountDeletionSeesCommittedMutationBeforeRowLock() throws Exception {
+        String phone = "+84905552931";
+        Registered user = registerWithVerifiedEmail(phone, "detach-delete@example.com");
+        requestCode(phone);
+        AccountRecoveryFlowTest.SentOtp deletion = mailSender.take();
+
+        ExecutorService executor = Executors.newSingleThreadExecutor();
+        AtomicReference<Thread> workerThread = new AtomicReference<>();
+        try (StompRevocationFence.ReadLease lease = revocationFence.acquireRead(user.userId())) {
+            Future<Integer> responseStatus = executor.submit(() -> {
+                workerThread.set(Thread.currentThread());
+                return confirmDeletion(phone, deletion.code())
+                        .andReturn().getResponse().getStatus();
+            });
+            Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> {
+                Thread thread = workerThread.get();
+                return thread != null
+                        && thread.getState() == Thread.State.WAITING
+                        && Arrays.stream(thread.getStackTrace())
+                                .anyMatch(frame -> frame.getClassName().equals(StompRevocationFence.class.getName()));
+            });
+
+            // Unlink the phone after initial lookup and before detach + findByIdForUpdate.
+            jdbcTemplate.update("UPDATE users SET phone = NULL WHERE id = ?", user.userId());
+            lease.close();
+
+            assertThat(responseStatus.get(10, TimeUnit.SECONDS)).isEqualTo(400);
+        } finally {
+            executor.shutdownNow();
+        }
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT deleted_at IS NULL FROM users WHERE id = ?", Boolean.class, user.userId()))
+                .isTrue();
+
+        // Restore phone and also prove concurrent sole-admin promotion is observed under lock.
+        jdbcTemplate.update("UPDATE users SET phone = ? WHERE id = ?", phone, user.userId());
+        ExecutorService adminExecutor = Executors.newSingleThreadExecutor();
+        AtomicReference<Thread> adminWorkerThread = new AtomicReference<>();
+        try (StompRevocationFence.ReadLease lease = revocationFence.acquireRead(user.userId())) {
+            Future<Integer> responseStatus = adminExecutor.submit(() -> {
+                adminWorkerThread.set(Thread.currentThread());
+                return confirmDeletion(phone, deletion.code())
+                        .andReturn().getResponse().getStatus();
+            });
+            Awaitility.await().atMost(Duration.ofSeconds(5)).until(() -> {
+                Thread thread = adminWorkerThread.get();
+                return thread != null
+                        && thread.getState() == Thread.State.WAITING
+                        && Arrays.stream(thread.getStackTrace())
+                                .anyMatch(frame -> frame.getClassName().equals(StompRevocationFence.class.getName()));
+            });
+
+            jdbcTemplate.update("UPDATE users SET role = 'ADMIN' WHERE id = ?", user.userId());
+            lease.close();
+
+            assertThat(responseStatus.get(10, TimeUnit.SECONDS)).isEqualTo(409);
+        } finally {
+            adminExecutor.shutdownNow();
+        }
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT deleted_at IS NULL FROM users WHERE id = ?", Boolean.class, user.userId()))
+                .isTrue();
     }
 
     private Registered registerWithVerifiedEmail(String phone, String email)

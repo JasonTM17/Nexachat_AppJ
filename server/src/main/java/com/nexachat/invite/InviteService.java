@@ -253,6 +253,10 @@ public class InviteService {
             throw ApiException.of(ApiErrorCode.NOT_FOUND, "Invite link not found or inactive");
         }
 
+        if (callerId != null && blockRepository.existsBetweenEitherDirection(callerId, link.getCreatedBy().getId())) {
+            throw ApiException.of(ApiErrorCode.NOT_FOUND, "Invite link not found or inactive");
+        }
+
         Conversation conversation = link.getConversation();
         if (conversation.getType() != Conversation.Type.GROUP) {
             throw ApiException.of(ApiErrorCode.NOT_A_GROUP, "Not a group conversation");

@@ -178,6 +178,17 @@ class RagSourceVisibilityIT extends FeatureItSupport {
                 () -> assertThat(cache.findCandidates(conversationId, EMBEDDING_MODEL)).isEmpty());
     }
 
+    @Test
+    void messagesAroundSeqFindsNeighborsAcrossLargeGlobalSeqGaps() {
+        UUID prevId = addText(recipient, 100, "Before gap", false);
+        UUID centerId = addText(recipient, 500, "Center gap", false);
+        UUID nextId = addText(recipient, 900, "After gap", false);
+
+        assertThat(index.messagesAroundSeq(conversationId, 500, 1, Instant.EPOCH))
+                .extracting(RagMessage::id)
+                .containsExactly(prevId, centerId, nextId);
+    }
+
     private UUID addText(User author, long seq, String content, boolean senderOnly) {
         UUID id = UUID.randomUUID();
         jdbcTemplate.update("""
