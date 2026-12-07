@@ -50,6 +50,7 @@ import java.time.ZoneOffset;
 import java.util.*;
 import java.util.concurrent.*;
 
+import static com.nexachat.testutil.MessageProjectionFixture.projection;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.*;
 import static org.mockito.Mockito.*;
@@ -333,7 +334,8 @@ public class BackendM1Iteration2RegressionTest {
                 deletedChanges.add(new DeletionChangeFixture(deletedId, since));
             }
 
-            when(messageRepository.findSyncEditedRowsSince(eq(userId), eq(cId), eq(10L), eq(since))).thenReturn(manyEdited);
+            when(messageRepository.findSyncEditedRowsPage(eq(userId), eq(cId), eq(10L), eq(since), eq(50)))
+                    .thenReturn(manyEdited.stream().map(row -> projection(row)).toList());
             when(messageRepository.findSyncDeletedChangesPage(eq(userId), eq(cId), eq(10L), eq(since), eq(50))).thenReturn(deletedChanges);
             when(messageRepository.findMaxSeqByConversationId(cId)).thenReturn(10L);
 
@@ -409,10 +411,12 @@ public class BackendM1Iteration2RegressionTest {
             when(messageRepository.findSyncRowsAfter(eq(userId), eq(conversationId), eq(lastSeq), any(Pageable.class)))
                     .thenReturn(List.of());
             when(messageRepository.findMaxSeqByConversationId(conversationId)).thenReturn(lastSeq);
-            when(messageRepository.findSyncEditedRowsSince(eq(userId), eq(conversationId), eq(lastSeq), any())).thenAnswer(invocation -> {
-                Instant since = invocation.getArgument(3);
-                return edits.stream().filter(row -> row.editedAt().isAfter(since)).toList();
-            });
+            when(messageRepository.findSyncEditedRowsPage(eq(userId), eq(conversationId), eq(lastSeq), any(), eq(50)))
+                    .thenAnswer(invocation -> {
+                        Instant since = invocation.getArgument(3);
+                        return edits.stream().filter(row -> row.editedAt().isAfter(since))
+                                .map(row -> projection(row)).toList();
+                    });
             when(messageRepository.findSyncDeletedChangesPage(eq(userId), eq(conversationId), eq(lastSeq), any(), eq(50)))
                     .thenAnswer(invocation -> {
                         Instant since = invocation.getArgument(3);
