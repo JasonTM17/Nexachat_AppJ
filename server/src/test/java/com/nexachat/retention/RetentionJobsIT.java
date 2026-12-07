@@ -1,8 +1,6 @@
 package com.nexachat.retention;
 
 import com.nexachat.testutil.ItPhoneRanges;
-import com.nexachat.common.error.ApiErrorCode;
-import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.GroupService;
 import com.nexachat.conversation.dto.PatchGroupRequest;
 import io.micrometer.core.instrument.MeterRegistry;
@@ -45,7 +43,6 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
-import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.reset;
@@ -426,13 +423,42 @@ class RetentionJobsIT {
     }
 
     @Test
+    void avatarReferenceAppearingAfterRowLockKeepsRowAndObject() throws Exception {
+        String key = insertAttachment(null, "now() - interval '40 days'");
+        // Simulates the race a single locking SELECT cannot see: the avatar claim
+        // becomes visible after the row lock but before the guarded DELETE runs.
+        JdbcTemplate racingJdbc = new JdbcTemplate(dataSource) {
+            @Override
+            public int update(String sql, Object... args) {
+                if (sql.contains("DELETE FROM message_attachments")) {
+                    super.update("UPDATE users SET avatar_url = ? WHERE id = ?",
+                            "/api/v1/files/" + key, firstUserId);
+                }
+                return super.update(sql, args);
+            }
+        };
+        RetentionAttachmentCleaner cleaner = new RetentionAttachmentCleaner(
+                racingJdbc, storageService, retentionProperties);
+
+        RetentionJobRunner.JobRunResult result = cleaner.run(
+                new TransactionTemplate(transactionManager), 5_000L);
+
+        assertThat(result.errors()).isZero();
+        assertThat(result.rowsAffected()).isZero();
+        assertThat(attachmentExists(key)).isTrue();
+        assertThat(Files.exists(storagePath(key))).isTrue();
+        verify(storageService, times(0)).deleteIfExists(key);
+    }
+
+    @Test
     void storageFailureKeepsAttachmentRowAndRetryDeletesIt() throws Exception {
         String key = insertAttachment(null, "now() - interval '40 days'");
         AtomicBoolean failOnce = new AtomicBoolean(true);
+        AtomicBoolean rowVisibleDuringObjectDelete = new AtomicBoolean();
         doAnswer(invocation -> {
             String requestedKey = invocation.getArgument(0);
             assertThat(requestedKey).isEqualTo(key);
-            assertThat(attachmentExists(key)).as("row must remain until object deletion succeeds").isTrue();
+            rowVisibleDuringObjectDelete.set(attachmentExists(key));
             if (failOnce.getAndSet(false)) {
                 throw new IllegalStateException("injected storage outage");
             }
@@ -442,6 +468,9 @@ class RetentionJobsIT {
         RetentionJobRunner.JobRunResult failed = retentionJobRunner.runNow(
                 RetentionJobRunner.Job.ATTACHMENTS, false);
 
+        assertThat(rowVisibleDuringObjectDelete.get())
+                .as("row delete must precede object deletion so a storage failure rolls both back")
+                .isFalse();
         assertThat(failed.rowsAffected()).isZero();
         assertThat(failed.errors()).isEqualTo(1);
         assertThat(attachmentExists(key)).isTrue();
@@ -596,7 +625,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void groupUpdateRejectsFileAfterAttachmentDeleteRollback() throws Exception {
+    void groupUpdateKeepsFileAfterAttachmentDeleteRollback() throws Exception {
         jdbcTemplate.update("""
                 INSERT INTO conversation_members (conversation_id, user_id, role)
                 VALUES (?, ?, 'ADMIN')
@@ -623,11 +652,12 @@ class RetentionJobsIT {
             assertThat(cleanupResult.rowsAffected()).isZero();
             assertThat(cleanupResult.errors()).isEqualTo(1);
             assertThat(attachmentExists(storageKey)).isTrue();
-            assertThat(Files.exists(storagePath(storageKey))).isFalse();
-            ApiException updateFailure = catchThrowableOfType(ApiException.class,
-                    () -> groupService.updateGroup(firstUserId, conversationId,
-                            new PatchGroupRequest(null, "/api/v1/files/" + storageKey)));
-            assertThat(updateFailure.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+            assertThat(Files.exists(storagePath(storageKey)))
+                    .as("the object must survive when the row delete rolls back")
+                    .isTrue();
+            var update = groupService.updateGroup(firstUserId, conversationId,
+                    new PatchGroupRequest(null, "/api/v1/files/" + storageKey));
+            assertThat(update.avatarUrl()).isEqualTo("/api/v1/files/" + storageKey);
         } finally {
             jdbcTemplate.execute("DROP TRIGGER IF EXISTS fail_retention_attachment_delete ON message_attachments");
             jdbcTemplate.execute("DROP FUNCTION IF EXISTS fail_retention_attachment_delete()");

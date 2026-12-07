@@ -166,7 +166,6 @@ class RetentionAttachmentCleaner {
         if (lockedKeys.isEmpty()) {
             return null;
         }
-        boolean deleted = storageService.deleteIfExists(lockedKeys.get(0));
         int updated = jdbcTemplate.update("""
                 DELETE FROM message_attachments a
                 WHERE a.id = ? AND a.storage_key = ?
@@ -180,7 +179,12 @@ class RetentionAttachmentCleaner {
                   %s
                 """.formatted(REFERENCE_GUARD),
                 row.id(), row.storageKey(), unboundCutoff, tombstoneCutoff);
-        return updated == 1 ? deleted : null;
+        if (updated != 1) {
+            return null;
+        }
+        // The row delete commits only after the object delete succeeds; a lost
+        // guard race must never find the object already gone.
+        return storageService.deleteIfExists(lockedKeys.get(0));
     }
 
     private record FileRow(UUID id, String storageKey) {
