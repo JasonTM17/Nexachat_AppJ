@@ -586,7 +586,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 }
 
 .password-input-wrap .input {
-  padding-right: 7rem;
+  padding-right: 4.5rem;
 }
 
 .password-toggle {
