@@ -60,14 +60,13 @@ public final class ContactsViewModel extends ViewModel {
                 .subscribeOn(Schedulers.io())
                 .subscribe(
                         contactsOpt -> {
-                            if (contactsOpt.isEmpty()) {
-                                return;
-                            }
-                            List<Contact> snapshot = List.copyOf(contactsOpt.get());
+                            List<Contact> snapshot = contactsOpt.map(List::copyOf).orElseGet(List::of);
                             synchronized (this) {
                                 currentContacts = snapshot;
+                                updateState(state -> contactsOpt.isPresent()
+                                        ? state.withContacts(snapshot)
+                                        : state.withContacts(snapshot).withContactsLoaded(false));
                             }
-                            updateState(state -> state.withContacts(snapshot));
                         },
                         error -> updateState(state -> state.withError(
                                 new ApiError.Network(error.getMessage())))));

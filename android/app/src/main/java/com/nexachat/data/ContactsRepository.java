@@ -8,6 +8,9 @@ import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.PhoneNormalizer;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.network.ApiResult;
+import com.nexachat.core.network.SessionEvents;
+import com.nexachat.core.network.SessionBoundRequest;
+import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.UserApi;
 import com.nexachat.core.network.dto.AddContactRequest;
 import com.nexachat.core.network.dto.ContactDto;
@@ -49,22 +52,86 @@ public final class ContactsRepository {
 
     private final UserApi userApi;
     private final Context context;
+    private final SessionOperationTracker sessionOperations;
+    private final TokenRefresher tokenRefresher;
     private final Object contactsLock = new Object();
+    private volatile ContactScope contactScope = new ContactScope(true);
     private final BehaviorProcessor<Optional<List<Contact>>> contacts =
             BehaviorProcessor.createDefault(Optional.empty());
 
     @Inject
     public ContactsRepository(
             @NonNull UserApi userApi,
-            @ApplicationContext @NonNull Context context) {
+            @ApplicationContext @NonNull Context context,
+            @NonNull SessionEvents sessionEvents,
+            @NonNull SessionOperationTracker sessionOperations,
+            @NonNull TokenRefresher tokenRefresher) {
         this.userApi = userApi;
         this.context = context;
+        this.sessionOperations = sessionOperations;
+        this.tokenRefresher = tokenRefresher;
+        // This singleton's replay cache belongs to an account, not to the process.
+        Flowable.merge(sessionEvents.getEvents(), sessionEvents.getLifecycleEvents())
+                .subscribe(this::onSessionSignal);
+    }
+
+    private record ContactScope(boolean active) { }
+
+    private void onSessionSignal(SessionEvents.Event event) {
+        boolean available = event instanceof SessionEvents.Event.SessionAvailable;
+        if (!available && !(event instanceof SessionEvents.Event.SessionClosing)
+                && !(event instanceof SessionEvents.Event.LoggedOut)
+                && !(event instanceof SessionEvents.Event.ReauthenticationRequired)) return;
+        synchronized (contactsLock) {
+            // Identity (rather than equality) also fences a direct account replacement.
+            contactScope = new ContactScope(available);
+            if (contacts.getValue() != null && contacts.getValue().isPresent()) {
+                contacts.onNext(Optional.empty());
+            }
+        }
+    }
+
+    private boolean isCurrent(ContactScope scope) {
+        return scope == contactScope && scope.active();
+    }
+
+    private <T> Single<Result<T>> contactRequest(
+            ContactScope scope,
+            java.util.function.Function<SessionBoundRequest, Single<Result<T>>> source) {
+        long generation = sessionOperations.currentGeneration();
+        // Bind credentials to the originating session before Retrofit executes.
+        // The account cleaner cancels in-flight work; the cache checks scope
+        // again under its publication lock.
+        return Single.<Result<T>>defer(() -> {
+            if (!isCurrent(scope) || !sessionOperations.isCurrent(generation)) {
+                return Single.just(changedContactSession());
+            }
+            return sessionOperations.track(Single.<Result<T>>defer(() -> {
+                        long epoch = tokenRefresher.sessionEpoch();
+                        return isCurrent(scope) && sessionOperations.isCurrent(generation)
+                                ? source.apply(new SessionBoundRequest(epoch))
+                                : Single.just(changedContactSession());
+                    }))
+                    // A cancellation can be emitted while the tracker holds its
+                    // lock. Notify downstream view models on IO after that edge.
+                    .observeOn(Schedulers.io())
+                    .map(result -> isCurrent(scope) && sessionOperations.isCurrent(generation)
+                            ? result : ContactsRepository.<T>changedContactSession())
+                    .onErrorResumeNext(error ->
+                            isCurrent(scope) && sessionOperations.isCurrent(generation)
+                                    ? Single.error(error) : Single.just(changedContactSession()));
+        }).subscribeOn(Schedulers.io());
+    }
+
+    private static <T> Result<T> changedContactSession() {
+        return Result.failure(ApiError.SessionExpired.INSTANCE);
     }
 
     /**
      * Shared, mutation-aware contact cache. {@link Optional#empty()} means
-     * the first contacts fetch has not completed; a present empty list means
-     * it completed and the account has no contacts.
+     * the first contacts fetch has not completed for this account (or the
+     * account session was reset); a present empty list means it completed
+     * and the account has no contacts.
      */
     @NonNull
     public Flowable<Optional<List<Contact>>> getContactsFlow() {
@@ -157,7 +224,8 @@ public final class ContactsRepository {
     @NonNull
     /** Fetches the owner's contacts and updates the shared mutation-aware cache on success. */
     public Single<Result<List<Contact>>> contacts() {
-        return call(userApi.getContacts()).map(result -> {
+        ContactScope scope = contactScope;
+        return contactRequest(scope, session -> call(userApi.getContacts(session)).map(result -> {
             if (result instanceof Result.Success<?> success) {
                 @SuppressWarnings("unchecked")
                 List<ContactDto> response = (List<ContactDto>) success.getValue();
@@ -168,12 +236,12 @@ public final class ContactsRepository {
                         if (contact != null) mapped.add(contact);
                     }
                 }
-                List<Contact> immutable = java.util.Collections.unmodifiableList(mapped);
-                setContacts(immutable);
+                List<Contact> immutable = List.copyOf(mapped);
+                if (!setContacts(scope, immutable)) return changedContactSession();
                 return new Result.Success<List<Contact>>(immutable);
             }
             return Result.cast(result);
-        });
+        }));
     }
 
     /** Adds a contact by E.164 phone; server duplicate codes are mapped to {@link ApiError.PhoneExists}. */
@@ -190,8 +258,9 @@ public final class ContactsRepository {
 
     @NonNull
     private Single<Result<Contact>> addContact(@NonNull AddContactRequest body) {
-        return call(
-                userApi.addContact(body),
+        ContactScope scope = contactScope;
+        return contactRequest(scope, session -> call(
+                userApi.addContact(body, session),
                 this::contactWriteError)
                 .map(result -> {
                     if (result instanceof Result.Success<?> success) {
@@ -201,22 +270,23 @@ public final class ContactsRepository {
                         if (contact == null) {
                             return Result.<Contact>failure(new ApiError.Unknown("UNEXPECTED_SHAPE"));
                         }
-                        updateContacts(list -> {
+                        if (!updateContacts(scope, list -> {
                             List<Contact> next = new ArrayList<>();
                             next.add(contact);
                             next.addAll(list);
                             return distinctByUserId(next);
-                        }, true);
+                        }, true)) return changedContactSession();
                         return new Result.Success<>(contact);
                     }
                     return Result.cast(result);
-                });
+                }));
     }
 
     @NonNull
     /** Saves the owner-chosen contact alias and patches a loaded shared cache. */
     public Single<Result<Contact>> setAlias(@NonNull String userId, @Nullable String aliasName) {
-        return call(userApi.updateContact(userId, new UpdateContactRequest(aliasName)))
+        ContactScope scope = contactScope;
+        return contactRequest(scope, session -> call(userApi.updateContact(userId, new UpdateContactRequest(aliasName), session))
                 .map(result -> {
                     if (result instanceof Result.Success<?> success) {
                         ContactDto dto = ((com.nexachat.core.network.dto.ContactEnvelopeDto)
@@ -225,35 +295,36 @@ public final class ContactsRepository {
                         if (updated == null) {
                             return Result.<Contact>failure(new ApiError.Unknown("UNEXPECTED_SHAPE"));
                         }
-                        updateContacts(list -> {
+                        if (!updateContacts(scope, list -> {
                             List<Contact> next = new ArrayList<>(list.size());
                             for (Contact item : list) {
                                 next.add(item.getUserId().equals(updated.getUserId()) ? updated : item);
                             }
                             return next;
-                        });
+                        }, false)) return changedContactSession();
                         return new Result.Success<>(updated);
                     }
                     return Result.cast(result);
-                });
+                }));
     }
 
     /** Removes a contact and patches the shared cache only after server success. */
     @NonNull
     public Single<Result<Void>> removeContact(@NonNull String userId) {
-        return callVoid(userApi.removeContact(userId)).map(result -> {
+        ContactScope scope = contactScope;
+        return contactRequest(scope, session -> callVoid(userApi.removeContact(userId, session)).map(result -> {
             if (result instanceof Result.Success<?>) {
-                updateContacts(list -> {
+                if (!updateContacts(scope, list -> {
                     List<Contact> next = new ArrayList<>();
                     for (Contact item : list) {
                         if (!item.getUserId().equals(userId)) next.add(item);
                     }
                     return next;
-                });
+                }, false)) return changedContactSession();
                 return successVoid();
             }
             return Result.cast(result);
-        });
+        }));
     }
 
     /**
@@ -380,27 +451,26 @@ public final class ContactsRepository {
         }
     }
 
-    private void setContacts(@NonNull List<Contact> next) {
+    /** Only an immutable snapshot belonging to the active session can be published. */
+    private boolean setContacts(ContactScope scope, @NonNull List<Contact> next) {
         synchronized (contactsLock) {
-            contacts.onNext(Optional.of(java.util.Collections.unmodifiableList(new ArrayList<>(next))));
+            if (!isCurrent(scope)) return false;
+            contacts.onNext(Optional.of(next));
+            return true;
         }
     }
 
-    private void updateContacts(@NonNull java.util.function.UnaryOperator<List<Contact>> update) {
-        updateContacts(update, false);
-    }
-
-    private void updateContacts(
+    private boolean updateContacts(
+            ContactScope scope,
             @NonNull java.util.function.UnaryOperator<List<Contact>> update,
             boolean initializeIfAbsent) {
         synchronized (contactsLock) {
+            if (!isCurrent(scope)) return false;
             Optional<List<Contact>> current = contacts.getValue();
-            if (current == null || (current.isEmpty() && !initializeIfAbsent)) return;
-            List<Contact> currentList = current.isPresent()
-                    ? current.get()
-                    : java.util.Collections.emptyList();
-            List<Contact> next = update.apply(currentList);
-            contacts.onNext(Optional.of(java.util.Collections.unmodifiableList(new ArrayList<>(next))));
+            if (current == null || (current.isEmpty() && !initializeIfAbsent)) return true;
+            List<Contact> currentList = current.orElseGet(List::of);
+            contacts.onNext(Optional.of(List.copyOf(update.apply(currentList))));
+            return true;
         }
     }
 

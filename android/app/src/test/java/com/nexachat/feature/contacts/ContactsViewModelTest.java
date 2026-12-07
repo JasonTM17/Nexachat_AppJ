@@ -383,6 +383,20 @@ public final class ContactsViewModelTest {
     }
 
     @Test
+    public void absentCacheSnapshotClearsContactsFromThePreviousSession() {
+        BehaviorProcessor<java.util.Optional<List<Contact>>> scoped =
+                BehaviorProcessor.createDefault(java.util.Optional.of(List.of(contact)));
+        when(repository.getContactsFlow()).thenReturn(scoped);
+        ContactsViewModel scopedViewModel = new ContactsViewModel(new SavedStateHandle(), repository);
+        assertEquals(List.of(contact), scopedViewModel.getUiState().getValue().getContacts());
+
+        scoped.onNext(java.util.Optional.empty());
+
+        assertTrue(scopedViewModel.getUiState().getValue().getContacts().isEmpty());
+        assertFalse(scopedViewModel.getUiState().getValue().isContactsLoaded());
+    }
+
+    @Test
     public void searchResultForExistingContactOpensContactActions() {
         contactsFlow.onNext(List.of(contact));
 

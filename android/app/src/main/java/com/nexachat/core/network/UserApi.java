@@ -91,16 +91,17 @@ public interface UserApi {
     Call<UserDto> removePhone();
 
     @GET("api/v1/contacts")
-    Call<List<ContactDto>> getContacts();
+    Call<List<ContactDto>> getContacts(@Tag SessionBoundRequest session);
 
     @POST("api/v1/contacts")
-    Call<ContactEnvelopeDto> addContact(@Body AddContactRequest body);
+    Call<ContactEnvelopeDto> addContact(@Body AddContactRequest body, @Tag SessionBoundRequest session);
 
     @PATCH("api/v1/contacts/{userId}")
-    Call<ContactEnvelopeDto> updateContact(@Path("userId") String userId, @Body UpdateContactRequest body);
+    Call<ContactEnvelopeDto> updateContact(@Path("userId") String userId, @Body UpdateContactRequest body,
+            @Tag SessionBoundRequest session);
 
     @DELETE("api/v1/contacts/{userId}")
-    Call<Void> removeContact(@Path("userId") String userId);
+    Call<Void> removeContact(@Path("userId") String userId, @Tag SessionBoundRequest session);
 
     @POST("api/v1/conversations/direct")
     Call<DirectConversationResponse> openDirectConversation(@Body DirectConversationRequest body);
