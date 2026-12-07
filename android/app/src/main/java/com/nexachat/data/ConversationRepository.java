@@ -1322,29 +1322,22 @@ public final class ConversationRepository implements AutoCloseable {
      *    between pages during a paged walk when new messages arrive.
      * 2. However, a first-page refresh must converge so removed/inaccessible conversations
      *    do not stay as stale rows in Room until the next delta sync or realtime push.
-     * 3. Single-page complete inbox (firstPage && isComplete):
-     *    The server returned the authoritative full set in a single request without
-     *    paging, but that set was evaluated when the request reached the server. A
-     *    concurrent archive/unarchive or removal in between makes a stale page
-     *    omission indistinguishable from a real loss, so omitted rows of this
-     *    variant (and not locally created) are only suspects: they are confirmed
-     *    against the delta endpoint exactly like the paged cases and pruned only
-     *    on confirmed membership loss.
-     * 4. Paged inboxes (firstPage && !isComplete, or completed multi-page walks):
-     *    Any local row of this variant absent from the fetched items whose sequence is
-     *    equal to or newer than the oldest sequence fetched could either be removed or
-     *    have moved to another page due to concurrent message activity. To safely
-     *    distinguish between the two without deleting active rows, we confirm absence
-     *    against the authoritative delta endpoint (POST /api/v1/sync). If the delta
-     *    response omits the watermark, the server confirms access loss and the
-     *    conversation is pruned together with its local cache. If the delta response
-     *    includes the watermark, the conversation is confirmed accessible.
+     * 3. In a completed walk (single-page or paged), every omitted row of
+     *    this variant that was not created locally is a suspect. Even a row
+     *    whose cached sequence is below the oldest fetched sequence can move
+     *    above the next cursor after page one, so exhaustion is not proof of
+     *    access loss.
+     * 4. On a partial first page, only omitted rows expected to rank on that
+     *    page by their cached sequence are suspects. Intermediate pages do
+     *    not reconcile.
+     * 5. Before deleting any suspect, confirm its absence against the delta
+     *    endpoint (POST /api/v1/sync). An omitted watermark confirms access
+     *    loss; a returned watermark or a failed confirmation keeps the row.
      *
      * <p>Rows of the other variant are never candidates in any case: an archived
      * row cannot be pruned by a default-inbox walk and vice versa.
      *
-     * <p>Every prune additionally asks the delta endpoint which rows are truly
-     * inaccessible and announces a removal only for confirmed group losses —
+     * <p>A prune announces a removal only for confirmed group losses —
      * an archived conversation keeps its membership and a locally-initiated
      * leave is in {@link #voluntaryExitIds}, so neither produces a notice.
      *
@@ -1373,86 +1366,38 @@ public final class ConversationRepository implements AutoCloseable {
         if (pruneSuppressedForActiveDrain()) {
             return Completable.complete();
         }
+        if (!firstPage && !isComplete) {
+            return Completable.complete();
+        }
         // inboxFlow() emits on Room's shared query executor; without observeOn
         // the confirm fetch and the prune runInTransaction would occupy that
         // two-thread pool while holding the writer connection (issue #184).
         return conversationDao.inboxFlow().firstOrError().observeOn(Schedulers.io())
                 .flatMapCompletable(localRows -> {
-            Set<String> pageIdSet = new HashSet<>(pageIds);
-            Set<String> walkIdSet;
+            Set<String> seenIds;
             synchronized (inboxPagingLock) {
-                walkIdSet = new HashSet<>(inboxWalkIds);
+                if (generation != inboxPageGeneration) return Completable.complete();
+                seenIds = new HashSet<>(isComplete && !firstPage ? inboxWalkIds : pageIds);
             }
 
-            // Case 1: First page and complete (single-page full inbox).
-            // A stale page is still not a deletion oracle — the confirm call
-            // runs before the prune transaction, exactly like the paged cases.
-            if (firstPage && isComplete) {
-                List<ConversationEntity> suspects = new ArrayList<>();
-                for (ConversationEntity row : localRows) {
-                    if (row.isArchived() != archived) continue;
-                    if (!pageIdSet.contains(row.getId()) && !locallyCreatedIds.contains(row.getId())) {
-                        suspects.add(row);
-                    }
+            List<ConversationEntity> suspects = new ArrayList<>();
+            for (ConversationEntity row : localRows) {
+                if (row.isArchived() != archived
+                        || seenIds.contains(row.getId())
+                        || locallyCreatedIds.contains(row.getId())) {
+                    continue;
                 }
-                return confirmAbsenceAndPrune(suspects, ownerUserId)
-                        .andThen(Completable.fromAction(() -> locallyCreatedIds.removeAll(pageIdSet)));
-            }
-
-            // Case 2: Multi-page walk completion
-            if (isComplete) {
-                List<ConversationEntity> suspects = new ArrayList<>();
-                List<ConversationEntity> definiteDeletes = new ArrayList<>();
-                for (ConversationEntity row : localRows) {
-                    if (row.isArchived() != archived) continue;
-                    if (walkIdSet.contains(row.getId()) || locallyCreatedIds.contains(row.getId())) {
-                        continue;
-                    }
-                    if (row.getLastMessageSeq() > 0 && row.getLastMessageSeq() < oldestSequenceInPage) {
-                        // Older than the oldest row in a walk that reached the end: definitely absent.
-                        definiteDeletes.add(row);
-                    } else {
-                        // Newer or equal, or no-message chat (seq 0): could have moved during the walk; verify via delta endpoint.
-                        suspects.add(row);
-                    }
+                if (isComplete || row.getLastMessageSeq() >= oldestSequenceInPage) {
+                    suspects.add(row);
                 }
-                // The prune transaction re-checks the drain window right
-                // before it runs: a drain that opened while the page fetch or
-                // delta confirm was in flight defers here too, and the
-                // removal notices defer with it because the rows survive.
-                Completable deleteDefinite = definiteDeletes.isEmpty()
-                        ? Completable.complete()
-                        : Completable.defer(() -> pruneSuppressedForActiveDrain()
-                                ? Completable.complete()
-                                : Completable.fromAction(() -> {
-                                    appDatabase.runInTransaction(() -> {
-                                        for (ConversationEntity row : definiteDeletes) {
-                                            LocalConversationCleaner.deleteInTransaction(
-                                                    appDatabase, row.getId(), ownerUserId);
-                                        }
-                                    });
-                                }).andThen(notifyConfirmedRemovals(definiteDeletes)));
-                return deleteDefinite
-                        .andThen(confirmAbsenceAndPrune(suspects, ownerUserId))
-                        .andThen(Completable.fromAction(() -> locallyCreatedIds.removeAll(walkIdSet)));
             }
-
-            // Case 3: First page of a paged inbox (firstPage && !isComplete)
-            if (firstPage) {
-                List<ConversationEntity> suspects = new ArrayList<>();
-                for (ConversationEntity row : localRows) {
-                    if (row.isArchived() != archived) continue;
-                    if (!pageIdSet.contains(row.getId())
-                            && !locallyCreatedIds.contains(row.getId())
-                            && row.getLastMessageSeq() >= oldestSequenceInPage) {
-                        // Expected to be on page 1 by sequence, but missing: suspect.
-                        suspects.add(row);
-                    }
+            Completable confirmation = confirmAbsenceAndPrune(generation, suspects, ownerUserId);
+            if (!isComplete) return confirmation;
+            return confirmation.andThen(Completable.fromAction(() -> {
+                synchronized (inboxPagingLock) {
+                    if (generation == inboxPageGeneration) locallyCreatedIds.removeAll(seenIds);
                 }
-                return confirmAbsenceAndPrune(suspects, ownerUserId);
-            }
-
-            return Completable.complete();
+            }));
         });
     }
 
@@ -1460,21 +1405,20 @@ public final class ConversationRepository implements AutoCloseable {
      * Confirms suspects against the authoritative delta endpoint. The server
      * lists every conversation the caller can still access; an omitted
      * watermark therefore proves the conversation is gone, so its local cache
-     * is pruned in the same transaction as the rows already applied. A prune
-     * the server confirmed also announces the removal when it was one.
+     * is pruned atomically with its dependent local rows. A prune the server
+     * confirmed also announces the removal when it was one.
      *
      * <p>Both the confirm call and the prune transaction defer while a sync
      * drain holds the cache window (issue #266): the confirm is skipped to
      * keep the drain's own HTTP and writer free of competing work, and the
      * transaction is re-checked after the confirm returns so a drain that
-     * opened mid-flight still defers the delete.
+     * opened mid-flight still defers the delete. A superseded inbox walk
+     * must likewise not delete based on a stale confirmation.
      */
     private Completable confirmAbsenceAndPrune(
-            List<ConversationEntity> suspects, @Nullable String ownerUserId) {
-        if (suspects.isEmpty()) {
-            return Completable.complete();
-        }
-        if (pruneSuppressedForActiveDrain()) {
+            long generation, List<ConversationEntity> suspects, @Nullable String ownerUserId) {
+        if (suspects.isEmpty() || !isInboxPageGenerationCurrent(generation)
+                || pruneSuppressedForActiveDrain()) {
             return Completable.complete();
         }
         return confirmedInaccessibleIds(suspects).flatMapCompletable(lostIds -> {
@@ -1487,16 +1431,28 @@ public final class ConversationRepository implements AutoCloseable {
             if (toPrune.isEmpty()) {
                 return Completable.complete();
             }
-            return Completable.defer(() -> pruneSuppressedForActiveDrain()
-                    ? Completable.complete()
-                    : Completable.fromAction(() -> {
-                        appDatabase.runInTransaction(() -> {
-                            for (ConversationEntity row : toPrune) {
-                                LocalConversationCleaner.deleteInTransaction(
-                                        appDatabase, row.getId(), ownerUserId);
-                            }
-                        });
-                    }).andThen(emitRemovalNotices(toPrune)));
+            return Completable.defer(() -> {
+                if (!isInboxPageGenerationCurrent(generation)
+                        || pruneSuppressedForActiveDrain()) {
+                    return Completable.complete();
+                }
+                List<ConversationEntity> pruned = new ArrayList<>();
+                return Completable.fromAction(() -> appDatabase.runInTransaction(() -> {
+                    if (pruneSuppressedForActiveDrain()) return;
+                    for (ConversationEntity row : toPrune) {
+                        // Acquire the writer before checking the generation. A
+                        // newer refresh can supersede this walk while Room is
+                        // waiting for the writer. Serialize each short delete
+                        // with a refresh reset, not the entire candidate batch.
+                        synchronized (inboxPagingLock) {
+                            if (generation != inboxPageGeneration) return;
+                            LocalConversationCleaner.deleteInTransaction(
+                                    appDatabase, row.getId(), ownerUserId);
+                            pruned.add(row);
+                        }
+                    }
+                })).andThen(emitRemovalNotices(pruned));
+            });
         });
     }
 
@@ -1628,30 +1584,6 @@ public final class ConversationRepository implements AutoCloseable {
                 }
             }
             return accessible;
-        });
-    }
-
-    /**
-     * Emits removal notices for rows a reconcile pruned without consulting the
-     * delta endpoint — but only for the ones that endpoint confirms are truly
-     * inaccessible. Candidates are restricted to group rows (only a group can
-     * evict the caller) and to ids the caller did not leave on this device.
-     */
-    private Completable notifyConfirmedRemovals(List<ConversationEntity> pruned) {
-        List<ConversationEntity> candidates = new ArrayList<>();
-        for (ConversationEntity row : pruned) {
-            if (TYPE_GROUP.equals(row.getType()) && !voluntaryExitIds.contains(row.getId())) {
-                candidates.add(row);
-            }
-        }
-        return confirmedInaccessibleIds(candidates).flatMapCompletable(lostIds -> {
-            List<ConversationEntity> confirmed = new ArrayList<>();
-            for (ConversationEntity row : candidates) {
-                if (lostIds.contains(row.getId())) {
-                    confirmed.add(row);
-                }
-            }
-            return emitRemovalNotices(confirmed);
         });
     }
 

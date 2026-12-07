@@ -22,6 +22,7 @@ import android.net.Uri;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.database.AppDatabase;
+import com.nexachat.core.database.ComposerDraftDao;
 import com.nexachat.core.database.ConversationDao;
 import com.nexachat.core.database.ConversationEntity;
 import com.nexachat.core.database.ConversationWatermark;
@@ -76,6 +77,7 @@ import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import okhttp3.Headers;
 import okhttp3.MultipartBody;
 import okhttp3.Request;
@@ -549,13 +551,15 @@ public final class ConversationRepositoryTest {
     }
 
     @Test
-    public void completeWalkPrunesOnlyRowsOlderThanItsOldestFetchedSequence() throws Exception {
+    public void completeWalkKeepsEveryOmittedRowWhenConfirmationFails() throws Exception {
         buildRepository();
         dao().upsertAll(List.of(
                 conversation("local-old", 10), conversation("local-newer", 120),
                 conversation("local-empty", 0)))
                 .blockingAwait();
         stubInboxPage(null, "cursor-page-2", inboxJson("server-new", 100));
+        when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(asCall(Response.error(
+                500, ResponseBody.create(okhttp3.MediaType.parse("text/plain"), "sync down"))));
 
         Result<Boolean> first = repository.refreshInboxPage().blockingGet();
         assertTrue(((Result.Success<Boolean>) first).getValue());
@@ -565,8 +569,93 @@ public final class ConversationRepositoryTest {
         Result<Boolean> last = repository.loadNextInboxPage().blockingGet();
 
         assertFalse(((Result.Success<Boolean>) last).getValue());
+        assertTrue("confirmation failure must keep the lower sequence row",
+                dao().rows.containsKey("local-old"));
         assertEquals(java.util.Set.of(
-                "local-newer", "local-empty", "server-new", "server-old"), dao().rows.keySet());
+                "local-old", "local-newer", "local-empty", "server-new", "server-old"),
+                dao().rows.keySet());
+        verify(messageDao, never()).deleteForConversationInTransaction(any());
+        verify(outboxDao, never()).deleteForConversationInTransaction(any(), any());
+    }
+
+    @Test
+    public void completedWalkPreservesMovedConversationAndPrunesConfirmedLoss() throws Exception {
+        buildRepository();
+        dao().upsertAll(List.of(conversation("conv-moved", 3), conversation("conv-gone", 2)))
+                .blockingAwait();
+        ComposerDraftDao draftDao = org.mockito.Mockito.mock(ComposerDraftDao.class);
+        when(appDatabase.composerDraftDao()).thenReturn(draftDao);
+        TestSubscriber<ConversationRepository.SelfRemovalNotice> notices =
+                repository.selfRemovals().test();
+
+        // A complete first page has sequences 33..4. Both cached rows lie below
+        // its cursor. A new message moves conv-moved to seq 5 before page two;
+        // conv-gone loses membership. Neither is returned by the final page.
+        Object[] firstPage = new Object[60];
+        for (int i = 0; i < 30; i++) {
+            firstPage[i * 2] = "first-" + i;
+            firstPage[i * 2 + 1] = 33L - i;
+        }
+        stubInboxPage(null, "cursor-at-4", inboxJson(firstPage));
+        assertTrue(((Result.Success<Boolean>) repository.refreshInboxPage().blockingGet())
+                .getValue());
+        verify(messageApi, never()).syncDeltas(any(SyncRequest.class));
+
+        stubInboxPage("cursor-at-4", null, "[]");
+        when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(asCall(Response.success(
+                new SyncResponse(List.of(new SyncResponse.ConversationDeltaDto(
+                        "conv-moved", List.of(), List.of(), List.of(), List.of(), 5L, false)),
+                        "2026-11-08T10:00:00Z"))));
+
+        assertFalse(((Result.Success<Boolean>) repository.loadNextInboxPage().blockingGet())
+                .getValue());
+        assertTrue("moved conversation must survive a completed walk",
+                dao().rows.containsKey("conv-moved"));
+        assertFalse(dao().rows.containsKey("conv-gone"));
+        assertEquals(31, dao().rows.size());
+        verify(messageDao, never()).deleteForConversationInTransaction("conv-moved");
+        verify(draftDao, never()).deleteInTransaction("conv-moved");
+        verify(outboxDao, never()).deleteForConversationInTransaction("conv-moved", MY_ID);
+        verify(messageDao).deleteForConversationInTransaction("conv-gone");
+        verify(draftDao).deleteInTransaction("conv-gone");
+        verify(outboxDao).deleteForConversationInTransaction("conv-gone", MY_ID);
+        ArgumentCaptor<SyncRequest> confirm = ArgumentCaptor.forClass(SyncRequest.class);
+        verify(messageApi).syncDeltas(confirm.capture());
+        assertEquals(java.util.Set.of("conv-moved", "conv-gone"),
+                confirm.getValue().getWatermarks().stream()
+                        .map(SyncRequest.Watermark::getConversationId)
+                        .collect(java.util.stream.Collectors.toSet()));
+        notices.assertValueCount(1);
+        assertEquals("conv-gone", notices.values().get(0).conversationId());
+    }
+
+    @Test
+    public void supersededConfirmationCannotPruneLocalRows() throws Exception {
+        buildRepository();
+        dao().upsert(conversation("conv-kept", 3)).blockingAwait();
+        ComposerDraftDao draftDao = org.mockito.Mockito.mock(ComposerDraftDao.class);
+        when(appDatabase.composerDraftDao()).thenReturn(draftDao);
+        TestSubscriber<ConversationRepository.SelfRemovalNotice> notices =
+                repository.selfRemovals().test();
+        stubInboxPage(null, null, inboxJson("conv-top", 10));
+        AtomicReference<Single<Result<Boolean>>> nextRefresh = new AtomicReference<>();
+        when(messageApi.syncDeltas(any(SyncRequest.class))).thenReturn(racingCall(
+                Response.success(new SyncResponse(List.of(), "2026-11-08T10:00:00Z")),
+                () -> nextRefresh.set(repository.refreshInboxPage())));
+
+        Result<Boolean> superseded = repository.refreshInboxPage().blockingGet();
+
+        assertTrue(superseded instanceof Result.Failure<?>);
+        assertTrue("superseded confirmation must not delete its local row",
+                dao().rows.containsKey("conv-kept"));
+        verify(messageDao, never()).deleteForConversationInTransaction("conv-kept");
+        verify(draftDao, never()).deleteInTransaction("conv-kept");
+        verify(outboxDao, never()).deleteForConversationInTransaction("conv-kept", MY_ID);
+        notices.assertNoValues();
+
+        stubInboxPage(null, null, inboxJson("conv-top", 10, "conv-kept", 5));
+        assertTrue(nextRefresh.get().blockingGet() instanceof Result.Success<?>);
+        assertTrue(dao().rows.containsKey("conv-kept"));
     }
 
     @Test
