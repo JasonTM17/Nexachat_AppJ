@@ -215,3 +215,14 @@ docs/evidence/
 /worktrees/
 /_archive/
 
+# ---- Internal / non-public artifacts ----
+/docs/archive/
+/docs/internal/
+/docs/design/stitch/screens/
+/private-release-backups/
+*.dpapi
+/PARENT_SESSION_NOTE.md
+/prod-api-probe.json
+/*.ps1
+/server/scripts/*.ps1
+

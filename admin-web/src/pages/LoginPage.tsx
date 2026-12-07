@@ -10,6 +10,7 @@ export default function LoginPage() {
   const formatError = useApiErrorMessage('login');
   const [identifier, setIdentifier] = useState('');
   const [password, setPassword] = useState('');
+  const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
   const [sessionExpired] = useState(() => Boolean(sessionStorage.getItem('admin.sessionExpired')));
@@ -94,17 +95,28 @@ export default function LoginPage() {
             </div>
             <div className="field">
               <label htmlFor="password">{t('login.password')}</label>
-              <input
-                id="password"
-                className="input"
-                type="password"
-                autoComplete="current-password"
-                enterKeyHint="go"
-                value={password}
-                onChange={(e) => setPassword(e.target.value)}
-                required
-                readOnly={busy}
-              />
+              <div className="password-input-wrap">
+                <input
+                  id="password"
+                  className="input"
+                  type={showPassword ? 'text' : 'password'}
+                  autoComplete="current-password"
+                  enterKeyHint="go"
+                  value={password}
+                  onChange={(e) => setPassword(e.target.value)}
+                  required
+                  readOnly={busy}
+                />
+                <button
+                  type="button"
+                  className="password-toggle"
+                  onClick={() => setShowPassword((prev) => !prev)}
+                  aria-label={showPassword ? t('login.hideCharacters') : t('login.showCharacters')}
+                  aria-pressed={showPassword}
+                >
+                  {showPassword ? t('login.hidePassword') : t('login.showPassword')}
+                </button>
+              </div>
             </div>
             <button
               className="btn primary login-submit"

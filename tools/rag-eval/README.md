@@ -1,6 +1,6 @@
 # RAG evaluation
 
-`run-benchmark.sh` (or `run-benchmark.ps1`) runs `RagBenchmarkEvaluationTest`.
+`run-benchmark.sh` runs `RagBenchmarkEvaluationTest`.
 The benchmark uses 32 synthetic Vietnamese and English conversations and covers
 192 lookup questions, 192 augmented lookup questions, 192 questions without
 evidence, and 96 distractor questions from similar conversations. It prints

@@ -44,6 +44,10 @@ export const STRINGS = {
 
     'login.phone': 'Email or phone',
     'login.password': 'Password',
+    'login.showPassword': 'Show',
+    'login.hidePassword': 'Hide',
+    'login.showCharacters': 'Show characters',
+    'login.hideCharacters': 'Hide characters',
     'login.submit': 'Sign in',
     'login.error.invalid': 'Check your email or phone number and password, then try again.',
     'login.error.staff': 'This account does not have access to NexaChat Admin. Use an authorized staff account.',
@@ -380,6 +384,10 @@ export const STRINGS = {
 
     'login.phone': 'Email hoặc số điện thoại',
     'login.password': 'Mật khẩu',
+    'login.showPassword': 'Hiện',
+    'login.hidePassword': 'Ẩn',
+    'login.showCharacters': 'Hiện ký tự',
+    'login.hideCharacters': 'Ẩn ký tự',
     'login.submit': 'Đăng nhập',
     'login.error.invalid': 'Hãy kiểm tra email hoặc số điện thoại và mật khẩu rồi thử lại.',
     'login.error.staff': 'Tài khoản này không có quyền vào NexaChat Admin. Hãy dùng tài khoản nhân viên được cấp quyền.',

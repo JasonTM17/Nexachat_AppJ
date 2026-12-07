@@ -579,6 +579,40 @@ a.kpi-link:hover { border-color: var(--plum-300); }
    focus keeps the fill and lets border + ring carry the state. */
 .login-card .input { background: var(--surface-2); }
 
+.password-input-wrap {
+  position: relative;
+  display: flex;
+  align-items: center;
+}
+
+.password-input-wrap .input {
+  padding-right: 4.5rem;
+}
+
+.password-toggle {
+  position: absolute;
+  right: 6px;
+  min-height: 2rem;
+  padding: 0 10px;
+  border: 0;
+  border-radius: calc(var(--radius-control) - 2px);
+  background: transparent;
+  color: var(--text-2);
+  font-size: 0.75rem;
+  font-weight: 600;
+  cursor: pointer;
+}
+
+.password-toggle:hover {
+  color: var(--text);
+  background: var(--surface-3);
+}
+
+.password-toggle:focus-visible {
+  outline: 2px solid var(--focus-color);
+  outline-offset: 2px;
+}
+
 /* Password managers make autofill the dominant sign-in path; Chrome's
    default autofill yellow would break the wells, so repaint the interior
    with the theme fill (the classic inset-shadow override) and keep the

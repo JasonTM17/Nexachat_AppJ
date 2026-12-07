@@ -151,4 +151,15 @@ describe('LoginPage', () => {
     expect(container.querySelector('img')).toBeNull();
     expect(screen.getByLabelText('Email or phone')).toHaveValue('<img src=x onerror=alert(1)>');
   });
+
+  it('toggles password visibility with an accessible button', async () => {
+    const user = userEvent.setup();
+    renderLogin();
+    const passwordInput = screen.getByLabelText('Password');
+    expect(passwordInput).toHaveAttribute('type', 'password');
+    const toggle = screen.getByRole('button', { name: 'Show characters' });
+    await user.click(toggle);
+    expect(passwordInput).toHaveAttribute('type', 'text');
+    expect(screen.getByRole('button', { name: 'Hide characters' })).toHaveAttribute('aria-pressed', 'true');
+  });
 });

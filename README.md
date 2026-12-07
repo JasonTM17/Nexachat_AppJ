@@ -1,22 +1,48 @@
+<p align="center">
+  <img src="docs/media/logo/banner.png" alt="NexaChat banner" width="720" />
+</p>
+
 # NexaChat
 
 **English** · [Tiếng Việt](README.vi.md)
 
-NexaChat is a self-hosted, real-time Android messaging platform: a Java 21
-Android client (XML Views, Material 3, Room offline-first) backed by a
-Spring Boot modular monolith, PostgreSQL and STOMP over WebSocket — with
-optional Firebase and AI-provider integrations, both off by default.
+NexaChat is a self-hosted, real-time messaging and social platform: a Java 21
+Android client (XML Views, Material 3, Room offline-first), Web Messenger &
+Social SPA (`site/social/`), an Electron Desktop app (`desktop/`), and a React
+Admin Console (`admin-web/`) — backed by a Spring Boot modular monolith,
+PostgreSQL, and STOMP over WebSocket, with optional Firebase and AI-provider
+integrations (both off by default).
 
 [![CI](https://github.com/JasonTM17/Nexachat_AppJ/actions/workflows/ci.yml/badge.svg)](https://github.com/JasonTM17/Nexachat_AppJ/actions/workflows/ci.yml)
+[![Latest Release](https://img.shields.io/github/v/release/JasonTM17/Nexachat_AppJ?label=release)](https://github.com/JasonTM17/Nexachat_AppJ/releases/latest)
+[![License: MIT](https://img.shields.io/badge/License-MIT-733f68.svg)](LICENSE)
+
+## Interactive Walkthroughs
+
+| Web, Social, Download & Admin Tour | Android Tonal Plum App Showcase |
+| :---: | :---: |
+| ![NexaChat Web & Admin tour GIF](docs/media/gif/nexachat-web-tour.gif) | ![NexaChat Android app showcase GIF](docs/media/gif/nexachat-android-showcase.gif) |
 
 ## Screenshots
 
+### Web, Social, Download & Admin Console
+
+| Landing (`nexachat.io.vn`) | Multi-Platform Download (`v1.2.52`) |
+| :---: | :---: |
+| ![NexaChat web landing](docs/media/screens/web-landing-dark.png) | ![NexaChat multi-platform download](docs/media/screens/web-download.png) |
+
+| NexaChat Social & Web Messenger | Staff Admin Console (`admin-web`) |
+| :---: | :---: |
+| ![NexaChat Social web sign-in](docs/media/screens/web-social-auth.png) | ![NexaChat Admin Console login](docs/media/screens/web-admin-login.png) |
+
+### Android App (Material 3 · Tonal Plum)
+
 | Inbox (dark) | Chat (dark) | Contacts (dark) |
-| --- | --- | --- |
+| :---: | :---: | :---: |
 | ![Inbox in dark mode](docs/media/screens/01-inbox-dark.png) | ![Chat in dark mode](docs/media/screens/02-chat-dark.png) | ![Contacts in dark mode](docs/media/screens/03-contacts-dark.png) |
 
 | Profile (light) | Outgoing call | AI summary (dark) |
-| --- | --- | --- |
+| :---: | :---: | :---: |
 | ![Profile in light mode](docs/media/screens/04-profile-light.png) | ![Outgoing call screen](docs/media/screens/05-call-dark.png) | ![Summary sheet in dark mode](docs/media/screens/06-summary-dark.png) |
 
 ## Features
@@ -43,11 +69,17 @@ optional Firebase and AI-provider integrations, both off by default.
 
 - 1-to-1 WebRTC voice and video calls, STOMP signaling, localized call log, FCM call invites
 
-**Feed & streaks**
+**Social feed, 24h notes, short videos & streaks**
 
 - Chat streaks for direct chats plus a daily check-in streak, with opt-in reminder pushes — [docs](docs/architecture/streaks.md)
-- A plaintext public feed with posts, images, comments and emoji reactions — [docs](docs/architecture/public-feed.md)
+- A plaintext public feed with posts, images, short videos, comments and emoji reactions — [docs](docs/architecture/public-feed.md)
 - 24-hour Notes in Inbox and Social for Everyone or Friends, with private chat replies for mutual contacts — [docs](docs/architecture/notes.md)
+
+**Web Messenger, Desktop & Admin Console**
+
+- Browser-based Social & Messenger (`site/social/`) synced with Android over REST + STOMP 1.2 (with polling fallback)
+- Electron 45 Desktop app (`desktop/`) for macOS, Windows, and Linux with hardened preload, origin allowlists, and loopback Google OAuth — [docs](desktop/README.md)
+- Staff Admin Console (`admin-web/`, deployed to `/admin/`) for user moderation, alerts, feed/report review, keyword rules, audit log, and Social feature flags
 
 **Security & privacy**
 
@@ -57,8 +89,9 @@ optional Firebase and AI-provider integrations, both off by default.
 
 **AI (consent-gated)**
 
-- Conversation catch-up summaries: built-in extractive engine plus optional OpenAI-compatible or local-model tiers
-- "Ask this chat": conversation RAG with hybrid retrieval, validated citations and an offline lexical fallback
+- Conversation catch-up summaries: built-in extractive engine plus optional OpenAI-compatible or local-model tiers — [docs](docs/architecture/ai-summary.md)
+- "Ask this chat": conversation RAG with hybrid retrieval, validated citations and an offline lexical fallback — [docs](docs/architecture/rag.md)
+- RAG-grounded message translation with glossary, cache, and consent checks — [docs](docs/architecture/ai-translation.md)
 
 **Offline & sync**
 
@@ -67,24 +100,24 @@ optional Firebase and AI-provider integrations, both off by default.
 
 **Platform**
 
-- Bilingual Vietnamese/English UI with per-app locale; Material 3 light/dark themes
-- Java 21 end to end — one language across client and server
+- Bilingual Vietnamese/English UI across Android, Web, Desktop, and Admin Console; Material 3 / Tonal Plum light & dark themes
+- Java 21 end to end across Android and Server
 
 ## Architecture
 
 ```mermaid
 flowchart LR
-    subgraph Client["android/ — Java 21, XML Views + ViewBinding, Hilt"]
-        UI["Fragments + ViewModels"] --> REPO["Repositories<br/>(Room = render source)"]
-        REPO --> ROOM[("Room v23<br/>SSOT · outbox · sync cursors")]
-        REPO --> RETRO["Retrofit / OkHttp"]
-        REPO --> ST["STOMP client"]
+    subgraph Clients["Clients"]
+        AND["android/ · Java 21<br/>Room v23 · Retrofit · STOMP"]
+        WEB["site/social/ · Web SPA<br/>Messenger · Feed · Notes · Shorts"]
+        DSK["desktop/ · Electron 45<br/>Loopback OAuth · Hardened Preload"]
+        ADM["admin-web/ · React 18 + Vite<br/>Moderation · Alerts · Audit"]
     end
 
     subgraph Server["server/ — Spring Boot 3.5 modular monolith"]
         API["REST /api/v1<br/>JWT bearer + rate limits"]
         WSX["STOMP /ws<br/>CONNECT auth · channel authZ"]
-        SVC["Services: auth · message · conversation · e2ee<br/>call · summary · rag · reminder · poll · …"]
+        SVC["Services: auth · message · conversation · e2ee<br/>call · summary · rag · feed · notes · admin · …"]
         BRK["SimpleBroker<br/>events published AFTER_COMMIT"]
         API --> SVC
         WSX --> SVC
@@ -96,11 +129,15 @@ flowchart LR
     FCM[["Firebase (opt-in)<br/>FCM push · RTDB ephemeral bridge"]]
     LLM[["AI provider (opt-in)<br/>OpenAI-compatible or local model"]]
 
-    RETRO -- "HTTPS" --> API
-    ST -- "WSS" --> WSX
+    AND -- "HTTPS / WSS" --> API
+    AND -- "WSS" --> WSX
+    WEB -- "HTTPS / WSS" --> API
+    WEB -- "WSS" --> WSX
+    DSK -. "hosts" .-> WEB
+    ADM -- "HTTPS" --> API
     SVC --> DB
     SVC --> STORE
-    BRK -. "MESSAGE_* · RECEIPTS · TYPING · PRESENCE" .-> ST
+    BRK -. "MESSAGE_* · RECEIPTS · TYPING · PRESENCE" .-> WSX
     SVC -.-> FCM
     SVC -.-> LLM
 ```
@@ -110,24 +147,22 @@ STOMP `/ws` for realtime push both funnel through the same services. The server
 commits before it broadcasts, so a received frame always describes a committed
 row. Detail: [docs/architecture/architecture.md](docs/architecture/architecture.md)
 · [api-contract.md](docs/architecture/api-contract.md) ·
-[websocket-protocol.md](docs/architecture/websocket-protocol.md).
+[websocket-protocol.md](docs/architecture/websocket-protocol.md) ·
+[social-api.md](docs/architecture/social-api.md).
 
 ## Tech stack
 
-Versions below are read from `server/pom.xml`, `android/gradle/libs.versions.toml`,
-`android/app/build.gradle` and `server/src/main/resources/db/migration/`.
+Versions below are verified from `server/pom.xml`, `android/gradle/libs.versions.toml`,
+`android/app/build.gradle`, `desktop/package.json`, `admin-web/package.json`, and
+`server/src/main/resources/db/migration/`.
 
-| Layer | Server (`server/`) | Android (`android/`) |
-|---|---|---|
-| Language | Java 21 | Java 21 |
-| Framework | Spring Boot 3.5.16 (Web, WebSocket, Security, Data JPA, Actuator) | Material 3 1.12.0, AppCompat, Navigation, Fragments, ViewBinding |
-| Auth & crypto | jjwt 0.12.6 (HS256), BCrypt cost 12, Google OIDC via public JWKS, HMAC-SHA256 OTPs | AndroidKeyStore AES-GCM token store, Tink 1.24.0 (E2EE), Credential Manager 1.6.0 |
-| Realtime | STOMP over WebSocket (SimpleBroker); optional Firebase RTDB bridge | OkHttp 4.12.0 WebSocket + STOMP; stream-webrtc 1.3.10 for calls |
-| Persistence | PostgreSQL 16, Flyway 11.13.3 (`V1–V56`; V21/V23 reserved) | Room 2.6.1 (schema v23), RxDataStore 1.1.1 |
-| Media/files | Magic-byte sniffing, 25 MB cap, Range streaming | Glide 4.16.0, Media3 1.5.1, client compression + BlurHash |
-| Other | libphonenumber 8.13.45, bucket4j 8.10.1 rate limits | Hilt 2.52, Retrofit 2.11.0 + Moshi 1.15.1, RxJava 3.1.9, WorkManager 2.9.1 |
-| Build & test | Maven 3.9+ (no wrapper), JUnit + failsafe `*IT`, Testcontainers 1.21.4 | Gradle 8.14.3 wrapper, AGP 8.9.3, JUnit 4 + Mockito 5.14.2 |
-| Deploy | `server/Dockerfile`, `docker-compose.yml` | Signed APK via `android-release` workflow |
+| Layer | Technology |
+|---|---|
+| **Server (`server/`)** | Java 21, Spring Boot 3.5.16 (Web, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.13.3 (`V1–V56`, V21/V23 reserved), jjwt 0.12.6, BCrypt 12, bucket4j 8.10.1, libphonenumber 8.13.45, Maven 3.9+, Testcontainers 1.21.4 |
+| **Android (`android/`)** | Java 21, Material 3 1.12.0, XML Views + ViewBinding, Hilt 2.52, Room 2.6.1 (schema v23), Retrofit 2.11.0 + OkHttp 4.12.0 + Moshi 1.15.1, RxJava 3.1.9, WorkManager 2.9.1, Tink 1.24.0, stream-webrtc 1.3.10, Glide 4.16.0, Media3 1.5.1, Gradle 8.14.3 / AGP 8.9.3 |
+| **Web & Social (`site/`)** | Zero-dependency static HTML/CSS/JS + vanilla ES module SPA (`site/social/`) with STOMP 1.2 + polling fallback, deployed on Vercel (`nexachat.io.vn`) |
+| **Desktop (`desktop/`)** | Electron 45.5.0, `electron-builder` 26.0.12, context-isolated preload, strict origin/permission allowlists, loopback Google OAuth (`macOS` `.dmg`, `Windows` `.exe`, `Linux` `.AppImage`) |
+| **Admin Console (`admin-web/`)** | React 18.3, TypeScript 5.6, Vite 5.4, React Router 7.18, ESLint 9, Vitest 2.1, Playwright 1.49 (compiled bundle served at `nexachat.io.vn/admin/`) |
 
 ## Quick start
 
@@ -139,6 +174,7 @@ Versions below are read from `server/pom.xml`, `android/gradle/libs.versions.tom
 | Maven | 3.9+ (system `mvn`; there is no `server/mvnw`) |
 | Docker | recent, for PostgreSQL 16 and the app image |
 | Android SDK | compileSdk/targetSdk 36, minSdk 26 |
+| Node.js | 22+ (for `desktop/`, `admin-web/`, `tools/site-tests`, `tools/firebase-rules`) |
 
 ### Server
 
@@ -167,20 +203,9 @@ docker compose up -d db          # PostgreSQL on localhost:5433
 cd server && mvn spring-boot:run # Flyway migrates on first boot
 ```
 
-### Android
+### Android, Desktop & Admin Console
 
-1. Create `android/local.properties` (gitignored) with your SDK path and API host:
-
-   ```properties
-   sdk.dir=<path-to-Android-SDK>
-   API_BASE_URL=http://10.0.2.2:8080   # emulator loopback; use your LAN IP for a device
-   # GOOGLE_WEB_CLIENT_ID=             # optional; empty hides Google sign-in
-   ```
-
-   `API_BASE_URL` and `GOOGLE_WEB_CLIENT_ID` can also be passed as
-   `-PapiBaseUrl=` / `-PgoogleWebClientId=` Gradle properties.
-
-2. Build and install:
+1. **Android:** Create `android/local.properties` (gitignored) with your SDK path and API host (`API_BASE_URL=http://10.0.2.2:8080` for emulator, or your LAN IP for a physical phone), then build:
 
    ```bash
    cd android
@@ -188,7 +213,19 @@ cd server && mvn spring-boot:run # Flyway migrates on first boot
    adb install app/build/outputs/apk/debug/app-debug.apk
    ```
 
-Pre-built signed APKs: [nexachat.io.vn/download.html](https://nexachat.io.vn/download.html)
+2. **Desktop (Electron):**
+
+   ```bash
+   cd desktop && npm ci && npm start
+   ```
+
+3. **Admin Console:**
+
+   ```bash
+   cd admin-web && npm ci && npm run dev
+   ```
+
+Pre-built signed APKs and Desktop installers: [nexachat.io.vn/download.html](https://nexachat.io.vn/download.html)
 or [GitHub Releases](https://github.com/JasonTM17/Nexachat_AppJ/releases).
 
 ## Tests and quality gates
@@ -199,27 +236,28 @@ cd android && ./gradlew testDebugUnitTest lintDebug assembleDebug
 python tools/checks/check-markdown-links.py      # relative doc links
 python tools/checks/check-api-contract.py        # controller routes vs api-contract.md
 python tools/checks/check-android-strings.py     # Vi/En resource parity
-python site/check.py                             # static site checks
-cd tools/site-tests && npm test                  # site JS unit tests
+python tools/checks/check-android-a11y.py        # Android layout accessibility scan
+python site/check.py                             # static site & CSP checks
+cd tools/site-tests && npm test                  # site & Social JS unit tests
+cd desktop && npm test                           # Electron security & OAuth tests
 cd tools/firebase-rules && npm test              # RTDB rules contract (local emulator)
-cd admin-web && npm run lint && npm test && npm run build && npm run e2e
+cd admin-web && npm run lint && npm run typecheck && npm test && npm run build && npm run e2e
 ```
 
 Integration tests (`*IT`) need a real PostgreSQL — locally the Compose database
 on `localhost:5433`, or `IT_DB_URL`/`IT_DB_USER`/`IT_DB_PASSWORD` otherwise; see
 [docs/quality/testing.md](docs/quality/testing.md). CI (`.github/workflows/ci.yml`)
-runs the server and Android suites, repo-hygiene checkers, site tests, Firebase
-rules tests and a secret scan on every PR and push to `main`/`develop`; a green
-`main` build also publishes the server image to `ghcr.io`.
+runs all server, Android, repo-hygiene, site, Firebase rules, admin-web, desktop,
+and secret-scan checks on every PR and push to `main`/`develop`; a green `main`
+build also publishes the server image to `ghcr.io`.
 
 ## Release
 
-Pushing a release tag on `main` runs `Android APK Release`
-(`.github/workflows/android-release.yml`). The workflow derives `versionName`
-and `versionCode`, verifies the APK and AAB signing certificates against
-[`site/.well-known/assetlinks.json`](site/.well-known/assetlinks.json), and
-uploads the signed files and checksums as a workflow artifact. The repository
-owner verifies the files before publishing them with `docs/release-notes/<tag>.md`.
+Pushing a release tag (`v*`) on `main` triggers `Android APK Release`
+(`.github/workflows/android-release.yml`) and `Desktop Release`
+(`.github/workflows/desktop-release.yml`), producing signed Android APKs/AABs
+verified against [`site/.well-known/assetlinks.json`](site/.well-known/assetlinks.json)
+alongside macOS, Windows, and Linux Desktop installers and `.sha256` checksums.
 Follow the [release checklist](docs/release/release-checklist.md).
 
 ## Repository layout
@@ -240,41 +278,38 @@ android/   Java 21 app (XML Views, Fragments, ViewBinding, RxJava 3)
     feature/   auth · chat · contacts · group · inbox · archive · ask · invite · label · poll
                · reminder · groupboard · media · profile · splash · summary · encryption · ui
   gradle/libs.versions.toml          dependency version catalog
-site/      static site (Vercel): landing, download, delete-account, assetlinks
-admin-web/ staff admin console (Vite + React + TS): overview, users, alerts,
-           rules, audit, system — separate app from site/
+site/      static site & Web Social/Messenger SPA (Vercel: landing, download, social, admin, assetlinks)
+desktop/   Electron 45 cross-platform Desktop wrapper (loopback Google OAuth, hardened preload)
+admin-web/ React + TypeScript staff Admin Console source (builds into site/admin/)
 docs/      audience-grouped documentation — index: docs/README.md
 demo/      seed.sql + LAN bootstrap scripts
-tools/     checks/ release/ ops/ backup/ e2e/ firebase-rules/ site-tests/ rag-eval/ …
-.github/   workflows/ci.yml, android-release.yml, PR + issue templates
+tools/     checks/ release/ ops/ backup/ e2e/ gif/ firebase-rules/ site-tests/ rag-eval/ …
+.github/   workflows/ci.yml, android-release.yml, desktop-release.yml, keep-warm.yml, publish-release.yml
 ```
 
 ## Documentation
 
-[docs/README.md](docs/README.md) indexes everything by audience. Entry points:
+[docs/README.md](docs/README.md) indexes everything by audience. Key entry points:
 [architecture](docs/architecture/architecture.md) ·
 [API contract](docs/architecture/api-contract.md) ·
 [WebSocket protocol](docs/architecture/websocket-protocol.md) ·
+[Social API](docs/architecture/social-api.md) ·
 [E2EE](docs/architecture/e2ee.md) ·
 [calls](docs/architecture/calls.md) ·
 [AI summary](docs/architecture/ai-summary.md) ·
 [RAG](docs/architecture/rag.md) ·
 [AI translation](docs/architecture/ai-translation.md) ·
-[Firebase bridge](docs/architecture/firebase-realtime.md) ·
 [operations](docs/operations/operations.md) ·
 [security notes](docs/quality/security.md) ·
 [known limitations](docs/quality/known-limitations.md) ·
 [design notes](docs/design/design-notes.md) ·
 [CHANGELOG](CHANGELOG.md).
 
-## Security
+## Security & Contributing
 
-Supported versions and private vulnerability reporting: [SECURITY.md](SECURITY.md).
-
-## Contributing
-
-Setup, tests, branching and PR rules: [CONTRIBUTING.md](CONTRIBUTING.md).
-Never commit secrets, keystores, `.env*` or `local.properties`.
+- Supported versions and vulnerability reporting: [SECURITY.md](SECURITY.md).
+- Setup, tests, branching and PR rules: [CONTRIBUTING.md](CONTRIBUTING.md).
+  Never commit secrets, keystores, `.env*` or `local.properties`.
 
 ## License
 

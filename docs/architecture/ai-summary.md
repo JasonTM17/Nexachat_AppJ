@@ -234,7 +234,7 @@ Verify the provider manually (owner-authorised, one call on a fixed synthetic
 Vietnamese conversation of 30 messages):
 
 ```bash
-tools/summary-eval/live-llm-smoke.sh      # or live-llm-smoke.ps1
+tools/summary-eval/live-llm-smoke.sh
 ```
 
 The script loads `.env` into the process environment, runs the real adapter path
