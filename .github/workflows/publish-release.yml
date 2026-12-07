@@ -57,7 +57,7 @@ jobs:
           ref: refs/tags/${{ inputs.tag }}
           path: tagged-release
 
-      - name: Verify desktop run and download build artifacts
+      - name: Verify Android & Desktop runs and download build artifacts
         shell: bash
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
@@ -68,6 +68,9 @@ jobs:
         run: |
           set -euo pipefail
           tag_commit="$(git -C tagged-release rev-parse --verify HEAD)"
+          android_workflow_id="$(gh api "repos/${GH_REPO}/actions/workflows/android-release.yml" --jq '.id')"
+          gh api "repos/${GH_REPO}/actions/runs/${ANDROID_RUN_ID}" |
+            python3 tools/release/verify_release_assets.py android-run "$android_workflow_id" "$tag_commit"
           workflow_id="$(gh api "repos/${GH_REPO}/actions/workflows/desktop-release.yml" --jq '.id')"
           gh api "repos/${GH_REPO}/actions/runs/${DESKTOP_RUN_ID}" |
             python3 tools/release/verify_release_assets.py desktop-run "$workflow_id" "$tag_commit"
@@ -98,6 +101,13 @@ jobs:
             fi
             cp "$android_dir/$req" "$all_dir/"
           done
+          (
+            cd "$android_dir"
+            sha256sum -c \
+              "nexachat-latest.apk.sha256" \
+              "nexachat-${RELEASE_TAG}.apk.sha256" \
+              "nexachat-${RELEASE_TAG}.aab.sha256"
+          )
 
           python3 tools/release/verify_release_assets.py desktop-installers \
             "$RELEASE_TAG" "$RUNNER_TEMP/desktop" "$all_dir"

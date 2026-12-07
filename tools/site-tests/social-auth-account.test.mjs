@@ -572,6 +572,10 @@ test('Self-contained SVG QR builder generates deterministic matrix without exter
   assert.equal(svg.getAttribute('shape-rendering'), 'crispEdges');
   const path = svg.querySelector('path');
   assert.ok(path && path.getAttribute('d').length > 100);
+
+  const clipSvg = buildQrSvg(doc, 'https://nexachat.io.vn/social/clip/11111111-1111-1111-1111-111111111111', 'Clip QR');
+  assert.equal(clipSvg.getAttribute('viewBox'), '0 0 45 45');
+  assert.throws(() => buildQrSvg(doc, 'https://nexachat.io.vn/' + 'a'.repeat(80), 'Too long'), RangeError);
 });
 
 test('Android downloads and their QR stay inside Settings and follow the selected language', async () => {

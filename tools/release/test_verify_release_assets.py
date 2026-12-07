@@ -59,6 +59,31 @@ class DesktopRunTest(unittest.TestCase):
                     verifier.verify_desktop_run(run, WORKFLOW_ID, TAG_COMMIT)
 
 
+class AndroidRunTest(unittest.TestCase):
+    def setUp(self) -> None:
+        self.metadata = {
+            "name": "Android APK Release",
+            "workflow_id": WORKFLOW_ID,
+            "status": "completed",
+            "conclusion": "success",
+            "head_sha": TAG_COMMIT,
+        }
+
+    def test_valid_android_run(self) -> None:
+        with mock.patch("sys.stdin", io.StringIO(json.dumps(self.metadata))):
+            self.assertEqual(verifier.main(["android-run", str(WORKFLOW_ID), TAG_COMMIT]), 0)
+
+    def test_wrong_android_workflow_rejected(self) -> None:
+        self.metadata["workflow_id"] = WORKFLOW_ID + 1
+        with self.assertRaisesRegex(ValueError, "android-release.yml"):
+            verifier.verify_android_run(self.metadata, WORKFLOW_ID, TAG_COMMIT)
+
+    def test_wrong_android_commit_rejected(self) -> None:
+        self.metadata["head_sha"] = "b" * 40
+        with self.assertRaisesRegex(ValueError, "commit does not match"):
+            verifier.verify_android_run(self.metadata, WORKFLOW_ID, TAG_COMMIT)
+
+
 class DesktopInstallerTest(unittest.TestCase):
     def setUp(self) -> None:
         temp = tempfile.TemporaryDirectory()
