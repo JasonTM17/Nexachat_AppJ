@@ -1494,3 +1494,144 @@ test('background tab keeps unread count for incoming open-thread messages until 
   assert.equal(ackedSeq, 42);
   env.chat.clear();
 });
+
+test('delta sync handles historical delete without corrupting lastMessage, acks active thread messages, clears typing=false, and restores draft on edit->reply', async () => {
+  let ackedSeq = 0;
+  let syncCalls = 0;
+  let sinceArg = 'SENTINEL';
+  const msgOld = {
+    id: 'm-old', conversationId: 'alice', senderId: 'u-alice', senderDisplayName: 'Alice',
+    type: 'TEXT', content: 'Old message', seq: 1, createdAt: '2026-12-01T10:00:00Z',
+    reactions: [], attachments: [],
+  };
+  const msgNew = {
+    id: 'm-latest', conversationId: 'alice', senderId: 'u-alice', senderDisplayName: 'Alice',
+    type: 'TEXT', content: 'Latest alice message', seq: 5, createdAt: '2026-12-01T12:00:00Z',
+    reactions: [], attachments: [],
+  };
+  const env = await openMessengerFixture({
+    listMessages: async () => ({ items: [msgOld, msgNew], nextBeforeSeq: null, hasMore: false }),
+    markConversationRead: async (_cid, seq) => { ackedSeq = seq; },
+    syncChatDelta: async ({ since }) => {
+      syncCalls += 1;
+      sinceArg = since;
+      return {
+        serverTime: '2026-12-01T12:05:00Z',
+        deltas: [{
+          conversationId: 'alice',
+          deletedMessageIds: ['m-old'],
+          newMessages: [{
+            id: 'm-delta-new', conversationId: 'alice', senderId: 'u-alice', senderDisplayName: 'Alice',
+            type: 'TEXT', content: 'Delta arrival', seq: 6, createdAt: '2026-12-01T12:04:00Z',
+          }],
+        }],
+      };
+    },
+  });
+  await env.chat.openConversation('alice');
+  // Typing true then typing false clears immediately
+  env.getStompHooks().onTopicEvent({
+    eventType: 'USER_TYPING',
+    conversationId: 'alice',
+    payload: { userId: 'u-alice', displayName: 'Alice', typing: true },
+  });
+  assert.match(env.get('chat-thread-status').textContent, /typing|soạn/i);
+  env.getStompHooks().onTopicEvent({
+    eventType: 'USER_TYPING',
+    conversationId: 'alice',
+    payload: { userId: 'u-alice', typing: false },
+  });
+  assert.doesNotMatch(env.get('chat-thread-status').textContent, /typing|soạn/i);
+
+  // Edit -> Reply restores previous draft
+  const input = env.get('chat-message-input');
+  input.value = 'Draft before edit';
+  env.get('chat-messages-list').querySelectorAll('.chat-msg-action')
+    .find((b) => b.textContent === 'Reply' || b.textContent === 'Trả lời');
+  // Trigger edit on own message or add an own message via STOMP first
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_CREATED',
+    conversationId: 'alice',
+    payload: {
+      id: 'm-own', conversationId: 'alice', senderId: 'u-me', senderDisplayName: 'Me',
+      type: 'TEXT', content: 'Own text', seq: 4, createdAt: '2026-12-01T11:30:00Z',
+    },
+  });
+  const editBtn = env.get('chat-messages-list').querySelectorAll('.chat-msg-action')
+    .find((b) => b.textContent === 'Edit');
+  editBtn.click();
+  assert.equal(input.value, 'Own text');
+  const replyBtn = env.get('chat-messages-list').querySelectorAll('.chat-msg-action')
+    .find((b) => b.textContent === 'Reply');
+  replyBtn.click();
+  assert.equal(input.value, 'Draft before edit');
+
+  // Delta sync: first since must be undefined (not client clock), historical delete keeps lastMessage, new active message triggers acknowledgeRead(6)
+  await env.chat.runDeltaSync();
+  assert.equal(syncCalls, 1);
+  assert.equal(sinceArg, undefined);
+  assert.equal(ackedSeq, 6);
+  const aliceRow = env.get('chat-inbox-list').querySelectorAll('.chat-inbox-row')
+    .find((r) => r.dataset.conversationId === 'alice');
+  assert.match(aliceRow.textContent, /Latest alice message/);
+  assert.ok(env.chat.getActiveAvatarPaths().length >= 0);
+  env.chat.clear();
+});
+
+test('social-chat does not acknowledge read on new conversation if user switches mid-sync', async () => {
+  const ackedCalls = [];
+  let blockNextList = false;
+  let releaseInboxRefresh;
+  let notifyListEntered;
+  const listEnteredPromise = new Promise((resolve) => { notifyListEntered = resolve; });
+  const bobConv = {
+    id: 'bob', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-bob', displayName: 'Bob' }],
+    lastMessage: { id: 'm-b1', seq: 1, senderId: 'u-bob', type: 'TEXT', contentSnippet: 'Bob hi', createdAt: '2026-12-01T10:00:00Z' },
+  };
+  const aliceConv = {
+    id: 'alice', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-alice', displayName: 'Alice' }],
+    lastMessage: { id: 'm-a1', seq: 1, senderId: 'u-alice', type: 'TEXT', contentSnippet: 'Alice hi', createdAt: '2026-12-01T10:00:00Z' },
+  };
+  const env = await openMessengerFixture({
+    listConversations: async () => {
+      if (blockNextList) {
+        blockNextList = false;
+        notifyListEntered();
+        await new Promise((resolve) => { releaseInboxRefresh = resolve; });
+      }
+      return [aliceConv, bobConv];
+    },
+    listMessages: async (cid) => ({
+      items: cid === 'alice'
+        ? [aliceConv.lastMessage]
+        : [bobConv.lastMessage],
+      nextBeforeSeq: null,
+      hasMore: false,
+    }),
+    markConversationRead: async (cid, seq) => { ackedCalls.push({ cid, seq }); },
+    syncChatDelta: async () => ({
+      serverTime: '2026-12-01T12:10:00Z',
+      deltas: [{
+        conversationId: 'alice',
+        newMessages: [{
+          id: 'm-a2', conversationId: 'alice', senderId: 'u-alice', senderDisplayName: 'Alice',
+          type: 'TEXT', content: 'Alice delta', seq: 9, createdAt: '2026-12-01T12:09:00Z',
+        }],
+      }],
+    }),
+  });
+  await env.chat.openConversation('alice');
+  ackedCalls.length = 0;
+
+  blockNextList = true;
+  const syncPromise = env.chat.runDeltaSync();
+  await listEnteredPromise;
+  await env.chat.openConversation('bob');
+  releaseInboxRefresh();
+  await syncPromise;
+
+  assert.equal(ackedCalls.some((c) => c.cid === 'bob' && c.seq === 9), false);
+  env.chat.clear();
+});

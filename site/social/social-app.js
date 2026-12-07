@@ -776,6 +776,7 @@ function setLanguage(next) {
   lang = next === 'en' ? 'en' : 'vi';
   try {
     env.localStorage?.setItem(LANGUAGE_KEY, lang);
+    env.localStorage?.setItem(SITE_LANGUAGE_KEY, lang);
   } catch {
     // Still update the current view when the preference cannot be saved.
   }
@@ -990,6 +991,12 @@ function pruneMedia() {
   const dialogAvatar = safeAvatarFilePath(authorDialogProfile && authorDialogProfile.avatarUrl);
   if (dialogAvatar) {
     wantedAvatars.add(dialogAvatar);
+  }
+  for (const chatAvatar of socialChat?.getActiveAvatarPaths?.() || []) {
+    const safe = safeAvatarFilePath(chatAvatar);
+    if (safe) {
+      wantedAvatars.add(safe);
+    }
   }
   for (const [path, entry] of avatarCache) {
     if (!wantedAvatars.has(path)) {

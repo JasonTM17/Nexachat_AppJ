@@ -9,7 +9,6 @@ const ALLOWED_ORIGINS = new Set([
 const ALLOWED_PERMISSIONS = new Set([
   'notifications',
   'media',
-  'clipboard-read',
   'clipboard-sanitized-write',
 ]);
 
@@ -36,36 +35,40 @@ function normalizeOrigin(candidate) {
   return null;
 }
 
-function getAllowedOrigins(env = process.env) {
+function getAllowedOrigins(env = process.env, options = {}) {
   const set = new Set(ALLOWED_ORIGINS);
-  const overrideOrigin = normalizeOrigin(env && env.NEXACHAT_DESKTOP_ORIGIN);
-  if (overrideOrigin) {
-    set.add(overrideOrigin);
+  if (!options?.isPackaged) {
+    const overrideOrigin = normalizeOrigin(env && env.NEXACHAT_DESKTOP_ORIGIN);
+    if (overrideOrigin) {
+      set.add(overrideOrigin);
+    }
   }
   return set;
 }
 
-function resolveStartUrl(env = process.env) {
-  const overrideOrigin = normalizeOrigin(env && env.NEXACHAT_DESKTOP_ORIGIN);
+function resolveStartUrl(env = process.env, options = {}) {
+  const overrideOrigin = !options?.isPackaged
+    ? normalizeOrigin(env && env.NEXACHAT_DESKTOP_ORIGIN)
+    : null;
   const base = overrideOrigin || DEFAULT_START_ORIGIN;
   return `${base}${DEFAULT_START_PATH}`;
 }
 
-function isAllowedOrigin(targetUrl, env = process.env) {
+function isAllowedOrigin(targetUrl, env = process.env, options = {}) {
   const parsed = parseUrl(targetUrl);
   if (!parsed || parsed.username || parsed.password) return false;
   try {
-    return getAllowedOrigins(env).has(parsed.origin);
+    return getAllowedOrigins(env, options).has(parsed.origin);
   } catch {
     return false;
   }
 }
 
-function isAllowedPermission(permission, originUrl, env = process.env) {
+function isAllowedPermission(permission, originUrl, env = process.env, options = {}) {
   if (!ALLOWED_PERMISSIONS.has(String(permission || ''))) {
     return false;
   }
-  return isAllowedOrigin(originUrl, env);
+  return isAllowedOrigin(originUrl, env, options);
 }
 
 function sanitizeExternalUrl(targetUrl) {

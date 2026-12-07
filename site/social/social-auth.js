@@ -259,7 +259,14 @@ export async function acquireGoogleOidcToken({
   if (!clientId) {
     throw new Error('GOOGLE_NOT_CONFIGURED');
   }
-  if (!win || typeof win.open !== 'function' || !win.location?.origin) {
+  if (!win || !win.location?.origin) {
+    throw new Error('GOOGLE_UNAVAILABLE');
+  }
+  const redirectUri = `${win.location.origin}/social/`;
+  if (typeof win.nexachatDesktop?.acquireGoogleOidcToken === 'function') {
+    return win.nexachatDesktop.acquireGoogleOidcToken({ clientId, nonce, redirectUri });
+  }
+  if (typeof win.open !== 'function') {
     throw new Error('GOOGLE_UNAVAILABLE');
   }
   const stateBytes = new Uint8Array(16);
@@ -267,7 +274,6 @@ export async function acquireGoogleOidcToken({
     globalThis.crypto.getRandomValues(stateBytes);
   }
   const state = Array.from(stateBytes, (b) => b.toString(16).padStart(2, '0')).join('');
-  const redirectUri = `${win.location.origin}${win.location.pathname || '/social/'}`;
   const url = new URL(GOOGLE_OAUTH_URL);
   url.searchParams.set('client_id', clientId);
   url.searchParams.set('redirect_uri', redirectUri);
@@ -332,15 +338,27 @@ function completeGooglePopupCallback(win) {
     const state = params.get('state') || '';
     const idToken = params.get('id_token') || '';
     const error = params.get('error') || '';
-    if (!win.opener || typeof win.opener.postMessage !== 'function') {
-      return false;
-    }
     if (win.history && typeof win.history.replaceState === 'function') {
       win.history.replaceState(null, '', `${win.location.pathname || '/social/'}${win.location.search || ''}`);
     }
-    win.opener.postMessage({ type: 'nexachat-google-oidc', idToken, state, error }, win.location.origin);
-    win.close?.();
-    return true;
+    if (win.opener && typeof win.opener.postMessage === 'function') {
+      win.opener.postMessage({ type: 'nexachat-google-oidc', idToken, state, error }, win.location.origin);
+      win.close?.();
+      return true;
+    }
+    const desktopMatch = /^desk\.([0-9]{4,5})\.([0-9a-f]{32})\.([0-9a-f]{32})$/.exec(state);
+    if (desktopMatch) {
+      const port = Number(desktopMatch[1]);
+      if (Number.isInteger(port) && port >= 1024 && port <= 65535 && typeof win.location?.replace === 'function') {
+        const relay = new URLSearchParams();
+        relay.set('state', state);
+        if (idToken) relay.set('id_token', idToken);
+        if (error) relay.set('error', error);
+        win.location.replace(`http://127.0.0.1:${port}/oauth/callback#${relay.toString()}`);
+        return true;
+      }
+    }
+    return false;
   } catch {
     return false;
   }

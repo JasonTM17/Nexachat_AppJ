@@ -687,6 +687,10 @@ export function initSocialChat({
       case 'USER_TYPING':
         if (payload.userId && payload.userId !== account.id && convId) {
           clearTypingState(convId);
+          if (payload.typing === false) {
+            if (convId === activeConversationId) renderThreadHeader();
+            break;
+          }
           const conv = conversations.find((c) => c.id === convId);
           const member = conv?.members?.find((m) => m.userId === payload.userId);
           const typerName = payload.displayName || member?.displayName || conversationTitle(conv);
@@ -804,9 +808,11 @@ export function initSocialChat({
 
   function applyDeletedMessage(convId, payload) {
     const messageId = payload.messageId || payload.id;
-    if (!convId || !messageId) return;
+    if (!convId || !messageId) return { resolvedSeq: false };
     const deletedAt = payload.deletedAt || new Date().toISOString();
     const list = messagesByConv.get(convId);
+    const existing = list ? list.find((m) => m.id === messageId) : null;
+    const targetSeq = Number.isFinite(payload.seq) ? payload.seq : existing?.seq;
     if (list) {
       messagesByConv.set(convId, list.map((m) => (
         m.id === messageId
@@ -815,11 +821,12 @@ export function initSocialChat({
       )));
     }
     const conv = conversations.find((c) => c.id === convId);
-    if (conv && conv.lastMessage && (!Number.isFinite(payload.seq) || conv.lastMessage.seq === payload.seq)) {
+    if (conv && conv.lastMessage && Number.isFinite(targetSeq) && conv.lastMessage.seq === targetSeq) {
       conv.lastMessage = { ...conv.lastMessage, deletedAt, contentSnippet: '' };
       renderInbox();
     }
     if (convId === activeConversationId) renderMessages();
+    return { resolvedSeq: Number.isFinite(targetSeq) };
   }
 
   function announceNewMessage(convId, message) {
@@ -877,7 +884,6 @@ export function initSocialChat({
       conversations = sortConversations(Array.isArray(data) ? data : []);
       inboxLoaded = true;
       inboxLoadFailed = false;
-      if (!lastSyncIso) lastSyncIso = new Date().toISOString();
       notifyUnreadCount();
       if (activeConversationId) {
         renderThreadHeader();
@@ -937,6 +943,8 @@ export function initSocialChat({
       let threadDirty = false;
       let inboxDirty = false;
       let prefDirty = false;
+      let maxNewActiveSeq = 0;
+      const syncActiveConvId = activeConversationId;
       const conversationsById = new Map(conversations.map((conv) => [conv.id, conv]));
       for (const delta of deltas) {
         const cid = delta.conversationId;
@@ -953,14 +961,19 @@ export function initSocialChat({
         if (Array.isArray(delta.newMessages)) {
           for (const msg of delta.newMessages) {
             const { inserted } = mergeMessageIntoList(cid, msg);
-            if (cid === activeConversationId) threadDirty = true;
+            if (cid === syncActiveConvId) {
+              threadDirty = true;
+              if (msg?.senderId !== account.id && Number.isFinite(msg?.seq) && msg.seq > maxNewActiveSeq) {
+                maxNewActiveSeq = msg.seq;
+              }
+            }
             if (inserted) inboxDirty = true;
           }
         }
         if (Array.isArray(delta.editedMessages)) {
           for (const msg of delta.editedMessages) {
             mergeMessageIntoList(cid, msg);
-            if (cid === activeConversationId) threadDirty = true;
+            if (cid === syncActiveConvId) threadDirty = true;
           }
         }
         if (Array.isArray(delta.changes)) {
@@ -969,21 +982,25 @@ export function initSocialChat({
               applyDeletedMessage(cid, { messageId: msg.id, deletedAt: msg.deletedAt, seq: msg.seq });
             } else {
               mergeMessageIntoList(cid, msg);
+              if (cid === syncActiveConvId && msg?.senderId !== account.id && Number.isFinite(msg?.seq) && msg.seq > maxNewActiveSeq) {
+                maxNewActiveSeq = msg.seq;
+              }
             }
-            if (cid === activeConversationId) threadDirty = true;
+            if (cid === syncActiveConvId) threadDirty = true;
             inboxDirty = true;
           }
         }
         if (Array.isArray(delta.deletedMessageIds)) {
           for (const mid of delta.deletedMessageIds) {
-            applyDeletedMessage(cid, { messageId: mid });
-            if (cid === activeConversationId) threadDirty = true;
+            const { resolvedSeq } = applyDeletedMessage(cid, { messageId: mid });
+            if (!resolvedSeq) inboxDirty = true;
+            if (cid === syncActiveConvId) threadDirty = true;
           }
         }
         if (Array.isArray(delta.reactionUpdates)) {
           for (const r of delta.reactionUpdates) {
             applyReactionUpdate(cid, r);
-            if (cid === activeConversationId) threadDirty = true;
+            if (cid === syncActiveConvId) threadDirty = true;
           }
         }
       }
@@ -995,8 +1012,19 @@ export function initSocialChat({
       if (inboxDirty) {
         await refreshInbox();
       }
-      if (threadDirty && epoch === sessionEpoch) {
+      if (threadDirty && epoch === sessionEpoch && activeConversationId === syncActiveConvId) {
         renderMessages();
+      }
+      if (
+        maxNewActiveSeq > 0
+        && epoch === sessionEpoch
+        && activeConversationId === syncActiveConvId
+        && activeView === 'chat'
+        && mobileView === 'thread'
+        && pageForeground
+        && doc.hidden !== true
+      ) {
+        void acknowledgeRead(syncActiveConvId, maxNewActiveSeq);
       }
     } catch (error) {
       if (epoch !== sessionEpoch) return;
@@ -1585,6 +1613,10 @@ export function initSocialChat({
 
   function startReply(msg) {
     if (submitting.has(activeConversationId)) return;
+    if (contextMode?.kind === 'edit' && els.messageInput) {
+      els.messageInput.value = contextMode.previousDraft || '';
+      resizeComposer();
+    }
     contextMode = { kind: 'reply', message: msg };
     renderContextBar();
     els.messageInput?.focus?.();
@@ -2241,6 +2273,29 @@ export function initSocialChat({
 
   updateSyncBadge();
 
+  function getActiveAvatarPaths() {
+    const paths = new Set();
+    for (const conv of conversations) {
+      if (conv?.avatarUrl) paths.add(conv.avatarUrl);
+      const peer = peerMemberFor(conv);
+      if (peer?.avatarUrl) paths.add(peer.avatarUrl);
+      for (const m of (conv?.members || [])) {
+        if (m?.avatarUrl) paths.add(m.avatarUrl);
+      }
+    }
+    for (const list of messagesByConv.values()) {
+      for (const msg of list) {
+        if (msg?.senderAvatarUrl) paths.add(msg.senderAvatarUrl);
+      }
+    }
+    if (Array.isArray(newDmContacts)) {
+      for (const c of newDmContacts) {
+        if (c?.avatarUrl) paths.add(c.avatarUrl);
+      }
+    }
+    return [...paths];
+  }
+
   return {
     setSignedIn,
     setEnabled,
@@ -2249,6 +2304,7 @@ export function initSocialChat({
     setActiveView,
     getActiveView: () => activeView,
     getUnreadCount: () => computeTotalUnread(),
+    getActiveAvatarPaths,
     openConversation,
     openDirectWithUser,
     refreshInbox,

@@ -782,7 +782,10 @@ def test_no_external_urls():
                         continue
                     if rel_path == DOWNLOAD_SCRIPT and m in (OFFICIAL_RELEASES_URL, OFFICIAL_LATEST_RELEASE_API_URL):
                         continue
-                    if rel_path == os.path.join("social", "social-auth.js") and m == "https://accounts.google.com/o/oauth2/v2/auth":
+                    if rel_path == os.path.join("social", "social-auth.js") and (
+                        m == "https://accounts.google.com/o/oauth2/v2/auth"
+                        or (m.startswith("http://127.0.0.1:") and "/oauth/callback" in m)
+                    ):
                         continue
                     if rel_path == os.path.join("social", "social-stomp.js") and m == "wss://api.nexachat.io.vn/ws":
                         continue

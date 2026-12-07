@@ -492,8 +492,9 @@ test('changing language keeps the login draft and persists only the locale', asy
   assert.equal(h.doc.documentElement.lang, 'en');
   assert.equal(identifier.value, 'preview@example.com');
   assert.equal(password.value, 'a-local-preview-value');
-  assert.equal(h.storage.length, 1);
+  assert.equal(h.storage.length, 2);
   assert.equal(h.storage.getItem('social.language'), 'en');
+  assert.equal(h.storage.getItem('nexachat-lang'), 'en');
 
   const revisit = makeHarness({ storage: h.storage });
   await revisit.ready;
