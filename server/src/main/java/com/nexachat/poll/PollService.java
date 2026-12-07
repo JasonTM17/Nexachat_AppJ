@@ -535,8 +535,8 @@ public class PollService {
                         .collect(Collectors.groupingBy(
                                 option -> option.getPoll().getId(), Collectors.toList()));
         Map<UUID, List<PollVoteRow>> votesByPoll =
-                voteRepository.findRowsByPollIds(pollIds).stream()
-                        .collect(Collectors.groupingBy(PollVoteRow::pollId));
+                voteRepository.findResultRowsByPollIds(pollIds, viewerId).stream()
+                        .collect(Collectors.groupingBy(PollVoteRow::getPollId));
 
         List<PollResponse> responses = new ArrayList<>(polls.size());
         for (Poll poll : polls) {
@@ -544,29 +544,46 @@ public class PollService {
             List<PollVoteRow> votes = votesByPoll.getOrDefault(poll.getId(), List.of());
 
             Map<UUID, List<UUID>> votersByOption = new HashMap<>();
+            Map<UUID, Long> anonymousCountsByOption = new HashMap<>();
             Set<UUID> distinctVoters = new HashSet<>();
             Set<UUID> mine = new HashSet<>();
+            long anonymousVoterCount = 0;
             for (PollVoteRow vote : votes) {
-                votersByOption.computeIfAbsent(vote.optionId(), key -> new ArrayList<>())
-                        .add(vote.userId());
-                distinctVoters.add(vote.userId());
-                if (vote.userId().equals(viewerId)) {
-                    mine.add(vote.optionId());
+                UUID optionId = vote.getOptionId();
+                if (optionId == null) {
+                    anonymousVoterCount = vote.getVoteCount();
+                    continue;
+                }
+                if (poll.isAnonymous()) {
+                    anonymousCountsByOption.put(optionId, vote.getVoteCount());
+                } else {
+                    votersByOption.computeIfAbsent(optionId, key -> new ArrayList<>())
+                            .add(vote.getUserId());
+                    distinctVoters.add(vote.getUserId());
+                }
+                if (Boolean.TRUE.equals(vote.getViewerSelected())) {
+                    mine.add(optionId);
                 }
             }
 
             List<PollOptionResponse> optionResponses = new ArrayList<>(options.size());
             List<UUID> myOptionIds = new ArrayList<>();
             for (PollOption option : options) {
-                List<UUID> voters = new ArrayList<>(
-                        votersByOption.getOrDefault(option.getId(), List.of()));
-                voters.sort(Comparator.comparing(UUID::toString));
                 if (mine.contains(option.getId())) {
                     myOptionIds.add(option.getId());
                 }
-                optionResponses.add(new PollOptionResponse(
-                        option.getId(), option.getPosition(), option.getLabel(), voters.size(),
-                        poll.isAnonymous() ? null : List.copyOf(voters)));
+                if (poll.isAnonymous()) {
+                    optionResponses.add(new PollOptionResponse(
+                            option.getId(), option.getPosition(), option.getLabel(),
+                            anonymousCountsByOption.getOrDefault(option.getId(), 0L), null));
+                } else {
+                    List<UUID> voters = new ArrayList<>(
+                            votersByOption.getOrDefault(option.getId(), List.of()));
+                    voters.sort(Comparator.comparing(UUID::toString));
+                    optionResponses.add(new PollOptionResponse(
+                            option.getId(), option.getPosition(), option.getLabel(),
+                            voters.size(), List.copyOf(voters)));
+                }
             }
 
             responses.add(new PollResponse(
@@ -582,7 +599,7 @@ public class PollService {
                     poll.getClosedBy() == null ? null : poll.getClosedBy().getId(),
                     poll.getCreatedAt(),
                     poll.getVersion(),
-                    distinctVoters.size(),
+                    poll.isAnonymous() ? anonymousVoterCount : distinctVoters.size(),
                     optionResponses,
                     myOptionIds));
         }
