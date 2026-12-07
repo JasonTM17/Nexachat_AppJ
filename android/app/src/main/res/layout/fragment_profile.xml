@@ -16,15 +16,11 @@
             app:navigationIcon="@drawable/ic_arrow_back"
             app:titleTextAppearance="?attr/textAppearanceTitleLarge" />
 
-<FrameLayout
-    android:layout_width="match_parent"
-    android:layout_height="0dp"
-    android:layout_weight="1">
-
 <androidx.core.widget.NestedScrollView
     android:id="@+id/profileScroll"
     android:layout_width="match_parent"
-    android:layout_height="match_parent">
+    android:layout_height="0dp"
+    android:layout_weight="1">
 
     <LinearLayout
         android:id="@+id/profileColumn"
@@ -34,6 +30,15 @@
         android:orientation="vertical"
         android:paddingHorizontal="@dimen/space_md"
         android:paddingBottom="@dimen/space_lg">
+
+        <com.google.android.material.progressindicator.LinearProgressIndicator
+            android:id="@+id/profileLoadProgress"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_sm"
+            android:contentDescription="@string/loading_status"
+            android:indeterminate="true"
+            android:visibility="gone" />
 
         <TextView
             android:id="@+id/profileLoadError"
@@ -61,9 +66,11 @@
             android:visibility="gone" />
 
         <com.google.android.material.card.MaterialCardView
+            android:id="@+id/profileIdentity"
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_sm"
+            android:visibility="gone"
             app:cardBackgroundColor="?attr/colorSurfaceContainer"
             app:cardCornerRadius="@dimen/corner_xl"
             app:cardElevation="0dp"
@@ -1085,19 +1092,5 @@
             android:visibility="gone" />
     </LinearLayout>
 </androidx.core.widget.NestedScrollView>
-
-    <com.nexachat.core.ui.components.LoadingStateView
-        android:id="@+id/loadingState"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone" />
-
-    <com.nexachat.core.ui.components.ErrorStateView
-        android:id="@+id/errorState"
-        android:layout_width="match_parent"
-        android:layout_height="match_parent"
-        android:visibility="gone" />
-
-</FrameLayout>
 
 </LinearLayout>

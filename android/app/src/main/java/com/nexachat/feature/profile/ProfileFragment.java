@@ -47,6 +47,7 @@ import com.nexachat.feature.streak.StreakSettingsViewModel;
 import com.nexachat.feature.streak.StreakViewModel;
 import com.nexachat.summary.AiConsentRepository;
 import dagger.hilt.android.AndroidEntryPoint;
+import java.util.Objects;
 import java.util.function.Consumer;
 import javax.inject.Inject;
 
@@ -65,6 +66,8 @@ public final class ProfileFragment extends Fragment {
 
     private FragmentProfileBinding binding;
     private ProfileViewModel viewModel;
+    @Nullable private UserDto renderedUser;
+    private boolean identityRendered;
     private LinkedAccountsViewModel linkedAccountsViewModel;
     private AppSettingsViewModel settingsViewModel;
     private StreakViewModel streakViewModel;
@@ -246,7 +249,6 @@ public final class ProfileFragment extends Fragment {
             viewModel.openPhoneDialog();
             showPhoneDialog();
         });
-        binding.errorState.setOnRetry(() -> viewModel.load());
         binding.profileLoadRetry.setOnClickListener(v -> viewModel.load());
         linkedAccountsViewModel.getUiState().observe(getViewLifecycleOwner(), this::renderLinkedAccounts);
         viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
@@ -410,45 +412,20 @@ public final class ProfileFragment extends Fragment {
         binding.changePassword.setVisibility(state.canChangePassword() ? View.VISIBLE : View.GONE);
         ApiError loadError = state.getError();
         UserDto user = state.getUser();
-        boolean noUser = user == null;
-        boolean showInitialLoading = state.isLoading() && noUser;
-        boolean showInitialError = loadError != null && noUser;
-        boolean showCachedLoadError = loadError != null && !noUser;
-        binding.loadingState.setVisibility(showInitialLoading ? View.VISIBLE : View.GONE);
-        binding.errorState.setVisibility(showInitialError ? View.VISIBLE : View.GONE);
-        if (showInitialError && loadError != null) {
-            binding.errorState.setMessage(ApiErrorText.text(requireContext(), loadError));
-        }
-        binding.profileLoadError.setVisibility(showCachedLoadError ? View.VISIBLE : View.GONE);
-        binding.profileLoadRetry.setVisibility(showCachedLoadError ? View.VISIBLE : View.GONE);
+        boolean showLoadError = loadError != null;
+        binding.profileLoadProgress.setVisibility(state.isLoading() ? View.VISIBLE : View.GONE);
+        binding.profileLoadError.setVisibility(showLoadError ? View.VISIBLE : View.GONE);
+        binding.profileLoadRetry.setVisibility(showLoadError ? View.VISIBLE : View.GONE);
         binding.profileLoadRetry.setEnabled(!state.isLoading());
-        if (showCachedLoadError && loadError != null) {
+        if (showLoadError) {
             binding.profileLoadError.setText(ApiErrorText.text(requireContext(), loadError));
         }
-        if (user != null) {
-            binding.profileAvatar.setName(user.getDisplayName());
-            binding.profileAvatar.setAvatarUrl(user.getAvatarUrl());
-            binding.profileName.setText(user.getDisplayName());
-            String headerIdentity = user.getPhone();
-            if (headerIdentity == null || headerIdentity.isBlank()) {
-                headerIdentity = user.hasVerifiedRecoveryEmail() ? user.getEmail() : null;
-            }
-            if (headerIdentity == null || headerIdentity.isBlank()) {
-                binding.profilePhone.setVisibility(View.GONE);
-            } else {
-                binding.profilePhone.setVisibility(View.VISIBLE);
-                binding.profilePhone.setText(headerIdentity);
-            }
-            if (user.hasVerifiedRecoveryEmail()) {
-                binding.recoveryEmailRow.setTrailingValue(user.getEmail());
-                binding.recoveryEmailRow.setContentDescription(
-                        getString(R.string.recovery_email_title) + ", " + user.getEmail());
-            } else {
-                binding.recoveryEmailRow.setTrailingValue(getString(R.string.recovery_email_add));
-                binding.recoveryEmailRow.setContentDescription(
-                        getString(R.string.recovery_email_title) + ", "
-                                + getString(R.string.recovery_email_add));
-            }
+        // A failed remote identity read must not cover local appearance/privacy controls.
+        binding.profileIdentity.setVisibility(user == null ? View.GONE : View.VISIBLE);
+        if (!identityRendered || !Objects.equals(renderedUser, user)) {
+            renderIdentity(user);
+            renderedUser = user;
+            identityRendered = true;
         }
         binding.profileAvatar.setContentDescription(getString(R.string.profile_change_avatar));
         binding.profileAvatar.setEnabled(!state.isAvatarUploading());
@@ -526,6 +503,32 @@ public final class ProfileFragment extends Fragment {
         if (linked != null) {
             renderLinkedAccounts(linked);
         }
+    }
+
+    private void renderIdentity(@Nullable UserDto user) {
+        if (user == null) {
+            binding.profileAvatar.setName(null);
+            binding.profileAvatar.setAvatarUrl(null);
+            binding.profileName.setText("");
+            binding.profilePhone.setText("");
+            binding.profilePhone.setVisibility(View.GONE);
+        } else {
+            binding.profileAvatar.setName(user.getDisplayName());
+            binding.profileAvatar.setAvatarUrl(user.getAvatarUrl());
+            binding.profileName.setText(user.getDisplayName());
+            String headerIdentity = user.getPhone();
+            if (headerIdentity == null || headerIdentity.isBlank()) {
+                headerIdentity = user.hasVerifiedRecoveryEmail() ? user.getEmail() : null;
+            }
+            binding.profilePhone.setText(headerIdentity);
+            binding.profilePhone.setVisibility(
+                    headerIdentity == null || headerIdentity.isBlank() ? View.GONE : View.VISIBLE);
+        }
+        String recoveryIdentity = user != null && user.hasVerifiedRecoveryEmail()
+                ? user.getEmail() : getString(R.string.recovery_email_add);
+        binding.recoveryEmailRow.setTrailingValue(recoveryIdentity);
+        binding.recoveryEmailRow.setContentDescription(
+                getString(R.string.recovery_email_title) + ", " + recoveryIdentity);
     }
 
     private void renderLinkedAccounts(LinkedAccountsViewModel.UiState state) {
@@ -1059,6 +1062,8 @@ public final class ProfileFragment extends Fragment {
         if (phoneDialog != null) {
             phoneDialog.dismiss();
         }
+        renderedUser = null;
+        identityRendered = false;
         binding = null;
         super.onDestroyView();
     }

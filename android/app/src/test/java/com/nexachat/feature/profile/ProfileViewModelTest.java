@@ -112,6 +112,62 @@ public final class ProfileViewModelTest {
     }
 
     @Test
+    public void newerProfileLoadCancelsPendingRequestAndWins() {
+        SingleSubject<Result<UserDto>> first = SingleSubject.create();
+        SingleSubject<Result<UserDto>> second = SingleSubject.create();
+        when(contactsRepository.getMe()).thenReturn(first, second);
+        ProfileViewModel viewModel = new ProfileViewModel(
+                contactsRepository, authRepository, settingsRepository);
+        assertTrue(first.hasObservers());
+
+        viewModel.load();
+
+        assertFalse("The superseded request must release its observer", first.hasObservers());
+        assertTrue(second.hasObservers());
+        assertTrue(viewModel.getUiState().getValue().isLoading());
+        UserDto updated = me.withDisplayName("Updated");
+        second.onSuccess(new Result.Success<>(updated));
+        first.onSuccess(new Result.Success<>(me));
+
+        assertEquals(updated, viewModel.getUiState().getValue().getUser());
+        assertFalse(viewModel.getUiState().getValue().isLoading());
+        assertNull(viewModel.getUiState().getValue().getError());
+    }
+
+    @Test
+    public void supersededFailureDoesNotStopCurrentLoadingOrShowError() {
+        SingleSubject<Result<UserDto>> first = SingleSubject.create();
+        SingleSubject<Result<UserDto>> second = SingleSubject.create();
+        when(contactsRepository.getMe()).thenReturn(first, second);
+        ProfileViewModel viewModel = new ProfileViewModel(
+                contactsRepository, authRepository, settingsRepository);
+
+        viewModel.load();
+        first.onSuccess(Result.failure(new ApiError.Network("old request failed")));
+
+        assertTrue(viewModel.getUiState().getValue().isLoading());
+        assertNull(viewModel.getUiState().getValue().getError());
+        second.onSuccess(new Result.Success<>(me));
+        assertEquals(me, viewModel.getUiState().getValue().getUser());
+    }
+
+    @Test
+    public void signOutCancelsProfileLoadInsteadOfOnlyIgnoringItsResult() {
+        SingleSubject<Result<UserDto>> pending = SingleSubject.create();
+        when(contactsRepository.getMe()).thenReturn(pending);
+        SessionEvents events = new SessionEvents();
+        ProfileViewModel viewModel = new ProfileViewModel(
+                contactsRepository, authRepository, settingsRepository, events);
+        assertTrue(pending.hasObservers());
+
+        events.emitLoggedOut();
+
+        assertFalse(pending.hasObservers());
+        assertFalse(viewModel.getUiState().getValue().isLoading());
+        assertNull(viewModel.getUiState().getValue().getUser());
+    }
+
+    @Test
     public void startEditNamePrefillsFieldAndCancelClearsIt() {
         ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
 
