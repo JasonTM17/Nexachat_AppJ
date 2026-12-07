@@ -53,10 +53,11 @@ function rsRemainder(data, ecCount) {
   return res.slice(data.length);
 }
 
-// ISO/IEC 18004 versions sufficient for NexaChat URLs (up to 62 UTF-8 bytes at level M 15% EC)
+// ISO/IEC 18004 versions sufficient for NexaChat URLs (up to 84 UTF-8 bytes at level M 15% EC)
 const VERSIONS = [
   { version: 3, size: 29, align: 22, blocks: 1, blockData: 44, blockEc: 26, dataBytes: 44, ecBits: 0b00 }, // 3-M (42 byte max)
   { version: 4, size: 33, align: 26, blocks: 2, blockData: 32, blockEc: 18, dataBytes: 64, ecBits: 0b00 }, // 4-M (62 byte max)
+  { version: 5, size: 37, align: 30, blocks: 2, blockData: 43, blockEc: 24, dataBytes: 86, ecBits: 0b00 }, // 5-M (84 byte max)
 ];
 
 function encodeDataBits(bytes, dataBytes) {
@@ -139,9 +140,13 @@ function interleaveCodewords(data, spec) {
 
 function buildMatrix(text) {
   const bytes = new TextEncoder().encode(String(text || ''));
-  const spec = VERSIONS.find((v) => bytes.length <= v.dataBytes - 2) || VERSIONS[VERSIONS.length - 1];
+  const spec = VERSIONS.find((v) => bytes.length <= v.dataBytes - 2);
+  if (!spec) {
+    const maxBytes = VERSIONS[VERSIONS.length - 1].dataBytes - 2;
+    throw new RangeError(`QR payload exceeds maximum capacity (${bytes.length} > ${maxBytes} UTF-8 bytes)`);
+  }
   const n = spec.size;
-  const data = encodeDataBits(bytes.slice(0, spec.dataBytes - 2), spec.dataBytes);
+  const data = encodeDataBits(bytes, spec.dataBytes);
   const allCodewords = interleaveCodewords(data, spec);
 
   const isFunc = Array.from({ length: n }, () => new Uint8Array(n));

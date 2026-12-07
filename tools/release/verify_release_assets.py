@@ -29,17 +29,27 @@ INSTALLER_NAME_ALIASES = {
 }
 
 
-def verify_desktop_run(run: object, expected_workflow_id: int, tag_commit: str) -> None:
-    """Require successful completion of the desktop build at the tag commit."""
+def _verify_workflow_run(run: object, expected_workflow_id: int, tag_commit: str, label: str) -> None:
+    """Require successful completion of a release workflow run at the tag commit."""
     if not isinstance(run, dict):
         raise ValueError("Expected a GitHub Actions workflow run object.")
     workflow_id = run.get("workflow_id")
     if type(workflow_id) is not int or workflow_id <= 0 or workflow_id != expected_workflow_id:
-        raise ValueError("Expected a run of desktop-release.yml.")
+        raise ValueError(f"Expected a run of {label}.")
     if run.get("status") != "completed" or run.get("conclusion") != "success":
-        raise ValueError("Desktop workflow run must have completed successfully.")
+        raise ValueError(f"{label} workflow run must have completed successfully.")
     if not tag_commit or run.get("head_sha") != tag_commit:
-        raise ValueError("Desktop workflow run commit does not match the release tag commit.")
+        raise ValueError(f"{label} workflow run commit does not match the release tag commit.")
+
+
+def verify_desktop_run(run: object, expected_workflow_id: int, tag_commit: str) -> None:
+    """Require successful completion of the desktop build at the tag commit."""
+    _verify_workflow_run(run, expected_workflow_id, tag_commit, "desktop-release.yml")
+
+
+def verify_android_run(run: object, expected_workflow_id: int, tag_commit: str) -> None:
+    """Require successful completion of the Android release build at the tag commit."""
+    _verify_workflow_run(run, expected_workflow_id, tag_commit, "android-release.yml")
 
 
 def verify_desktop_installers(directory: Path, tag: str) -> list[Path]:
@@ -77,9 +87,12 @@ def verify_desktop_installers(directory: Path, tag: str) -> list[Path]:
 def main(argv: list[str] | None = None) -> int:
     parser = argparse.ArgumentParser(description=__doc__)
     commands = parser.add_subparsers(dest="command", required=True)
-    run = commands.add_parser("desktop-run", help="Read workflow run JSON from stdin.")
+    run = commands.add_parser("desktop-run", help="Read desktop workflow run JSON from stdin.")
     run.add_argument("workflow_id", type=int)
     run.add_argument("tag_commit")
+    android_run = commands.add_parser("android-run", help="Read android workflow run JSON from stdin.")
+    android_run.add_argument("workflow_id", type=int)
+    android_run.add_argument("tag_commit")
     assets = commands.add_parser("desktop-installers", help="Verify and stage desktop installers.")
     assets.add_argument("tag")
     assets.add_argument("directory", type=Path)
@@ -89,6 +102,8 @@ def main(argv: list[str] | None = None) -> int:
     try:
         if args.command == "desktop-run":
             verify_desktop_run(json.load(sys.stdin), args.workflow_id, args.tag_commit)
+        elif args.command == "android-run":
+            verify_android_run(json.load(sys.stdin), args.workflow_id, args.tag_commit)
         else:
             for path in verify_desktop_installers(args.directory, args.tag):
                 shutil.copy(path, args.output / path.name)

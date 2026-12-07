@@ -25,12 +25,18 @@ DOCUMENTED_APP_SETTINGS: dict[str, str | None] = {
     "NEXACHAT_STORAGE_S3_SOCKET_TIMEOUT": "30s",
     "NEXACHAT_MULTIPART_TEMP_DIR": None,
     "NEXACHAT_CORS_ALLOWED_ORIGINS": None,
+    "NEXACHAT_ADMIN_PHONES": None,
+    "NEXACHAT_ADMIN_EMAILS": None,
+    "NEXACHAT_TRUSTED_PROXY_CIDRS": None,
+    "NEXACHAT_CLIENT_IP_HEADER": "X-Forwarded-For",
     "NEXACHAT_GOOGLE_SIGNIN_ENABLED": "false",
     "NEXACHAT_GOOGLE_SIGNUP_ENABLED": "false",
+    "NEXACHAT_GOOGLE_WEB_SIGNIN_ENABLED": "false",
     "NEXACHAT_GOOGLE_WEB_CLIENT_ID": None,
     "NEXACHAT_GOOGLE_ANDROID_CLIENT_IDS": None,
     "NEXACHAT_GOOGLE_JWKS_URI": "https://www.googleapis.com/oauth2/v3/certs",
     "NEXACHAT_GOOGLE_NONCE_TTL_SECONDS": "300",
+    "NEXACHAT_RAG_ENABLED": "true",
 }
 
 INTERP_DEFAULT = re.compile(
@@ -125,6 +131,11 @@ class ComposeEnvContractTests(unittest.TestCase):
                 failures.append(f"{name}: got {actual!r}, expected {expected!r}")
 
         self.assertEqual(failures, [])
+
+    def test_compose_binds_ports_to_loopback_by_default(self) -> None:
+        compose_text = COMPOSE_PATH.read_text(encoding="utf-8")
+        self.assertIn('"127.0.0.1:5433:5432"', compose_text)
+        self.assertIn('"${APP_BIND_ADDR:-127.0.0.1}:8080:8080"', compose_text)
 
 
 if __name__ == "__main__":
