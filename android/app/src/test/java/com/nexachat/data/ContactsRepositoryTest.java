@@ -14,6 +14,7 @@ import static org.mockito.Mockito.when;
 import android.content.Context;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.media.ImageCompressor;
 import com.nexachat.core.network.SessionEvents;
 import com.nexachat.core.network.SessionBoundRequest;
 import com.nexachat.core.network.TokenRefresher;
@@ -35,11 +36,12 @@ public final class ContactsRepositoryTest {
     private final UserApi userApi = mock(UserApi.class);
     private final Context context = mock(Context.class);
     private final TokenRefresher tokenRefresher = mock(TokenRefresher.class);
+    private final ImageCompressor imageCompressor = mock(ImageCompressor.class);
 
     @Test
     public void searchByPhoneNormalizesToE164BeforeCallingTheApi() {
         ContactsRepository repository = new ContactsRepository(
-                userApi, context, new SessionEvents(), new SessionOperationTracker(), tokenRefresher);
+                userApi, context, new SessionEvents(), new SessionOperationTracker(), tokenRefresher, imageCompressor);
         when(userApi.searchUsers(eq("+84901234567"), eq(null), eq(null)))
                 .thenReturn(successCall(List.of()));
 
@@ -53,7 +55,7 @@ public final class ContactsRepositoryTest {
     @Test
     public void contactsUpdatesSharedFlowOnSuccessfulFetch() {
         ContactsRepository repository = new ContactsRepository(
-                userApi, context, new SessionEvents(), new SessionOperationTracker(), tokenRefresher);
+                userApi, context, new SessionEvents(), new SessionOperationTracker(), tokenRefresher, imageCompressor);
         ContactDto dto = new ContactDto(
                 null, "u-2", "+84901111111", "Lan Nguyen", null, null, null);
         when(userApi.getContacts(any(SessionBoundRequest.class))).thenReturn(successCall(List.of(dto)));
@@ -74,7 +76,7 @@ public final class ContactsRepositoryTest {
     public void closingAndReplacingAccountClearsTheReplayCache() {
         SessionEvents events = new SessionEvents();
         SessionOperationTracker tracker = new SessionOperationTracker();
-        ContactsRepository repository = new ContactsRepository(userApi, context, events, tracker, tokenRefresher);
+        ContactsRepository repository = new ContactsRepository(userApi, context, events, tracker, tokenRefresher, imageCompressor);
         when(userApi.getContacts(any(SessionBoundRequest.class))).thenReturn(successCall(List.of(contact("old"))));
         events.emitSessionAvailable();
         when(tokenRefresher.sessionEpoch()).thenReturn(12L);
@@ -99,10 +101,36 @@ public final class ContactsRepositoryTest {
     }
 
     @Test
+    public void explicitAccountCleanupRetiresPreviouslyCreatedRequests() {
+        SessionEvents events = new SessionEvents();
+        SessionOperationTracker tracker = new SessionOperationTracker();
+        ContactsRepository repository = new ContactsRepository(
+                userApi, context, events, tracker, tokenRefresher, imageCompressor);
+        events.emitSessionAvailable();
+        when(userApi.getContacts(any(SessionBoundRequest.class)))
+                .thenReturn(successCall(List.of(contact("old"))));
+        assertTrue(repository.contacts().blockingGet() instanceof Result.Success<?>);
+        var deferred = repository.contacts();
+
+        repository.clearCache();
+        repository.getContactsFlow().firstOrError().test().assertValue(Optional::isEmpty);
+        Result<List<Contact>> denied = deferred.blockingGet();
+        assertEquals(ApiError.SessionExpired.INSTANCE, ((Result.Failure<?>) denied).getError());
+        verify(userApi, times(1)).getContacts(any(SessionBoundRequest.class));
+
+        events.emitSessionAvailable();
+        when(userApi.getContacts(any(SessionBoundRequest.class)))
+                .thenReturn(successCall(List.of(contact("new"))));
+        assertTrue(repository.contacts().blockingGet() instanceof Result.Success<?>);
+        repository.getContactsFlow().firstOrError().test()
+                .assertValue(list -> list.get().get(0).getUserId().equals("new"));
+    }
+
+    @Test
     public void requestCreatedBeforeReplacementNeverCallsTheApi() {
         SessionEvents events = new SessionEvents();
         ContactsRepository repository = new ContactsRepository(
-                userApi, context, events, new SessionOperationTracker(), tokenRefresher);
+                userApi, context, events, new SessionOperationTracker(), tokenRefresher, imageCompressor);
         events.emitSessionAvailable();
         var deferred = repository.contacts();
         events.emitSessionAvailable();
@@ -116,7 +144,7 @@ public final class ContactsRepositoryTest {
     public void lateFetchFromPreviousAccountCannotSeedNewCache() throws Exception {
         SessionEvents events = new SessionEvents();
         ContactsRepository repository = new ContactsRepository(
-                userApi, context, events, new SessionOperationTracker(), tokenRefresher);
+                userApi, context, events, new SessionOperationTracker(), tokenRefresher, imageCompressor);
         events.emitSessionAvailable();
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -147,7 +175,7 @@ public final class ContactsRepositoryTest {
     public void lateAddFromPreviousAccountCannotPolluteNewCache() throws Exception {
         SessionEvents events = new SessionEvents();
         ContactsRepository repository = new ContactsRepository(
-                userApi, context, events, new SessionOperationTracker(), tokenRefresher);
+                userApi, context, events, new SessionOperationTracker(), tokenRefresher, imageCompressor);
         events.emitSessionAvailable();
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);
@@ -183,7 +211,7 @@ public final class ContactsRepositoryTest {
     public void trackedFetchIsCancelledOnAccountCleanerBoundary() throws Exception {
         SessionEvents events = new SessionEvents();
         SessionOperationTracker tracker = new SessionOperationTracker();
-        ContactsRepository repository = new ContactsRepository(userApi, context, events, tracker, tokenRefresher);
+        ContactsRepository repository = new ContactsRepository(userApi, context, events, tracker, tokenRefresher, imageCompressor);
         events.emitSessionAvailable();
         CountDownLatch entered = new CountDownLatch(1);
         CountDownLatch release = new CountDownLatch(1);

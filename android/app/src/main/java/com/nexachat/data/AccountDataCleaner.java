@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.crypto.E2eeSession;
 import com.nexachat.core.database.AppDatabase;
+import com.nexachat.core.media.MediaCacheCleaner;
 import com.nexachat.core.media.VideoThumbnailLoader;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -26,10 +27,30 @@ public final class AccountDataCleaner {
     @Nullable private final Provider<AttachmentRepository> attachments;
     @Nullable private final Provider<E2eeSession> e2eeSession;
     @Nullable private final Provider<InboxReadWatermarkCache> watermarkCache;
+    @Nullable private final Provider<MediaCacheCleaner> mediaCacheCleaner;
+    @Nullable private final Provider<ContactsRepository> contactsRepository;
     private static final long NO_ATTEMPT = Long.MIN_VALUE;
 
     private final SessionOperationTracker operationTracker;
     private CompletableSubject transitionTail;
+
+    public AccountDataCleaner(
+            @NonNull AppDatabase database,
+            @NonNull OfflineOutboxScheduler outboxScheduler,
+            @NonNull SessionOperationTracker operationTracker,
+            @NonNull Provider<AttachmentRepository> attachments,
+            @NonNull Provider<E2eeSession> e2eeSession,
+            @NonNull Provider<InboxReadWatermarkCache> watermarkCache) {
+        this(
+                database,
+                outboxScheduler,
+                operationTracker,
+                attachments,
+                e2eeSession,
+                watermarkCache,
+                null,
+                null);
+    }
 
     @Inject
     public AccountDataCleaner(
@@ -38,7 +59,9 @@ public final class AccountDataCleaner {
             @NonNull SessionOperationTracker operationTracker,
             @NonNull Provider<AttachmentRepository> attachments,
             @NonNull Provider<E2eeSession> e2eeSession,
-            @NonNull Provider<InboxReadWatermarkCache> watermarkCache) {
+            @NonNull Provider<InboxReadWatermarkCache> watermarkCache,
+            @Nullable Provider<MediaCacheCleaner> mediaCacheCleaner,
+            @Nullable Provider<ContactsRepository> contactsRepository) {
         this.database = Objects.requireNonNull(database, "database");
         OfflineOutboxScheduler scheduler = Objects.requireNonNull(outboxScheduler, "outboxScheduler");
         this.cancelOutbox = scheduler::cancelPending;
@@ -47,6 +70,8 @@ public final class AccountDataCleaner {
         this.attachments = Objects.requireNonNull(attachments, "attachments");
         this.e2eeSession = Objects.requireNonNull(e2eeSession, "e2eeSession");
         this.watermarkCache = Objects.requireNonNull(watermarkCache, "watermarkCache");
+        this.mediaCacheCleaner = mediaCacheCleaner;
+        this.contactsRepository = contactsRepository;
     }
 
     AccountDataCleaner(
@@ -60,6 +85,8 @@ public final class AccountDataCleaner {
         this.attachments = null;
         this.e2eeSession = null;
         this.watermarkCache = null;
+        this.mediaCacheCleaner = null;
+        this.contactsRepository = null;
     }
 
     /** Binds ownerless v12 message rows only to the identity of a stored startup session. */
@@ -168,7 +195,14 @@ public final class AccountDataCleaner {
                             repository.pruneStagedUploads(database.outboxDao());
                         }
                         if (watermarkCache != null) watermarkCache.get().clear();
+                        if (contactsRepository != null) contactsRepository.get().clearCache();
                         VideoThumbnailLoader.clear();
+                        if (mediaCacheCleaner != null) {
+                            Completable mediaWipe = clearOutbox
+                                    ? mediaCacheCleaner.get().clearForAccountDeletion()
+                                    : mediaCacheCleaner.get().clearForSessionBoundary();
+                            mediaWipe.onErrorComplete().blockingAwait();
+                        }
                         if (e2eeSession != null && !activateSession) e2eeSession.get().wipeCurrent();
                     }))
                     .andThen(Completable.defer(() -> activateSession

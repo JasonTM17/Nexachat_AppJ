@@ -24,8 +24,6 @@ import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
 import io.reactivex.rxjava3.schedulers.Schedulers;
-import java.io.IOException;
-import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Optional;
@@ -54,6 +52,7 @@ public final class ContactsRepository {
     private final Context context;
     private final SessionOperationTracker sessionOperations;
     private final TokenRefresher tokenRefresher;
+    private final com.nexachat.core.media.ImageCompressor imageCompressor;
     private final Object contactsLock = new Object();
     private volatile ContactScope contactScope = new ContactScope(true);
     private final BehaviorProcessor<Optional<List<Contact>>> contacts =
@@ -65,14 +64,20 @@ public final class ContactsRepository {
             @ApplicationContext @NonNull Context context,
             @NonNull SessionEvents sessionEvents,
             @NonNull SessionOperationTracker sessionOperations,
-            @NonNull TokenRefresher tokenRefresher) {
+            @NonNull TokenRefresher tokenRefresher,
+            @NonNull com.nexachat.core.media.ImageCompressor imageCompressor) {
         this.userApi = userApi;
         this.context = context;
         this.sessionOperations = sessionOperations;
         this.tokenRefresher = tokenRefresher;
-        // This singleton's replay cache belongs to an account, not to the process.
+        this.imageCompressor = imageCompressor;
         Flowable.merge(sessionEvents.getEvents(), sessionEvents.getLifecycleEvents())
-                .subscribe(this::onSessionSignal);
+                .subscribe(this::onSessionSignal, ignored -> { });
+    }
+
+    /** Retires the scope even when cleanup precedes the session notification. */
+    public void clearCache() {
+        onSessionSignal(SessionEvents.Event.SessionClosing.INSTANCE);
     }
 
     private record ContactScope(boolean active) { }
@@ -151,32 +156,27 @@ public final class ContactsRepository {
      */
     @NonNull
     public Single<Result<UserDto>> uploadAvatar(@NonNull Uri uri) {
-        return Single.fromCallable(() -> readBoundedAvatar(uri))
+        return track(io.reactivex.rxjava3.core.Maybe.fromCallable(() ->
+                        AvatarUploadSanitizer.prepare(
+                                context, imageCompressor, uri, "avatar", MAX_AVATAR_BYTES))
+                .map(java.util.Optional::of)
+                .defaultIfEmpty(java.util.Optional.empty())
                 .subscribeOn(Schedulers.io())
-                .flatMap(bytes -> {
-                    if (bytes == null) {
+                .flatMap(payloadOpt -> {
+                    if (payloadOpt.isEmpty()) {
                         return Single.<Result<UserDto>>just(
                                 Result.failure(new ApiError.Network("avatar read failed")));
                     }
-                    String mime = "image/jpeg";
-                    try {
-                        String resolved = context.getContentResolver().getType(uri);
-                        if (resolved != null) mime = resolved;
-                    } catch (RuntimeException ignored) {
-                        // Document providers are not required to report a MIME type.
-                    }
-                    String name = uri.getLastPathSegment() != null
-                            ? uri.getLastPathSegment()
-                            : "avatar";
+                    AvatarUploadSanitizer.Payload payload = payloadOpt.get();
                     MultipartBody.Part part = MultipartBody.Part.createFormData(
                             "file",
-                            name,
-                            RequestBody.create(okhttp3.MediaType.parse(mime), bytes));
+                            payload.fileName,
+                            RequestBody.create(okhttp3.MediaType.parse(payload.mimeType), payload.bytes));
                     return call(userApi.uploadAvatar(part)).flatMap(uploaded -> {
                         if (uploaded instanceof Result.Success<?>) return call(userApi.getMe());
                         return Single.just(Result.cast(uploaded));
                     });
-                });
+                }));
     }
 
     @NonNull
@@ -198,12 +198,19 @@ public final class ContactsRepository {
     }
 
     /**
-     * Removes the account phone. The server refuses with
-     * {@code LAST_SIGN_IN_METHOD} when the phone is the only sign-in method.
+     * Removes the account phone. Passworded accounts must confirm their current
+     * password; the server refuses with {@code LAST_SIGN_IN_METHOD} when the phone
+     * is the only sign-in method.
      */
     @NonNull
     public Single<Result<UserDto>> removePhone() {
-        return call(userApi.removePhone());
+        return removePhone(null);
+    }
+
+    @NonNull
+    public Single<Result<UserDto>> removePhone(@Nullable String password) {
+        String normalized = password == null || password.trim().isEmpty() ? null : password;
+        return call(userApi.removePhone(new com.nexachat.core.network.dto.ConfirmPasswordRequest(normalized)));
     }
 
     @NonNull
@@ -225,7 +232,7 @@ public final class ContactsRepository {
     /** Fetches the owner's contacts and updates the shared mutation-aware cache on success. */
     public Single<Result<List<Contact>>> contacts() {
         ContactScope scope = contactScope;
-        return contactRequest(scope, session -> call(userApi.getContacts(session)).map(result -> {
+        return contactRequest(scope, session -> callUntracked(userApi.getContacts(session), ApiError::from).map(result -> {
             if (result instanceof Result.Success<?> success) {
                 @SuppressWarnings("unchecked")
                 List<ContactDto> response = (List<ContactDto>) success.getValue();
@@ -259,7 +266,7 @@ public final class ContactsRepository {
     @NonNull
     private Single<Result<Contact>> addContact(@NonNull AddContactRequest body) {
         ContactScope scope = contactScope;
-        return contactRequest(scope, session -> call(
+        return contactRequest(scope, session -> callUntracked(
                 userApi.addContact(body, session),
                 this::contactWriteError)
                 .map(result -> {
@@ -286,7 +293,7 @@ public final class ContactsRepository {
     /** Saves the owner-chosen contact alias and patches a loaded shared cache. */
     public Single<Result<Contact>> setAlias(@NonNull String userId, @Nullable String aliasName) {
         ContactScope scope = contactScope;
-        return contactRequest(scope, session -> call(userApi.updateContact(userId, new UpdateContactRequest(aliasName), session))
+        return contactRequest(scope, session -> callUntracked(userApi.updateContact(userId, new UpdateContactRequest(aliasName), session), ApiError::from)
                 .map(result -> {
                     if (result instanceof Result.Success<?> success) {
                         ContactDto dto = ((com.nexachat.core.network.dto.ContactEnvelopeDto)
@@ -381,14 +388,14 @@ public final class ContactsRepository {
     }
 
     private <T> Single<Result<T>> call(@NonNull Call<T> retrofitCall) {
-        return call(retrofitCall, ApiError::from);
+        return track(callUntracked(retrofitCall, ApiError::from));
     }
 
     /**
      * Runs the shared Retrofit Call adapter and translates transport outcomes.
      * An erased empty-body cast is converted into a domain error rather than a crash.
      */
-    private <T> Single<Result<T>> call(
+    private <T> Single<Result<T>> callUntracked(
             @NonNull Call<T> retrofitCall,
             @NonNull BiFunction<Integer, String, ApiError> mapError) {
         return ApiResult.safeApiCall(retrofitCall)
@@ -435,20 +442,8 @@ public final class ContactsRepository {
                 });
     }
 
-    private byte[] readBoundedAvatar(@NonNull Uri uri) {
-        try (InputStream input = context.getContentResolver().openInputStream(uri)) {
-            if (input == null) return null;
-            byte[] buffer = new byte[MAX_AVATAR_BYTES + 1];
-            int total = 0;
-            int read;
-            while (total <= MAX_AVATAR_BYTES
-                    && (read = input.read(buffer, total, MAX_AVATAR_BYTES + 1 - total)) > 0) {
-                total += read;
-            }
-            return total > MAX_AVATAR_BYTES ? null : java.util.Arrays.copyOf(buffer, total);
-        } catch (IOException ignored) {
-            return null;
-        }
+    private <T> Single<T> track(@NonNull Single<T> source) {
+        return sessionOperations.track(source);
     }
 
     /** Only an immutable snapshot belonging to the active session can be published. */

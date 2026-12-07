@@ -339,6 +339,11 @@ public final class ProfileViewModel extends ViewModel {
 
     /** Removes the stored phone after the fragment-level confirmation. */
     public void removePhone() {
+        removePhone(null);
+    }
+
+    /** Removes the stored phone with optional current-password confirmation. */
+    public void removePhone(@Nullable String password) {
         UiState state = currentState();
         if (state.isPhoneSaving()) {
             return;
@@ -346,7 +351,7 @@ public final class ProfileViewModel extends ViewModel {
         long generation = currentSessionGeneration();
         updateStateIfCurrent(generation,
                 current -> current.withPhoneSaving(true).withPhoneError(null));
-        disposables.add(contactsRepository.removePhone()
+        disposables.add(contactsRepository.removePhone(password)
                 .subscribeOn(Schedulers.io())
                 .subscribe(
                         result -> updateStateIfCurrent(generation, current ->
@@ -373,18 +378,20 @@ public final class ProfileViewModel extends ViewModel {
         boolean oldBad = oldPassword.isEmpty();
         boolean newBad = newPassword.length() < 8;
         boolean mismatch = !newPassword.equals(state.getConfirmPassword());
+        long generation = currentSessionGeneration();
         if (oldBad || newBad || mismatch) {
-            updateState(current -> current
+            updateStateIfCurrent(generation, current -> current
                     .withOldPasswordError(oldBad)
                     .withNewPasswordError(newBad)
                     .withConfirmMismatch(mismatch));
             return;
         }
-        updateState(current -> current.withPasswordSaving(true).withPasswordError(null));
+        updateStateIfCurrent(generation,
+                current -> current.withPasswordSaving(true).withPasswordError(null));
         disposables.add(authRepository.changePassword(oldPassword, newPassword)
                 .subscribeOn(Schedulers.io())
                 .subscribe(
-                        result -> updateState(current -> result instanceof Result.Success<?>
+                        result -> updateStateIfCurrent(generation, current -> result instanceof Result.Success<?>
                                 ? current.withPasswordSaving(false).withShowPasswordDialog(false)
                                         .withOldPassword("")
                                         .withNewPassword("")
@@ -392,7 +399,7 @@ public final class ProfileViewModel extends ViewModel {
                                         .withPasswordChanged(true)
                                 : current.withPasswordSaving(false).withPasswordError(
                                         ((Result.Failure<?>) result).getError())),
-                        error -> updateState(current -> current.withPasswordSaving(false)
+                        error -> updateStateIfCurrent(generation, current -> current.withPasswordSaving(false)
                                 .withPasswordError(new ApiError.Network(error.getMessage())))));
     }
 

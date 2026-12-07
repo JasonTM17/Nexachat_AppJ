@@ -59,13 +59,10 @@ public final class NexaChatApp extends Application {
             }
         });
         Schedulers.io().scheduleDirect(() -> {
-            try {
-                // Decrypted attachment working copies are transient: wipe whatever
-                // a previous process left in cacheDir/attachments-open.
-                mediaCacheCleaner.clearTransientAttachmentCopies().blockingAwait();
-            } catch (Throwable ignored) {
-                // Best-effort; account deletion wipes them again.
-            }
+            // Decrypted attachment working copies are transient: wipe whatever
+            // a previous process left in cacheDir/attachments-open asynchronously.
+            mediaCacheCleaner.clearTransientAttachmentCopies()
+                    .subscribe(() -> { }, ignored -> { });
         });
         new CallNotificationObserver(this, callManager).start();
         ExecutorService lifecycleExecutor = Executors.newSingleThreadExecutor(r -> {

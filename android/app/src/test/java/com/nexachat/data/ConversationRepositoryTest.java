@@ -1093,6 +1093,46 @@ public final class ConversationRepositoryTest {
     }
 
     @Test
+    public void groupAvatarUploadStripsXmpLocationMetadataBeforeSending() throws Exception {
+        buildRepository();
+        Uri uri = org.mockito.Mockito.mock(Uri.class);
+        when(uri.getLastPathSegment()).thenReturn("team.jpg");
+        byte[] prefix = "http://ns.adobe.com/xap/1.0/\0".getBytes(StandardCharsets.US_ASCII);
+        byte[] gps = "exif:GPSLatitude=47.6 exif:GPSLongitude=-122.3"
+                .getBytes(StandardCharsets.US_ASCII);
+        java.io.ByteArrayOutputStream payload = new java.io.ByteArrayOutputStream();
+        payload.write(prefix);
+        payload.write(gps);
+        int segLen = payload.size() + 2;
+        java.io.ByteArrayOutputStream jpeg = new java.io.ByteArrayOutputStream();
+        jpeg.write(new byte[] {(byte) 0xff, (byte) 0xd8, (byte) 0xff, (byte) 0xe1,
+                (byte) (segLen >>> 8), (byte) segLen});
+        payload.writeTo(jpeg);
+        jpeg.write(new byte[] {(byte) 0xff, (byte) 0xda, 0, 2, 1, 2, 3});
+        byte[] original = jpeg.toByteArray();
+
+        ContentResolver resolver = org.mockito.Mockito.mock(ContentResolver.class);
+        when(context.getContentResolver()).thenReturn(resolver);
+        when(resolver.getType(uri)).thenReturn("image/jpeg");
+        when(resolver.openInputStream(uri)).thenReturn(new java.io.ByteArrayInputStream(original));
+        when(groupApi.uploadAvatar(eq("conv-g"), any(MultipartBody.Part.class)))
+                .thenReturn(asCall(Response.success(
+                        new com.nexachat.core.network.dto.AvatarResponse("/avatars/g.jpg"))));
+
+        Result<Void> result = repository.setGroupAvatar("conv-g", uri).blockingGet();
+
+        assertTrue(result instanceof Result.Success<?>);
+        ArgumentCaptor<MultipartBody.Part> partCaptor =
+                ArgumentCaptor.forClass(MultipartBody.Part.class);
+        verify(groupApi).uploadAvatar(eq("conv-g"), partCaptor.capture());
+        okio.Buffer uploaded = new okio.Buffer();
+        partCaptor.getValue().body().writeTo(uploaded);
+        String uploadedAscii = new String(uploaded.readByteArray(), StandardCharsets.US_ASCII);
+        assertFalse(uploadedAscii.contains("GPSLatitude"));
+        assertFalse(uploadedAscii.contains("http://ns.adobe.com/xap/1.0/"));
+    }
+
+    @Test
     public void directRowSeedsPeerPresenceAndExposesItOnTheSummary() throws Exception {
         buildRepository();
         String json = "[{\"id\":\"conv-d\",\"type\":\"DIRECT\","

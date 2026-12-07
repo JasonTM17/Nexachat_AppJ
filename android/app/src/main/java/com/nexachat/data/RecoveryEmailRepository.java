@@ -1,11 +1,13 @@
 package com.nexachat.data;
 
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.common.Unit;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.core.network.UserApi;
+import com.nexachat.core.network.dto.ConfirmPasswordRequest;
 import com.nexachat.core.network.dto.SetRecoveryEmailRequest;
 import com.nexachat.core.network.dto.VerifyRecoveryEmailRequest;
 import com.nexachat.core.network.dto.VerifyRecoveryEmailResponse;
@@ -40,7 +42,13 @@ public final class RecoveryEmailRepository {
 
     @NonNull
     public Single<Result<Void>> removeVerifiedEmail() {
-        return callNoContent(userApi.removeRecoveryEmail());
+        return removeVerifiedEmail(null);
+    }
+
+    @NonNull
+    public Single<Result<Void>> removeVerifiedEmail(@Nullable String password) {
+        String trimmed = password == null || password.isBlank() ? null : password;
+        return callNoContent(userApi.removeRecoveryEmail(new ConfirmPasswordRequest(trimmed)));
     }
 
     @NonNull

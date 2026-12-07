@@ -14,12 +14,21 @@ import com.nexachat.core.network.dto.GoogleNonceResponse;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.data.AuthRepository;
 import com.nexachat.data.AuthSessionResult;
+import io.reactivex.rxjava3.android.plugins.RxAndroidPlugins;
+import io.reactivex.rxjava3.core.Scheduler;
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.reactivex.rxjava3.subjects.SingleSubject;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
+import java.util.concurrent.atomic.AtomicReference;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Rule;
@@ -57,6 +66,8 @@ public final class AuthViewModelTest {
 
     @Before
     public void setUp() {
+        RxAndroidPlugins.setInitMainThreadSchedulerHandler(scheduler -> Schedulers.trampoline());
+        RxAndroidPlugins.setMainThreadSchedulerHandler(scheduler -> Schedulers.trampoline());
         RxJavaPlugins.setIoSchedulerHandler(scheduler -> Schedulers.trampoline());
         repository = mock(AuthRepository.class);
         viewModel = new AuthViewModel(repository,
@@ -67,6 +78,7 @@ public final class AuthViewModelTest {
     @After
     public void tearDown() {
         RxJavaPlugins.reset();
+        RxAndroidPlugins.reset();
     }
 
     @Test
@@ -567,6 +579,91 @@ public final class AuthViewModelTest {
 
         assertTrue(events.isEmpty());
         assertTrue(viewModel.getUiState().getValue().getError() instanceof ApiError.Network);
+    }
+
+    @Test
+    public void googleSignInFinishesOnMainThreadSchedulerAndSetsSavedStateThere() throws Exception {
+        ExecutorService ioExecutor = Executors.newSingleThreadExecutor(
+                runnable -> new Thread(runnable, "test-io-thread"));
+        ExecutorService mainExecutor = Executors.newSingleThreadExecutor(
+                runnable -> new Thread(runnable, "test-main-thread"));
+        try {
+            Scheduler ioScheduler = Schedulers.from(ioExecutor);
+            Scheduler baseMain = Schedulers.from(mainExecutor);
+            AtomicInteger mainScheduleCount = new AtomicInteger();
+            Scheduler recordingMain = new Scheduler() {
+                @Override
+                public Worker createWorker() {
+                    Worker delegate = baseMain.createWorker();
+                    return new Worker() {
+                        @Override
+                        public Disposable schedule(Runnable run, long delay, TimeUnit unit) {
+                            mainScheduleCount.incrementAndGet();
+                            return delegate.schedule(run, delay, unit);
+                        }
+
+                        @Override
+                        public void dispose() {
+                            delegate.dispose();
+                        }
+
+                        @Override
+                        public boolean isDisposed() {
+                            return delegate.isDisposed();
+                        }
+                    };
+                }
+            };
+            RxJavaPlugins.setIoSchedulerHandler(ignored -> ioScheduler);
+            RxAndroidPlugins.setMainThreadSchedulerHandler(ignored -> recordingMain);
+
+            SavedStateHandle savedState = new SavedStateHandle();
+            AuthViewModel asyncViewModel = new AuthViewModel(
+                    repository,
+                    new GoogleSignInFlow(repository, new FakeGoogleSignInClient(true, "google-id-token")),
+                    savedState);
+            AuthResponse created = new AuthResponse(
+                    new UserDto("u-2", null, "New User", null, "user@gmail.com", true),
+                    "access-token",
+                    900,
+                    "refresh-token",
+                    86_400L,
+                    false,
+                    true);
+            when(repository.requestGoogleNonce()).thenReturn(
+                    Single.just(new Result.Success<>(new GoogleNonceResponse("nonce-1", 300))));
+            when(repository.googleSignIn("google-id-token", "nonce-1")).thenReturn(
+                    Single.just(new Result.Success<>(AuthSessionResult.newAccount(created))));
+
+            CountDownLatch completed = new CountDownLatch(2);
+            AtomicReference<String> savedStateThread = new AtomicReference<>();
+            AtomicReference<String> eventThread = new AtomicReference<>();
+            savedState.<Boolean>getLiveData(AuthViewModel.KEY_PENDING_COMPLETE_PROFILE)
+                    .observeForever(pending -> {
+                        if (Boolean.TRUE.equals(pending)) {
+                            savedStateThread.set(Thread.currentThread().getName());
+                            completed.countDown();
+                        }
+                    });
+            asyncViewModel.getEvents().observeForever(event -> {
+                if (event == AuthViewModel.Event.CompleteProfile) {
+                    eventThread.set(Thread.currentThread().getName());
+                    completed.countDown();
+                }
+            });
+
+            asyncViewModel.googleSignIn(null);
+
+            assertTrue("Timed out waiting for googleSignIn completion",
+                    completed.await(5, TimeUnit.SECONDS));
+            assertEquals("test-main-thread", savedStateThread.get());
+            assertEquals("test-main-thread", eventThread.get());
+            assertTrue(mainScheduleCount.get() >= 1);
+            assertTrue(asyncViewModel.hasPendingCompleteProfile());
+        } finally {
+            ioExecutor.shutdownNow();
+            mainExecutor.shutdownNow();
+        }
     }
 
     private AuthViewModel googleViewModel(FakeGoogleSignInClient client) {

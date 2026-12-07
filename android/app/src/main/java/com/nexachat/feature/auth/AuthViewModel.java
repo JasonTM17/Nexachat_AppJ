@@ -19,6 +19,7 @@ import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 import javax.inject.Inject;
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -100,6 +101,7 @@ public final class AuthViewModel extends ViewModel {
         updateState(state -> state.withLoading(true, null));
         disposables.add(googleSignInFlow.signIn(activity)
                 .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
                         this::finishGoogleSignIn,
                         error -> updateState(state -> state.withLoading(

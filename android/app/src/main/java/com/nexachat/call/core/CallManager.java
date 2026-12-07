@@ -612,6 +612,34 @@ public final class CallManager implements AutoCloseable {
         });
     }
 
+    /** Immediately aborts any live or pending call when an account logs out or loses session validity. */
+    public void onSessionBoundary() {
+        scheduler.execute(() -> {
+            if (closed) return;
+            cancelRingTimeout();
+            cancelReconnectGraceTimer();
+            pendingSubscriptions.clear();
+            pendingRemoteSignals.clear();
+            pendingOutboundSignals.clear();
+            terminalCallIds.clear();
+            pushAdmission = null;
+            ringDeadlineMs = 0L;
+            reconnectResumeState = null;
+            rejectNewPushUntilMs = 0L;
+            if (isCallInProgress(currentSession.getState())) {
+                rememberTerminalCall(currentSession.getCallId(), clock.getAsLong());
+                stopMedia();
+                transition(CallState.ENDED, CallEndReason.FAILED, currentSession.getAnsweredAtMs());
+            } else {
+                stopMedia();
+                if (currentSession.getState() != CallState.IDLE) {
+                    currentSession = CallSession.idle();
+                    publishSession();
+                }
+            }
+        });
+    }
+
     @Override
     public void close() {
         scheduler.execute(() -> {
@@ -1045,6 +1073,7 @@ public final class CallManager implements AutoCloseable {
     }
 
     private void handleSignalingDisconnected() {
+        if (closed) return;
         CallState droppedState = currentSession.getState();
         if (droppedState == CallState.ACTIVE || droppedState == CallState.CONNECTING) {
             // CONNECTING is mid-ICE-setup with its own engine timeout; a brief

@@ -110,12 +110,29 @@ public final class RecoveryEmailRepositoryTest {
     @Test
     public void removeEmailSucceedsOnNoContent() {
         RecoveryEmailRepository repository = new RecoveryEmailRepository(userApi);
-        when(userApi.removeRecoveryEmail()).thenReturn(successVoid(204));
+        when(userApi.removeRecoveryEmail(any())).thenReturn(successVoid(204));
 
         Result<Void> result = repository.removeVerifiedEmail().blockingGet();
 
         assertTrue(result instanceof Result.Success<?>);
-        verify(userApi).removeRecoveryEmail();
+        ArgumentCaptor<com.nexachat.core.network.dto.ConfirmPasswordRequest> captor =
+                ArgumentCaptor.forClass(com.nexachat.core.network.dto.ConfirmPasswordRequest.class);
+        verify(userApi).removeRecoveryEmail(captor.capture());
+        assertEquals(null, captor.getValue().getPassword());
+    }
+
+    @Test
+    public void removeEmailWithPasswordSendsPasswordInBody() {
+        RecoveryEmailRepository repository = new RecoveryEmailRepository(userApi);
+        when(userApi.removeRecoveryEmail(any())).thenReturn(successVoid(204));
+
+        Result<Void> result = repository.removeVerifiedEmail("secret123").blockingGet();
+
+        assertTrue(result instanceof Result.Success<?>);
+        ArgumentCaptor<com.nexachat.core.network.dto.ConfirmPasswordRequest> captor =
+                ArgumentCaptor.forClass(com.nexachat.core.network.dto.ConfirmPasswordRequest.class);
+        verify(userApi).removeRecoveryEmail(captor.capture());
+        assertEquals("secret123", captor.getValue().getPassword());
     }
 
     @Test

@@ -315,7 +315,6 @@
         android:orientation="vertical"
         android:paddingHorizontal="@dimen/space_md"
         android:paddingVertical="@dimen/space_xs"
-        android:textColor="?attr/colorOnErrorContainer"
         android:visibility="gone"
         app:layout_constraintBottom_toTopOf="@id/keysetNotice"
         app:layout_constraintEnd_toEndOf="parent"

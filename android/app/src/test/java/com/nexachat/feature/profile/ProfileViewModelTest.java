@@ -775,7 +775,7 @@ public final class ProfileViewModelTest {
     @Test
     public void removePhoneSuccessUpdatesUserAndClosesDialog() {
         UserDto phoneless = new UserDto("me-1", null, "Son", null);
-        when(contactsRepository.removePhone())
+        when(contactsRepository.removePhone(null))
                 .thenReturn(Single.just(new Result.Success<>(phoneless)));
 
         ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
@@ -787,13 +787,29 @@ public final class ProfileViewModelTest {
         assertNull(state.getUser().getPhone());
         assertFalse(state.isShowPhoneDialog());
         assertFalse(state.isPhoneSaving());
-        verify(contactsRepository, times(1)).removePhone();
+        verify(contactsRepository, times(1)).removePhone(null);
+    }
+
+    @Test
+    public void removePhoneWithPasswordPassesPasswordToRepository() {
+        UserDto phoneless = new UserDto("me-1", null, "Son", null);
+        when(contactsRepository.removePhone("current-pass-1"))
+                .thenReturn(Single.just(new Result.Success<>(phoneless)));
+
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+        viewModel.openPhoneDialog();
+        viewModel.removePhone("current-pass-1");
+
+        ProfileViewModel.UiState state = viewModel.getUiState().getValue();
+        assertEquals(phoneless, state.getUser());
+        assertFalse(state.isShowPhoneDialog());
+        verify(contactsRepository, times(1)).removePhone("current-pass-1");
     }
 
     @Test
     public void removePhoneFailureKeepsDialogOpenWithError() {
         ApiError lastMethod = new ApiError.Unknown("LAST_SIGN_IN_METHOD", 409);
-        when(contactsRepository.removePhone()).thenReturn(Single.just(
+        when(contactsRepository.removePhone(null)).thenReturn(Single.just(
                 Result.failure(lastMethod)));
 
         ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
@@ -824,6 +840,24 @@ public final class ProfileViewModelTest {
         ProfileViewModel.UiState state = viewModel.getUiState().getValue();
         assertNull(state.getUser());
         assertFalse(state.isPhoneSaving());
+    }
+
+    @Test
+    public void latePasswordChangeAfterSignOutIsIgnoredWithoutSettingPasswordChanged() {
+        SessionEvents sessionEvents = new SessionEvents();
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me), sessionEvents);
+        SingleSubject<Result<Unit>> pendingChange = SingleSubject.create();
+        when(authRepository.changePassword(anyString(), anyString())).thenReturn(pendingChange);
+        openAndFillPassword(viewModel, "old-pass-1", "new-pass-1", "new-pass-1");
+        viewModel.submitPasswordChange();
+
+        sessionEvents.emitLoggedOut();
+        pendingChange.onSuccess(new Result.Success<>(Unit.INSTANCE));
+
+        ProfileViewModel.UiState state = viewModel.getUiState().getValue();
+        assertNull(state.getUser());
+        assertFalse(state.isPasswordSaving());
+        assertFalse(state.isPasswordChanged());
     }
 
     private static void openAndFillPassword(

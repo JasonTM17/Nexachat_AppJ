@@ -82,7 +82,8 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     private AudioSource localAudioSource;
     private AudioTrack localAudioTrack;
     private CallMediaType activeMediaType = CallMediaType.AUDIO;
-    private EglBase eglBase;
+    private final Object eglLock = new Object();
+    private volatile EglBase eglBase;
     private SurfaceTextureHelper surfaceTextureHelper;
     private VideoCapturer videoCapturer;
     private CameraEnumerator cameraDevices;
@@ -374,8 +375,10 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
 
     @Override
     public Object videoEglContext() {
-        EglBase base = eglBase;
-        return base == null ? null : base.getEglBaseContext();
+        synchronized (eglLock) {
+            EglBase base = eglBase;
+            return base == null ? null : base.getEglBaseContext();
+        }
     }
 
     @Override
@@ -462,7 +465,10 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
     /** Runs on mediaExecutor. Camera absence never fails the call: remote video still renders. */
     private void setupLocalVideo(PeerConnectionFactory factory, long callGeneration) {
         EglBase codecEglBase = sharedVideoEglBase;
-        eglBase = EglBase.create(codecEglBase == null ? null : codecEglBase.getEglBaseContext());
+        EglBase created = EglBase.create(codecEglBase == null ? null : codecEglBase.getEglBaseContext());
+        synchronized (eglLock) {
+            eglBase = created;
+        }
         videoCapturer = createCameraCapturer(callGeneration);
         if (videoCapturer == null) {
             peerConnection.addTransceiver(
@@ -906,9 +912,13 @@ public final class WebRtcMediaEngine implements CallMediaEngine {
             surfaceTextureHelper.dispose();
             surfaceTextureHelper = null;
         }
-        if (eglBase != null) {
-            eglBase.release();
+        EglBase oldEgl;
+        synchronized (eglLock) {
+            oldEgl = eglBase;
             eglBase = null;
+        }
+        if (oldEgl != null) {
+            oldEgl.release();
         }
         activeMediaType = CallMediaType.AUDIO;
         cameraOn = false;

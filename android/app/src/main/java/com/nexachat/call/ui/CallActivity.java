@@ -248,6 +248,14 @@ public class CallActivity extends ComponentActivity {
         listener = new CallManager.CallListener() {
             @Override public void onCallChanged(CallSession session) {
                 if (CallActivityLaunchPolicy.isStaleEnded(callIdBeforeLaunch, session)) return;
+                if (CallActivityLaunchPolicy.shouldFinishOnIdle(currentSession, session)) {
+                    currentSession = session;
+                    firebaseCallStatusDisplaySession.onCallChanged(session);
+                    detachVideoSinks();
+                    mainHandler.removeCallbacks(finishEndedScreen);
+                    finish();
+                    return;
+                }
                 currentSession = session;
                 firebaseCallStatusDisplaySession.onCallChanged(session);
                 render(session);
@@ -1103,17 +1111,27 @@ public class CallActivity extends ComponentActivity {
 
     private void ensureVideoRenderers() {
         if (renderersInitialized || remoteVideoView == null || localVideoView == null) return;
+        if (isFinishing() || isDestroyed()) return;
+        CallSession session = currentSession;
+        if (session == null || session.getState() == CallState.ENDED
+                || session.getState() == CallState.IDLE) {
+            return;
+        }
         CallMediaEngine engine = CallMediaEngineProvider.get(getApplicationContext());
         Object eglContext = engine == null ? null : engine.videoEglContext();
         if (!(eglContext instanceof org.webrtc.EglBase.Context)) return;
         org.webrtc.EglBase.Context sharedContext = (org.webrtc.EglBase.Context) eglContext;
-        remoteVideoView.init(sharedContext, null);
-        remoteVideoView.setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FILL);
-        localVideoView.init(sharedContext, null);
-        // SurfaceView needs an explicit overlay z-order to float above the remote surface.
-        localVideoView.setZOrderMediaOverlay(true);
-        localVideoView.setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FILL);
-        renderersInitialized = true;
+        try {
+            remoteVideoView.init(sharedContext, null);
+            remoteVideoView.setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FILL);
+            localVideoView.init(sharedContext, null);
+            // SurfaceView needs an explicit overlay z-order to float above the remote surface.
+            localVideoView.setZOrderMediaOverlay(true);
+            localVideoView.setScalingType(org.webrtc.RendererCommon.ScalingType.SCALE_ASPECT_FILL);
+            renderersInitialized = true;
+        } catch (RuntimeException ignored) {
+            releaseVideoRenderers();
+        }
     }
 
     private void detachVideoSinks() {

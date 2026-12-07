@@ -23,7 +23,6 @@ public class VoiceRecorder {
 
     private static final int SAMPLE_RATE_HZ = 44100;
     private static final int BIT_RATE_BPS = 64000;
-    private static final String ATTACHMENTS_DIR = "attachments";
     private static final String FILE_PREFIX = "voice_";
     private static final String FILE_EXT = ".m4a";
 
@@ -71,11 +70,12 @@ public class VoiceRecorder {
             return false;
         }
 
-        File cacheDir = new File(context.getCacheDir(), ATTACHMENTS_DIR);
+        File cacheDir = com.nexachat.core.media.MediaCacheConfig.transientAttachmentDirectory(
+                context.getCacheDir());
         if (!cacheDir.exists() && !cacheDir.mkdirs()) {
             return false;
         }
-
+        cleanupFile();
         outputFile = new File(cacheDir, FILE_PREFIX + System.currentTimeMillis() + FILE_EXT);
 
         try {

@@ -92,17 +92,34 @@ public final class UserApiPhoneContractTest {
     }
 
     @Test
-    public void removePhoneIssuesDeleteAndParsesProfile() throws Exception {
+    public void removePhoneIssuesDeleteWithPasswordBodyAndParsesProfile() throws Exception {
         server.enqueue(new MockResponse()
                 .setResponseCode(200)
                 .setBody("{\"id\":\"u1\",\"displayName\":\"A\"}"));
 
-        Response<UserDto> response = userApi.removePhone().execute();
+        Response<UserDto> response = userApi.removePhone(
+                new com.nexachat.core.network.dto.ConfirmPasswordRequest("secret123")).execute();
 
         assertEquals(200, response.code());
         RecordedRequest request = server.takeRequest();
         assertEquals("DELETE", request.getMethod());
         assertEquals("/api/v1/users/me/phone", request.getPath());
+        assertEquals("{\"password\":\"secret123\"}", request.getBody().readUtf8());
         assertNull(response.body().getPhone());
+    }
+
+    @Test
+    public void removePhoneOmitsNullPasswordInDeleteBody() throws Exception {
+        server.enqueue(new MockResponse()
+                .setResponseCode(200)
+                .setBody("{\"id\":\"u1\",\"displayName\":\"A\"}"));
+
+        Response<UserDto> response = userApi.removePhone(
+                new com.nexachat.core.network.dto.ConfirmPasswordRequest(null)).execute();
+
+        assertEquals(200, response.code());
+        RecordedRequest request = server.takeRequest();
+        assertEquals("DELETE", request.getMethod());
+        assertEquals("{}", request.getBody().readUtf8());
     }
 }

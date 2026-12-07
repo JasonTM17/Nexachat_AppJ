@@ -231,6 +231,7 @@ public final class AttachmentRepository {
                     activeUploadCopies.remove(partial);
                     Files.deleteIfExists(partial.toPath());
                 }
+                deleteTransientVoiceCopyIfOwned(uri);
             }
         }).subscribeOn(Schedulers.io());
     }
@@ -276,6 +277,29 @@ public final class AttachmentRepository {
                     }
                 }
             }
+        }
+    }
+
+    private void deleteTransientVoiceCopyIfOwned(@NonNull Uri uri) {
+        String authority = context.getPackageName() + ".fileprovider";
+        String scheme = uri.getScheme();
+        if (!"content".equals(scheme) || !authority.equals(uri.getAuthority())) {
+            return;
+        }
+        String name = uri.getLastPathSegment();
+        if (name == null || !name.startsWith("voice_") || !name.endsWith(".m4a")
+                || name.contains("/") || name.contains("\\") || name.contains("..")) {
+            return;
+        }
+        File transientDir = MediaCacheConfig.transientAttachmentDirectory(cacheDir());
+        File candidate = new File(transientDir, name);
+        try {
+            if (candidate.getCanonicalPath().startsWith(transientDir.getCanonicalPath() + File.separator)
+                    && candidate.isFile()) {
+                Files.deleteIfExists(candidate.toPath());
+            }
+        } catch (IOException ignored) {
+            // Startup MediaCacheCleaner sweeps leftovers on next launch.
         }
     }
 

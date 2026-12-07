@@ -93,17 +93,24 @@ public final class LabelViewModel extends ViewModel {
         this(repository, savedStateHandle);
         this.mainThreadScheduler = Objects.requireNonNull(
                 mainThreadScheduler, "mainThreadScheduler");
-        sessionEventsSubscription = Objects.requireNonNull(sessionEvents, "sessionEvents")
-                .getEvents()
-                .subscribe(event -> {
-                    if (event instanceof SessionEvents.Event.LoggedOut) {
-                        if (Thread.currentThread() == ownerThread) {
-                            resetForLoggedOutSession();
-                        } else {
-                            dispatchToOwnerThread(this::resetForLoggedOutSession);
-                        }
-                    }
-                });
+        io.reactivex.rxjava3.functions.Consumer<SessionEvents.Event> handler = event -> {
+            if (event instanceof SessionEvents.Event.LoggedOut
+                    || event instanceof SessionEvents.Event.ReauthenticationRequired
+                    || event instanceof SessionEvents.Event.SessionClosing) {
+                if (Thread.currentThread() == ownerThread) {
+                    resetForLoggedOutSession();
+                } else {
+                    dispatchToOwnerThread(this::resetForLoggedOutSession);
+                }
+            }
+        };
+        io.reactivex.rxjava3.disposables.CompositeDisposable subs =
+                new io.reactivex.rxjava3.disposables.CompositeDisposable();
+        subs.add(Objects.requireNonNull(sessionEvents, "sessionEvents").getEvents().subscribe(handler));
+        if (sessionEvents.getLifecycleEvents() != null) {
+            subs.add(sessionEvents.getLifecycleEvents().subscribe(handler));
+        }
+        sessionEventsSubscription = subs;
     }
 
     public LabelViewModel(LabelRepository repository) {

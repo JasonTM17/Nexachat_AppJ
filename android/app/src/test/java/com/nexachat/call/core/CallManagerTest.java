@@ -1131,6 +1131,27 @@ public final class CallManagerTest {
         return observer;
     }
 
+    @Test
+    public void sessionBoundaryAbortsActiveCallStopsMediaAndClearsToIdleOnSecondBoundary() {
+        manager.startOutgoing("conversation-1", "peer-1", "Peer");
+        scheduler.runCurrent();
+        signaling.emit(event(CallEvent.Type.CALL_ACCEPTED, "call-1", null));
+        scheduler.runCurrent();
+        media.listener.onConnected();
+        scheduler.runCurrent();
+        assertEquals(CallState.ACTIVE, session().getState());
+
+        manager.onSessionBoundary();
+        scheduler.runCurrent();
+        assertEquals(CallState.ENDED, session().getState());
+        assertEquals(CallEndReason.FAILED, session().getEndReason());
+        assertEquals(1, media.stopCount);
+
+        manager.onSessionBoundary();
+        scheduler.runCurrent();
+        assertEquals(CallState.IDLE, session().getState());
+    }
+
     private CallSession session() {
         return manager.currentSessionForTest();
     }
