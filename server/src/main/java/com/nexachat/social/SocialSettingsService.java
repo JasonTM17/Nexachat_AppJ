@@ -44,10 +44,15 @@ public class SocialSettingsService {
 
     /** The anonymous bootstrap projection: no revisions, drafts, or identities. */
     public record PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
-                               Announcement announcement, String googleWebClientId) {
+                               Announcement announcement, String googleWebClientId, boolean mapsEnabled) {
         public PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
                             Announcement announcement) {
-            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, null);
+            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, null, false);
+        }
+
+        public PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
+                            Announcement announcement, String googleWebClientId) {
+            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, googleWebClientId, false);
         }
     }
 

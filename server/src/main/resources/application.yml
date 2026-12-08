@@ -181,6 +181,18 @@ nexachat:
     reveal:
       # Per-actor sliding-window cap on audited plaintext reveals.
       per-minute: ${NEXACHAT_ADMIN_REVEAL_PER_MINUTE:10}
+  maps:
+    # Read-only OSM tile + Nominatim proxy backing the web/desktop map. Off by
+    # default; when enabled a identifying user-agent is required at startup.
+    enabled: ${NEXACHAT_MAPS_ENABLED:false}
+    tile-base-url: ${NEXACHAT_MAPS_TILE_BASE_URL:https://tile.openstreetmap.org}
+    nominatim-base-url: ${NEXACHAT_MAPS_NOMINATIM_BASE_URL:https://nominatim.openstreetmap.org}
+    user-agent: ${NEXACHAT_MAPS_USER_AGENT:}
+    cache-ttl-seconds: ${NEXACHAT_MAPS_CACHE_TTL_SECONDS:3600}
+    max-tile-bytes: ${NEXACHAT_MAPS_MAX_TILE_BYTES:327680}
+    max-cache-bytes: ${NEXACHAT_MAPS_MAX_CACHE_BYTES:67108864}
+    tile-rate-per-minute: ${NEXACHAT_MAPS_TILE_RATE_PER_MINUTE:600}
+    geo-rate-per-minute: ${NEXACHAT_MAPS_GEO_RATE_PER_MINUTE:20}
   rate-limit:
     messages:
       edit-delete-per-minute: 30
