@@ -187,6 +187,7 @@ nexachat:
     enabled: ${NEXACHAT_LOCATION_LIVE_ENABLED:false}
     update-min-interval-ms: ${NEXACHAT_LOCATION_LIVE_UPDATE_MIN_INTERVAL_MS:3000}
     max-active-per-user: ${NEXACHAT_LOCATION_LIVE_MAX_ACTIVE_PER_USER:3}
+    start-rate-per-minute: ${NEXACHAT_LOCATION_LIVE_START_RATE_PER_MINUTE:10}
     sweep-interval-ms: ${NEXACHAT_LOCATION_LIVE_SWEEP_INTERVAL_MS:5000}
   maps:
     # Read-only OSM tile + Nominatim proxy backing the web/desktop map. Off by

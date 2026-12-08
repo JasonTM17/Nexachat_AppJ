@@ -47,14 +47,14 @@ public class LiveLocationController {
     public LiveLocationPayload update(@AuthenticationPrincipal JwtPrincipal principal,
                                       @PathVariable UUID conversationId,
                                       @RequestBody UpdateRequest request) {
-        return service.update(requireUserId(principal), request.sessionId(), request.lat(), request.lon());
+        return service.update(requireUserId(principal), conversationId, request.sessionId(), request.lat(), request.lon());
     }
 
     @PostMapping("/stop")
     public Map<String, Object> stop(@AuthenticationPrincipal JwtPrincipal principal,
                                     @PathVariable UUID conversationId,
                                     @RequestBody StopRequest request) {
-        service.stop(requireUserId(principal), request.sessionId());
+        service.stop(requireUserId(principal), conversationId, request.sessionId());
         return Map.of("stopped", true);
     }
 

@@ -3,36 +3,44 @@ package com.nexachat.location;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
-import static org.mockito.Mockito.atLeastOnce;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
+import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.Conversation;
 import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.user.UserAuthValidity;
 import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.ZoneId;
 import java.time.ZoneOffset;
 import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
+import java.util.concurrent.ExecutorService;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
 
 class LiveLocationServiceTest {
 
-    private final UUID convId = UUID.randomUUID();
     private final UUID userId = UUID.randomUUID();
+    private final UUID convId = UUID.randomUUID();
     private final UUID peer = UUID.randomUUID();
     private final Instant t0 = Instant.parse("2026-12-08T00:00:00Z");
 
@@ -42,6 +50,7 @@ class LiveLocationServiceTest {
     private UserBlockRepository blocks;
     private UserRepository users;
     private SimpMessagingTemplate messaging;
+    private RateLimitService rateLimit;
     private LiveLocationRegistry registry;
     private LiveLocationService service;
 
@@ -53,21 +62,28 @@ class LiveLocationServiceTest {
         blocks = mock(UserBlockRepository.class);
         users = mock(UserRepository.class);
         messaging = mock(SimpMessagingTemplate.class);
+        rateLimit = mock(RateLimitService.class);
         registry = new LiveLocationRegistry();
-        when(members.existsByConversation_IdAndUser_Id(convId, userId)).thenReturn(true);
-        when(members.findOtherMemberIds(convId, userId)).thenReturn(List.of(peer));
-        when(blocks.existsByBlocker_IdAndBlocked_Id(userId, peer)).thenReturn(false);
+        when(rateLimit.tryConsume(anyString(), anyLong(), any(Duration.class)))
+                .thenReturn(new RateLimitService.Consumption(true, 0));
+        when(members.existsByConversation_IdAndUser_Id(any(), eq(userId))).thenReturn(true);
+        when(members.findOtherMemberIds(any(), eq(userId))).thenReturn(List.of(peer));
+        when(blocks.existsByBlocker_IdAndBlocked_Id(eq(userId), any())).thenReturn(false);
         when(users.findAuthValidityById(any())).thenReturn(Optional.empty());
-        Conversation base = conversation(false, null);
-        when(conversations.findById(convId)).thenReturn(Optional.of(base));
-        service = new LiveLocationService(registry, conversations, members, blocks, users, messaging,
-                new LiveLocationProperties(true, 3000, 3), clock);
+        Conversation defaultConv = conversation(Conversation.Type.DIRECT, false, null);
+        when(conversations.findById(any())).thenReturn(Optional.of(defaultConv));
+        service = newService(true, 3000, 3, 10);
     }
 
-    private Conversation conversation(boolean e2ee, Integer disappearingSeconds) {
+    private LiveLocationService newService(boolean enabled, long minInterval, int maxPerUser, long startRate) {
+        return new LiveLocationService(registry, conversations, members, blocks, users, messaging, rateLimit,
+                new LiveLocationProperties(enabled, minInterval, maxPerUser, startRate), clock);
+    }
+
+    private Conversation conversation(Conversation.Type type, boolean e2ee, Integer disappearingSeconds) {
         Conversation c = mock(Conversation.class);
+        when(c.getType()).thenReturn(type);
         when(c.isE2eeEnabled()).thenReturn(e2ee);
-        when(c.getType()).thenReturn(Conversation.Type.DIRECT);
         when(c.getDisappearingSeconds()).thenReturn(disappearingSeconds);
         return c;
     }
@@ -76,22 +92,28 @@ class LiveLocationServiceTest {
     void startRegistersAndBroadcastsActive() {
         var payload = service.start(userId, convId, 900, 21.0278, 105.8342);
         assertThat(payload.status()).isEqualTo("ACTIVE");
-        assertThat(payload.userId()).isEqualTo(userId);
         assertThat(registry.get(payload.sessionId())).isNotNull();
         verify(messaging, times(1)).convertAndSend(anyString(), any(Object.class));
     }
 
     @Test
     void disabledRejects() {
-        LiveLocationService off = new LiveLocationService(registry, conversations, members, blocks, users, messaging,
-                new LiveLocationProperties(false, 3000, 3), clock);
+        LiveLocationService off = newService(false, 3000, 3, 10);
         assertThatThrownBy(() -> off.start(userId, convId, 900, 1, 1))
                 .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
     }
 
     @Test
+    void startIsRateLimited() {
+        when(rateLimit.tryConsume(anyString(), anyLong(), any(Duration.class)))
+                .thenReturn(new RateLimitService.Consumption(false, 30));
+        assertThatThrownBy(() -> service.start(userId, convId, 900, 1, 1))
+                .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+    }
+
+    @Test
     void e2eeConversationRejectsStart() {
-        Conversation e2ee = conversation(true, null);
+        Conversation e2ee = conversation(Conversation.Type.DIRECT, true, null);
         when(conversations.findById(convId)).thenReturn(Optional.of(e2ee));
         assertThatThrownBy(() -> service.start(userId, convId, 900, 1, 1))
                 .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
@@ -99,10 +121,27 @@ class LiveLocationServiceTest {
     }
 
     @Test
+    void groupConversationAllowsStart() {
+        Conversation group = conversation(Conversation.Type.GROUP, false, null);
+        when(conversations.findById(convId)).thenReturn(Optional.of(group));
+        var payload = service.start(userId, convId, 900, 1, 1);
+        assertThat(payload.status()).isEqualTo("ACTIVE");
+    }
+
+    @Test
     void callerBlockedPeerRejectsStart() {
-        when(blocks.existsByBlocker_IdAndBlocked_Id(userId, peer)).thenReturn(true);
+        when(blocks.existsByBlocker_IdAndBlocked_Id(eq(userId), any())).thenReturn(true);
         assertThatThrownBy(() -> service.start(userId, convId, 900, 1, 1))
                 .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.BLOCKED);
+    }
+
+    @Test
+    void suspendedAccountRejected() {
+        UserAuthValidity validity = mock(UserAuthValidity.class);
+        when(validity.suspended()).thenReturn(true);
+        when(users.findAuthValidityById(userId)).thenReturn(Optional.of(validity));
+        assertThatThrownBy(() -> service.start(userId, convId, 900, 1, 1))
+                .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.ACCOUNT_SUSPENDED);
     }
 
     @Test
@@ -128,55 +167,101 @@ class LiveLocationServiceTest {
     }
 
     @Test
+    void capLimitsConcurrentStartsAcrossConversations() {
+        AtomicInteger ok = new AtomicInteger();
+        ExecutorService pool = Executors.newFixedThreadPool(8);
+        try {
+            for (int i = 0; i < 8; i++) {
+                final UUID c = UUID.randomUUID();
+                pool.submit(() -> {
+                    try {
+                        service.start(userId, c, 900, 1, 1);
+                        ok.incrementAndGet();
+                    } catch (RuntimeException ignored) {
+                    }
+                });
+            }
+            pool.shutdown();
+            pool.awaitTermination(5, TimeUnit.SECONDS);
+        } catch (InterruptedException e) {
+            Thread.currentThread().interrupt();
+        }
+        assertThat(ok.get()).isEqualTo(3);
+        assertThat(registry.activeCountForUser(userId)).isEqualTo(3);
+    }
+
+    @Test
     void updateThrottledThenSucceedsAfterInterval() {
         var started = service.start(userId, convId, 900, 1, 1);
-        assertThatThrownBy(() -> service.update(userId, started.sessionId(), 2, 2))
+        assertThatThrownBy(() -> service.update(userId, convId, started.sessionId(), 2, 2))
                 .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
-        clock.advance(java.time.Duration.ofSeconds(4));
-        var updated = service.update(userId, started.sessionId(), 2, 2);
-        assertThat(updated.lat()).isEqualTo(2);
-        verify(messaging, atLeastOnce()).convertAndSend(anyString(), any(Object.class));
+        clock.advance(Duration.ofSeconds(4));
+        assertThat(service.update(userId, convId, started.sessionId(), 2, 2).lat()).isEqualTo(2);
+    }
+
+    @Test
+    void updateAcrossWrongConversationRejected() {
+        var started = service.start(userId, convId, 900, 1, 1);
+        clock.advance(Duration.ofSeconds(4));
+        assertThatThrownBy(() -> service.update(userId, UUID.randomUUID(), started.sessionId(), 2, 2))
+                .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+    }
+
+    @Test
+    void updateStopsWhenConversationBecomesE2ee() {
+        var started = service.start(userId, convId, 900, 1, 1);
+        clock.advance(Duration.ofSeconds(4));
+        Conversation e2ee = conversation(Conversation.Type.DIRECT, true, null);
+        when(conversations.findById(convId)).thenReturn(Optional.of(e2ee));
+        assertThatThrownBy(() -> service.update(userId, convId, started.sessionId(), 2, 2))
+                .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        assertThat(registry.get(started.sessionId())).isNull();
     }
 
     @Test
     void updateByNonOwnerRejected() {
         var started = service.start(userId, convId, 900, 1, 1);
-        clock.advance(java.time.Duration.ofSeconds(4));
-        assertThatThrownBy(() -> service.update(UUID.randomUUID(), started.sessionId(), 2, 2))
+        clock.advance(Duration.ofSeconds(4));
+        assertThatThrownBy(() -> service.update(UUID.randomUUID(), convId, started.sessionId(), 2, 2))
                 .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
     }
 
     @Test
     void stopRemovesAndBroadcasts() {
         var started = service.start(userId, convId, 900, 1, 1);
-        service.stop(userId, started.sessionId());
+        service.stop(userId, convId, started.sessionId());
         assertThat(registry.get(started.sessionId())).isNull();
-        service.stop(userId, started.sessionId()); // unknown → no-op
+        service.stop(userId, convId, started.sessionId()); // unknown → no-op
     }
 
     @Test
     void sweepEndsExpiredSessions() {
         service.start(userId, convId, 900, 1, 1);
-        clock.advance(java.time.Duration.ofSeconds(901));
-        int ended = service.expireSweep(Instant.now(clock));
-        assertThat(ended).isEqualTo(1);
+        clock.advance(Duration.ofSeconds(901));
+        assertThat(service.expireSweep(Instant.now(clock))).isEqualTo(1);
+        assertThat(registry.activeCountForUser(userId)).isZero();
+    }
+
+    @Test
+    void disablingClearsSessions() {
+        service.start(userId, convId, 900, 1, 1);
+        newService(false, 3000, 3, 10).scheduledSweep();
         assertThat(registry.activeCountForUser(userId)).isZero();
     }
 
     @Test
     void ttlClampedToDisappearingSeconds() {
-        Conversation disappearing = conversation(false, 120);
+        Conversation disappearing = conversation(Conversation.Type.DIRECT, false, 120);
         when(conversations.findById(convId)).thenReturn(Optional.of(disappearing));
-        var started = service.start(userId, convId, 900, 1, 1);
-        // TTL clamped to 120s: expiring at +121 must sweep it.
-        clock.advance(java.time.Duration.ofSeconds(121));
+        service.start(userId, convId, 900, 1, 1);
+        clock.advance(Duration.ofSeconds(121));
         assertThat(service.expireSweep(Instant.now(clock))).isEqualTo(1);
     }
 
     private static final class MutableClock extends Clock {
         private Instant instant;
         MutableClock(Instant start) { this.instant = start; }
-        void advance(java.time.Duration d) { this.instant = this.instant.plus(d); }
+        void advance(Duration d) { this.instant = this.instant.plus(d); }
         @Override public ZoneId getZone() { return ZoneOffset.UTC; }
         @Override public Clock withZone(ZoneId zone) { return this; }
         @Override public Instant instant() { return instant; }

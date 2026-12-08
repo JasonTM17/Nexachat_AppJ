@@ -3,15 +3,16 @@ package com.nexachat.location;
 import java.time.Instant;
 import java.util.List;
 import java.util.Map;
+import java.util.Set;
 import java.util.UUID;
 import java.util.concurrent.ConcurrentHashMap;
 import org.springframework.stereotype.Component;
 
 /**
  * In-memory store of active live-location sessions. No persistence, no schema:
- * a restart drops every session and the sweep ends them client-side via the
- * absolute expiresAt carried in each frame. All map operations are atomic enough
- * for the single-node broker this runs behind.
+ * a restart drops every session and clients finalize via the absolute expiresAt.
+ * {@link #reserveIfAllowed} makes the per-conversation-uniqueness and per-user-cap
+ * checks atomic with insertion, so concurrent starts cannot exceed the caps.
  */
 @Component
 public class LiveLocationRegistry {
@@ -24,8 +25,21 @@ public class LiveLocationRegistry {
 
     private final Map<UUID, LiveSession> sessions = new ConcurrentHashMap<>();
 
-    public void put(LiveSession session) {
+    /**
+     * Atomically inserts {@code session} unless the sharer already has a session
+     * in the same conversation or has reached {@code maxPerUser}. Single-node so
+     * a global monitor is sufficient and avoids the check-then-act race.
+     */
+    public synchronized boolean reserveIfAllowed(LiveSession session, int maxPerUser) {
+        int forUser = 0;
+        for (LiveSession s : sessions.values()) {
+            if (!s.sharerId().equals(session.sharerId())) continue;
+            if (s.conversationId().equals(session.conversationId())) return false;
+            forUser++;
+        }
+        if (forUser >= maxPerUser) return false;
         sessions.put(session.id(), session);
+        return true;
     }
 
     public LiveSession get(UUID id) {
@@ -36,16 +50,37 @@ public class LiveLocationRegistry {
         sessions.remove(id);
     }
 
-    public boolean hasActiveForUserConversation(UUID userId, UUID conversationId) {
-        return sessions.values().stream()
-                .anyMatch(s -> s.sharerId().equals(userId) && s.conversationId().equals(conversationId));
+    /** Exactly-once remove: true only when the entry still matches {@code expected}. */
+    public boolean removeIfSame(LiveSession expected) {
+        return sessions.remove(expected.id(), expected);
+    }
+
+    /** Atomic in-place update: replace only if the current entry is still {@code expected}. */
+    public boolean putFor(LiveSession next, LiveSession expected) {
+        return sessions.replace(expected.id(), expected, next);
     }
 
     public int activeCountForUser(UUID userId) {
-        return (int) sessions.values().stream().filter(s -> s.sharerId().equals(userId)).count();
+        synchronized (this) {
+            int n = 0;
+            for (LiveSession s : sessions.values()) if (s.sharerId().equals(userId)) n++;
+            return n;
+        }
+    }
+
+    public List<LiveSession> snapshot() {
+        return List.copyOf(sessions.values());
     }
 
     public List<LiveSession> expired(Instant now) {
-        return sessions.values().stream().filter(s -> !s.expiresAt().isAfter(now)).toList();
+        return snapshot().stream().filter(s -> !s.expiresAt().isAfter(now)).toList();
+    }
+
+    public int clear() {
+        synchronized (this) {
+            int n = sessions.size();
+            sessions.clear();
+            return n;
+        }
     }
 }
