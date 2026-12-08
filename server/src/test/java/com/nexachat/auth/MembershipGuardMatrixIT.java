@@ -665,6 +665,18 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         ops.put("rest-240", member("rest-240", "POST",
                 "/api/v1/conversations/{conversationId}/ask/history/validate",
                 Map.of("receipts", List.of("fixture"))));
+        // Live location resolves the conversation row before the membership row,
+        // and update/stop answer a non-member before they look the session up, so
+        // all three share one denial shape.
+        ops.put("rest-244", member("rest-244", "POST",
+                "/api/v1/conversations/{conversationId}/location-live/start",
+                Map.of("durationSeconds", 900, "lat", 21.0285, "lon", 105.8542)));
+        ops.put("rest-245", member("rest-245", "POST",
+                "/api/v1/conversations/{conversationId}/location-live/update",
+                Map.of("sessionId", UUID.randomUUID().toString(), "lat", 21.0291, "lon", 105.855)));
+        ops.put("rest-246", member("rest-246", "POST",
+                "/api/v1/conversations/{conversationId}/location-live/stop",
+                Map.of("sessionId", UUID.randomUUID().toString())));
         ops.put("rest-065", member("rest-065", "POST",
                 "/api/v1/conversations/{conversationId}/delivered",
                 Map.of("upToSeq", 0)));
