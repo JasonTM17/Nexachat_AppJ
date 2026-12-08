@@ -181,6 +181,13 @@ nexachat:
     reveal:
       # Per-actor sliding-window cap on audited plaintext reveals.
       per-minute: ${NEXACHAT_ADMIN_REVEAL_PER_MINUTE:10}
+  location-live:
+    # Ephemeral live-location sessions. Off by default (privacy surface);
+    # in-memory only, so a restart ends active sessions.
+    enabled: ${NEXACHAT_LOCATION_LIVE_ENABLED:false}
+    update-min-interval-ms: ${NEXACHAT_LOCATION_LIVE_UPDATE_MIN_INTERVAL_MS:3000}
+    max-active-per-user: ${NEXACHAT_LOCATION_LIVE_MAX_ACTIVE_PER_USER:3}
+    sweep-interval-ms: ${NEXACHAT_LOCATION_LIVE_SWEEP_INTERVAL_MS:5000}
   maps:
     # Read-only OSM tile + Nominatim proxy backing the web/desktop map. Off by
     # default; when enabled a identifying user-agent is required at startup.
