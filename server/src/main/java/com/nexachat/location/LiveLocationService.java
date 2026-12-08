@@ -44,6 +44,7 @@ public class LiveLocationService {
     private final LiveLocationProperties props;
     private final Clock clock;
 
+    @org.springframework.beans.factory.annotation.Autowired
     public LiveLocationService(LiveLocationRegistry registry,
                                ConversationRepository conversations,
                                ConversationMemberRepository memberRepository,

@@ -77,6 +77,7 @@ public class MapProxyService {
         this.clock = clock;
     }
 
+    @org.springframework.beans.factory.annotation.Autowired
     public MapProxyService(MapProxyProperties props, ObjectMapper objectMapper) {
         this(props, objectMapper, new HttpClientUpstream(props.userAgent()));
     }
