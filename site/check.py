@@ -768,6 +768,13 @@ def test_no_external_urls():
                 # are governed by the dedicated /admin(*) CSP, not this rule.
                 if os.path.relpath(os.path.join(root, f), SITE_DIR).split(os.sep)[0] == "admin":
                     continue
+                # site/social/vendor/ holds self-hosted third-party libraries
+                # (e.g. Leaflet). Their internal URL strings (XML namespaces such
+                # as www.w3.org, banner/comment links) are library internals, not
+                # page resources; the CSP still blocks any runtime third-party
+                # load, so exempt the whole vendor tree from this text scan.
+                if os.path.relpath(os.path.join(root, f), SITE_DIR).replace(os.sep, "/").startswith("social/vendor/"):
+                    continue
                 scanned += 1
                 path = os.path.join(root, f)
                 rel_path = os.path.relpath(path, SITE_DIR)
@@ -788,6 +795,8 @@ def test_no_external_urls():
                     ):
                         continue
                     if rel_path == os.path.join("social", "social-stomp.js") and m == "wss://api.nexachat.io.vn/ws":
+                        continue
+                    if rel_path == os.path.join("social", "social-chat.js") and m.startswith("https://www.openstreetmap.org/"):
                         continue
                     if m == SUPPORT_ISSUES_URL:
                         continue

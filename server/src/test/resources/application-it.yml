@@ -169,6 +169,16 @@ nexachat:
   scheduled:
     # The scheduled-message dispatcher is likewise driven explicitly.
     enabled: false
+  location-live:
+    # The authorization matrix probes live-location start/update/stop as a real
+    # member and as a non-member, so the feature has to be on. The throttle is
+    # lowered to the smallest value the properties record honors (it coerces 0
+    # back to the 3000 ms production default) and the update probe waits it out;
+    # the caps are raised so probe ordering cannot change the outcome.
+    enabled: true
+    update-min-interval-ms: 1000
+    max-active-per-user: 50
+    start-rate-per-minute: 600
   streaks:
     # The streak reminder job is invoked directly by its tests.
     reminders-enabled: false

@@ -85,4 +85,18 @@ class SocialConfigControllerTest {
         assertThat(new SocialConfigController(settings, enabledProps).config().getBody().googleWebClientId())
                 .isNull();
     }
+
+    @Test
+    void configExposesMapsEnabledOnlyWhenWebAndMapsAreEnabled() {
+        SocialSettingsService settings = mock(SocialSettingsService.class);
+        when(settings.publicConfig()).thenReturn(
+                new SocialSettingsService.PublicConfig(true, true, true, null));
+        com.nexachat.maps.MapProxyProperties maps = new com.nexachat.maps.MapProxyProperties(
+                true, null, null, "NexaChat/1.0 (test)", 0, 0, 0L, 0, 0);
+        assertThat(new SocialConfigController(settings, null, maps).config().getBody().mapsEnabled()).isTrue();
+
+        when(settings.publicConfig()).thenReturn(
+                new SocialSettingsService.PublicConfig(false, false, false, null));
+        assertThat(new SocialConfigController(settings, null, maps).config().getBody().mapsEnabled()).isFalse();
+    }
 }

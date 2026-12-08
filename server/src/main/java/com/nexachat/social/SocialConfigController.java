@@ -22,15 +22,22 @@ public class SocialConfigController {
 
     private final SocialSettingsService settings;
     private final GoogleSignInProperties googleSignIn;
+    private final com.nexachat.maps.MapProxyProperties maps;
 
     public SocialConfigController(SocialSettingsService settings) {
-        this(settings, null);
+        this(settings, null, null);
+    }
+
+    public SocialConfigController(SocialSettingsService settings, GoogleSignInProperties googleSignIn) {
+        this(settings, googleSignIn, null);
     }
 
     @Autowired
-    public SocialConfigController(SocialSettingsService settings, GoogleSignInProperties googleSignIn) {
+    public SocialConfigController(SocialSettingsService settings, GoogleSignInProperties googleSignIn,
+                                  com.nexachat.maps.MapProxyProperties maps) {
         this.settings = settings;
         this.googleSignIn = googleSignIn;
+        this.maps = maps;
     }
 
     @GetMapping("/api/social/v1/config")
@@ -44,6 +51,7 @@ public class SocialConfigController {
                 && !googleSignIn.webClientId().isBlank()
                 ? googleSignIn.webClientId().trim()
                 : null;
+        boolean mapsEnabled = base.webEnabled() && maps != null && maps.enabled();
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
                 .body(new SocialSettingsService.PublicConfig(
@@ -51,6 +59,7 @@ public class SocialConfigController {
                         base.videoUploadsEnabled(),
                         base.shortVideosVisible(),
                         base.announcement(),
-                        googleWebClientId));
+                        googleWebClientId,
+                        mapsEnabled));
     }
 }

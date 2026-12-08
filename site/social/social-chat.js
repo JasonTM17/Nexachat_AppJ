@@ -1,5 +1,7 @@
 import { SocialApiError, SocialSessionError } from './social-client.js';
 import { createStompClient, resolveDefaultStompUrl } from './social-stomp.js';
+import { parseShared, encodeLocation, previewText, coordinates, formatCoordinate } from './social-location.js';
+import { tileFor } from './social-map.js';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const SYNC_POLL_INTERVAL_MS = 8000;
@@ -118,6 +120,19 @@ const LABELS = {
     minutesAgo: '{count} phút',
     hoursAgo: '{count} giờ',
     daysAgo: '{count} ngày',
+    locationTitle: 'Vị trí',
+    openMap: 'Mở bản đồ',
+    attachMenuLabel: 'Đính kèm',
+    attachMenuFile: 'Tệp',
+    attachMenuLocation: 'Vị trí',
+    locationConfirmTitle: 'Gửi vị trí hiện tại',
+    locationLabelHint: 'Nhãn (tùy chọn)',
+    locationFetching: 'Đang xác định vị trí…',
+    locationDenied: 'Bạn đã chặn quyền vị trí. Hãy bật trong cài đặt trình duyệt.',
+    locationUnavailable: 'Không xác định được vị trí của bạn.',
+    locationUnsupported: 'Trình duyệt không hỗ trợ định vị.',
+    locationSend: 'Gửi vị trí',
+    locationCancel: 'Hủy',
   },
   en: {
     inboxHeading: 'Messages',
@@ -216,6 +231,19 @@ const LABELS = {
     minutesAgo: '{count}m',
     hoursAgo: '{count}h',
     daysAgo: '{count}d',
+    locationTitle: 'Location',
+    openMap: 'Open map',
+    attachMenuLabel: 'Attach',
+    attachMenuFile: 'File',
+    attachMenuLocation: 'Location',
+    locationConfirmTitle: 'Send current location',
+    locationLabelHint: 'Label (optional)',
+    locationFetching: 'Locating…',
+    locationDenied: 'You blocked location access. Enable it in browser settings.',
+    locationUnavailable: 'Could not determine your location.',
+    locationUnsupported: 'This browser does not support geolocation.',
+    locationSend: 'Send location',
+    locationCancel: 'Cancel',
   },
 };
 
@@ -419,6 +447,15 @@ export function initSocialChat({
     messageInput: $('chat-message-input'),
     sendBtn: $('chat-send-btn'),
     composerStatus: $('chat-composer-status'),
+    attachMenuBtn: $('chat-attach-menu-btn'),
+    attachMenu: $('chat-attach-menu'),
+    locationDialog: $('chat-location-dialog'),
+    locationCoords: $('chat-location-coords'),
+    locationLabelInput: $('chat-location-label'),
+    locationSendBtn: $('chat-location-send'),
+    locationCancelBtn: $('chat-location-cancel'),
+    attachMenuFile: $('chat-attach-menu-file'),
+    attachMenuLocation: $('chat-attach-menu-location'),
   };
 
   function tr(key, vars) {
@@ -525,7 +562,7 @@ export function initSocialChat({
     const prefix = account && lm.senderId === account.id ? tr('youPrefix') : '';
     if (lm.contentSnippet && lm.contentSnippet.trim()) {
       const rawSnippet = lm.contentSnippet.trim();
-      const text = rawSnippet.startsWith('CALL|') ? formatCallSystemText(rawSnippet) : rawSnippet;
+      const text = rawSnippet.startsWith('CALL|') ? formatCallSystemText(rawSnippet) : humanizeSharedText(rawSnippet);
       return `${prefix}${text}`;
     }
     if (lm.type === 'IMAGE') return `${prefix}${tr('photoLabel')}`;
@@ -1399,6 +1436,7 @@ export function initSocialChat({
       els.sendBtn.disabled = locked || Boolean(pendingFileRejection && contextMode?.kind !== 'edit');
       els.sendBtn.textContent = sending ? tr('sending') : tr('send');
     }
+    if (els.attachMenuBtn) els.attachMenuBtn.disabled = locked;
   }
 
   async function populateAuthenticatedImage(path, mediaEl, containerEl = null) {
@@ -1514,6 +1552,68 @@ export function initSocialChat({
     return wrap;
   }
 
+  function openSharedMap(shared) {
+    const lat = formatCoordinate(shared.latitude);
+    const lon = formatCoordinate(shared.longitude);
+    const url = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
+    if (typeof window !== 'undefined' && typeof window.open === 'function') {
+      window.open(url, '_blank', 'noopener');
+    }
+  }
+
+  function buildLocationView(shared) {
+    const wrap = el('div', 'chat-msg-location-card');
+    wrap.setAttribute('role', 'group');
+    wrap.setAttribute('aria-label', `${shared.label || tr('locationTitle')}: ${coordinates(shared)}`);
+    const head = el('div', 'chat-msg-location-head');
+    head.append(el('span', 'chat-msg-location-title', shared.label || tr('locationTitle')));
+    head.append(el('span', 'chat-msg-location-coords', coordinates(shared)));
+    wrap.append(head);
+    const btn = el('button', 'button button-secondary chat-location-open', tr('openMap'));
+    btn.type = 'button';
+    btn.addEventListener('click', () => openSharedMap(shared));
+    wrap.append(btn);
+    populateLocationThumb(wrap, shared);
+    return wrap;
+  }
+
+  // Renders a static tile thumbnail with a pin at the point, fetched through the
+  // authenticated proxy (a raw <img> cannot carry the bearer token). On failure
+  // or a disabled proxy (404) the thumbnail is removed and the card stays.
+  function populateLocationThumb(card, shared) {
+    if (!client || typeof client.fetchMapTileBlob !== 'function') return;
+    const z = 16;
+    const t = tileFor(shared.latitude, shared.longitude, z);
+    const thumb = el('div', 'chat-msg-location-thumb');
+    thumb.setAttribute('aria-hidden', 'true');
+    card.insertBefore(thumb, card.firstChild);
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => client.fetchMapTileBlob(z, t.xtile, t.ytile))
+      .then((blob) => {
+        if (cancelled || !blob) return;
+        const url = URLImpl.createObjectURL(blob);
+        objectUrls.add(url);
+        const img = el('img', 'chat-msg-location-tile');
+        img.alt = '';
+        img.src = url;
+        const pin = el('span', 'chat-msg-location-pin');
+        pin.style.left = `${(t.px / 256) * 100}%`;
+        pin.style.top = `${(t.py / 256) * 100}%`;
+        thumb.append(img, pin);
+      })
+      .catch(() => {
+        if (!cancelled) thumb.remove();
+      });
+  }
+
+  function humanizeSharedText(raw) {
+    const shared = parseShared(raw);
+    if (!shared) return raw;
+    if (shared.kind === 'location') return shared.label || tr('locationTitle');
+    return previewText(shared);
+  }
+
   function renderMessages({ preserveScroll = false } = {}) {
     if (!els.messagesList || !activeConversationId) return;
     const conv = conversations.find((c) => c.id === activeConversationId);
@@ -1580,7 +1680,7 @@ export function initSocialChat({
         quote.append(el('span', 'chat-quote-author', msg.replyTo.senderDisplayName || 'NexaChat'));
         const qText = msg.replyTo.deletedAt
           ? tr('recalledMessage')
-          : (msg.replyTo.contentSnippet || tr('attachmentLabel'));
+          : (msg.replyTo.contentSnippet ? humanizeSharedText(msg.replyTo.contentSnippet.trim()) : tr('attachmentLabel'));
         quote.append(el('span', 'chat-quote-snippet', qText));
         bubble.append(quote);
       }
@@ -1591,7 +1691,14 @@ export function initSocialChat({
         bubble.append(el('p', 'chat-msg-text is-muted', tr('encryptedShort')));
       } else {
         if (msg.content) {
-          bubble.append(el('p', 'chat-msg-text', msg.content));
+          const shared = parseShared(msg.content);
+          if (shared && shared.kind === 'location') {
+            bubble.append(buildLocationView(shared));
+          } else if (shared) {
+            bubble.append(el('p', 'chat-msg-text', humanizeSharedText(msg.content)));
+          } else {
+            bubble.append(el('p', 'chat-msg-text', msg.content));
+          }
         }
         if (Array.isArray(msg.attachments) && msg.attachments.length > 0) {
           for (const att of msg.attachments) {
@@ -1986,6 +2093,100 @@ export function initSocialChat({
         }
       }
     }
+  }
+
+  async function sendLocation(latitude, longitude, label) {
+    const convId = activeConversationId;
+    if (!enabled || !account || !convId || submitting.has(convId)) return;
+    const conv = conversations.find((c) => c.id === convId);
+    if (!conv || isEncryptedConversation(conv)) return;
+    const epoch = sessionEpoch;
+    const wire = encodeLocation(latitude, longitude, label);
+    const replyToId = contextMode && contextMode.kind === 'reply' ? contextMode.message.id : null;
+    const clientMessageId = makeId();
+    const optimisticId = `optimistic-${clientMessageId}`;
+    const optimisticMsg = {
+      id: optimisticId,
+      conversationId: convId,
+      senderId: account.id,
+      senderDisplayName: account.displayName || tr('youFallback'),
+      type: 'TEXT',
+      content: wire,
+      clientMessageId,
+      replyToId,
+      attachments: [],
+      reactions: [],
+      createdAt: new Date().toISOString(),
+      optimistic: true,
+    };
+    submitting.add(convId);
+    setComposeActionsDisabled(true);
+    messagesByConv.set(convId, [...(messagesByConv.get(convId) || []), optimisticMsg]);
+    renderMessages();
+    if (replyToId && typeof clearContextBar === 'function') clearContextBar();
+    try {
+      const sent = await client.sendMessage(convId, { type: 'TEXT', content: wire, clientMessageId, replyToId: replyToId || undefined });
+      if (epoch === sessionEpoch && sent) applyIncomingMessage(convId, sent, false);
+    } catch (error) {
+      if (epoch !== sessionEpoch || handleChatError(error)) return;
+      const list = messagesByConv.get(convId) || [];
+      messagesByConv.set(convId, list.filter((m) => m.id !== optimisticId));
+      if (activeConversationId === convId) renderMessages({ preserveScroll: true });
+      setComposerStatus('sendFailed');
+    } finally {
+      if (epoch === sessionEpoch) {
+        submitting.delete(convId);
+        if (activeConversationId === convId) {
+          applyComposerAvailability();
+          setComposeActionsDisabled(false);
+        }
+      }
+    }
+  }
+
+  function openLocationDialog(latitude, longitude) {
+    if (!els.locationDialog) {
+      void sendLocation(latitude, longitude, null);
+      return;
+    }
+    if (els.locationCoords) els.locationCoords.textContent = `${formatCoordinate(latitude)}, ${formatCoordinate(longitude)}`;
+    if (els.locationLabelInput) els.locationLabelInput.value = '';
+    els.locationDialog.__pendingLocation = { latitude, longitude };
+    if (typeof els.locationDialog.showModal === 'function') els.locationDialog.showModal();
+  }
+
+  function startLocationShare() {
+    setComposerStatus();
+    const conv = conversations.find((c) => c.id === activeConversationId);
+    if (!conv || isEncryptedConversation(conv)) return;
+    const geo = typeof navigator !== 'undefined' && navigator.geolocation;
+    if (!geo || typeof geo.getCurrentPosition !== 'function') {
+      setComposerStatus('locationUnsupported');
+      return;
+    }
+    setComposerStatus('locationFetching');
+    geo.getCurrentPosition(
+      (pos) => {
+        setComposerStatus();
+        const c = pos && pos.coords;
+        if (!c || !Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)) {
+          setComposerStatus('locationUnavailable');
+          return;
+        }
+        openLocationDialog(c.latitude, c.longitude);
+      },
+      (err) => {
+        setComposerStatus(err && err.code === 1 ? 'locationDenied' : 'locationUnavailable');
+      },
+      { timeout: 10000, maximumAge: 60000 },
+    );
+  }
+
+  function toggleAttachMenu(force) {
+    if (!els.attachMenu) return;
+    const next = typeof force === 'boolean' ? force : els.attachMenu.hidden;
+    els.attachMenu.hidden = !next;
+    els.attachMenuBtn?.setAttribute('aria-expanded', next ? 'true' : 'false');
   }
 
   function resizeComposer() {
@@ -2415,6 +2616,20 @@ export function initSocialChat({
     }
   });
   els.composerForm?.addEventListener('submit', (e) => void handleSubmitComposer(e));
+
+  els.attachMenuBtn?.addEventListener('click', () => toggleAttachMenu());
+  els.attachMenuFile?.addEventListener('click', () => { toggleAttachMenu(false); els.fileInput?.click(); });
+  els.attachMenuLocation?.addEventListener('click', () => { toggleAttachMenu(false); startLocationShare(); });
+  els.locationSendBtn?.addEventListener('click', () => {
+    const pending = els.locationDialog?.__pendingLocation;
+    if (!pending) return;
+    const label = els.locationLabelInput?.value || null;
+    if (typeof els.locationDialog.close === 'function') els.locationDialog.close();
+    void sendLocation(pending.latitude, pending.longitude, label);
+  });
+  els.locationCancelBtn?.addEventListener('click', () => {
+    if (typeof els.locationDialog?.close === 'function') els.locationDialog.close();
+  });
 
   updateSyncBadge();
 

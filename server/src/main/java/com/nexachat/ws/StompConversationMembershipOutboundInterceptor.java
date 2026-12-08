@@ -165,6 +165,17 @@ public class StompConversationMembershipOutboundInterceptor implements ChannelIn
                 }
                 return !blockRepository.existsBetweenEitherDirection(actorId, recipientId);
             }
+            // Live-location frames name the sharing member: a block edge in either
+            // direction must stop the peer from receiving the actor's real-time
+            // position, exactly like the activity signals above. Without this case
+            // the default below would let LOCATION_LIVE_UPDATED leak past blocks.
+            case "LOCATION_LIVE_UPDATED" -> {
+                UUID actorId = parseUuid(payloadNode.path("userId"));
+                if (actorId == null || actorId.equals(recipientId)) {
+                    return true;
+                }
+                return !blockRepository.existsBetweenEitherDirection(actorId, recipientId);
+            }
             case "MESSAGE_CREATED", "MESSAGE_UPDATED" -> {
                 UUID messageId = parseUuid(payloadNode.path("id"));
                 return messageId == null || reachesRecipient(messageId, recipientId);

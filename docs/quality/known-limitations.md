@@ -115,3 +115,11 @@ run, not a verification of the next checkout. Row definitions and the
 | `media` | `BLOCKED_CAPABILITY` | needs the media/picker and byte-hash oracle driver (plan 2.4, in progress); hardware recording/playback cannot be proven on an emulator |
 | `calls-signaling` | `BLOCKED_CAPABILITY` | needs a maintained call UI driver; `call_e2e.py` proves signaling only and no audio-quality claim is made |
 | `room-13-14-upgrade`, `v111-rc-upgrade` | `BLOCKED_CAPABILITY` | need the RC build; the Android database is Room schema v23 now, so the verified v1.1.0/v1.1.1 release fixtures are not a 13→14 or v1.2-RC upgrade pair |
+
+## Maps proxy and live location
+
+| Limitation | Current behavior | Impact / next step |
+|---|---|---|
+| Map proxy cache | OSM tiles and Nominatim results are cached in a bounded in-memory LRU per node, and Nominatim calls are serialized to ≤1 req/s globally | The cache resets on restart and is not shared across instances; enable only with a configured identifying `NEXACHAT_MAPS_USER_AGENT` to respect the OSM/Nominatim usage policy. Disabled unless `NEXACHAT_MAPS_ENABLED=true`. |
+| External map dependency | Tiles and geocoding reach `tile.openstreetmap.org` / `nominatim.openstreetmap.org` | Availability and rate are external; the web/desktop map falls back to the plain location card when the proxy is off or a fetch fails. |
+| Live location sessions | Active sessions live in an in-memory registry with a scheduled TTL sweep, broadcast on the conversation topic | `SimpleBroker` and the registry are per-node (see backend scope above); a restart ends live sessions and clients finalize from the absolute `expiresAt`. Not multi-node. E2EE conversations refuse live sessions and the refusal is re-checked per update. |

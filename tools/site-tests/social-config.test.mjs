@@ -90,6 +90,25 @@ test('fetchSocialConfig returns trimmed googleWebClientId when provided and reje
   );
 });
 
+test('fetchSocialConfig surfaces mapsEnabled only when true and rejects non-boolean', async () => {
+  const enabled = await fetchSocialConfig(async () => jsonResponse(200, {
+    webEnabled: true, videoUploadsEnabled: true, shortVideosVisible: true, announcement: null, mapsEnabled: true,
+  }));
+  assert.equal(enabled.mapsEnabled, true);
+
+  const disabled = await fetchSocialConfig(async () => jsonResponse(200, {
+    webEnabled: true, videoUploadsEnabled: true, shortVideosVisible: true, announcement: null, mapsEnabled: false,
+  }));
+  assert.equal('mapsEnabled' in disabled, false);
+
+  await assert.rejects(
+    () => fetchSocialConfig(async () => jsonResponse(200, {
+      webEnabled: true, videoUploadsEnabled: true, shortVideosVisible: true, announcement: null, mapsEnabled: 'yes',
+    })),
+    (error) => error instanceof SocialApiError && error.status === 200,
+  );
+});
+
 test('fetchSocialConfig fails closed for malformed JSON and missing or non-boolean flags', async () => {
   const malformedBodies = [
     '{not-json',

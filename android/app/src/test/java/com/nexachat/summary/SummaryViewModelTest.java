@@ -1007,9 +1007,14 @@ public final class SummaryViewModelTest {
 
             AiConsentApi consentApi = mock(AiConsentApi.class);
             java.util.concurrent.CountDownLatch callDone = new java.util.concurrent.CountDownLatch(1);
+            // The repository delivers completion through its main executor, wired
+            // to Runnable::run here, so without a gate the IO thread clears the
+            // pending flag before the test can observe it.
+            java.util.concurrent.CountDownLatch releaseConsent = new java.util.concurrent.CountDownLatch(1);
             retrofit2.Call<AiSummaryConsentResponse> consentCall = mock(retrofit2.Call.class);
             when(consentCall.execute()).thenAnswer(inv -> {
                 callDone.countDown();
+                releaseConsent.await(3, java.util.concurrent.TimeUnit.SECONDS);
                 return retrofit2.Response.success(new AiSummaryConsentResponse(true));
             });
             when(consentApi.updateSettings(any(), any())).thenReturn(consentCall);
@@ -1024,6 +1029,7 @@ public final class SummaryViewModelTest {
 
             viewModel.grantAiConsentAndRefresh(consentRepository, origin);
             assertTrue(viewModel.isConsentSavePending());
+            releaseConsent.countDown();
             assertTrue(callDone.await(3, java.util.concurrent.TimeUnit.SECONDS));
             long deadline = System.currentTimeMillis() + 3000;
             while (viewModel.isConsentSavePending() && System.currentTimeMillis() < deadline) {

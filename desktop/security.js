@@ -10,6 +10,7 @@ const ALLOWED_PERMISSIONS = new Set([
   'notifications',
   'media',
   'clipboard-sanitized-write',
+  'geolocation',
 ]);
 
 function parseUrl(candidate) {

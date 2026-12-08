@@ -73,6 +73,8 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             "89504E470D0A1A0A0000000D4948445200000010000000100806000000");
     private static final String AUTHZ_MATRIX = "/authz-route-matrix.tsv";
     private static final String STOMP_MATRIX = "/stomp-authz-matrix.tsv";
+    /** Waits past the IT profile's nexachat.location-live.update-min-interval-ms. */
+    private static final long LIVE_UPDATE_PROBE_WAIT_MS = 1100;
     private static final Map<String, RoleScenario> REST_ROLE_SCENARIOS = Map.ofEntries(
             Map.entry("authenticated_self", roleScenario("AUTHENTICATED",
                     "anonymous=401; valid user reaches handler; self scope allowed; another user's scope denied",
@@ -759,6 +761,22 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             prepared = prepared.withScheduledId(createScheduledMessage(
                     fixtures.groupId(), fixtures.member()));
         }
+        if (route.path().contains("/location-live/")) {
+            // The registry keeps one active session per user per conversation, so
+            // each live-location route probes in its own group; update/stop are
+            // owner-scoped and additionally need a session the member actor owns.
+            prepared = prepared.withGroupId(createGroup(prepared.owner(),
+                    "Live location role probe " + route.probeId(),
+                    List.of(prepared.member().userId(), prepared.otherMember().userId())));
+            if (!route.path().endsWith("/start")) {
+                liveSessionProbeId = startLiveLocationSession(prepared);
+            }
+            if (route.path().endsWith("/update")) {
+                // Position updates are throttled by a minimum interval; wait it out
+                // so the probe measures authorization rather than the throttle.
+                Thread.sleep(LIVE_UPDATE_PROBE_WAIT_MS);
+            }
+        }
         if (route.policy().equals("AUTHENTICATED_INVITE") && route.method().equals("POST")) {
             String token = createInviteLink(fixtures.owner(), fixtures.groupId(), true);
             addMember(fixtures.owner(), fixtures.groupId(), fixtures.banned().userId());
@@ -889,6 +907,8 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             if (route.path().endsWith("/reminders") && route.method().equals("POST")) return 201;
             if (route.path().endsWith("/scheduled-messages") && route.method().equals("POST")) return 201;
             if (route.path().endsWith("/ask") || route.path().endsWith("/ask/history/validate")) return 200;
+            // Live-location start/update/stop each answer with the session payload.
+            if (route.path().contains("/location-live/")) return 200;
             if (route.method().equals("POST")) return 204;
             if (route.path().endsWith("/ai-opt-out")) return 200;
             if (route.path().endsWith("/e2ee")) return 200;
@@ -928,6 +948,33 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + actor.accessToken());
         }
         return request;
+    }
+
+    /** Session created for the live-location update/stop probes; each probe owns one. */
+    private UUID liveSessionProbeId;
+
+    /**
+     * A parseable session id even when no probe session was prepared, so an
+     * unknown-conversation probe is characterized by the service rather than
+     * rejected as a malformed UUID.
+     */
+    private UUID probeSessionId() {
+        return liveSessionProbeId != null ? liveSessionProbeId : UUID.randomUUID();
+    }
+
+    private UUID startLiveLocationSession(RoleFixtures fixtures) throws Exception {
+        var result = mockMvc.perform(MockMvcRequestBuilders.post(
+                        "/api/v1/conversations/" + fixtures.groupId() + "/location-live/start")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + fixtures.member().accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "durationSeconds", 900, "lat", 21.0285, "lon", 105.8542))))
+                .andReturn();
+        String body = result.getResponse().getContentAsString();
+        assertThat(result.getResponse().getStatus())
+                .as("live-location probe session must start: " + body)
+                .isEqualTo(200);
+        return UUID.fromString(objectMapper.readTree(body).path("sessionId").asText());
     }
 
     private String rolePath(Route route, RoleFixtures fixtures, Registered actor) {
@@ -1035,6 +1082,15 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         }
         if (route.path().equals("/api/v1/users/me") && route.method().equals("DELETE")) {
             return Map.of("password", "wrong-role-probe");
+        }
+        if (route.method().equals("POST") && path.endsWith("/location-live/start")) {
+            return Map.of("durationSeconds", 900, "lat", 21.0285, "lon", 105.8542);
+        }
+        if (route.method().equals("POST") && path.endsWith("/location-live/update")) {
+            return Map.of("sessionId", probeSessionId().toString(), "lat", 21.0291, "lon", 105.855);
+        }
+        if (route.method().equals("POST") && path.endsWith("/location-live/stop")) {
+            return Map.of("sessionId", probeSessionId().toString());
         }
         return null;
     }

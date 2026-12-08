@@ -44,6 +44,9 @@ GET	/api/v1/conversations/{id}/calls	CONVERSATION_MEMBER	conversation_member	res
 GET	/api/v1/files/**	FILE_OWNER_OR_MEMBER	file_owner_or_member	rest-037
 GET	/api/v1/invite-links/{token}	AUTHENTICATED_INVITE	authenticated_invite	rest-038
 GET	/api/v1/labels	AUTHENTICATED	authenticated_self	rest-039
+GET	/api/v1/maps/reverse	AUTHENTICATED	authenticated_self	rest-241
+GET	/api/v1/maps/search	AUTHENTICATED	authenticated_self	rest-242
+GET	/api/v1/maps/tiles/{z}/{x}/{y}.png	AUTHENTICATED	authenticated_self	rest-243
 GET	/api/v1/rag/stats	OPERATOR_ADMIN	operator_admin	rest-040
 GET	/api/v1/messages/starred	AUTHENTICATED	authenticated_self	rest-145
 GET	/api/v1/reports/mine	AUTHENTICATED	authenticated_self	rest-146
@@ -79,6 +82,9 @@ POST	/api/v1/conversations/{conversationId}/invite-link	GROUP_ADMIN	group_admin	
 POST	/api/v1/conversations/{conversationId}/join-requests/{requestId}/approve	GROUP_ADMIN	group_admin	rest-067
 POST	/api/v1/conversations/{conversationId}/join-requests/{requestId}/reject	GROUP_ADMIN	group_admin	rest-068
 POST	/api/v1/conversations/{conversationId}/leave	CONVERSATION_MEMBER	conversation_member	rest-069
+POST	/api/v1/conversations/{conversationId}/location-live/start	CONVERSATION_MEMBER	conversation_member	rest-244
+POST	/api/v1/conversations/{conversationId}/location-live/stop	CONVERSATION_MEMBER	conversation_member	rest-246
+POST	/api/v1/conversations/{conversationId}/location-live/update	CONVERSATION_MEMBER	conversation_member	rest-245
 POST	/api/v1/conversations/{conversationId}/members	GROUP_ADMIN	group_admin	rest-070
 POST	/api/v1/conversations/{conversationId}/messages	CONVERSATION_MEMBER	conversation_member	rest-071
 POST	/api/v1/conversations/{conversationId}/pins	DIRECT_MEMBER_OR_GROUP_ADMIN	direct_member_or_group_admin	rest-072

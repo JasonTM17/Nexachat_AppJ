@@ -130,6 +130,9 @@ export async function fetchSocialConfig(fetchImpl = globalThis.fetch) {
       && typeof payload.googleWebClientId !== 'string') {
     throw new SocialApiError(response.status, payload, 'Config Google client ID was malformed');
   }
+  if (payload.mapsEnabled !== undefined && typeof payload.mapsEnabled !== 'boolean') {
+    throw new SocialApiError(response.status, payload, 'Config maps flag was malformed');
+  }
   const googleWebClientId = typeof payload.googleWebClientId === 'string'
     ? payload.googleWebClientId.trim()
     : '';
@@ -141,6 +144,9 @@ export async function fetchSocialConfig(fetchImpl = globalThis.fetch) {
   };
   if (googleWebClientId) {
     result.googleWebClientId = googleWebClientId;
+  }
+  if (payload.mapsEnabled === true) {
+    result.mapsEnabled = true;
   }
   return result;
 }
@@ -492,6 +498,23 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request(`/chat/attachments/${id}/content`, { method: 'GET', signal, asBlob: true });
   }
 
+  // Authenticated map proxy reads. Tiles return blobs because a raw <img> cannot
+  // carry the session bearer token; the caller wraps the blob in an object URL.
+  async function fetchMapTileBlob(z, x, y, { signal } = {}) {
+    return request(`/chat/maps/tiles/${Number(z)}/${Number(x)}/${Number(y)}.png`, { method: 'GET', signal, asBlob: true });
+  }
+
+  async function searchPlaces(query, limit) {
+    const params = new URLSearchParams({ q: String(query || '') });
+    if (limit != null) params.set('limit', String(limit));
+    return request(`/chat/maps/search?${params.toString()}`, { method: 'GET' });
+  }
+
+  async function reverseGeocode(lat, lon) {
+    const params = new URLSearchParams({ lat: String(lat), lon: String(lon) });
+    return request(`/chat/maps/reverse?${params.toString()}`, { method: 'GET' });
+  }
+
   async function searchChatUsers(rawQuery) {
     const trimmed = String(rawQuery || '').trim();
     const params = new URLSearchParams();
@@ -709,6 +732,9 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     syncChatDelta,
     uploadChatAttachment,
     fetchChatAttachmentBlob,
+    fetchMapTileBlob,
+    searchPlaces,
+    reverseGeocode,
     searchChatUsers,
     listChatContacts,
   };

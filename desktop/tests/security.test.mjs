@@ -39,9 +39,10 @@ test('isAllowedPermission denies clipboard-read, sensitive capabilities, and pac
   assert.equal(isAllowedPermission('media', 'https://nexachat.io.vn/social/', {}), true);
   assert.equal(isAllowedPermission('clipboard-sanitized-write', 'https://nexachat.io.vn/social/', {}), true);
   assert.equal(isAllowedPermission('clipboard-read', 'https://nexachat.io.vn/social/', {}), false);
-  assert.equal(isAllowedPermission('geolocation', 'https://nexachat.io.vn/social/', {}), false);
+  assert.equal(isAllowedPermission('geolocation', 'https://nexachat.io.vn/social/', {}), true);
   assert.equal(isAllowedPermission('openExternal', 'https://nexachat.io.vn/social/', {}), false);
   assert.equal(isAllowedPermission('notifications', 'https://evil.example.com/', {}), false);
+  assert.equal(isAllowedPermission('geolocation', 'https://evil.example.com/', {}), false);
 
   const pkgEnv = { NEXACHAT_DESKTOP_ORIGIN: 'https://evil.example.com' };
   assert.equal(resolveStartUrl(pkgEnv, { isPackaged: true }), `${DEFAULT_START_ORIGIN}/social/`);

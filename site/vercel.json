@@ -154,6 +154,10 @@
       "destination": "https://api.nexachat.io.vn/api/v1/attachments/:path*"
     },
     {
+      "source": "/api/social/v1/chat/maps/:path*",
+      "destination": "https://api.nexachat.io.vn/api/v1/maps/:path*"
+    },
+    {
       "source": "/api/social/v1/chat/users/search",
       "destination": "https://api.nexachat.io.vn/api/v1/users/search"
     },

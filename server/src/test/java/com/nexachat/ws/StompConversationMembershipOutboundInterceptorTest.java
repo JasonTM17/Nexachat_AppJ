@@ -557,6 +557,40 @@ class StompConversationMembershipOutboundInterceptorTest {
                 json.getBytes(java.nio.charset.StandardCharsets.UTF_8), accessor.getMessageHeaders());
     }
 
+    @Test
+    void liveLocationFrameIsDroppedAcrossABlockEdgeAndPassesOtherwise() {
+        UUID recipient = UUID.randomUUID();
+        UUID actor = UUID.randomUUID();
+        UUID conversationId = UUID.randomUUID();
+        bindSessionTo(recipient);
+        when(memberRepository.existsByConversation_IdAndUser_Id(conversationId, recipient)).thenReturn(true);
+
+        when(blockRepository.existsBetweenEitherDirection(actor, recipient)).thenReturn(true);
+        assertThat(interceptor.preSend(liveFrame(conversationId, actor), channel))
+                .as("a blocked peer must not receive the actor's live position")
+                .isNull();
+
+        when(blockRepository.existsBetweenEitherDirection(actor, recipient)).thenReturn(false);
+        Message<byte[]> unblocked = liveFrame(conversationId, actor);
+        assertThat(interceptor.preSend(unblocked, channel)).isSameAs(unblocked);
+
+        Message<byte[]> selfFrame = liveFrame(conversationId, recipient);
+        assertThat(interceptor.preSend(selfFrame, channel))
+                .as("the sharer's own sessions always receive their own live frame")
+                .isSameAs(selfFrame);
+    }
+
+    private static Message<byte[]> liveFrame(UUID conversationId, UUID actorId) {
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.MESSAGE);
+        accessor.setSessionId(SESSION_ID);
+        accessor.setDestination("/topic/conversations." + conversationId);
+        String json = "{\"eventType\":\"LOCATION_LIVE_UPDATED\",\"conversationId\":\"" + conversationId
+                + "\",\"payload\":{\"sessionId\":\"" + UUID.randomUUID() + "\",\"userId\":\"" + actorId
+                + "\",\"lat\":21.0,\"lon\":105.8,\"status\":\"ACTIVE\"}}";
+        return MessageBuilder.createMessage(
+                json.getBytes(java.nio.charset.StandardCharsets.UTF_8), accessor.getMessageHeaders());
+    }
+
     private void bindSessionTo(UUID userId) {
         when(sessionRegistry.isAuthenticatedSession(SESSION_ID)).thenReturn(true);
         when(sessionRegistry.userIdForSession(SESSION_ID)).thenReturn(userId);

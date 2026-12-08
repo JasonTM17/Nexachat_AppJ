@@ -40,6 +40,7 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.invite.InviteJoinIpRateLimitIT", "+84828"),
             Map.entry("com.nexachat.invite.InviteMaxUsesConcurrencyIT", "+84829"),
             Map.entry("com.nexachat.label.LabelFlowIT", "+84840"),
+            Map.entry("com.nexachat.location.LiveLocationFlowIT", "+84760"),
             Map.entry("com.nexachat.message.MessageSequenceGuaranteeIT", "+84841"),
             Map.entry("com.nexachat.message.MentionRetryIdempotencyIT", "+84842"),
             Map.entry("com.nexachat.message.RagLexicalIndexIT", "+84843"),

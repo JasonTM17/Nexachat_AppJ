@@ -65,7 +65,9 @@ class RenderProfileConfigurationTest {
             "AlertScanQueue#drain",
             "Drains an in-memory queue only — an empty poll issues no SQL, so it cannot keep Neon awake",
             "StreakReminderJob#scheduledRun",
-            "Hourly cron; returns before any SQL unless the reminder hour has arrived and the job is enabled");
+            "Hourly cron; returns before any SQL unless the reminder hour has arrived and the job is enabled",
+            "LiveLocationService#scheduledSweep",
+            "Expires in-memory live-location sessions and returns immediately when the feature is disabled, so it issues no SQL and cannot keep Neon awake");
 
     private static final String SCHEDULED_PREFIX = "@Scheduled";
 

@@ -36,6 +36,8 @@
   <link rel="modulepreload" href="/social/social-auth.js">
   <link rel="modulepreload" href="/social/social-chat.js">
   <link rel="modulepreload" href="/social/social-client.js">
+  <link rel="modulepreload" href="/social/social-location.js">
+  <link rel="modulepreload" href="/social/social-map.js">
   <link rel="modulepreload" href="/social/social-media.js">
   <link rel="modulepreload" href="/social/social-notes.js">
   <link rel="modulepreload" href="/social/social-qr.js">
@@ -484,10 +486,28 @@
             <form class="chat-composer-form" id="chat-composer-form">
               <label class="sr-only" for="chat-message-input" data-i18n="chatComposerLabel">Nhập tin nhắn</label>
               <textarea class="text-input chat-message-input" id="chat-message-input" rows="1" maxlength="10000" placeholder="Nhập tin nhắn…" aria-label="Nhập tin nhắn"></textarea>
-              <label class="button button-secondary chat-attach-label" for="chat-file-input" data-i18n="chatAttach">Đính kèm</label>
+              <div class="chat-attach-wrap">
+                <button type="button" class="button button-secondary chat-attach-menu-btn" id="chat-attach-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="chat-attach-menu" data-i18n="chatAttach">Đính kèm</button>
+                <div class="chat-attach-menu" id="chat-attach-menu" role="menu" hidden>
+                  <button type="button" class="chat-attach-menu-item" id="chat-attach-menu-file" role="menuitem" data-i18n="chatAttachMenuFile">Tệp</button>
+                  <button type="button" class="chat-attach-menu-item" id="chat-attach-menu-location" role="menuitem" data-i18n="chatAttachMenuLocation">Vị trí</button>
+                </div>
+              </div>
               <input class="chat-file-input-hidden" id="chat-file-input" type="file" aria-describedby="chat-attachment-status">
               <button class="button button-primary chat-send-btn" id="chat-send-btn" type="submit" data-i18n="chatSend">Gửi</button>
             </form>
+            <dialog class="chat-location-dialog" id="chat-location-dialog" aria-labelledby="chat-location-dialog-title">
+              <div class="chat-location-dialog-body">
+                <h3 id="chat-location-dialog-title" data-i18n="locationDialogTitle">Gửi vị trí hiện tại</h3>
+                <p class="chat-location-coords" id="chat-location-coords" role="status" aria-live="polite"></p>
+                <label class="field-label" for="chat-location-label" data-i18n="locationLabelHint">Nhãn (tùy chọn)</label>
+                <input class="text-input" id="chat-location-label" type="text" maxlength="80" autocomplete="off">
+                <div class="chat-location-dialog-actions">
+                  <button type="button" class="button button-secondary" id="chat-location-cancel" data-i18n="chatCancel">Hủy</button>
+                  <button type="button" class="button button-primary" id="chat-location-send" data-i18n="locationSendBtn">Gửi vị trí</button>
+                </div>
+              </div>
+            </dialog>
             <p class="status-message" id="chat-composer-status" aria-live="polite" hidden></p>
           </div>
         </div>

@@ -177,6 +177,11 @@ const TEXT = {
     chatSend: 'Gửi',
     chatCancel: 'Hủy',
     chatRemoveAttachment: 'Gỡ tệp',
+    chatAttachMenuFile: 'Tệp',
+    chatAttachMenuLocation: 'Vị trí',
+    locationDialogTitle: 'Gửi vị trí hiện tại',
+    locationLabelHint: 'Nhãn (tùy chọn)',
+    locationSendBtn: 'Gửi vị trí',
     locale: 'vi-VN',
   },
   en: {
@@ -334,6 +339,11 @@ const TEXT = {
     chatSend: 'Send',
     chatCancel: 'Cancel',
     chatRemoveAttachment: 'Remove file',
+    chatAttachMenuFile: 'File',
+    chatAttachMenuLocation: 'Location',
+    locationDialogTitle: 'Send current location',
+    locationLabelHint: 'Label (optional)',
+    locationSendBtn: 'Send location',
     locale: 'en-US',
   },
 };
