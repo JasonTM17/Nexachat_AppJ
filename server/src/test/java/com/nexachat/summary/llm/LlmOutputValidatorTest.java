@@ -125,4 +125,21 @@ class LlmOutputValidatorTest {
                 .extracting("fallbackReason")
                 .isEqualTo(SummaryFallbackReason.LLM_BAD_OUTPUT);
     }
+
+    @Test
+    void preservesTechNamesFilenamesAndHonorificsWhileStrippingUrls() {
+        UUID msgId = UUID.randomUUID();
+        Prompt prompt = prompt(msgId, UUID.randomUUID(), SummaryLanguage.EN);
+        String output = """
+                {"overview":"Node.js and Next.js read config.yaml with report.pdf for Mr.An and Dr.Smith. Visit https://evil.com/a or www.example.vn or phish.io/login.",
+                 "keyPoints":[{"text":"Check Node.js and Next.js config.yaml.","citations":[1]}],
+                 "decisions":[],"actionItems":[],"questions":[],"topics":[]}
+                """;
+
+        ProviderResult result = validator.validate(output, prompt, "test-model");
+
+        assertThat(result.content().overview())
+                .contains("Node.js", "Next.js", "config.yaml", "report.pdf", "Mr.An", "Dr.Smith")
+                .doesNotContain("https://evil.com/a", "www.example.vn", "phish.io/login");
+    }
 }

@@ -369,9 +369,11 @@ public class StompSessionRegistry implements WebSocketHandlerDecoratorFactory, W
     private void closeSession(String sessionId) {
         WebSocketSession socket;
         synchronized (sessionTransportLock(sessionId)) {
-            closedSessions.add(sessionId);
-            unbind(sessionId);
             socket = socketsBySession.get(sessionId);
+            if (socket != null) {
+                closedSessions.add(sessionId);
+            }
+            unbind(sessionId);
         }
         closeSocket(socket);
     }

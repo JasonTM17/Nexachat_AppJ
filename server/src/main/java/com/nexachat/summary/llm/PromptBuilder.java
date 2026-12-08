@@ -45,9 +45,23 @@ public final class PromptBuilder {
         int index = 0;
 
         for (SummaryMessage message : window.messages()) {
+            if (remainingChars <= 0) {
+                break;
+            }
             if (message == null || message.id() == null) {
                 continue;
             }
+            String text = redactor.redact(message.text());
+            int textChars = text.codePointCount(0, text.length());
+            if (textChars > remainingChars) {
+                text = text.substring(0, text.offsetByCodePoints(0, remainingChars));
+                textChars = remainingChars;
+            }
+            if (textChars == 0) {
+                continue;
+            }
+            remainingChars -= textChars;
+
             String label = senderLabels.computeIfAbsent(message.senderId(), ignored -> "U" + (senderLabels.size() + 1));
             if (message.senderId() != null) {
                 ParticipantCount participant = counts.computeIfAbsent(message.senderId(),
@@ -58,14 +72,6 @@ public final class PromptBuilder {
                     participant.displayName = message.senderName();
                 }
             }
-
-            String text = redactor.redact(message.text());
-            int textChars = text.codePointCount(0, text.length());
-            if (textChars > remainingChars) {
-                text = text.substring(0, text.offsetByCodePoints(0, remainingChars));
-                textChars = remainingChars;
-            }
-            remainingChars -= textChars;
 
             index++;
             ObjectNode item = messages.addObject();

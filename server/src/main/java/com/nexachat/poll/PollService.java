@@ -431,6 +431,9 @@ public class PollService {
         if (raw == null || raw.isBlank()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "question is required");
         }
+        if (raw.indexOf('\0') >= 0) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Control characters are not allowed");
+        }
         String question = raw.trim();
         if (question.length() > MAX_QUESTION_LENGTH) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
@@ -447,6 +450,9 @@ public class PollService {
         List<String> labels = new ArrayList<>(raw.size());
         Set<String> seen = new LinkedHashSet<>();
         for (String value : raw) {
+            if (value != null && value.indexOf('\0') >= 0) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Control characters are not allowed");
+            }
             String label = value == null ? "" : value.trim();
             if (label.isEmpty()) {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,

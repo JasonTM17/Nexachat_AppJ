@@ -444,6 +444,72 @@ class LlmSummaryProviderTest {
         assertThat(result.model()).isEqualTo("deepseek-flash");
     }
 
+    @Test
+    void refreshTrueEscalatesRoutineWindowAndIsolatesCloudVsLocalBreakers() throws Exception {
+        java.util.concurrent.atomic.AtomicReference<String> lastModel = new java.util.concurrent.atomic.AtomicReference<>();
+        java.util.concurrent.atomic.AtomicBoolean failCloud = new java.util.concurrent.atomic.AtomicBoolean(false);
+        startServer(exchange -> {
+            byte[] body = exchange.getRequestBody().readAllBytes();
+            String model = new ObjectMapper().readTree(body).path("model").asText();
+            lastModel.set(model);
+            if (failCloud.get() && "deepseek-flash".equals(model)) {
+                respond(exchange, 500, "{\"error\":\"Cloud rate limit\"}");
+                return;
+            }
+            String json = "{\"overview\":\"Summary overview.\",\"keyPoints\":[],"
+                    + "\"decisions\":[],\"actionItems\":[],\"questions\":[],\"topics\":[]}";
+            respond(exchange, 200, response(json));
+        });
+
+        UUID caller = UUID.randomUUID();
+        SummaryConsentRepository consentRepository = mock(SummaryConsentRepository.class);
+        when(consentRepository.isConsented(caller)).thenReturn(true);
+        SecurityContextHolder.getContext().setAuthentication(
+                new UsernamePasswordAuthenticationToken(new JwtPrincipal(caller), null, List.of()));
+
+        LlmProperties properties = new LlmProperties();
+        properties.setEnabled(true);
+        properties.setApiKey("cloud-key");
+        properties.setModel("deepseek-flash");
+        properties.setBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+        properties.setLocalEnabled(true);
+        properties.setLocalModel("qwen2.5:3b");
+        properties.setLocalApiKey("local-ollama");
+        properties.setLocalBaseUrl("http://127.0.0.1:" + server.getAddress().getPort());
+
+        client = new LlmClient(properties, new ObjectMapper());
+        SummaryComplexityAssessor assessor = new SummaryComplexityAssessor(10, 1000, 3);
+        CircuitBreaker cloudBreaker = new CircuitBreaker(Clock.systemUTC());
+        CircuitBreaker localBreaker = new CircuitBreaker(Clock.systemUTC());
+        LlmSummaryProvider llm = new LlmSummaryProvider(
+                properties, client, new PromptBuilder(new ObjectMapper(), new Redactor()),
+                new LlmOutputValidator(), cloudBreaker, localBreaker, consentRepository, assessor,
+                ConversationAiOptOuts.none());
+
+        SummaryWindow routine = new SummaryWindow(UUID.randomUUID(), 1, 2, List.of(
+                new SummaryMessage(UUID.randomUUID(), 1, caller, "User", "Hello", Instant.EPOCH, null),
+                new SummaryMessage(UUID.randomUUID(), 2, caller, "User", "World", Instant.EPOCH, null)));
+        SummaryProviderSelector selector = new SummaryProviderSelector(
+                List.of(new StubLocalProvider(), llm), "auto", true, "cloud-key", true, assessor);
+
+        // refresh=true via selector escalates even a routine 2-message window straight to cloud primary.
+        var refreshed = selector.generate(selector.prepare(true, routine, true), routine, SummaryLanguage.EN);
+        assertThat(refreshed.generatedBy()).isEqualTo("LLM");
+        assertThat(lastModel.get()).isEqualTo("deepseek-flash");
+
+        // Trip cloud breaker (5 failures) and disable local fallback temporarily on a direct call?
+        // Simpler: trip cloudBreaker directly, verify local target still serves routine requests unaffected!
+        for (int i = 0; i < 5; i++) {
+            cloudBreaker.recordFailure();
+        }
+        assertThat(cloudBreaker.allowRequest()).isFalse();
+        assertThat(localBreaker.allowRequest()).isTrue();
+
+        ProviderResult routineAfterCloudOpen = llm.summarize(routine, SummaryLanguage.EN);
+        assertThat(routineAfterCloudOpen.model()).isEqualTo("qwen2.5:3b");
+        assertThat(localBreaker.allowRequest()).isTrue();
+    }
+
     private LlmSummaryProvider provider(
             LlmProperties properties, LlmClient llmClient, SummaryConsentRepository consentRepository) {
         return new LlmSummaryProvider(properties, llmClient,

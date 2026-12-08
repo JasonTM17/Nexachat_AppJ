@@ -1,0 +1,163 @@
+package com.nexachat.admin;
+
+import com.nexachat.auth.AccessTokenRevocationService;
+import com.nexachat.auth.RateLimitService;
+import com.nexachat.auth.TokenService;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
+import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.feed.admin.AdminFeedService;
+import com.nexachat.report.Report;
+import com.nexachat.user.User;
+import com.nexachat.user.UserRepository;
+import com.nexachat.ws.StompRevocationFence;
+import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
+import org.springframework.test.util.ReflectionTestUtils;
+
+import java.time.Instant;
+import java.util.List;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.contains;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/** Pass-1 server regression guards for R-5 (lock ordering) and R-7 (warn body parity). */
+class Pass1ServerRegressionTest {
+
+    @Test
+    void adminUserWarnReturnsPersistedBodyMatchingDatabaseInsert() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        UserRepository userRepository = mock(UserRepository.class);
+        AdminAuditService auditService = mock(AdminAuditService.class);
+        AdminUserService service = new AdminUserService(
+                jdbc, userRepository, mock(TokenService.class),
+                mock(AccessTokenRevocationService.class), mock(StompRevocationFence.class),
+                auditService, mock(ApplicationEventPublisher.class));
+
+        UUID actorId = UUID.randomUUID();
+        UUID targetId = UUID.randomUUID();
+        User actor = User.create("+84900000001", "hash", "Admin");
+        ReflectionTestUtils.setField(actor, "id", actorId);
+        actor.changeRole(User.Role.ADMIN);
+        User target = User.create("+84900000002", "hash", "Target");
+        ReflectionTestUtils.setField(target, "id", targetId);
+
+        when(userRepository.findActiveUsersByIdsForUpdate(any())).thenReturn(List.of(actor, target));
+        UUID noticeId = UUID.randomUUID();
+        when(jdbc.queryForObject(contains("INSERT INTO user_notices"), eq(UUID.class), any(), any(), any(), any()))
+                .thenReturn(noticeId);
+
+        String reason = "x".repeat(498) + " y";
+        AdminUserService.NoticeResult result = service.warnUser(
+                targetId, null, reason, actorId, User.Role.ADMIN, "127.0.0.1");
+        assertThat(result.id()).isEqualTo(noticeId);
+        assertThat(result.body()).hasSizeLessThanOrEqualTo(1000);
+        verify(jdbc).queryForObject(
+                contains("INSERT INTO user_notices"),
+                eq(UUID.class),
+                eq(targetId),
+                eq(null),
+                eq(result.body()),
+                eq(actorId));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void adminFeedAssignLocksUsersBeforeReportsAndPreservesNotFoundPrecedence() throws Exception {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        AdminFeedService feedService = new AdminFeedService(
+                jdbc, mock(AdminAuditService.class), mock(RateLimitService.class));
+
+        UUID actorId = UUID.randomUUID();
+        UUID missingReportId = UUID.randomUUID();
+        UUID invalidAssigneeId = UUID.randomUUID();
+
+        // Even with an invalid assignee, NOT_FOUND on missing report still wins,
+        // and the users FOR SHARE probe always runs before locking reports.
+        when(jdbc.queryForList(contains("FOR SHARE"), eq(UUID.class), eq(invalidAssigneeId)))
+                .thenReturn(List.of());
+        when(jdbc.query(contains("FROM reports WHERE id = ?"), any(RowMapper.class), eq(missingReportId)))
+                .thenReturn(List.of());
+
+        ApiException notFound = catchThrowableOfType(
+                () -> feedService.assign(actorId, User.Role.ADMIN, missingReportId, invalidAssigneeId, 0L, "127.0.0.1"),
+                ApiException.class);
+        assertThat(notFound).isNotNull();
+        assertThat(notFound.getCode()).isEqualTo(ApiErrorCode.NOT_FOUND);
+
+        InOrder order = inOrder(jdbc);
+        order.verify(jdbc).queryForList(contains("FOR SHARE"), eq(UUID.class), eq(invalidAssigneeId));
+        order.verify(jdbc).query(contains("FROM reports WHERE id = ?"), any(RowMapper.class), eq(missingReportId));
+
+        // Next verify valid assignee still checks users FOR SHARE before locking reports and updating it.
+        UUID existingReportId = UUID.randomUUID();
+        UUID validStaffId = UUID.randomUUID();
+        Class<?> lockedReportClass = Class.forName("com.nexachat.feed.admin.AdminFeedService$LockedReport");
+        var ctor = lockedReportClass.getDeclaredConstructor(
+                UUID.class, Report.TargetType.class, Report.Status.class, Integer.class, UUID.class, long.class);
+        ctor.setAccessible(true);
+        Object lockedReport = ctor.newInstance(
+                UUID.randomUUID(), Report.TargetType.POST, Report.Status.OPEN, null, null, 0L);
+
+        when(jdbc.queryForList(contains("FOR SHARE"), eq(UUID.class), eq(validStaffId)))
+                .thenReturn(List.of(validStaffId));
+        when(jdbc.query(contains("FROM reports WHERE id = ?"), any(RowMapper.class), eq(existingReportId)))
+                .thenReturn((List) List.of(lockedReport));
+
+        feedService.assign(actorId, User.Role.ADMIN, existingReportId, validStaffId, 0L, "127.0.0.1");
+
+        InOrder assignOrder = inOrder(jdbc);
+        assignOrder.verify(jdbc).queryForList(contains("FOR SHARE"), eq(UUID.class), eq(validStaffId));
+        assignOrder.verify(jdbc).query(contains("FROM reports WHERE id = ?"), any(RowMapper.class), eq(existingReportId));
+        assignOrder.verify(jdbc).update(contains("UPDATE reports SET assignee_id"), eq(validStaffId), eq(existingReportId));
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void alertServiceUpdateLocksUsersForShareBeforeAssigningAlert() {
+        AlertRepository alertRepository = mock(AlertRepository.class);
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        AlertService alertService = new AlertService(
+                alertRepository,
+                mock(AlertRuleRepository.class),
+                mock(AdminAuditService.class),
+                mock(AdminUserService.class),
+                mock(ConversationRepository.class),
+                jdbc,
+                mock(AdminProperties.class));
+
+        UUID alertId = UUID.randomUUID();
+        UUID actorId = UUID.randomUUID();
+        UUID staffAssigneeId = UUID.randomUUID();
+        Instant now = Instant.now();
+        AlertRepository.AlertRow alertRow = new AlertRepository.AlertRow(
+                alertId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(),
+                1L, "SPAM", "MEDIUM", List.of(), "snippet", false,
+                "OPEN", null, null, null, null, false, false, now, now);
+
+        when(alertRepository.findById(alertId)).thenReturn(Optional.of(alertRow));
+        when(jdbc.queryForList(contains("FOR SHARE"), eq(UUID.class), eq(staffAssigneeId)))
+                .thenReturn(List.of(staffAssigneeId));
+        when(jdbc.query(contains("SELECT display_name FROM users"), any(RowMapper.class), any()))
+                .thenReturn(List.of("Sender"));
+        when(alertRepository.notes(alertId)).thenReturn(List.of());
+
+        alertService.update(alertId, null, staffAssigneeId, "triage", actorId, User.Role.ADMIN, "127.0.0.1");
+
+        InOrder order = inOrder(jdbc, alertRepository);
+        order.verify(jdbc).queryForList(contains("FOR SHARE"), eq(UUID.class), eq(staffAssigneeId));
+        order.verify(alertRepository).assign(alertId, staffAssigneeId);
+    }
+}

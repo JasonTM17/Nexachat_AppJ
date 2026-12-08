@@ -10,6 +10,7 @@ import java.util.Map;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
 
 class RagEmbeddingServiceVectorLoadTest {
 
@@ -70,6 +71,42 @@ class RagEmbeddingServiceVectorLoadTest {
         assertThat(index.hashReads).containsExactly(List.of(hot.id(), cold.id(), edited.id(), fresh.id()));
         assertThat(index.vectorReads).as("only hash-matching cold vectors should be loaded")
                 .containsExactly(List.of(cold.id()));
+    }
+
+    @Test
+    void mismatchedColdVectorDimensionReEmbedsAndExcludesRacingOptOut() {
+        RagMessage wrongDim = message(1, "Dimension changed message.");
+        RagMessage raceOptOut = message(2, "User opted out during HTTP embed.");
+        RagEmbeddingService.VectorOutcome seeded =
+                embeddings.ensureVectors(List.of(wrongDim), 5, false);
+        cache.clear();
+        // Force a mismatched length cold vector into backing storage.
+        index.saveVectors(seeded.model(), 4, List.of(wrongDim),
+                Map.of(wrongDim.id(), new float[] {1.0f, 0.0f, 0.0f, 0.0f}),
+                Map.of(wrongDim.id(), RagHashes.embeddingInputHash(wrongDim.content())));
+        index.optOutMessage(raceOptOut.id());
+
+        RagEmbeddingService.VectorOutcome outcome =
+                embeddings.ensureVectors(List.of(wrongDim), 5, false);
+
+        assertThat(outcome.vectors().get(wrongDim.id()))
+                .hasSize(providers.local().dimension());
+
+        // Simulate post-embed exclusion returning raceOptOut even if pre-check missed it.
+        InMemoryRagMessageIndex raceIndex = org.mockito.Mockito.spy(new InMemoryRagMessageIndex());
+        raceIndex.add(wrongDim);
+        raceIndex.add(raceOptOut);
+        org.mockito.Mockito.doReturn(java.util.Set.of(), java.util.Set.of(raceOptOut.id()))
+                .when(raceIndex).excludedEmbeddingMessageIds(any());
+        VectorCache raceCache = new VectorCache(16);
+        RagEmbeddingService raceService = new RagEmbeddingService(
+                providers, raceIndex, raceCache, properties, new RagStats(), new Redactor());
+
+        RagEmbeddingService.VectorOutcome raceOutcome =
+                raceService.ensureVectors(List.of(wrongDim, raceOptOut), 5, true);
+
+        assertThat(raceOutcome.vectors()).containsOnlyKeys(wrongDim.id());
+        assertThat(raceCache.get(raceOutcome.model(), raceOptOut.id())).isNull();
     }
 
     private RagMessage message(long seq, String content) {

@@ -169,6 +169,24 @@ class AuthServiceTest {
         verify(signupEmailOtp, never()).consume(anyString(), anyString());
     }
 
+    @Test
+    void registerWithEmail_consumesOtpInsideRegistrationTransactionSoTransientFailureRollsBack() {
+        when(userRepository.existsByEmailAndEmailVerifiedAtIsNotNullAndDeletedAtIsNull("minh@example.com"))
+                .thenReturn(false);
+        when(signupEmailOtp.consume("minh@example.com", "123456")).thenReturn(true);
+        when(userRepository.saveAndFlush(any())).thenThrow(new org.springframework.dao.QueryTimeoutException("transient"));
+
+        org.mockito.InOrder inOrder = org.mockito.Mockito.inOrder(transactionManager, signupEmailOtp, userRepository);
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> authService.registerWithEmail(
+                new com.nexachat.auth.dto.EmailRegisterRequest(
+                        "minh@example.com", "123456", "password123", "Minh"), "ua"))
+                .isInstanceOf(org.springframework.dao.QueryTimeoutException.class);
+        inOrder.verify(transactionManager).getTransaction(any(TransactionDefinition.class));
+        inOrder.verify(signupEmailOtp).consume("minh@example.com", "123456");
+        inOrder.verify(userRepository).saveAndFlush(any());
+        inOrder.verify(transactionManager).rollback(any());
+    }
+
     // ------------------------------------------------------------- register
 
     @Test

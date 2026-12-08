@@ -298,21 +298,30 @@ class MembershipGuardMatrixIT extends SecurityITBase {
     }
 
     @Test
-    void groupOnlyRoutesDisagreeAboutTypeVersusMembershipOrder() throws Exception {
+    void groupOnlyRoutesAgreeOnMembershipBeforeTypeOrder() throws Exception {
         Registered owner = register(ItPhoneRanges.nextPhone(MembershipGuardMatrixIT.class));
         Registered peer = register(ItPhoneRanges.nextPhone(MembershipGuardMatrixIT.class));
         Registered outsider = register(ItPhoneRanges.nextPhone(MembershipGuardMatrixIT.class));
         UUID directId = openDirect(owner, peer.userId());
 
-        // GroupService: existence, then type, then membership.
+        // GroupService: outsider on DIRECT conversation gets 403 NOT_MEMBER, not type oracle;
+        // actual member gets 400 VALIDATION_FAILED.
         patchWithAuth("/api/v1/conversations/" + directId, Map.of("title", "probe"),
                 outsider.accessToken())
+                .andExpect(status().is(403))
+                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+        patchWithAuth("/api/v1/conversations/" + directId, Map.of("title", "probe"),
+                owner.accessToken())
                 .andExpect(status().is(400))
                 .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
 
-        // InviteService: existence, then type, then membership (NOT_A_GROUP).
+        // InviteService: outsider on DIRECT gets 403 NOT_MEMBER; member gets 400 NOT_A_GROUP.
         postJson("/api/v1/conversations/" + directId + "/invite-link",
                 Map.of("requiresApproval", true), outsider.accessToken())
+                .andExpect(status().is(403))
+                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+        postJson("/api/v1/conversations/" + directId + "/invite-link",
+                Map.of("requiresApproval", true), owner.accessToken())
                 .andExpect(status().is(400))
                 .andExpect(jsonPath("$.error.code").value("NOT_A_GROUP"));
 
@@ -789,9 +798,12 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         ops.put("rest-091", messageReaction("rest-091", "PUT",
                 "/api/v1/messages/{messageId}/reactions/{emoji}"));
 
-        // Translation: message route resolves the message first, the rest resolve the conversation.
-        ops.put("rest-137", messageReaction("rest-137", "POST",
-                "/api/v1/messages/{messageId}/translate", Map.of("targetLang", "en")));
+        // Translation: single message route masks outsider/removed as MESSAGE_NOT_FOUND (AI-13)
+        // to eliminate the 404 vs 403 message existence oracle; conversation-scoped routes resolve conversation first.
+        ops.put("rest-137", new Op("rest-137", "POST",
+                "/api/v1/messages/{messageId}/translate",
+                Map.of("targetLang", "en"), null, null,
+                MESSAGE_NOT_FOUND, MESSAGE_NOT_FOUND, MESSAGE_NOT_FOUND, null, null));
         ops.put("rest-138", member("rest-138", "POST",
                 "/api/v1/conversations/{conversationId}/translate-batch",
                 Map.of("messageIds", List.of(UUID.randomUUID().toString()), "targetLang", "en")));

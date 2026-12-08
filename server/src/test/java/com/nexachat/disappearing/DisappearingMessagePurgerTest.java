@@ -148,6 +148,23 @@ class DisappearingMessagePurgerTest {
         verify(messageService, never()).expireMessage(fourthHealthyId);
     }
 
+    @Test
+    void poisonRowsMapIsBoundedAtMaxPoisonRows() {
+        properties.setBatchSize(1);
+        for (int i = 0; i < DisappearingMessagePurger.MAX_POISON_ROWS + 25; i++) {
+            UUID rowId = UUID.randomUUID();
+            when(messageRepository.findExpiredIds(any(Instant.class), any(PageRequest.class)))
+                    .thenAnswer(inv -> ((PageRequest) inv.getArgument(1)).getPageNumber() == 0
+                            ? List.of(rowId)
+                            : List.of());
+            when(messageService.expireMessage(rowId))
+                    .thenThrow(new IllegalStateException("corrupted cascade"));
+            purger.purgeBatch();
+        }
+        assertThat(purger.trackedPoisonRowCount())
+                .isLessThanOrEqualTo(DisappearingMessagePurger.MAX_POISON_ROWS);
+    }
+
     /** A clock the test moves by hand across the park horizon. */
     private static final class SettableClock extends Clock {
 

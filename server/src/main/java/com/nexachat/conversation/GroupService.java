@@ -240,7 +240,7 @@ public class GroupService {
      */
     @Transactional
     public void addMembers(UUID callerId, UUID conversationId, AddMemberRequest request) {
-        Conversation conversation = requireGroup(conversationId);
+        requireGroupAsMember(conversationId, callerId);
         ConversationMember caller = requireMember(conversationId, callerId);
         requireAdmin(caller);
 
@@ -249,15 +249,33 @@ public class GroupService {
         if (userIds.isEmpty()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "userIds must not be empty");
         }
-        List<UUID> userIdsToLock = new ArrayList<>(userIds);
+        if (userIds.size() > maxMembers) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "Group has reached maximum member capacity",
+                    Map.of("limit", maxMembers));
+        }
+        Set<UUID> preExisting = new HashSet<>(memberRepository.findMemberUserIds(conversationId));
+        Set<UUID> preBlocked = new HashSet<>(blockRepository.findRelatedIdsEitherDirection(callerId, userIds));
+        List<UUID> candidateIds = userIds.stream()
+                .filter(id -> !preExisting.contains(id) && !preBlocked.contains(id))
+                .toList();
+        if (candidateIds.isEmpty()) {
+            return;
+        }
+        if (preExisting.size() + candidateIds.size() > maxMembers) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "Group has reached maximum member capacity",
+                    Map.of("limit", maxMembers));
+        }
+        List<UUID> userIdsToLock = new ArrayList<>(candidateIds);
         userIdsToLock.add(callerId);
         Map<UUID, User> lockedUsers = lockActiveUsers(userIdsToLock);
         // The user parents are held first; take the conversation row as a full
         // lock at entry so the member INSERT (conversation FK) and the SYSTEM
         // lines cannot perform a key-share -> write upgrade later.
-        conversation = lockGroup(conversationId);
+        Conversation conversation = lockGroup(conversationId);
         requireCurrentAdmin(conversationId, callerId);
-        List<User> candidates = userIds.stream().map(lockedUsers::get).toList();
+        List<User> candidates = candidateIds.stream().map(lockedUsers::get).toList();
 
         Set<UUID> existing = new HashSet<>(memberRepository.findMemberUserIds(conversationId));
         // V38: candidates with a block edge to the adder (either direction)
@@ -353,7 +371,7 @@ public class GroupService {
         // The SYSTEM line's sender FK takes the acting user key-share; take it
         // before the conversation lock instead of after it.
         userRepository.lockForKeyShareSorted(List.of(callerId));
-        Conversation conversation = lockGroup(conversationId);
+        Conversation conversation = lockConversationAsMember(conversationId, callerId);
         removeMemberInternal(conversation, callerId, targetUserId, false);
     }
 
@@ -365,7 +383,7 @@ public class GroupService {
     @Transactional
     public void leave(UUID callerId, UUID conversationId) {
         userRepository.lockForKeyShareSorted(List.of(callerId));
-        Conversation conversation = lockGroup(conversationId);
+        Conversation conversation = lockConversationAsMember(conversationId, callerId);
         removeMemberInternal(conversation, callerId, callerId, false);
     }
 
@@ -509,7 +527,7 @@ public class GroupService {
     @Transactional
     public ConversationUpdatePayload updateGroup(
             UUID callerId, UUID conversationId, PatchGroupRequest request) {
-        Conversation conversation = requireGroup(conversationId);
+        Conversation conversation = requireGroupAsMember(conversationId, callerId);
         ConversationMember caller = requireMember(conversationId, callerId);
         requireAdmin(caller);
         if (request == null || (request.title() == null && request.avatarUrl() == null)) {
@@ -539,7 +557,8 @@ public class GroupService {
                     ? null
                     : AvatarUrlPolicy.toRelativeFilesUrl(avatarUrl);
             if (normalizedAvatarUrl != null) {
-                normalizedAvatarUrl = lockAndCanonicalizeAttachmentAvatarReference(normalizedAvatarUrl);
+                normalizedAvatarUrl = lockAndCanonicalizeAttachmentAvatarReference(
+                        normalizedAvatarUrl, callerId, conversationId);
                 String storageKey = AvatarUrlPolicy.storageKeyFromUrl(normalizedAvatarUrl);
                 if (AvatarUrlPolicy.isServerGeneratedAvatarStorageKey(storageKey)
                         && !storageService.exists(storageKey)) {
@@ -581,7 +600,7 @@ public class GroupService {
         // NOT_SUPPORTED still has Spring synchronization, which otherwise can
         // retain its non-transactional JDBC connection until this method exits.
         avatarBindTransaction().executeWithoutResult(status -> {
-            requireGroup(conversationId);
+            requireGroupAsMember(conversationId, callerId);
             requireAdmin(requireMember(conversationId, callerId));
         });
         if (file == null || file.isEmpty()) {
@@ -624,10 +643,23 @@ public class GroupService {
 
     // ------------------------------------------------------------- internals
 
-    private Conversation requireGroup(UUID conversationId) {
+    private Conversation requireGroupAsMember(UUID conversationId, UUID callerId) {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
+        requireMember(conversationId, callerId);
+        if (conversation.getType() != Conversation.Type.GROUP) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "Group operations only apply to GROUP conversations");
+        }
+        return conversation;
+    }
+
+    private Conversation lockConversationAsMember(UUID conversationId, UUID callerId) {
+        Conversation conversation = conversationRepository.findByIdForUpdate(conversationId)
+                .orElseThrow(() -> ApiException.of(
+                        ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
+        requireMember(conversationId, callerId);
         if (conversation.getType() != Conversation.Type.GROUP) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "Group operations only apply to GROUP conversations");
@@ -671,7 +703,8 @@ public class GroupService {
         }
     }
 
-    private String lockAndCanonicalizeAttachmentAvatarReference(String avatarUrl) {
+    private String lockAndCanonicalizeAttachmentAvatarReference(
+            String avatarUrl, UUID callerId, UUID conversationId) {
         URI uri;
         try {
             uri = URI.create(avatarUrl);
@@ -698,7 +731,8 @@ public class GroupService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "Local attachment avatar URL must use canonical path separators");
         }
-        if (attachmentRepository.lockStorageKeyForReference(storageKey).isEmpty()) {
+        if (attachmentRepository.lockStorageKeyForReference(storageKey).isEmpty()
+                || !attachmentRepository.isAccessibleForGroupAvatar(storageKey, callerId, conversationId)) {
             throw ApiException.of(ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found");
         }
         if (!storageService.exists(storageKey)) {

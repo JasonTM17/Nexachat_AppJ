@@ -23,7 +23,7 @@ class RagEmbeddingServiceModelIdentityTest {
 
     private static final int DIM = 16;
     private static final String MODEL = "gemini-embedding-001";
-    private static final String MODEL_IDENTITY = "openai-compatible:" + MODEL;
+    private static final String MODEL_IDENTITY = "openai-compatible:" + MODEL + ":" + DIM;
     private static final String OLD_IDENTITY = "openai-compatible";
 
     private HttpServer server;

@@ -84,14 +84,25 @@ public final class RagScorer {
             return List.of();
         }
         Map<UUID, ScoredMessage> byId = new LinkedHashMap<>();
+        List<ScoredMessage> positiveLexical = new ArrayList<>(lexical.size());
         for (ScoredMessage scored : lexical) {
-            byId.put(scored.message().id(), scored);
+            if (scored.score() > 0.0) {
+                positiveLexical.add(scored);
+                byId.put(scored.message().id(), scored);
+            }
         }
+        List<ScoredMessage> positiveVector = new ArrayList<>(vector.size());
         for (ScoredMessage scored : vector) {
-            byId.putIfAbsent(scored.message().id(), scored);
+            if (scored.score() > 0.0) {
+                positiveVector.add(scored);
+                byId.putIfAbsent(scored.message().id(), scored);
+            }
         }
-        Map<UUID, Integer> lexicalRank = ranks(lexical);
-        Map<UUID, Integer> vectorRank = ranks(vector);
+        if (byId.isEmpty()) {
+            return List.of();
+        }
+        Map<UUID, Integer> lexicalRank = ranks(positiveLexical);
+        Map<UUID, Integer> vectorRank = ranks(positiveVector);
         int rankConstant = Math.max(1, k);
         double maxPossible = 2.0 / (rankConstant + 1.0);
 
@@ -129,7 +140,8 @@ public final class RagScorer {
         }
         List<ScoredMessage> scored = new ArrayList<>(messages.size());
         for (int index = 0; index < messages.size(); index++) {
-            double normalized = max <= 0.0 ? 0.0 : scores[index] / max;
+            double positive = Math.max(0.0, scores[index]);
+            double normalized = max <= 0.0 ? 0.0 : positive / max;
             scored.add(new ScoredMessage(messages.get(index), normalized));
         }
         scored.sort(Comparator.comparingDouble(ScoredMessage::score).reversed()

@@ -1,0 +1,99 @@
+package com.nexachat.user;
+
+import org.junit.jupiter.api.Test;
+import org.mockito.invocation.Invocation;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.jdbc.core.JdbcTemplate;
+
+import java.util.List;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.mockingDetails;
+import static org.mockito.Mockito.when;
+
+/** Regressions for canonical lock order and revision bumps during account deletion (R-5). */
+class AccountDeletionLockOrderTest {
+
+    @Test
+    void deleteRemainingUserRecordsLocksReportsAndMessageAlertsDeterministically() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<JdbcTemplate> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(jdbc);
+
+        AccountDeletionJdbcSupport support = new AccountDeletionJdbcSupport(provider);
+        UUID userId = UUID.randomUUID();
+        support.deleteRemainingUserRecords(userId);
+
+        List<String> updateSqls = mockingDetails(jdbc).getInvocations().stream()
+                .filter(inv -> "update".equals(inv.getMethod().getName()))
+                .map(Invocation::getArguments)
+                .filter(args -> args.length > 0 && args[0] instanceof String)
+                .map(args -> (String) args[0])
+                .toList();
+
+        assertThat(updateSqls)
+                .anySatisfy(sql -> assertThat(sql)
+                        .contains("FROM reports")
+                        .contains("ORDER BY id FOR UPDATE")
+                        .contains("assignee_id = NULL")
+                        .contains("assignment_revision = r.assignment_revision + 1"))
+                .anySatisfy(sql -> assertThat(sql)
+                        .contains("FROM message_alerts")
+                        .contains("ORDER BY id FOR UPDATE")
+                        .contains("assignee_id = NULL")
+                        .contains("assigned_at = NULL")
+                        .contains("updated_at = now()"));
+
+        int reportsIdx = indexMatching(updateSqls, "FROM reports");
+        int alertsIdx = indexMatching(updateSqls, "FROM message_alerts");
+        int notesIdx = indexMatching(updateSqls, "DELETE FROM account_notes");
+        assertThat(reportsIdx).isGreaterThanOrEqualTo(0);
+        assertThat(alertsIdx).isGreaterThan(reportsIdx);
+        assertThat(notesIdx).isGreaterThan(alertsIdx);
+    }
+
+    @Test
+    void softDeleteFeedContentUpdatesPublicCommentsBeforePublicPostsAtomically() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<JdbcTemplate> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(jdbc);
+
+        AccountDeletionJdbcSupport support = new AccountDeletionJdbcSupport(provider);
+        support.softDeleteFeedContent(UUID.randomUUID());
+
+        List<String> updateSqls = mockingDetails(jdbc).getInvocations().stream()
+                .filter(inv -> "update".equals(inv.getMethod().getName()))
+                .map(Invocation::getArguments)
+                .filter(args -> args.length > 0 && args[0] instanceof String)
+                .map(args -> (String) args[0])
+                .toList();
+
+        assertThat(updateSqls).hasSize(2);
+        String firstSql = updateSqls.getFirst();
+        assertThat(firstSql)
+                .contains("UPDATE public_comments")
+                .contains("RETURNING c.post_id, c.hidden_at")
+                .contains("FROM public_posts")
+                .contains("ORDER BY id")
+                .contains("FOR UPDATE")
+                .contains("UPDATE public_posts p")
+                .contains("SET comment_count")
+                .contains("deleted_at = CASE");
+        assertThat(firstSql.indexOf("UPDATE public_comments"))
+                .isLessThan(firstSql.indexOf("UPDATE public_posts p"));
+        assertThat(updateSqls.get(1)).contains("DELETE FROM public_post_reactions");
+    }
+
+    private static int indexMatching(List<String> sqls, String fragment) {
+        for (int i = 0; i < sqls.size(); i++) {
+            if (sqls.get(i).contains(fragment)) {
+                return i;
+            }
+        }
+        return -1;
+    }
+}

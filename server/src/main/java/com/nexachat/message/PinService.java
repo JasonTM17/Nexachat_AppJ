@@ -11,9 +11,11 @@ import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.PinRequest;
 import com.nexachat.message.dto.PinUpdatedPayload;
 import com.nexachat.message.dto.PinnedMessageView;
+import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -61,6 +63,7 @@ public class PinService {
     private final PinnedMessageRepository pinRepository;
     private final MessageService messageService;
     private final UserRepository userRepository;
+    private final UserBlockRepository blockRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     public PinService(ConversationRepository conversationRepository,
@@ -70,12 +73,26 @@ public class PinService {
                       MessageService messageService,
                       UserRepository userRepository,
                       ApplicationEventPublisher eventPublisher) {
+        this(conversationRepository, memberRepository, messageRepository, pinRepository,
+                messageService, userRepository, null, eventPublisher);
+    }
+
+    @Autowired
+    public PinService(ConversationRepository conversationRepository,
+                      ConversationMemberRepository memberRepository,
+                      MessageRepository messageRepository,
+                      PinnedMessageRepository pinRepository,
+                      MessageService messageService,
+                      UserRepository userRepository,
+                      UserBlockRepository blockRepository,
+                      ApplicationEventPublisher eventPublisher) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
         this.messageRepository = messageRepository;
         this.pinRepository = pinRepository;
         this.messageService = messageService;
         this.userRepository = userRepository;
+        this.blockRepository = blockRepository;
         this.eventPublisher = eventPublisher;
     }
 
@@ -147,6 +164,7 @@ public class PinService {
         ConversationMember.Role currentRole = memberRepository.findCurrentRole(conversationId, userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
         requirePinRole(conversation, currentRole);
+        enforceDirectBlockPolicy(conversation, userId);
         Message message = requireConversationMessage(conversationId, messageId, true);
         if (!memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt())) {
             throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
@@ -188,11 +206,15 @@ public class PinService {
         ConversationMember.Role currentRole = memberRepository.findCurrentRole(conversationId, userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
         requirePinRole(conversation, currentRole);
+        enforceDirectBlockPolicy(conversation, userId);
         // Same-conversation + admission check as pin() — allow unpinning stale
         // deleted or expired disappearing pins while blocking pre-join leaks.
         Message message = requireConversationMessage(conversationId, messageId, false);
         if (!memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt())) {
             throw ApiException.of(ApiErrorCode.NOT_MEMBER, "Not a member of this conversation");
+        }
+        if (message.isPeerSuppressed() && !message.getSender().getId().equals(userId)) {
+            throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found");
         }
 
         int removed = pinRepository.deleteOne(conversationId, messageId);
@@ -220,6 +242,24 @@ public class PinService {
         return memberRepository.findByConversation_IdAndUser_Id(conversationId, userId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
+    }
+
+    private void enforceDirectBlockPolicy(Conversation conversation, UUID userId) {
+        if (blockRepository == null || conversation.getType() != Conversation.Type.DIRECT) {
+            return;
+        }
+        List<UUID> peers = memberRepository.findOtherMemberIds(conversation.getId(), userId);
+        if (peers.isEmpty()) {
+            return;
+        }
+        UUID peerId = peers.get(0);
+        if (blockRepository.existsByBlocker_IdAndBlocked_Id(userId, peerId)) {
+            throw ApiException.of(ApiErrorCode.BLOCKED, "You blocked this user");
+        }
+        if (blockRepository.existsByBlocker_IdAndBlocked_Id(peerId, userId)) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN,
+                    "Cannot change pins in this conversation");
+        }
     }
 
     /** DIRECT: any member; GROUP: ADMIN only (plan §10.2 authz column). */

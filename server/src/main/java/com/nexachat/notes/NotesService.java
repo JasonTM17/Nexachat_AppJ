@@ -86,6 +86,9 @@ public class NotesService {
     @Transactional
     public void selectCloseFriend(UUID viewer, UUID other) {
         requireEnabled();
+        if (viewer.equals(other) || !repository.eligibleFriend(viewer, other)) {
+            throw unavailable();
+        }
         lockActiveFriends(viewer, other);
         if (!repository.eligibleFriend(viewer, other)) {
             throw unavailable();
@@ -96,7 +99,10 @@ public class NotesService {
     @Transactional
     public void deselectCloseFriend(UUID viewer, UUID other) {
         requireEnabled();
-        if (!viewer.equals(other) && repository.lockActiveUsers(viewer, other) == 2) {
+        if (viewer.equals(other) || !repository.isCloseFriend(viewer, other)) {
+            return;
+        }
+        if (repository.lockActiveUsers(viewer, viewer) == 1) {
             repository.deselectCloseFriend(viewer, other);
         }
     }

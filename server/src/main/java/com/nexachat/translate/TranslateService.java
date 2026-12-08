@@ -54,9 +54,14 @@ import java.util.regex.Pattern;
 public class TranslateService {
 
     private static final Pattern NO_LETTERS = Pattern.compile("^[^\\p{L}]*$");
-    private static final Pattern VIETNAMESE_MARKS = Pattern.compile(
-            "[ăâđêôơưĂÂĐÊÔƠƯáàảãạấầẩẫậắằẳẵặéèẻẽẹếềểễệíìỉĩịóòỏõọốồổỗộớờởỡợúùủũụứừửữựýỳỷỹỵ"
-                    + "ÁÀẢÃẠẤẦẨẪẬẮẰẲẴẶÉÈẺẼẸẾỀỂỄỆÍÌỈĨỊÓÒỎÕỌỐỒỔỖỘỚỜỞỠỢÚÙỦŨỤỨỪỬỮỰÝỲỶỸỴ]");
+    private static final Pattern LETTER_WORD = Pattern.compile("\\p{L}+");
+    // Uniquely Vietnamese glyphs (đ/ă/ơ/ư and stacked/hook/dot-below tone vowels) — excludes accents
+    // shared by French, Spanish, or Portuguese (áàéèíìóòúùâêîôûãõç) so those texts still translate.
+    private static final Pattern VIETNAMESE_UNIQUE = Pattern.compile(
+            "[ăđơưĂĐƠƯảãạấầẩẫậắằẳẵặẻẽẹếềểễệỉĩịỏõọốồổỗộớờởỡợủũụứừửữựỳỷỹỵ"
+                    + "ẢÃẠẤẦẨẪẬẮẰẲẴẶẺẼẸẾỀỂỄỆỈĨỊỎÕỌỐỒỔỖỘỚỜỞỠỢỦŨỤỨỪỬỮỰỲỶỸỴ]"
+                    .replace("ã", "").replace("Ã", "").replace("õ", "").replace("Õ", ""));
+    private static final Pattern LATIN_LETTER = Pattern.compile("\\p{IsLatin}");
     private static final Pattern HANGUL = Pattern.compile("\\p{IsHangul}");
     private static final Pattern CYRILLIC = Pattern.compile("\\p{IsCyrillic}");
     private static final Pattern ARABIC = Pattern.compile("\\p{IsArabic}");
@@ -64,6 +69,8 @@ public class TranslateService {
     private static final Pattern DEVANAGARI = Pattern.compile("\\p{IsDevanagari}");
     private static final Pattern KANA = Pattern.compile("[\\p{IsHiragana}\\p{IsKatakana}]");
     private static final Pattern CJK = Pattern.compile("\\p{IsHan}");
+    private static final Pattern NON_LATIN_SCRIPT = Pattern.compile(
+            "[\\p{IsHangul}\\p{IsCyrillic}\\p{IsArabic}\\p{IsThai}\\p{IsDevanagari}\\p{IsHiragana}\\p{IsKatakana}\\p{IsHan}]");
 
     private final ConversationRepository conversationRepository;
     private final ConversationMemberRepository memberRepository;
@@ -129,13 +136,18 @@ public class TranslateService {
     // transaction on TranslationCacheRepository.save.
     public TranslateResponse translate(UUID userId, UUID messageId, String targetLangCode) {
         TranslationLanguage target = requireTargetLanguage(targetLangCode);
-        UUID conversationId = messageRepository.findConversationIdById(messageId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND,
-                        "Message not found"));
-        Conversation conversation = conversationRepository.findById(conversationId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND,
-                        "Conversation not found"));
-        ConversationMember member = requireMember(conversationId, userId);
+        UUID conversationId = messageRepository.findConversationIdById(messageId).orElse(null);
+        Conversation conversation = conversationId == null
+                ? null
+                : conversationRepository.findById(conversationId).orElse(null);
+        ConversationMember member = conversation == null
+                ? null
+                : memberRepository.findByConversation_IdAndUser_Id(conversationId, userId).orElse(null);
+        // Probe-safe 404 before membership/E2EE differences so callers outside a
+        // conversation cannot enumerate valid foreign message UUIDs (AI-13).
+        if (member == null) {
+            throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found");
+        }
         refuseE2ee(conversation);
 
         List<TargetRow> rows = contextRepository.findTargets(conversationId, List.of(messageId));
@@ -153,13 +165,14 @@ public class TranslateService {
             metrics.recordTranslateRequest("SHORT_CIRCUIT", "none");
             return new TranslateResponse(shortcut.get(), target.code(), target.code(), false, null);
         }
+        SummaryConsentRepository.ConsentSnapshot consent = consentState(userId);
         SourceScope scope = new SourceScope(conversationId, userId, member.getJoinedAt(), message, target);
         TranslationPrompt prompt = loadPrompt(scope);
-        String scopeHash = GlossaryHasher.scopedHash(userId, scope.joinedAt(), prompt);
+        String scopeHash = GlossaryHasher.scopedHash(userId, scope.joinedAt(), consent.epoch(), prompt);
         Optional<TranslationCacheRepository.CacheEntry> cached = cacheRepository.find(
                 messageId, row.changeVersion(), target.code(), scopeHash);
         if (cached.isPresent()) {
-            ApiErrorCode denial = currentRefusal(scope, prompt, false);
+            ApiErrorCode denial = currentRefusal(scope, prompt, true);
             if (denial != null) {
                 metrics.recordTranslateRequest("REFUSED", "none");
                 throw translationFailure(denial);
@@ -168,7 +181,7 @@ public class TranslateService {
             return new TranslateResponse(cached.get().translatedText(),
                     cached.get().sourceLang(), target.code(), true, cached.get().model());
         }
-        if (!consentRepository.isConsented(userId)) {
+        if (!consent.consented()) {
             metrics.recordTranslateRequest("REFUSED", "none");
             throw ApiException.of(ApiErrorCode.AI_CONSENT_REQUIRED,
                     "External AI consent is required to translate messages");
@@ -177,13 +190,23 @@ public class TranslateService {
         Generation generation = runProvider(scope, prompt, charge);
         String text = target.code().equals(generation.output().sourceLang())
                 ? content : generation.output().text();
+        ApiErrorCode preSaveDenial = currentRefusal(scope, prompt, true);
+        if (preSaveDenial != null) {
+            rateLimiter.refundOne(charge);
+            metrics.recordTranslateRequest("REFUSED", "none");
+            throw translationFailure(preSaveDenial);
+        }
         boolean saved = cacheRepository.save(messageId, row.changeVersion(), target.code(), scopeHash,
                 new TranslationCacheRepository.CacheEntry(text, generation.output().sourceLang(),
                         generation.model(), generation.providerLabel()),
-                expiresAt(), properties.getCacheMaxLangsPerMessage());
+                expiresAt(), properties.getCacheMaxLangsPerMessage(), userId, consent.epoch());
         if (!saved) {
             rateLimiter.refundOne(charge);
             metrics.recordTranslateRequest("REFUSED", "none");
+            ApiErrorCode postDenial = currentRefusal(scope, prompt, true);
+            if (postDenial != null) {
+                throw translationFailure(postDenial);
+            }
             throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message changed or is no longer available");
         }
         ApiErrorCode denial = currentRefusal(scope, prompt, true);
@@ -241,17 +264,18 @@ public class TranslateService {
             SourceScope scope = new SourceScope(conversationId, userId, member.getJoinedAt(), message, target);
             Optional<String> shortcut = sameLanguageShortcut(message.content(), target);
             if (shortcut.isPresent()) {
-                successes.put(id, new BatchSuccess(scope, null, null, null));
+                successes.put(id, new BatchSuccess(scope, null, null, null, false));
                 items.add(TranslateBatchItem.translated(id, shortcut.get(),
                         target.code(), target.code(), false, null));
                 continue;
             }
+            SummaryConsentRepository.ConsentSnapshot consent = consentState(userId);
             TranslationPrompt prompt = loadPrompt(scope);
-            String scopeHash = GlossaryHasher.scopedHash(userId, scope.joinedAt(), prompt);
+            String scopeHash = GlossaryHasher.scopedHash(userId, scope.joinedAt(), consent.epoch(), prompt);
             Optional<TranslationCacheRepository.CacheEntry> cached = cacheRepository.find(
                     id, message.changeVersion(), target.code(), scopeHash);
             if (cached.isPresent()) {
-                successes.put(id, new BatchSuccess(scope, prompt, null, null));
+                successes.put(id, new BatchSuccess(scope, prompt, null, null, true));
                 items.add(TranslateBatchItem.translated(id, cached.get().translatedText(),
                         cached.get().sourceLang(), target.code(), true, cached.get().model()));
                 continue;
@@ -259,7 +283,7 @@ public class TranslateService {
             // Consent is re-read per item, never cached for the batch: a
             // revoke committed mid-batch must stop later items from reaching
             // the provider, mirroring the post-generation gate below.
-            if (!consentRepository.isConsented(userId)) {
+            if (!consent.consented()) {
                 items.add(TranslateBatchItem.failed(id, target.code(),
                         ApiErrorCode.AI_CONSENT_REQUIRED.getCode()));
                 continue;
@@ -285,17 +309,26 @@ public class TranslateService {
             }
             String text = target.code().equals(generation.output().sourceLang())
                     ? message.content() : generation.output().text();
+            ApiErrorCode preSaveDenial = currentRefusal(scope, prompt, true);
+            if (preSaveDenial != null) {
+                rateLimiter.refundOne(charge);
+                metrics.recordTranslateRequest("REFUSED", "none");
+                items.add(TranslateBatchItem.failed(id, target.code(), preSaveDenial.getCode()));
+                continue;
+            }
             boolean saved = cacheRepository.save(id, message.changeVersion(), target.code(), scopeHash,
                     new TranslationCacheRepository.CacheEntry(text, generation.output().sourceLang(),
                             generation.model(), generation.providerLabel()),
-                    expiresAt(), properties.getCacheMaxLangsPerMessage());
+                    expiresAt(), properties.getCacheMaxLangsPerMessage(), userId, consent.epoch());
             if (!saved) {
                 rateLimiter.refundOne(charge);
                 metrics.recordTranslateRequest("REFUSED", "none");
-                items.add(TranslateBatchItem.failed(id, target.code(), ApiErrorCode.MESSAGE_NOT_FOUND.getCode()));
+                ApiErrorCode postDenial = currentRefusal(scope, prompt, true);
+                items.add(TranslateBatchItem.failed(id, target.code(),
+                        (postDenial != null ? postDenial : ApiErrorCode.MESSAGE_NOT_FOUND).getCode()));
                 continue;
             }
-            successes.put(id, new BatchSuccess(scope, prompt, generation, charge));
+            successes.put(id, new BatchSuccess(scope, prompt, generation, charge, true));
             items.add(TranslateBatchItem.translated(id, text, generation.output().sourceLang(),
                     target.code(), false, generation.model()));
         }
@@ -308,7 +341,7 @@ public class TranslateService {
                 continue;
             }
             Generation generation = success.generation();
-            ApiErrorCode denial = currentRefusal(success.scope(), success.prompt(), generation != null);
+            ApiErrorCode denial = currentRefusal(success.scope(), success.prompt(), success.requiresConsent());
             if (denial != null) {
                 if (generation != null) {
                     rateLimiter.refundOne(success.charge());
@@ -412,7 +445,15 @@ public class TranslateService {
     }
 
     private record BatchSuccess(SourceScope scope, TranslationPrompt prompt, Generation generation,
-                                TranslateRateLimiter.Charge charge) {
+                                TranslateRateLimiter.Charge charge, boolean requiresConsent) {
+    }
+
+    private SummaryConsentRepository.ConsentSnapshot consentState(UUID userId) {
+        SummaryConsentRepository.ConsentSnapshot snapshot = consentRepository.snapshot(userId);
+        if (snapshot != null) {
+            return snapshot;
+        }
+        return new SummaryConsentRepository.ConsentSnapshot(consentRepository.isConsented(userId), 0L);
     }
 
     private TranslationPrompt loadPrompt(SourceScope scope) {
@@ -441,12 +482,17 @@ public class TranslateService {
         try {
             TranslationProvider.ProviderCompletion completion;
             try {
-                completion = provider.translate(prompt, permission);
+                if (provider instanceof ValidatingTranslationProvider validating) {
+                    completion = validating.translate(prompt, permission, raw ->
+                            outputValidator.validate(raw, prompt, scope.message().content(), scope.target()) != null);
+                } else {
+                    completion = provider.translate(prompt, permission);
+                }
             } catch (TranslationUnavailableException exception) {
                 throw translationFailure(permission.denied == null
                         ? ApiErrorCode.TRANSLATION_UNAVAILABLE : permission.denied);
             }
-            if (!permission.getAsBoolean()) {
+            if (permission.denied != null) {
                 throw translationFailure(permission.denied);
             }
             TranslationOutput output = outputValidator.validate(
@@ -491,7 +537,7 @@ public class TranslateService {
         if (!scope.message().equals(row.toMessage())) {
             return ApiErrorCode.MESSAGE_NOT_FOUND;
         }
-        if (needsConsent && !consentRepository.isConsented(viewerId)) {
+        if (needsConsent && !consentState(viewerId).consented()) {
             return ApiErrorCode.AI_CONSENT_REQUIRED;
         }
         // Compare source IDs and the exact serialized prompt. An edit, a visibility
@@ -602,17 +648,58 @@ public class TranslateService {
      * authoritative there.
      */
     static boolean looksLikeLanguage(String text, String code) {
+        if (text == null || text.isBlank()) {
+            return false;
+        }
         return switch (code) {
-            case "vi" -> VIETNAMESE_MARKS.matcher(text).find();
-            case "ko" -> HANGUL.matcher(text).find();
-            case "ru" -> CYRILLIC.matcher(text).find();
-            case "ar" -> ARABIC.matcher(text).find();
-            case "th" -> THAI.matcher(text).find();
-            case "hi" -> DEVANAGARI.matcher(text).find();
-            case "ja" -> KANA.matcher(text).find();
-            case "zh" -> CJK.matcher(text).find() && !KANA.matcher(text).find();
+            case "vi" -> looksLikeVietnamese(text);
+            case "ko" -> HANGUL.matcher(text).find()
+                    && !LATIN_LETTER.matcher(text).find()
+                    && !KANA.matcher(text).find();
+            case "ru" -> CYRILLIC.matcher(text).find()
+                    && !LATIN_LETTER.matcher(text).find();
+            case "ar" -> ARABIC.matcher(text).find()
+                    && !LATIN_LETTER.matcher(text).find();
+            case "th" -> THAI.matcher(text).find()
+                    && !LATIN_LETTER.matcher(text).find();
+            case "hi" -> DEVANAGARI.matcher(text).find()
+                    && !LATIN_LETTER.matcher(text).find();
+            case "ja" -> KANA.matcher(text).find()
+                    && !LATIN_LETTER.matcher(text).find()
+                    && !HANGUL.matcher(text).find();
+            case "zh" -> CJK.matcher(text).find()
+                    && !KANA.matcher(text).find()
+                    && !HANGUL.matcher(text).find()
+                    && !LATIN_LETTER.matcher(text).find();
             default -> false;
         };
+    }
+
+    private static boolean looksLikeVietnamese(String text) {
+        if (NON_LATIN_SCRIPT.matcher(text).find() || !VIETNAMESE_UNIQUE.matcher(text).find()) {
+            return false;
+        }
+        int totalWords = 0;
+        int viWords = 0;
+        int lowercaseViWords = 0;
+        var matcher = LETTER_WORD.matcher(text);
+        while (matcher.find()) {
+            totalWords++;
+            String word = matcher.group();
+            if (VIETNAMESE_UNIQUE.matcher(word).find()) {
+                viWords++;
+                if (!Character.isUpperCase(word.codePointAt(0))) {
+                    lowercaseViWords++;
+                }
+            }
+        }
+        if (totalWords == 0 || viWords == 0) {
+            return false;
+        }
+        if (totalWords == 1) {
+            return true;
+        }
+        return lowercaseViWords >= 1 && (double) viWords / totalWords >= 0.20;
     }
 }
 

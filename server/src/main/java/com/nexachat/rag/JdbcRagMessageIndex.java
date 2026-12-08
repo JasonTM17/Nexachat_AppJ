@@ -271,10 +271,29 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
         if (messages == null || messages.isEmpty()) {
             return;
         }
+        List<RagMessage> valid = messages.stream()
+                .filter(m -> m != null && vectors.get(m.id()) != null && contentHashes.get(m.id()) != null)
+                .toList();
+        if (valid.isEmpty()) {
+            return;
+        }
         String sql = """
                 INSERT INTO message_embeddings
                     (message_id, conversation_id, model, dim, vector, content_hash, created_at)
-                VALUES (?, ?, ?, ?, ?, ?, now())
+                SELECT m.id, m.conversation_id, ?, ?, ?, ?, now()
+                FROM messages m
+                JOIN conversations c ON c.id = m.conversation_id
+                WHERE m.id = ?
+                  AND m.deleted_at IS NULL
+                  AND (m.expires_at IS NULL OR m.expires_at > now())
+                  AND NOT m.peer_suppressed
+                  AND m.encryption IS NULL
+                  AND NOT c.e2ee_enabled
+                  AND NOT EXISTS (
+                      SELECT 1 FROM conversation_ai_opt_outs o
+                      WHERE o.conversation_id = m.conversation_id
+                        AND o.user_id = m.sender_id
+                  )
                 ON CONFLICT (message_id, model) DO UPDATE SET
                     conversation_id = EXCLUDED.conversation_id,
                     model = EXCLUDED.model,
@@ -283,18 +302,14 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
                     content_hash = EXCLUDED.content_hash,
                     created_at = EXCLUDED.created_at
                 """;
-        jdbcTemplate.batchUpdate(sql, messages, messages.size(), (statement, message) -> {
+        jdbcTemplate.batchUpdate(sql, valid, valid.size(), (statement, message) -> {
             float[] vector = vectors.get(message.id());
             String hash = contentHashes.get(message.id());
-            if (vector == null || hash == null) {
-                return;
-            }
-            statement.setObject(1, message.id());
-            statement.setObject(2, message.conversationId());
-            statement.setString(3, model);
-            statement.setInt(4, dim);
-            statement.setBytes(5, VectorCodec.encode(vector));
-            statement.setString(6, hash);
+            statement.setString(1, model);
+            statement.setInt(2, dim);
+            statement.setBytes(3, VectorCodec.encode(vector));
+            statement.setString(4, hash);
+            statement.setObject(5, message.id());
         });
     }
 
@@ -365,12 +380,20 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
         }
         String sql = """
                 SELECT m.id FROM messages m
+                JOIN conversations c ON c.id = m.conversation_id
                 WHERE m.id = ANY(?)
-                  AND (m.peer_suppressed OR EXISTS (
-                      SELECT 1 FROM conversation_ai_opt_outs o
-                      WHERE o.conversation_id = m.conversation_id
-                        AND o.user_id = m.sender_id
-                  ))
+                  AND (
+                      m.peer_suppressed
+                      OR m.deleted_at IS NOT NULL
+                      OR (m.expires_at IS NOT NULL AND m.expires_at <= now())
+                      OR m.encryption IS NOT NULL
+                      OR c.e2ee_enabled
+                      OR EXISTS (
+                          SELECT 1 FROM conversation_ai_opt_outs o
+                          WHERE o.conversation_id = m.conversation_id
+                            AND o.user_id = m.sender_id
+                      )
+                  )
                 """;
         List<UUID> ids = jdbcTemplate.query(sql,
                 statement -> statement.setArray(1, uuidArray(statement, messageIds)),

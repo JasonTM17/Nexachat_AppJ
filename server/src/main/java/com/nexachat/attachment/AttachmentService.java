@@ -3,6 +3,7 @@ package com.nexachat.attachment;
 import com.nexachat.common.MagicBytes;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.common.TextTruncation;
 import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.message.Message;
 import com.nexachat.message.MessageAttachment;
@@ -11,6 +12,8 @@ import com.nexachat.message.dto.AttachmentResponse;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.stereotype.Service;
@@ -59,6 +62,7 @@ public class AttachmentService {
     /** BlurHash placeholders are 6..64 characters from the BlurHash base83 alphabet. */
     static final int BLUR_HASH_MIN_LENGTH = 6;
     static final int BLUR_HASH_MAX_LENGTH = 64;
+    static final int DEFAULT_MAX_UNBOUND_PER_USER = 20;
     private static final Pattern BLUR_HASH_ALPHABET =
             Pattern.compile("^[0-9A-Za-z#$%*+,\\-.:;=?@\\[\\]^_{|}~]+$");
 
@@ -68,6 +72,7 @@ public class AttachmentService {
     private final UserRepository userRepository;
     private final UploadAdmission uploadAdmission;
     private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
+    private final int maxUnboundPerUser;
 
     public AttachmentService(MessageAttachmentRepository attachmentRepository,
                              ConversationMemberRepository memberRepository,
@@ -75,12 +80,25 @@ public class AttachmentService {
                              UserRepository userRepository,
                              UploadAdmission uploadAdmission,
                              ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
+        this(attachmentRepository, memberRepository, storageService, userRepository,
+                uploadAdmission, transactionManagerProvider, DEFAULT_MAX_UNBOUND_PER_USER);
+    }
+
+    @Autowired
+    public AttachmentService(MessageAttachmentRepository attachmentRepository,
+                             ConversationMemberRepository memberRepository,
+                             StorageService storageService,
+                             UserRepository userRepository,
+                             UploadAdmission uploadAdmission,
+                             ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
+                             @Value("${nexachat.attachments.max-unbound-per-user:20}") int maxUnboundPerUser) {
         this.attachmentRepository = attachmentRepository;
         this.memberRepository = memberRepository;
         this.storageService = storageService;
         this.userRepository = userRepository;
         this.uploadAdmission = uploadAdmission;
         this.transactionManagerProvider = transactionManagerProvider;
+        this.maxUnboundPerUser = Math.max(1, maxUnboundPerUser);
     }
 
     private TransactionTemplate bindTransaction() {
@@ -158,12 +176,22 @@ public class AttachmentService {
             // if any, resumes before bind so its rollback deletes this object.
             StorageService.StoredFile stored = StorageTransactionCleanup.outsideCallerTransaction(
                     transactionManagerProvider.getObject(), () -> {
-                        User candidate = userRepository.findById(ownerId)
-                                .orElseThrow(() -> ApiException.of(
-                                        ApiErrorCode.USER_NOT_FOUND, "User not found"));
-                        if (candidate.getDeletedAt() != null) {
-                            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
-                        }
+                        // Commit/close the short read-only pre-check EntityManager before blocking
+                        // on external storage I/O so no Hikari connection or session stays checked out.
+                        TransactionTemplate precheckTx = bindTransaction();
+                        precheckTx.setReadOnly(true);
+                        precheckTx.executeWithoutResult(status -> {
+                            User candidate = userRepository.findById(ownerId)
+                                    .orElseThrow(() -> ApiException.of(
+                                            ApiErrorCode.USER_NOT_FOUND, "User not found"));
+                            if (candidate.getDeletedAt() != null) {
+                                throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+                            }
+                            if (attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId) >= maxUnboundPerUser) {
+                                throw ApiException.of(ApiErrorCode.RATE_LIMITED,
+                                        "Too many pending uploads; send or delete existing attachments first");
+                            }
+                        });
                         // store() re-sniffs the bytes and applies the magic-byte whitelist —
                         // a disguised executable dies there with MIME_NOT_ALLOWED.
                         return storageService.store(
@@ -174,6 +202,10 @@ public class AttachmentService {
                         .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
                 if (owner.getDeletedAt() != null) {
                     throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+                }
+                if (attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId) >= maxUnboundPerUser) {
+                    throw ApiException.of(ApiErrorCode.RATE_LIMITED,
+                            "Too many pending uploads; send or delete existing attachments first");
                 }
                 MessageAttachment attachment = MessageAttachment.upload(
                         owner, stored.storageKey(), sanitizeOriginalName(file.getOriginalFilename()),
@@ -319,8 +351,6 @@ public class AttachmentService {
         if (name.isEmpty()) {
             return "file";
         }
-        return name.length() > MAX_ORIGINAL_NAME_LENGTH
-                ? name.substring(0, MAX_ORIGINAL_NAME_LENGTH)
-                : name;
+        return TextTruncation.truncateUtf16Safe(name, MAX_ORIGINAL_NAME_LENGTH);
     }
 }

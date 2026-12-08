@@ -161,15 +161,48 @@ class CallTimeoutSchedulerGraceTest {
                 .extracting("code").isEqualTo(CallException.Code.NOT_MEMBER);
     }
 
+    @Test
+    void acceptingCallCancelsOnlyCalleeDisconnectTimerAndPreservesCallerTimer() {
+        UUID callerId = UUID.randomUUID();
+        UUID calleeId = UUID.randomUUID();
+        UUID callId = UUID.randomUUID();
+        UUID conversationId = UUID.randomUUID();
+
+        CallSession activeSession = new CallSession(
+                callId, conversationId, callerId, calleeId,
+                CallState.ACTIVE, null, NOW, NOW.plusSeconds(1), null, null);
+
+        CallRegistry registry = mock(CallRegistry.class);
+        when(registry.activeCallForUser(callerId)).thenReturn(Optional.of(activeSession));
+        when(registry.activeCallForUser(calleeId)).thenReturn(Optional.of(activeSession));
+
+        CallService service = mock(CallService.class);
+        RecordingScheduler executor = new RecordingScheduler();
+        CallTimeoutScheduler scheduler = new CallTimeoutScheduler(service, registry, 45_000, executor);
+
+        scheduler.checkDisconnectedUser(callerId, () -> {});
+        scheduler.checkDisconnectedUser(calleeId, () -> {});
+        ScheduledFuture<?> callerFuture = executor.scheduledFutures.get(0);
+        ScheduledFuture<?> calleeFuture = executor.scheduledFutures.get(1);
+
+        scheduler.onCallAccepted(new CallAcceptedEvent(callId, calleeId));
+
+        org.mockito.Mockito.verify(calleeFuture).cancel(false);
+        org.mockito.Mockito.verify(callerFuture, org.mockito.Mockito.never()).cancel(org.mockito.ArgumentMatchers.anyBoolean());
+    }
+
     private static final class RecordingScheduler extends AbstractExecutorService implements ScheduledExecutorService {
         final List<Runnable> tasks = new ArrayList<>();
         final List<Long> delays = new ArrayList<>();
+        final List<ScheduledFuture<?>> scheduledFutures = new ArrayList<>();
 
         @Override
         public ScheduledFuture<?> schedule(Runnable command, long delay, TimeUnit unit) {
             tasks.add(command);
             delays.add(unit.toMillis(delay));
-            return mock(ScheduledFuture.class);
+            ScheduledFuture<?> future = mock(ScheduledFuture.class);
+            scheduledFutures.add(future);
+            return future;
         }
 
         @Override

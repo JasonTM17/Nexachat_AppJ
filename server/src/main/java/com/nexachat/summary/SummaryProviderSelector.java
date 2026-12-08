@@ -70,6 +70,7 @@ public class SummaryProviderSelector {
             if (!localLlmEnabled && !isComplex) {
                 return prepareLocal();
             }
+            return new PreparedSummaryProvider(base.provider(), base.cacheProvider(), base.fallbackReason(), refresh);
         }
         return base;
     }
@@ -113,8 +114,15 @@ public class SummaryProviderSelector {
         }
 
         try {
-            ProviderResult result = requireCurrentSources == null ? provider.summarize(window, requestedLanguage)
-                    : provider.summarize(window, requestedLanguage, requireCurrentSources, excludedSenders);
+            ProviderResult result;
+            if (requireCurrentSources == null) {
+                result = prepared.refresh()
+                        ? provider.summarize(window, requestedLanguage, () -> {}, excludedSenders, true)
+                        : provider.summarize(window, requestedLanguage);
+            } else {
+                result = provider.summarize(
+                        window, requestedLanguage, requireCurrentSources, excludedSenders, prepared.refresh());
+            }
             validate(result, window);
             return generation(result, provider.id(), null);
         } catch (ApiException ex) {

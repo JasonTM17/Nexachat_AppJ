@@ -7,10 +7,12 @@ import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
 import java.time.Clock;
+import java.time.Duration;
 import java.time.Instant;
 import java.time.LocalDate;
 import java.time.ZoneOffset;
 import java.time.temporal.ChronoUnit;
+import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -24,6 +26,10 @@ public class TranslateRateLimiter {
 
     private static final String MINUTE_WINDOW = "MINUTE";
     private static final String DAY_WINDOW = "DAY";
+
+    private enum ExhaustedWindow {
+        NONE, MINUTE, DAY
+    }
 
     private final TranslateRequestLimitRepository repository;
     private final TranslateProperties properties;
@@ -52,51 +58,65 @@ public class TranslateRateLimiter {
      */
     @Transactional
     public void consume(UUID userId, int count) {
-        if (!tryConsume(chargeAt(userId), count)) {
-            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Translate request limit exceeded");
+        Charge charge = chargeAt(userId);
+        ExhaustedWindow exhausted = tryConsumeResult(charge, count);
+        if (exhausted != ExhaustedWindow.NONE) {
+            throw rateLimited(charge, exhausted);
         }
     }
 
     /** Non-throwing bulk reservation; a refusal spends nothing. */
     @Transactional
     public boolean tryConsume(UUID userId, int count) {
-        return tryConsume(chargeAt(userId), count);
+        return tryConsumeResult(chargeAt(userId), count) == ExhaustedWindow.NONE;
     }
 
-    private boolean tryConsume(Charge charge, int count) {
+    private ExhaustedWindow tryConsumeResult(Charge charge, int count) {
         if (count <= 0) {
-            return true;
+            return ExhaustedWindow.NONE;
         }
         UUID userId = charge.userId();
         // Minute first; the transaction already owns the row lock if a daily
         // refusal needs to refund this minute's just-consumed tokens.
         if (!repository.tryConsume(userId, MINUTE_WINDOW, charge.minuteStart(),
                 properties.getRateLimitPerMinute(), count)) {
-            return false;
+            return ExhaustedWindow.MINUTE;
         }
         if (repository.tryConsume(userId, DAY_WINDOW, charge.dayStart(),
                 properties.getRateLimitPerDay(), count)) {
-            return true;
+            return ExhaustedWindow.NONE;
         }
         repository.refund(userId, MINUTE_WINDOW, charge.minuteStart(), count);
-        return false;
+        return ExhaustedWindow.DAY;
     }
 
     /** Return the bucket identity with the debit, never recompute it on refund. */
     @Transactional
     public Charge consumeOne(UUID userId) {
-        Charge charge = tryConsumeOne(userId);
-        if (charge == null) {
-            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Translate request limit exceeded");
+        Charge charge = chargeAt(userId);
+        ExhaustedWindow exhausted = tryConsumeResult(charge, 1);
+        if (exhausted != ExhaustedWindow.NONE) {
+            throw rateLimited(charge, exhausted);
         }
         return charge;
+    }
+
+    private ApiException rateLimited(Charge charge, ExhaustedWindow exhausted) {
+        Instant resetAt = exhausted == ExhaustedWindow.DAY
+                ? charge.dayStart().plus(1, ChronoUnit.DAYS)
+                : charge.minuteStart().plus(1, ChronoUnit.MINUTES);
+        long retryAfterSeconds = Math.max(1L, Duration.between(clock.instant(), resetAt).getSeconds());
+        return ApiException.of(
+                ApiErrorCode.RATE_LIMITED,
+                "Translate request limit exceeded",
+                Map.of("retryAfterSeconds", retryAfterSeconds));
     }
 
     /** Batch path: returns null on rate-limit refusal. */
     @Transactional
     public Charge tryConsumeOne(UUID userId) {
         Charge charge = chargeAt(userId);
-        return tryConsume(charge, 1) ? charge : null;
+        return tryConsumeResult(charge, 1) == ExhaustedWindow.NONE ? charge : null;
     }
 
     /**

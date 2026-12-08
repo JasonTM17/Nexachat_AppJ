@@ -59,6 +59,23 @@ class RagScorerTest {
         assertThat(fused.get(0).score()).isGreaterThanOrEqualTo(fused.get(1).score());
     }
 
+    @Test
+    void zeroAndNegativeCosineCandidatesAreDroppedBeforeRrfFusion() {
+        RagMessage orthogonal = message("m1", "orthogonal");
+        RagMessage opposite = message("m2", "opposite");
+        float[] questionVector = new float[] {1.0f, 0.0f};
+        Map<UUID, float[]> vectors = Map.of(
+                orthogonal.id(), new float[] {0.0f, 1.0f},
+                opposite.id(), new float[] {-0.8f, 0.0f});
+
+        List<ScoredMessage> vectorRanked = RagScorer.vectorRank(
+                List.of(orthogonal, opposite), vectors, questionVector);
+        List<ScoredMessage> fused = RagScorer.fuse(List.of(), vectorRanked, 60);
+
+        assertThat(vectorRanked).allSatisfy(item -> assertThat(item.score()).isZero());
+        assertThat(fused).isEmpty();
+    }
+
     private static RagMessage message(String id, String content) {
         return new RagMessage(UUID.nameUUIDFromBytes(id.getBytes()), UUID.nameUUIDFromBytes("c".getBytes()),
                 1, UUID.nameUUIDFromBytes("u".getBytes()), "User", content,

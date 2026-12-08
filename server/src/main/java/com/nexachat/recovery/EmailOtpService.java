@@ -75,8 +75,13 @@ public class EmailOtpService {
         requireCooldownElapsed(userId, OtpPurpose.VERIFY_EMAIL, clock.instant());
     }
 
+    @Transactional(readOnly = true)
     public Optional<String> activeVerificationEmail(UUID userId) {
-        lockActiveUser(userId);
+        User user = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (user.getDeletedAt() != null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
         return otpRepository.findActiveForUser(userId, OtpPurpose.VERIFY_EMAIL)
                 .map(EmailOtpRecord::email);
     }

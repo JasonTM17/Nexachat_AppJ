@@ -190,14 +190,13 @@ public class GoogleSignInService {
 
     private static String displayNameFromGoogleClaims(GoogleIdTokenClaims claims) {
         if (claims.name() != null && !claims.name().isBlank()) {
-            String trimmed = claims.name().trim();
-            return trimmed.length() > 60 ? trimmed.substring(0, 60) : trimmed;
+            return com.nexachat.common.TextTruncation.truncateUtf16Safe(claims.name().trim(), 60);
         }
         String email = claims.email();
         if (email != null && email.contains("@")) {
             String local = email.substring(0, email.indexOf('@')).trim();
             if (!local.isEmpty()) {
-                return local.length() > 60 ? local.substring(0, 60) : local;
+                return com.nexachat.common.TextTruncation.truncateUtf16Safe(local, 60);
             }
         }
         return "User";

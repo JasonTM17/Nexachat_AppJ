@@ -95,7 +95,7 @@ public class InviteService {
     @Transactional
     public InviteLinkResponse createOrRotateInviteLink(
             UUID callerId, UUID conversationId, CreateInviteLinkRequest request) {
-        Conversation conversation = requireGroup(conversationId);
+        Conversation conversation = requireGroupAsMember(conversationId, callerId);
         ConversationMember callerMember = requireMember(conversationId, callerId);
         requireAdmin(callerMember);
 
@@ -165,7 +165,7 @@ public class InviteService {
      */
     @Transactional(readOnly = true)
     public InviteLinkResponse getActiveInviteLink(UUID callerId, UUID conversationId) {
-        requireGroup(conversationId);
+        requireGroupAsMember(conversationId, callerId);
         ConversationMember callerMember = requireMember(conversationId, callerId);
         requireAdmin(callerMember);
 
@@ -185,7 +185,7 @@ public class InviteService {
     @Transactional
     public InviteLinkResponse patchInviteLink(
             UUID callerId, UUID conversationId, PatchInviteLinkRequest request) {
-        requireGroup(conversationId);
+        requireGroupAsMember(conversationId, callerId);
         ConversationMember callerMember = requireMember(conversationId, callerId);
         requireAdmin(callerMember);
 
@@ -218,7 +218,7 @@ public class InviteService {
      */
     @Transactional
     public void revokeInviteLink(UUID callerId, UUID conversationId) {
-        requireGroup(conversationId);
+        requireGroupAsMember(conversationId, callerId);
         ConversationMember callerMember = requireMember(conversationId, callerId);
         requireAdmin(callerMember);
 
@@ -387,7 +387,7 @@ public class InviteService {
     @Transactional(readOnly = true)
     public List<JoinRequestResponse> listJoinRequests(
             UUID callerId, UUID conversationId, GroupJoinRequest.Status status, Integer limit) {
-        requireGroup(conversationId);
+        requireGroupAsMember(conversationId, callerId);
         ConversationMember callerMember = requireMember(conversationId, callerId);
         requireAdmin(callerMember);
 
@@ -422,7 +422,7 @@ public class InviteService {
      */
     @Transactional
     public JoinRequestResponse approveJoinRequest(UUID callerId, UUID conversationId, UUID requestId) {
-        requireGroup(conversationId);
+        requireGroupAsMember(conversationId, callerId);
         ConversationMember callerMember = requireMember(conversationId, callerId);
         requireAdmin(callerMember);
 
@@ -521,7 +521,7 @@ public class InviteService {
      */
     @Transactional
     public JoinRequestResponse rejectJoinRequest(UUID callerId, UUID conversationId, UUID requestId) {
-        requireGroup(conversationId);
+        requireGroupAsMember(conversationId, callerId);
         ConversationMember callerMember = requireMember(conversationId, callerId);
         requireAdmin(callerMember);
 
@@ -570,6 +570,16 @@ public class InviteService {
     }
 
     // ------------------------------------------------------------- helpers
+
+    private Conversation requireGroupAsMember(UUID conversationId, UUID userId) {
+        Conversation conversation = conversationRepository.findById(conversationId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
+        requireMember(conversationId, userId);
+        if (conversation.getType() != Conversation.Type.GROUP) {
+            throw ApiException.of(ApiErrorCode.NOT_A_GROUP, "Invite links are only supported for GROUP conversations");
+        }
+        return conversation;
+    }
 
     private Conversation requireGroup(UUID conversationId) {
         Conversation conversation = conversationRepository.findById(conversationId)

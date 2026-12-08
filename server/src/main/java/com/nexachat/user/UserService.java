@@ -181,6 +181,7 @@ public class UserService {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Phone number is not valid");
             }
             return userRepository.findByPhoneAndDeletedAtIsNull(e164)
+                    .filter(user -> !user.getId().equals(callerId))
                     .map(user -> List.of(scrubAvatar(UserResponse.from(user), callerId, user.getId())))
                     .orElseGet(List::of);
         }

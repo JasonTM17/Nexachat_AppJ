@@ -3,15 +3,18 @@ package com.nexachat.message;
 import com.nexachat.common.ReactionEmoji;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.conversation.Conversation;
 import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.message.dto.ReactRequest;
 import com.nexachat.message.dto.ReactionRow;
 import com.nexachat.message.dto.ReactionSlice;
 import com.nexachat.message.dto.ReactionUpdatedPayload;
+import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -58,6 +61,7 @@ public class ReactionService {
     private final ConversationMemberRepository memberRepository;
     private final ConversationRepository conversationRepository;
     private final UserRepository userRepository;
+    private final UserBlockRepository blockRepository;
     private final ApplicationEventPublisher eventPublisher;
 
     public ReactionService(MessageRepository messageRepository,
@@ -67,12 +71,26 @@ public class ReactionService {
                            ConversationRepository conversationRepository,
                            UserRepository userRepository,
                            ApplicationEventPublisher eventPublisher) {
+        this(messageRepository, reactionRepository, reactionEventRepository, memberRepository,
+                conversationRepository, userRepository, null, eventPublisher);
+    }
+
+    @Autowired
+    public ReactionService(MessageRepository messageRepository,
+                           MessageReactionRepository reactionRepository,
+                           ReactionEventRepository reactionEventRepository,
+                           ConversationMemberRepository memberRepository,
+                           ConversationRepository conversationRepository,
+                           UserRepository userRepository,
+                           UserBlockRepository blockRepository,
+                           ApplicationEventPublisher eventPublisher) {
         this.messageRepository = messageRepository;
         this.reactionRepository = reactionRepository;
         this.reactionEventRepository = reactionEventRepository;
         this.memberRepository = memberRepository;
         this.conversationRepository = conversationRepository;
         this.userRepository = userRepository;
+        this.blockRepository = blockRepository;
         this.eventPublisher = eventPublisher;
     }
 
@@ -170,9 +188,9 @@ public class ReactionService {
     private Message requireReactableMessage(UUID userId, UUID messageId) {
         Optional<UUID> knownConversationId = messageRepository.findConversationIdById(messageId);
         userRepository.lockForKeyShareSorted(List.of(userId));
-        knownConversationId.ifPresent(id -> conversationRepository.findByIdForUpdate(id)
+        Conversation conversation = knownConversationId.map(id -> conversationRepository.findByIdForUpdate(id)
                 .orElseThrow(() -> ApiException.of(
-                        ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found")));
+                        ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"))).orElse(null);
         Message message = messageRepository.findByIdForUpdate(messageId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found"));
@@ -192,7 +210,30 @@ public class ReactionService {
                         && !message.getExpiresAt().isAfter(java.time.Instant.now()))) {
             throw ApiException.of(ApiErrorCode.MESSAGE_DELETED, "Message was deleted");
         }
+        if (conversation == null) {
+            conversation = message.getConversation();
+        }
+        enforceDirectBlockPolicy(conversation, userId);
         return message;
+    }
+
+    private void enforceDirectBlockPolicy(Conversation conversation, UUID userId) {
+        if (blockRepository == null || conversation == null
+                || conversation.getType() != Conversation.Type.DIRECT) {
+            return;
+        }
+        List<UUID> peers = memberRepository.findOtherMemberIds(conversation.getId(), userId);
+        if (peers.isEmpty()) {
+            return;
+        }
+        UUID peerId = peers.get(0);
+        if (blockRepository.existsByBlocker_IdAndBlocked_Id(userId, peerId)) {
+            throw ApiException.of(ApiErrorCode.BLOCKED, "You blocked this user");
+        }
+        if (blockRepository.existsByBlocker_IdAndBlocked_Id(peerId, userId)) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN,
+                    "Cannot react in this conversation");
+        }
     }
 
     /** Appends the change to the audit log in the same transaction as the toggle. */

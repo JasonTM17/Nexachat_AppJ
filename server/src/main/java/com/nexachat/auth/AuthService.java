@@ -32,6 +32,7 @@ import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
 import java.util.UUID;
@@ -128,32 +129,36 @@ public class AuthService {
         this.dummyHash = passwordEncoder.encode("nexachat-timing-equalization");
     }
 
-    @Transactional
     public AuthResponse register(RegisterRequest request, String deviceLabel) {
         final String phone = normalizeForRegister(request.phone());
         PasswordPolicy.requireRegisterable(request.password());
         enforcePhoneRateLimit("register", phone);
+        // Hash outside the database transaction so CPU-heavy BCrypt work never pins a connection.
+        final String passwordHash = passwordEncoder.encode(request.password());
+        final String displayName = request.displayName().trim();
 
-        if (userRepository.existsByPhoneAndDeletedAtIsNull(phone)) {
-            throw ApiException.of(ApiErrorCode.PHONE_EXISTS, "Phone number is already registered");
-        }
-        User user = User.create(phone, passwordEncoder.encode(request.password()), request.displayName().trim());
-        try {
-            // saveAndFlush, not save: the INSERT must hit the UNIQUE constraint
-            // NOW — save() alone defers the flush to commit-time, after this
-            // method returns, and the violation would escape the catch.
-            user = userRepository.saveAndFlush(user);
-        } catch (DataIntegrityViolationException e) {
-            // Two concurrent registers can both pass the existence check — the
-            // UNIQUE constraint is the final arbiter, mapped back to the same contract.
-            // Only the constraint name is logged; the violation message can embed
-            // the offending column values.
-            log.info("Register hit unique constraint {}", ConstraintNames.of(e));
-            throw ApiException.of(ApiErrorCode.PHONE_EXISTS, "Phone number is already registered");
-        }
-        eventPublisher.publishEvent(new UserAccountCreatedEvent(user.getId()));
-        log.info("Registered new account");
-        return issueSession(user, deviceLabel);
+        return executeInTx(() -> {
+            if (userRepository.existsByPhoneAndDeletedAtIsNull(phone)) {
+                throw ApiException.of(ApiErrorCode.PHONE_EXISTS, "Phone number is already registered");
+            }
+            User user = User.create(phone, passwordHash, displayName);
+            try {
+                // saveAndFlush, not save: the INSERT must hit the UNIQUE constraint
+                // NOW — save() alone defers the flush to commit-time, after this
+                // method returns, and the violation would escape the catch.
+                user = userRepository.saveAndFlush(user);
+            } catch (DataIntegrityViolationException e) {
+                // Two concurrent registers can both pass the existence check — the
+                // UNIQUE constraint is the final arbiter, mapped back to the same contract.
+                // Only the constraint name is logged; the violation message can embed
+                // the offending column values.
+                log.info("Register hit unique constraint {}", ConstraintNames.of(e));
+                throw ApiException.of(ApiErrorCode.PHONE_EXISTS, "Phone number is already registered");
+            }
+            eventPublisher.publishEvent(new UserAccountCreatedEvent(user.getId()));
+            log.info("Registered new account");
+            return issueSession(user, deviceLabel);
+        });
     }
 
     /**
@@ -161,7 +166,6 @@ public class AuthService {
      * with a mailed code. The address becomes the verified sign-in identifier;
      * no phone number is needed.
      */
-    @Transactional
     public AuthResponse registerWithEmail(EmailRegisterRequest request, String deviceLabel) {
         final String email = EmailOtpService.normalizeEmail(request.email());
         PasswordPolicy.requireRegisterable(request.password());
@@ -171,20 +175,38 @@ public class AuthService {
             signupEmailOtp.dummyCompare(request.code());
             throw ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE, "Code is invalid or expired");
         }
-        if (!signupEmailOtp.consume(email, request.code())) {
+        final String passwordHash = passwordEncoder.encode(request.password());
+        final String displayName = request.displayName().trim();
+        final Instant now = clock.instant();
+
+        AuthResponse created = executeInTx(() -> {
+            if (!signupEmailOtp.consume(email, request.code())) {
+                return null;
+            }
+            User user = User.createEmailAccount(displayName, email, passwordHash, now);
+            try {
+                user = userRepository.saveAndFlush(user);
+            } catch (DataIntegrityViolationException e) {
+                log.info("Email register hit unique constraint {}", ConstraintNames.of(e));
+                throw ApiException.of(ApiErrorCode.EMAIL_ALREADY_IN_USE, "Email is already registered");
+            }
+            eventPublisher.publishEvent(new UserAccountCreatedEvent(user.getId()));
+            log.info("Registered new account with email");
+            return issueSession(user, deviceLabel);
+        });
+        if (created == null) {
             throw ApiException.of(ApiErrorCode.INVALID_OR_EXPIRED_CODE, "Code is invalid or expired");
         }
-        User user = User.createEmailAccount(request.displayName().trim(), email,
-                passwordEncoder.encode(request.password()), clock.instant());
-        try {
-            user = userRepository.saveAndFlush(user);
-        } catch (DataIntegrityViolationException e) {
-            log.info("Email register hit unique constraint {}", ConstraintNames.of(e));
-            throw ApiException.of(ApiErrorCode.EMAIL_ALREADY_IN_USE, "Email is already registered");
+        return created;
+    }
+
+    private <T> T executeInTx(java.util.function.Supplier<T> work) {
+        PlatformTransactionManager txManager = transactionManagerProvider == null
+                ? null : transactionManagerProvider.getObject();
+        if (txManager == null) {
+            return work.get();
         }
-        eventPublisher.publishEvent(new UserAccountCreatedEvent(user.getId()));
-        log.info("Registered new account with email");
-        return issueSession(user, deviceLabel);
+        return new TransactionTemplate(txManager).execute(status -> work.get());
     }
 
     @Transactional

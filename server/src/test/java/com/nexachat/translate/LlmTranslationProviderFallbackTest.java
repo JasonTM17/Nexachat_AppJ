@@ -157,6 +157,8 @@ class LlmTranslationProviderFallbackTest {
         primary.handle((exchange, body, authorization) ->
                 FakeOpenAiServer.respond(exchange, 200,
                         FakeOpenAiServer.jsonResponse("\u00A0\u202F\u3000")));
+        local.handle((exchange, body, authorization) ->
+                FakeOpenAiServer.respond(exchange, 500, "local down"));
 
         for (int attempt = 0; attempt < 5; attempt++) {
             assertThatThrownBy(() -> provider.translate(prompt(), () -> true))
@@ -167,6 +169,52 @@ class LlmTranslationProviderFallbackTest {
         assertThat(circuitBreaker.allowRequest())
                 .as("whitespace-only completions must open the breaker")
                 .isFalse();
+    }
+
+    @Test
+    void whitespaceOnlyPrimaryCompletionFailsOverToLocalAndOpensPrimaryBreaker() throws Exception {
+        startServers(true);
+        primary.handle((exchange, body, authorization) ->
+                FakeOpenAiServer.respond(exchange, 200,
+                        FakeOpenAiServer.jsonResponse("\u00A0\u202F\u3000")));
+
+        for (int attempt = 0; attempt < 5; attempt++) {
+            TranslationProvider.ProviderCompletion result = provider.translate(prompt(), () -> true);
+            assertThat(result.provider()).isEqualTo("local");
+        }
+
+        assertThat(circuitBreaker.allowRequest())
+                .as("whitespace-only primary completions must open primary breaker even when local failover succeeds")
+                .isFalse();
+    }
+
+    @Test
+    void malformedPrimaryCompletionTriggersSecondaryFailoverAndCountsBreakerFailure() throws Exception {
+        startServers(true);
+        primary.handle((exchange, body, authorization) ->
+                FakeOpenAiServer.respond(exchange, 200, FakeOpenAiServer.jsonResponse("not json")));
+        local.handle((exchange, body, authorization) ->
+                FakeOpenAiServer.respond(exchange, 200,
+                        FakeOpenAiServer.jsonResponse("{\"text\":\"hello\",\"source_lang\":\"vi\"}")));
+
+        TranslationOutputValidator validator = new TranslationOutputValidator(new ObjectMapper());
+        TranslationPrompt testPrompt = prompt();
+        java.util.function.Predicate<String> strictJsonCheck = raw -> raw.trim().startsWith("{");
+
+        TranslationProvider.ProviderCompletion result =
+                provider.translate(testPrompt, () -> true, strictJsonCheck);
+
+        assertThat(result.provider()).isEqualTo("local");
+        assertThat(validator.validate(result.content(), testPrompt, "xin chao",
+                TranslationLanguage.of("en").orElseThrow()).text()).isEqualTo("hello");
+
+        // Repeat 4 more times: 5 malformed primary responses must open the primary breaker.
+        for (int i = 0; i < 4; i++) {
+            TranslationProvider.ProviderCompletion retry =
+                    provider.translate(testPrompt, () -> true, strictJsonCheck);
+            assertThat(retry.provider()).isEqualTo("local");
+        }
+        assertThat(circuitBreaker.allowRequest()).isFalse();
     }
 
     private void startServers(boolean cloudEnabled) throws Exception {

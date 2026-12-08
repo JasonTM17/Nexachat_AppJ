@@ -87,4 +87,28 @@ class PromptBuilderTest {
     private static SummaryMessage message(UUID id, UUID senderId, String name, String text) {
         return new SummaryMessage(id, 1, senderId, name, text, Instant.EPOCH, null);
     }
+
+    @Test
+    void stopsCleanlyAtBudgetWithoutEmittingEmptyMessagesOrPhantomSourceIds() throws Exception {
+        List<SummaryMessage> input = new java.util.ArrayList<>();
+        for (int i = 0; i < 50; i++) {
+            input.add(message(UUID.randomUUID(), UUID.randomUUID(), "S" + i, "abcdefghij"));
+        }
+        SummaryWindow window = new SummaryWindow(UUID.randomUUID(), 0, 0, input);
+
+        Prompt prompt = builder.build(window, SummaryLanguage.EN, 125);
+        int jsonStart = prompt.userMessage().indexOf('[');
+        int jsonEnd = prompt.userMessage().lastIndexOf(']') + 1;
+        var encoded = new ObjectMapper().readTree(prompt.userMessage().substring(jsonStart, jsonEnd));
+
+        assertThat(encoded.size()).isEqualTo(13);
+        assertThat(prompt.messageIdsByIndex()).hasSize(encoded.size());
+        int totalCodePoints = 0;
+        for (var item : encoded) {
+            String t = item.get("text").asText();
+            assertThat(t).isNotEmpty();
+            totalCodePoints += t.codePointCount(0, t.length());
+        }
+        assertThat(totalCodePoints).isLessThanOrEqualTo(125);
+    }
 }

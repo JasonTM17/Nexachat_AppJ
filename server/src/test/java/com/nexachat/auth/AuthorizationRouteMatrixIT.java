@@ -509,8 +509,15 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                     assertRoleSuccess(route, routeFixtures, author);
                 }
                 case "MESSAGE_CONVERSATION_MEMBER" -> {
-                    assertRoleStatus(route, routeFixtures, routeFixtures.outsider(), 403,
-                            ApiErrorCode.NOT_MEMBER.getCode());
+                    if ("rest-137".equals(route.probeId())) {
+                        // AI-13: message translate masks non-member as MESSAGE_NOT_FOUND (404)
+                        // so outsiders cannot probe foreign message UUIDs.
+                        assertRoleStatus(route, routeFixtures, routeFixtures.outsider(), 404,
+                                ApiErrorCode.MESSAGE_NOT_FOUND.getCode());
+                    } else {
+                        assertRoleStatus(route, routeFixtures, routeFixtures.outsider(), 403,
+                                ApiErrorCode.NOT_MEMBER.getCode());
+                    }
                     assertRoleSuccess(route, routeFixtures, routeFixtures.member());
                 }
                 case "DIRECT_MEMBER_OR_GROUP_ADMIN" -> {

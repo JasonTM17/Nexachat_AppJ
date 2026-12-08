@@ -10,7 +10,9 @@ import com.nexachat.conversation.dto.ConversationUpdatePayload;
 import com.nexachat.e2ee.dto.ConversationE2eeStateResponse;
 import com.nexachat.message.MessageService;
 import com.nexachat.user.User;
+import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -32,6 +34,7 @@ public class E2eeConversationService {
     private final ConversationRepository conversationRepository;
     private final ConversationMemberRepository memberRepository;
     private final UserRepository userRepository;
+    private final UserBlockRepository blockRepository;
     private final E2eeDeviceService deviceService;
     private final MessageService messageService;
     private final ApplicationEventPublisher eventPublisher;
@@ -44,9 +47,23 @@ public class E2eeConversationService {
                                    MessageService messageService,
                                    ApplicationEventPublisher eventPublisher,
                                    E2eeProperties e2eeProperties) {
+        this(conversationRepository, memberRepository, userRepository, null,
+                deviceService, messageService, eventPublisher, e2eeProperties);
+    }
+
+    @Autowired
+    public E2eeConversationService(ConversationRepository conversationRepository,
+                                   ConversationMemberRepository memberRepository,
+                                   UserRepository userRepository,
+                                   UserBlockRepository blockRepository,
+                                   E2eeDeviceService deviceService,
+                                   MessageService messageService,
+                                   ApplicationEventPublisher eventPublisher,
+                                   E2eeProperties e2eeProperties) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
         this.userRepository = userRepository;
+        this.blockRepository = blockRepository;
         this.deviceService = deviceService;
         this.messageService = messageService;
         this.eventPublisher = eventPublisher;
@@ -56,7 +73,7 @@ public class E2eeConversationService {
     @Transactional(readOnly = true)
     public ConversationE2eeStateResponse getState(UUID userId, UUID conversationId) {
         Conversation conversation = requireDirectForMember(conversationId, userId);
-        return state(conversation);
+        return state(conversation, userId);
     }
 
     @Transactional
@@ -67,9 +84,10 @@ public class E2eeConversationService {
                         ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
         requireMember(conversationId, userId);
         requireDirect(conversation);
+        enforceDirectBlockPolicyOnSet(conversationId, userId, enabled);
 
         if (conversation.isE2eeEnabled() == enabled) {
-            return state(conversation);
+            return state(conversation, userId);
         }
         // Experimental v1 is off by default: a false->true activation is denied
         // before any device-readiness work or state write. Idempotent calls and
@@ -101,14 +119,47 @@ public class E2eeConversationService {
                 conversation.getDisappearingSeconds() == null
                         ? 0 : conversation.getDisappearingSeconds());
         eventPublisher.publishEvent(new ConversationUpdatedEvent(conversationId, payload, List.of()));
-        return state(conversation);
+        return state(conversation, userId);
     }
 
-    private ConversationE2eeStateResponse state(Conversation conversation) {
+    private ConversationE2eeStateResponse state(Conversation conversation, UUID viewerId) {
         List<UUID> memberIds = memberRepository.findMemberUserIds(conversation.getId());
+        if (isDirectBlockedEitherDirection(conversation.getId(), viewerId)) {
+            memberIds = List.of(viewerId);
+        }
         return new ConversationE2eeStateResponse(
                 conversation.isE2eeEnabled(), deviceService.activeDevicesForMembers(memberIds),
                 e2eeProperties.isV1ActivationEnabled());
+    }
+
+    private void enforceDirectBlockPolicyOnSet(UUID conversationId, UUID userId, boolean enabled) {
+        if (blockRepository == null) {
+            return;
+        }
+        List<UUID> peers = memberRepository.findOtherMemberIds(conversationId, userId);
+        if (peers.isEmpty()) {
+            return;
+        }
+        UUID peerId = peers.get(0);
+        if (blockRepository.existsByBlocker_IdAndBlocked_Id(userId, peerId)) {
+            throw ApiException.of(ApiErrorCode.BLOCKED, "You blocked this user");
+        }
+        if (blockRepository.existsByBlocker_IdAndBlocked_Id(peerId, userId)) {
+            if (enabled) {
+                throw ApiException.of(ApiErrorCode.E2EE_PEER_NOT_READY,
+                        "Every member needs at least one registered device");
+            }
+            throw ApiException.of(ApiErrorCode.FORBIDDEN,
+                    "Cannot change end-to-end encryption in this conversation");
+        }
+    }
+
+    private boolean isDirectBlockedEitherDirection(UUID conversationId, UUID viewerId) {
+        if (blockRepository == null) {
+            return false;
+        }
+        List<UUID> peers = memberRepository.findOtherMemberIds(conversationId, viewerId);
+        return !peers.isEmpty() && blockRepository.existsBetweenEitherDirection(viewerId, peers.get(0));
     }
 
     private Conversation requireDirectForMember(UUID conversationId, UUID userId) {

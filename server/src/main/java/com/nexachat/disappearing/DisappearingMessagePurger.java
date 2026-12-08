@@ -53,6 +53,9 @@ public class DisappearingMessagePurger {
      */
     private static final int MAX_SCAN_PAGES = 5;
 
+    /** Hard cap on tracked poison rows so continuous failures cannot grow heap unboundedly. */
+    static final int MAX_POISON_ROWS = 4096;
+
     private final MessageRepository messageRepository;
     private final MessageService messageService;
     private final DisappearingProperties properties;
@@ -130,6 +133,10 @@ public class DisappearingMessagePurger {
         return purged;
     }
 
+    int trackedPoisonRowCount() {
+        return poisonRows.size();
+    }
+
     /**
      * Counts the failure and, once the same row failed
      * {@value #MAX_CONSECUTIVE_FAILURES} consecutive sweeps in its own
@@ -137,6 +144,9 @@ public class DisappearingMessagePurger {
      */
     private void parkAfterRepeatedFailure(UUID id, Instant now, RuntimeException failure) {
         PoisonRow previous = poisonRows.get(id);
+        if (previous == null && poisonRows.size() >= MAX_POISON_ROWS) {
+            prunePoisonRows(now);
+        }
         int failures = (previous == null ? 0 : previous.consecutiveFailures()) + 1;
         if (failures < MAX_CONSECUTIVE_FAILURES) {
             poisonRows.put(id, new PoisonRow(failures, Instant.EPOCH));
@@ -147,5 +157,19 @@ public class DisappearingMessagePurger {
         poisonRows.put(id, new PoisonRow(failures, now.plus(POISON_PARK)));
         log.warn("Disappearing purge parked message {} after {} failed sweeps ({}); retrying in {}",
                 id, failures, failure.getClass().getSimpleName(), POISON_PARK);
+    }
+
+    private void prunePoisonRows(Instant now) {
+        poisonRows.entrySet().removeIf(entry ->
+                entry.getValue().consecutiveFailures() >= MAX_CONSECUTIVE_FAILURES
+                        && !now.isBefore(entry.getValue().parkedUntil()));
+        if (poisonRows.size() < MAX_POISON_ROWS) {
+            return;
+        }
+        var it = poisonRows.keySet().iterator();
+        while (poisonRows.size() >= MAX_POISON_ROWS && it.hasNext()) {
+            it.next();
+            it.remove();
+        }
     }
 }

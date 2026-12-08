@@ -80,12 +80,12 @@ public final class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvide
     }
 
     /**
-     * Stable provider identifier scoped to the configured model, stored with
-     * every vector so a model change never reuses an incompatible space.
+     * Stable provider identifier scoped to the configured model and dimension, stored
+     * with every vector so a model or dimensionality change never reuses an incompatible space.
      */
     @Override
     public String id() {
-        return ID + ":" + model;
+        return ID + ":" + model + ":" + dimension;
     }
 
     @Override

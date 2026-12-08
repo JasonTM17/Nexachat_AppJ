@@ -24,6 +24,10 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             Pattern.compile("^/api/v1/conversations/[^/]+/messages$");
     private static final Pattern NOTE_REPLY =
             Pattern.compile("^/api/(?:v1|social/v1)/notes/[^/]+/reply$");
+    private static final Pattern NOTE_MUTATION =
+            Pattern.compile("^/api/(?:v1|social/v1)/notes/(?:me|close-friends/[^/]+|[^/]+)$");
+    private static final Pattern ATTACHMENT_UPLOAD =
+            Pattern.compile("^/api/v1/attachments$");
     private static final Pattern MESSAGE_MUTATION =
             Pattern.compile("^/api/v1/conversations/[^/]+/messages/[^/]+$");
     private static final String SEARCH_PATH = "/messages/search";
@@ -63,6 +67,15 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
         } else if (("PATCH".equals(method) || "DELETE".equals(method))
                 && MESSAGE_MUTATION.matcher(path).matches()) {
             bucket = "message-write|";
+            capacity = editDeletePerMinute;
+            refillPeriod = Duration.ofMinutes(1);
+        } else if (("PUT".equals(method) || "DELETE".equals(method))
+                && NOTE_MUTATION.matcher(path).matches()) {
+            bucket = "notes-write|";
+            capacity = editDeletePerMinute;
+            refillPeriod = Duration.ofMinutes(1);
+        } else if ("POST".equals(method) && ATTACHMENT_UPLOAD.matcher(path).matches()) {
+            bucket = "attachment-upload|";
             capacity = editDeletePerMinute;
             refillPeriod = Duration.ofMinutes(1);
         } else if ("GET".equals(method) && path.endsWith(SEARCH_PATH)) {

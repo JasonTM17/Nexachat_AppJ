@@ -91,7 +91,36 @@ class MessageRateLimitInterceptorTest {
         assertThat(preHandle("POST", "/api/v1/conversations/room/read")).isTrue();
         assertThat(preHandle("POST", "/api/v1/messages/message/reactions")).isTrue();
         assertThat(preHandle("POST", "/api/v1/conversations/room/messages/message/reactions")).isTrue();
+        assertThat(preHandle("GET", "/api/v1/notes")).isTrue();
+        assertThat(preHandle("GET", "/api/v1/notes/close-friends")).isTrue();
         org.mockito.Mockito.verifyNoInteractions(rateLimitService);
+    }
+
+    @Test
+    void notesMutationsAndAttachmentUploadsUseDedicatedUserBuckets() {
+        authenticate();
+        when(rateLimitService.tryConsume("notes-write|user:" + userId, 30, Duration.ofMinutes(1)))
+                .thenReturn(new RateLimitService.Consumption(true, 0))
+                .thenReturn(new RateLimitService.Consumption(true, 0))
+                .thenReturn(new RateLimitService.Consumption(true, 0))
+                .thenReturn(new RateLimitService.Consumption(false, 9));
+        when(rateLimitService.tryConsume("attachment-upload|user:" + userId, 30, Duration.ofMinutes(1)))
+                .thenReturn(new RateLimitService.Consumption(true, 0))
+                .thenReturn(new RateLimitService.Consumption(false, 12));
+
+        assertThat(preHandle("PUT", "/api/v1/notes/me")).isTrue();
+        assertThat(preHandle("DELETE", "/api/v1/notes/" + UUID.randomUUID())).isTrue();
+        assertThat(preHandle("PUT", "/api/v1/notes/close-friends/" + UUID.randomUUID())).isTrue();
+        ApiException notesLimited = catchThrowableOfType(ApiException.class,
+                () -> preHandle("DELETE", "/api/social/v1/notes/close-friends/" + UUID.randomUUID()));
+        assertThat(notesLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(notesLimited.getHttpStatus()).isEqualTo(429);
+
+        assertThat(preHandle("POST", "/api/v1/attachments")).isTrue();
+        ApiException uploadLimited = catchThrowableOfType(ApiException.class,
+                () -> preHandle("POST", "/api/v1/attachments"));
+        assertThat(uploadLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(uploadLimited.getHttpStatus()).isEqualTo(429);
     }
 
     private void authenticate() {

@@ -326,4 +326,28 @@ class TranslateTxRollbackIT {
         jdbcTemplate.execute("DROP TRIGGER IF EXISTS " + trigger + " ON " + table);
         jdbcTemplate.execute("DROP FUNCTION IF EXISTS " + function + "()");
     }
+
+    @Test
+    void consentEpochAndOptOutAtomicallyGateTranslationCacheSave() {
+        long version = currentVersion();
+        UUID viewerId = owner.getId();
+        jdbcTemplate.update("UPDATE users SET ai_summary_consent = TRUE, ai_summary_consent_epoch = 3 WHERE id = ?",
+                viewerId);
+        TranslationCacheRepository.CacheEntry entry = new TranslationCacheRepository.CacheEntry(
+                "hello", "vi", "it-model", "local");
+
+        // Stale epoch (2 vs 3) must NOT persist.
+        assertThat(cacheRepository.save(messageId, version, "en", "hash-stale",
+                entry, Instant.now().plusSeconds(3600), 8, viewerId, 2L)).isFalse();
+
+        // Matching consented epoch persists cleanly.
+        assertThat(cacheRepository.save(messageId, version, "en", "hash-ok",
+                entry, Instant.now().plusSeconds(3600), 8, viewerId, 3L)).isTrue();
+
+        // Revoked consent blocks cache commit even when caller held an old snapshot.
+        jdbcTemplate.update("UPDATE users SET ai_summary_consent = FALSE WHERE id = ?", viewerId);
+        assertThat(cacheRepository.save(messageId, version, "fr", "hash-revoked",
+                entry, Instant.now().plusSeconds(3600), 8, viewerId, 3L)).isFalse();
+        assertThat(cachedRows(version, "fr")).isZero();
+    }
 }

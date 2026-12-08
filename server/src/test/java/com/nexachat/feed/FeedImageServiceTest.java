@@ -20,6 +20,7 @@ import java.util.UUID;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.when;
 
@@ -99,6 +100,26 @@ class FeedImageServiceTest {
             assertThat(slice.count()).isEqualTo(4L);
         }
         assertThat(videoStorageRangeTxActive).isFalse();
+    }
+
+    @Test
+    void readVideoBytesStreamsAndRejectsOversizedWithoutCallingGetBytes() {
+        byte[] oversized = new byte[32];
+        org.springframework.web.multipart.MultipartFile file = new org.springframework.web.multipart.MultipartFile() {
+            @Override public String getName() { return "file"; }
+            @Override public String getOriginalFilename() { return "clip.mp4"; }
+            @Override public String getContentType() { return FeedImageService.VIDEO_MIME; }
+            @Override public boolean isEmpty() { return false; }
+            @Override public long getSize() { return oversized.length; }
+            @Override public byte[] getBytes() { throw new AssertionError("getBytes must not be called"); }
+            @Override public java.io.InputStream getInputStream() { return new ByteArrayInputStream(oversized); }
+            @Override public void transferTo(java.io.File dest) { }
+        };
+
+        assertThatThrownBy(() -> FeedImageService.readVideoBytes(file, 16L))
+                .isInstanceOf(com.nexachat.common.error.ApiException.class)
+                .satisfies(ex -> assertThat(((com.nexachat.common.error.ApiException) ex).getCode())
+                        .isEqualTo(com.nexachat.common.error.ApiErrorCode.FILE_TOO_LARGE));
     }
 
     private static final class StubTransactionManager extends AbstractPlatformTransactionManager {

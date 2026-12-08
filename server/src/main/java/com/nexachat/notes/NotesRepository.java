@@ -165,6 +165,16 @@ public class NotesRepository {
                 .param("viewer", viewer).param("other", other).query(Boolean.class).single();
     }
 
+    public boolean isCloseFriend(UUID viewer, UUID other) {
+        return Boolean.TRUE.equals(jdbc().sql("""
+                SELECT EXISTS (
+                    SELECT 1 FROM notes_close_friends
+                    WHERE first_id = LEAST(:viewer, :other) AND second_id = GREATEST(:viewer, :other)
+                      AND ((first_id = :viewer AND first_selected) OR (second_id = :viewer AND second_selected))
+                )
+                """).param("viewer", viewer).param("other", other).query(Boolean.class).single());
+    }
+
     public void selectCloseFriend(UUID viewer, UUID other) {
         jdbc().sql("""
                 INSERT INTO notes_close_friends (first_id, second_id, first_selected, second_selected)
