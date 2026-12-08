@@ -43,7 +43,7 @@ type Pending =
   | { kind: 'status'; status: string }
   | { kind: 'action'; action: string }
   | { kind: 'reveal' }
-  | { kind: 'bulk' };
+  | { kind: 'bulk'; ids: string[] };
 
 function statusKey(status: string): StringKey {
   switch (status) {
@@ -152,9 +152,12 @@ export default function AlertsPage() {
   // a banner above the (possibly scrolled-away) table would read as a dead
   // click. `latestDetail` drops responses for anything but the newest click.
   const openDetail = (id: string) => {
+    const sameAlert = openIdRef.current === id;
     openIdRef.current = id;
-    if (detail?.alert.id !== id) setNoteText('');
-    setRevealed(null);
+    if (detail?.alert.id !== id) {
+      setNoteText('');
+      setRevealed(null);
+    }
     setActionError(null);
     setDetailFailed(null);
     setDetailError(null);
@@ -162,7 +165,9 @@ export default function AlertsPage() {
     latestDetail(api<AlertDetail>(`/api/v1/admin/alerts/${id}`), (res, err) => {
       setDetailBusy(null);
       if (res) setDetail(res);
-      else {
+      else if (sameAlert && openIdRef.current === id) {
+        setActionError(err);
+      } else {
         setDetailError(err);
         setDetailFailed(id);
       }
@@ -194,8 +199,9 @@ export default function AlertsPage() {
       } else if (pending.kind === 'bulk') {
         await api('/api/v1/admin/alerts/bulk-dismiss', {
           method: 'POST',
-          body: { ids: [...checked], reason },
+          body: { ids: pending.ids, reason },
         });
+        setChecked(new Set());
       }
       setPending(null);
       if (detail) openDetail(detail.alert.id);
@@ -269,6 +275,20 @@ export default function AlertsPage() {
   };
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
+  const actionableItems = data
+    ? data.items.filter((a) => a.status !== 'RESOLVED' && a.status !== 'DISMISSED')
+    : [];
+  const allSelected =
+    actionableItems.length > 0 && actionableItems.every((a) => checked.has(a.id));
+  const toggleAll = () => {
+    const next = new Set(checked);
+    if (allSelected) {
+      actionableItems.forEach((a) => next.delete(a.id));
+    } else {
+      actionableItems.forEach((a) => next.add(a.id));
+    }
+    setChecked(next);
+  };
 
   const pendingTitle = pending
     ? pending.kind === 'status'
@@ -343,7 +363,10 @@ export default function AlertsPage() {
           </select>
         </label>
         {checked.size > 0 && (
-          <button className="btn danger sm" onClick={() => setPending({ kind: 'bulk' })}>
+          <button
+            className="btn danger sm"
+            onClick={() => setPending({ kind: 'bulk', ids: [...checked] })}
+          >
             {t('alerts.action.dismissBulk')} · {t('common.selected', { n: checked.size })}
           </button>
         )}
@@ -386,7 +409,19 @@ export default function AlertsPage() {
             <table>
               <thead>
                 <tr>
-                  <th scope="col" aria-label={t('common.select')} />
+                  <th scope="col" aria-label={t('common.select')}>
+                    {actionableItems.length > 0 && (
+                      <label className="check-hit">
+                        <input
+                          type="checkbox"
+                          className="checkbox"
+                          aria-label={t('common.selectAll')}
+                          checked={allSelected}
+                          onChange={toggleAll}
+                        />
+                      </label>
+                    )}
+                  </th>
                   <th scope="col">{t('alerts.col.severity')}</th>
                   <th scope="col" className="col-lo">{t('alerts.col.category')}</th>
                   <th scope="col">{t('alerts.col.snippet')}</th>
@@ -417,6 +452,7 @@ export default function AlertsPage() {
                           type="checkbox"
                           className="checkbox"
                           aria-label={`${t('common.select')} ${a.id}`}
+                          disabled={a.status === 'RESOLVED' || a.status === 'DISMISSED'}
                           checked={checked.has(a.id)}
                           onChange={() => toggle(a.id)}
                         />
@@ -486,18 +522,22 @@ export default function AlertsPage() {
             </div>
           )}
           <div className="action-row">
+            {(detail.alert.status === 'OPEN' || detail.alert.status === 'ACKNOWLEDGED') && (
+              <button
+                className="btn ghost sm"
+                onClick={assignMe}
+                disabled={assignBusy || (me !== null && detail.alert.assigneeId === me.userId)}
+              >
+                {t('alerts.action.assign')}
+              </button>
+            )}
             {detail.alert.status === 'OPEN' && (
-              <>
-                <button className="btn ghost sm" onClick={assignMe} disabled={assignBusy}>
-                  {t('alerts.action.assign')}
-                </button>
-                <button
-                  className="btn ghost sm"
-                  onClick={() => setPending({ kind: 'status', status: 'ACKNOWLEDGED' })}
-                >
-                  {t('alerts.action.ack')}
-                </button>
-              </>
+              <button
+                className="btn ghost sm"
+                onClick={() => setPending({ kind: 'status', status: 'ACKNOWLEDGED' })}
+              >
+                {t('alerts.action.ack')}
+              </button>
             )}
             {(detail.alert.status === 'OPEN' || detail.alert.status === 'ACKNOWLEDGED') && (
               <>
@@ -547,6 +587,14 @@ export default function AlertsPage() {
             <div className="muted meta-copy" style={{ marginTop: 6 }}>
               {t('alerts.col.created')}: {fmtTime(detail.alert.createdAt)}
             </div>
+            {detail.alert.assigneeId && (
+              <div className="muted meta-copy" style={{ marginTop: 4 }}>
+                {t('alerts.assignee')}:{' '}
+                {detail.alert.assigneeId === me?.userId
+                  ? (me.displayName ?? me.userId)
+                  : detail.alert.assigneeId}
+              </div>
+            )}
           </section>
 
           <section>
@@ -573,14 +621,18 @@ export default function AlertsPage() {
           {revealed && (
             <section>
               <h3>{t('alerts.revealed')}</h3>
-              {revealed.map((m) => (
-                <div className="snippet" key={m.id}>
-                  {m.content ?? '—'}
-                  <div className="muted micro-copy" style={{ marginTop: 4 }}>
-                    #{m.seq} · {fmtTime(m.createdAt)}
+              {revealed.length === 0 ? (
+                <div className="muted">{t('alerts.revealed.empty')}</div>
+              ) : (
+                revealed.map((m) => (
+                  <div className="snippet" key={m.id}>
+                    {m.content ?? '—'}
+                    <div className="muted micro-copy" style={{ marginTop: 4 }}>
+                      #{m.seq} · {fmtTime(m.createdAt)}
+                    </div>
                   </div>
-                </div>
-              ))}
+                ))
+              )}
             </section>
           )}
 
@@ -589,7 +641,9 @@ export default function AlertsPage() {
             {detail.notes.map((n) => (
               <div className="note" key={n.id}>
                 <div>{n.body}</div>
-                <div className="meta">{fmtTime(n.createdAt)}</div>
+                <div className="meta">
+                  {n.authorId} · {fmtTime(n.createdAt)}
+                </div>
               </div>
             ))}
             <div className="field" style={{ marginTop: 10 }}>
@@ -618,6 +672,7 @@ export default function AlertsPage() {
         <ConfirmDialog
           title={pendingTitle}
           requireReason={pending.kind !== 'status'}
+          maxReasonLength={500}
           confirmDanger={pending.kind === 'bulk'}
           busy={busy}
           onConfirm={(reason) => void confirm(reason)}
@@ -627,7 +682,7 @@ export default function AlertsPage() {
             <p className="muted">{t('alerts.reveal.reason')}</p>
           )}
           {pending.kind === 'bulk' && (
-            <p className="muted meta-copy">{t('common.selected', { n: checked.size })}</p>
+            <p className="muted meta-copy">{t('common.selected', { n: pending.ids.length })}</p>
           )}
         </ConfirmDialog>
       )}

@@ -226,17 +226,17 @@ button, input, select, textarea {
   white-space: nowrap;
 }
 
-.btn:hover { background: var(--container); color: var(--on-container); }
+.btn:hover:not(:disabled) { background: var(--container); color: var(--on-container); }
 /* Press feedback via filter, not transform: stays instant under
    prefers-reduced-motion, which only neutralizes animation/transition. */
 .btn:active:not(:disabled) { filter: brightness(0.94); }
 
 .btn.primary { background: var(--primary); color: var(--on-primary); }
-.btn.primary:hover { background: var(--primary-hover); }
+.btn.primary:hover:not(:disabled) { background: var(--primary-hover); }
 .btn.danger { background: var(--danger); color: var(--on-danger); }
-.btn.danger:hover { filter: brightness(1.08); }
+.btn.danger:hover:not(:disabled) { filter: brightness(1.08); }
 .btn.ghost { background: transparent; border-color: var(--border); }
-.btn.ghost:hover { border-color: var(--plum-300); }
+.btn.ghost:hover:not(:disabled) { border-color: var(--plum-300); }
 /* Compact buttons keep a dense visual height while preserving 44px touch
    clearance vertically (-4px inset inside a >=10px action gap so neighbours
    never overlap horizontally or vertically). */
@@ -603,13 +603,18 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   cursor: pointer;
 }
 
+.password-toggle::after {
+  content: '';
+  position: absolute;
+  inset: -6px;
+}
 .password-toggle:hover {
-  color: var(--text);
-  background: var(--surface-3);
+  color: var(--on-container);
+  background: var(--container);
 }
 
 .password-toggle:focus-visible {
-  outline: 2px solid var(--focus-color);
+  outline: 2px solid var(--primary);
   outline-offset: 2px;
 }
 
@@ -731,6 +736,7 @@ a.kpi-link:hover { border-color: var(--plum-300); }
   margin-top: 8px;
 }
 
+/* Responsive cards already surface .col-lo cells individually at <= 720px. */
 .feed-mobile-state { display: none; }
 .feed-mobile-meta { display: none; }
 .feed-report-text { overflow-wrap: anywhere; white-space: pre-wrap; }
@@ -928,10 +934,25 @@ a.kpi-link:hover { border-color: var(--plum-300); }
 /* ---------- Responsive ---------- */
 
 @media (max-width: 720px) {
-  .sidebar { width: 60px; padding: 16px 6px; }
-  .sidebar .brand { display: none; }
-  .navlink { justify-content: center; padding: 10px; }
-  .navlink .label { display: none; }
+  .shell { flex-direction: column; }
+  .sidebar {
+    width: 100%;
+    height: auto;
+    position: static;
+    border-right: none;
+    border-bottom: 1px solid var(--border);
+    padding: 10px 12px;
+    gap: 8px;
+  }
+  .sidebar .brand { padding: 0 4px; }
+  .sidebar nav {
+    flex-direction: row;
+    flex-wrap: nowrap;
+    overflow-x: auto;
+    gap: 6px;
+    padding-bottom: 2px;
+  }
+  .navlink { flex-shrink: 0; justify-content: flex-start; padding: 8px 12px; }
   .main { padding: 16px; }
   .topbar-actions { flex-wrap: wrap; max-width: 100%; }
 
@@ -939,8 +960,6 @@ a.kpi-link:hover { border-color: var(--plum-300); }
      carries the full data, and responsive-cards repeats every dropped column
      cleanly at full card width. */
   .col-lo { display: none; }
-  .feed-mobile-state { display: block; margin-bottom: 6px; }
-  .feed-mobile-meta { display: block; margin-top: 8px; }
   .feed-table table { table-layout: fixed; }
   .feed-table th.col-actions { width: 46%; }
   .feed-table td { overflow-wrap: anywhere; }

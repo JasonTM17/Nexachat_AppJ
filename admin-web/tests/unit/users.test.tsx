@@ -352,4 +352,51 @@ describe('UsersPage', () => {
     expect(within(drawer).queryByLabelText('Change role')).toBeNull();
     expect(within(drawer).queryByRole('button', { name: 'Warn user' })).toBeNull();
   });
+
+  it('hides moderation buttons when viewing own user account', async () => {
+    const userEvt = userEvent.setup();
+    const selfUser = user({
+      id: me.userId,
+      displayName: 'Root',
+      role: 'ADMIN',
+    });
+    stubRoutes({
+      list: page([selfUser]),
+      userDetail: detail(selfUser),
+    });
+    renderPage();
+
+    await userEvt.click(await screen.findByText('Root'));
+    const drawer = await screen.findByRole('dialog', { name: 'Root' });
+    expect(within(drawer).queryByRole('button', { name: 'Suspend' })).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Revoke sessions' })).toBeNull();
+    expect(within(drawer).queryByLabelText('Change role')).toBeNull();
+    expect(within(drawer).queryByRole('button', { name: 'Warn user' })).toBeNull();
+  });
+
+  it('resets to page=0 atomically when filter changes from page > 0 without fetching page=1 (WD-20)', async () => {
+    const userEvt = userEvent.setup();
+    stubRoutes({
+      list: { items: [user()], page: 0, size: 25, total: 50, hasMore: true },
+    });
+    renderPage();
+
+    await screen.findByText('Mai');
+    await userEvt.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/users?page=1&size=25'),
+    );
+
+    await userEvt.type(screen.getByLabelText('Search'), 'mai');
+    await waitFor(
+      () =>
+        expect(apiMock).toHaveBeenLastCalledWith(
+          '/api/v1/admin/users?search=mai&page=0&size=25',
+        ),
+      { timeout: 2000 },
+    );
+
+    const calledPaths = apiMock.mock.calls.map((c) => c[0]);
+    expect(calledPaths).not.toContain('/api/v1/admin/users?search=mai&page=1&size=25');
+  });
 });

@@ -401,4 +401,103 @@ describe('api', () => {
     expect(second).toEqual({ me: true });
     expect(refreshAttempts).toBe(2);
   });
+
+  it('grants a fresh timeout budget to the retry after token refresh and expires if retry still returns 401', async () => {
+    tokenStore.set('old', 'good-refresh');
+    const events: string[] = [];
+    const onExpired = () => events.push('expired');
+    window.addEventListener('admin:session-expired', onExpired);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+      .mockResolvedValueOnce(jsonResponse(200, { accessToken: 'new-acc', refreshToken: 'new-ref' }))
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_REVOKED' } }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api('/api/v1/admin/me')).rejects.toBeInstanceOf(ApiException);
+    expect(events).toEqual(['expired']);
+    expect(tokenStore.access).toBeNull();
+    expect(tokenStore.refresh).toBeNull();
+    window.removeEventListener('admin:session-expired', onExpired);
+  });
+
+  it('keeps timeout and caller abort active through slow response body reads (R-2)', async () => {
+    vi.useFakeTimers();
+    vi.stubGlobal(
+      'fetch',
+      vi.fn().mockImplementation((_url: string, init: RequestInit) => {
+        const res = {
+          ok: true,
+          status: 200,
+          blob: () =>
+            new Promise<Blob>((_resolve, reject) => {
+              init.signal?.addEventListener('abort', () =>
+                reject(new DOMException('Aborted', 'AbortError')),
+              );
+            }),
+          text: async () => '',
+        } as unknown as Response;
+        return Promise.resolve(res);
+      }),
+    );
+
+    const caller = new AbortController();
+    const abortedByCaller = api('/api/v1/admin/reports/r1/video', {
+      auth: false,
+      asBlob: true,
+      signal: caller.signal,
+    });
+    const callerAssertion = expect(abortedByCaller).rejects.toMatchObject({
+      status: 0,
+      code: 'ABORTED',
+    });
+    await vi.advanceTimersByTimeAsync(100);
+    caller.abort();
+    await callerAssertion;
+
+    const timedOutBody = api('/api/v1/admin/reports/r1/video', {
+      auth: false,
+      asBlob: true,
+    });
+    const timeoutAssertion = expect(timedOutBody).rejects.toMatchObject({
+      status: 0,
+      code: 'TIMEOUT',
+    });
+    await vi.advanceTimersByTimeAsync(15_000);
+    await timeoutAssertion;
+  });
+
+  it('preserves refresh token and emits TRANSIENT_REFRESH_FAILED on transient 503 or network error from /auth/refresh (WD-14)', async () => {
+    tokenStore.set('old-access', 'keep-refresh');
+    const expired = vi.fn();
+    window.addEventListener('admin:session-expired', expired);
+    try {
+      const fetchMock = vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+        .mockResolvedValueOnce(jsonResponse(503, { error: { code: 'BACKEND_UNAVAILABLE' } }));
+      vi.stubGlobal('fetch', fetchMock);
+
+      await expect(api('/api/v1/admin/me')).rejects.toMatchObject({
+        status: 503,
+        code: 'TRANSIENT_REFRESH_FAILED',
+      });
+      expect(tokenStore.access).toBe('old-access');
+      expect(tokenStore.refresh).toBe('keep-refresh');
+      expect(expired).not.toHaveBeenCalled();
+      expect(sessionStorage.getItem('admin.sessionExpired')).toBeNull();
+
+      fetchMock
+        .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+        .mockRejectedValueOnce(new TypeError('network down'));
+      await expect(api('/api/v1/admin/me')).rejects.toMatchObject({
+        status: 503,
+        code: 'TRANSIENT_REFRESH_FAILED',
+      });
+      expect(tokenStore.refresh).toBe('keep-refresh');
+      expect(expired).not.toHaveBeenCalled();
+    } finally {
+      window.removeEventListener('admin:session-expired', expired);
+    }
+  });
 });

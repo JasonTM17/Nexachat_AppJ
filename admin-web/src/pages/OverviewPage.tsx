@@ -41,17 +41,22 @@ function Spark({ points, label }: { points: TrendPoint[]; label: string }) {
   // Extra right inset keeps the final point inside the card edge.
   const padR = 36;
   const values = points.map((p) => p.value);
-  const max = Math.max(1, ...values);
+  const dataMax = Math.max(...values);
+  const scaleMax = Math.max(1, dataMax);
   const min = Math.min(...values);
   const stepX = points.length > 1 ? (w - pad - padR) / (points.length - 1) : 0;
-  const coords = values.map(
-    (v, i) => `${pad + i * stepX},${h - pad - (v / max) * (h - pad * 2)}`,
-  );
-  const area = `${pad},${h - pad} ${coords.join(' ')} ${w - padR},${h - pad}`;
+  const coords = values.map((v, i) => {
+    const x = points.length === 1 ? (w - pad - padR) / 2 + pad : pad + i * stepX;
+    const y = h - pad - (v / scaleMax) * (h - pad * 2);
+    return `${x},${y}`;
+  });
+  const area = points.length === 1
+    ? `${pad},${h - pad} ${coords[0]} ${w - padR},${h - pad}`
+    : `${pad},${h - pad} ${coords.join(' ')} ${w - padR},${h - pad}`;
   const start = fmtChartDay(points[0].date);
   const end = fmtChartDay(points[points.length - 1].date);
   const windowLabel = t('chart.window', { start, end });
-  const minMaxLabel = t('chart.minMax', { min: fmtNum(min), max: fmtNum(max) });
+  const minMaxLabel = t('chart.minMax', { min: fmtNum(min), max: fmtNum(dataMax) });
   return (
     <>
       <div className="chart-window">
@@ -61,7 +66,16 @@ function Spark({ points, label }: { points: TrendPoint[]; label: string }) {
       <svg className="spark" viewBox={`0 0 ${w} ${h}`} role="img" aria-label={label}>
         <title>{`${label}: ${windowLabel}; ${minMaxLabel}`}</title>
         <polygon className="fill" points={area} />
-        <polyline points={coords.join(' ')} />
+        {points.length === 1 ? (
+          <circle
+            cx={(w - pad - padR) / 2 + pad}
+            cy={h - pad - (values[0] / scaleMax) * (h - pad * 2)}
+            r={4}
+            fill="currentColor"
+          />
+        ) : (
+          <polyline points={coords.join(' ')} />
+        )}
       </svg>
       <div className="chart-axis" aria-hidden="true">
         <span>{start}</span>
@@ -227,7 +241,10 @@ export default function OverviewPage() {
               <div className="value">
                 {tile.value}
                 {tile.delta && (
-                  <Chip tone={tile.delta.tone} label={t('overview.delta.yesterday')}>
+                  <Chip
+                    tone={tile.delta.tone}
+                    label={`${tile.delta.text} ${t('overview.delta.yesterday')}`}
+                  >
                     {tile.delta.text}
                   </Chip>
                 )}

@@ -8,6 +8,7 @@ import {
   ErrorBlock,
   Loading,
   Toast,
+  fmtTime,
   useApiErrorMessage,
   useToast,
 } from '../components/ui';
@@ -153,7 +154,7 @@ export default function SocialPage() {
   };
 
   const saveDraft = async () => {
-    if (!state) return;
+    if (!state || draftBusy || settingsBusy) return;
     setDraftBusy(true);
     setActionError(null);
     const sentDraft = { ...draftForm };
@@ -213,7 +214,7 @@ export default function SocialPage() {
       </div>
     );
   }
-  if (loadError !== null) return <ErrorBlock onRetry={load} error={loadError} />;
+  if (loadError !== null && !state) return <ErrorBlock onRetry={load} error={loadError} />;
   if (!state) return <Loading />;
 
   const settingsBusy = refreshing || flagsBusy || draftBusy || pendingBusy;
@@ -239,6 +240,24 @@ export default function SocialPage() {
   return (
     <>
       <div className="social-stack" aria-busy={refreshing}>
+        <div style={{ display: 'flex', justifyContent: 'flex-end' }}>
+          <button
+            type="button"
+            className="btn ghost sm"
+            onClick={load}
+            disabled={settingsBusy}
+          >
+            {t('common.refresh')}
+          </button>
+        </div>
+        {loadError !== null && (
+          <div className="social-banner is-error" role="alert">
+            <span>{formatError(loadError)}</span>{' '}
+            <button type="button" className="btn ghost sm" onClick={load} disabled={settingsBusy}>
+              {t('common.retry')}
+            </button>
+          </div>
+        )}
         {conflict && !refreshing && (
           <div className="social-banner is-warn" role="alert">
             {t('social.conflict')}
@@ -257,6 +276,7 @@ export default function SocialPage() {
             <input
               type="checkbox"
               checked={webEnabled}
+              disabled={settingsBusy}
               onChange={(e) => setWebEnabled(e.target.checked)}
             />
             <span>
@@ -270,6 +290,7 @@ export default function SocialPage() {
             <input
               type="checkbox"
               checked={videoEnabled}
+              disabled={settingsBusy}
               onChange={(e) => setVideoEnabled(e.target.checked)}
             />
             <span>
@@ -284,6 +305,7 @@ export default function SocialPage() {
               <input
                 type="checkbox"
                 checked={shortVideosVisible}
+                disabled={settingsBusy}
                 aria-label={t('social.flags.clips')}
                 aria-describedby="social-clips-visibility-hint"
                 onChange={(e) => setShortVideosVisible(e.target.checked)}
@@ -316,6 +338,11 @@ export default function SocialPage() {
           {state.published ? (
             <div className="social-live">
               <h3>{t('social.cms.liveNow')}</h3>
+              {state.publishedAt && (
+                <div className="muted meta-copy" style={{ marginBottom: 4 }}>
+                  {fmtTime(state.publishedAt)}
+                </div>
+              )}
               <p className="state-hint">
                 {previewLang === 'vi' ? state.published.titleVi : state.published.titleEn}
                 {' — '}
@@ -352,6 +379,7 @@ export default function SocialPage() {
                       className="input"
                       maxLength={TITLE_MAX + 20}
                       value={titleValue}
+                      disabled={settingsBusy}
                       required
                       aria-invalid={titleTooLong || undefined}
                       aria-describedby={titleTooLong ? titleErrorId : undefined}
@@ -372,6 +400,7 @@ export default function SocialPage() {
                       rows={3}
                       maxLength={BODY_MAX + 50}
                       value={bodyValue}
+                      disabled={settingsBusy}
                       required
                       aria-invalid={bodyTooLong || undefined}
                       aria-describedby={bodyTooLong ? bodyErrorId : undefined}

@@ -24,6 +24,12 @@ export interface LatestRequest {
 
 export function useLatestRequest(): LatestRequest {
   const seqRef = useRef(0);
+  useEffect(
+    () => () => {
+      seqRef.current += 1;
+    },
+    [],
+  );
   // Memoized: consumers put the returned function into useCallback/useEffect
   // dependency lists — a fresh identity each render would refire the effect
   // (and its network call) on every render.

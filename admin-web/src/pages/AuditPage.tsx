@@ -16,11 +16,11 @@ export default function AuditPage() {
   const [actor, setActor] = useState('');
   const [action, setAction] = useState('');
   const [target, setTarget] = useState('');
-  const [page, setPage] = useState(0);
   const [data, setData] = useState<Page<AuditEntry> | null>(null);
   const [failed, setFailed] = useState(false);
   const [refreshing, setRefreshing] = useState(false);
   const [loadError, setLoadError] = useState<unknown>(null);
+  const [expandedDetailIds, setExpandedDetailIds] = useState<Set<number>>(() => new Set());
   const actorInput = useDebouncedValue(actor, SEARCH_DEBOUNCE_MS);
   const actionInput = useDebouncedValue(action, SEARCH_DEBOUNCE_MS);
   const targetInput = useDebouncedValue(target, SEARCH_DEBOUNCE_MS);
@@ -29,31 +29,43 @@ export default function AuditPage() {
   const actorInvalid = actorTrimmed.length > 0 && !UUID_RE.test(actorTrimmed);
   const actorApplied = UUID_RE.test(actorInput.trim());
 
+  const filterKey = `${actorInput}\0${actionInput}\0${targetInput}`;
+  const [pagination, setPagination] = useState(() => ({ key: filterKey, page: 0 }));
+  const effectivePage = pagination.key === filterKey ? pagination.page : 0;
+  const setPage = useCallback(
+    (nextPage: number) => setPagination({ key: filterKey, page: nextPage }),
+    [filterKey],
+  );
+
   const params = useMemo(() => {
     const q = new URLSearchParams();
     const actorId = actorInput.trim();
     if (UUID_RE.test(actorId)) q.set('actorId', actorId);
     if (actionInput.trim()) q.set('action', actionInput.trim());
     if (targetInput.trim()) q.set('targetId', targetInput.trim());
-    q.set('page', String(page));
+    q.set('page', String(effectivePage));
     q.set('size', String(PAGE_SIZE));
     return q.toString();
-  }, [actorInput, actionInput, targetInput, page]);
+  }, [actorInput, actionInput, targetInput, effectivePage]);
 
   const load = useCallback(() => {
+    const requestedPage = effectivePage;
     setFailed(false);
     setRefreshing(true);
-    latest(api<Page<AuditEntry>>(`/api/v1/admin/audit?${params}`), (data, err) => {
+    latest(api<Page<AuditEntry>>(`/api/v1/admin/audit?${params}`), (res, err) => {
       setRefreshing(false);
-      if (data) {
-        setData(data);
+      if (res) {
+        setData(res);
         setLoadError(null);
+        if (res.items.length === 0 && requestedPage > 0) {
+          setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1));
+        }
       } else {
         setLoadError(err);
         setFailed(true);
       }
     });
-  }, [params, latest]);
+  }, [params, effectivePage, latest, setPage]);
 
   useEffect(() => {
     load();
@@ -73,10 +85,7 @@ export default function AuditPage() {
             aria-invalid={actorInvalid || undefined}
             aria-describedby={actorInvalid ? 'audit-actor-invalid audit-actor-hint' : 'audit-actor-hint'}
             value={actor}
-            onChange={(e) => {
-              setActor(e.target.value);
-              setPage(0);
-            }}
+            onChange={(e) => setActor(e.target.value)}
           />
           {actorInvalid && (
             <span className="form-error" id="audit-actor-invalid" role="alert">
@@ -91,28 +100,32 @@ export default function AuditPage() {
           <span>{t('audit.filter.action')}</span>
           <input
             className="input"
+            maxLength={50}
             placeholder={t('audit.filter.action')}
             aria-label={t('audit.filter.action')}
             value={action}
-            onChange={(e) => {
-              setAction(e.target.value);
-              setPage(0);
-            }}
+            onChange={(e) => setAction(e.target.value)}
           />
         </label>
         <label className="filter-field">
           <span>{t('audit.filter.target')}</span>
           <input
             className="input"
+            maxLength={64}
             placeholder={t('audit.filter.target')}
             aria-label={t('audit.filter.target')}
             value={target}
-            onChange={(e) => {
-              setTarget(e.target.value);
-              setPage(0);
-            }}
+            onChange={(e) => setTarget(e.target.value)}
           />
         </label>
+        <button
+          type="button"
+          className="btn ghost"
+          onClick={load}
+          disabled={refreshing}
+        >
+          {t('common.refresh')}
+        </button>
       </div>
 
       {failed ? (
@@ -176,14 +189,43 @@ export default function AuditPage() {
                       style={{ maxWidth: 240 }}
                       title={e.detail ? JSON.stringify(e.detail) : undefined}
                     >
-                      {e.detail ? truncateJson(JSON.stringify(e.detail), 36) : '—'}
+                      {e.detail ? (
+                        (() => {
+                          const raw = JSON.stringify(e.detail);
+                          const isLong = raw.length > 36;
+                          const isOpen = expandedDetailIds.has(e.id);
+                          if (!isLong) return raw;
+                          return (
+                            <>
+                              <span>{isOpen ? raw : truncateJson(raw, 36)}</span>{' '}
+                              <button
+                                type="button"
+                                className="btn ghost sm"
+                                aria-expanded={isOpen}
+                                onClick={() => {
+                                  setExpandedDetailIds((prev) => {
+                                    const next = new Set(prev);
+                                    if (next.has(e.id)) next.delete(e.id);
+                                    else next.add(e.id);
+                                    return next;
+                                  });
+                                }}
+                              >
+                                {t(isOpen ? 'feed.collapse' : 'feed.expand')}
+                              </button>
+                            </>
+                          );
+                        })()
+                      ) : (
+                        '—'
+                      )}
                     </td>
                   </tr>
                 ))}
               </tbody>
             </table>
           </div>
-          <Pager page={page} totalPages={totalPages} onPage={setPage} />
+          <Pager page={effectivePage} totalPages={totalPages} onPage={setPage} />
         </>
       )}
     </>

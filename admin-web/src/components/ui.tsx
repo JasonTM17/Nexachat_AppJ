@@ -126,7 +126,7 @@ export function Chip({
 // Layers register here on mount so both Escape and the Tab focus trap are
 // owned by only the topmost layer (e.g. a ConfirmDialog over a Drawer must not
 // dismiss the Drawer or pull focus back into it).
-const modalStack: { close: () => void }[] = [];
+const modalStack: { close: () => void; focus: () => void }[] = [];
 
 const FOCUSABLE =
   'a[href],button:not([disabled]),textarea:not([disabled]),input:not([disabled]),select:not([disabled]),[tabindex]:not([tabindex="-1"]):not([disabled])';
@@ -149,7 +149,10 @@ function useModalLayer(
     const layerElement = ref.current;
     if (!layerElement) return;
     const opener = document.activeElement;
-    const layer = { close: () => closeRef.current() };
+    const layer = {
+      close: () => closeRef.current(),
+      focus: () => layerElement.focus({ preventScroll: true }),
+    };
     modalStack.push(layer);
     const isTop = () => modalStack[modalStack.length - 1] === layer;
     const onKey = (e: KeyboardEvent) => {
@@ -178,8 +181,8 @@ function useModalLayer(
       const last = items[items.length - 1];
       if (!el.contains(document.activeElement)) {
         e.preventDefault();
-        first.focus();
-      } else if (e.shiftKey && document.activeElement === first) {
+        (e.shiftKey ? last : first).focus();
+      } else if (e.shiftKey && (document.activeElement === first || document.activeElement === el)) {
         e.preventDefault();
         last.focus();
       } else if (!e.shiftKey && document.activeElement === last) {
@@ -201,9 +204,12 @@ function useModalLayer(
       // The browser can already have moved focus to body when a focused node
       // is removed. Respect deliberate focus moves to another live control.
       const active = document.activeElement;
-      if (wasTop && opener instanceof HTMLElement && opener.isConnected
-        && (active === document.body || layerElement.contains(active))) {
-        opener.focus({ preventScroll: true });
+      if (wasTop && (active === document.body || layerElement.contains(active))) {
+        if (opener instanceof HTMLElement && opener.isConnected) {
+          opener.focus({ preventScroll: true });
+        } else {
+          modalStack[modalStack.length - 1]?.focus();
+        }
       }
     };
   }, [ref, initialFocus]);

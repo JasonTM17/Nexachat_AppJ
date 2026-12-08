@@ -13,7 +13,7 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [sessionExpired] = useState(() => Boolean(sessionStorage.getItem('admin.sessionExpired')));
+  const [sessionExpired, setSessionExpired] = useState(() => Boolean(sessionStorage.getItem('admin.sessionExpired')));
   useEffect(() => {
     if (sessionExpired) sessionStorage.removeItem('admin.sessionExpired');
   }, [sessionExpired]);
@@ -24,6 +24,7 @@ export default function LoginPage() {
   const submit = async (e: FormEvent) => {
     e.preventDefault();
     if (busy) return;
+    setSessionExpired(false);
     setError(null);
     setBusy(true);
     try {

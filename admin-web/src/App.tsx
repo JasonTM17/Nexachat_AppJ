@@ -11,6 +11,7 @@ import RulesPage from './pages/RulesPage';
 import AuditPage from './pages/AuditPage';
 import SystemPage from './pages/SystemPage';
 import { useI18n } from './i18n';
+import { ErrorBlock } from './components/ui';
 
 const adminRoutes = [
   { path: '/overview', Component: OverviewPage },
@@ -26,12 +27,26 @@ const adminRoutes = [
 type LoginState = { returnTo?: { pathname?: unknown; search?: unknown } };
 
 export default function App() {
-  const { me, loading } = useSession();
+  const { me, loading, bootError, retryBoot, signOut } = useSession();
   const { t } = useI18n();
   const location = useLocation();
 
   if (loading) {
     return <div className="loading" role="status">{t('common.loading')}</div>;
+  }
+  if (!me && bootError !== null) {
+    return (
+      <div className="login-page">
+        <div className="login-stage">
+          <ErrorBlock error={bootError} onRetry={retryBoot} />
+          <div style={{ textAlign: 'center', marginTop: 12 }}>
+            <button type="button" className="btn ghost sm" onClick={signOut}>
+              {t('nav.logout')}
+            </button>
+          </div>
+        </div>
+      </div>
+    );
   }
   if (!me) {
     return (
