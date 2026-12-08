@@ -17,5 +17,10 @@ public interface SummaryProvider {
         return summarize(window, language, requireCurrentSources);
     }
 
+    default ProviderResult summarize(SummaryWindow window, SummaryLanguage language, Runnable requireCurrentSources,
+            Set<UUID> excludedSenders, boolean refresh) {
+        return summarize(window, language, requireCurrentSources, excludedSenders);
+    }
+
     String id();
 }

@@ -43,10 +43,11 @@ public final class AiRequestTimeoutTest {
             String conversation = "/api/v1/conversations/7b0c1f5e-1111-2222-3333-444455556666";
             String translation = "/api/v1/messages/7b0c1f5e-1111-2222-3333-444455556666/translate";
             assertReadTimeout(server, client, conversation + "/summary", true, 130);
+            assertReadTimeout(server, client, conversation + "/summary/local", true, 130);
             assertReadTimeout(server, client, conversation + "/ask", true, 130);
             assertReadTimeout(server, client, translation, true, 130);
             assertReadTimeout(server, client, translation, false, 15);
-            assertReadTimeout(server, client, conversation + "/translate-batch", true, 15);
+            assertReadTimeout(server, client, conversation + "/translate-batch", true, 130);
             assertReadTimeout(server, client, conversation + "/summary", false, 15);
             assertReadTimeout(server, client, conversation + "/messages", true, 15);
             assertReadTimeout(server, client, conversation + "/nested/ask", true, 15);

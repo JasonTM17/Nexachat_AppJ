@@ -32,7 +32,8 @@ public final class LlmSummaryProvider implements SummaryProvider {
     private final LlmClient client;
     private final PromptBuilder promptBuilder;
     private final LlmOutputValidator outputValidator;
-    private final CircuitBreaker circuitBreaker;
+    private final CircuitBreaker cloudCircuitBreaker;
+    private final CircuitBreaker localCircuitBreaker;
     private final SummaryConsentRepository consentRepository;
     private final SummaryComplexityAssessor complexityAssessor;
     private final ConversationAiOptOuts aiOptOuts;
@@ -70,11 +71,26 @@ public final class LlmSummaryProvider implements SummaryProvider {
             SummaryConsentRepository consentRepository,
             SummaryComplexityAssessor complexityAssessor,
             ConversationAiOptOuts aiOptOuts) {
+        this(properties, client, promptBuilder, outputValidator, circuitBreaker,
+                new CircuitBreaker(circuitBreaker.clock()), consentRepository, complexityAssessor, aiOptOuts);
+    }
+
+    LlmSummaryProvider(
+            LlmProperties properties,
+            LlmClient client,
+            PromptBuilder promptBuilder,
+            LlmOutputValidator outputValidator,
+            CircuitBreaker cloudCircuitBreaker,
+            CircuitBreaker localCircuitBreaker,
+            SummaryConsentRepository consentRepository,
+            SummaryComplexityAssessor complexityAssessor,
+            ConversationAiOptOuts aiOptOuts) {
         this.properties = properties;
         this.client = client;
         this.promptBuilder = promptBuilder;
         this.outputValidator = outputValidator;
-        this.circuitBreaker = circuitBreaker;
+        this.cloudCircuitBreaker = cloudCircuitBreaker;
+        this.localCircuitBreaker = localCircuitBreaker;
         this.consentRepository = consentRepository;
         this.complexityAssessor = complexityAssessor;
         this.aiOptOuts = aiOptOuts;
@@ -93,6 +109,12 @@ public final class LlmSummaryProvider implements SummaryProvider {
     @Override
     public ProviderResult summarize(SummaryWindow window, SummaryLanguage language, Runnable requireCurrentSources,
             Set<UUID> excludedSenders) {
+        return summarize(window, language, requireCurrentSources, excludedSenders, false);
+    }
+
+    @Override
+    public ProviderResult summarize(SummaryWindow window, SummaryLanguage language, Runnable requireCurrentSources,
+            Set<UUID> excludedSenders, boolean refresh) {
         if (!properties.isUsable() && !properties.isLocalUsable()) {
             throw new SummaryProviderException(SummaryFallbackReason.LLM_DISABLED);
         }
@@ -104,42 +126,60 @@ public final class LlmSummaryProvider implements SummaryProvider {
             throw new SummaryProviderException(SummaryFallbackReason.NO_EXTERNAL_CONTEXT);
         }
 
-        boolean isComplex = complexityAssessor.isComplex(window, false);
+        boolean isComplex = complexityAssessor.isComplex(window, refresh);
         LlmClient.TargetConfig primary;
         LlmClient.TargetConfig secondary;
+        CircuitBreaker primaryBreaker;
+        CircuitBreaker secondaryBreaker;
+        boolean primaryIsCloud;
 
         if (isComplex) {
-            // Complex window ("quá khó"): prioritize the primary cloud model, fall back to Local Server Model
+            // Complex or explicitly refreshed window: prioritize the primary cloud model, fall back to Local Server Model
             if (properties.isUsable()) {
                 primary = client.cloudTarget();
+                primaryBreaker = cloudCircuitBreaker;
+                primaryIsCloud = true;
                 secondary = properties.isLocalUsable() ? client.localTarget() : null;
+                secondaryBreaker = secondary != null ? localCircuitBreaker : null;
             } else {
                 primary = client.localTarget();
+                primaryBreaker = localCircuitBreaker;
+                primaryIsCloud = false;
                 secondary = null;
+                secondaryBreaker = null;
             }
         } else {
             // Routine window: prioritize Local Server Model, escalate to the primary cloud model
             if (properties.isLocalUsable()) {
                 primary = client.localTarget();
+                primaryBreaker = localCircuitBreaker;
+                primaryIsCloud = false;
                 secondary = properties.isUsable() ? client.cloudTarget() : null;
+                secondaryBreaker = secondary != null ? cloudCircuitBreaker : null;
             } else {
                 primary = client.cloudTarget();
+                primaryBreaker = cloudCircuitBreaker;
+                primaryIsCloud = true;
                 secondary = null;
+                secondaryBreaker = null;
             }
         }
 
-        LlmClient.TargetConfig fallback = client.fallbackTarget();
+        LlmClient.TargetConfig fallback = primaryIsCloud ? client.fallbackTarget() : null;
         if (primary == null) {
             throw new SummaryProviderException(SummaryFallbackReason.LLM_DISABLED);
         }
 
-        boolean breakerAllows = circuitBreaker.allowRequest();
-        if (!breakerAllows && fallback == null && secondary == null) {
+        boolean primaryBreakerAllows = primaryBreaker.allowRequest();
+        boolean secondaryAllowed = secondary != null && secondaryBreaker != null && secondaryBreaker.allowRequest();
+        if (!primaryBreakerAllows && fallback == null && !secondaryAllowed) {
             throw new SummaryProviderException(SummaryFallbackReason.LLM_HTTP_ERROR);
         }
 
         boolean primaryAttempted = false;
-        boolean breakerRecorded = false;
+        boolean primaryRecorded = false;
+        CircuitBreaker activeSecondaryBreaker = null;
+        boolean secondaryRecorded = false;
         try {
             if (!isConsentedCaller()) {
                 throw new SummaryProviderException(SummaryFallbackReason.NO_CONSENT);
@@ -155,51 +195,70 @@ public final class LlmSummaryProvider implements SummaryProvider {
             LlmClient.TargetConfig usedTarget;
             boolean primaryFailed = false;
             try {
-                primaryAttempted = breakerAllows;
+                if (!primaryBreakerAllows && fallback == null) {
+                    throw new SummaryProviderException(SummaryFallbackReason.LLM_HTTP_ERROR);
+                }
+                primaryAttempted = primaryBreakerAllows;
                 completion = client.completeWithFallback(
-                        prompt, breakerAllows ? primary : null, fallback, outboundAllowed);
+                        prompt, primaryBreakerAllows ? primary : null, fallback, outboundAllowed);
                 usedTarget = completion.fallbackUsed() ? fallback : primary;
-                primaryFailed = breakerAllows && completion.fallbackUsed();
+                primaryFailed = primaryBreakerAllows && completion.fallbackUsed();
             } catch (SummaryProviderException ex) {
-                if (authorizationDenied(ex) || secondary == null) {
+                if (authorizationDenied(ex) || !secondaryAllowed) {
                     throw ex;
                 }
-                primaryFailed = breakerAllows;
+                primaryFailed = primaryBreakerAllows;
+                activeSecondaryBreaker = secondaryBreaker;
                 completion = client.completeWithTargetResult(prompt, secondary, outboundAllowed);
                 usedTarget = secondary;
             } catch (ApiException ex) {
                 throw ex;
             } catch (RuntimeException ex) {
-                primaryFailed = breakerAllows;
-                if (secondary == null) {
+                primaryFailed = primaryBreakerAllows;
+                if (!secondaryAllowed) {
                     throw ex;
                 }
+                activeSecondaryBreaker = secondaryBreaker;
                 completion = client.completeWithTargetResult(prompt, secondary, outboundAllowed);
                 usedTarget = secondary;
             }
 
             ProviderResult result = outputValidator.validate(completion.content(), prompt, usedTarget.model().trim());
             if (usedTarget == primary) {
-                circuitBreaker.recordSuccess();
-                breakerRecorded = true;
-            } else if (primaryFailed) {
-                circuitBreaker.recordFailure();
-                breakerRecorded = true;
+                primaryBreaker.recordSuccess();
+                primaryRecorded = true;
+            } else {
+                if (primaryFailed) {
+                    primaryBreaker.recordFailure();
+                    primaryRecorded = true;
+                }
+                if (usedTarget == secondary && activeSecondaryBreaker != null) {
+                    activeSecondaryBreaker.recordSuccess();
+                    secondaryRecorded = true;
+                }
             }
             String provider = usedTarget == fallback
                     ? "fallback"
                     : (usedTarget == primary ? "primary" : null);
             return new ProviderResult(result.content(), result.language(), result.model(), provider);
         } catch (SummaryProviderException exception) {
-            if (!authorizationDenied(exception) && primaryAttempted && !breakerRecorded) {
-                circuitBreaker.recordFailure();
+            if (!authorizationDenied(exception)) {
+                if (activeSecondaryBreaker != null && !secondaryRecorded) {
+                    activeSecondaryBreaker.recordFailure();
+                }
+                if (primaryAttempted && !primaryRecorded) {
+                    primaryBreaker.recordFailure();
+                }
             }
             throw exception;
         } catch (ApiException exception) {
             throw exception;
         } catch (RuntimeException exception) {
-            if (primaryAttempted && !breakerRecorded) {
-                circuitBreaker.recordFailure();
+            if (activeSecondaryBreaker != null && !secondaryRecorded) {
+                activeSecondaryBreaker.recordFailure();
+            }
+            if (primaryAttempted && !primaryRecorded) {
+                primaryBreaker.recordFailure();
             }
             throw new SummaryProviderException(SummaryFallbackReason.LLM_HTTP_ERROR);
         }

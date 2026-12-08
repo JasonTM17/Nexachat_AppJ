@@ -219,15 +219,23 @@ public class FeedImageService {
         }
     }
 
-    private static byte[] readVideoBytes(MultipartFile file, long maxBytes) {
+    static byte[] readVideoBytes(MultipartFile file, long maxBytes) {
         final byte[] bytes;
-        try {
-            bytes = file.getBytes();
+        try (InputStream in = file.getInputStream();
+             var out = new java.io.ByteArrayOutputStream()) {
+            byte[] buffer = new byte[16 * 1024];
+            long total = 0;
+            int read;
+            while ((read = in.read(buffer)) != -1) {
+                total += read;
+                if (total > maxBytes) {
+                    throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+                }
+                out.write(buffer, 0, read);
+            }
+            bytes = out.toByteArray();
         } catch (IOException failure) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded video");
-        }
-        if (bytes.length > maxBytes) {
-            throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
         }
         if (!MagicBytes.hasMp4VideoTrack(bytes)) {
             throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);

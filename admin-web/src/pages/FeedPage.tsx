@@ -224,7 +224,7 @@ export default function FeedPage() {
     <>
       <RefreshControl
         updatedAt={updatedAt}
-        onRefresh={load}
+        onRefresh={() => load(true)}
         refreshing={refreshing}
         stale={stale}
       />
@@ -282,7 +282,7 @@ export default function FeedPage() {
         </div>
       )}
 
-      {failed && <ErrorBlock onRetry={load} error={loadError} />}
+      {failed && <ErrorBlock onRetry={() => load(true)} error={loadError} />}
 
       {failed ? null : !data ? (
         <Loading />
@@ -303,7 +303,7 @@ export default function FeedPage() {
         />
       ) : (
         <>
-          <div className="table-wrap feed-table">
+          <div className="table-wrap feed-table responsive-cards">
             <table>
               <thead>
                 <tr>
@@ -319,7 +319,10 @@ export default function FeedPage() {
               <tbody>
                 {data.items.map((r) => {
                   const open = expanded.has(r.id);
-                  const body = r.messageSnapshot ?? r.targetBody;
+                  const rawBody = r.messageSnapshot ?? r.targetBody;
+                  const body = rawBody !== null && rawBody !== undefined && rawBody.trim() !== ''
+                    ? rawBody
+                    : null;
                   const text = body ?? '—';
                   const longBody = text.length > 60;
                   const targetState: FeedTargetState = r.targetDeleted
@@ -333,14 +336,11 @@ export default function FeedPage() {
                   const canAssign = r.status === 'OPEN' && r.assignmentRevision !== undefined;
                   const assignedToMe = !!me && r.assigneeId === me.userId;
                   return (
-                    <tr key={r.id}>
+                    <tr className="plain" key={r.id}>
                       <td data-label={t('feed.col.type')} className="col-lo">
                         {typeLabel}
                       </td>
                       <td data-label={t('feed.col.content')}>
-                        <div className="feed-mobile-state">
-                          <Chip tone={STATE_TONE[targetState]}>{t(STATE_KEY[targetState])}</Chip>
-                        </div>
                         <div
                           className={open ? 'snippet feed-report-text' : longBody ? 'truncate' : 'feed-report-text'}
                           title={!open && longBody ? text : undefined}
@@ -372,17 +372,6 @@ export default function FeedPage() {
                             {r.assigneeName || r.assigneeId || t('feed.assignment.unassigned')}
                           </div>
                         )}
-                        {/* Low-priority columns are dropped on narrow
-                            screens; repeat their data here so phones lose
-                            nothing (shown via .feed-mobile-meta). */}
-                        <div className="feed-mobile-meta">
-                          <div className="muted meta-copy">
-                            {typeLabel} · {r.authorName ?? r.authorId ?? '—'} · {fmtTime(r.createdAt)}
-                          </div>
-                          <div style={{ marginTop: 6 }}>
-                            <Chip>{labelFromMap(FEED_REASON_KEYS, r.reason, t)}</Chip>
-                          </div>
-                        </div>
                       </td>
                       <td data-label={t('feed.col.reason')} className="col-lo">
                         <Chip>{labelFromMap(FEED_REASON_KEYS, r.reason, t)}</Chip>
@@ -508,9 +497,14 @@ export default function FeedPage() {
         >
           <label className="field">
             <span>{t('feed.assignment.assignee')}</span>
-            <select className="select" value={editingAssignment.userId} onChange={(e) => {
-              setEditingAssignment({ ...editingAssignment, userId: e.target.value });
-            }}>
+            <select
+              className="select"
+              disabled={busyIds.has(editingAssignment.report.id)}
+              value={editingAssignment.userId}
+              onChange={(e) => {
+                setEditingAssignment({ ...editingAssignment, userId: e.target.value });
+              }}
+            >
               <option value="">{t('feed.assignment.unassigned')}</option>
               {editingAssignment.report.assigneeId && !assignees.some((person) => person.userId === editingAssignment.report.assigneeId) && (
                 <option value={editingAssignment.report.assigneeId} disabled>

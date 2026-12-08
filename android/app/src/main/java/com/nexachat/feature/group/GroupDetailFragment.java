@@ -50,6 +50,8 @@ public final class GroupDetailFragment extends Fragment {
     @Nullable private AlertDialog removeDialog;
     @Nullable private AlertDialog leaveDialog;
     @Nullable private AlertDialog onlyAdminDialog;
+    private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
+            new com.nexachat.core.common.ViewDialogTracker();
     @Nullable private EditText renameInput;
     private boolean renderingRename;
     @Nullable private ApiError lastSnackbarError;
@@ -57,13 +59,37 @@ public final class GroupDetailFragment extends Fragment {
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
-        avatarPicker = registerForActivityResult(
+        ActivityResultLauncher<String> rawPicker = registerForActivityResult(
                 new ActivityResultContracts.GetContent(),
                 uri -> {
                     if (uri != null) {
                         viewModel.setGroupAvatar(uri);
                     }
                 });
+        avatarPicker = new ActivityResultLauncher<>() {
+            @Override
+            public void launch(String input, @Nullable androidx.core.app.ActivityOptionsCompat options) {
+                try {
+                    rawPicker.launch(input, options);
+                } catch (android.content.ActivityNotFoundException ignored) {
+                    if (binding != null) {
+                        Snackbar.make(binding.getRoot(), R.string.error_attachment_open,
+                                Snackbar.LENGTH_SHORT).show();
+                    }
+                }
+            }
+
+            @Override
+            public void unregister() {
+                rawPicker.unregister();
+            }
+
+            @NonNull
+            @Override
+            public androidx.activity.result.contract.ActivityResultContract<String, ?> getContract() {
+                return rawPicker.getContract();
+            }
+        };
     }
 
     @Nullable
@@ -257,8 +283,8 @@ public final class GroupDetailFragment extends Fragment {
         // Route every tap through the dialog with the live flag: presets when
         // unmuted, the dialog's Unmute item when muted — the hardcoded false used
         // to make that branch dead code from this entry too.
-        ConversationPreferenceMenu.showMutePresets(
-                requireContext(), state != null && mutedNow(state), preferenceListener());
+        dialogTracker.track(ConversationPreferenceMenu.showMutePresets(
+                requireContext(), state != null && mutedNow(state), preferenceListener()));
     }
 
     private ConversationPreferenceMenu.Listener preferenceListener() {
@@ -389,11 +415,12 @@ public final class GroupDetailFragment extends Fragment {
             }
             renderingRename = false;
         }
-        // Save stays disabled until the name differs from the current one, so a
-        // no-op tap cannot pretend to save.
+        // Save stays disabled while blank or unchanged, so a
+        // no-op or blank tap cannot pretend to save.
         if (renameDialog != null) {
+            String trimmed = state.getRenameInput().trim();
             renameDialog.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(
-                    !state.getRenameInput().trim().equals(state.getTitle()));
+                    !trimmed.isEmpty() && !trimmed.equals(state.getTitle()));
         }
     }
 
@@ -405,6 +432,7 @@ public final class GroupDetailFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        dialogTracker.dismissAll();
         if (renameDialog != null) {
             renameDialog.dismiss();
         }

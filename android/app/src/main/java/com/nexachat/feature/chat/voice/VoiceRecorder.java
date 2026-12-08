@@ -115,6 +115,7 @@ public class VoiceRecorder {
         lastDurationMs = System.currentTimeMillis() - startTimeMs;
         recording = false;
         File result = outputFile;
+        outputFile = null;
 
         try {
             if (mediaRecorder != null) {
@@ -122,7 +123,10 @@ public class VoiceRecorder {
             }
         } catch (RuntimeException e) {
             // Can happen if stop() is called immediately after start() before audio frames arrived
-            cleanupFile();
+            if (result != null && result.exists()) {
+                //noinspection ResultOfMethodCallIgnored
+                result.delete();
+            }
             result = null;
         } finally {
             releaseRecorder();

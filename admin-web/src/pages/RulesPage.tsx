@@ -144,7 +144,7 @@ export default function RulesPage() {
           category: form.category,
           severity: form.severity,
           patternType: form.patternType,
-          pattern: form.patternType === 'CARD' ? undefined : form.pattern,
+          pattern: form.patternType === 'CARD' ? undefined : form.pattern.trim(),
           locale: form.locale || undefined,
           description: form.description || undefined,
           reason,
@@ -196,7 +196,7 @@ export default function RulesPage() {
       method: 'POST',
       body: {
         patternType: testType,
-        pattern: testType === 'CARD' ? undefined : testPattern,
+        pattern: testType === 'CARD' ? undefined : testPattern.trim(),
         sampleText: testSample,
       },
     }), (res, err) => {
@@ -206,14 +206,28 @@ export default function RulesPage() {
     });
   };
 
-  if (loadError !== null) return <ErrorBlock onRetry={load} error={loadError} />;
+  if (loadError !== null && !rules) return <ErrorBlock onRetry={load} error={loadError} />;
   if (!rules) return <Loading />;
 
   return (
     <>
+      {loadError !== null && (
+        <div className="form-error" role="alert">
+          <span>{formatError(loadError)}</span>{' '}
+          <button type="button" className="btn ghost sm" onClick={load}>
+            {t('common.retry')}
+          </button>
+        </div>
+      )}
       {isAdmin && (
         <div className="filters">
-          <button className="btn primary" onClick={() => setShowNew((v) => !v)}>
+          <button
+            className="btn primary"
+            onClick={() => {
+              setFormError(null);
+              setShowNew((v) => !v);
+            }}
+          >
             {t('rules.new')}
           </button>
         </div>
@@ -294,7 +308,10 @@ export default function RulesPage() {
           <div className="dialog-actions">
             <button
               className="btn ghost"
-              onClick={() => setShowNew(false)}
+              onClick={() => {
+                setFormError(null);
+                setShowNew(false);
+              }}
               disabled={createBusy}
             >
               {t('common.cancel')}
@@ -457,6 +474,7 @@ export default function RulesPage() {
         <ConfirmDialog
           title={`${t('common.delete')} ${confirmDelete.name}`}
           requireReason
+          maxReasonLength={500}
           confirmDanger
           busy={deleteBusy}
           onConfirm={(reason) => void remove(reason)}
@@ -468,6 +486,7 @@ export default function RulesPage() {
         <ConfirmDialog
           title={t('rules.new')}
           requireReason
+          maxReasonLength={500}
           busy={createBusy}
           onConfirm={(reason) => void create(reason)}
           onCancel={() => setConfirmCreate(false)}
@@ -478,6 +497,7 @@ export default function RulesPage() {
         <ConfirmDialog
           title={pendingPatch.title}
           requireReason
+          maxReasonLength={500}
           busy={patchBusy}
           onConfirm={(reason) => void applyPatch(reason)}
           onCancel={() => setPendingPatch(null)}

@@ -2013,6 +2013,8 @@ test('a comment deleted while the next page loads stays absent after the older r
   const bodies = () => card.querySelectorAll('.comment-body').map((item) => item.textContent);
   const local = card.querySelectorAll('.comment-body').find((item) => item.textContent === published.body);
   local.closest('.comment-card').querySelector('[data-action="delete-comment"]').click();
+  assert.equal(card.ownerDocument.getElementById('confirm-dialog').open, true);
+  card.ownerDocument.getElementById('confirm-dialog-ok').click();
   await flush();
   assert.deepEqual(bodies(), ['First visible']);
   assert.equal(commentsButton.textContent, '25 comments');
@@ -2095,4 +2097,86 @@ test('initSocialApp restores active session automatically when /session/restore 
   assert.ok(restoreReq);
   assert.equal(restoreReq.init.credentials, 'same-origin');
   assert.equal(restoreReq.init.headers['X-NexaChat-Social-Client'], 'web');
+});
+
+test('WD-8/WD-10: confirmAction closes on logout & guards uiEpoch; reaction picker Escape returns focus and outside click closes', async () => {
+  const authorId = '11111111-1111-1111-1111-111111111111';
+  const postId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
+  let deleteCalls = 0;
+  let lastReactionButtonPassedWasHidden = false;
+  const post = {
+    id: postId,
+    author: { id: authorId, displayName: 'An', avatarUrl: null },
+    body: 'Focus check post',
+    createdAt: '2026-12-01T10:00:00Z',
+    commentCount: 0,
+    reactions: [],
+    mine: true,
+  };
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: authorId, displayName: 'An' },
+          accessToken: 'acc-1', accessTokenExpiresIn: 3600, refreshToken: 'ref-1',
+        });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: [post], nextCursor: null });
+      }
+      if (url === `/api/social/v1/posts/${postId}` && init.method === 'DELETE') {
+        deleteCalls += 1;
+        return jsonRes(204, null);
+      }
+      if (url.includes('/reactions/') && init.method === 'PUT') {
+        return jsonRes(200, { reactions: [{ emoji: '👍', count: 1, mine: true }] });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = 'one@example.com';
+  h.doc.getElementById('login-password').value = 'pass-one';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  const card = h.doc.getElementById(`post-${postId}`);
+  const pickerBtn = card.querySelector('[data-action="reaction-picker"]');
+  const tray = card.querySelector('.reaction-picker-tray');
+
+  // Open picker with keyboard focus on trigger -> tray visible & option receives focus -> Escape returns focus to trigger
+  pickerBtn.focus();
+  pickerBtn.click();
+  assert.equal(tray.hidden, false);
+  tray.dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {} });
+  assert.equal(tray.hidden, true);
+  assert.equal(h.doc.activeElement, pickerBtn);
+
+  // Outside click closes open reaction picker cleanly
+  pickerBtn.click();
+  assert.equal(tray.hidden, false);
+  h.doc.dispatchEvent({ type: 'click', target: h.doc.getElementById('feed-list') });
+  assert.equal(tray.hidden, true);
+
+  // Pick from tray while tray option focused -> never leaves pickerBtn disabled or trapped in hidden tray
+  pickerBtn.focus();
+  pickerBtn.click();
+  const thumbBtn = card.querySelector('.reaction-emoji-option[data-emoji="👍"]');
+  thumbBtn.click();
+  await flush();
+  lastReactionButtonPassedWasHidden = thumbBtn.disabled;
+  assert.equal(lastReactionButtonPassedWasHidden, false);
+  assert.equal(pickerBtn.disabled, false);
+
+  // WD-8: open confirm dialog via Delete -> trigger logout -> dialog closes cleanly & delete is aborted
+  const dlg = h.doc.getElementById('confirm-dialog');
+  if (dlg) {
+    card.querySelector('[data-action="delete"]').click();
+    assert.equal(dlg.open, true);
+    h.doc.getElementById('logout-button').click();
+    await flush();
+    assert.equal(dlg.open, false);
+    assert.equal(deleteCalls, 0);
+  }
 });

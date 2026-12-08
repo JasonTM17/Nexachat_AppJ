@@ -100,7 +100,8 @@ public final class UserSearchFragment extends Fragment {
                     if (event instanceof ContactsViewModel.Event.OpenConversation open) {
                         Bundle args = new Bundle();
                         args.putString("conversationId", open.getConversationId());
-                        NavHostFragment.findNavController(this).navigate(R.id.chatFragment, args);
+                        com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                                this, R.id.searchFragment, R.id.chatFragment, args);
                     }
                 });
     }
@@ -141,14 +142,14 @@ public final class UserSearchFragment extends Fragment {
             }
         }
         adapter.submitList(users);
-        binding.sectionHeader.setVisibility(showingSavedContacts ? View.VISIBLE : View.GONE);
 
         boolean showLoading = state.isLoading();
         ApiError error = state.getError();
-        boolean showError = error != null;
+        boolean showError = !showLoading && error != null;
         boolean showEmpty = !showLoading && !showError && users.isEmpty();
-        boolean showList = !users.isEmpty();
+        boolean showList = !showLoading && !showError && !users.isEmpty();
 
+        binding.sectionHeader.setVisibility(showList && showingSavedContacts ? View.VISIBLE : View.GONE);
         binding.loadingState.setVisibility(showLoading ? View.VISIBLE : View.GONE);
         binding.resultsList.setVisibility(showList ? View.VISIBLE : View.GONE);
         binding.emptyState.setVisibility(showEmpty ? View.VISIBLE : View.GONE);

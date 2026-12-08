@@ -51,15 +51,17 @@ public final class ConversationPreferenceMenu {
     private ConversationPreferenceMenu() {}
 
     /** Inbox long-press: pin/unpin, mute presets (or unmute) plus archive/unarchive. */
-    public static void showInboxActions(
+    @NonNull
+    public static androidx.appcompat.app.AlertDialog showInboxActions(
             @NonNull Context context,
             @NonNull ConversationSummary conversation,
             @NonNull Listener listener) {
-        showInboxActions(context, conversation, listener, null);
+        return showInboxActions(context, conversation, listener, null);
     }
 
     /** Inbox long-press with the optional caller-owned label assignment action. */
-    public static void showInboxActions(
+    @NonNull
+    public static androidx.appcompat.app.AlertDialog showInboxActions(
             @NonNull Context context,
             @NonNull ConversationSummary conversation,
             @NonNull Listener listener,
@@ -93,7 +95,7 @@ public final class ConversationPreferenceMenu {
             actions.add(ACTION_MANAGE_LABELS);
         }
 
-        new MaterialAlertDialogBuilder(context)
+        return new MaterialAlertDialogBuilder(context)
                 .setTitle(ConversationPreviewHelper.displayTitle(context, conversation))
                 .setItems(labels.toArray(new CharSequence[0]), (dialog, which) -> {
                     int action = actions.get(which);
@@ -113,14 +115,15 @@ public final class ConversationPreferenceMenu {
     }
 
     /** Chat overflow: only the mute presets, with one-tap unmute when muted. */
-    public static void showMutePresets(
+    @NonNull
+    public static androidx.appcompat.app.AlertDialog showMutePresets(
             @NonNull Context context,
             boolean muted,
             @NonNull Listener listener) {
         List<CharSequence> labels = new ArrayList<>();
         List<Integer> actions = new ArrayList<>();
         addMuteItems(context, muted, labels, actions);
-        new MaterialAlertDialogBuilder(context)
+        return new MaterialAlertDialogBuilder(context)
                 .setTitle(R.string.mute_menu_title)
                 .setItems(labels.toArray(new CharSequence[0]), (dialog, which) ->
                         dispatch(actions.get(which), listener))

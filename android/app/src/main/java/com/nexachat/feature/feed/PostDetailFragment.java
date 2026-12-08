@@ -133,10 +133,15 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         binding.detailList.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                if (binding == null) {
+                    return;
+                }
                 LinearLayoutManager layout =
                         (LinearLayoutManager) recyclerView.getLayoutManager();
-                if (layout != null && layout.findLastVisibleItemPosition()
-                        >= binding.detailList.getAdapter().getItemCount() - 3) {
+                RecyclerView.Adapter<?> listAdapter = recyclerView.getAdapter();
+                if (layout != null && listAdapter != null
+                        && layout.findLastVisibleItemPosition()
+                                >= listAdapter.getItemCount() - 3) {
                     viewModel.loadMoreComments();
                 }
             }
@@ -276,12 +281,16 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
 
     private void openAuthorSheet(@NonNull FeedRepository.Author author, boolean isMine) {
         String authorId = author.id();
-        if (authorId == null || authorId.isBlank()) {
+        if (authorId == null || authorId.isBlank() || !isAdded()) {
+            return;
+        }
+        androidx.fragment.app.FragmentManager fm = getChildFragmentManager();
+        if (fm.isStateSaved() || fm.findFragmentByTag(AuthorProfileSheetFragment.TAG) != null) {
             return;
         }
         AuthorProfileSheetFragment.newInstance(
                         authorId, author.displayName(), author.avatarUrl(), isMine)
-                .show(getChildFragmentManager(), AuthorProfileSheetFragment.TAG);
+                .show(fm, AuthorProfileSheetFragment.TAG);
     }
 
     private void showPostMenu(@NonNull FeedRepository.Post post, @NonNull View anchor) {
@@ -300,11 +309,15 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         menu.setOnMenuItemClickListener(item -> {
             int id = item.getItemId();
             if (id == MENU_EDIT) {
-                Bundle args = new Bundle();
-                args.putString(PostComposeFragment.ARG_EDIT_POST_ID, post.id());
-                args.putString(PostComposeFragment.ARG_EDIT_BODY, post.body());
-                NavHostFragment.findNavController(this)
-                        .navigate(R.id.postComposeFragment, args);
+                if (!isAdded()) return true;
+                androidx.navigation.NavController nav = NavHostFragment.findNavController(this);
+                androidx.navigation.NavDestination current = nav.getCurrentDestination();
+                if (current != null && current.getId() == R.id.postDetailFragment) {
+                    Bundle args = new Bundle();
+                    args.putString(PostComposeFragment.ARG_EDIT_POST_ID, post.id());
+                    args.putString(PostComposeFragment.ARG_EDIT_BODY, post.body());
+                    nav.navigate(R.id.postComposeFragment, args);
+                }
                 return true;
             }
             if (id == MENU_DELETE) {
@@ -312,8 +325,12 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
                 return true;
             }
             if (id == MENU_REPORT) {
-                ReportSheetFragment.forPost(post.id(), post.body())
-                        .show(getChildFragmentManager(), ReportSheetFragment.TAG);
+                if (!isAdded()) return true;
+                androidx.fragment.app.FragmentManager fm = getChildFragmentManager();
+                if (!fm.isStateSaved() && fm.findFragmentByTag(ReportSheetFragment.TAG) == null) {
+                    ReportSheetFragment.forPost(post.id(), post.body())
+                            .show(fm, ReportSheetFragment.TAG);
+                }
                 return true;
             }
             if (id == MENU_MESSAGE) {

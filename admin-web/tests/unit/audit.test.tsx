@@ -154,4 +154,32 @@ describe('AuditPage', () => {
     expect(timeCell).not.toBeNull();
     expect(timeCell?.style.whiteSpace).toBe('');
   });
+
+  it('resets to page=0 atomically when filter changes from page > 0 without fetching page=1 (WD-20)', async () => {
+    const user = userEvent.setup();
+    apiMock.mockImplementation((path: string) => {
+      const p = new URLSearchParams(path.split('?')[1] || '');
+      const pageNum = Number(p.get('page') || 0);
+      return Promise.resolve({ items: [entry()], page: pageNum, size: 25, total: 50, hasMore: pageNum === 0 });
+    });
+    renderPage();
+
+    await screen.findByText('u-admin');
+    await user.click(screen.getByRole('button', { name: 'Next' }));
+    await waitFor(() =>
+      expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/audit?page=1&size=25'),
+    );
+
+    await user.type(screen.getByLabelText('Action'), 'EXPORT');
+    await waitFor(
+      () =>
+        expect(apiMock).toHaveBeenLastCalledWith(
+          '/api/v1/admin/audit?action=EXPORT&page=0&size=25',
+        ),
+      { timeout: 2000 },
+    );
+
+    const calledPaths = apiMock.mock.calls.map((c) => c[0]);
+    expect(calledPaths).not.toContain('/api/v1/admin/audit?action=EXPORT&page=1&size=25');
+  });
 });

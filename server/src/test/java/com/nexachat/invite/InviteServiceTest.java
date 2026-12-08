@@ -168,11 +168,26 @@ class InviteServiceTest {
     void createLink_onDirectConversation_failsNotAGroup() {
         UUID directId = directConversation.getId();
         when(conversationRepository.findById(directId)).thenReturn(Optional.of(directConversation));
+        when(memberRepository.findByConversation_IdAndUser_Id(directId, adminId))
+                .thenReturn(Optional.of(memberRow(directConversation, adminUser, ConversationMember.Role.ADMIN)));
 
         ApiException ex = catchThrowableOfType(
                 () -> inviteService.createOrRotateInviteLink(adminId, directId, null),
                 ApiException.class);
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_A_GROUP);
+    }
+
+    @Test
+    void createLink_onDirectConversation_nonMemberGetsNotMemberWithoutTypeOracle() {
+        UUID directId = directConversation.getId();
+        when(conversationRepository.findById(directId)).thenReturn(Optional.of(directConversation));
+        when(memberRepository.findByConversation_IdAndUser_Id(directId, memberId))
+                .thenReturn(Optional.empty());
+
+        ApiException ex = catchThrowableOfType(
+                () -> inviteService.createOrRotateInviteLink(memberId, directId, null),
+                ApiException.class);
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
     }
 
     @Test

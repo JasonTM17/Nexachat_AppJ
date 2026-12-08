@@ -140,4 +140,23 @@ public class VoiceRecorderTest {
                 .transientAttachmentDirectory(cacheDir);
         assertEquals(expectedParent, outputFile.getParentFile());
     }
+
+    @Test
+    public void stopTransfersFileOwnershipSoSubsequentCancelOrStartDoesNotDeleteIt() throws IOException {
+        VoiceRecorder recorder = new VoiceRecorder(mockContext, mockFactory);
+        assertTrue(recorder.start());
+        File firstFile = recorder.getOutputFile();
+        assertNotNull(firstFile);
+        assertTrue(firstFile.createNewFile());
+
+        File stoppedFile = recorder.stop();
+        assertEquals(firstFile, stoppedFile);
+        assertNull(recorder.getOutputFile());
+
+        // Subsequent cancel or second recording must not delete the completed file.
+        recorder.cancel();
+        assertTrue(firstFile.exists());
+        assertTrue(recorder.start());
+        assertTrue(firstFile.exists());
+    }
 }

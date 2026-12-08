@@ -1,6 +1,8 @@
 package com.nexachat.core.auth;
 
 import android.content.Context;
+import android.os.CancellationSignal;
+import androidx.annotation.Nullable;
 
 import io.reactivex.rxjava3.core.Single;
 
@@ -18,4 +20,15 @@ public interface GoogleSignInClient {
      * Emits {@link GoogleSignInException} for cancellation, no account, or failure.
      */
     Single<String> idToken(Context activityContext, String nonce);
+
+    /**
+     * Shows the Credential Manager UI with a caller-supplied {@link CancellationSignal}
+     * so host teardown cancels the system sheet immediately.
+     */
+    default Single<String> idToken(
+            Context activityContext,
+            String nonce,
+            @Nullable CancellationSignal cancellationSignal) {
+        return idToken(activityContext, nonce);
+    }
 }

@@ -141,11 +141,22 @@ public class ReportService {
             if (request.expectedNoteVersion() == null) {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "expectedNoteVersion is required for Note reports");
             }
-            return new TransactionTemplate(transactionManagers.getObject()).execute(status -> {
-                NotesService.ReportTarget target = notes.reportTarget(userId, request.targetId(), request.expectedNoteVersion());
-                return saveOnce(userId, request, new Snapshot(target.text(), false,
-                        target.authorId(), target.revision()));
-            });
+            Integer[] resolvedRevision = new Integer[1];
+            try {
+                return new TransactionTemplate(transactionManagers.getObject()).execute(status -> {
+                    NotesService.ReportTarget target = notes.reportTarget(userId, request.targetId(), request.expectedNoteVersion());
+                    resolvedRevision[0] = target.revision();
+                    return saveOnce(userId, request, new Snapshot(target.text(), false,
+                            target.authorId(), target.revision()));
+                });
+            } catch (DataIntegrityViolationException concurrentDuplicate) {
+                if (resolvedRevision[0] == null) {
+                    throw concurrentDuplicate;
+                }
+                return reportRepository.findOpenNote(userId, request.targetId(), resolvedRevision[0])
+                        .map(report -> new Result(ReportResponse.from(report), false))
+                        .orElseThrow(() -> concurrentDuplicate);
+            }
         }
 
         Snapshot snapshot = switch (request.targetType()) {
@@ -208,11 +219,14 @@ public class ReportService {
         return new Result(ReportResponse.from(report), true);
     }
 
-    /** The reporter must have been able to read the message when it arrived. */
+    /** The reporter must have been able to read the message when it arrived, and it must not have expired. */
     private Message validateMessageTarget(UUID userId, UUID messageId) {
         Message message = messageRepository.findById(messageId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found"));
         if (message.isPeerSuppressed() && !message.getSender().getId().equals(userId)) {
+            throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found");
+        }
+        if (message.getExpiresAt() != null && !message.getExpiresAt().isAfter(clock.instant())) {
             throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found");
         }
         if (!memberRepository.existsAdmittedAt(

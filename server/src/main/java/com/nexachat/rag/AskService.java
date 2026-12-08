@@ -393,7 +393,7 @@ public class AskService {
                 && !retrievalService.hasContentBeforeAdmission(conversationId, admittedFrom);
         RagEmbeddingService.EmbeddingOutcome questionEmbedding = speaker == null
                 ? embeddingService.embedQuestion(userId, question, consented, deadline) : null;
-        RagEmbeddingService.EmbeddingOutcome cacheEmbedding = history.isEmpty() ? questionEmbedding : null;
+        RagEmbeddingService.EmbeddingOutcome cacheEmbedding = sharedCacheVisible ? questionEmbedding : null;
         boolean closedRelation = RagRelationLookup.parse(question, language) != null;
         boolean requiresAnswerEvidence = closedRelation || speaker != null || !isBroadAggregationQuestion(question);
 

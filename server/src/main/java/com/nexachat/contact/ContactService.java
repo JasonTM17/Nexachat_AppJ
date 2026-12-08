@@ -71,7 +71,8 @@ public class ContactService {
     public ContactResponse addByEmail(UUID ownerId, String rawEmail) {
         final String email = EmailOtpService.normalizeEmail(rawEmail);
         User target = userRepository.findActiveByVerifiedEmail(email)
-                .orElseThrow(() -> lookupNotFound());
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND,
+                        "No user registered with that email"));
         return persistNewContact(ownerId, target);
     }
 

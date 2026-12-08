@@ -44,6 +44,7 @@ public final class AuthViewModel extends ViewModel {
     private final MutableLiveData<UiState> mutableUiState = new MutableLiveData<>(new UiState());
     private final MutableLiveData<Boolean> serverStarting = new MutableLiveData<>(false);
     private final OneShotLiveData<Event> events = new OneShotLiveData<>();
+    private final OneShotLiveData<String> googleSignInNonces = new OneShotLiveData<>();
     private UiState currentState = mutableUiState.getValue();
     private final MutableLiveData<EmailSignupState> mutableEmailSignup =
             new MutableLiveData<>(new EmailSignupState());
@@ -90,9 +91,64 @@ public final class AuthViewModel extends ViewModel {
         googleSignInFlow.prefetchSignInNonce();
     }
 
+    public LiveData<String> getGoogleSignInNonces() {
+        return googleSignInNonces;
+    }
+
+    /**
+     * Step 1 of leak-free Google Sign-In: fetches the nonce without accepting or
+     * retaining any Activity reference across the network call.
+     */
+    public void requestGoogleSignIn() {
+        if (currentState().getLoading() || !googleSignInFlow.isConfigured()) {
+            return;
+        }
+        updateState(state -> state.withLoading(true, null));
+        disposables.add(googleSignInFlow.prepareSignInNonce()
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(
+                        result -> {
+                            if (result instanceof Result.Success<?> success) {
+                                googleSignInNonces.postValue((String) success.getValue());
+                            } else {
+                                updateState(state -> state.withLoading(
+                                        false, ((Result.Failure<?>) result).getError()));
+                            }
+                        },
+                        error -> updateState(state -> state.withLoading(
+                                false, new ApiError.Network(error.getMessage())))));
+    }
+
+    /** Step 2: opens Credential Manager with a live Activity and cancellable signal. */
+    public void completeGoogleSignIn(
+            @NonNull android.content.Context activity,
+            @NonNull String nonce,
+            @Nullable android.os.CancellationSignal cancellationSignal) {
+        if (!googleSignInFlow.isConfigured()) {
+            updateState(state -> state.withLoading(false, null));
+            return;
+        }
+        updateState(state -> state.withLoading(true, null));
+        disposables.add(googleSignInFlow.completeSignInWithNonce(activity, nonce, cancellationSignal)
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(
+                        this::finishGoogleSignIn,
+                        error -> updateState(state -> state.withLoading(
+                                false, new ApiError.Network(error.getMessage())))));
+    }
+
+    /** Stops the loading spinner when the host tears down before credential completion. */
+    public void cancelPendingGoogleSignIn() {
+        if (currentState().getLoading()) {
+            updateState(state -> state.withLoading(false, null));
+        }
+    }
+
     /**
      * Runs nonce -> Credential Manager -> server exchange. The Activity is used
-     * only for the Credential Manager call and is never retained.
+     * only via WeakReference and is never retained.
      */
     public void googleSignIn(@NonNull android.content.Context activity) {
         if (currentState().getLoading() || !googleSignInFlow.isConfigured()) {
@@ -209,7 +265,9 @@ public final class AuthViewModel extends ViewModel {
         int requestGeneration = codeRequestGeneration;
         disposables.add(authRepository.requestEmailSignupCode(email)
                 .subscribeOn(Schedulers.io())
-                .subscribe(result -> finishCodeRequest(requestGeneration, result), this::failLoading));
+                .subscribe(
+                        result -> finishCodeRequest(requestGeneration, result),
+                        error -> failLoading(requestGeneration, error)));
     }
 
     public void resendSignupCode() {
@@ -222,7 +280,9 @@ public final class AuthViewModel extends ViewModel {
         int requestGeneration = codeRequestGeneration;
         disposables.add(authRepository.requestEmailSignupCode(signup.getEmail().trim())
                 .subscribeOn(Schedulers.io())
-                .subscribe(result -> finishCodeRequest(requestGeneration, result), this::failLoading));
+                .subscribe(
+                        result -> finishCodeRequest(requestGeneration, result),
+                        error -> failLoading(requestGeneration, error)));
     }
 
     /** Back to the form so a mistyped address can be corrected. */
@@ -244,10 +304,13 @@ public final class AuthViewModel extends ViewModel {
         }
         String displayName = CompleteProfileDisplayNameRules.normalize(state.getDisplayName());
         updateState(current -> current.withLoading(true, null));
+        int requestGeneration = codeRequestGeneration;
         disposables.add(authRepository.registerWithEmail(
                         signup.getEmail().trim(), signup.getCode(), state.getPassword(), displayName)
                 .subscribeOn(Schedulers.io())
-                .subscribe(this::finishEmailRegister, this::failLoading));
+                .subscribe(
+                        result -> finishEmailRegister(requestGeneration, result),
+                        error -> failLoading(requestGeneration, error)));
     }
 
     private void finishCodeRequest(int requestGeneration, Result<Unit> result) {
@@ -264,7 +327,10 @@ public final class AuthViewModel extends ViewModel {
         updateState(current -> current.withLoading(false, error));
     }
 
-    private void finishEmailRegister(Result<AuthResponse> result) {
+    private void finishEmailRegister(int requestGeneration, Result<AuthResponse> result) {
+        if (requestGeneration != codeRequestGeneration) {
+            return;
+        }
         if (result instanceof Result.Failure<?> failure
                 && failure.getError() instanceof ApiError.InvalidOrExpiredCode) {
             updateEmailSignup(current -> current.withCodeError(true));
@@ -274,7 +340,10 @@ public final class AuthViewModel extends ViewModel {
         finishSubmit(result);
     }
 
-    private void failLoading(Throwable error) {
+    private void failLoading(int requestGeneration, Throwable error) {
+        if (requestGeneration != codeRequestGeneration) {
+            return;
+        }
         updateState(state -> state.withLoading(false, new ApiError.Network(error.getMessage())));
     }
 

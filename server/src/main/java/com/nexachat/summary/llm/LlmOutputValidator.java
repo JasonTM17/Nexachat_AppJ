@@ -30,7 +30,11 @@ public final class LlmOutputValidator {
     private static final int MAX_OUTPUT_CHARS = 64_000;
     private static final int MAX_TEXT_CHARS = 1_000;
     private static final Pattern MARKDOWN_LINK = Pattern.compile("\\[([^\\]]+)]\\([^)]*\\)");
-    private static final Pattern URL = Pattern.compile("(?i)\\b(?:https?://|www\\.)[^\\s<>]+|\\b[a-z0-9.-]+\\.[a-z]{2,}(?:/[^\\s<>]*)?");
+    public static final Pattern URL = Pattern.compile(
+            "\\b(?i:(?:https?|ftp)://[^\\s<>]+|www\\.[^\\s<>]+)"
+                    + "|\\b[a-z0-9](?:[a-z0-9-]*[a-z0-9])?(?:\\.[a-z0-9](?:[a-z0-9-]*[a-z0-9])?)*\\."
+                    + "(?:com|org|net|io|vn|edu|gov|co|app|dev|ai|me|info|biz|xyz|uk|us|de|fr|jp|sg|au|ca|in|gg|tv|ly|be|cloud|tech|site|online)"
+                    + "(?:/[^\\s<>]*)?\\b");
     private static final Pattern HTML_TAG = Pattern.compile("<[^>]*>");
     private static final Pattern MARKUP = Pattern.compile("[`*_~>#]+");
 

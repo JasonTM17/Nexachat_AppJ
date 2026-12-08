@@ -144,15 +144,88 @@ class AccountDeletionJdbcSupport {
         if (jdbcTemplate == null) {
             return;
         }
+        // Canonical order matches AdminFeedService.hideComment / FeedService.deleteComment:
+        // lock/update public_comments BEFORE public_posts so concurrent moderation cannot AB-BA deadlock
+        // or double-decrement comment_count under READ COMMITTED, and lock all affected public_posts rows
+        // (both commented and authored) in a single ORDER BY id FOR UPDATE pass so concurrent deletions cannot deadlock.
         jdbcTemplate.update("""
-                UPDATE public_posts SET deleted_at = now()
-                WHERE author_id = ? AND deleted_at IS NULL
-                """, userId);
-        jdbcTemplate.update("""
-                UPDATE public_comments SET deleted_at = now()
-                WHERE author_id = ? AND deleted_at IS NULL
-                """, userId);
+                WITH target_comments AS (
+                    SELECT id
+                    FROM public_comments
+                    WHERE author_id = ? AND deleted_at IS NULL
+                    ORDER BY id
+                    FOR UPDATE
+                ),
+                deleted AS (
+                    UPDATE public_comments c
+                    SET deleted_at = now()
+                    FROM target_comments tc
+                    WHERE c.id = tc.id
+                    RETURNING c.post_id, c.hidden_at
+                ),
+                counts AS (
+                    SELECT post_id, COUNT(*)::int AS cnt
+                    FROM deleted
+                    WHERE hidden_at IS NULL
+                    GROUP BY post_id
+                ),
+                locked_posts AS (
+                    SELECT id
+                    FROM public_posts
+                    WHERE id IN (SELECT post_id FROM counts)
+                       OR (author_id = ? AND deleted_at IS NULL)
+                    ORDER BY id
+                    FOR UPDATE
+                )
+                UPDATE public_posts p
+                SET comment_count = GREATEST(0, p.comment_count - COALESCE(c.cnt, 0)),
+                    deleted_at = CASE
+                        WHEN p.author_id = ? AND p.deleted_at IS NULL THEN now()
+                        ELSE p.deleted_at
+                    END
+                FROM locked_posts lp
+                LEFT JOIN counts c ON c.post_id = lp.id
+                WHERE p.id = lp.id
+                """, userId, userId, userId);
         jdbcTemplate.update("DELETE FROM public_post_reactions WHERE user_id = ?", userId);
+    }
+
+    /** Deletes or clears per-user auxiliary rows that would otherwise outlive account deletion. */
+    void deleteRemainingUserRecords(UUID userId) {
+        JdbcTemplate jdbcTemplate = jdbc();
+        if (jdbcTemplate == null) {
+            return;
+        }
+        // Canonical global lock order: reports -> message_alerts -> account_notes
+        // (AdminFeedService.setNoteHidden locks reports before account_notes).
+        jdbcTemplate.update("""
+                WITH target_reports AS (
+                    SELECT id FROM reports WHERE assignee_id = ? ORDER BY id FOR UPDATE
+                )
+                UPDATE reports r
+                SET assignee_id = NULL, assignment_revision = r.assignment_revision + 1
+                FROM target_reports t
+                WHERE r.id = t.id
+                """, userId);
+        jdbcTemplate.update("""
+                WITH target_alerts AS (
+                    SELECT id FROM message_alerts WHERE assignee_id = ? ORDER BY id FOR UPDATE
+                )
+                UPDATE message_alerts a
+                SET assignee_id = NULL, assigned_at = NULL, updated_at = now()
+                FROM target_alerts t
+                WHERE a.id = t.id
+                """, userId);
+        jdbcTemplate.update("DELETE FROM conversation_reminders WHERE created_by = ?", userId);
+        jdbcTemplate.update("DELETE FROM account_notes WHERE author_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM notes_close_friends WHERE first_id = ? OR second_id = ?", userId, userId);
+        jdbcTemplate.update("DELETE FROM translation_glossary_terms WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM conversation_translate_prefs WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM translate_request_limits WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?", userId, userId);
+        jdbcTemplate.update("DELETE FROM message_stars WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM request_idempotency WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM user_streaks WHERE user_id = ?", userId);
     }
 
     /**

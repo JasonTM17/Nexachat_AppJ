@@ -9,6 +9,7 @@ import {
 } from 'react';
 import {
   API_BASE,
+  ApiException,
   api,
   login as apiLogin,
   requireCurrentSession,
@@ -20,38 +21,56 @@ import {
 interface SessionState {
   me: MeResponse | null;
   loading: boolean;
+  bootError: unknown;
   isAdmin: boolean;
   signIn: (identifier: string, password: string) => Promise<MeResponse>;
   signOut: () => void;
+  retryBoot: () => void;
 }
 
 const SessionContext = createContext<SessionState>({
   me: null,
   loading: true,
+  bootError: null,
   isAdmin: false,
   signIn: async () => {
     throw new Error('not ready');
   },
   signOut: () => {},
+  retryBoot: () => {},
 });
 
 export function SessionProvider({ children }: { children: ReactNode }) {
   const [me, setMe] = useState<MeResponse | null>(null);
   const [loading, setLoading] = useState(true);
+  const [bootError, setBootError] = useState<unknown>(null);
+  const [bootAttempt, setBootAttempt] = useState(0);
 
   useEffect(() => {
     let cancelled = false;
     const generation = tokenStore.generation;
     if (!tokenStore.access) {
+      setBootError(null);
       setLoading(false);
       return;
     }
+    setLoading(true);
+    setBootError(null);
     api<MeResponse>('/api/v1/admin/me')
       .then((res) => {
-        if (!cancelled && generation === tokenStore.generation) setMe(res);
+        if (!cancelled && generation === tokenStore.generation) {
+          setBootError(null);
+          setMe(res);
+        }
       })
-      .catch(() => {
-        if (!cancelled && generation === tokenStore.generation) tokenStore.clear();
+      .catch((err) => {
+        if (!cancelled && generation === tokenStore.generation) {
+          if (err instanceof ApiException && (err.status === 401 || err.status === 403)) {
+            tokenStore.clear();
+          } else {
+            setBootError(err ?? true);
+          }
+        }
       })
       .finally(() => {
         if (!cancelled) setLoading(false);
@@ -59,6 +78,10 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     return () => {
       cancelled = true;
     };
+  }, [bootAttempt]);
+
+  const retryBoot = useCallback(() => {
+    setBootAttempt((prev) => prev + 1);
   }, []);
 
   // api.ts dispatches this when a mid-session token refresh fails: the
@@ -78,6 +101,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     try {
       const res = await api<MeResponse>('/api/v1/admin/me');
       requireCurrentSession(generation);
+      setBootError(null);
       setMe(res);
       return res;
     } catch (error) {
@@ -104,6 +128,7 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const refreshToken = tokenStore.refresh;
     const accessToken = tokenStore.access;
     tokenStore.clear();
+    setBootError(null);
     setMe(null);
     if (refreshToken && typeof fetch === 'function') {
       const headers: Record<string, string> = { 'Content-Type': 'application/json' };
@@ -125,11 +150,13 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     () => ({
       me,
       loading,
+      bootError,
       isAdmin: me?.role === 'ADMIN',
       signIn,
       signOut,
+      retryBoot,
     }),
-    [me, loading, signIn, signOut],
+    [me, loading, bootError, signIn, signOut, retryBoot],
   );
 
   return <SessionContext.Provider value={value}>{children}</SessionContext.Provider>;

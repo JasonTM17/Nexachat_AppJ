@@ -20,6 +20,7 @@ import com.google.android.material.textfield.TextInputEditText;
 import com.google.android.material.textfield.TextInputLayout;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
+import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.databinding.FragmentRecoveryEmailManageBinding;
 import com.nexachat.feature.auth.ApiErrorText;
@@ -30,6 +31,8 @@ import dagger.hilt.android.AndroidEntryPoint;
 public final class RecoveryEmailManageFragment extends Fragment {
     private FragmentRecoveryEmailManageBinding binding;
     private RecoveryEmailManageViewModel viewModel;
+    private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
+            new com.nexachat.core.common.ViewDialogTracker();
 
     @Nullable
     @Override
@@ -55,8 +58,10 @@ public final class RecoveryEmailManageFragment extends Fragment {
     }
 
     private void navigateToForm() {
-        NavHostFragment.findNavController(this)
-                .navigate(R.id.action_recoveryEmailManage_to_recoveryEmailForm);
+        SafeNavigation.navigateIfAt(
+                this,
+                R.id.recoveryEmailManageFragment,
+                R.id.action_recoveryEmailManage_to_recoveryEmailForm);
     }
 
     private void confirmRemove() {
@@ -114,15 +119,16 @@ public final class RecoveryEmailManageFragment extends Fragment {
                     return false;
                 });
             });
+            dialogTracker.track(dialog);
             dialog.show();
             return;
         }
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.recovery_email_remove)
                 .setMessage(R.string.recovery_email_remove_confirm)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.recovery_email_remove, (dialog, which) -> viewModel.removeEmail())
-                .show());
+                .show()));
     }
 
     private void render(RecoveryEmailManageViewModel.UiState state) {
@@ -175,6 +181,7 @@ public final class RecoveryEmailManageFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        dialogTracker.dismissAll();
         super.onDestroyView();
         binding = null;
     }

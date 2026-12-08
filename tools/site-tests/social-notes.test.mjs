@@ -97,3 +97,12 @@ test('Social proxy includes exactly scoped Notes routes and private no-store hea
   assert.equal(headers['CDN-Cache-Control'], 'no-store');
   assert.equal(headers['Vercel-CDN-Cache-Control'], 'no-store');
 });
+
+test('readNotesSnapshot preserves optional avatarUrl cleanly', () => {
+  const withAvatar = { ...peer, avatarUrl: 'https://cdn.example.test/a.jpg' };
+  const data = readNotesSnapshot({ serverNow, own: withAvatar, notes: [withAvatar] }, 0, 0);
+  assert.equal(data.own.avatarUrl, 'https://cdn.example.test/a.jpg');
+  assert.equal(data.notes[0].avatarUrl, 'https://cdn.example.test/a.jpg');
+  const bare = readNotesSnapshot({ serverNow, own: null, notes: [peer] }, 0, 0);
+  assert.equal(bare.notes[0].avatarUrl, null);
+});

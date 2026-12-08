@@ -297,6 +297,49 @@ public final class ForgotPasswordViewModelTest {
         verify(repository, never()).confirmReset(anyString(), anyString(), anyString());
     }
 
+    @Test
+    public void changePhoneEntryCancelsAndFencesInFlightConfirmResetAndResendCode() {
+        when(repository.requestResetCode(anyString()))
+                .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));
+        io.reactivex.rxjava3.subjects.SingleSubject<Result<Unit>> pendingConfirm =
+                io.reactivex.rxjava3.subjects.SingleSubject.create();
+        when(repository.confirmReset("+84912345678", "123456", "Secret123"))
+                .thenReturn(pendingConfirm);
+
+        viewModel.onPhoneChanged("+84912345678");
+        viewModel.sendCode();
+        viewModel.onOtpChanged("123456");
+        viewModel.onNewPasswordChanged("Secret123");
+        viewModel.onConfirmPasswordChanged("Secret123");
+        List<ForgotPasswordViewModel.Event> events = observeEvents();
+
+        viewModel.submitReset();
+        assertTrue(viewModel.getUiState().getValue().isSubmitting());
+        viewModel.changePhoneEntry();
+
+        pendingConfirm.onSuccess(new Result.Success<>(Unit.INSTANCE));
+        assertFalse(events.contains(ForgotPasswordViewModel.Event.PasswordChanged));
+        assertFalse(viewModel.getUiState().getValue().isSubmitting());
+        assertFalse(viewModel.getUiState().getValue().isCodeRequested());
+
+        // Also fence in-flight resendCode when returning to phone entry
+        io.reactivex.rxjava3.subjects.SingleSubject<Result<Unit>> pendingResend =
+                io.reactivex.rxjava3.subjects.SingleSubject.create();
+        when(repository.requestResetCode("+84912345678"))
+                .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)))
+                .thenReturn(pendingResend);
+        viewModel.sendCode();
+        clock.advanceSeconds(ForgotPasswordViewModel.RESEND_COOLDOWN_SECONDS + 1L);
+        tickerScheduler.advanceTimeBy(1, java.util.concurrent.TimeUnit.SECONDS);
+        viewModel.resendCode();
+        assertTrue(viewModel.getUiState().getValue().isResending());
+        viewModel.changePhoneEntry();
+        pendingResend.onSuccess(new Result.Failure<>(new ApiError.Network("late resend error")));
+
+        assertFalse(viewModel.getUiState().getValue().isCodeRequested());
+        assertEquals(null, viewModel.getUiState().getValue().getError());
+    }
+
     private List<ForgotPasswordViewModel.Event> observeEvents() {
         List<ForgotPasswordViewModel.Event> events = new ArrayList<>();
         LiveData<ForgotPasswordViewModel.Event> liveData = viewModel.getEvents();

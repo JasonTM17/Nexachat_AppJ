@@ -66,8 +66,8 @@ class OpenAiCompatibleEmbeddingProviderTest {
                     int prefixLength = responsePrefixLength;
                     if (prefixLength > 0) {
                         exchange.getResponseBody().write(payload, 0, prefixLength);
-                        exchange.getResponseBody().flush();
                     }
+                    exchange.getResponseBody().flush();
                     responseStarted.countDown();
                     try {
                         release.await(3, TimeUnit.SECONDS);
@@ -109,11 +109,15 @@ class OpenAiCompatibleEmbeddingProviderTest {
     }
 
     @Test
-    void idIncludesTheConfiguredModel() {
+    void idIncludesTheConfiguredModelAndDimension() {
         OpenAiCompatibleEmbeddingProvider provider = new OpenAiCompatibleEmbeddingProvider(
                 baseUrl(), "gemini-embedding-001", "secret-key", 256, 5_000, false);
+        OpenAiCompatibleEmbeddingProvider large = new OpenAiCompatibleEmbeddingProvider(
+                baseUrl(), "gemini-embedding-001", "secret-key", 1024, 5_000, false);
 
-        assertThat(provider.id()).isEqualTo("openai-compatible:gemini-embedding-001");
+        assertThat(provider.id()).isEqualTo("openai-compatible:gemini-embedding-001:256");
+        assertThat(large.id()).isEqualTo("openai-compatible:gemini-embedding-001:1024");
+        assertThat(provider.id()).isNotEqualTo(large.id());
     }
 
     @Test

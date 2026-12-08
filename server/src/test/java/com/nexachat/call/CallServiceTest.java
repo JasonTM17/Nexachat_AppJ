@@ -54,6 +54,7 @@ class CallServiceTest {
     private CallRegistry registry;
     private CallService service;
     private Conversation conversation;
+    private com.nexachat.user.UserBlockRepository blockRepository;
 
     @BeforeEach
     void setUp() {
@@ -65,6 +66,7 @@ class CallServiceTest {
         rateLimitService = mock(RateLimitService.class);
         systemMessageWriter = mock(CallSystemMessageWriter.class);
         eventPublisher = mock(ApplicationEventPublisher.class);
+        blockRepository = mock(com.nexachat.user.UserBlockRepository.class);
         conversation = mock(Conversation.class);
         when(conversationRepository.findById(conversationId)).thenReturn(Optional.of(conversation));
         when(conversation.getType()).thenReturn(Conversation.Type.DIRECT);
@@ -76,7 +78,7 @@ class CallServiceTest {
                 memberRepository, rateLimitService, systemMessageWriter,
                 userRepository, eventPublisher,
                 "stun:stun.l.google.com:19302",
-                mock(com.nexachat.user.UserBlockRepository.class));
+                blockRepository);
     }
 
     private void stubActiveParticipants(UUID firstUserId, UUID secondUserId) {
@@ -681,5 +683,33 @@ class CallServiceTest {
             start.countDown();
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void acceptAndGetOfferRejectMidRingBlockAndTerminateCall() {
+        UUID callId = UUID.randomUUID();
+        CallSignal.Sdp offer = new CallSignal.Sdp("offer", "v=0\r\no=- 1 2 IN IP4 127.0.0.1\r\n");
+        service.signal(conversationId, callerId,
+                new CallSignal(CallSignal.Type.INVITE, callId, offer, null));
+        org.mockito.Mockito.clearInvocations(eventPublisher, systemMessageWriter, recordRepository);
+
+        when(blockRepository.existsBetweenEitherDirection(callerId, calleeId)).thenReturn(true);
+
+        assertThatThrownBy(() -> service.getOffer(calleeId, callId))
+                .isInstanceOf(CallException.class)
+                .extracting("code").isEqualTo(CallException.Code.NOT_MEMBER);
+
+        assertThatThrownBy(() -> service.signal(conversationId, calleeId,
+                new CallSignal(CallSignal.Type.ACCEPT, callId, null, null)))
+                .isInstanceOf(CallException.class)
+                .extracting("code").isEqualTo(CallException.Code.NOT_MEMBER);
+
+        CallSession ended = registry.find(callId).orElseThrow();
+        assertThat(ended.state()).isEqualTo(CallState.ENDED);
+        assertThat(ended.endReason()).isEqualTo(CallEndReason.FAILED);
+        assertThat(registry.activeCallForUser(callerId)).isEmpty();
+        assertThat(registry.activeCallForUser(calleeId)).isEmpty();
+        assertThat(registry.findOffer(callId)).isEmpty();
+        verify(systemMessageWriter).write(ended);
     }
 }

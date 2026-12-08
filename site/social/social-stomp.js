@@ -1,6 +1,7 @@
 const PRODUCTION_WS_URL = 'wss://api.nexachat.io.vn/ws';
 const RECONNECT_DELAYS_MS = [1500, 3000, 6000, 12000, 20000];
 const DEFAULT_HEARTBEAT_MS = 10000;
+const SERVER_WATCHDOG_MS = DEFAULT_HEARTBEAT_MS * 3;
 // Bound both WebSocket opening and the STOMP CONNECTED acknowledgement.
 const HANDSHAKE_TIMEOUT_MS = 20000;
 
@@ -112,6 +113,7 @@ export function createStompClient({
   let carry = '';
   let heartbeatTimer = null;
   let handshakeTimer = null;
+  let lastServerActivityAt = 0;
   let reconnectTimer = null;
   let reconnectAttempt = 0;
   let subSeq = 0;
@@ -282,6 +284,7 @@ export function createStompClient({
     };
     socket.onmessage = (event) => {
       if (!active || socket !== attemptSocket) return;
+      lastServerActivityAt = Date.now();
       const parsed = parseStompFrames(event?.data || '', carry);
       carry = parsed.rest;
       for (const frame of parsed.frames) {
@@ -290,10 +293,25 @@ export function createStompClient({
           stopHandshakeTimer();
           connected = true;
           reconnectAttempt = 0;
+          lastServerActivityAt = Date.now();
           if (heartbeatTimer) {
             clearIntervalFn(heartbeatTimer);
           }
           heartbeatTimer = setIntervalFn(() => {
+            if (Date.now() - lastServerActivityAt > SERVER_WATCHDOG_MS) {
+              const stale = attemptSocket;
+              socket = null;
+              stale.onmessage = null;
+              stale.onerror = null;
+              stale.onclose = null;
+              try {
+                stale.close?.();
+              } catch {
+                // Ignore transport errors when tearing down a stalled socket.
+              }
+              handleClose();
+              return;
+            }
             sendRaw('\n');
           }, DEFAULT_HEARTBEAT_MS);
           subscribeFixed();

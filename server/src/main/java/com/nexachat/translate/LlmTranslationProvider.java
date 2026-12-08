@@ -9,6 +9,7 @@ import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.util.function.BooleanSupplier;
+import java.util.function.Predicate;
 
 /**
  * Translate completions through the shared {@link LlmClient} stack: primary
@@ -19,7 +20,7 @@ import java.util.function.BooleanSupplier;
  */
 @Service
 @Profile("!test")
-public class LlmTranslationProvider implements TranslationProvider {
+public class LlmTranslationProvider implements ValidatingTranslationProvider {
 
     private final LlmClient llmClient;
     private final CircuitBreaker circuitBreaker;
@@ -33,6 +34,14 @@ public class LlmTranslationProvider implements TranslationProvider {
 
     @Override
     public ProviderCompletion translate(TranslationPrompt prompt, BooleanSupplier outboundAllowed) {
+        return translate(prompt, outboundAllowed, content -> true);
+    }
+
+    @Override
+    public ProviderCompletion translate(
+            TranslationPrompt prompt,
+            BooleanSupplier outboundAllowed,
+            Predicate<String> outputValid) {
         LlmClient.TargetConfig primary = llmClient.cloudTarget();
         LlmClient.TargetConfig secondary = llmClient.localTarget();
         LlmClient.TargetConfig fallback = primary == null ? null : llmClient.fallbackTarget();
@@ -61,6 +70,9 @@ public class LlmTranslationProvider implements TranslationProvider {
                     completion = llmClient.completeTextWithFallback(
                             prompt.systemMessage(), prompt.userMessage(),
                             breakerAllows ? primary : null, fallback, outboundAllowed);
+                    if (isInvalidCompletion(completion.content(), outputValid)) {
+                        throw new TranslationUnavailableException("Provider returned an invalid completion");
+                    }
                     fallbackUsed = completion.fallbackUsed();
                     primaryUsed = breakerAllows && !fallbackUsed;
                     primaryFailed = breakerAllows && fallbackUsed;
@@ -79,13 +91,8 @@ public class LlmTranslationProvider implements TranslationProvider {
                         prompt.systemMessage(), prompt.userMessage(), secondary, outboundAllowed);
                 provider = "local";
             }
-            if (TranslationOutputValidator.whitespaceOnly(completion.content())) {
-                // A blank or whitespace-only completion is a provider
-                // failure, not a success: reject it before any breaker record
-                // so this attempt counts against the primary tier (the catch
-                // below records it) instead of for it, and it never reaches
-                // the output validator or the cache.
-                throw new TranslationUnavailableException("Provider returned an empty completion");
+            if (isInvalidCompletion(completion.content(), outputValid)) {
+                throw new TranslationUnavailableException("Provider returned an invalid completion");
             }
             if (primaryUsed) {
                 circuitBreaker.recordSuccess();
@@ -114,6 +121,11 @@ public class LlmTranslationProvider implements TranslationProvider {
             }
             throw new TranslationUnavailableException("Translation providers failed", exception);
         }
+    }
+
+    private static boolean isInvalidCompletion(String content, Predicate<String> outputValid) {
+        return TranslationOutputValidator.whitespaceOnly(content)
+                || (outputValid != null && !outputValid.test(content));
     }
 
     private static boolean denied(RuntimeException exception) {

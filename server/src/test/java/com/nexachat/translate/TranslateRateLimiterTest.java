@@ -118,5 +118,34 @@ class TranslateRateLimiterTest {
 
         verify(repository).tryConsume(eq(userId), eq("DAY"), any(), anyInt(), eq(5));
     }
+
+    @Test
+    void rateLimitedExceptionsIncludeRetryAfterSecondsForMinuteAndDayWindows() {
+        TranslateRequestLimitRepository repository = mock(TranslateRequestLimitRepository.class);
+        UUID userId = UUID.randomUUID();
+        Clock clock = Clock.fixed(Instant.parse("2026-11-16T23:59:45Z"), ZoneOffset.UTC);
+
+        when(repository.tryConsume(eq(userId), eq("MINUTE"), any(), anyInt(), eq(1))).thenReturn(false);
+        assertThatThrownBy(() -> new TranslateRateLimiter(repository, properties, clock).consumeOne(userId))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+                    assertThat(exception.getDetails()).containsEntry("retryAfterSeconds", 15L);
+                });
+
+        when(repository.tryConsume(eq(userId), eq("MINUTE"), any(), anyInt(), eq(1))).thenReturn(true);
+        when(repository.tryConsume(eq(userId), eq("DAY"), any(), anyInt(), eq(1))).thenReturn(false);
+        assertThatThrownBy(() -> new TranslateRateLimiter(repository, properties, clock).consumeOne(userId))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+                    assertThat(exception.getDetails()).containsEntry("retryAfterSeconds", 15L);
+                });
+
+        Clock middayClock = Clock.fixed(Instant.parse("2026-11-16T12:00:00Z"), ZoneOffset.UTC);
+        assertThatThrownBy(() -> new TranslateRateLimiter(repository, properties, middayClock).consume(userId, 1))
+                .isInstanceOfSatisfying(ApiException.class, exception -> {
+                    assertThat(exception.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+                    assertThat(exception.getDetails()).containsEntry("retryAfterSeconds", 43_200L);
+                });
+    }
 }
 

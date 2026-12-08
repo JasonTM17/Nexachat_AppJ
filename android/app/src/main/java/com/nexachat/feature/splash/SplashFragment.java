@@ -53,21 +53,55 @@ public final class SplashFragment extends Fragment {
             }
             pendingNavRunnable = () -> {
                 pendingNavRunnable = null;
-                if (binding != null && isAdded()) {
-                    SplashNavEvent target = viewModel.takeDeferredNav();
-                    if (target != null) handleNav(target);
+                if (binding == null || !isAdded() || isStateSaved() || getView() == null) {
+                    return;
+                }
+                SplashNavEvent target = viewModel.takeDeferredNav();
+                if (target != null) {
+                    handleNav(target);
                 }
             };
             binding.getRoot().postDelayed(pendingNavRunnable, wait);
+            return;
+        }
+        if (!isAdded() || isStateSaved() || getView() == null) {
+            viewModel.deferNav(event);
             return;
         }
         viewModel.deferNav(null);
         handleNav(event);
     }
 
+    @Override public void onStop() {
+        if (binding != null && pendingNavRunnable != null) {
+            binding.getRoot().removeCallbacks(pendingNavRunnable);
+            pendingNavRunnable = null;
+        }
+        super.onStop();
+    }
+
+    @Override public void onResume() {
+        super.onResume();
+        if (binding != null && isAdded() && !isStateSaved() && pendingNavRunnable == null) {
+            SplashNavEvent deferred = viewModel.takeDeferredNav();
+            if (deferred != null) {
+                dispatchOrDeferNav(deferred);
+            }
+        }
+    }
+
     private void handleNav(SplashNavEvent event) {
+        if (!isAdded() || isStateSaved() || getView() == null) {
+            viewModel.deferNav(event);
+            return;
+        }
+        androidx.navigation.NavController nav = NavHostFragment.findNavController(this);
+        if (nav.getCurrentDestination() == null
+                || nav.getCurrentDestination().getId() != R.id.splashFragment) {
+            return;
+        }
         if (event instanceof SplashNavEvent.ToInbox) {
-            NavHostFragment.findNavController(this).navigate(R.id.inboxFragment, null,
+            nav.navigate(R.id.inboxFragment, null,
                     new androidx.navigation.NavOptions.Builder().setPopUpTo(R.id.splashFragment, true).build());
         } else if (event instanceof SplashNavEvent.ToLogin login) {
             Bundle args = null;
@@ -75,7 +109,7 @@ public final class SplashFragment extends Fragment {
                 args = new Bundle();
                 args.putBoolean("showSessionExpired", true);
             }
-            NavHostFragment.findNavController(this).navigate(
+            nav.navigate(
                     R.id.loginFragment,
                     args,
                     new androidx.navigation.NavOptions.Builder()

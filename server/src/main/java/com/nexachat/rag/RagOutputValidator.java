@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.fasterxml.jackson.databind.ObjectReader;
 import com.nexachat.summary.llm.LanguageCheck;
+import com.nexachat.summary.llm.LlmOutputValidator;
 import org.springframework.stereotype.Component;
 
 import java.util.LinkedHashSet;
@@ -26,7 +27,7 @@ public final class RagOutputValidator {
     private static final int MAX_ANSWER_CHARS = 2_000;
     private static final int MAX_CITATIONS = 20;
     private static final Pattern MARKDOWN_LINK = Pattern.compile("\\[([^\\]]+)]\\([^)]*\\)");
-    private static final Pattern URL = Pattern.compile("(?i)\\b(?:https?://|www\\.)[^\\s<>]+|\\b[a-z0-9.-]+\\.[a-z]{2,}(?:/[^\\s<>]*)?");
+    private static final Pattern URL = LlmOutputValidator.URL;
     private static final Pattern HTML_TAG = Pattern.compile("<[^>]*>");
     private static final Pattern MARKUP = Pattern.compile("[`*_~>#]+");
     private static final Pattern REDACTION_PLACEHOLDER = Pattern.compile(

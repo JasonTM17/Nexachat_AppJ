@@ -276,6 +276,7 @@
     <string name="location_permission_required">Cần quyền vị trí để chia sẻ vị trí của bạn</string>
     <string name="location_permission_rationale">Cần quyền vị trí để chia sẻ vị trí hiện tại của bạn.</string>
     <string name="location_unavailable">Không xác định được vị trí của bạn</string>
+    <string name="location_fetching">Đang lấy vị trí của bạn…</string>
     <string name="location_disabled">Hãy bật định vị để chia sẻ vị trí</string>
     <string name="contact_pick_error">Không đọc được liên hệ đó</string>
     <string name="contact_invalid_phone">Liên hệ này không có số điện thoại hợp lệ</string>
@@ -779,6 +780,7 @@
     <string name="action_unlink_google">Gỡ liên kết Google</string>
     <string name="google_link_password_prompt">Nhập mật khẩu để liên kết tài khoản này.</string>
     <string name="google_unlink_confirm">Gỡ liên kết tài khoản Google này? Bạn sẽ đăng nhập bằng số điện thoại và mật khẩu.</string>
+    <string name="google_unlink_passwordless_confirm">Gỡ liên kết tài khoản Google này? Bạn chưa đặt mật khẩu; nếu Google là phương thức đăng nhập duy nhất, bạn sẽ cần đặt mật khẩu trước khi gỡ.</string>
     <string name="error_google_sign_in">Không đăng nhập được bằng Google. Hãy thử lại.</string>
     <string name="error_google_unavailable">Dịch vụ Google Play không dùng được. Hãy cập nhật, hoặc đăng nhập bằng số điện thoại.</string>
     <string name="error_google_not_linked">Tài khoản Google này chưa được liên kết. Hãy đăng nhập bằng số điện thoại và mật khẩu, sau đó liên kết Google trong Hồ sơ.</string>
@@ -828,6 +830,9 @@
     <string name="translation_failed">Dịch thất bại</string>
     <string name="translation_failed_retry_cd">Dịch thất bại. Chạm để thử lại.</string>
     <string name="translation_error_consent">Để dịch, hãy bật “%1$s” trong hồ sơ của bạn.</string>
+    <string name="translation_error_opted_out">Không thể dịch khi tính năng AI đang tắt.</string>
+    <string name="translation_error_e2ee_unavailable">Không hỗ trợ dịch cho tin nhắn mã hóa đầu cuối.</string>
+    <string name="translation_error_unsupported">Tin nhắn này không hỗ trợ dịch.</string>
     <string name="translation_error_generic">Không thể dịch. Thử lại.</string>
     <string name="translation_error_offline">Không kết nối được để dịch. Kiểm tra kết nối rồi thử lại.</string>
     <string name="translation_error_timeout">Dịch mất quá nhiều thời gian. Thử lại.</string>

@@ -33,6 +33,7 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.ItemTouchHelper;
+import com.nexachat.core.common.SafeNavigation;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.chip.Chip;
@@ -91,6 +92,8 @@ public final class InboxFragment extends Fragment {
     @Nullable private String identityLoadAttemptKey;
     @Nullable private ActiveNowStripBinder activeNowStripBinder;
     @Nullable private NotesRail notesRail;
+    private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
+            new com.nexachat.core.common.ViewDialogTracker();
     @Nullable private android.view.ViewTreeObserver.OnGlobalFocusChangeListener headerFocusListener;
     @Nullable private View headerFocusRootView;
     private int lastPaginationErrorMessageId;
@@ -117,13 +120,13 @@ public final class InboxFragment extends Fragment {
         binding.inboxUserAvatar.setContentDescription(getString(R.string.profile_title));
         binding.inboxUserAvatar.setOnlineStatus(null);
         binding.inboxUserAvatar.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.profileFragment));
+                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.profileFragment));
         profileViewModel.getUiState().observe(getViewLifecycleOwner(), this::renderInboxIdentity);
         ensureSessionIdentity();
         binding.inboxContactsButton.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.contactsFragment));
+                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.contactsFragment));
         binding.inboxPublicButton.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.publicFeedFragment));
+                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.publicFeedFragment));
         streakViewModel = new ViewModelProvider(this).get(StreakViewModel.class);
         StreakMilestoneSheet.bind(this, streakViewModel);
         streakCheckIn.onAppForeground();
@@ -161,10 +164,10 @@ public final class InboxFragment extends Fragment {
             notes.refresh();
         });
         binding.inboxSearchPill.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.searchFragment));
+                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.searchFragment));
 
         binding.activeNowViewAll.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.contactsFragment));
+                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.contactsFragment));
         updateActiveNowHeaderLayout();
         activeNowStripBinder = new ActiveNowStripBinder(
                 binding.activeNowStrip,
@@ -194,7 +197,7 @@ public final class InboxFragment extends Fragment {
             else if (tag instanceof String labelId) labelViewModel.selectFilter(labelId);
         });
         binding.createGroupFab.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.searchFragment));
+                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.searchFragment));
         binding.inboxRefreshRetry.setOnClickListener(v -> {
             if (selectedLabelFilterError() != LabelUiState.Error.NONE) {
                 labelViewModel.retrySelectedFilter();
@@ -399,15 +402,15 @@ public final class InboxFragment extends Fragment {
 
     private boolean onInboxMenuItemSelected(@NonNull MenuItem item) {
         if (item.getItemId() == MENU_FEED) {
-            NavHostFragment.findNavController(this).navigate(R.id.publicFeedFragment);
+            SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.publicFeedFragment);
             return true;
         }
         if (item.getItemId() == MENU_NEW_GROUP) {
-            NavHostFragment.findNavController(this).navigate(R.id.groupCreateFragment);
+            SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.groupCreateFragment);
             return true;
         }
         if (item.getItemId() == MENU_STARRED) {
-            NavHostFragment.findNavController(this).navigate(R.id.starredMessagesFragment);
+            SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.starredMessagesFragment);
             return true;
         }
         return false;
@@ -416,7 +419,7 @@ public final class InboxFragment extends Fragment {
     private void openConversation(@NonNull String conversationId) {
         Bundle args = new Bundle();
         args.putString("conversationId", conversationId);
-        NavHostFragment.findNavController(this).navigate(R.id.chatFragment, args);
+        SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.chatFragment, args);
     }
 
     private void ensureAdapter(@Nullable String currentUserId) {
@@ -451,7 +454,7 @@ public final class InboxFragment extends Fragment {
     }
 
     private void showPreferenceActions(@NonNull ConversationSummary conversation) {
-        ConversationPreferenceMenu.showInboxActions(
+        dialogTracker.track(ConversationPreferenceMenu.showInboxActions(
                 requireContext(),
                 conversation,
                 new ConversationPreferenceMenu.Listener() {
@@ -493,7 +496,7 @@ public final class InboxFragment extends Fragment {
                     public void onMarkRead() {
                         viewModel.markConversationRead(conversation.getId());
                     }
-                }, () -> LabelDialogFragment.show(requireActivity(), conversation.getId()));
+                }, () -> LabelDialogFragment.show(requireActivity(), conversation.getId())));
     }
 
     private void render(@NonNull InboxUiState state) {
@@ -581,7 +584,7 @@ public final class InboxFragment extends Fragment {
                 if (state.getSelectedFilter() == InboxFilter.ALL) {
                     binding.emptyState.setAction(
                             R.string.inbox_new_chat,
-                            () -> NavHostFragment.findNavController(this).navigate(R.id.searchFragment));
+                            () -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.searchFragment));
                 } else {
                     binding.emptyState.clearAction();
                 }
@@ -1008,7 +1011,7 @@ public final class InboxFragment extends Fragment {
         activeNowStripBinder.bind(
                 boundInboxUser,
                 rows,
-                () -> NavHostFragment.findNavController(this).navigate(R.id.profileFragment),
+                () -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.profileFragment),
                 row -> openConversation(row.getId()),
                 fontScale);
     }
@@ -1204,6 +1207,7 @@ public final class InboxFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        dialogTracker.dismissAll();
         if (headerFocusRootView != null && headerFocusListener != null) {
             android.view.ViewTreeObserver vto = headerFocusRootView.getViewTreeObserver();
             if (vto.isAlive()) {

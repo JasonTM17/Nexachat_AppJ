@@ -279,6 +279,7 @@
     <string name="location_permission_required">Location permission is required to share your location</string>
     <string name="location_permission_rationale">Location access is needed to share your current position.</string>
     <string name="location_unavailable">Couldn\'t determine your location</string>
+    <string name="location_fetching">Getting your location…</string>
     <string name="location_disabled">Turn on location to share it</string>
     <string name="contact_pick_error">Couldn\'t read that contact</string>
     <string name="contact_invalid_phone">This contact has no valid phone number</string>
@@ -787,6 +788,7 @@
     <string name="action_unlink_google">Unlink Google</string>
     <string name="google_link_password_prompt">Enter your password to link this account.</string>
     <string name="google_unlink_confirm">Unlink this Google account? You will sign in with your phone and password.</string>
+    <string name="google_unlink_passwordless_confirm">Unlink this Google account? You have not set a password; if Google is your only sign-in method, you will be asked to set one first.</string>
     <string name="error_google_sign_in">Google sign-in failed. Try again.</string>
     <string name="error_google_unavailable">Google Play services is unavailable. Update it, or sign in with your phone number.</string>
     <string name="error_google_not_linked">This Google account is not linked. Sign in with your phone and password, then link Google in Profile.</string>
@@ -837,6 +839,9 @@
     <string name="translation_failed_retry_cd">Translation failed. Activate to retry.</string>
     <string name="translation_error_generic">Could not translate. Try again.</string>
     <string name="translation_error_consent">To translate, turn on “%1$s” in your profile.</string>
+    <string name="translation_error_opted_out">Translation is disabled while AI features are turned off.</string>
+    <string name="translation_error_e2ee_unavailable">Translation is unavailable for end-to-end encrypted messages.</string>
+    <string name="translation_error_unsupported">Translation is not supported for this message.</string>
     <string name="translation_error_offline">Could not connect to translate. Check your connection and try again.</string>
     <string name="translation_error_timeout">Translation is taking too long. Try again.</string>
     <string name="translation_error_rate_limited">Too many translations. Try again later.</string>

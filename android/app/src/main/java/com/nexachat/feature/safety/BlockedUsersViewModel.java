@@ -10,7 +10,9 @@ import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import javax.inject.Inject;
 
 /** Paged blocked-user list with unblock actions. */
@@ -61,6 +63,7 @@ public final class BlockedUsersViewModel extends ViewModel {
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<UiState> uiState =
             new MutableLiveData<>(new UiState(List.of(), false, false, null));
+    private final MutableLiveData<String> unblockedEvent = new MutableLiveData<>();
     private int listGeneration;
 
     @Inject
@@ -73,11 +76,22 @@ public final class BlockedUsersViewModel extends ViewModel {
         return uiState;
     }
 
+    @NonNull public LiveData<String> getUnblockedEvent() {
+        return unblockedEvent;
+    }
+
+    public void consumeUnblockedEvent() {
+        if (unblockedEvent.getValue() != null) {
+            unblockedEvent.setValue(null);
+        }
+    }
+
     public void loadMore() {
         UiState state = uiState.getValue();
         if (state == null || state.loading || state.nextCursor == null) {
             return;
         }
+        uiState.setValue(new UiState(state.items, true, false, state.nextCursor));
         loadPage(state.nextCursor);
     }
 
@@ -99,7 +113,7 @@ public final class BlockedUsersViewModel extends ViewModel {
         disposables.add(safetyRepository.unblockUser(userId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(() -> { }, ignored -> refresh()));
+                .subscribe(() -> unblockedEvent.setValue(userId), ignored -> refresh()));
     }
 
     public void refresh() {
@@ -135,10 +149,19 @@ public final class BlockedUsersViewModel extends ViewModel {
                     }
                     UiState state = uiState.getValue();
                     List<SafetyRepository.BlockedUser> merged = new ArrayList<>();
+                    Set<String> seen = new HashSet<>();
                     if (cursor != null && state != null) {
-                        merged.addAll(state.items);
+                        for (SafetyRepository.BlockedUser existing : state.items) {
+                            if (seen.add(existing.userId())) {
+                                merged.add(existing);
+                            }
+                        }
                     }
-                    merged.addAll(page.items());
+                    for (SafetyRepository.BlockedUser row : page.items()) {
+                        if (seen.add(row.userId())) {
+                            merged.add(row);
+                        }
+                    }
                     uiState.setValue(new UiState(merged, false, false, page.nextCursor()));
                 }, error -> {
                     if (requestGeneration != listGeneration) {

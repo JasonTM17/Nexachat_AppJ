@@ -99,7 +99,9 @@ class CallTimeoutSchedulerTest {
         RecordingScheduler executor = new RecordingScheduler();
         CallTimeoutScheduler scheduler = new CallTimeoutScheduler(service, registry, 45_000, executor);
         UUID callId = UUID.randomUUID();
-        registry.invite(callId, UUID.randomUUID(), UUID.randomUUID(), UUID.randomUUID(), START);
+        UUID callerId = UUID.randomUUID();
+        UUID calleeId = UUID.randomUUID();
+        registry.invite(callId, UUID.randomUUID(), callerId, calleeId, START);
         scheduler.onCallRinging(new CallRingingEvent(callId));
         doThrow(new IllegalStateException("database unavailable")).when(service).timeout(callId);
         clock.set(START.plusMillis(45_000));
@@ -114,7 +116,9 @@ class CallTimeoutSchedulerTest {
 
         verify(service, times(1 + CallTimeoutScheduler.MAX_PERSISTENCE_RETRIES)).timeout(callId);
         assertThat(executor.tasks).isEmpty();
-        assertThat(registry.find(callId).orElseThrow().state()).isEqualTo(CallState.RINGING);
+        assertThat(registry.find(callId)).isEmpty();
+        assertThat(registry.activeCallForUser(callerId)).isEmpty();
+        assertThat(registry.activeCallForUser(calleeId)).isEmpty();
     }
 
     private static final class MutableClock extends Clock {

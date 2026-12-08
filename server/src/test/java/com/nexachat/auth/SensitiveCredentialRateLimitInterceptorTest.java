@@ -95,11 +95,12 @@ class SensitiveCredentialRateLimitInterceptorTest {
     @SuppressWarnings("unchecked")
     void webConfigRegistersRateLimitInterceptorsForPhoneAndDeletionCodeRoutes() {
         RateLimitInterceptor rateLimitInterceptor = mock(RateLimitInterceptor.class);
+        MessageRateLimitInterceptor messageRateLimitInterceptor = mock(MessageRateLimitInterceptor.class);
         WebConfig webConfig = new WebConfig(
                 rateLimitInterceptor,
                 mock(UserSearchRateLimitInterceptor.class),
                 mock(ContactAddRateLimitInterceptor.class),
-                mock(MessageRateLimitInterceptor.class),
+                messageRateLimitInterceptor,
                 interceptor,
                 mock(SocialFeatureInterceptor.class),
                 mock(ObjectProvider.class));
@@ -115,6 +116,12 @@ class SensitiveCredentialRateLimitInterceptorTest {
         assertThat(matchesInterceptor(registry, interceptor, "DELETE", "/api/v1/users/me/phone")).isTrue();
         assertThat(matchesInterceptor(registry, interceptor, "DELETE", "/api/v1/users/me/email")).isTrue();
         assertThat(matchesInterceptor(registry, interceptor, "POST", "/api/v1/users/me/deletion-code")).isFalse();
+
+        assertThat(matchesInterceptor(registry, messageRateLimitInterceptor, "PUT", "/api/v1/notes/me")).isTrue();
+        assertThat(matchesInterceptor(registry, messageRateLimitInterceptor, "DELETE", "/api/v1/notes/" + UUID.randomUUID())).isTrue();
+        assertThat(matchesInterceptor(registry, messageRateLimitInterceptor, "PUT", "/api/v1/notes/close-friends/" + UUID.randomUUID())).isTrue();
+        assertThat(matchesInterceptor(registry, messageRateLimitInterceptor, "PUT", "/api/social/v1/notes/me")).isTrue();
+        assertThat(matchesInterceptor(registry, messageRateLimitInterceptor, "POST", "/api/v1/attachments")).isTrue();
     }
 
     private static boolean matchesInterceptor(ExposingInterceptorRegistry registry,

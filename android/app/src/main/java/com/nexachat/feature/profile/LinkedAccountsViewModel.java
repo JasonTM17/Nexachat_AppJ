@@ -1,7 +1,9 @@
 package com.nexachat.feature.profile;
 
 import android.content.Context;
+import android.os.CancellationSignal;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
@@ -15,11 +17,13 @@ import com.nexachat.core.network.dto.LinkedIdentitiesResponse;
 import com.nexachat.data.AuthRepository;
 
 import java.util.Objects;
+import java.util.concurrent.atomic.AtomicBoolean;
 import java.util.function.UnaryOperator;
 
 import javax.inject.Inject;
 
 import dagger.hilt.android.lifecycle.HiltViewModel;
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 
@@ -31,10 +35,15 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 @HiltViewModel
 public final class LinkedAccountsViewModel extends ViewModel {
 
+    public record PendingGoogleLink(@NonNull String nonce, @NonNull String password) {
+    }
+
     private final AuthRepository authRepository;
     private final GoogleSignInFlow googleSignInFlow;
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<UiState> mutableUiState;
+    private final MutableLiveData<PendingGoogleLink> linkNonceReady = new MutableLiveData<>();
+    private final AtomicBoolean pendingLinkEvent = new AtomicBoolean(false);
     private UiState currentState;
 
     @Inject
@@ -52,6 +61,69 @@ public final class LinkedAccountsViewModel extends ViewModel {
 
     public LiveData<UiState> getUiState() {
         return mutableUiState;
+    }
+
+    public LiveData<PendingGoogleLink> getLinkNonceReady() {
+        return linkNonceReady;
+    }
+
+    @Nullable
+    public PendingGoogleLink consumePendingLink() {
+        if (pendingLinkEvent.compareAndSet(true, false)) {
+            return linkNonceReady.getValue();
+        }
+        return null;
+    }
+
+    /** Fetches the link nonce without retaining any Activity reference across network I/O. */
+    public void requestLink(String password) {
+        if (currentState().isWorking() || password == null || password.isEmpty()) {
+            return;
+        }
+        update(state -> state.withLoading(true).withError(null));
+        disposables.add(googleSignInFlow.prepareLinkNonce()
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(
+                        result -> {
+                            if (result instanceof Result.Success<?> success) {
+                                pendingLinkEvent.set(true);
+                                linkNonceReady.setValue(
+                                        new PendingGoogleLink((String) success.getValue(), password));
+                            } else {
+                                update(state -> state.withLoading(false)
+                                        .withError(((Result.Failure<?>) result).getError()));
+                            }
+                        },
+                        error -> update(state -> state
+                                .withLoading(false)
+                                .withError(new ApiError.Network(error.getMessage())))));
+    }
+
+    /** Shows Credential Manager with the live Activity and links the returned ID token. */
+    public void completeLink(
+            Context activity,
+            String nonce,
+            String password,
+            @Nullable CancellationSignal cancellationSignal) {
+        if (!googleSignInFlow.isConfigured() || password == null || password.isEmpty()) {
+            update(state -> state.withLoading(false).withError(null));
+            return;
+        }
+        update(state -> state.withLoading(true).withError(null));
+        disposables.add(googleSignInFlow.completeLinkWithNonce(
+                        activity, nonce, password, cancellationSignal)
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(this::onLinkResult, error -> update(state -> state
+                        .withLoading(false)
+                        .withError(new ApiError.Network(error.getMessage())))));
+    }
+
+    public void cancelPendingLink() {
+        if (currentState().isLoading()) {
+            update(state -> state.withLoading(false).withError(null));
+        }
     }
 
     public boolean isConfigured() {

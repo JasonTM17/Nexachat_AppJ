@@ -338,8 +338,9 @@ public class InboxService {
         if (content == null) {
             return null;
         }
-        return content.length() > SNIPPET_LENGTH
-                ? content.substring(0, SNIPPET_LENGTH) + "…"
-                : content;
+        if (content.length() <= SNIPPET_LENGTH) {
+            return content;
+        }
+        return com.nexachat.common.TextTruncation.truncateUtf16Safe(content, SNIPPET_LENGTH) + "…";
     }
 }

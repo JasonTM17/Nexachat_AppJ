@@ -253,6 +253,63 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void manualTranslationPreservesPermanentRefusalCodes() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        when(repository.translate(eq("m-opted-out"), anyString())).thenReturn(
+                Single.just(Result.failure(ApiError.from(403, "AI_OPTED_OUT"))));
+        when(repository.translate(eq("m-e2ee"), anyString())).thenReturn(
+                Single.just(Result.failure(ApiError.from(400, "E2EE_AI_UNAVAILABLE"))));
+        when(repository.translate(eq("m-unsupported"), anyString())).thenReturn(
+                Single.just(Result.failure(ApiError.from(422, "TRANSLATION_UNSUPPORTED"))));
+        ChatViewModel vm = newTranslationViewModel(repository);
+
+        vm.translateMessage(message("m-opted-out", 1, false));
+        vm.translateMessage(message("m-e2ee", 2, false));
+        vm.translateMessage(message("m-unsupported", 3, false));
+
+        assertEquals("AI_OPTED_OUT", vm.getTranslations().getValue().get("m-opted-out").getErrorCode());
+        assertEquals("E2EE_AI_UNAVAILABLE", vm.getTranslations().getValue().get("m-e2ee").getErrorCode());
+        assertEquals("TRANSLATION_UNSUPPORTED",
+                vm.getTranslations().getValue().get("m-unsupported").getErrorCode());
+    }
+
+    @Test
+    public void staleGetTranslateTargetLangResponseDoesNotOverwriteNewerLoad() {
+        TranslationRepository repository = Mockito.mock(TranslationRepository.class);
+        com.nexachat.data.SettingsRepository settings =
+                Mockito.mock(com.nexachat.data.SettingsRepository.class);
+        com.nexachat.core.network.dto.TranslatePrefsDto prefs =
+                Mockito.mock(com.nexachat.core.network.dto.TranslatePrefsDto.class);
+        when(prefs.isAutoTranslate()).thenReturn(false);
+        when(prefs.getTargetLang()).thenReturn(null);
+        when(repository.getPrefs(CONVERSATION_ID))
+                .thenReturn(Single.just(new Result.Success<>(prefs)));
+        when(repository.sweepExpired(anyLong())).thenReturn(Completable.complete());
+        when(repository.cachedTranslations(any(), anyString())).thenReturn(Single.just(List.of()));
+
+        when(settings.getShowSeen())
+                .thenReturn(io.reactivex.rxjava3.core.Flowable.just(true));
+        io.reactivex.rxjava3.processors.PublishProcessor<String> first =
+                io.reactivex.rxjava3.processors.PublishProcessor.create();
+        io.reactivex.rxjava3.processors.PublishProcessor<String> second =
+                io.reactivex.rxjava3.processors.PublishProcessor.create();
+        when(settings.getTranslateTargetLang()).thenReturn(first, second);
+
+        ChatViewModel vm = new ChatViewModel(
+                new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)),
+                messageRepository, conversationRepository, attachmentRepository,
+                session, tokenStore, null, settings, null, null, repository, null);
+        viewModelStore.put("chat-" + (++viewModelCount), vm);
+
+        vm.loadTranslatePrefs();
+        vm.loadTranslatePrefs();
+        second.onNext("fr");
+        first.onNext("vi");
+
+        assertEquals("fr", vm.effectiveTargetLang());
+    }
+
+    @Test
     public void dismissedInFlightTranslationCannotReplaceTheNextRequest() {
         TranslationRepository repository = Mockito.mock(TranslationRepository.class);
         SingleSubject<Result<TranslateResponseDto>> first = SingleSubject.create();

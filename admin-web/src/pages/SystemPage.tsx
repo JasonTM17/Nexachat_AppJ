@@ -155,7 +155,7 @@ function RagStatsSection() {
         <>
           {stale && (
             <div className="form-error" role="alert">
-              {formatError(error)}
+              {t('common.stale')} · {formatError(error)}
             </div>
           )}
           <div className="rag-grid">
@@ -191,17 +191,19 @@ export default function SystemPage() {
   const [health, setHealth] = useState<SystemHealth | null>(null);
   const [failed, setFailed] = useState(false);
   const [error, setError] = useState<unknown>(null);
+  const [refreshing, setRefreshing] = useState(false);
   // Consecutive poll failures drive the retry cadence (BACKOFF_MS).
   const failuresRef = useRef(0);
   const seqRef = useRef(0);
 
   const load = useCallback(() => {
     const seq = ++seqRef.current;
-    setFailed(false);
+    setRefreshing(true);
     return api<SystemHealth>('/api/v1/admin/system/health')
       .then((h) => {
         if (seq !== seqRef.current) return;
         failuresRef.current = 0;
+        setFailed(false);
         setHealth(h);
         setError(null);
       })
@@ -210,6 +212,9 @@ export default function SystemPage() {
         failuresRef.current += 1;
         setError(err);
         setFailed(true);
+      })
+      .finally(() => {
+        if (seq === seqRef.current) setRefreshing(false);
       });
   }, []);
 
@@ -253,10 +258,15 @@ export default function SystemPage() {
 
   return (
     <>
+      <div className="refresh-row">
+        <button className="btn ghost sm" onClick={() => void load()} disabled={refreshing}>
+          {t('common.refresh')}
+        </button>
+      </div>
       {failed && (
         <div className="form-error" role="alert">
           {formatError(error)} {t('system.stale', { time: fmtTime(health.checkedAt) })}{' '}
-          <button className="btn ghost sm" onClick={load}>
+          <button className="btn ghost sm" onClick={() => void load()} disabled={refreshing}>
             {t('common.retry')}
           </button>
         </div>

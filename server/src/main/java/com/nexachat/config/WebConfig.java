@@ -61,7 +61,8 @@ public class WebConfig implements WebMvcConfigurer {
         registry.addInterceptor(contactAddRateLimitInterceptor)
                 .addPathPatterns("/api/v1/contacts");
         registry.addInterceptor(messageRateLimitInterceptor)
-                .addPathPatterns("/api/v1/conversations/**", "/api/v1/notes/*/reply", "/api/social/v1/notes/*/reply");
+                .addPathPatterns("/api/v1/conversations/**", "/api/v1/notes/**", "/api/social/v1/notes/**",
+                        "/api/v1/attachments");
         registry.addInterceptor(sensitiveCredentialRateLimitInterceptor)
                 .addPathPatterns("/api/v1/auth/password", "/api/v1/users/me",
                         "/api/v1/users/me/phone", "/api/v1/users/me/email");

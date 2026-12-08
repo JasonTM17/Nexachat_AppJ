@@ -68,30 +68,100 @@ public class TranslationCacheRepository {
     public boolean save(UUID messageId, long changeVersion, String targetLang,
                         String scopeHash, CacheEntry entry, Instant expiresAt,
                         int maxLangsPerMessage) {
-        int saved = jdbcTemplate.update("""
-                WITH source_message AS MATERIALIZED (
-                    SELECT id, change_version, expires_at
-                    FROM messages
-                    WHERE id = ? AND change_version = ? AND deleted_at IS NULL
-                    FOR NO KEY UPDATE
-                )
-                INSERT INTO message_translations
-                    (message_id, change_version, target_lang, glossary_hash,
-                     source_lang, translated_text, model, provider, expires_at)
-                SELECT id, change_version, ?, ?, ?, ?, ?, ?, ?
-                FROM source_message
-                WHERE expires_at IS NULL OR expires_at > clock_timestamp()
-                ON CONFLICT (message_id, change_version, target_lang, glossary_hash)
-                DO UPDATE SET translated_text = EXCLUDED.translated_text,
-                              source_lang = EXCLUDED.source_lang,
-                              model = EXCLUDED.model,
-                              provider = EXCLUDED.provider,
-                              created_at = now(),
-                              expires_at = EXCLUDED.expires_at
-                """,
-                messageId, changeVersion, targetLang, scopeHash,
-                entry.sourceLang(), entry.translatedText(), entry.model(), entry.provider(),
-                OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC));
+        return saveInternal(messageId, changeVersion, targetLang, scopeHash,
+                entry, expiresAt, maxLangsPerMessage, null, 0L);
+    }
+
+    /** Atomic cache save gated on message, conversation, opt-out, and viewer consent epoch. */
+    @Transactional
+    public boolean save(UUID messageId, long changeVersion, String targetLang,
+                        String scopeHash, CacheEntry entry, Instant expiresAt,
+                        int maxLangsPerMessage, UUID viewerId, long consentEpoch) {
+        return saveInternal(messageId, changeVersion, targetLang, scopeHash,
+                entry, expiresAt, maxLangsPerMessage, viewerId, consentEpoch);
+    }
+
+    private boolean saveInternal(UUID messageId, long changeVersion, String targetLang,
+                                 String scopeHash, CacheEntry entry, Instant expiresAt,
+                                 int maxLangsPerMessage, UUID viewerId, long consentEpoch) {
+        OffsetDateTime expiry = OffsetDateTime.ofInstant(expiresAt, ZoneOffset.UTC);
+        int saved;
+        if (viewerId != null) {
+            saved = jdbcTemplate.update("""
+                    WITH source_message AS MATERIALIZED (
+                        SELECT m.id, m.change_version, m.expires_at
+                        FROM messages m
+                        JOIN conversations c ON c.id = m.conversation_id
+                        JOIN users u ON u.id = ?
+                        WHERE m.id = ?
+                          AND m.change_version = ?
+                          AND m.deleted_at IS NULL
+                          AND NOT m.peer_suppressed
+                          AND m.encryption IS NULL
+                          AND NOT c.e2ee_enabled
+                          AND u.ai_summary_consent = TRUE
+                          AND u.ai_summary_consent_epoch = ?
+                          AND NOT EXISTS (
+                              SELECT 1 FROM conversation_ai_opt_outs o
+                              WHERE o.conversation_id = m.conversation_id
+                                AND o.user_id = m.sender_id
+                          )
+                        FOR NO KEY UPDATE OF m
+                    )
+                    INSERT INTO message_translations
+                        (message_id, change_version, target_lang, glossary_hash,
+                         source_lang, translated_text, model, provider, expires_at)
+                    SELECT id, change_version, ?, ?, ?, ?, ?, ?, ?
+                    FROM source_message
+                    WHERE expires_at IS NULL OR expires_at > clock_timestamp()
+                    ON CONFLICT (message_id, change_version, target_lang, glossary_hash)
+                    DO UPDATE SET translated_text = EXCLUDED.translated_text,
+                                  source_lang = EXCLUDED.source_lang,
+                                  model = EXCLUDED.model,
+                                  provider = EXCLUDED.provider,
+                                  created_at = now(),
+                                  expires_at = EXCLUDED.expires_at
+                    """,
+                    viewerId, messageId, changeVersion, consentEpoch,
+                    targetLang, scopeHash, entry.sourceLang(), entry.translatedText(),
+                    entry.model(), entry.provider(), expiry);
+        } else {
+            saved = jdbcTemplate.update("""
+                    WITH source_message AS MATERIALIZED (
+                        SELECT m.id, m.change_version, m.expires_at
+                        FROM messages m
+                        JOIN conversations c ON c.id = m.conversation_id
+                        WHERE m.id = ?
+                          AND m.change_version = ?
+                          AND m.deleted_at IS NULL
+                          AND NOT m.peer_suppressed
+                          AND m.encryption IS NULL
+                          AND NOT c.e2ee_enabled
+                          AND NOT EXISTS (
+                              SELECT 1 FROM conversation_ai_opt_outs o
+                              WHERE o.conversation_id = m.conversation_id
+                                AND o.user_id = m.sender_id
+                          )
+                        FOR NO KEY UPDATE OF m
+                    )
+                    INSERT INTO message_translations
+                        (message_id, change_version, target_lang, glossary_hash,
+                         source_lang, translated_text, model, provider, expires_at)
+                    SELECT id, change_version, ?, ?, ?, ?, ?, ?, ?
+                    FROM source_message
+                    WHERE expires_at IS NULL OR expires_at > clock_timestamp()
+                    ON CONFLICT (message_id, change_version, target_lang, glossary_hash)
+                    DO UPDATE SET translated_text = EXCLUDED.translated_text,
+                                  source_lang = EXCLUDED.source_lang,
+                                  model = EXCLUDED.model,
+                                  provider = EXCLUDED.provider,
+                                  created_at = now(),
+                                  expires_at = EXCLUDED.expires_at
+                    """,
+                    messageId, changeVersion, targetLang, scopeHash,
+                    entry.sourceLang(), entry.translatedText(), entry.model(), entry.provider(),
+                    expiry);
+        }
         if (saved == 0) {
             return false;
         }

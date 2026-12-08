@@ -19,6 +19,7 @@ export function ReportVideoPreview({ reportId }: { reportId: string }) {
   const pending = useRef<AbortController | null>(null);
   const objectUrl = useRef<string | null>(null);
   const loadBtnRef = useRef<HTMLButtonElement>(null);
+  const closeBtnRef = useRef<HTMLButtonElement>(null);
   const restoreFocusRef = useRef(false);
 
   useEffect(
@@ -37,7 +38,9 @@ export function ReportVideoPreview({ reportId }: { reportId: string }) {
   );
 
   useEffect(() => {
-    if (!url && restoreFocusRef.current) {
+    if (url) {
+      closeBtnRef.current?.focus();
+    } else if (restoreFocusRef.current) {
       restoreFocusRef.current = false;
       loadBtnRef.current?.focus();
     }
@@ -105,7 +108,12 @@ export function ReportVideoPreview({ reportId }: { reportId: string }) {
             setFailed(true);
           }}
         />
-        <button type="button" className="btn ghost sm" onClick={handleCloseClick}>
+        <button
+          ref={closeBtnRef}
+          type="button"
+          className="btn ghost sm"
+          onClick={handleCloseClick}
+        >
           {t('feed.video.close')}
         </button>
       </span>

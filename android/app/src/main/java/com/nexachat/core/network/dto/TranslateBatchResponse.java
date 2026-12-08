@@ -27,6 +27,12 @@ public final class TranslateBatchResponse {
 
     private List<Item> results;
 
+    public TranslateBatchResponse() {}
+
+    public TranslateBatchResponse(@Nullable List<Item> results) {
+        this.results = results;
+    }
+
     @Nullable public List<Item> getResults() {
         return results;
     }

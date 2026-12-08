@@ -270,4 +270,17 @@ class UserServiceTest {
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
     }
+
+    @Test
+    void search_phoneSelf_returnsEmptyList() {
+        UUID callerId = UUID.randomUUID();
+        User self = userWithId("Me");
+        ReflectionTestUtils.setField(self, "id", callerId);
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(self));
+
+        List<UserResponse> results = userService.search(callerId, "0912345678", null, null);
+
+        assertThat(results).isEmpty();
+    }
 }

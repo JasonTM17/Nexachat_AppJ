@@ -85,9 +85,8 @@ describe('FeedPage', () => {
     expect(apiMock).toHaveBeenCalledWith('/api/v1/admin/feed/reports?status=OPEN&page=0&size=25&content=ALL');
     expect(container.querySelector('.table-wrap.feed-table')).not.toBeNull();
     expect(container.querySelector('tbody td.col-time')).not.toBeNull();
-    // The reason shows in its column and repeats in the mobile-only meta
-    // block (CSS keeps one visible per viewport).
-    expect(screen.getAllByText('SPAM')).toHaveLength(2);
+    // Reason renders once without duplicate mobile-only meta block (WD-11).
+    expect(screen.getAllByText('SPAM')).toHaveLength(1);
     expect(screen.getByRole('button', { name: 'Hide' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Dismiss' })).toBeInTheDocument();
     expect(screen.getByRole('button', { name: 'Mark reviewed' })).toBeInTheDocument();
@@ -526,5 +525,17 @@ describe('FeedPage', () => {
     expect(within(videoRow).getByRole('button', { name: 'Load reported video' })).toBeInTheDocument();
     expect(within(deletedRow).queryByRole('button', { name: 'Load reported video' })).toBeNull();
     expect(within(textRow).queryByRole('button', { name: 'Load reported video' })).toBeNull();
+  });
+
+  it('renders status and metadata once without mobile duplicate blocks (WD-11)', async () => {
+    apiMock.mockResolvedValue(page([report()]));
+    const { container } = renderPage();
+    const row = (await screen.findByText('Mai')).closest('tr') as HTMLElement;
+
+    expect(container.querySelector('.feed-mobile-state')).toBeNull();
+    expect(container.querySelector('.feed-mobile-meta')).toBeNull();
+    expect(within(row).getAllByText('Mai')).toHaveLength(1);
+    expect(within(row).getAllByText('SPAM')).toHaveLength(1);
+    expect(within(row).getAllByText('Visible')).toHaveLength(1);
   });
 });

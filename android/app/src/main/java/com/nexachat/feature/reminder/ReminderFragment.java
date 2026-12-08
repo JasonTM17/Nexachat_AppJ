@@ -66,6 +66,9 @@ public final class ReminderFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (binding != null) {
+            binding.reminderList.setAdapter(null);
+        }
         binding = null;
         adapter = null;
         super.onDestroyView();

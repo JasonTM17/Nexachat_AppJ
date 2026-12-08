@@ -136,6 +136,9 @@ public final class ChatViewModel extends ViewModel {
             new MutableLiveData<>(new TranslatePrefsState());
     /** Account-level default resolved from user settings; null until loaded. */
     @Nullable private String accountTargetLang;
+    private final io.reactivex.rxjava3.disposables.SerialDisposable accountTargetLangSubscription =
+            new io.reactivex.rxjava3.disposables.SerialDisposable();
+    private long accountTargetLangGeneration;
     /** Messages already submitted to auto-translate this session. */
     private final java.util.Set<String> autoTranslateRequested = new java.util.HashSet<>();
     private int translationGeneration;
@@ -839,12 +842,31 @@ public final class ChatViewModel extends ViewModel {
                         error -> translatePrefsState.setValue(currentTranslatePrefsState()
                                 .withLoading(false).withError(toApiError(error)))));
         if (settingsRepository != null) {
-            disposables.add(settingsRepository.getTranslateTargetLang()
-                    .subscribeOn(Schedulers.io())
-                    .observeOn(AndroidSchedulers.mainThread())
-                    .subscribe(lang -> {
-                        accountTargetLang = lang == null || lang.isBlank() ? null : lang;
-                    }, ignored -> { }));
+            io.reactivex.rxjava3.core.Flowable<String> prefStream =
+                    settingsRepository.getTranslateTargetLang();
+            if (prefStream != null) {
+                String expectedConversationId = conversationId;
+                long token = ++accountTargetLangGeneration;
+                accountTargetLangSubscription.set(prefStream
+                        .subscribeOn(Schedulers.io())
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .subscribe(lang -> {
+                            if (token != accountTargetLangGeneration
+                                    || !expectedConversationId.equals(conversationId)) {
+                                return;
+                            }
+                            String normalized = lang == null || lang.isBlank() ? null : lang;
+                            if (!java.util.Objects.equals(accountTargetLang, normalized)) {
+                                accountTargetLang = normalized;
+                                if (currentTranslatePrefsState().getTargetLang() == null) {
+                                    translationGeneration++;
+                                    translationStates.setValue(java.util.Map.of());
+                                    autoTranslateRequested.clear();
+                                    seedCachedTranslations();
+                                }
+                            }
+                        }, ignored -> { }));
+            }
         }
     }
 
@@ -1193,8 +1215,14 @@ public final class ChatViewModel extends ViewModel {
         if (error instanceof ApiError.RateLimited) return "RATE_LIMITED";
         if (error instanceof ApiError.Network) return "NETWORK";
         if (error instanceof ApiError.Timeout) return "TIMEOUT";
-        if (error instanceof ApiError.Unknown response && "AI_CONSENT_REQUIRED".equals(response.getCode())) {
-            return response.getCode();
+        if (error instanceof ApiError.Unknown response) {
+            String code = response.getCode();
+            if ("AI_CONSENT_REQUIRED".equals(code)
+                    || "AI_OPTED_OUT".equals(code)
+                    || "E2EE_AI_UNAVAILABLE".equals(code)
+                    || "TRANSLATION_UNSUPPORTED".equals(code)) {
+                return code;
+            }
         }
         return "UNAVAILABLE";
     }
@@ -2380,6 +2408,7 @@ public final class ChatViewModel extends ViewModel {
         // before it terminates, so the final flush still reaches Room.
         draftWrites.onComplete();
         disposables.clear();
+        accountTargetLangSubscription.dispose();
         uploadDisposables.clear();
         attachmentSelections.clear();
         clearTypingIndicator();
@@ -2562,6 +2591,7 @@ public final class ChatViewModel extends ViewModel {
         private final String input;
         private final boolean peerTyping;
         @Nullable private final String peerName;
+        @Nullable private final String peerAvatar;
         private final boolean group;
         private final boolean canPin;
         private final boolean connected;
@@ -2596,7 +2626,7 @@ public final class ChatViewModel extends ViewModel {
         }
 
         private UiState(String input) {
-            this(true, List.of(), List.of(), input, false, null, false, true, true,
+            this(true, List.of(), List.of(), input, false, null, null, false, true, true,
                     false, null, List.of(), null, List.of(), 0L, 0L, null, null, true, false,
                     false, false, KeysetTrust.NONE, false, 0);
         }
@@ -2608,6 +2638,7 @@ public final class ChatViewModel extends ViewModel {
                 String input,
                 boolean peerTyping,
                 @Nullable String peerName,
+                @Nullable String peerAvatar,
                 boolean group,
                 boolean canPin,
                 boolean connected,
@@ -2638,6 +2669,7 @@ public final class ChatViewModel extends ViewModel {
             this.input = Objects.requireNonNull(input, "input");
             this.peerTyping = peerTyping;
             this.peerName = peerName;
+            this.peerAvatar = peerAvatar;
             this.group = group;
             this.canPin = canPin;
             this.connected = connected;
@@ -2662,6 +2694,7 @@ public final class ChatViewModel extends ViewModel {
         public boolean isPeerTyping() { return peerTyping; }
         public boolean getPeerTyping() { return peerTyping; }
         @Nullable public String getPeerName() { return peerName; }
+        @Nullable public String getPeerAvatar() { return peerAvatar; }
         public boolean isGroup() { return group; }
         public boolean getIsGroup() { return group; }
         public boolean isCanPin() { return canPin; }
@@ -2751,7 +2784,7 @@ public final class ChatViewModel extends ViewModel {
                     && hasAcknowledgedMessage(nextMessages, chatError.getClientMessageId())) {
                 nextError = null;
             }
-            return copy(loading, nextMessages, pending, input, peerTyping, peerName, group,
+            return copy(loading, nextMessages, pending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, nextError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
@@ -2771,6 +2804,7 @@ public final class ChatViewModel extends ViewModel {
             String displayName = conversation.getDisplayName();
             return clearingPauseErrorOnRepermit(copy(loading, messages, sending, input, peerTyping,
                     displayName == null || displayName.isBlank() ? null : displayName,
+                    blankToNull(conversation.getDisplayAvatar()),
                     conversation.isGroup(),
                     !conversation.isGroup() || "ADMIN".equals(conversation.getMyRole()),
                     connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
@@ -2786,35 +2820,35 @@ public final class ChatViewModel extends ViewModel {
         }
 
         private UiState withInput(String nextInput) {
-            return copy(loading, messages, sending, nextInput, peerTyping, peerName, group,
+            return copy(loading, messages, sending, nextInput, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
         }
 
         private UiState withPeerTyping(boolean nextPeerTyping) {
-            return copy(loading, messages, sending, input, nextPeerTyping, peerName, group,
+            return copy(loading, messages, sending, input, nextPeerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
         }
 
         private UiState withConnected(boolean nextConnected) {
-            return copy(loading, messages, sending, input, peerTyping, peerName, group,
+            return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, nextConnected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
         }
 
         private UiState withHasMore(boolean nextHasMore) {
-            return copy(loading, messages, sending, input, peerTyping, peerName, group,
+            return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, nextHasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
         }
 
         private UiState withLoading(boolean nextLoading) {
-            return copy(nextLoading, messages, sending, input, peerTyping, peerName, group,
+            return copy(nextLoading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
@@ -2841,7 +2875,7 @@ public final class ChatViewModel extends ViewModel {
         }
 
         private UiState withChatError(@Nullable ChatError nextChatError) {
-            return copy(loading, messages, sending, input, peerTyping, peerName, group,
+            return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, nextChatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
@@ -2860,28 +2894,28 @@ public final class ChatViewModel extends ViewModel {
         }
 
         private UiState withPendingAttachments(List<PendingAttachment> pending) {
-            return copy(loading, messages, sending, input, peerTyping, peerName, group,
+            return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pending, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
         }
 
         private UiState withReplyTarget(@Nullable ReplyTarget target) {
-            return copy(loading, messages, sending, input, peerTyping, peerName, group,
+            return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, target, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
         }
 
         private UiState withPins(List<ChatMessage> nextPins) {
-            return copy(loading, messages, sending, input, peerTyping, peerName, group,
+            return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, nextPins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
         }
 
         private UiState withShowSeen(boolean nextShowSeen) {
-            return copy(loading, messages, sending, input, peerTyping, peerName, group,
+            return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     nextShowSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
@@ -2890,7 +2924,7 @@ public final class ChatViewModel extends ViewModel {
         private UiState withKeysetVerdict(@NonNull KeysetTrust next,
                 boolean nextInvalidMarked) {
             return clearingPauseErrorOnRepermit(copy(loading, messages, sending, input,
-                    peerTyping, peerName, group,
+                    peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, next,
@@ -2919,6 +2953,7 @@ public final class ChatViewModel extends ViewModel {
                 String input,
                 boolean peerTyping,
                 @Nullable String peerName,
+                @Nullable String peerAvatar,
                 boolean group,
                 boolean canPin,
                 boolean connected,
@@ -2938,7 +2973,7 @@ public final class ChatViewModel extends ViewModel {
                 @NonNull KeysetTrust keysetTrust,
                 boolean keysetInvalidMarked,
                 int disappearingSeconds) {
-            return new UiState(loading, messages, sending, input, peerTyping, peerName, group,
+            return new UiState(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust,

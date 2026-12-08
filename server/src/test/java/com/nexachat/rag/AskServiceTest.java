@@ -2404,6 +2404,32 @@ class AskServiceTest {
         verify(llmAnswerService).answerDetailed(any(), any(), any(), any(), any(), any(), eq(List.of()), any());
     }
 
+    @Test
+    void lateJoinedMemberDoesNotPopulateSharedAskCache() {
+        properties.getRetrieval().setExtractiveThreshold(1.01);
+        String question = "Summarize everything discussed about the Sunday maintenance schedule.";
+        addMessage(conversationId, senderId, 1, "Pre-admission message.");
+        RagMessage visible = addMessage(conversationId, senderId, 2,
+                "The Sunday maintenance schedule starts at 03:00.");
+        RagRetrievalService spyRetrieval = org.mockito.Mockito.spy(retrieval);
+        when(spyRetrieval.hasContentBeforeAdmission(eq(conversationId), any())).thenReturn(true);
+        AskService gatedService = new AskService(
+                rateLimiter, conversationRepository, memberRepository, consentRepository,
+                embeddings, spyRetrieval, questionCache, llmAnswerService, properties, stats,
+                Clock.systemUTC());
+        setConsent(true);
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(new RagLlmAnswer(
+                        "The Sunday maintenance starts at 03:00.", List.of(visible.id()), "m"), false));
+
+        AskResponse response = gatedService.ask(conversationId, userId,
+                new AskRequest(question, SummaryLanguage.EN));
+
+        assertThat(response.answer()).contains("03:00");
+        verify(questionCache, never()).saveIfConsentSnapshotMatches(
+                any(), any(), any(), any(), any(), any(), any());
+    }
+
     private RagMessage addMessage(UUID conversationId, UUID senderId, long seq, String content) {
         return addNamedMessage(conversationId, senderId, seq, "User", content);
     }

@@ -90,4 +90,29 @@ describe('ConfirmDialog focus', () => {
     expect(textarea).not.toHaveFocus();
     expect(dialog).toHaveFocus();
   });
+
+  it('wraps Shift+Tab from the dialog container to the last focusable button', async () => {
+    const user = userEvent.setup();
+    const rectsSpy = vi
+      .spyOn(HTMLElement.prototype, 'getClientRects')
+      .mockReturnValue([{}] as unknown as DOMRectList);
+    try {
+      render(
+        <I18nProvider>
+          <ConfirmDialog
+            title="Delete rule"
+            requireReason={false}
+            onConfirm={vi.fn()}
+            onCancel={vi.fn()}
+          />
+        </I18nProvider>,
+      );
+      const dialog = screen.getByRole('alertdialog', { name: 'Delete rule' });
+      expect(dialog).toHaveFocus();
+      await user.tab({ shift: true });
+      expect(screen.getByRole('button', { name: 'Confirm' })).toHaveFocus();
+    } finally {
+      rectsSpy.mockRestore();
+    }
+  });
 });

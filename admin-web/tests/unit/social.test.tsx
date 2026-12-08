@@ -587,4 +587,35 @@ describe('SocialPage', () => {
     expect(within(viGroup).getByText('Exceeds the 500-character limit')).toBeInTheDocument();
     expect(saveDraftBtn).toBeDisabled();
   });
+
+  it('disables Refresh while settingsBusy mutation is in flight (WD-19)', async () => {
+    const user = userEvent.setup();
+    let resolvePut!: (value: unknown) => void;
+    apiMock.mockImplementation((path: string, opts?: { method?: string }) => {
+      if (path === '/api/v1/admin/me') {
+        return Promise.resolve({ userId: 'staff-1', role: 'ADMIN', displayName: 'Staff QA' });
+      }
+      if (path === '/api/v1/admin/social/settings' && (!opts?.method || opts.method === 'GET')) {
+        return Promise.resolve(socialState({ draft: announcement() }));
+      }
+      if (path === '/api/v1/admin/social/settings/announcement/draft' && opts?.method === 'PUT') {
+        return new Promise((resolve) => {
+          resolvePut = resolve;
+        });
+      }
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    const refreshBtn = await screen.findByRole('button', { name: 'Refresh' });
+    const viGroup = screen.getByRole('group', { name: 'Tiếng Việt' });
+    const viTitle = viGroup.querySelector('input') as HTMLInputElement;
+    fireEvent.change(viTitle, { target: { value: 'Updated VI' } });
+    await user.click(screen.getByRole('button', { name: 'Save draft' }));
+
+    expect(refreshBtn).toBeDisabled();
+
+    resolvePut(socialState({ revision: 2, draft: announcement({ titleVi: 'Updated VI' }) }));
+    await waitFor(() => expect(refreshBtn).toBeEnabled());
+  });
 });

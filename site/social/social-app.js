@@ -700,7 +700,7 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
   }
   if (config) {
     surfaceState = config.webEnabled ? 'enabled' : 'disabled';
-  } else {
+  } else if (!(account && surfaceState === 'enabled')) {
     surfaceState = 'unavailable';
   }
   applySurfaceState();
@@ -1324,6 +1324,9 @@ function clearSocialState() {
   editingPosts = new Map();
   editingComments = new Map();
   openReactionPickers = new Set();
+  if (typeof cancelPendingConfirmDialog === 'function') {
+    cancelPendingConfirmDialog();
+  }
   postDraft = { id: env.crypto.randomUUID(), submittedBody: null, file: null };
   revokeAllObjectUrls();
   clearMediaSelection();
@@ -1845,12 +1848,22 @@ function syncPostActions(actions, article, post) {
     pickerBtn.type = 'button';
     pickerBtn.dataset.action = 'reaction-picker';
     pickerBtn.addEventListener('click', () => {
-      if (openReactionPickers.has(article._post.id)) {
+      const opening = !openReactionPickers.has(article._post.id);
+      const tray = article.querySelector('.reaction-picker-tray');
+      const active = env.document?.activeElement;
+      const trayHadFocus = Boolean(active && tray && (active === tray || tray.contains?.(active)));
+      if (!opening) {
         openReactionPickers.delete(article._post.id);
       } else {
+        openReactionPickers.clear();
         openReactionPickers.add(article._post.id);
       }
       syncPostCard(article, article._post);
+      if (opening && active === pickerBtn) {
+        article.querySelector('.reaction-emoji-option')?.focus?.();
+      } else if (!opening && trayHadFocus) {
+        pickerBtn.focus?.();
+      }
     });
 
     reactionBar = el('span', 'reaction-pills-group');
@@ -1962,6 +1975,22 @@ function syncReactionPickerTray(tray, article, post) {
     return;
   }
   const reactionsByEmoji = new Map((post.reactions || []).map((r) => [r.emoji, r]));
+  if (!tray.dataset.escBound) {
+    tray.dataset.escBound = '1';
+    tray.addEventListener('keydown', (event) => {
+      if (event.key !== 'Escape') return;
+      event.preventDefault();
+      const curPost = article._post || post;
+      openReactionPickers.delete(curPost.id);
+      tray.hidden = true;
+      const pickerBtn = article.querySelector('[data-action="reaction-picker"]');
+      if (pickerBtn) {
+        pickerBtn.setAttribute('aria-expanded', 'false');
+        pickerBtn.classList.remove('active');
+        pickerBtn.focus?.();
+      }
+    });
+  }
   if (tray.children.length !== REACTION_EMOJIS.length) {
     tray.replaceChildren();
     for (const emoji of REACTION_EMOJIS) {
@@ -1970,14 +1999,19 @@ function syncReactionPickerTray(tray, article, post) {
       btn.dataset.emoji = emoji;
       btn.addEventListener('click', () => {
         const curPost = article._post || post;
+        const active = env.document?.activeElement;
+        const trayHadFocus = Boolean(active && (active === btn || tray.contains?.(active)));
         openReactionPickers.delete(curPost.id);
         tray.hidden = true;
         const pickerBtn = article.querySelector('[data-action="reaction-picker"]');
         if (pickerBtn) {
           pickerBtn.setAttribute('aria-expanded', 'false');
           pickerBtn.classList.remove('active');
+          if (trayHadFocus) {
+            pickerBtn.focus?.();
+          }
         }
-        void toggleReaction(curPost, emoji, btn);
+        void toggleReaction(curPost, emoji, null);
       });
       tray.append(btn);
     }
@@ -1986,6 +2020,7 @@ function syncReactionPickerTray(tray, article, post) {
     const emoji = btn.dataset.emoji;
     const summary = reactionsByEmoji.get(emoji);
     const mine = Boolean(summary && summary.mine);
+    btn.disabled = false;
     btn.classList.toggle('active', mine);
     btn.setAttribute('aria-pressed', String(mine));
     btn.setAttribute('aria-label', t('reactWith', { emoji }));
@@ -2249,11 +2284,63 @@ async function toggleReaction(post, emoji, button) {
   }
 }
 
+let cancelPendingConfirmDialog = null;
+
+function confirmAction(message) {
+  const dlg = env.document?.getElementById?.('confirm-dialog');
+  const msgEl = env.document?.getElementById?.('confirm-dialog-message');
+  const okBtn = env.document?.getElementById?.('confirm-dialog-ok');
+  const cancelBtn = env.document?.getElementById?.('confirm-dialog-cancel');
+  if (!dlg || typeof dlg.showModal !== 'function' || !msgEl || !okBtn || !cancelBtn) {
+    return env.window.confirm(message);
+  }
+  if (typeof cancelPendingConfirmDialog === 'function') {
+    cancelPendingConfirmDialog();
+  }
+  const returnFocus = env.document?.activeElement || null;
+  msgEl.textContent = message;
+  return new Promise((resolve) => {
+    let done = false;
+    const finish = (result) => {
+      if (done) return;
+      done = true;
+      if (cancelPendingConfirmDialog === onCancel) {
+        cancelPendingConfirmDialog = null;
+      }
+      okBtn.removeEventListener?.('click', onOk);
+      cancelBtn.removeEventListener?.('click', onCancel);
+      dlg.removeEventListener?.('cancel', onCancel);
+      dlg.removeEventListener?.('close', onCancel);
+      if (dlg.open) dlg.close();
+      if (!result && returnFocus && returnFocus.isConnected) {
+        returnFocus.focus?.();
+      }
+      resolve(result);
+    };
+    const onOk = () => finish(true);
+    const onCancel = () => finish(false);
+    cancelPendingConfirmDialog = onCancel;
+    okBtn.addEventListener('click', onOk);
+    cancelBtn.addEventListener('click', onCancel);
+    dlg.addEventListener('cancel', onCancel);
+    dlg.addEventListener('close', onCancel);
+    if (dlg.open) {
+      finish(false);
+      return;
+    }
+    dlg.showModal();
+  });
+}
+
 async function deletePost(post, button) {
-  if (!env.window.confirm(t('confirmDeletePost'))) {
+  const epoch = uiEpoch;
+  const confirmed = confirmAction(t('confirmDeletePost'));
+  if (confirmed && typeof confirmed.then === 'function' ? !(await confirmed) : !confirmed) {
     return;
   }
-  const epoch = uiEpoch;
+  if (epoch !== uiEpoch || !account) {
+    return;
+  }
   button.disabled = true;
   try {
     await client.request(`/posts/${encodeURIComponent(post.id)}`, { method: 'DELETE' });
@@ -2778,10 +2865,14 @@ async function submitComment(post, input, button) {
 }
 
 async function deleteComment(post, comment, button) {
-  if (!env.window.confirm(t('confirmDeleteComment'))) {
+  const epoch = uiEpoch;
+  const confirmed = confirmAction(t('confirmDeleteComment'));
+  if (confirmed && typeof confirmed.then === 'function' ? !(await confirmed) : !confirmed) {
     return;
   }
-  const epoch = uiEpoch;
+  if (epoch !== uiEpoch || !account) {
+    return;
+  }
   const state = commentState(post.id);
   const previousCount = { snapshot: state.count, value: post.commentCount };
   button.disabled = true;
@@ -3522,6 +3613,9 @@ export function initSocialApp(overrides = {}) {
   editingPosts = new Map();
   editingComments = new Map();
   openReactionPickers = new Set();
+  if (typeof cancelPendingConfirmDialog === 'function') {
+    cancelPendingConfirmDialog();
+  }
   resetImageObserver();
   imageCache = new Map();
   videoCache = new Map();
@@ -3556,6 +3650,18 @@ export function initSocialApp(overrides = {}) {
   }
   if (env.document && typeof env.document.addEventListener === 'function') {
     env.document.addEventListener('click', (event) => {
+      if (openReactionPickers.size > 0
+          && !event.target?.closest?.('.reaction-picker-tray')
+          && !event.target?.closest?.('[data-action="reaction-picker"]')) {
+        const closedIds = [...openReactionPickers];
+        openReactionPickers.clear();
+        for (const postId of closedIds) {
+          const card = findCardForPost(postId);
+          if (card) {
+            syncPostCard(card, card._post);
+          }
+        }
+      }
       if (!els.settingsDisclosure || !els.settingsDisclosure.open) {
         return;
       }
@@ -3591,6 +3697,9 @@ export function initSocialApp(overrides = {}) {
       if (next !== lang) {
         lang = next;
         applyLanguage();
+      }
+      if (account && activeWorkspaceView === 'chat' && nextHash !== '#chat') {
+        socialChat?.setActiveView('feed');
       }
     });
     env.window.addEventListener('pagehide', () => {
@@ -3716,7 +3825,7 @@ export function initSocialApp(overrides = {}) {
   env.document.addEventListener('visibilitychange', () => {
     if (env.document.hidden) {
       notesPanel.setForeground(false);
-      shortVideos.clear();
+      shortVideos.pause();
       socialChat?.setForeground(false);
     } else {
       void bootstrapConfig().then(() => {

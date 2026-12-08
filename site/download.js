@@ -205,11 +205,16 @@
     win: (findDesktopAsset('-win-x64.exe') || findDesktopAsset('.exe'))?.browser_download_url,
     linux: (findDesktopAsset('-linux-x64.AppImage') || findDesktopAsset('.AppImage'))?.browser_download_url,
   };
+  let hasAnyDesktop = false;
   for (const link of document.querySelectorAll?.('[data-desktop-link]') || []) {
     const matched = desktopUrls[link.dataset?.desktopLink];
     if (matched) {
       link.href = matched;
       link.hidden = false;
+      hasAnyDesktop = true;
     }
+  }
+  for (const fb of document.querySelectorAll?.('[data-desktop-fallback]') || []) {
+    fb.hidden = hasAnyDesktop;
   }
 })();

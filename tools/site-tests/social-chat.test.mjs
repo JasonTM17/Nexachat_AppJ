@@ -1635,3 +1635,173 @@ test('social-chat does not acknowledge read on new conversation if user switches
   assert.equal(ackedCalls.some((c) => c.cid === 'bob' && c.seq === 9), false);
   env.chat.clear();
 });
+
+test('WD-1/WD-5: returning from Feed re-renders missed messages & acks read; hash Back on mobile returns to inbox', async () => {
+  const ackedCalls = [];
+  const env = await openMessengerFixture({
+    listConversations: async () => [{
+      id: 'alice', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+      members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-alice', displayName: 'Alice' }],
+      lastMessage: { id: 'm-a1', seq: 4, senderId: 'u-alice', type: 'TEXT', contentSnippet: 'Hi', createdAt: '2026-12-01T12:00:00Z' },
+    }],
+    listMessages: async () => ({
+      items: [{ id: 'm-a1', conversationId: 'alice', seq: 4, senderId: 'u-alice', senderDisplayName: 'Alice', type: 'TEXT', content: 'Hi', createdAt: '2026-12-01T12:00:00Z' }],
+      nextBeforeSeq: null, hasMore: false,
+    }),
+    markConversationRead: async (cid, seq) => { ackedCalls.push({ cid, seq }); },
+    syncChatDelta: async () => ({ serverTime: '2026-12-01T12:01:00Z', deltas: [] }),
+  });
+  await env.chat.openConversation('alice');
+  ackedCalls.length = 0;
+
+  env.chat.setActiveView('feed');
+  const hooks = env.getStompHooks();
+  assert.ok(hooks);
+  hooks.onTopicEvent({
+    eventType: 'MESSAGE_CREATED',
+    conversationId: 'alice',
+    payload: {
+      id: 'm-a2', conversationId: 'alice', seq: 7, senderId: 'u-alice', senderDisplayName: 'Alice',
+      type: 'TEXT', content: 'While on feed', createdAt: '2026-12-01T12:02:00Z',
+    },
+  });
+  env.chat.setActiveView('chat');
+  await flush();
+  assert.equal(env.doc.getElementById('messenger-workspace').dataset.chatView, 'thread');
+  assert.ok(env.doc.getElementById('chat-messages-list').textContent.includes('While on feed'));
+  assert.ok(ackedCalls.some((c) => c.cid === 'alice' && c.seq === 7));
+
+  // Mobile Back: hash switches from #chat/alice to #chat while already in chat view
+  env.chat.setActiveView('chat', { initialConversationId: null });
+  assert.equal(env.doc.getElementById('messenger-workspace').dataset.chatView, 'inbox');
+  env.chat.clear();
+});
+
+test('WD-2/WD-3: openDirectWithUser merges against stale listConversations and deep-link waits for shared inbox promise', async () => {
+  let releaseList;
+  const aliceConv = {
+    id: 'alice', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-alice', displayName: 'Alice' }],
+    lastMessage: null,
+  };
+  const carolConv = {
+    id: 'carol', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-carol', displayName: 'Carol' }],
+    lastMessage: null,
+  };
+  const listedMsgConvs = [];
+  const env = makeMockChatEnv({
+    conversations: [],
+    overrides: {
+      client: {
+        listConversations: () => new Promise((resolve) => { releaseList = () => resolve([aliceConv]); }),
+        openDirectConversation: async () => carolConv,
+        listMessages: async (cid) => {
+          listedMsgConvs.push(cid);
+          return { items: [], nextBeforeSeq: null, hasMore: false };
+        },
+        markConversationRead: async () => {},
+        syncChatDelta: async () => ({ serverTime: '2026-12-01T12:00:00Z', deltas: [] }),
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  // Deep link to alice arrives while listConversations is still in-flight (loadingInbox === true)
+  env.chat.setActiveView('chat', { initialConversationId: 'alice' });
+  await env.chat.openDirectWithUser('u-carol');
+  releaseList();
+  await flush();
+
+  const inboxText = env.doc.getElementById('chat-inbox-list').textContent;
+  assert.ok(inboxText.includes('Carol'), 'newly opened DM must survive older listConversations snapshot');
+  assert.equal(env.doc.getElementById('chat-message-input').disabled, false);
+
+  // Also test fresh deep link awaiting in-flight refreshInbox cleanly
+  let releaseFresh;
+  const env2 = makeMockChatEnv({
+    conversations: [],
+    overrides: {
+      client: {
+        listConversations: () => new Promise((resolve) => { releaseFresh = () => resolve([aliceConv]); }),
+        listMessages: async (cid) => {
+          listedMsgConvs.push(`fresh:${cid}`);
+          return { items: [], nextBeforeSeq: null, hasMore: false };
+        },
+        markConversationRead: async () => {},
+        syncChatDelta: async () => ({ serverTime: '2026-12-01T12:00:00Z', deltas: [] }),
+      },
+    },
+  });
+  env2.chat.setLanguage('en');
+  env2.chat.setEnabled(true);
+  env2.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env2.chat.setActiveView('chat', { initialConversationId: 'alice' });
+  releaseFresh();
+  await flush();
+  assert.ok(listedMsgConvs.includes('fresh:alice'));
+  env.chat.clear();
+  env2.chat.clear();
+});
+
+test('WD-6/WD-7/WD-15/WD-16: optimistic sort, recall clears context, download failure feedback, and E2EE history hides Edit', async () => {
+  const histEnc = {
+    id: 'm-enc', conversationId: 'alice', seq: 2, senderId: 'u-me', senderDisplayName: 'Me',
+    type: 'TEXT', content: 'cipher', encryption: { algorithm: 'E2EE_V1' },
+    createdAt: '2026-12-01T11:58:00Z',
+  };
+  const normalMsg = {
+    id: 'm-norm', conversationId: 'alice', seq: 4, senderId: 'u-me', senderDisplayName: 'Me',
+    type: 'TEXT', content: 'Normal', attachments: [{ id: '11111111-1111-1111-1111-111111111112', originalName: 'doc.pdf', mimeType: 'application/pdf', sizeBytes: 120 }],
+    createdAt: '2026-12-01T12:00:00Z',
+  };
+  const env = await openMessengerFixture({
+    listConversations: async () => [{
+      id: 'alice', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+      members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-alice', displayName: 'Alice' }],
+      lastMessage: { id: 'm-norm', seq: 4, senderId: 'u-me', type: 'TEXT', contentSnippet: 'Normal', createdAt: '2026-12-01T12:00:00Z' },
+    }],
+    listMessages: async () => ({ items: [histEnc, normalMsg], nextBeforeSeq: null, hasMore: false }),
+    sendMessage: async (_cid, body) => ({
+      id: 'm-opt-acked', conversationId: 'alice', seq: 3, senderId: 'u-me', senderDisplayName: 'Me',
+      type: 'TEXT', content: body.content, clientMessageId: body.clientMessageId, createdAt: '2026-12-01T11:59:00Z',
+    }),
+    fetchChatAttachmentBlob: async () => { throw new Error('download down'); },
+    markConversationRead: async () => {},
+    syncChatDelta: async () => ({ serverTime: '2026-12-01T12:00:00Z', deltas: [] }),
+  });
+  await env.chat.openConversation('alice');
+  const encRow = [...env.doc.getElementById('chat-messages-list').children].find((r) => r.dataset.messageId === 'm-enc');
+  assert.ok(encRow);
+  const encButtons = encRow.querySelectorAll('button').map((b) => b.textContent);
+  assert.equal(encButtons.includes('Edit'), false, 'WD-16: historical encrypted message must not render Edit');
+
+  // WD-15: download failure shows localized error instead of silently dropping
+  const dlBtn = [...env.doc.getElementById('chat-messages-list').querySelectorAll('button')]
+    .find((b) => b.textContent.includes('doc.pdf'));
+  dlBtn.click();
+  await flush();
+  assert.equal(env.doc.getElementById('chat-composer-status').textContent, 'Could not download file.');
+
+  // WD-7: start Reply on m-norm, then delete m-norm via server event -> context bar closes
+  const normRow = [...env.doc.getElementById('chat-messages-list').children].find((r) => r.dataset.messageId === 'm-norm');
+  normRow.querySelectorAll('button').find((b) => b.textContent === 'Reply').click();
+  assert.equal(env.doc.getElementById('chat-context-bar').hidden, false);
+  const hooks = env.getStompHooks();
+  assert.ok(hooks);
+  hooks.onTopicEvent({
+    eventType: 'MESSAGE_DELETED',
+    conversationId: 'alice',
+    payload: { messageId: 'm-norm', seq: 4 },
+  });
+  assert.equal(env.doc.getElementById('chat-context-bar').hidden, true);
+
+  // WD-6: optimistic ack with lower seq re-sorts message order canonically before seq 4
+  env.doc.getElementById('chat-message-input').value = 'Out-of-order seq 3';
+  env.doc.getElementById('chat-composer-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+  const ids = [...env.doc.getElementById('chat-messages-list').children].map((r) => r.dataset.messageId);
+  assert.ok(ids.indexOf('m-opt-acked') !== -1 && ids.indexOf('m-opt-acked') < ids.indexOf('m-norm'));
+  env.chat.clear();
+});

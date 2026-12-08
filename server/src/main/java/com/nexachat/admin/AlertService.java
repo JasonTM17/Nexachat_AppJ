@@ -108,6 +108,19 @@ public class AlertService {
     public AlertDetail update(UUID alertId, String status, UUID assigneeId, String reason,
                               UUID actorId, User.Role actorRole, String ip) {
         AlertRepository.AlertRow row = requireAlert(alertId);
+        // Lock users (FOR SHARE) before any UPDATE on message_alerts to match
+        // AccountDeletionJdbcSupport lock ordering (users -> message_alerts).
+        if (assigneeId != null && !assigneeId.equals(row.assigneeId())) {
+            if (jdbcTemplate.queryForList("""
+                    SELECT id FROM users
+                    WHERE id = ? AND deleted_at IS NULL AND suspended_at IS NULL
+                      AND role IN ('ADMIN', 'MODERATOR')
+                    FOR SHARE
+                    """, UUID.class, assigneeId).isEmpty()) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                        "Assignee must be an active staff account");
+            }
+        }
         List<String> changes = new ArrayList<>();
         if (status != null && !status.isBlank()) {
             AlertStatus next = AlertStatus.parse(status);
@@ -196,7 +209,6 @@ public class AlertService {
      * the context query is last so a denied request never touches plaintext.
      * Every outcome — success and refusal — lands in the audit log.
      */
-    @Transactional(readOnly = true)
     public RevealResult reveal(UUID alertId, String reason, UUID actorId,
                                User.Role actorRole, String ip) {
         AlertRepository.AlertRow row = requireAlert(alertId);
@@ -265,8 +277,7 @@ public class AlertService {
                         timestamp(rs, "created_at")),
                 row.conversationId(), row.messageSeq(), row.conversationId(), radius + 1,
                 row.conversationId(), row.messageSeq(), row.conversationId(), radius);
-        // REQUIRES_NEW: this method runs in a read-only transaction, and the
-        // evidence of a successful reveal must survive regardless.
+        // Audit log persists synchronously in its own transaction without holding a reader connection open.
         auditService.recordAttempt(actorId, actorRole, "ALERT_REVEAL", "alert",
                 alertId.toString(), reason.trim(), Map.of("revealed", messages.size()), ip);
         return new RevealResult(alertId, messages);

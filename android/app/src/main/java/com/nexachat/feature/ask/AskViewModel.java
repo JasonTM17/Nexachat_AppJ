@@ -45,6 +45,8 @@ public final class AskViewModel extends ViewModel {
     private String boundConversationId;
     private long requestGeneration;
     private boolean consentRetryUsed;
+    private boolean consentSavePending;
+    @Nullable private com.nexachat.summary.AiConsentRepository.SessionScope activeConsentOrigin;
     private AskRepository.Cancellable activeRequest;
     private List<AskTurn> thread = List.of();
     private final Set<AskTurn> hiddenAnswers = Collections.newSetFromMap(new IdentityHashMap<>());
@@ -201,6 +203,41 @@ public final class AskViewModel extends ViewModel {
         render(false);
     }
 
+    public boolean isConsentSavePending() {
+        return consentSavePending;
+    }
+
+    public void grantConsentAndRetry(
+            @NonNull com.nexachat.summary.AiConsentRepository consentRepository,
+            @Nullable com.nexachat.summary.AiConsentRepository.SessionScope origin) {
+        if (!canActInConversation() || !consentRepository.isCurrent(origin)) {
+            return;
+        }
+        consentSavePending = true;
+        activeConsentOrigin = origin;
+        consentRepository.setConsent(origin, true, () -> {
+            if (!consentSavePending
+                    || !Objects.equals(origin, activeConsentOrigin)
+                    || !consentRepository.isCurrent(origin)) {
+                return;
+            }
+            consentSavePending = false;
+            activeConsentOrigin = null;
+            retryAfterConsentOnce();
+        });
+    }
+
+    public void onConsentUpdateError(
+            @NonNull com.nexachat.summary.AiConsentRepository consentRepository,
+            @Nullable com.nexachat.summary.AiConsentRepository.SessionScope scope) {
+        if (!consentSavePending || !consentRepository.isCurrent(scope)) {
+            return;
+        }
+        consentSavePending = false;
+        activeConsentOrigin = null;
+        consentUpdateFailed();
+    }
+
     public void retryAfterConsentOnce() {
         if (!isSessionCurrent()) return;
         synchronizeConversation();
@@ -216,6 +253,8 @@ public final class AskViewModel extends ViewModel {
 
     public void declineConsent() {
         if (!canActInConversation()) return;
+        consentSavePending = false;
+        activeConsentOrigin = null;
         pendingConsentQuestion = null;
         List<AskTurn> turns = thread;
         if (draft.isEmpty()) {
@@ -247,6 +286,8 @@ public final class AskViewModel extends ViewModel {
         historyVisible = false;
         historySuspended = true;
         pendingConsentQuestion = null;
+        consentSavePending = false;
+        activeConsentOrigin = null;
         if (canActInConversation()) {
             List<AskTurn> turns = thread.stream().filter(AskViewModel::canRetain).toList();
             String retainedDraft = draft;
@@ -274,6 +315,8 @@ public final class AskViewModel extends ViewModel {
         thread = List.of();
         hiddenAnswers.clear();
         pendingConsentQuestion = null;
+        consentSavePending = false;
+        activeConsentOrigin = null;
         draft = "";
         sessionSubscription.dispose();
         super.onCleared();
@@ -311,7 +354,12 @@ public final class AskViewModel extends ViewModel {
                             String answer = response.getAnswer();
                             AskTurn turn;
                             if ("NOT_FOUND".equals(response.getMode())) {
-                                turn = AskTurn.notFound(question, response, elapsedRealtime);
+                                if (response.requiresExternalConsent() && !consentRetryUsed) {
+                                    pendingConsentQuestion = question;
+                                    turn = AskTurn.consentRequired(question);
+                                } else {
+                                    turn = AskTurn.notFound(question, response, elapsedRealtime);
+                                }
                             } else if (answer == null || answer.trim().isEmpty()) {
                                 turn = AskTurn.notFound(question, response.isContextOmitted());
                             } else {
@@ -492,6 +540,8 @@ public final class AskViewModel extends ViewModel {
         cancelActiveRequest();
         cancelHistoryRequest();
         pendingConsentQuestion = null;
+        consentSavePending = false;
+        activeConsentOrigin = null;
         thread = List.of();
         hiddenAnswers.clear();
         draft = "";

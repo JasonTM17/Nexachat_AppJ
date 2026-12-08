@@ -21,13 +21,23 @@ final class AiRequestTimeoutInterceptor implements Interceptor {
 
     static boolean isAiRequest(String method, String encodedPath) {
         String[] path = encodedPath.split("/", -1);
-        return "POST".equals(method)
-                && path.length == 6
-                && "api".equals(path[1])
-                && "v1".equals(path[2])
-                && !path[4].isEmpty()
-                && (("conversations".equals(path[3])
-                        && ("summary".equals(path[5]) || "ask".equals(path[5])))
-                    || ("messages".equals(path[3]) && "translate".equals(path[5])));
+        if (!"POST".equals(method)
+                || path.length < 6
+                || !"api".equals(path[1])
+                || !"v1".equals(path[2])
+                || path[4].isEmpty()) {
+            return false;
+        }
+        if (path.length == 6) {
+            return ("conversations".equals(path[3])
+                    && ("summary".equals(path[5])
+                            || "ask".equals(path[5])
+                            || "translate-batch".equals(path[5])))
+                    || ("messages".equals(path[3]) && "translate".equals(path[5]));
+        }
+        return path.length == 7
+                && "conversations".equals(path[3])
+                && "summary".equals(path[5])
+                && "local".equals(path[6]);
     }
 }

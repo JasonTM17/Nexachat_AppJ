@@ -13,6 +13,7 @@ import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import com.nexachat.R;
+import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.databinding.FragmentRegisterBinding;
 import dagger.hilt.android.AndroidEntryPoint;
 
@@ -22,6 +23,7 @@ import dagger.hilt.android.AndroidEntryPoint;
  */
 @AndroidEntryPoint
 public final class RegisterFragment extends Fragment {
+    private static final String STATE_CONFIRMATION = "confirmPassword";
     private FragmentRegisterBinding binding;
     private AuthViewModel viewModel;
     private boolean rendering;
@@ -29,10 +31,14 @@ public final class RegisterFragment extends Fragment {
     private String confirmation = "";
     private boolean confirmChecked;
     private final Runnable resendTick = this::renderSignup;
+    @Nullable private android.os.CancellationSignal googleSignInCancelSignal;
 
     @Nullable @Override public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
         binding = FragmentRegisterBinding.inflate(inflater, container, false);
-        if (state != null) confirmChecked = state.getBoolean("confirmChecked");
+        if (state != null) {
+            confirmChecked = state.getBoolean("confirmChecked");
+            confirmation = state.getString(STATE_CONFIRMATION, "");
+        }
         return binding.getRoot();
     }
 
@@ -42,7 +48,10 @@ public final class RegisterFragment extends Fragment {
         binding.emailInput.addTextChangedListener(watcher(viewModel::onEmailChange));
         binding.passwordInput.addTextChangedListener(watcher(viewModel::onPasswordChange));
         binding.codeInput.addTextChangedListener(watcher(viewModel::onSignupCodeChange));
+        rendering = true;
+        binding.confirmPasswordInput.setSaveEnabled(false);
         binding.confirmPasswordInput.setText(confirmation);
+        rendering = false;
         binding.confirmPasswordInput.addTextChangedListener(watcher(s -> { confirmation = s; render(viewModel.getUiState().getValue()); }));
         binding.confirmPasswordInput.setOnEditorActionListener((v, action, event) -> { if (action == EditorInfo.IME_ACTION_DONE) { submit(); return true; } return false; });
         binding.codeInput.setOnEditorActionListener((v, action, event) -> { if (action == EditorInfo.IME_ACTION_DONE) { viewModel.registerWithEmail(); return true; } return false; });
@@ -52,17 +61,16 @@ public final class RegisterFragment extends Fragment {
         int googleVisibility = viewModel.isGoogleSignInAvailable() ? View.VISIBLE : View.GONE;
         binding.googleSignIn.setVisibility(googleVisibility);
         binding.authOrDivider.getRoot().setVisibility(googleVisibility);
-        binding.googleSignIn.setOnClickListener(v -> viewModel.googleSignIn(requireActivity()));
+        binding.googleSignIn.setOnClickListener(v -> viewModel.requestGoogleSignIn());
         if (googleVisibility == View.VISIBLE) {
             viewModel.prefetchGoogleSignInNonce();
         }
-        View.OnClickListener openLogin = v -> {
-            Bundle args = AuthNav.returnArgs(getArguments());
-            NavHostFragment.findNavController(this).navigate(
-                    R.id.loginFragment,
-                    args,
-                    AuthNav.authTabSwitchOptions());
-        };
+        View.OnClickListener openLogin = v -> SafeNavigation.navigateIfAt(
+                this,
+                R.id.registerFragment,
+                R.id.loginFragment,
+                AuthNav.returnArgs(getArguments()),
+                AuthNav.authTabSwitchOptions());
         binding.authModeLogin.setOnClickListener(openLogin);
         // Report this screen's mode as checked to accessibility; clicks never
         // toggle it back off (toggleCheckedStateOnClick is off in the layout).
@@ -77,6 +85,14 @@ public final class RegisterFragment extends Fragment {
             serverStarting = Boolean.TRUE.equals(starting);
             AuthViewModel.UiState current = viewModel.getUiState().getValue();
             if (current != null) render(current);
+        });
+        viewModel.getGoogleSignInNonces().observe(getViewLifecycleOwner(), nonce -> {
+            if (nonce == null || !isAdded()) {
+                return;
+            }
+            cancelGoogleSignInSignal();
+            googleSignInCancelSignal = new android.os.CancellationSignal();
+            viewModel.completeGoogleSignIn(requireActivity(), nonce, googleSignInCancelSignal);
         });
         viewModel.getEvents().observe(getViewLifecycleOwner(), this::onAuthEvent);
         if (viewModel.hasPendingCompleteProfile()) {
@@ -98,8 +114,11 @@ public final class RegisterFragment extends Fragment {
         if (!viewModel.onCompleteProfileNavigationHandled()) {
             return;
         }
-        NavHostFragment.findNavController(this).navigate(
-                R.id.completeProfileFragment, AuthNav.returnArgs(getArguments()),
+        SafeNavigation.navigateIfAt(
+                this,
+                R.id.registerFragment,
+                R.id.completeProfileFragment,
+                AuthNav.returnArgs(getArguments()),
                 AuthNav.signedInOptions());
     }
 
@@ -206,8 +225,25 @@ public final class RegisterFragment extends Fragment {
         rendering = false;
     }
 
-    @Override public void onSaveInstanceState(@NonNull Bundle out) { super.onSaveInstanceState(out); out.putBoolean("confirmChecked", confirmChecked); }
+    private void cancelGoogleSignInSignal() {
+        if (googleSignInCancelSignal != null) {
+            googleSignInCancelSignal.cancel();
+            googleSignInCancelSignal = null;
+        }
+    }
+
+    @Override public void onStop() {
+        cancelGoogleSignInSignal();
+        super.onStop();
+    }
+
+    @Override public void onSaveInstanceState(@NonNull Bundle out) {
+        super.onSaveInstanceState(out);
+        out.putBoolean("confirmChecked", confirmChecked);
+        out.putString(STATE_CONFIRMATION, confirmation);
+    }
     @Override public void onDestroyView() {
+        cancelGoogleSignInSignal();
         if (binding != null) binding.getRoot().removeCallbacks(resendTick);
         super.onDestroyView();
         binding = null;

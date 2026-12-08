@@ -49,7 +49,6 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
     @Nullable private androidx.appcompat.app.AlertDialog consentDialog;
     private boolean updatingDraft;
     private boolean consentDialogShowing;
-    private boolean consentSavePending;
     @Nullable private AiConsentRepository.SessionScope consentSession;
     private boolean suggestionsBound;
     private int renderedTurnCount;
@@ -370,7 +369,10 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
     }
 
     private void showConsentDialog() {
-        if (consentDialogShowing || !isAdded() || !consentRepository.isCurrent(consentSession)) {
+        if (consentDialogShowing
+                || (viewModel != null && viewModel.isConsentSavePending())
+                || !isAdded()
+                || !consentRepository.isCurrent(consentSession)) {
             return;
         }
         AiConsentRepository.SessionScope origin = consentSession;
@@ -403,25 +405,17 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
     }
 
     private void saveConsentAndRetry(AiConsentRepository.SessionScope origin) {
-        if (viewModel == null || !viewModel.canActInConversation()
-                || !consentRepository.isCurrent(origin) || !origin.equals(consentSession)) return;
-        consentSavePending = true;
-        consentRepository.setConsent(origin, true, () -> {
-            if (binding != null && viewModel != null && origin.equals(consentSession)) {
-                consentSavePending = false;
-                viewModel.retryAfterConsentOnce();
-            }
-        });
+        if (viewModel == null || !origin.equals(consentSession)) {
+            return;
+        }
+        viewModel.grantConsentAndRetry(consentRepository, origin);
     }
 
     private void onConsentError(@Nullable SummaryError error) {
-        if (!consentSavePending || error == null || !consentRepository.isCurrent(consentSession)) {
+        if (error == null || viewModel == null) {
             return;
         }
-        consentSavePending = false;
-        if (viewModel != null) {
-            viewModel.consentUpdateFailed();
-        }
+        viewModel.onConsentUpdateError(consentRepository, consentSession);
     }
 
     private void handleCitationClick(@NonNull AskTurn turn, @NonNull AskCitationJump target) {
@@ -516,7 +510,6 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
         if (binding != null) binding.getRoot().removeCallbacks(updateRetryWait);
         showingRetryWait = false;
         consentSession = null;
-        consentSavePending = false;
         if (consentDialog != null) {
             consentDialog.dismiss();
             consentDialog = null;

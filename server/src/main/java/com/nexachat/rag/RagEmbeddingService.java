@@ -242,7 +242,7 @@ public class RagEmbeddingService {
             Map<UUID, float[]> storedVectors = index.loadVectors(model, coldStoredIds);
             for (UUID id : coldStoredIds) {
                 float[] loaded = storedVectors.get(id);
-                if (loaded != null) {
+                if (loaded != null && loaded.length == provider.dimension()) {
                     cache.put(model, id, loaded);
                     result.put(id, loaded);
                 }
@@ -262,10 +262,23 @@ public class RagEmbeddingService {
                     .toList();
             List<float[]> vectors = embedAll(userId, provider, inputs, deadline);
             check(deadline);
+            // Re-check exclusions after the HTTP embedding call so concurrent opt-outs,
+            // deletes, or E2EE upgrades never populate in-memory or database caches.
+            List<UUID> batchIds = batch.stream().map(RagMessage::id).toList();
+            java.util.Set<UUID> newlyExcluded = index.excludedEmbeddingMessageIds(batchIds);
+            List<RagMessage> persistable = newlyExcluded == null || newlyExcluded.isEmpty()
+                    ? batch
+                    : new ArrayList<>(batch.size());
             Map<UUID, float[]> savedVectors = new HashMap<>();
             Map<UUID, String> savedHashes = new HashMap<>();
             for (int position = 0; position < batch.size(); position++) {
                 RagMessage message = batch.get(position);
+                if (newlyExcluded != null && newlyExcluded.contains(message.id())) {
+                    continue;
+                }
+                if (persistable != batch) {
+                    persistable.add(message);
+                }
                 float[] vector = vectors.get(position);
                 String hash = RagHashes.embeddingInputHash(inputs.get(position));
                 savedVectors.put(message.id(), vector);
@@ -273,9 +286,9 @@ public class RagEmbeddingService {
                 cache.put(model, message.id(), vector);
                 result.put(message.id(), vector);
             }
-            if (persist) {
-                index.saveVectors(model, provider.dimension(), batch, savedVectors, savedHashes);
-                stats.recordIndexedMessages(batch.size());
+            if (persist && !persistable.isEmpty()) {
+                index.saveVectors(model, provider.dimension(), persistable, savedVectors, savedHashes);
+                stats.recordIndexedMessages(persistable.size());
             }
         }
         return new VectorOutcome(result, model);

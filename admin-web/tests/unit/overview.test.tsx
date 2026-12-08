@@ -277,4 +277,16 @@ describe('OverviewPage trend chips', () => {
     expect(tile('Signups today').querySelector('.chip')).toBeNull();
     expect(tile('Messages today').querySelector('.chip')).toBeNull();
   });
+
+  it('renders a single-point sparkline circle and shows zero max on flat-zero series', async () => {
+    apiMock.mockResolvedValue(
+      overview({ series: [{ date: '2026-11-17', registrations: 0, messages: 0 }] }),
+    );
+    renderPage();
+    expect(await screen.findByText('Signups today')).toBeInTheDocument();
+    const spark = document.querySelector('svg.spark');
+    expect(spark?.querySelector('circle')).not.toBeNull();
+    expect(spark?.querySelector('title')?.textContent).toContain('0');
+    expect(spark?.querySelector('title')?.textContent).not.toContain('0–1');
+  });
 });

@@ -366,8 +366,7 @@ public class TokenService {
         if (deviceLabel == null) {
             return null;
         }
-        String trimmed = deviceLabel.trim();
-        return trimmed.length() > DEVICE_LABEL_MAX ? trimmed.substring(0, DEVICE_LABEL_MAX) : trimmed;
+        return com.nexachat.common.TextTruncation.truncateUtf16Safe(deviceLabel.trim(), DEVICE_LABEL_MAX);
     }
 
     private static ApiException recoveryUnavailable() {

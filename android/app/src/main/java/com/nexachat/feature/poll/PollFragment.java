@@ -120,6 +120,9 @@ public final class PollFragment extends Fragment {
     @Override
     public void onDestroyView() {
         handler.removeCallbacks(refreshTask);
+        if (binding != null) {
+            binding.pollList.setAdapter(null);
+        }
         binding = null;
         adapter = null;
         super.onDestroyView();

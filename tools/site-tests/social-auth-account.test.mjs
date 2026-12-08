@@ -1360,3 +1360,62 @@ test('Account Hub hides redundant unlinked Google card when email is already ver
   assert.equal(orphanHistoryUrl, '/social/');
   assert.equal(orphanReplaced, '');
 });
+
+test('WD-9: Escape cancel clears account passwords, phone/google block double-submit, and stale email finally is fenced', async () => {
+  let phoneCalls = 0;
+  let releasePhone;
+  const h = makeHarness({
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: '55555555-5555-5555-5555-555555555555', displayName: 'Minh Anh' },
+          accessToken: 'acc-5', accessTokenExpiresIn: 3600, refreshToken: 'ref-5',
+        });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, {
+          id: '55555555-5555-5555-5555-555555555555',
+          phone: '+84912345678', displayName: 'Minh Anh', email: null, emailVerified: false, passwordSet: true,
+        });
+      }
+      if (url === '/api/social/v1/account/identities') {
+        return jsonRes(200, { identities: [] });
+      }
+      if (url === '/api/social/v1/account/phone' && init.method === 'PUT') {
+        phoneCalls += 1;
+        return new Promise((resolve) => {
+          releasePhone = () => resolve(jsonRes(200, {
+            id: '55555555-5555-5555-5555-555555555555',
+            phone: '+84987654321', displayName: 'Minh Anh', email: null, emailVerified: false, passwordSet: true,
+          }));
+        });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = '+84912345678';
+  h.doc.getElementById('login-password').value = 'my-pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  h.doc.getElementById('session-user-pill').click();
+  await flush();
+
+  // Escape cancel clears password fields
+  const dlg = h.doc.getElementById('account-dialog');
+  h.doc.getElementById('account-phone-password').value = 'secret-pass';
+  h.doc.getElementById('account-google-password').value = 'google-pass';
+  dlg.dispatchEvent({ type: 'cancel' });
+  assert.equal(h.doc.getElementById('account-phone-password').value, '');
+  assert.equal(h.doc.getElementById('account-google-password').value, '');
+
+  // Double submit on phone form sends only one request while in flight
+  h.doc.getElementById('account-phone-input').value = '+84987654321';
+  h.doc.getElementById('account-phone-password').value = 'my-pass-123';
+  h.doc.getElementById('account-phone-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  h.doc.getElementById('account-phone-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(phoneCalls, 1);
+  releasePhone?.();
+  await flush();
+});

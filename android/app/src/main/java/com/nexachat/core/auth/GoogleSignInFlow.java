@@ -6,6 +6,7 @@ import com.nexachat.core.network.dto.GoogleNonceResponse;
 import com.nexachat.data.AuthRepository;
 import com.nexachat.data.AuthSessionResult;
 
+import java.lang.ref.WeakReference;
 import java.util.concurrent.atomic.AtomicReference;
 import java.util.function.LongSupplier;
 
@@ -79,22 +80,81 @@ public class GoogleSignInFlow {
         }
     }
 
+    /** Fetches a sign-in nonce without retaining any Activity reference across network I/O. */
+    public Single<Result<String>> prepareSignInNonce() {
+        if (!isConfigured()) {
+            return Single.just(Result.<String>failure(unavailable()));
+        }
+        return takeSignInNonce().map(nonce -> {
+            String value = nonceValue(nonce);
+            if (value == null) {
+                return Result.<String>failure(disabledEndpointOr(errorOf(nonce)));
+            }
+            return new Result.Success<>(value);
+        });
+    }
+
+    /** Shows Credential Manager with the live Activity + CancellationSignal and exchanges the token. */
+    public Single<Result<AuthSessionResult>> completeSignInWithNonce(
+            android.content.Context activityContext,
+            String nonce,
+            @androidx.annotation.Nullable android.os.CancellationSignal cancellationSignal) {
+        if (!isConfigured()) {
+            return Single.just(Result.<AuthSessionResult>failure(unavailable()));
+        }
+        return client.idToken(activityContext, nonce, cancellationSignal)
+                .flatMap(idToken -> authRepository.googleSignIn(idToken, nonce))
+                .map(GoogleSignInFlow::disabledEndpointOr)
+                .onErrorResumeNext(error -> Single.just(
+                        Result.<AuthSessionResult>failure(map(error))));
+    }
+
     public Single<Result<AuthSessionResult>> signIn(android.content.Context activityContext) {
         if (!isConfigured()) {
             return Single.just(Result.<AuthSessionResult>failure(unavailable()));
         }
-        return takeSignInNonce().flatMap(nonce -> {
+        WeakReference<android.content.Context> weakActivity = new WeakReference<>(activityContext);
+        return prepareSignInNonce().flatMap(nonceResult -> {
+            if (nonceResult instanceof Result.Failure<?> failure) {
+                return Single.just(Result.<AuthSessionResult>failure(failure.getError()));
+            }
+            android.content.Context live = weakActivity.get();
+            if (activityContext != null && live == null) {
+                return Single.just(Result.<AuthSessionResult>failure(
+                        map(new GoogleSignInException(GoogleSignInException.Reason.CANCELLED))));
+            }
+            return completeSignInWithNonce(live, ((Result.Success<String>) nonceResult).getValue(), null);
+        });
+    }
+
+    /** Fetches a link nonce without holding an Activity reference across network I/O. */
+    public Single<Result<String>> prepareLinkNonce() {
+        if (!isConfigured()) {
+            return Single.just(Result.<String>failure(unavailable()));
+        }
+        return authRepository.requestGoogleLinkNonce().map(nonce -> {
             String value = nonceValue(nonce);
             if (value == null) {
-                return Single.just(Result.<AuthSessionResult>failure(
-                        disabledEndpointOr(errorOf(nonce))));
+                return Result.<String>failure(disabledEndpointOr(errorOf(nonce)));
             }
-            return client.idToken(activityContext, value)
-                    .flatMap(idToken -> authRepository.googleSignIn(idToken, value))
-                    .map(GoogleSignInFlow::disabledEndpointOr)
-                    .onErrorResumeNext(error -> Single.just(
-                            Result.<AuthSessionResult>failure(map(error))));
+            return new Result.Success<>(value);
         });
+    }
+
+    /** Shows Credential Manager with the live Activity + CancellationSignal and links the token. */
+    public Single<Result<com.nexachat.core.common.Unit>> completeLinkWithNonce(
+            android.content.Context activityContext,
+            String nonce,
+            String password,
+            @androidx.annotation.Nullable android.os.CancellationSignal cancellationSignal) {
+        if (!isConfigured()) {
+            return Single.just(Result.<com.nexachat.core.common.Unit>failure(unavailable()));
+        }
+        return client.idToken(activityContext, nonce, cancellationSignal)
+                .flatMap(idToken -> authRepository.linkGoogle(idToken, nonce, password))
+                .map(GoogleSignInFlow::disabledEndpointOr)
+                .onErrorResumeNext(error -> Single.just(
+                        Result.<com.nexachat.core.common.Unit>failure(map(error))));
     }
 
     public Single<Result<com.nexachat.core.common.Unit>> link(
@@ -102,17 +162,18 @@ public class GoogleSignInFlow {
         if (!isConfigured()) {
             return Single.just(Result.<com.nexachat.core.common.Unit>failure(unavailable()));
         }
-        return authRepository.requestGoogleLinkNonce().flatMap(nonce -> {
-            String value = nonceValue(nonce);
-            if (value == null) {
-                return Single.just(Result.<com.nexachat.core.common.Unit>failure(
-                        disabledEndpointOr(errorOf(nonce))));
+        WeakReference<android.content.Context> weakActivity = new WeakReference<>(activityContext);
+        return prepareLinkNonce().flatMap(nonceResult -> {
+            if (nonceResult instanceof Result.Failure<?> failure) {
+                return Single.just(Result.<com.nexachat.core.common.Unit>failure(failure.getError()));
             }
-            return client.idToken(activityContext, value)
-                    .flatMap(idToken -> authRepository.linkGoogle(idToken, value, password))
-                    .map(GoogleSignInFlow::disabledEndpointOr)
-                    .onErrorResumeNext(error -> Single.just(
-                            Result.<com.nexachat.core.common.Unit>failure(map(error))));
+            android.content.Context live = weakActivity.get();
+            if (activityContext != null && live == null) {
+                return Single.just(Result.<com.nexachat.core.common.Unit>failure(
+                        map(new GoogleSignInException(GoogleSignInException.Reason.CANCELLED))));
+            }
+            return completeLinkWithNonce(
+                    live, ((Result.Success<String>) nonceResult).getValue(), password, null);
         });
     }
 

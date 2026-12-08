@@ -28,11 +28,17 @@ public final class GlossaryHasher {
 
     /** The translation cache stores this scoped key in its existing glossary_hash column. */
     static String scopedHash(UUID viewerId, Instant joinedAt, TranslationPrompt prompt) {
+        return scopedHash(viewerId, joinedAt, 0L, prompt);
+    }
+
+    /** Consent-epoch-scoped variant so revoking and re-granting consent misses pre-revoke cache entries. */
+    static String scopedHash(UUID viewerId, Instant joinedAt, long consentEpoch, TranslationPrompt prompt) {
         try {
             MessageDigest digest = MessageDigest.getInstance("SHA-256");
-            append(digest, "translate-viewer-prompt-v1");
+            append(digest, "translate-viewer-prompt-v2");
             append(digest, viewerId.toString());
             append(digest, joinedAt.toString());
+            append(digest, Long.toString(consentEpoch));
             append(digest, prompt.systemMessage());
             append(digest, prompt.userMessage());
             // The prompt uses anonymous speakers. A text-identical replacement for

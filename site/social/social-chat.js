@@ -79,6 +79,11 @@ const LABELS = {
     viewImage: 'Ảnh đính kèm',
     attachmentImageAlt: 'Ảnh trong tin nhắn',
     recalledMessage: 'Tin nhắn đã được thu hồi',
+    callAudio: 'Cuộc gọi thoại',
+    callVideo: 'Cuộc gọi video',
+    callMissed: 'Cuộc gọi nhỡ ({kind})',
+    callDeclined: 'Cuộc gọi bị từ chối ({kind})',
+    callCancelled: 'Cuộc gọi đã hủy ({kind})',
     editedTag: 'đã sửa',
     readTag: 'Đã xem',
     deliveredTag: 'Đã nhận',
@@ -103,6 +108,7 @@ const LABELS = {
     recallExpired: 'Tin nhắn này đã quá thời hạn thu hồi.',
     reactFailed: 'Chưa cập nhật được cảm xúc.',
     openDmFailed: 'Không thể mở cuộc trò chuyện với người dùng này.',
+    downloadFailed: 'Không thể tải tệp xuống.',
     pinnedTag: 'Ghim',
     youPrefix: 'Bạn: ',
     attachmentLabel: 'Tệp đính kèm',
@@ -184,6 +190,11 @@ const LABELS = {
     viewImage: 'Attached image',
     attachmentImageAlt: 'Image attachment',
     recalledMessage: 'Message recalled',
+    callAudio: 'Voice call',
+    callVideo: 'Video call',
+    callMissed: 'Missed {kind}',
+    callDeclined: 'Declined {kind}',
+    callCancelled: 'Cancelled {kind}',
     editedTag: 'edited',
     readTag: 'Seen',
     deliveredTag: 'Delivered',
@@ -208,6 +219,7 @@ const LABELS = {
     recallExpired: 'The time limit for recalling this message has passed.',
     reactFailed: 'Could not toggle reaction.',
     openDmFailed: 'Could not open direct conversation.',
+    downloadFailed: 'Could not download file.',
     pinnedTag: 'Pinned',
     youPrefix: 'You: ',
     attachmentLabel: 'Attachment',
@@ -358,9 +370,12 @@ export function initSocialChat({
   const nextBeforeSeqByConv = new Map();
   const threadLoads = new Map();
   const failedHistory = new Set();
+  const renderedThreads = new Set();
   let inboxLoaded = false;
   let loadingInbox = false;
+  let inboxRefreshPromise = null;
   let inboxLoadFailed = false;
+  const pendingOpenedConvs = new Map();
   let lastSyncIso = null;
   let deltaSyncPromise = null;
 
@@ -513,6 +528,29 @@ export function initSocialChat({
     };
   }
 
+  function formatCallSystemText(raw) {
+    if (typeof raw !== 'string' || !raw.startsWith('CALL|')) return raw;
+    const [, mediaRaw, outcomeRaw, durRaw] = raw.split('|');
+    const kind = tr(String(mediaRaw || '').toUpperCase() === 'VIDEO' ? 'callVideo' : 'callAudio');
+    const outcome = String(outcomeRaw || '').toUpperCase();
+    if (outcome === 'MISSED' || outcome === 'NO_ANSWER') {
+      return tr('callMissed', { kind: kind.toLowerCase() });
+    }
+    if (outcome === 'DECLINED' || outcome === 'REJECTED' || outcome === 'BUSY') {
+      return tr('callDeclined', { kind: kind.toLowerCase() });
+    }
+    if (outcome === 'CANCELLED' || outcome === 'CANCELED') {
+      return tr('callCancelled', { kind: kind.toLowerCase() });
+    }
+    const sec = Number(durRaw);
+    if (Number.isFinite(sec) && sec > 0) {
+      const m = Math.floor(sec / 60);
+      const s = Math.floor(sec % 60);
+      return `${kind} · ${m}:${String(s).padStart(2, '0')}`;
+    }
+    return kind;
+  }
+
   function snippetForConversation(conv) {
     if (!conv) return '';
     if (conv.lastMessageEncrypted) {
@@ -523,7 +561,9 @@ export function initSocialChat({
     if (lm.deletedAt) return tr('recalledMessage');
     const prefix = account && lm.senderId === account.id ? tr('youPrefix') : '';
     if (lm.contentSnippet && lm.contentSnippet.trim()) {
-      return `${prefix}${humanizeSharedText(lm.contentSnippet.trim())}`;
+      const rawSnippet = lm.contentSnippet.trim();
+      const text = rawSnippet.startsWith('CALL|') ? formatCallSystemText(rawSnippet) : humanizeSharedText(rawSnippet);
+      return `${prefix}${text}`;
     }
     if (lm.type === 'IMAGE') return `${prefix}${tr('photoLabel')}`;
     if (lm.type === 'AUDIO') return `${prefix}${tr('audioLabel')}`;
@@ -710,6 +750,20 @@ export function initSocialChat({
             readReceiptByConv.set(convId, payload.upToSeq);
             if (convId === activeConversationId) renderMessages();
           }
+        } else if (payload.userId === account.id && Number.isFinite(payload.upToSeq)) {
+          const idx = conversations.findIndex((c) => c.id === convId);
+          if (idx !== -1 && Number(conversations[idx].unreadCount || 0) > 0
+              && (!conversations[idx].lastMessage?.seq || conversations[idx].lastMessage.seq <= payload.upToSeq)) {
+            const copy = [...conversations];
+            copy[idx] = {
+              ...copy[idx],
+              unreadCount: 0,
+              lastReadSeq: Math.max(Number(copy[idx].lastReadSeq || 0), payload.upToSeq),
+            };
+            conversations = copy;
+            notifyUnreadCount();
+            renderInbox();
+          }
         }
         break;
       case 'MESSAGE_DELIVERED':
@@ -780,6 +834,7 @@ export function initSocialChat({
     if (idx !== -1) {
       next = [...list];
       next[idx] = { ...list[idx], ...message, optimistic: false, failed: false };
+      next = sortMessages(next);
     } else {
       inserted = true;
       next = sortMessages([...list, { ...message, optimistic: false, failed: false }]);
@@ -862,7 +917,12 @@ export function initSocialChat({
       conv.lastMessage = { ...conv.lastMessage, deletedAt, contentSnippet: '' };
       renderInbox();
     }
-    if (convId === activeConversationId) renderMessages();
+    if (convId === activeConversationId) {
+      if (contextMode?.message?.id === messageId) {
+        clearContextBar();
+      }
+      renderMessages();
+    }
     return { resolvedSeq: Number.isFinite(targetSeq) };
   }
 
@@ -906,35 +966,65 @@ export function initSocialChat({
         renderInbox();
       }
     } catch (error) {
-      if (epoch === sessionEpoch) handleChatError(error);
+      if (epoch === sessionEpoch && !handleChatError(error)) {
+        showStatus(els.composerStatus, tr('downloadFailed'));
+      }
     }
   }
 
-  async function refreshInbox() {
-    if (!enabled || !account || loadingInbox) return;
+  function refreshInbox() {
+    if (!enabled || !account) return Promise.resolve();
+    if (inboxRefreshPromise) return inboxRefreshPromise;
     const epoch = sessionEpoch;
     loadingInbox = true;
     if (!inboxLoaded || inboxLoadFailed) renderInboxStatus();
-    try {
-      const data = await client.listConversations();
-      if (epoch !== sessionEpoch || !account) return;
-      conversations = sortConversations(Array.isArray(data) ? data : []);
-      inboxLoaded = true;
-      inboxLoadFailed = false;
-      notifyUnreadCount();
-      if (activeConversationId) {
-        renderThreadHeader();
-        applyComposerAvailability();
+    const run = (async () => {
+      try {
+        const data = await client.listConversations();
+        if (epoch !== sessionEpoch || !account) return;
+        const rawList = Array.isArray(data) ? data : [];
+        const seenIds = new Set(rawList.map((c) => c?.id).filter(Boolean));
+        const merged = [...rawList];
+        for (const [pendingId, pendingConv] of pendingOpenedConvs.entries()) {
+          if (seenIds.has(pendingId)) {
+            pendingOpenedConvs.delete(pendingId);
+          } else if (pendingConv) {
+            merged.push(pendingConv);
+          }
+        }
+        conversations = sortConversations(merged);
+        for (const conv of conversations) {
+          if (Number.isFinite(conv?.peerLastReadSeq)) {
+            const prev = readReceiptByConv.get(conv.id) || 0;
+            if (conv.peerLastReadSeq > prev) readReceiptByConv.set(conv.id, conv.peerLastReadSeq);
+          }
+          if (Number.isFinite(conv?.peerLastDeliveredSeq)) {
+            const prev = deliveredReceiptByConv.get(conv.id) || 0;
+            if (conv.peerLastDeliveredSeq > prev) deliveredReceiptByConv.set(conv.id, conv.peerLastDeliveredSeq);
+          }
+        }
+        inboxLoaded = true;
+        inboxLoadFailed = false;
+        notifyUnreadCount();
+        if (activeConversationId) {
+          renderThreadHeader();
+          applyComposerAvailability();
+        }
+      } catch (error) {
+        if (epoch !== sessionEpoch) return;
+        if (!handleChatError(error)) inboxLoadFailed = true;
+      } finally {
+        if (inboxRefreshPromise === run) {
+          inboxRefreshPromise = null;
+        }
+        if (epoch === sessionEpoch) {
+          loadingInbox = false;
+          renderInbox();
+        }
       }
-    } catch (error) {
-      if (epoch !== sessionEpoch) return;
-      if (!handleChatError(error)) inboxLoadFailed = true;
-    } finally {
-      if (epoch === sessionEpoch) {
-        loadingInbox = false;
-        renderInbox();
-      }
-    }
+    })();
+    inboxRefreshPromise = run;
+    return run;
   }
 
   function runDeltaSync() {
@@ -1142,10 +1232,20 @@ export function initSocialChat({
       const items = Array.isArray(page)
         ? page
         : (Array.isArray(page?.items) ? page.items : []);
+      const pageHasMore = typeof page?.hasMore === 'boolean'
+        ? page.hasMore
+        : items.length >= PAGE_LIMIT;
       const existing = messagesByConv.get(convId) || [];
+      const existingSeqs = existing.filter((m) => Number.isFinite(m.seq) && !m.optimistic).map((m) => m.seq);
+      const incomingSeqs = items.filter((m) => Number.isFinite(m.seq)).map((m) => m.seq);
+      const hasGap = !beforeSeq && pageHasMore && existingSeqs.length > 0 && incomingSeqs.length > 0
+        && Math.min(...incomingSeqs) > Math.max(...existingSeqs) + 1;
       const incomingClientIds = new Set(items.map((m) => m?.clientMessageId).filter(Boolean));
       const mergedMap = new Map();
       for (const m of existing) {
+        if (hasGap && !m.optimistic) {
+          continue;
+        }
         if (m.optimistic && m.clientMessageId && incomingClientIds.has(m.clientMessageId)) {
           continue;
         }
@@ -1155,9 +1255,6 @@ export function initSocialChat({
       const sorted = sortMessages([...mergedMap.values()]);
       messagesByConv.set(convId, sorted);
 
-      const pageHasMore = typeof page?.hasMore === 'boolean'
-        ? page.hasMore
-        : items.length >= PAGE_LIMIT;
       const alreadyHadOlderState = hasOlderByConv.has(convId);
       const prevHasOlder = hasOlderByConv.get(convId);
       const prevCursor = nextBeforeSeqByConv.get(convId);
@@ -1167,7 +1264,7 @@ export function initSocialChat({
         ? page.nextBeforeSeq
         : oldestInSorted;
 
-      if (beforeSeq || !alreadyHadOlderState || existing.length === 0) {
+      if (beforeSeq || hasGap || !alreadyHadOlderState || existing.length === 0) {
         hasOlderByConv.set(convId, pageHasMore);
         nextBeforeSeqByConv.set(convId, nextCursor);
       } else {
@@ -1406,7 +1503,9 @@ export function initSocialChat({
       link.click?.();
       link.remove();
     } catch (error) {
-      if (epoch === sessionEpoch) handleChatError(error);
+      if (epoch === sessionEpoch && !handleChatError(error)) {
+        showStatus(els.composerStatus, tr('downloadFailed'));
+      }
     }
   }
 
@@ -1527,6 +1626,10 @@ export function initSocialChat({
     const scrollBox = els.messagesScroll || els.messagesList;
     const prevScrollHeight = scrollBox.scrollHeight || 0;
     const prevScrollTop = scrollBox.scrollTop || 0;
+    const clientHeight = scrollBox.clientHeight || 0;
+    const wasNearBottom = clientHeight === 0 || (prevScrollHeight - prevScrollTop - clientHeight) < 80;
+    const firstPaint = !renderedThreads.has(activeConversationId);
+    renderedThreads.add(activeConversationId);
 
     els.messagesList.replaceChildren();
     if (failedHistory.has(activeConversationId)) {
@@ -1554,7 +1657,7 @@ export function initSocialChat({
 
     for (const msg of msgs) {
       if (msg.type === 'SYSTEM') {
-        const sysRow = el('div', 'chat-msg-system', msg.content || '');
+        const sysRow = el('div', 'chat-msg-system', formatCallSystemText(msg.content || ''));
         sysRow.dataset.messageId = msg.id;
         els.messagesList.append(sysRow);
         continue;
@@ -1661,7 +1764,7 @@ export function initSocialChat({
         });
         actions.append(reactBtn);
 
-        if (own && msg.type === 'TEXT') {
+        if (own && msg.type === 'TEXT' && !isEncryptedMessage(msg)) {
           const editBtn = el('button', 'chat-msg-action', tr('editAction'));
           editBtn.type = 'button';
           editBtn.setAttribute('data-compose-action', '');
@@ -1713,7 +1816,7 @@ export function initSocialChat({
     if (preserveScroll) {
       const nextHeight = scrollBox.scrollHeight || 0;
       scrollBox.scrollTop = prevScrollTop + Math.max(0, nextHeight - prevScrollHeight);
-    } else if (typeof scrollBox.scrollHeight === 'number') {
+    } else if ((wasNearBottom || firstPaint) && typeof scrollBox.scrollHeight === 'number') {
       scrollBox.scrollTop = scrollBox.scrollHeight;
     }
   }
@@ -1840,6 +1943,8 @@ export function initSocialChat({
       messagesByConv.set(convId, list.map((m) => {
         if (m.id !== msg.id) return m;
         const current = normalizeReactions(m.reactions, account?.id);
+        const existingReaction = current.find((r) => r.emoji === emoji);
+        if (Boolean(existingReaction?.byMe) === !currentlyByMe) return m;
         let next;
         if (currentlyByMe) {
           next = current
@@ -1911,7 +2016,11 @@ export function initSocialChat({
         if (updated) applyIncomingMessage(convId, updated, false);
         const current = getDraft(convId);
         if (current.context === draft.context && current.text === draft.text) {
-          setDraft(convId, { file: current.file, fileRejection: current.fileRejection });
+          setDraft(convId, {
+            text: current.context?.previousDraft || '',
+            file: current.file,
+            fileRejection: current.fileRejection,
+          });
         }
         return;
       }
@@ -2207,6 +2316,7 @@ export function initSocialChat({
       const existing = conversations.find((c) => c.id === conv.id);
       const merged = existing ? { ...existing, ...conv } : conv;
       const others = conversations.filter((c) => c.id !== conv.id);
+      pendingOpenedConvs.set(conv.id, merged);
       conversations = sortConversations([merged, ...others]);
       inboxLoaded = true;
       renderInbox();
@@ -2230,6 +2340,10 @@ export function initSocialChat({
 
     if (activeView === 'chat') {
       ensureStompConnected();
+      if (!initialConversationId && previousView === 'chat' && mobileView === 'thread') {
+        threadSelection += 1;
+        setActiveMobileView('inbox');
+      }
       const openTarget = initialConversationId && (previousView !== 'chat'
         || activeConversationId !== initialConversationId || mobileView !== 'thread');
       if (!inboxLoaded) {
@@ -2242,8 +2356,25 @@ export function initSocialChat({
         });
       } else if (openTarget) {
         void openConversation(initialConversationId);
-      } else if (!initialConversationId) {
-        void runDeltaSync();
+      } else {
+        if (previousView !== 'chat' && activeConversationId && mobileView === 'thread') {
+          renderThreadHeader();
+          renderMessages();
+          const msgs = messagesByConv.get(activeConversationId) || [];
+          const maxSeq = msgs.reduce((max, m) => (Number.isFinite(m.seq) && m.seq > max ? m.seq : max), 0);
+          if (maxSeq > 0) void acknowledgeRead(activeConversationId, maxSeq);
+          const convIdx = conversations.findIndex((c) => c.id === activeConversationId);
+          if (convIdx !== -1 && Number(conversations[convIdx].unreadCount || 0) > 0) {
+            const copy = [...conversations];
+            copy[convIdx] = { ...copy[convIdx], unreadCount: 0 };
+            conversations = copy;
+            notifyUnreadCount();
+            renderInbox();
+          }
+        }
+        if (!initialConversationId) {
+          void runDeltaSync();
+        }
       }
       if (!stompClient || !stompClient.isConnected()) {
         scheduleSyncPoll();
@@ -2301,9 +2432,23 @@ export function initSocialChat({
     setActiveMobileView('inbox');
     inboxLoaded = false;
     loadingInbox = false;
+    inboxRefreshPromise = null;
     inboxLoadFailed = false;
+    pendingOpenedConvs.clear();
     threadLoads.clear();
     failedHistory.clear();
+    renderedThreads.clear();
+    searchTerm = '';
+    filterMode = 'all';
+    if (els.searchInput) els.searchInput.value = '';
+    if (els.filterAll) {
+      els.filterAll.classList.add('is-active');
+      els.filterAll.setAttribute('aria-pressed', 'true');
+    }
+    if (els.filterUnread) {
+      els.filterUnread.classList.remove('is-active');
+      els.filterUnread.setAttribute('aria-pressed', 'false');
+    }
     drafts.clear();
     submitting.clear();
     newDmContacts = null;

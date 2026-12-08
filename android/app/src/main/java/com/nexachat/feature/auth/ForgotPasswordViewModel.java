@@ -37,6 +37,9 @@ public final class ForgotPasswordViewModel extends ViewModel {
     private final Scheduler tickerScheduler;
     private final CompositeDisposable disposables = new CompositeDisposable();
     @Nullable private Disposable ticker;
+    private volatile long requestGeneration;
+    private final io.reactivex.rxjava3.disposables.SerialDisposable activeResetRequest =
+            new io.reactivex.rxjava3.disposables.SerialDisposable();
     private final MutableLiveData<UiState> mutableUiState = new MutableLiveData<>(new UiState());
     private UiState currentState = mutableUiState.getValue();
     private final OneShotLiveData<Event> events = new OneShotLiveData<>();
@@ -118,11 +121,15 @@ public final class ForgotPasswordViewModel extends ViewModel {
                 .withSending(true)
                 .withError(null)
                 .withPhoneInvalid(false));
-        disposables.add(repository.requestResetCode(phone)
+        final long generation = requestGeneration;
+        activeResetRequest.set(repository.requestResetCode(phone)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
                         result -> {
+                            if (generation != requestGeneration) {
+                                return;
+                            }
                             if (result instanceof Result.Success<?>) {
                                 savedState.set(KEY_CODE_REQUESTED, true);
                                 onCodeRequestAccepted(false);
@@ -131,8 +138,13 @@ public final class ForgotPasswordViewModel extends ViewModel {
                                         ((Result.Failure<?>) result).getError()));
                             }
                         },
-                        error -> updateState(current -> current.withSending(false).withError(
-                                new ApiError.Network(error.getMessage())))));
+                        error -> {
+                            if (generation != requestGeneration) {
+                                return;
+                            }
+                            updateState(current -> current.withSending(false).withError(
+                                    new ApiError.Network(error.getMessage())));
+                        }));
     }
 
     public void onOtpChanged(@Nullable String raw) {
@@ -162,6 +174,8 @@ public final class ForgotPasswordViewModel extends ViewModel {
     }
 
     public void changePhoneEntry() {
+        requestGeneration++;
+        activeResetRequest.set(Disposable.empty());
         stopTicker();
         savedState.set(KEY_CODE_REQUESTED, false);
         savedState.remove(KEY_RESEND_UNTIL_MS);
@@ -207,27 +221,38 @@ public final class ForgotPasswordViewModel extends ViewModel {
                 .withPasswordInvalid(false)
                 .withPasswordTooLong(false)
                 .withConfirmMismatch(false));
-        disposables.add(repository.confirmReset(
+        final long generation = requestGeneration;
+        activeResetRequest.set(repository.confirmReset(
                         state.getPhone(), state.getOtp(), state.getNewPassword())
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
-                        result -> updateState(current -> {
-                            if (result instanceof Result.Success<?>) {
-                                events.postValue(Event.PasswordChanged);
-                                return current.withSubmitting(false)
-                                        .withOtp("")
-                                        .withNewPassword("")
-                                        .withConfirmPassword("");
+                        result -> {
+                            if (generation != requestGeneration) {
+                                return;
                             }
-                            ApiError error = ((Result.Failure<?>) result).getError();
-                            boolean invalid = error instanceof ApiError.InvalidOrExpiredCode;
-                            return current.withSubmitting(false)
-                                    .withError(error)
-                                    .withCodeError(invalid);
-                        }),
-                        error -> updateState(current -> current.withSubmitting(false).withError(
-                                new ApiError.Network(error.getMessage())))));
+                            updateState(current -> {
+                                if (result instanceof Result.Success<?>) {
+                                    events.postValue(Event.PasswordChanged);
+                                    return current.withSubmitting(false)
+                                            .withOtp("")
+                                            .withNewPassword("")
+                                            .withConfirmPassword("");
+                                }
+                                ApiError error = ((Result.Failure<?>) result).getError();
+                                boolean invalid = error instanceof ApiError.InvalidOrExpiredCode;
+                                return current.withSubmitting(false)
+                                        .withError(error)
+                                        .withCodeError(invalid);
+                            });
+                        },
+                        error -> {
+                            if (generation != requestGeneration) {
+                                return;
+                            }
+                            updateState(current -> current.withSubmitting(false).withError(
+                                    new ApiError.Network(error.getMessage())));
+                        }));
     }
 
     public void resendCode() {
@@ -239,11 +264,15 @@ public final class ForgotPasswordViewModel extends ViewModel {
             return;
         }
         updateState(current -> current.withResending(true).withError(null).withCodeError(false));
-        disposables.add(repository.requestResetCode(state.getPhone())
+        final long generation = requestGeneration;
+        activeResetRequest.set(repository.requestResetCode(state.getPhone())
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
                         result -> {
+                            if (generation != requestGeneration) {
+                                return;
+                            }
                             if (result instanceof Result.Success<?>) {
                                 onCodeRequestAccepted(true);
                             } else {
@@ -251,8 +280,13 @@ public final class ForgotPasswordViewModel extends ViewModel {
                                         ((Result.Failure<?>) result).getError()));
                             }
                         },
-                        error -> updateState(current -> current.withResending(false).withError(
-                                new ApiError.Network(error.getMessage())))));
+                        error -> {
+                            if (generation != requestGeneration) {
+                                return;
+                            }
+                            updateState(current -> current.withResending(false).withError(
+                                    new ApiError.Network(error.getMessage())));
+                        }));
     }
 
     private void onCodeRequestAccepted(boolean resent) {

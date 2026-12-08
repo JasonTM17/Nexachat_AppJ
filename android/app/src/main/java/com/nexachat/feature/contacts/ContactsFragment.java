@@ -116,14 +116,16 @@ public final class ContactsFragment extends Fragment {
         });
         binding.toolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
         binding.searchPill.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.searchFragment));
+                v -> com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                        this, R.id.contactsFragment, R.id.searchFragment));
         binding.addContactEntry.setTitle(getString(R.string.add_contact_title));
         binding.addContactEntry.setLeadingIcon(R.drawable.ic_person_add);
         binding.addContactEntry.setOnClickListener(v -> showAddByPhoneDialog());
         binding.createGroupEntry.setTitle(getString(R.string.group_create_title));
         binding.createGroupEntry.setLeadingIcon(R.drawable.ic_people);
         binding.createGroupEntry.setOnClickListener(
-                v -> NavHostFragment.findNavController(this).navigate(R.id.groupCreateFragment));
+                v -> com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                        this, R.id.contactsFragment, R.id.groupCreateFragment));
         binding.errorState.setOnRetry(viewModel::loadContacts);
         binding.emptyState.setTitle(getString(R.string.contacts_empty));
         binding.emptyState.setMessage(getString(R.string.contacts_empty_hint));
@@ -135,7 +137,8 @@ public final class ContactsFragment extends Fragment {
                     if (event instanceof ContactsViewModel.Event.OpenConversation open) {
                         Bundle args = new Bundle();
                         args.putString("conversationId", open.getConversationId());
-                        NavHostFragment.findNavController(this).navigate(R.id.chatFragment, args);
+                        com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                                this, R.id.contactsFragment, R.id.chatFragment, args);
                     }
                 });
         if (state != null && state.getBoolean(STATE_ADD_DIALOG, false)) {

@@ -310,4 +310,56 @@ class ReportServiceTest {
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
         verify(reportRepository, never()).saveAndFlush(any());
     }
+
+    @Test
+    void submit_expiredDisappearingMessage_throwsMessageNotFound() {
+        UUID conversationId = UUID.randomUUID();
+        Message expired = message(UUID.randomUUID(), conversationId, null, "vanishing");
+        when(expired.getExpiresAt()).thenReturn(Instant.parse("2026-11-15T12:00:00Z"));
+        when(messageRepository.findById(targetId)).thenReturn(Optional.of(expired));
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> reportService.submit(reporterId, request(Report.TargetType.MESSAGE, targetId)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.MESSAGE_NOT_FOUND);
+        verify(reportRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void submit_noteConcurrentDuplicate_returnsExistingOpenNote() {
+        UUID noteId = UUID.randomUUID();
+        UUID version = UUID.randomUUID();
+        UUID authorId = UUID.randomUUID();
+        com.nexachat.notes.NotesService notesService = mock(com.nexachat.notes.NotesService.class);
+        @SuppressWarnings("unchecked")
+        org.springframework.beans.factory.ObjectProvider<org.springframework.transaction.PlatformTransactionManager> txProvider =
+                mock(org.springframework.beans.factory.ObjectProvider.class);
+        org.springframework.transaction.PlatformTransactionManager txManager =
+                mock(org.springframework.transaction.PlatformTransactionManager.class);
+        when(txManager.getTransaction(any())).thenReturn(new org.springframework.transaction.support.SimpleTransactionStatus());
+        when(txProvider.getObject()).thenReturn(txManager);
+
+        ReportService noteReportService = new ReportService(
+                reportRepository, userRepository, messageRepository, conversationRepository,
+                memberRepository, rateLimitService,
+                Clock.fixed(Instant.parse("2026-11-15T12:00:00Z"), ZoneOffset.UTC),
+                null, notesService, txProvider);
+
+        when(notesService.reportTarget(reporterId, noteId, version))
+                .thenReturn(new com.nexachat.notes.NotesService.ReportTarget(authorId, "note text", 7));
+        when(reportRepository.findOpenNote(reporterId, noteId, 7))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(Report.create(
+                        mock(User.class), Report.TargetType.NOTE, noteId,
+                        Report.Reason.SPAM, null, "note text", false,
+                        Instant.parse("2026-11-15T12:00:00Z"), authorId, 7)));
+        when(reportRepository.saveAndFlush(any()))
+                .thenThrow(new org.springframework.dao.DataIntegrityViolationException("reports_open_note_key"));
+
+        ReportService.Result result = noteReportService.submit(reporterId, new CreateReportRequest(
+                Report.TargetType.NOTE, noteId, Report.Reason.SPAM, null, null, version));
+
+        assertThat(result.created()).isFalse();
+        verify(reportRepository, org.mockito.Mockito.times(2)).findOpenNote(reporterId, noteId, 7);
+    }
 }

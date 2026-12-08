@@ -597,11 +597,18 @@ public class MessageService {
     @Transactional
     public MessageResponse edit(UUID userId, UUID conversationId, UUID messageId,
                                 EditMessageRequest request) {
-        lockConversationForMemberWrite(conversationId, userId);
+        Conversation conversation = lockConversationForMemberWrite(conversationId, userId);
         Message message = messageRepository.findByIdForUpdate(messageId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found"));
         requireMessageConversation(message, conversationId);
         requireMessageAuthor(message, userId);
+        DirectBlockState blockState = resolveDirectBlockState(conversation, userId);
+        if (blockState.callerBlockedPeer()) {
+            throw ApiException.of(ApiErrorCode.BLOCKED, "You blocked this user");
+        }
+        if (blockState.peerBlockedCaller() && !message.isPeerSuppressed()) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Cannot edit message in this conversation");
+        }
         if (message.getDeletedAt() != null || isExpired(message)) {
             throw ApiException.of(ApiErrorCode.MESSAGE_DELETED, "Message was deleted");
         }
@@ -645,7 +652,7 @@ public class MessageService {
             return toResponse(row, userId);
         }
 
-        java.time.Instant editedAt = java.time.Instant.now().truncatedTo(ChronoUnit.MICROS);
+        java.time.Instant editedAt = clock.instant().truncatedTo(ChronoUnit.MICROS);
         if (message.getEditedAt() != null && !editedAt.isAfter(message.getEditedAt())) {
             editedAt = message.getEditedAt().plus(1, ChronoUnit.MICROS);
         }

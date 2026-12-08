@@ -73,10 +73,12 @@
 
     <ImageView
         android:id="@+id/disappearingChip"
-        android:layout_width="@dimen/icon_size_sm"
-        android:layout_height="@dimen/icon_size_sm"
+        android:layout_width="@dimen/min_touch_target"
+        android:layout_height="@dimen/min_touch_target"
         android:layout_marginEnd="@dimen/space_xs"
+        android:background="?attr/selectableItemBackground"
         android:contentDescription="@string/cd_disappearing_bubble"
+        android:padding="14dp"
         android:src="@drawable/ic_hourglass_top"
         android:visibility="gone"
         app:layout_constraintBottom_toBottomOf="@id/chatToolbar"

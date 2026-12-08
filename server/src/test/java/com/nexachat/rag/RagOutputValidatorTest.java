@@ -166,4 +166,23 @@ class RagOutputValidatorTest {
         String fullQuote = json.writeValueAsString(Map.of("answer", confirmed, "citations", List.of(1)));
         assertThat(validator.validate(fullQuote, prompt).citationIds()).containsExactly(messageId);
     }
+
+    @Test
+    void preservesTechNamesFilenamesAndTitlesWithoutFalseUrlRedactionWhileStrippingUrls() {
+        RagOutputValidator.Validation preserved = validator.validateDetailed(
+                "{\"answer\":\"Node.js and Next.js load config.yaml with report.pdf per Mr.An and Dr.Smith.\",\"citations\":[1]}",
+                prompt);
+        assertThat(preserved.status()).isEqualTo(RagOutputValidator.Status.ANSWER);
+        assertThat(preserved.sensitiveContentRedacted()).isFalse();
+        assertThat(preserved.answer().answer())
+                .contains("Node.js", "Next.js", "config.yaml", "report.pdf", "Mr.An", "Dr.Smith");
+
+        for (String badUrl : List.of("https://evil.com/x", "www.example.vn/a", "phish.io/login")) {
+            RagOutputValidator.Validation stripped = validator.validateDetailed(
+                    "{\"answer\":\"Check " + badUrl + " now.\",\"citations\":[1]}", prompt);
+            assertThat(stripped.status()).isEqualTo(RagOutputValidator.Status.ANSWER);
+            assertThat(stripped.sensitiveContentRedacted()).isTrue();
+            assertThat(stripped.answer().answer()).doesNotContain(badUrl);
+        }
+    }
 }

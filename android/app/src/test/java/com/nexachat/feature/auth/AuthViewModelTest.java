@@ -666,6 +666,45 @@ public final class AuthViewModelTest {
         }
     }
 
+    @Test
+    public void requestGoogleSignInEmitsNonceWithoutActivityAndCancelClearsLoading() {
+        when(repository.requestGoogleNonce()).thenReturn(
+                Single.just(new Result.Success<>(new GoogleNonceResponse("nonce-async", 300))));
+        List<String> nonces = new ArrayList<>();
+        viewModel.getGoogleSignInNonces().observeForever(nonces::add);
+
+        viewModel.requestGoogleSignIn();
+        assertEquals(List.of("nonce-async"), nonces);
+        assertTrue(viewModel.getUiState().getValue().getLoading());
+
+        viewModel.cancelPendingGoogleSignIn();
+        assertFalse(viewModel.getUiState().getValue().getLoading());
+    }
+
+    @Test
+    public void staleRegisterWithEmailFailureAfterChangeSignupEmailIsIgnored() {
+        when(repository.requestEmailSignupCode("alice@example.com"))
+                .thenReturn(Single.just(new Result.Success<>(Unit.INSTANCE)));
+        SingleSubject<Result<AuthResponse>> pendingRegister = SingleSubject.create();
+        when(repository.registerWithEmail("alice@example.com", "123456", "Secret123", "Alice"))
+                .thenReturn(pendingRegister);
+
+        viewModel.onDisplayNameChange("Alice");
+        viewModel.onEmailChange("alice@example.com");
+        viewModel.onPasswordChange("Secret123");
+        viewModel.requestSignupCode();
+        viewModel.onSignupCodeChange("123456");
+
+        viewModel.registerWithEmail();
+        assertTrue(viewModel.getUiState().getValue().getLoading());
+
+        viewModel.changeSignupEmail();
+        pendingRegister.onError(new RuntimeException("stale timeout"));
+
+        assertFalse(viewModel.getUiState().getValue().getLoading());
+        assertEquals(null, viewModel.getUiState().getValue().getError());
+    }
+
     private AuthViewModel googleViewModel(FakeGoogleSignInClient client) {
         return new AuthViewModel(repository, new GoogleSignInFlow(repository, client),
                 new SavedStateHandle());

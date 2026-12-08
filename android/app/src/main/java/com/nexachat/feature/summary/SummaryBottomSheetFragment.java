@@ -3,8 +3,8 @@ package com.nexachat.feature.summary;
 import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
+import android.content.DialogInterface;
 import android.graphics.Rect;
-import android.view.ContextThemeWrapper;
 import android.os.Bundle;
 import android.view.HapticFeedbackConstants;
 import android.view.LayoutInflater;
@@ -54,10 +54,21 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         void onShareIntoChat(@NonNull String shareText);
     }
 
-    private static final String ARG_MESSAGE_IDS = "summary_message_ids";
-    private static final String ARG_MESSAGE_SEQS = "summary_message_seqs";
-    private static final String ARG_MESSAGE_SENDERS = "summary_message_senders";
-    private static final String ARG_MESSAGE_TIMES = "summary_message_times";
+    private static final String ARG_CITATION_TOKEN = "summary_citation_token";
+    private static final int MAX_CACHED_CITATION_CONTEXTS = 4;
+    private static final java.util.LinkedHashMap<String, CitationContextSnapshot> CITATION_CONTEXT_CACHE =
+            new java.util.LinkedHashMap<>(8, 0.75f, true) {
+                @Override
+                protected boolean removeEldestEntry(Map.Entry<String, CitationContextSnapshot> eldest) {
+                    return size() > MAX_CACHED_CITATION_CONTEXTS;
+                }
+            };
+
+    private record CitationContextSnapshot(
+            Map<String, Long> seqs,
+            Map<String, String> senders,
+            Map<String, Long> times
+    ) {}
     private static final int[] LAST_N_CHOICES = {20, 50, 100};
 
     @Inject
@@ -70,8 +81,6 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
     private final Map<String, Long> messageSeqMap = new HashMap<>();
     private final Map<String, String> messageSenderMap = new HashMap<>();
     private final Map<String, Long> messageTimeMap = new HashMap<>();
-    private boolean awaitingAiConsent;
-    private boolean consentSavePending;
     @Nullable private AiConsentRepository.SessionScope consentSession;
     private int selectedLimit = SummaryViewModel.DEFAULT_LAST_N;
     private boolean showedRetryWait;
@@ -118,6 +127,11 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         viewModel = new ViewModelProvider(this).get(SummaryViewModel.class);
+        if (!messageSeqMap.isEmpty()) {
+            viewModel.setCitationContext(messageSeqMap, messageSenderMap, messageTimeMap);
+        } else if (!viewModel.citationSeqs().isEmpty()) {
+            setCitationContext(viewModel.citationSeqs(), viewModel.citationSenders(), viewModel.citationTimes());
+        }
         consentSession = consentRepository.currentSession();
         consentRepository.refresh(consentSession);
         setupScopeChips();
@@ -125,10 +139,13 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         setupModeChips();
         setupActions();
         applyFooterInsets();
+        updateConsentCard(viewModel.isAwaitingAiConsent()
+                && !consentRepository.visibleConsent(consentSession)
+                && !viewModel.isConsentSavePending());
+        updateModeSelection();
         consentRepository.aiSummaryConsent().observe(getViewLifecycleOwner(), consent -> {
             if (!consentRepository.isCurrent(consentSession)) {
-                awaitingAiConsent = false;
-                consentSavePending = false;
+                viewModel.clearConsentUiState();
                 updateConsentCard(false);
             } else if (consentRepository.visibleConsent(consentSession)) {
                 updateConsentCard(false);
@@ -168,28 +185,23 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
     }
 
     private void readCitationArgs() {
+        if (!messageSeqMap.isEmpty()) {
+            return;
+        }
         Bundle args = getArguments();
         if (args == null) {
             return;
         }
-        String[] ids = args.getStringArray(ARG_MESSAGE_IDS);
-        long[] seqs = args.getLongArray(ARG_MESSAGE_SEQS);
-        String[] senders = args.getStringArray(ARG_MESSAGE_SENDERS);
-        long[] times = args.getLongArray(ARG_MESSAGE_TIMES);
-        if (ids == null || seqs == null || ids.length != seqs.length) {
+        String token = args.getString(ARG_CITATION_TOKEN);
+        if (token == null) {
             return;
         }
-        messageSeqMap.clear();
-        messageSenderMap.clear();
-        messageTimeMap.clear();
-        for (int i = 0; i < ids.length; i++) {
-            messageSeqMap.put(ids[i], seqs[i]);
-            if (senders != null && senders.length == ids.length && senders[i] != null) {
-                messageSenderMap.put(ids[i], senders[i]);
-            }
-            if (times != null && times.length == ids.length) {
-                messageTimeMap.put(ids[i], times[i]);
-            }
+        CitationContextSnapshot snapshot;
+        synchronized (CITATION_CONTEXT_CACHE) {
+            snapshot = CITATION_CONTEXT_CACHE.get(token);
+        }
+        if (snapshot != null) {
+            setCitationContext(snapshot.seqs(), snapshot.senders(), snapshot.times());
         }
     }
 
@@ -199,9 +211,8 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         }
         ChipGroup group = binding.summaryScopeChips;
         group.removeAllViews();
-        Context context = requireContext();
         for (SummaryScope scope : SummaryScope.values()) {
-            Chip chip = filterChip(context);
+            Chip chip = filterChip(group);
             chip.setTag(scope);
             chip.setText(scopeLabel(scope));
             chip.setOnClickListener(v -> {
@@ -224,9 +235,8 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         }
         ChipGroup group = binding.summaryLimitChips;
         group.removeAllViews();
-        Context context = requireContext();
         for (int choice : LAST_N_CHOICES) {
-            Chip chip = filterChip(context);
+            Chip chip = filterChip(group);
             chip.setTag(choice);
             chip.setText(String.valueOf(choice));
             chip.setContentDescription(getResources().getQuantityString(
@@ -242,14 +252,12 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
     }
 
     @NonNull
-    private Chip filterChip(@NonNull Context context) {
-        Chip chip = new Chip(
-                new ContextThemeWrapper(context, R.style.Widget_NexaChat_Chip_Filter),
-                null,
-                R.style.Widget_NexaChat_Chip_Filter);
+    private Chip filterChip(@NonNull ChipGroup parent) {
+        Chip chip = (Chip) LayoutInflater.from(parent.getContext())
+                .inflate(R.layout.item_inbox_label_chip, parent, false);
         chip.setCheckable(true);
         chip.setCheckedIconVisible(false);
-        com.nexachat.feature.inbox.InboxFilterChipColourRules.apply(chip, context);
+        com.nexachat.feature.inbox.InboxFilterChipColourRules.apply(chip, parent.getContext());
         return chip;
     }
 
@@ -264,16 +272,10 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
             if (!consentRepository.isCurrent(origin) || !origin.equals(consentSession)
                     || viewModel.remainingRetryMillis() > 0) return;
             updateConsentCard(false);
-            consentSavePending = true;
-            consentRepository.setConsent(origin, true, () -> {
-                if (binding != null && origin.equals(consentSession) && consentRepository.isCurrent(origin)) {
-                    consentSavePending = false;
-                    if (awaitingAiConsent) applyMode(Mode.AI);
-                }
-            });
+            viewModel.grantAiConsentAndRefresh(consentRepository, origin);
         });
         binding.summaryConsentDismiss.setOnClickListener(v -> {
-            awaitingAiConsent = false;
+            viewModel.setAwaitingAiConsent(false);
             updateModeSelection();
             updateConsentCard(false);
         });
@@ -286,7 +288,7 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         }
         if (mode == Mode.AI && !consentRepository.isCurrent(consentSession)) return;
         if (mode == Mode.AI && !consentRepository.isConsentConfirmed(consentSession)) {
-            awaitingAiConsent = true;
+            viewModel.setAwaitingAiConsent(true);
             updateModeSelection();
             updateConsentCard(true);
             return;
@@ -295,7 +297,7 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
     }
 
     private void applyMode(Mode mode) {
-        awaitingAiConsent = false;
+        viewModel.setAwaitingAiConsent(false);
         updateConsentCard(false);
         if (mode == Mode.LOCAL && viewModel.mode() != Mode.LOCAL
                 && viewModel.remainingRetryMillis() == 0) {
@@ -313,7 +315,7 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         if (binding == null) {
             return;
         }
-        if (awaitingAiConsent || viewModel.mode() == Mode.AI) {
+        if (viewModel.isAwaitingAiConsent() || viewModel.mode() == Mode.AI) {
             binding.summaryModeChips.check(R.id.summaryModeAi);
         } else if (viewModel.mode() == Mode.LOCAL) {
             binding.summaryModeChips.check(R.id.summaryModeLocal);
@@ -333,14 +335,13 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
      * value and restores the consent card for retry.
      */
     private void onConsentError(@Nullable SummaryError error) {
-        if (!consentSavePending || error == null || !consentRepository.isCurrent(consentSession)) {
+        if (viewModel == null || !viewModel.handleConsentUpdateError(consentRepository, consentSession, error)) {
             return;
         }
-        consentSavePending = false;
         if (binding == null) {
             return;
         }
-        updateConsentCard(awaitingAiConsent);
+        updateConsentCard(viewModel.isAwaitingAiConsent());
         Snackbar.make(binding.getRoot(), R.string.settings_consent_update_failed,
                 Snackbar.LENGTH_LONG).show();
     }
@@ -644,8 +645,19 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         }
     }
 
+    @Override
+    public void onDismiss(@NonNull DialogInterface dialog) {
+        androidx.fragment.app.FragmentActivity host = getActivity();
+        if (viewModel != null && (host == null || !host.isChangingConfigurations())) {
+            viewModel.dismiss();
+        }
+        super.onDismiss(dialog);
+    }
+
     private void dismissSheet() {
-        viewModel.dismiss();
+        if (viewModel != null) {
+            viewModel.dismiss();
+        }
         dismiss();
     }
 
@@ -655,8 +667,6 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
             binding.getRoot().removeCallbacks(updateRetryWait);
         }
         super.onDestroyView();
-        awaitingAiConsent = false;
-        consentSavePending = false;
         consentSession = null;
         binding = null;
     }
@@ -670,22 +680,22 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
             setArguments(new Bundle());
         }
         Bundle args = requireArguments();
-        String[] ids = seqMap.keySet().toArray(new String[0]);
-        long[] seqs = new long[ids.length];
-        String[] senderArray = new String[ids.length];
-        long[] timeArray = new long[ids.length];
-        for (int i = 0; i < ids.length; i++) {
-            Long seq = seqMap.get(ids[i]);
-            seqs[i] = seq == null ? 0L : seq;
-            senderArray[i] = senders.get(ids[i]);
-            Long time = times.get(ids[i]);
-            timeArray[i] = time == null ? 0L : time;
+        String token = java.util.UUID.randomUUID().toString();
+        synchronized (CITATION_CONTEXT_CACHE) {
+            CITATION_CONTEXT_CACHE.put(token, new CitationContextSnapshot(
+                    new HashMap<>(seqMap),
+                    new HashMap<>(senders),
+                    new HashMap<>(times)));
         }
-        args.putStringArray(ARG_MESSAGE_IDS, ids);
-        args.putLongArray(ARG_MESSAGE_SEQS, seqs);
-        args.putStringArray(ARG_MESSAGE_SENDERS, senderArray);
-        args.putLongArray(ARG_MESSAGE_TIMES, timeArray);
+        args.putString(ARG_CITATION_TOKEN, token);
         setCitationContext(seqMap, senders, times);
+    }
+
+    /** Drops statically retained citation metadata snapshots on logout or session clear. */
+    public static void clearCitationContextCache() {
+        synchronized (CITATION_CONTEXT_CACHE) {
+            CITATION_CONTEXT_CACHE.clear();
+        }
     }
 
     /** Footer labels stack when intrinsic widths plus margins no longer fit the sheet. */

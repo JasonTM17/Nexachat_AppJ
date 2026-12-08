@@ -78,13 +78,22 @@ public final class StompClient {
         }
 
         /** The attempt died before or after Open. */
-        record Failed(@Nullable String reason, boolean auth, boolean wakeRetryable) implements State {
+        record Failed(
+                @Nullable String reason,
+                boolean auth,
+                boolean wakeRetryable,
+                boolean connectHandshakingTimeout
+        ) implements State {
             public Failed(@Nullable String reason) {
-                this(reason, false, false);
+                this(reason, false, false, false);
             }
 
             public Failed(@Nullable String reason, boolean auth) {
-                this(reason, auth, false);
+                this(reason, auth, false, false);
+            }
+
+            public Failed(@Nullable String reason, boolean auth, boolean wakeRetryable) {
+                this(reason, auth, wakeRetryable, false);
             }
 
             @Nullable
@@ -100,10 +109,15 @@ public final class StompClient {
                 return wakeRetryable;
             }
 
+            public boolean isConnectHandshakingTimeout() {
+                return connectHandshakingTimeout;
+            }
+
             @Override
             public String toString() {
                 return "Failed(reason=" + reason + ", auth=" + auth
-                        + ", wakeRetryable=" + wakeRetryable + ")";
+                        + ", wakeRetryable=" + wakeRetryable
+                        + ", connectHandshakingTimeout=" + connectHandshakingTimeout + ")";
             }
         }
 
@@ -498,12 +512,14 @@ public final class StompClient {
                 .url(wsUrl)
                 .header("Origin", AppConfig.API_BASE_URL)
                 .build();
+        AtomicBoolean wsUpgradeOpened = new AtomicBoolean();
 
         WebSocketListener listener = new WebSocketListener() {
             @Override
             public void onOpen(@NonNull WebSocket webSocket, @NonNull Response response) {
                 if (!liveness.runIfCurrent(() -> {
                     if (networkCancelledAttemptId == attemptId) return;
+                    wsUpgradeOpened.set(true);
                     socket = webSocket;
                     lastInboundMs = now();
                     LinkedHashMap<String, String> headers = new LinkedHashMap<>();
@@ -541,11 +557,17 @@ public final class StompClient {
                             return;
                         }
                         if (!open) {
-                            String reason = isBlank(frame.getBody())
-                                    ? REASON_ERROR_FRAME
-                                    : frame.getBody();
-                            if (!liveness.runIfCurrent(
-                                    () -> sink.trySend(new State.Failed(reason)))) {
+                            String headerMessage = frame.getHeaders().get("message");
+                            String reason = !isBlank(frame.getBody())
+                                    ? frame.getBody()
+                                    : (headerMessage != null && !isBlank(headerMessage)
+                                            ? headerMessage
+                                            : REASON_ERROR_FRAME);
+                            boolean auth = isAuthErrorFrame(frame);
+                            if (!liveness.runIfCurrent(() -> {
+                                sink.trySend(new State.Failed(reason, auth, false, !auth));
+                                sink.close();
+                            })) {
                                 return;
                             }
                         }
@@ -565,8 +587,17 @@ public final class StompClient {
             @Override
             public void onClosed(@NonNull WebSocket webSocket, int code, @NonNull String reason) {
                 liveness.runIfCurrent(() -> {
+                    boolean preConnectedDrop = wsUpgradeOpened.get() && !open;
                     open = false;
-                    sink.trySend(new State.Closed(code, reason));
+                    if (preConnectedDrop && (code == 1008 || isAuthErrorText(reason))) {
+                        String detail = isBlank(reason) ? "WS_" + code : reason;
+                        sink.trySend(new State.Failed(detail, true, false, false));
+                    } else if (preConnectedDrop && code != NORMAL_CLOSURE_CODE) {
+                        String detail = isBlank(reason) ? "WS_" + code : reason;
+                        sink.trySend(new State.Failed(detail, false, false, true));
+                    } else {
+                        sink.trySend(new State.Closed(code, reason));
+                    }
                     sink.close();
                 });
             }
@@ -578,6 +609,8 @@ public final class StompClient {
                     @Nullable Response response
             ) {
                 liveness.runIfCurrent(() -> {
+                    boolean upgraded = wsUpgradeOpened.get();
+                    boolean wasOpen = open;
                     open = false;
                     Integer httpStatus = response == null ? null : response.code();
                     boolean auth = httpStatus != null
@@ -585,8 +618,9 @@ public final class StompClient {
                     String reason = httpStatus == null ? failure.getMessage() : "HTTP_" + httpStatus;
                     boolean wakeRetryable = httpStatus != null
                             ? httpStatus == 502 || httpStatus == 503 || httpStatus == 504
-                            : failure instanceof SocketTimeoutException;
-                    sink.trySend(new State.Failed(reason, auth, wakeRetryable));
+                            : !upgraded && failure instanceof SocketTimeoutException;
+                    boolean connectHandshakingTimeout = httpStatus == null && upgraded && !wasOpen && !auth;
+                    sink.trySend(new State.Failed(reason, auth, wakeRetryable, connectHandshakingTimeout));
                     sink.close();
                 });
             }
@@ -609,7 +643,9 @@ public final class StompClient {
         CancelHandle connectTimeout = watchdog.schedule(() -> {
             liveness.runIfCurrent(() -> {
                 if (!open && !cleanedUp.get()) {
-                    sink.trySend(new State.Failed(REASON_CONNECT_TIMEOUT, false, true));
+                    boolean upgraded = wsUpgradeOpened.get();
+                    sink.trySend(new State.Failed(
+                            REASON_CONNECT_TIMEOUT, false, !upgraded, upgraded));
                     webSocket.cancel();
                 }
             });
@@ -826,6 +862,28 @@ public final class StompClient {
         private synchronized void invalidate() {
             active = false;
         }
+    }
+
+    private static boolean isAuthErrorFrame(@NonNull StompFrame frame) {
+        return isAuthErrorText(frame.getHeaders().get("message"))
+                || isAuthErrorText(frame.getBody());
+    }
+
+    private static boolean isAuthErrorText(@Nullable String text) {
+        if (text == null || isBlank(text)) {
+            return false;
+        }
+        String lower = text.toLowerCase(java.util.Locale.ROOT);
+        return lower.contains("unauthoriz")
+                || lower.contains("expired")
+                || lower.contains("token")
+                || lower.contains("auth")
+                || lower.contains("jwt")
+                || lower.contains("forbidden")
+                || lower.contains("denied")
+                || lower.contains("policy")
+                || lower.contains("401")
+                || lower.contains("403");
     }
 
     private static boolean isBlank(@NonNull String value) {

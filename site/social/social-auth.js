@@ -228,7 +228,7 @@ export function extractAuthApiError(error) {
     case 'INVALID_CREDENTIALS':
       return { key: 'errWrongPassword', values: {}, code };
     case 'NOT_FOUND':
-      return { key: 'errGoogleUnavailable', values: {}, code };
+      return { key: 'errGeneric', values: {}, code };
     case 'VALIDATION_FAILED':
       return { key: 'errValidation', values: {}, code };
     default:
@@ -387,6 +387,7 @@ export function initSocialAuth({
   let resetAttempt = 0;
   let resendTimer = null;
   let resendRemaining = 0;
+  let googleAuthInFlight = false;
 
   const els = {
     tabBar: $('auth-tablist'),
@@ -945,6 +946,7 @@ export function initSocialAuth({
   };
 
   const handleGoogleAuth = async (statusTarget, activeBtn) => {
+    if (googleAuthInFlight) return;
     const loginStatus = typeof getLoginStatusEl === 'function' ? getLoginStatusEl() : $('login-status');
     const outEl = statusTarget || loginStatus;
     setMsg(outEl, '');
@@ -957,6 +959,7 @@ export function initSocialAuth({
       return;
     }
 
+    googleAuthInFlight = true;
     const labelSpan = typeof activeBtn?.querySelector === 'function'
       ? activeBtn.querySelector('[data-auth-i18n]')
       : null;
@@ -984,6 +987,10 @@ export function initSocialAuth({
           await onFeatureDisabled?.(error, outEl);
           return;
         }
+        if (error.payload?.error?.code === 'NOT_FOUND') {
+          setMsg(outEl, 'errGoogleUnavailable');
+          return;
+        }
         const mapped = extractAuthApiError(error);
         setMsg(outEl, mapped.key, mapped.values);
         return;
@@ -997,6 +1004,7 @@ export function initSocialAuth({
             : 'errGoogleFailed';
       setMsg(outEl, key, {}, key === 'errGoogleCancelled' || key === 'errGoogleNotConfigured');
     } finally {
+      googleAuthInFlight = false;
       if (activeBtn) activeBtn.disabled = false;
       if (labelSpan) labelSpan.textContent = t('continueWithGoogle');
     }
@@ -1017,6 +1025,11 @@ export function initSocialAuth({
         input.value = '';
         input.removeAttribute('aria-invalid');
       }
+    }
+    for (const btn of doc.querySelectorAll('.password-toggle')) {
+      const targetId = btn.dataset.target;
+      const input = targetId ? $(targetId) : null;
+      if (input) setPasswordVisibility(input, btn, false);
     }
     if (els.mailFallbackBtn) els.mailFallbackBtn.hidden = true;
     setMsg(els.emailStatus, '');

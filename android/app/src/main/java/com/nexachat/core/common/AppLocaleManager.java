@@ -6,6 +6,7 @@ import android.content.Context;
 import android.content.ContextWrapper;
 import android.content.SharedPreferences;
 import android.content.res.Configuration;
+import android.content.res.Resources;
 import android.os.Build;
 import android.os.LocaleList;
 import androidx.annotation.Nullable;
@@ -112,10 +113,15 @@ public final class AppLocaleManager {
 
     @Nullable
     private static LocaleList systemLocales(Context context) {
-        if (useEmptySystemLocalesForTest || context == null) {
+        if (useEmptySystemLocalesForTest) {
             return null;
         }
-        return context.getResources().getConfiguration().getLocales();
+        Resources systemResources = Resources.getSystem();
+        if (systemResources == null) {
+            return null;
+        }
+        Configuration config = systemResources.getConfiguration();
+        return config == null ? null : config.getLocales();
     }
 
     private static Locale locale(LanguageOption option) {

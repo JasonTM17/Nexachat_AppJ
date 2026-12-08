@@ -97,6 +97,12 @@ if (typeof document !== 'undefined') {
     if (language) {
       store(language);
       applyDocumentLanguage(language);
+      if (link.classList?.contains?.('skip-link')) {
+        const target = paneFor(language);
+        target?.scrollIntoView?.();
+        target?.focus?.();
+        return;
+      }
       if (href.startsWith('#lang-') && typeof history !== 'undefined' && history.replaceState) {
         event.preventDefault?.();
         history.replaceState(null, '', href);

@@ -3,15 +3,20 @@ package com.nexachat.admin;
 import com.nexachat.auth.AccessTokenRevocationService;
 import com.nexachat.auth.AccessTokenValidityChangedEvent;
 import com.nexachat.auth.TokenService;
+import com.nexachat.common.TextTruncation;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import com.nexachat.ws.StompRevocationFence;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.sql.ResultSet;
 import java.sql.SQLException;
@@ -53,6 +58,7 @@ public class AdminUserService {
     private final StompRevocationFence revocationFence;
     private final AdminAuditService auditService;
     private final ApplicationEventPublisher eventPublisher;
+    private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
 
     public AdminUserService(JdbcTemplate jdbcTemplate,
                             UserRepository userRepository,
@@ -61,6 +67,19 @@ public class AdminUserService {
                             StompRevocationFence revocationFence,
                             AdminAuditService auditService,
                             ApplicationEventPublisher eventPublisher) {
+        this(jdbcTemplate, userRepository, tokenService, accessTokenRevocationService,
+                revocationFence, auditService, eventPublisher, null);
+    }
+
+    @Autowired
+    public AdminUserService(JdbcTemplate jdbcTemplate,
+                            UserRepository userRepository,
+                            TokenService tokenService,
+                            AccessTokenRevocationService accessTokenRevocationService,
+                            StompRevocationFence revocationFence,
+                            AdminAuditService auditService,
+                            ApplicationEventPublisher eventPublisher,
+                            ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this.jdbcTemplate = jdbcTemplate;
         this.userRepository = userRepository;
         this.tokenService = tokenService;
@@ -68,6 +87,7 @@ public class AdminUserService {
         this.revocationFence = revocationFence;
         this.auditService = auditService;
         this.eventPublisher = eventPublisher;
+        this.transactionManagerProvider = transactionManagerProvider;
     }
 
     /** List row: profile + lifecycle flags. */
@@ -255,7 +275,6 @@ public class AdminUserService {
      * The privilege change revokes sessions so a demoted or promoted account
      * re-authenticates under its new role.
      */
-    @Transactional
     public void changeRole(UUID targetId, User.Role newRole, String reason,
                            UUID actorId, User.Role actorRole, String ip) {
         if (actorRole != User.Role.ADMIN) {
@@ -273,6 +292,18 @@ public class AdminUserService {
                     "self-role-change");
             throw ApiException.of(ApiErrorCode.FORBIDDEN, "You cannot change your own role");
         }
+        PlatformTransactionManager txManager = transactionManagerProvider == null
+                ? null : transactionManagerProvider.getIfAvailable();
+        Runnable work = () -> changeRoleLocked(targetId, newRole, reason, actorId, ip);
+        if (txManager != null) {
+            new TransactionTemplate(txManager).executeWithoutResult(status -> work.run());
+        } else {
+            work.run();
+        }
+    }
+
+    private void changeRoleLocked(UUID targetId, User.Role newRole, String reason,
+                                  UUID actorId, String ip) {
         revocationFence.holdWriteUntilTransactionCompletion(targetId);
         // Only a demotion can hit the last-admin invariant, and only an ADMIN
         // target needs the set locked first — the same unlocked pre-read and
@@ -354,16 +385,16 @@ public class AdminUserService {
                 Boolean.class, alertId, targetId))) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Unknown alert");
         }
-        String body = "Your messages violated the community rules (" + reason.trim() + ")";
+        String rawBody = "Your messages violated the community rules (" + reason.trim() + ")";
+        String persistedBody = TextTruncation.truncateUtf16Safe(rawBody, 1000);
         UUID noticeId = jdbcTemplate.queryForObject("""
                 INSERT INTO user_notices (user_id, alert_id, kind, body, created_by)
                 VALUES (?, ?, 'WARNING', ?, ?) RETURNING id
-                """, UUID.class, targetId, alertId, body.length() > 1000
-                ? body.substring(0, 1000) : body, actorId);
+                """, UUID.class, targetId, alertId, persistedBody, actorId);
         auditService.record(actorId, ctx.actor().getRole(), "USER_WARN", "user", targetId.toString(),
                 reason.trim(), Map.of("noticeId", String.valueOf(noticeId),
                         "alertId", alertId == null ? "" : alertId.toString()), ip);
-        return new NoticeResult(noticeId, "WARNING", body, Instant.now());
+        return new NoticeResult(noticeId, "WARNING", persistedBody, Instant.now());
     }
 
     private record ActionContext(User actor, User target) {

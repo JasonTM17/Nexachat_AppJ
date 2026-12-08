@@ -754,3 +754,33 @@ test('deep-link shorts step in chronological feed order and preserve user unmute
   assert.equal(control('caption').textContent, 'First newest');
   assert.equal(player.muted, false);
 });
+
+test('continues pagination across zero-eligible pages while nextCursor exists instead of showing empty', async () => {
+  const idValid = '99999999-9999-9999-9999-999999999999';
+  const idMedia = '88888888-8888-8888-8888-888888888888';
+  const validClip = {
+    id: idValid,
+    author: { displayName: 'QA Author' },
+    body: 'Clip on page 2',
+    video: { durationMs: 12000, mimeType: 'video/mp4', url: `/api/v1/feed/videos/${idMedia}` },
+  };
+  const h = viewer(
+    (cursor) => (cursor === 'cursor-page-2'
+      ? { items: [validClip], nextCursor: null }
+      : { items: [], nextCursor: null }),
+    undefined,
+    undefined,
+    undefined,
+    {
+      firstPage: { items: [{ id: 'skip-me', body: 'not a short' }], nextCursor: 'cursor-page-2' },
+      routes: new Map([
+        [`/posts/${idValid}`, () => validClip],
+        [`/videos/${idMedia}`, () => mp4()],
+      ]),
+    },
+  );
+  h.click('button');
+  await flush();
+  assert.equal(h.control('caption').textContent, 'Clip on page 2');
+  assert.equal(h.player.hidden, false);
+});

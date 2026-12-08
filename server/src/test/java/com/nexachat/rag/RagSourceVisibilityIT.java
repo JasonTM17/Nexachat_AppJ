@@ -202,4 +202,54 @@ class RagSourceVisibilityIT extends FeatureItSupport {
         jdbcTemplate.update("INSERT INTO conversation_ai_opt_outs (conversation_id, user_id) VALUES (?, ?)",
                 conversationId, author.getId());
     }
+
+    @Test
+    void embeddingExclusionsAndAtomicSaveVectorsBlockDeletedExpiredEncryptedOptedOutAndE2ee() {
+        UUID deletedId = addText(sender, 20, "deleted text", false);
+        jdbcTemplate.update("UPDATE messages SET deleted_at = now() WHERE id = ?", deletedId);
+        UUID expiredId = addText(sender, 21, "expired text", false);
+        jdbcTemplate.update("UPDATE messages SET expires_at = now() - interval '1 minute' WHERE id = ?", expiredId);
+        UUID encryptedId = addText(sender, 22, "encrypted payload", false);
+        jdbcTemplate.update("UPDATE messages SET encryption = 'E2EE_V1', e2ee_envelopes = '{}'::jsonb WHERE id = ?",
+                encryptedId);
+        UUID optOutAuthorId = addText(sender, 23, "opted out author", false);
+        optOut(sender);
+        optOut(recipient);
+
+        assertThat(index.excludedEmbeddingMessageIds(List.of(sharedId, senderOnlyId, deletedId, expiredId,
+                encryptedId, optOutAuthorId)))
+                .containsExactlyInAnyOrder(sharedId, senderOnlyId, deletedId, expiredId, encryptedId, optOutAuthorId);
+
+        RagMessage sharedMsg = new RagMessage(sharedId, conversationId, SHARED_SEQ, recipient.getId(),
+                recipient.getDisplayName(), "Shared milestone fixture.", Instant.now(), null, null);
+        RagMessage deletedMsg = new RagMessage(deletedId, conversationId, 20, sender.getId(),
+                sender.getDisplayName(), "deleted", Instant.now(), null, null);
+        RagMessage missingVecMsg = new RagMessage(UUID.randomUUID(), conversationId, 24, recipient.getId(),
+                recipient.getDisplayName(), "missing vector", Instant.now(), null, null);
+
+        // Pre-filtered missingVecMsg does not break batchUpdate; SQL WHERE blocks deleted/opted-out rows.
+        index.saveVectors(EMBEDDING_MODEL, 2, List.of(deletedMsg, sharedMsg, missingVecMsg),
+                java.util.Map.of(deletedId, new float[] {1f, 0f}, sharedId, new float[] {0f, 1f}),
+                java.util.Map.of(deletedId, "h-del", sharedId, "h-shared"));
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM message_embeddings WHERE message_id = ?", Integer.class, deletedId))
+                .isZero();
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM message_embeddings WHERE message_id = ?", Integer.class, sharedId))
+                .isZero();
+
+        // Also verify conversation e2ee_enabled blocks saving even non-opted-out message vectors.
+        UUID cleanId = addText(recipient, 25, "e2ee upgraded", false);
+        jdbcTemplate.update("DELETE FROM conversation_ai_opt_outs WHERE conversation_id = ?", conversationId);
+        jdbcTemplate.update("UPDATE conversations SET e2ee_enabled = TRUE WHERE id = ?", conversationId);
+        RagMessage cleanMsg = new RagMessage(cleanId, conversationId, 25, recipient.getId(),
+                recipient.getDisplayName(), "e2ee upgraded", Instant.now(), null, null);
+        index.saveVectors(EMBEDDING_MODEL, 2, List.of(cleanMsg),
+                java.util.Map.of(cleanId, new float[] {1f, 0f}),
+                java.util.Map.of(cleanId, "h-clean"));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM message_embeddings WHERE message_id = ?", Integer.class, cleanId))
+                .isZero();
+    }
 }

@@ -80,7 +80,7 @@ public class CallService {
         this.iceConfig = new CallIceConfig(List.of(new CallIceConfig.IceServer(urls)), 3600);
     }
 
-    @Transactional
+    @Transactional(noRollbackFor = CallException.class)
     public void signal(UUID conversationId, UUID actorId, CallSignal signal) {
         validateEnvelope(signal);
         if (signal.type() == CallSignal.Type.SDP || signal.type() == CallSignal.Type.ICE) {
@@ -116,6 +116,12 @@ public class CallService {
             throw CallException.notMember();
         }
         consume(callerId, "invite", 20);
+        if (registry.hasCall(signal.callId())
+                || registry.activeCallForUser(callerId)
+                .filter(existing -> existing.state() != CallState.ACTIVE)
+                .isPresent()) {
+            throw CallException.invalidState();
+        }
         endStaleActiveCall(callerId, signal.callId());
         CallRegistry.Invitation invitation = registry.invite(signal.callId(), conversationId,
                 callerId, calleeId, CallMediaType.orAudio(signal.mediaType()), registry.now());
@@ -156,6 +162,19 @@ public class CallService {
     }
 
     private void accept(UUID conversationId, UUID actorId, CallSignal signal) {
+        CallSession current = registry.requireParticipant(signal.callId(), conversationId, actorId);
+        if (!current.calleeId().equals(actorId) || current.state() != CallState.RINGING) {
+            throw CallException.invalidState();
+        }
+        if (blockRepository.existsBetweenEitherDirection(current.callerId(), current.calleeId())) {
+            registry.terminateBlocked(signal.callId(), conversationId, actorId, registry.now())
+                    .ifPresent(transition -> {
+                        recordRollback(() -> registry.rollback(transition));
+                        finish(transition.session(), "CALL_ENDED", actorId);
+                    });
+            commitMutationBeforeThrow();
+            throw CallException.notMember();
+        }
         CallRegistry.Transition transition = registry.accept(
                 signal.callId(), conversationId, actorId, registry.now());
         recordRollback(() -> registry.rollback(transition));
@@ -165,7 +184,7 @@ public class CallService {
             return;
         }
         persist(call);
-        eventPublisher.publishEvent(new CallTerminalEvent(call.callId()));
+        eventPublisher.publishEvent(new CallAcceptedEvent(call.callId(), actorId));
         deliver(call.callerId(), event("CALL_ACCEPTED", call, call.calleeId(), signal, null, null));
         deliver(call.calleeId(), event("CALL_ACCEPTED", call, call.callerId(), signal, null, null));
     }
@@ -281,6 +300,9 @@ public class CallService {
         CallSession session = registry.find(callId)
                 .orElseThrow(CallException::notFound);
         if (session.peerOf(userId) == null) {
+            throw CallException.notMember();
+        }
+        if (blockRepository.existsBetweenEitherDirection(session.callerId(), session.calleeId())) {
             throw CallException.notMember();
         }
         // The offer exists for the push-wake fast path while the call rings;
@@ -428,6 +450,13 @@ public class CallService {
             throw new IllegalStateException("Call registry mutation scope is missing");
         }
         scope.rollbacks.add(rollback);
+    }
+
+    private void commitMutationBeforeThrow() {
+        MutationScope scope = mutationScope.get();
+        if (scope != null) {
+            scope.rollbacks.clear();
+        }
     }
 
     /** Locks both participants in UUID order and rejects missing or tombstoned accounts. */

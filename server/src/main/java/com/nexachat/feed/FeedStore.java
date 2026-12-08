@@ -76,7 +76,7 @@ class FeedStore {
             """.formatted(FeedImageService.MAX_SHORT_VIDEO_DURATION_MS);
 
     private static final String POST_VISIBLE_INCLUDING_PAUSED = """
-            WHERE p.deleted_at IS NULL AND p.hidden_at IS NULL AND u.deleted_at IS NULL
+            WHERE p.deleted_at IS NULL AND p.hidden_at IS NULL AND u.deleted_at IS NULL AND u.suspended_at IS NULL
               AND NOT EXISTS (
                     SELECT 1 FROM user_blocks b
                     WHERE (b.blocker_id = :viewer AND b.blocked_id = p.author_id)
@@ -93,7 +93,7 @@ class FeedStore {
             """;
 
     private static final String COMMENT_VISIBLE = """
-            WHERE c.deleted_at IS NULL AND c.hidden_at IS NULL AND u.deleted_at IS NULL
+            WHERE c.deleted_at IS NULL AND c.hidden_at IS NULL AND u.deleted_at IS NULL AND u.suspended_at IS NULL
               AND NOT EXISTS (
                     SELECT 1 FROM user_blocks b
                     WHERE (b.blocker_id = :viewer AND b.blocked_id = c.author_id)
@@ -106,7 +106,7 @@ class FeedStore {
                     JOIN users pu ON pu.id = p.author_id
                     WHERE p.id = c.post_id
                       AND p.deleted_at IS NULL AND p.hidden_at IS NULL
-                      AND pu.deleted_at IS NULL
+                      AND pu.deleted_at IS NULL AND pu.suspended_at IS NULL
                       AND NOT EXISTS (
                             SELECT 1 FROM user_blocks b
                             WHERE (b.blocker_id = :viewer AND b.blocked_id = p.author_id)
@@ -246,6 +246,7 @@ class FeedStore {
                         FROM users u
                         WHERE u.id = :authorId
                           AND u.deleted_at IS NULL
+                          AND u.suspended_at IS NULL
                           AND NOT EXISTS (
                                 SELECT 1 FROM user_blocks b
                                 WHERE (b.blocker_id = :viewer AND b.blocked_id = u.id)
@@ -417,6 +418,9 @@ class FeedStore {
     }
 
     int addReaction(UUID postId, UUID userId, String emoji, int maxDistinct) {
+        jdbc.queryForObject(
+                "SELECT pg_advisory_xact_lock(hashtextextended(? || ':' || ?, 0)) IS NOT NULL",
+                Boolean.class, postId.toString(), userId.toString());
         return jdbc.update("""
                 INSERT INTO public_post_reactions (post_id, user_id, emoji)
                 SELECT ?, ?, ?

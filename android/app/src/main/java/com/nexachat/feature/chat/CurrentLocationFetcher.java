@@ -36,6 +36,17 @@ public final class CurrentLocationFetcher {
 
     @SuppressLint("MissingPermission")
     public static void fetch(@NonNull Context context, @NonNull Callback callback) {
+        fetch(context, callback, null);
+    }
+
+    @SuppressLint("MissingPermission")
+    public static void fetch(
+            @NonNull Context context,
+            @NonNull Callback callback,
+            @Nullable CancellationSignal callerSignal) {
+        if (callerSignal != null && callerSignal.isCanceled()) {
+            return;
+        }
         LocationManager manager =
                 (LocationManager) context.getSystemService(Context.LOCATION_SERVICE);
         if (manager == null) {
@@ -74,7 +85,7 @@ public final class CurrentLocationFetcher {
                 : providers.contains(LocationManager.GPS_PROVIDER)
                         ? LocationManager.GPS_PROVIDER
                         : providers.get(0);
-        requestSingleFix(context, manager, provider, callback);
+        requestSingleFix(context, manager, provider, callback, callerSignal);
     }
 
     /** A cached fix older than this may belong to another place; ask for a new one instead. */
@@ -102,7 +113,8 @@ public final class CurrentLocationFetcher {
             @NonNull Context context,
             @NonNull LocationManager manager,
             @NonNull String provider,
-            @NonNull Callback callback) {
+            @NonNull Callback callback,
+            @Nullable CancellationSignal callerSignal) {
         Handler handler = new Handler(Looper.getMainLooper());
         AtomicBoolean delivered = new AtomicBoolean(false);
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.R) {
@@ -113,6 +125,18 @@ public final class CurrentLocationFetcher {
                     callback.onResult(null, Status.UNAVAILABLE);
                 }
             };
+            if (callerSignal != null) {
+                callerSignal.setOnCancelListener(() -> {
+                    delivered.set(true);
+                    handler.removeCallbacks(timeout);
+                    signal.cancel();
+                });
+                if (callerSignal.isCanceled()) {
+                    delivered.set(true);
+                    signal.cancel();
+                    return;
+                }
+            }
             try {
                 manager.getCurrentLocation(
                         provider,
@@ -128,7 +152,9 @@ public final class CurrentLocationFetcher {
                         });
                 handler.postDelayed(timeout, FIX_TIMEOUT_MS);
             } catch (RuntimeException ignored) {
-                callback.onResult(null, Status.UNAVAILABLE);
+                if (delivered.compareAndSet(false, true)) {
+                    callback.onResult(null, Status.UNAVAILABLE);
+                }
             }
             return;
         }
@@ -146,11 +172,24 @@ public final class CurrentLocationFetcher {
                 callback.onResult(location, location != null ? Status.OK : Status.UNAVAILABLE);
             }
         };
+        if (callerSignal != null) {
+            callerSignal.setOnCancelListener(() -> {
+                delivered.set(true);
+                handler.removeCallbacks(timeout);
+                manager.removeUpdates(holder[0]);
+            });
+            if (callerSignal.isCanceled()) {
+                delivered.set(true);
+                return;
+            }
+        }
         try {
             manager.requestSingleUpdate(provider, holder[0], Looper.getMainLooper());
             handler.postDelayed(timeout, FIX_TIMEOUT_MS);
         } catch (RuntimeException ignored) {
-            callback.onResult(null, Status.UNAVAILABLE);
+            if (delivered.compareAndSet(false, true)) {
+                callback.onResult(null, Status.UNAVAILABLE);
+            }
         }
     }
 }

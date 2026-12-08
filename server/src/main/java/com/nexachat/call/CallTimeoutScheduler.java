@@ -110,7 +110,8 @@ public class CallTimeoutScheduler {
         int attempt = persistenceRetries.merge(callId, 1, Integer::sum);
         if (attempt > MAX_PERSISTENCE_RETRIES) {
             persistenceRetries.remove(callId);
-            log.warn("Stopped retrying call timeout persistence for {} after {} failed attempts",
+            registry.evictStuck(callId);
+            log.error("Evicted stuck call {} from registry after {} failed timeout persistence attempts",
                     callId, attempt);
             return;
         }
@@ -120,6 +121,16 @@ public class CallTimeoutScheduler {
     static long backoffMillis(int failedAttempt) {
         int exponent = Math.min(Math.max(failedAttempt, 1), MAX_PERSISTENCE_RETRIES) - 1;
         return PERSISTENCE_RETRY_DELAY_MILLIS << exponent;
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onCallAccepted(CallAcceptedEvent event) {
+        persistenceRetries.remove(event.callId());
+        ScheduledFuture<?> future = scheduledCalls.remove(event.callId());
+        if (future != null) {
+            future.cancel(false);
+        }
+        cancelScheduledDisconnect(event.acceptingUserId());
     }
 
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)

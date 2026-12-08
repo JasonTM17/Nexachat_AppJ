@@ -452,4 +452,38 @@ class AttachmentServiceTest {
         }
         attachmentService.assertStorageKeyReadable("attachments/suppressed.png", ownerId);
     }
+
+    @Test
+    void upload_unboundCapReached_throwsRateLimitedBeforeStoringBytes() {
+        AttachmentService cappedService = new AttachmentService(
+                attachmentRepository, memberRepository, storageService, userRepository,
+                new UploadAdmission(UploadAdmission.DEFAULT_MAX_CONCURRENT,
+                        UploadAdmission.DEFAULT_ACQUIRE_TIMEOUT_MILLIS),
+                transactionManagerProvider(),
+                2);
+        when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(2L);
+        MockMultipartFile file = new MockMultipartFile(
+                "file", "photo.png", "image/png", PNG_BYTES);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> cappedService.upload(ownerId, file, 100, 100, null, null));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(ex.getHttpStatus()).isEqualTo(429);
+        verify(storageService, never()).store(any(), any(), any(), any());
+    }
+
+    @Test
+    void upload_longEmojiFilename_truncatesWithoutSplittingSurrogatePair() {
+        String rawName = "a".repeat(254) + "\uD83D\uDE00.png";
+        MockMultipartFile file = new MockMultipartFile("file", rawName, "image/png", PNG_BYTES);
+        when(storageService.store(eq("attachments"), eq(rawName), eq("image/png"), eq(PNG_BYTES)))
+                .thenReturn(new StorageService.StoredFile("attachments/emoji.png", PNG_BYTES.length, "image/png"));
+
+        AttachmentResponse response = attachmentService.upload(ownerId, file, 100, 100, null, null);
+
+        assertThat(response.originalName().length()).isEqualTo(254);
+        assertThat(Character.isHighSurrogate(
+                response.originalName().charAt(response.originalName().length() - 1))).isFalse();
+    }
 }

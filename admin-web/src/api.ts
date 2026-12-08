@@ -120,7 +120,8 @@ async function parseError(res: Response): Promise<ApiException> {
   }
 }
 
-let refreshing: { generation: number; result: Promise<boolean> } | null = null;
+type RefreshOutcome = 'ok' | 'expired' | 'transient';
+let refreshing: { generation: number; result: Promise<RefreshOutcome> } | null = null;
 
 // A failed refresh means the session is gone, not merely one bad request:
 // clear the tokens and notify the app shell (auth.tsx drops to /login;
@@ -135,15 +136,15 @@ function expireSession(generation: number) {
   window.dispatchEvent(new CustomEvent(SESSION_EXPIRED_EVENT));
 }
 
-async function tryRefresh(generation: number): Promise<boolean> {
-  if (generation !== sessionGeneration) return false;
+async function tryRefresh(generation: number): Promise<RefreshOutcome> {
+  if (generation !== sessionGeneration) return 'expired';
   if (refreshing?.generation === generation) return refreshing.result;
   const refresh = tokenStore.refresh;
-  if (!refresh) return false;
+  if (!refresh) return 'expired';
   // Reserve before dispatch: a reload mid-flight reuses this key instead of
   // letting the server treat the retried refresh as a new attempt.
   const idempotencyKey = idempotencyKeyFor(refresh);
-  const result = (async () => {
+  const result = (async (): Promise<RefreshOutcome> => {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
@@ -159,19 +160,20 @@ async function tryRefresh(generation: number): Promise<boolean> {
       if (!res.ok) {
         if (res.status === 401 || res.status === 403) {
           expireSession(generation);
+          return 'expired';
         }
-        return false;
+        return 'transient';
       }
-      if (generation !== sessionGeneration) return false;
+      if (generation !== sessionGeneration) return 'expired';
       const body = await res.json();
-      if (generation !== sessionGeneration) return false;
+      if (generation !== sessionGeneration) return 'expired';
       // Rotation preserves the account binding of requests already in flight.
       writeTokens(body.accessToken, body.refreshToken);
       // The attempt is answered; a later 401 mints its own key.
       sessionStorage.removeItem(IDEMPOTENCY_KEY);
-      return true;
+      return 'ok';
     } catch {
-      return false;
+      return 'transient';
     } finally {
       clearTimeout(timer);
       if (refreshing?.generation === generation) refreshing = null;
@@ -193,62 +195,90 @@ export async function api<T>(
 ): Promise<T> {
   const { method = 'GET', body, auth = true, asBlob = false, signal } = options;
   const generation = auth ? sessionGeneration : null;
-  const controller = new AbortController();
-  // Bind a caller-supplied signal to the internal controller: aborting either
-  // one stops the request, and an already-aborted caller signal aborts now.
-  const onCallerAbort = () => controller.abort();
-  if (signal) {
-    if (signal.aborted) {
-      controller.abort();
-    } else {
-      signal.addEventListener('abort', onCallerAbort);
-    }
-  }
-  const timer = setTimeout(() => controller.abort(), timeoutFor(path));
   const callerAborted = () => Boolean(signal?.aborted);
-  const request = () =>
-    fetch(`${API_BASE}${path}`, {
-      method,
-      headers: {
-        ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
-        ...(auth && tokenStore.access ? { Authorization: `Bearer ${tokenStore.access}` } : {}),
-      },
-      body: body !== undefined ? JSON.stringify(body) : undefined,
-      signal: controller.signal,
-      // Media responses are personal staff content: never cached, never
-      // credentialed cross-origin, never followed through a redirect.
-      ...(asBlob ? { cache: 'no-store' as RequestCache, credentials: 'omit' as RequestCredentials, redirect: 'error' as RequestRedirect } : {}),
-    });
-  try {
-    let res = await request();
-    if (generation !== null) requireCurrentSession(generation);
-    // A caller abort must never start a refresh or a retry.
-    if (res.status === 401 && generation !== null && !callerAborted() && (await tryRefresh(generation))) {
-      if (callerAborted()) throw new ApiException(0, 'ABORTED', 'The request was cancelled');
-      requireCurrentSession(generation);
-      res = await request();
-      requireCurrentSession(generation);
+  const executeFetchWithBody = async <R>(
+    readBody: (res: Response) => Promise<R>,
+    allowRefreshShortcut = false,
+  ): Promise<{ res: Response; data: R | undefined }> => {
+    const controller = new AbortController();
+    // Bind a caller-supplied signal to this attempt's controller: aborting either
+    // one stops both headers and body streaming, and an already-aborted caller signal aborts now.
+    const onCallerAbort = () => controller.abort();
+    if (signal) {
+      if (signal.aborted) {
+        controller.abort();
+      } else {
+        signal.addEventListener('abort', onCallerAbort);
+      }
     }
-    if (!res.ok) throw await parseError(res);
-    if (res.status === 204) return undefined as T;
-    const value = await (asBlob ? res.blob() : res.text());
+    const timer = setTimeout(() => controller.abort(), timeoutFor(path));
+    try {
+      const attemptRes = await fetch(`${API_BASE}${path}`, {
+        method,
+        headers: {
+          ...(body !== undefined ? { 'Content-Type': 'application/json' } : {}),
+          ...(auth && tokenStore.access ? { Authorization: `Bearer ${tokenStore.access}` } : {}),
+        },
+        body: body !== undefined ? JSON.stringify(body) : undefined,
+        signal: controller.signal,
+        // Media responses are personal staff content: never cached, never
+        // credentialed cross-origin, never followed through a redirect.
+        ...(asBlob ? { cache: 'no-store' as RequestCache, credentials: 'omit' as RequestCredentials, redirect: 'error' as RequestRedirect } : {}),
+      });
+      // Return 401 without reading body only when initial attempt may trigger auth-refresh retry.
+      if (allowRefreshShortcut && attemptRes.status === 401 && generation !== null) {
+        return { res: attemptRes, data: undefined };
+      }
+      const data = await readBody(attemptRes);
+      return { res: attemptRes, data };
+    } catch (err) {
+      if (controller.signal.aborted) {
+        if (callerAborted()) {
+          throw new ApiException(0, 'ABORTED', 'The request was cancelled');
+        }
+        throw new ApiException(0, 'TIMEOUT', 'The request timed out');
+      }
+      throw err;
+    } finally {
+      clearTimeout(timer);
+      if (signal) signal.removeEventListener('abort', onCallerAbort);
+    }
+  };
+
+  const readAttempt = async (attemptRes: Response): Promise<T | undefined> => {
+    if (generation !== null) requireCurrentSession(generation);
+    if (!attemptRes.ok) throw await parseError(attemptRes);
+    if (attemptRes.status === 204) return undefined as T;
+    const value = await (asBlob ? attemptRes.blob() : attemptRes.text());
     if (generation !== null) requireCurrentSession(generation);
     if (typeof value !== 'string') return value as T;
     return (value ? JSON.parse(value) : undefined) as T;
-  } catch (err) {
-    // A hung request is retryable, not a session failure: surface it like any
-    // other API error so ErrorBlock offers the usual Retry.
-    if (controller.signal.aborted) {
-      if (callerAborted()) {
-        throw new ApiException(0, 'ABORTED', 'The request was cancelled');
-      }
-      throw new ApiException(0, 'TIMEOUT', 'The request timed out');
+  };
+
+  let attempt = await executeFetchWithBody(readAttempt, generation !== null);
+  if (generation !== null) requireCurrentSession(generation);
+  // A caller abort must never start a refresh or a retry.
+  if (attempt.res.status === 401 && generation !== null && !callerAborted()) {
+    const refreshed = await tryRefresh(generation);
+    if (refreshed === 'ok') {
+      if (callerAborted()) throw new ApiException(0, 'ABORTED', 'The request was cancelled');
+      requireCurrentSession(generation);
+      attempt = await executeFetchWithBody(async (retryRes) => {
+        if (generation !== null) requireCurrentSession(generation);
+        if (retryRes.status === 401) {
+          expireSession(generation);
+        }
+        return readAttempt(retryRes);
+      }, false);
+      requireCurrentSession(generation);
+    } else if (refreshed === 'transient') {
+      throw new ApiException(503, 'TRANSIENT_REFRESH_FAILED', 'Unable to verify session; please retry');
     }
-    throw err;
-  } finally {
-    clearTimeout(timer);
-    if (signal) signal.removeEventListener('abort', onCallerAbort);
   }
+  if (attempt.res.status === 401 && !attempt.res.ok) {
+    throw await parseError(attempt.res);
+  }
+  return attempt.data as T;
 }
 
 export async function login(identifier: string, password: string) {

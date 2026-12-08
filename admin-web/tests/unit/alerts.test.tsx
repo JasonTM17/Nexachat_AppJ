@@ -636,4 +636,25 @@ describe('AlertsPage', () => {
     });
     expect(screen.queryByRole('dialog')).toBeNull();
   });
+
+  it('disables row checkboxes for RESOLVED/DISMISSED alerts and selects all actionable rows via header checkbox', async () => {
+    const user = userEvent.setup();
+    const openAlert = alert({ id: 'a1', status: 'OPEN', snippet: 'open one' });
+    const resolvedAlert = alert({ id: 'a2', status: 'RESOLVED', snippet: 'done one' });
+    apiMock.mockImplementation((path: string) => {
+      if (path === '/api/v1/admin/me') return Promise.resolve(me);
+      if (path.startsWith('/api/v1/admin/alerts?')) return Promise.resolve(page([openAlert, resolvedAlert]));
+      return Promise.reject(new ApiException(404, 'NO_ROUTE', `unstubbed ${path}`));
+    });
+    renderPage();
+
+    const openCheck = await screen.findByRole('checkbox', { name: 'Select a1' });
+    const resolvedCheck = screen.getByRole('checkbox', { name: 'Select a2' });
+    expect(openCheck).not.toBeDisabled();
+    expect(resolvedCheck).toBeDisabled();
+
+    await user.click(screen.getByRole('checkbox', { name: 'Select all' }));
+    expect(openCheck).toBeChecked();
+    expect(resolvedCheck).not.toBeChecked();
+  });
 });

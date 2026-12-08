@@ -1,6 +1,6 @@
 {
   "version": 1,
-  "total_findings": 26,
+  "total_findings": 30,
   "findings": [
     {
       "rule": "A6",
@@ -226,6 +226,42 @@
       "element_id": "@+id/replyAuthor",
       "tag": "TextView",
       "message": "maxLines=1 on message/title/error text may clip at large font"
+    },
+    {
+      "rule": "A6",
+      "severity": "WARN",
+      "file": "layout/item_note_card.xml",
+      "line": 69,
+      "element_id": "@+id/noteCardName",
+      "tag": "TextView",
+      "message": "maxLines=1 on message/title/error text may clip at large font"
+    },
+    {
+      "rule": "A6",
+      "severity": "WARN",
+      "file": "layout/item_scheduled_message.xml",
+      "line": 30,
+      "element_id": "@+id/scheduledBody",
+      "tag": "TextView",
+      "message": "maxLines=2 on message/title/error text may clip at large font"
+    },
+    {
+      "rule": "A6",
+      "severity": "WARN",
+      "file": "layout/item_starred_message.xml",
+      "line": 36,
+      "element_id": "@+id/starredSnippet",
+      "tag": "TextView",
+      "message": "maxLines=2 on message/title/error text may clip at large font"
+    },
+    {
+      "rule": "A6",
+      "severity": "WARN",
+      "file": "layout/sheet_schedule_send.xml",
+      "line": 63,
+      "element_id": "@+id/scheduleSendBody",
+      "tag": "TextView",
+      "message": "maxLines=3 on message/title/error text may clip at large font"
     }
   ]
 }

@@ -71,7 +71,7 @@ const labels = {
 };
 
 export function countNoteCharacters(text) {
-  return segmenter ? [...segmenter.segment(text)].length : null;
+  return segmenter ? [...segmenter.segment(text)].length : Array.from(String(text ?? '')).length;
 }
 
 export function readNotesSnapshot(payload, requestStartedAt, now) {
@@ -92,7 +92,9 @@ export function readNotesSnapshot(payload, requestStartedAt, now) {
     if (own && !['EVERYONE', 'FRIENDS', 'CLOSE_FRIENDS'].includes(audience)) return null;
     const revision = own ? note.revision : undefined;
     if (own && (!Number.isSafeInteger(revision) || revision < 1)) return null;
-    return { id: note.id, text: note.text, displayName: note.displayName, deadline, audience, revision,
+    return { id: note.id, text: note.text, displayName: note.displayName,
+      avatarUrl: typeof note.avatarUrl === 'string' && note.avatarUrl ? note.avatarUrl : null,
+      deadline, audience, revision,
       canReply: !own && note.canReply === true, moderationHidden: own && note.moderationHidden === true,
       reportVersion: !own && typeof note.reportVersion === 'string' && uuid.test(note.reportVersion)
         ? note.reportVersion : null };
@@ -169,7 +171,10 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     button.type = 'button';
     button.dataset.noteId = note.id;
     const name = isOwn ? t('yourNote') : note.displayName;
-    const avatar = makeAvatar({ displayName: note.displayName }, 'avatar-sm');
+    const avatar = makeAvatar({
+      displayName: note.displayName,
+      avatarUrl: note.avatarUrl || null,
+    }, 'avatar-sm');
     avatar.setAttribute('aria-hidden', 'true');
     const detail = node('span', 'note-person-detail');
     const remaining = t('remaining', { value: Math.ceil((note.deadline - now()) / oneHour) });
@@ -273,11 +278,13 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
       }, refreshInterval);
     } catch (error) {
       if (pendingRead !== request || handleAuthError(error)) return;
-      own = null;
-      notes = [];
       notice = null;
       state = error.status === 404 || errorCode(error) === 'NOTES_DISABLED' ? 'disabled' : 'error';
-      if (state === 'disabled') dismiss(false);
+      if (state === 'disabled') {
+        own = null;
+        notes = [];
+        dismiss(false);
+      }
     } finally {
       clearTimeout(timeout);
       if (pendingRead === request) {

@@ -211,6 +211,7 @@ public class AccountDeletionService {
         // Tombstoned users never fire the sender FK cascade, so their queued
         // scheduled messages are canceled explicitly (amendment 1).
         jdbcSupport.cancelPendingScheduledMessages(userId);
+        jdbcSupport.deleteRemainingUserRecords(userId);
 
         tokenService.revokeAllForUser(userId);
         var e2eeDevices = e2eeDeviceService.getIfAvailable();

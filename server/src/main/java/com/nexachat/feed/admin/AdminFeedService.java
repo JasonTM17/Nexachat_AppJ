@@ -170,6 +170,12 @@ public class AdminFeedService {
     @Transactional
     public void assign(UUID actorId, User.Role role, UUID reportId, UUID assigneeId,
                        long expectedRevision, String ip) {
+        // Lock canonical parent order: users (FOR SHARE) before reports (FOR UPDATE)
+        // to avoid AB-BA deadlocks with account deletion.
+        boolean validAssignee = assigneeId == null || !jdbc.queryForList("""
+                SELECT id FROM users WHERE id = ? AND role IN ('ADMIN', 'MODERATOR')
+                AND deleted_at IS NULL AND suspended_at IS NULL FOR SHARE
+                """, UUID.class, assigneeId).isEmpty();
         LockedReport report = lockSocialReport(reportId);
         UUID previous = report.assignee();
         if (report.status() != Report.Status.OPEN || report.assignmentRevision() != expectedRevision) {
@@ -183,10 +189,7 @@ public class AdminFeedService {
         if (Objects.equals(previous, assigneeId)) {
             return;
         }
-        if (assigneeId != null && jdbc.queryForList("""
-                SELECT id FROM users WHERE id = ? AND role IN ('ADMIN', 'MODERATOR')
-                AND deleted_at IS NULL AND suspended_at IS NULL FOR SHARE
-                """, UUID.class, assigneeId).isEmpty()) {
+        if (!validAssignee) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Select an active staff member");
         }
         jdbc.update("UPDATE reports SET assignee_id = ?, assignment_revision = assignment_revision + 1 WHERE id = ?",

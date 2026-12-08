@@ -5,7 +5,7 @@ import userEvent from '@testing-library/user-event';
 import { MemoryRouter } from 'react-router-dom';
 import LoginPage from '../../src/pages/LoginPage';
 import { I18nProvider } from '../../src/i18n';
-import { SessionProvider } from '../../src/auth';
+import { SessionProvider, useSession } from '../../src/auth';
 import { ApiException, tokenStore } from '../../src/api';
 
 vi.mock('../../src/api', async (importOriginal) => {
@@ -161,5 +161,51 @@ describe('LoginPage', () => {
     await user.click(toggle);
     expect(passwordInput).toHaveAttribute('type', 'text');
     expect(screen.getByRole('button', { name: 'Hide characters' })).toHaveAttribute('aria-pressed', 'true');
+  });
+
+  it('keeps .password-toggle absolutely positioned inside the password wrapper (R-1)', async () => {
+    const fs = await import('node:fs');
+    const path = await import('node:path');
+    const css = fs.readFileSync(path.resolve(process.cwd(), 'src/styles.css'), 'utf8');
+    const toggleRules = [...css.matchAll(/\.password-toggle\s*\{([^}]*)\}/g)].map((m) => m[1]);
+    expect(toggleRules.length).toBeGreaterThan(0);
+    expect(toggleRules.some((body) => /position\s*:\s*absolute/.test(body))).toBe(true);
+    expect(toggleRules.some((body) => /position\s*:\s*relative/.test(body))).toBe(false);
+  });
+
+  it('preserves tokens and exposes bootError for retry when session bootstrap fails transiently (WD-14)', async () => {
+    function BootProbe() {
+      const { me, bootError, retryBoot } = useSession();
+      return (
+        <div>
+          <span data-testid="me">{me ? me.userId : 'none'}</span>
+          <span data-testid="boot-error">{bootError ? 'err' : 'ok'}</span>
+          <button type="button" onClick={retryBoot}>Retry boot</button>
+        </div>
+      );
+    }
+
+    tokenStore.set('old-access', 'keep-refresh');
+    vi.mocked(api)
+      .mockRejectedValueOnce(new ApiException(503, 'TRANSIENT_REFRESH_FAILED', 'Temporary outage'))
+      .mockResolvedValueOnce({ userId: 'u-root', role: 'ADMIN', displayName: 'Root' });
+
+    render(
+      <SessionProvider>
+        <BootProbe />
+      </SessionProvider>,
+    );
+
+    await act(async () => {
+      await Promise.resolve();
+    });
+
+    expect(screen.getByTestId('me')).toHaveTextContent('none');
+    expect(screen.getByTestId('boot-error')).toHaveTextContent('err');
+    expect(tokenStore.refresh).toBe('keep-refresh');
+
+    await userEvent.click(screen.getByRole('button', { name: 'Retry boot' }));
+    expect(await screen.findByText('u-root')).toBeInTheDocument();
+    expect(screen.getByTestId('boot-error')).toHaveTextContent('ok');
   });
 });

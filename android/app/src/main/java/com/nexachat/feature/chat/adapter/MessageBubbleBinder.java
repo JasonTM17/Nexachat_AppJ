@@ -154,6 +154,7 @@ public final class MessageBubbleBinder {
 
     @NonNull private java.util.Map<String, com.nexachat.feature.chat.TranslationUiState>
             translations = java.util.Map.of();
+    private final java.util.Set<String> announcedTranslationIds = new java.util.HashSet<>();
     @Nullable private Function<String, Boolean> translationRetry;
 
     /**
@@ -166,6 +167,7 @@ public final class MessageBubbleBinder {
         View block = root.findViewById(R.id.translationBlock);
         com.nexachat.feature.chat.TranslationUiState state = translations.get(message.getId());
         if (state == null || message.isDeleted() || message.isEncrypted()) {
+            announcedTranslationIds.remove(message.getId());
             if (block != null) {
                 block.setVisibility(View.GONE);
             }
@@ -183,43 +185,91 @@ public final class MessageBubbleBinder {
         TextView text = block.findViewById(R.id.translationText);
         View errorRow = block.findViewById(R.id.translationErrorRow);
         TextView errorText = block.findViewById(R.id.translationErrorText);
+        TextView retryText = block.findViewById(R.id.translationRetry);
+        ImageView icon = block.findViewById(R.id.translationIcon);
+        View divider = block.findViewById(R.id.translationDivider);
+
+        android.content.Context context = root.getContext();
+        boolean isOutgoing = message.getMine();
+        int secondaryColor;
+        int primaryTextColor;
+        int dividerColor;
+        int errorColor;
+        int retryColor;
+        if (isOutgoing) {
+            int onBubble = ContextCompat.getColor(context, R.color.chat_bubble_outgoing_text);
+            secondaryColor = ColorUtils.setAlphaComponent(onBubble, 204);
+            primaryTextColor = onBubble;
+            dividerColor = ColorUtils.setAlphaComponent(onBubble, 64);
+            errorColor = onBubble;
+            retryColor = onBubble;
+        } else {
+            secondaryColor = resolveThemeColor(context,
+                    com.google.android.material.R.attr.colorOnSurfaceVariant);
+            primaryTextColor = secondaryColor;
+            dividerColor = resolveThemeColor(context,
+                    com.google.android.material.R.attr.colorOutlineVariant);
+            errorColor = resolveThemeColor(context,
+                    com.google.android.material.R.attr.colorError);
+            retryColor = resolveThemeColor(context,
+                    com.google.android.material.R.attr.colorPrimary);
+        }
+        if (divider != null) divider.setBackgroundColor(dividerColor);
+        if (icon != null) icon.setImageTintList(ColorStateList.valueOf(secondaryColor));
+        caption.setTextColor(secondaryColor);
+        text.setTextColor(primaryTextColor);
+        if (progress instanceof android.widget.ProgressBar progressBar) {
+            progressBar.setIndeterminateTintList(ColorStateList.valueOf(primaryTextColor));
+        }
+        errorText.setTextColor(errorColor);
+        if (retryText != null) {
+            retryText.setTextColor(retryColor);
+        }
 
         switch (state.getStatus()) {
             case LOADING -> {
+                announcedTranslationIds.remove(message.getId());
                 caption.setText(R.string.translation_loading);
                 progress.setVisibility(View.VISIBLE);
                 text.setVisibility(View.GONE);
                 errorRow.setVisibility(View.GONE);
                 progress.setContentDescription(
-                        root.getContext().getString(R.string.translation_loading));
+                        context.getString(R.string.translation_loading));
             }
             case READY -> {
-                caption.setText(root.getContext().getString(
+                caption.setText(context.getString(
                         R.string.translation_caption,
-                        languageName(root.getContext(), state.getSourceLang())));
+                        languageName(context, state.getSourceLang())));
                 progress.setVisibility(View.GONE);
                 text.setVisibility(View.VISIBLE);
                 text.setText(state.getText());
                 errorRow.setVisibility(View.GONE);
-                block.announceForAccessibility(root.getContext().getString(
-                        R.string.translation_caption,
-                        languageName(root.getContext(), state.getSourceLang())));
+                if (announcedTranslationIds.add(message.getId())) {
+                    block.announceForAccessibility(context.getString(
+                            R.string.translation_caption,
+                            languageName(context, state.getSourceLang())));
+                }
             }
             case ERROR -> {
+                announcedTranslationIds.remove(message.getId());
                 String errorCode = state.getErrorCode();
-                boolean canRetry = !"AI_CONSENT_REQUIRED".equals(errorCode);
+                boolean canRetry = isRetryableTranslationError(errorCode);
                 caption.setText(R.string.translation_failed);
                 progress.setVisibility(View.GONE);
                 text.setVisibility(View.GONE);
                 errorRow.setVisibility(View.VISIBLE);
                 if (canRetry) {
                     errorText.setText(errorLabel(errorCode));
+                } else if ("AI_CONSENT_REQUIRED".equals(errorCode)) {
+                    errorText.setText(context.getString(R.string.translation_error_consent,
+                            context.getString(R.string.settings_ai_summary_consent_title)));
                 } else {
-                    errorText.setText(root.getContext().getString(R.string.translation_error_consent,
-                            root.getContext().getString(R.string.settings_ai_summary_consent_title)));
+                    errorText.setText(permanentTranslationErrorRes(errorCode));
                 }
-                errorRow.findViewById(R.id.translationRetry).setVisibility(canRetry ? View.VISIBLE : View.GONE);
-                errorRow.setContentDescription(canRetry ? root.getContext().getString(
+                if (retryText != null) {
+                    retryText.setVisibility(canRetry ? View.VISIBLE : View.GONE);
+                }
+                errorRow.setContentDescription(canRetry ? context.getString(
                         R.string.translation_failed_retry_cd) : null);
                 errorRow.setOnClickListener(canRetry ? v -> {
                     if (translationRetry != null) {
@@ -230,6 +280,21 @@ public final class MessageBubbleBinder {
                 errorRow.setFocusable(canRetry);
             }
         }
+    }
+
+    static boolean isRetryableTranslationError(@Nullable String code) {
+        return !"AI_CONSENT_REQUIRED".equals(code)
+                && !"AI_OPTED_OUT".equals(code)
+                && !"E2EE_AI_UNAVAILABLE".equals(code)
+                && !"TRANSLATION_UNSUPPORTED".equals(code);
+    }
+
+    @StringRes
+    static int permanentTranslationErrorRes(@Nullable String code) {
+        if ("AI_OPTED_OUT".equals(code)) return R.string.translation_error_opted_out;
+        if ("E2EE_AI_UNAVAILABLE".equals(code)) return R.string.translation_error_e2ee_unavailable;
+        if ("TRANSLATION_UNSUPPORTED".equals(code)) return R.string.translation_error_unsupported;
+        return R.string.translation_error_generic;
     }
 
     private static int errorLabel(@Nullable String code) {
@@ -390,6 +455,7 @@ public final class MessageBubbleBinder {
     private static void addPrimaryContent(@NonNull List<String> parts, @NonNull View root) {
         for (@IdRes int id : new int[] {
                 R.id.messageBody, R.id.fileName, R.id.systemLabel,
+                R.id.sharedLocationTitle, R.id.sharedContactName,
                 R.id.messageImage, R.id.playButton, R.id.voicePlayButton}) {
             View view = root.findViewById(id);
             if (view == null || view.getVisibility() != View.VISIBLE) {

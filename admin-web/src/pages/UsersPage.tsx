@@ -1,4 +1,4 @@
-import { useCallback, useEffect, useMemo, useState } from 'react';
+import { useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import {
   api,
   type Page,
@@ -40,11 +40,10 @@ function statusOf(u: UserSummary): StringKey {
 
 export default function UsersPage() {
   const { t } = useI18n();
-  const { isAdmin } = useSession();
+  const { isAdmin, me } = useSession();
   const [search, setSearch] = useState('');
   const [status, setStatus] = useState('');
   const [role, setRole] = useState('');
-  const [page, setPage] = useState(0);
   const [data, setData] = useState<Page<UserSummary> | null>(null);
   const [failed, setFailed] = useState(false);
   const [selected, setSelected] = useState<UserDetail | null>(null);
@@ -62,20 +61,32 @@ export default function UsersPage() {
   const searchInput = useDebouncedValue(search, 300);
   const latest = useLatestRequest();
   const latestDetail = useLatestRequest();
+  const latestDeleted = useLatestRequest();
+  const selectedIdRef = useRef<string | null>(null);
+  selectedIdRef.current = selected?.user.id ?? null;
   const formatError = useApiErrorMessage();
   const toast = useToast();
+
+  const filterKey = `${searchInput}\0${status}\0${role}`;
+  const [pagination, setPagination] = useState(() => ({ key: filterKey, page: 0 }));
+  const effectivePage = pagination.key === filterKey ? pagination.page : 0;
+  const setPage = useCallback(
+    (nextPage: number) => setPagination({ key: filterKey, page: nextPage }),
+    [filterKey],
+  );
 
   const params = useMemo(() => {
     const q = new URLSearchParams();
     if (searchInput.trim()) q.set('search', searchInput.trim());
     if (status) q.set('status', status);
     if (role) q.set('role', role);
-    q.set('page', String(page));
+    q.set('page', String(effectivePage));
     q.set('size', String(PAGE_SIZE));
     return q.toString();
-  }, [searchInput, status, role, page]);
+  }, [searchInput, status, role, effectivePage]);
 
   const load = useCallback(() => {
+    const requestedPage = effectivePage;
     setFailed(false);
     setRefreshing(true);
     latest(api<Page<UserSummary>>(`/api/v1/admin/users?${params}`), (res, err) => {
@@ -90,11 +101,11 @@ export default function UsersPage() {
       // Acting on the last row of a page (e.g. suspending the only match of
       // a filtered status) can leave it empty past the end of the list; step
       // back to the last page that still has rows.
-      if (res.items.length === 0 && page > 0) {
+      if (res.items.length === 0 && requestedPage > 0) {
         setPage(Math.max(0, Math.ceil(res.total / PAGE_SIZE) - 1));
       }
     });
-  }, [params, page, latest]);
+  }, [params, effectivePage, latest, setPage]);
 
   useEffect(() => {
     load();
@@ -111,7 +122,9 @@ export default function UsersPage() {
     latestDetail(api<UserDetail>(`/api/v1/admin/users/${id}`), (res, err) => {
       setDetailBusy(null);
       if (res) setSelected(res);
-      else {
+      else if (selectedIdRef.current === id) {
+        setActionError(err);
+      } else {
         setDetailError(err);
         setDetailFailed(id);
       }
@@ -132,16 +145,10 @@ export default function UsersPage() {
           });
           break;
         case 'unsuspend':
-          await api(`/api/v1/admin/users/${id}/unsuspend`, {
-            method: 'POST',
-            body: { reason: reason || undefined },
-          });
+          await api(`/api/v1/admin/users/${id}/unsuspend`, reason ? { method: 'POST', body: { reason } } : { method: 'POST' });
           break;
         case 'revoke':
-          await api(`/api/v1/admin/users/${id}/revoke-sessions`, {
-            method: 'POST',
-            body: { reason: reason || undefined },
-          });
+          await api(`/api/v1/admin/users/${id}/revoke-sessions`, reason ? { method: 'POST', body: { reason } } : { method: 'POST' });
           break;
         case 'warn':
           await api(`/api/v1/admin/users/${id}/actions`, {
@@ -174,19 +181,22 @@ export default function UsersPage() {
   };
 
   const toggleDeleted = () => {
+    setActionError(null);
     if (showDeleted) {
       setShowDeleted(false);
       return;
     }
     if (deletedBusy) return;
     setDeletedBusy(true);
-    api<UserSummary[]>('/api/v1/admin/users/deleted?limit=50')
-      .then((rows) => {
+    latestDeleted(api<UserSummary[]>('/api/v1/admin/users/deleted?limit=50'), (rows, err) => {
+      setDeletedBusy(false);
+      if (rows) {
         setDeleted(rows);
         setShowDeleted(true);
-      })
-      .catch((err) => setActionError(err))
-      .finally(() => setDeletedBusy(false));
+      } else {
+        setActionError(err);
+      }
+    });
   };
 
   const totalPages = data ? Math.max(1, Math.ceil(data.total / PAGE_SIZE)) : 1;
@@ -200,10 +210,11 @@ export default function UsersPage() {
             className="input"
             placeholder={t('common.search')}
             aria-label={t('common.search')}
+            maxLength={254}
             value={search}
             onChange={(e) => {
               setSearch(e.target.value);
-              setPage(0);
+              setShowDeleted(false);
             }}
           />
         </label>
@@ -216,6 +227,7 @@ export default function UsersPage() {
             onChange={(e) => {
               setStatus(e.target.value);
               setPage(0);
+              setShowDeleted(false);
             }}
           >
             <option value="">{t('common.all')}</option>
@@ -233,6 +245,7 @@ export default function UsersPage() {
             onChange={(e) => {
               setRole(e.target.value);
               setPage(0);
+              setShowDeleted(false);
             }}
           >
             <option value="">{t('common.all')}</option>
@@ -364,7 +377,7 @@ export default function UsersPage() {
               </tbody>
             </table>
           </div>
-          <Pager page={page} totalPages={totalPages} onPage={setPage} />
+          <Pager page={effectivePage} totalPages={totalPages} onPage={setPage} />
         </>
       )}
 
@@ -387,7 +400,9 @@ export default function UsersPage() {
               {formatError(actionError)}
             </div>
           )}
-          {!selected.user.deletedAt && (
+          {!selected.user.deletedAt &&
+            (!me || selected.user.id !== me.userId) &&
+            (isAdmin || selected.user.role === 'USER') && (
             <div className="action-row">
               {!selected.user.suspendedAt ? (
                 <button
@@ -502,6 +517,7 @@ export default function UsersPage() {
                     : t('users.action.role.to', { role: labelFromMap(ROLE_KEYS, action.role, t) })
           }
           requireReason={action.kind !== 'revoke' && action.kind !== 'unsuspend'}
+          maxReasonLength={500}
           confirmDanger={
             action.kind === 'suspend' ||
             action.kind === 'revoke' ||

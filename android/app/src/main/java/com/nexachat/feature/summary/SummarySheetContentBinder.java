@@ -69,7 +69,7 @@ public final class SummarySheetContentBinder {
             overview.setTextAppearance(R.style.TextAppearance_NexaChat_BodyMedium);
             int pad = context.getResources().getDimensionPixelSize(R.dimen.space_sm);
             overview.setPadding(pad, pad, pad, pad);
-            overview.setBackgroundColor(ContextCompat.getColor(context, R.color.bubble_other));
+            overview.setBackgroundResource(R.drawable.bg_summary_card);
             container.addView(overview);
         }
 

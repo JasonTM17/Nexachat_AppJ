@@ -323,6 +323,23 @@ public final class SummaryRepositoryTest {
     }
 
     @Test
+    @SuppressWarnings("unchecked")
+    public void clearCacheClearsStaticCitationContextCache() throws Exception {
+        java.lang.reflect.Field field = com.nexachat.feature.summary.SummaryBottomSheetFragment.class
+                .getDeclaredField("CITATION_CONTEXT_CACHE");
+        field.setAccessible(true);
+        java.util.Map<String, Object> cache = (java.util.Map<String, Object>) field.get(null);
+        cache.clear();
+        cache.put("session-token-1", new Object());
+        assertEquals(1, cache.size());
+
+        SummaryRepository repository = new SummaryRepository(new ControlledApi());
+        repository.clearCache();
+
+        assertTrue(cache.isEmpty());
+    }
+
+    @Test
     public void aNewSessionWithTheSameConsentCannotReplayThePreviousAccountsSummary() {
         ControlledApi api = new ControlledApi();
         SessionEvents sessions = new SessionEvents();

@@ -204,6 +204,7 @@ public final class SummaryRepository {
     }
 
     private void invalidateCache(SummaryError reason) {
+        com.nexachat.feature.summary.SummaryBottomSheetFragment.clearCitationContextCache();
         synchronized (this) {
             cacheEpoch++;
             cache.clear();
