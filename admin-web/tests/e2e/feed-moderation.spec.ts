@@ -326,10 +326,23 @@ test.describe('mobile feed', () => {
         documentWidth: document.documentElement.scrollWidth,
         viewportWidth: window.innerWidth,
       }));
-      expect.soft(sizes.textWidth).toBeLessThanOrEqual(sizes.textContainerWidth);
-      expect.soft(sizes.documentWidth).toBeLessThanOrEqual(sizes.viewportWidth);
+      expect(sizes.textWidth).toBeLessThanOrEqual(sizes.textContainerWidth);
+      expect(sizes.documentWidth).toBeLessThanOrEqual(sizes.viewportWidth);
       await expect(page.getByRole('button', { name: 'Đổi giao diện' })).toBeInViewport({ ratio: 1 });
-      await expect(row(page, text).getByRole('button', { name: 'Đánh dấu đã xem' })).toBeInViewport({ ratio: 1 });
+      // Card rows stack every column vertically, so a row action legitimately
+      // sits below the fold until scrolled. What must never happen is a column
+      // being dropped or squeezed off-screen on a phone.
+      const narrow = row(page, text);
+      const visibleCells = await narrow
+        .getByRole('cell')
+        .evaluateAll((cells) => cells.filter((cell) => {
+          const el = cell as HTMLElement;
+          return el.offsetWidth > 0 && el.offsetHeight > 0;
+        }).length);
+      expect(visibleCells).toBeGreaterThanOrEqual(5);
+      const action = narrow.getByRole('button', { name: 'Đánh dấu đã xem' });
+      await action.scrollIntoViewIfNeeded();
+      await expect(action).toBeInViewport({ ratio: 1 });
     });
   }
 });
@@ -348,8 +361,9 @@ test.describe('feed moderation', () => {
     const post = row(page, SPAM_TEXT);
     await expect(post.getByRole('cell', { name: 'Post', exact: true })).toBeVisible();
     await expect(post.getByRole('cell', { name: 'Mai', exact: true })).toBeVisible();
-    // reason appears in its column and in the mobile-only meta block
-    await expect(post.getByText('SPAM', { exact: true })).toHaveCount(2);
+    // the reason renders once, in its own column; responsive cards re-show that
+    // column at narrow widths instead of duplicating the text into a meta block
+    await expect(post.getByText('SPAM', { exact: true })).toHaveCount(1);
     await expect(post.getByRole('cell', { name: 'Visible', exact: true })).toBeVisible();
     await expect(post.getByRole('button', { name: 'Hide', exact: true })).toBeVisible();
     await expect(post.getByRole('button', { name: 'Dismiss' })).toBeVisible();
@@ -358,7 +372,7 @@ test.describe('feed moderation', () => {
     const comment = row(page, ABUSE_TEXT);
     await expect(comment.getByRole('cell', { name: 'Comment', exact: true })).toBeVisible();
     await expect(comment.getByRole('cell', { name: 'Bao', exact: true })).toBeVisible();
-    await expect(comment.getByText('HARASSMENT', { exact: true })).toHaveCount(2);
+    await expect(comment.getByText('HARASSMENT', { exact: true })).toHaveCount(1);
 
     const hidden = row(page, HIDDEN_TEXT);
     await expect(hidden.getByRole('cell', { name: 'Hidden', exact: true })).toBeVisible();
@@ -381,8 +395,10 @@ test.describe('feed moderation', () => {
     await page.goto('/feed');
 
     const deleted = row(page, deletedText);
-    const content = deleted.getByRole('cell', { name: /Deleted.*Deleted comment was reported/ });
-    await expect(content).toBeVisible();
+    // the state chip lives in its own column now, so assert state and content
+    // separately: at 320px both must still be on screen
+    await expect(deleted.getByText('Deleted', { exact: true }).first()).toBeVisible();
+    await expect(deleted.getByText(deletedText, { exact: true })).toBeVisible();
     await expect(deleted.getByRole('button', { name: 'Mark reviewed' })).toBeVisible();
   });
 
@@ -413,7 +429,7 @@ test.describe('feed moderation', () => {
     const image = row(page, 'Linh');
     await expect(image.getByRole('cell', { name: 'Post', exact: true })).toBeVisible();
     await expect(image.getByRole('cell', { name: '—', exact: true }).first()).toBeVisible();
-    await expect(image.getByText('SEXUAL', { exact: true })).toHaveCount(2);
+    await expect(image.getByText('SEXUAL', { exact: true })).toHaveCount(1);
     await expect(image.getByRole('button', { name: 'Hide', exact: true })).toBeVisible();
     await expect(image.getByText(/null|undefined/)).toHaveCount(0);
   });
