@@ -789,6 +789,8 @@ def test_no_external_urls():
                         continue
                     if rel_path == os.path.join("social", "social-stomp.js") and m == "wss://api.nexachat.io.vn/ws":
                         continue
+                    if rel_path == os.path.join("social", "social-chat.js") and m.startswith("https://www.openstreetmap.org/"):
+                        continue
                     if m == SUPPORT_ISSUES_URL:
                         continue
                     disallowed.append(m)

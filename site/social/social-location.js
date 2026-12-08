@@ -1,0 +1,152 @@
+// Mirror of android SharedContent.java — the wire-format authority for shared
+// location/contact payloads carried inside ordinary TEXT messages. Pure: no DOM.
+// Received content is untrusted, so parsing is defensive; anything malformed
+// returns null and callers fall back to plain-text rendering.
+
+export const LOCATION_PREFIX = 'nexachat:loc:v1';
+export const CONTACT_PREFIX = 'nexachat:contact:v1';
+export const MAX_TEXT_CHARS = 80;
+const MAX_E164_DIGITS = 15;
+
+// Java Double.parseDouble is strict; JS Number/parseFloat are lenient, so gate
+// on an explicit decimal/exponent shape before trusting the value.
+const COORD_RE = /^[+-]?(?:\d+(?:\.\d+)?|\.\d+)(?:[eE][+-]?\d+)?$/;
+
+export function parseShared(text) {
+  if (text == null) return null;
+  const raw = String(text);
+  if (raw.startsWith(LOCATION_PREFIX)) return parseLocation(raw);
+  if (raw.startsWith(CONTACT_PREFIX)) return parseContact(raw);
+  return null;
+}
+
+// {kind:'location',latitude,longitude,label|null} | {kind:'contact',displayName,phone} | null
+function parseLocation(raw) {
+  // "nexachat:loc:v1 <lat>,<lon>[ <label>]" on exactly one line.
+  if (raw.indexOf('\n') >= 0 || raw.indexOf('\r') >= 0
+    || raw.length <= LOCATION_PREFIX.length + 1
+    || raw.charAt(LOCATION_PREFIX.length) !== ' ') {
+    return null;
+  }
+  const body = raw.slice(LOCATION_PREFIX.length + 1);
+  const split = body.indexOf(' ');
+  const coords = split < 0 ? body : body.slice(0, split);
+  const label = split < 0 ? '' : body.slice(split + 1);
+  const comma = coords.indexOf(',');
+  if (comma <= 0 || comma !== coords.lastIndexOf(',') || comma === coords.length - 1) {
+    return null;
+  }
+  const latitude = parseCoordinate(coords.slice(0, comma), 90);
+  const longitude = parseCoordinate(coords.slice(comma + 1), 180);
+  if (latitude == null || longitude == null) return null;
+  return { kind: 'location', latitude, longitude, label: sanitizeText(label) || null };
+}
+
+function parseCoordinate(token, maxAbs) {
+  if (!COORD_RE.test(token)) return null;
+  const value = Number(token);
+  if (!Number.isFinite(value) || Math.abs(value) > maxAbs) return null;
+  return value;
+}
+
+function parseContact(raw) {
+  // "nexachat:contact:v1\n<display name>\n<+E.164>" — exactly 3 lines.
+  const lines = raw.split('\n');
+  if (lines.length !== 3 || lines[0] !== CONTACT_PREFIX) return null;
+  const name = sanitizeText(lines[1]);
+  const phone = lines[2].trim();
+  if (!name || !isE164(phone)) return null;
+  return { kind: 'contact', displayName: name, phone };
+}
+
+export function encodeShared(shared) {
+  if (shared.kind === 'location') {
+    return encodeLocation(shared.latitude, shared.longitude, shared.label);
+  }
+  return encodeContact(shared.displayName, shared.phone);
+}
+
+export function encodeLocation(latitude, longitude, label) {
+  let out = `${LOCATION_PREFIX} ${formatCoordinate(latitude)},${formatCoordinate(longitude)}`;
+  const clean = sanitizeText(label);
+  if (clean) out += ` ${clean}`;
+  return out;
+}
+
+export function encodeContact(displayName, phone) {
+  return `${CONTACT_PREFIX}\n${sanitizeText(displayName)}\n${sanitizePhone(phone)}`;
+}
+
+export function previewText(shared) {
+  if (shared.kind === 'location') return shared.label || 'Location';
+  return `Contact: ${shared.displayName}`;
+}
+
+// Human clipboard text; never the wire token.
+export function copyText(raw) {
+  const shared = parseShared(raw);
+  if (!shared) return raw == null ? '' : raw;
+  if (shared.kind === 'location') {
+    const coords = coordinates(shared);
+    return shared.label ? `${shared.label} (${coords})` : coords;
+  }
+  return `${shared.displayName}, ${shared.phone}`;
+}
+
+export function coordinates(location) {
+  return `${formatCoordinate(location.latitude)}, ${formatCoordinate(location.longitude)}`;
+}
+
+export function isE164(value) {
+  if (value == null || value.length < 2 || value.length > MAX_E164_DIGITS + 1 || value.charAt(0) !== '+') {
+    return false;
+  }
+  for (let i = 1; i < value.length; i += 1) {
+    if (value[i] < '0' || value[i] > '9') return false;
+  }
+  return true;
+}
+
+// Strip control chars, bidi overrides/isolates and BOM that could spoof display
+// order, then trim and clamp. Newlines are removed so a label never breaks the
+// one-line wire format.
+export function sanitizeText(raw) {
+  if (raw == null) return '';
+  let out = '';
+  for (const ch of String(raw)) {
+    const c = ch.codePointAt(0);
+    if (c < 0x20 || c === 0x7f || isBidiControl(c) || c === 0xfeff
+      || c === 0x2028 || c === 0x2029) {
+      continue;
+    }
+    out += ch;
+  }
+  const clean = out.trim();
+  return clean.length > MAX_TEXT_CHARS ? clean.slice(0, MAX_TEXT_CHARS) : clean;
+}
+
+function isBidiControl(c) {
+  return (c >= 0x202a && c <= 0x202e)
+    || (c >= 0x2066 && c <= 0x2069)
+    || c === 0x200e || c === 0x200f;
+}
+
+// Decimal degrees, at most 6 fraction digits, no trailing zeros; -0 renders 0.
+export function formatCoordinate(value) {
+  const normalized = value === 0 ? 0 : value;
+  let text = normalized.toFixed(6);
+  text = text.replace(/0+$/, '');
+  if (text.endsWith('.')) text = text.slice(0, -1);
+  return text === '-0' ? '0' : text;
+}
+
+function sanitizePhone(raw) {
+  if (raw == null) return '';
+  let out = '';
+  for (let i = 0; i < String(raw).length; i += 1) {
+    const c = String(raw)[i];
+    if (c === '+' && out.length === 0) out += c;
+    else if (c >= '0' && c <= '9') out += c;
+  }
+  return out;
+}
