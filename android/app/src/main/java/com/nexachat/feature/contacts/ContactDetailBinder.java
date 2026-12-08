@@ -22,6 +22,7 @@ import com.google.android.material.textfield.TextInputLayout;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.PersonContactSubtitle;
+import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.core.ui.components.AvatarView;
 import com.nexachat.data.Contact;
@@ -39,6 +40,7 @@ final class ContactDetailBinder {
 
     private final Fragment fragment;
     private final ContactsViewModel viewModel;
+    private final ViewDialogTracker dialogTracker = new ViewDialogTracker();
     @Nullable private androidx.appcompat.app.AlertDialog dialog;
     @Nullable private LinearLayout root;
     @Nullable private TextInputEditText aliasInput;
@@ -89,6 +91,7 @@ final class ContactDetailBinder {
 
     /** Dismisses the dialog and forgets the bound content. */
     void dismiss() {
+        dialogTracker.dismissAll();
         if (dialog != null) {
             dialog.dismiss();
             dialog = null;
@@ -104,6 +107,7 @@ final class ContactDetailBinder {
      * on rotation) without clearing the selected contact in the ViewModel.
      */
     void releaseForViewDestroy() {
+        dialogTracker.dismissAll();
         if (dialog != null) {
             dialog.setOnDismissListener(null);
             dialog.dismiss();
@@ -248,14 +252,14 @@ final class ContactDetailBinder {
         secondary.setEnabled(content.isActionEnabled());
         secondary.setText(content.getSecondaryActionTextRes());
         if (content.isContact()) {
-            secondary.setOnClickListener(v -> FormDialogs.markDestructive(
+            secondary.setOnClickListener(v -> dialogTracker.track(FormDialogs.markDestructive(
                     new MaterialAlertDialogBuilder(fragment.requireContext())
                             .setMessage(R.string.confirm_remove_contact)
                             .setNegativeButton(R.string.action_cancel, null)
                             .setPositiveButton(
                                     R.string.action_remove_contact,
                                     (d, w) -> viewModel.removeSelectedContact())
-                            .show()));
+                            .show())));
         } else {
             secondary.setOnClickListener(v -> viewModel.addDetailContact());
         }

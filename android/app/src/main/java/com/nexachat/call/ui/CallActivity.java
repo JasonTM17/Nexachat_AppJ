@@ -3,6 +3,8 @@ package com.nexachat.call.ui;
 import android.annotation.SuppressLint;
 import android.Manifest;
 import androidx.activity.ComponentActivity;
+import androidx.appcompat.app.AlertDialog;
+import androidx.lifecycle.Lifecycle;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import android.content.ActivityNotFoundException;
 import android.content.Context;
@@ -64,6 +66,7 @@ public class CallActivity extends ComponentActivity {
     /** Upper bound so a missed release can never hold the screen off forever. */
     private static final long PROXIMITY_WAKE_LOCK_TIMEOUT_MS =
             java.util.concurrent.TimeUnit.HOURS.toMillis(8);
+    @Nullable private AlertDialog activeDialog;
     private static final String STATE_PENDING_PERMISSION = "call.pendingPermission";
     private static final String STATE_CALL_ID = "call.callId";
     private static final String STATE_REMOTE_VIDEO_SEEN = "call.remoteVideoSeen";
@@ -365,6 +368,11 @@ public class CallActivity extends ComponentActivity {
     }
 
     @Override protected void onDestroy() {
+        if (activeDialog != null) {
+            activeDialog.setOnDismissListener(null);
+            activeDialog.dismiss();
+            activeDialog = null;
+        }
         if (firebaseStatusEvents != null) firebaseStatusEvents.dispose();
         if (firebaseCallStatusDisplaySession != null) {
             firebaseCallStatusDisplaySession.stop();
@@ -829,14 +837,14 @@ public class CallActivity extends ComponentActivity {
         if (decision == Decision.GRANTED) {
             requestCameraThenNotifications();
         } else if (decision == Decision.SHOW_RATIONALE) {
-            new MaterialAlertDialogBuilder(this)
+            trackDialog(new MaterialAlertDialogBuilder(this)
                     .setMessage(R.string.call_mic_rationale)
                     .setPositiveButton(R.string.call_permission_continue,
                             (dialog, which) -> requestMicrophonePermission())
                     .setNegativeButton(R.string.call_permission_cancel,
                             (dialog, which) -> denyPendingOperation())
                     .setOnCancelListener(dialog -> denyPendingOperation())
-                    .show();
+                    .show());
         } else {
             requestMicrophonePermission();
         }
@@ -864,14 +872,14 @@ public class CallActivity extends ComponentActivity {
         if (decision == Decision.GRANTED) {
             requestNotificationPermissionThenContinue();
         } else if (decision == Decision.SHOW_RATIONALE) {
-            new MaterialAlertDialogBuilder(this)
+            trackDialog(new MaterialAlertDialogBuilder(this)
                     .setMessage(R.string.call_camera_rationale)
                     .setPositiveButton(R.string.call_permission_continue,
                             (dialog, which) -> requestCameraPermission())
                     .setNegativeButton(R.string.call_permission_cancel,
                             (dialog, which) -> cancelPendingOperation())
                     .setOnCancelListener(dialog -> cancelPendingOperation())
-                    .show();
+                    .show());
         } else if (decision == Decision.OPEN_SETTINGS) {
             showCameraFallbackDialog(true);
         } else {
@@ -903,7 +911,7 @@ public class CallActivity extends ComponentActivity {
                 openAppSettings();
             });
         }
-        builder.show();
+        trackDialog(builder.show());
     }
 
     private void cancelPendingOperation() {
@@ -944,7 +952,7 @@ public class CallActivity extends ComponentActivity {
             ActivityCompat.requestPermissions(
                     this, new String[] {Manifest.permission.POST_NOTIFICATIONS}, REQUEST_NOTIFICATIONS);
         } else if (decision == Decision.SHOW_RATIONALE) {
-            new MaterialAlertDialogBuilder(this)
+            trackDialog(new MaterialAlertDialogBuilder(this)
                     .setMessage(R.string.call_notifications_rationale)
                     .setPositiveButton(R.string.call_permission_continue,
                             (dialog, which) -> ActivityCompat.requestPermissions(
@@ -960,7 +968,7 @@ public class CallActivity extends ComponentActivity {
                                 Toast.LENGTH_LONG).show();
                         continuePendingOperation();
                     })
-                    .show();
+                    .show());
         } else {
             continuePendingOperation();
         }
@@ -1012,10 +1020,27 @@ public class CallActivity extends ComponentActivity {
             builder.setPositiveButton(R.string.call_via_phone,
                     (dialog, which) -> dialPhone(phone));
         }
-        builder.setOnDismissListener(dialog -> {
-            if (!isFinishing()) finish();
+        AlertDialog shown = trackDialog(builder.show());
+        shown.setOnDismissListener(dialog -> {
+            if (activeDialog == shown) {
+                activeDialog = null;
+            }
+            if (!isChangingConfigurations() && !isFinishing() && !isDestroyed()) finish();
         });
-        builder.show();
+    }
+
+    private AlertDialog trackDialog(AlertDialog opened) {
+        if (activeDialog != null) {
+            activeDialog.setOnDismissListener(null);
+            activeDialog.dismiss();
+        }
+        activeDialog = opened;
+        opened.setOnDismissListener(ignored -> {
+            if (activeDialog == opened) {
+                activeDialog = null;
+            }
+        });
+        return opened;
     }
 
     private void dialPhone(String phoneNumber) {
@@ -1042,7 +1067,7 @@ public class CallActivity extends ComponentActivity {
     }
 
     private boolean isResumed() {
-        return getWindow().getDecorView().getWindowVisibility() == View.VISIBLE;
+        return getLifecycle().getCurrentState().isAtLeast(Lifecycle.State.RESUMED);
     }
 
     private void acquireProximityWakeLock() {

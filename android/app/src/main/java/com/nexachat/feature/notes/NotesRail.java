@@ -120,11 +120,15 @@ public final class NotesRail implements DefaultLifecycleObserver {
                         hideNotes();
                         return;
                     } else {
-                        showLoadError();
+                        if (feed == null) {
+                            showLoadError();
+                        }
                     }
                     handler.postDelayed(periodicRefresh, REFRESH_MILLIS);
                 }, failure -> {
-                    showLoadError();
+                    if (feed == null) {
+                        showLoadError();
+                    }
                     handler.postDelayed(periodicRefresh, REFRESH_MILLIS);
                 }));
     }
@@ -442,7 +446,26 @@ public final class NotesRail implements DefaultLifecycleObserver {
         form.noteInput.setInputType(InputType.TYPE_CLASS_TEXT | InputType.TYPE_TEXT_FLAG_CAP_SENTENCES
                 | InputType.TYPE_TEXT_FLAG_MULTI_LINE);
         form.noteInput.setMaxLines(editor ? 4 : 5);
-        form.noteInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(editor ? 1024 : 10_000)});
+        if (editor) {
+            InputFilter noNewlines = (source, start, end, dest, dstart, dend) -> {
+                for (int i = start; i < end; i++) {
+                    char c = source.charAt(i);
+                    if (c == '\n' || c == '\r') {
+                        char[] replaced = new char[end - start];
+                        for (int j = start; j < end; j++) {
+                            char ch = source.charAt(j);
+                            replaced[j - start] = (ch == '\n' || ch == '\r') ? ' ' : ch;
+                        }
+                        return new String(replaced);
+                    }
+                }
+                return null;
+            };
+            form.noteInput.setFilters(new InputFilter[]{
+                    noNewlines, new InputFilter.LengthFilter(1024)});
+        } else {
+            form.noteInput.setFilters(new InputFilter[]{new InputFilter.LengthFilter(10_000)});
+        }
         form.noteAudience.setVisibility(editor ? View.VISIBLE : View.GONE);
         return form;
     }

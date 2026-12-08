@@ -995,6 +995,70 @@ public final class SummaryViewModelTest {
         }
     }
 
+    @Test
+    @SuppressWarnings("unchecked")
+    public void consentSaveAndErrorStatesSurviveViewDestructionAcrossRotation() throws Exception {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            SummaryRepositoryTest.ControlledApi api = new SummaryRepositoryTest.ControlledApi();
+            SummaryRepository repository = new SummaryRepository(api);
+            QueuedExecutor main = new QueuedExecutor();
+            SummaryViewModel viewModel = new SummaryViewModel(conversationHandle(), repository,
+                    main, System::currentTimeMillis);
+
+            AiConsentApi consentApi = mock(AiConsentApi.class);
+            java.util.concurrent.CountDownLatch callDone = new java.util.concurrent.CountDownLatch(1);
+            retrofit2.Call<AiSummaryConsentResponse> consentCall = mock(retrofit2.Call.class);
+            when(consentCall.execute()).thenAnswer(inv -> {
+                callDone.countDown();
+                return retrofit2.Response.success(new AiSummaryConsentResponse(true));
+            });
+            when(consentApi.updateSettings(any(), any())).thenReturn(consentCall);
+
+            AiConsentRepository consentRepository = new AiConsentRepository(
+                    consentApi, Runnable::run, repository,
+                    new com.nexachat.core.network.SessionEvents());
+            AiConsentRepository.SessionScope origin = consentRepository.currentSession();
+
+            viewModel.setAwaitingAiConsent(true);
+            assertTrue(viewModel.isAwaitingAiConsent());
+
+            viewModel.grantAiConsentAndRefresh(consentRepository, origin);
+            assertTrue(viewModel.isConsentSavePending());
+            assertTrue(callDone.await(3, java.util.concurrent.TimeUnit.SECONDS));
+            long deadline = System.currentTimeMillis() + 3000;
+            while (viewModel.isConsentSavePending() && System.currentTimeMillis() < deadline) {
+                main.drain();
+                Thread.sleep(10);
+            }
+            main.drain();
+
+            assertFalse(viewModel.isConsentSavePending());
+            assertFalse(viewModel.isAwaitingAiConsent());
+            assertEquals(1, api.calls.size());
+            assertEquals(SummaryViewModel.Mode.AI, viewModel.mode());
+
+            viewModel.setAwaitingAiConsent(true);
+            AiConsentApi failApi = mock(AiConsentApi.class);
+            java.util.concurrent.CountDownLatch releaseFail = new java.util.concurrent.CountDownLatch(1);
+            retrofit2.Call<AiSummaryConsentResponse> failCall = mock(retrofit2.Call.class);
+            when(failCall.execute()).thenAnswer(inv -> {
+                releaseFail.await(3, java.util.concurrent.TimeUnit.SECONDS);
+                throw new java.io.IOException("offline");
+            });
+            when(failApi.updateSettings(any(), any())).thenReturn(failCall);
+            AiConsentRepository failConsentRepository = new AiConsentRepository(
+                    failApi, Runnable::run, repository,
+                    new com.nexachat.core.network.SessionEvents());
+            AiConsentRepository.SessionScope failOrigin = failConsentRepository.currentSession();
+            viewModel.grantAiConsentAndRefresh(failConsentRepository, failOrigin);
+            assertTrue(viewModel.isConsentSavePending());
+            releaseFail.countDown();
+            assertTrue(viewModel.handleConsentUpdateError(failConsentRepository, failOrigin, SummaryError.UNKNOWN));
+            assertFalse(viewModel.isConsentSavePending());
+            assertTrue(viewModel.isAwaitingAiConsent());
+        }
+    }
+
     private static final class ControlledRepository {
         private final SummaryRepository repository = mock(SummaryRepository.class);
         private final List<SummaryRepository.Callback> callbacks = new ArrayList<>();

@@ -7,6 +7,7 @@
     android:visibility="gone">
 
     <View
+        android:id="@+id/translationDivider"
         android:layout_width="match_parent"
         android:layout_height="1dp"
         android:background="?attr/colorOutlineVariant" />

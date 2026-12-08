@@ -92,7 +92,9 @@ public class AvatarView extends FrameLayout {
     public void setAvatarUrl(@Nullable String avatarUrl) {
         String absolute = AppConfig.absoluteMediaUrl(avatarUrl);
         if (absolute == null) {
-            // Blank, or an absolute URL off the API origin: initials only.
+            // Blank, or an absolute URL off the API origin: clear any stale Glide request and show initials.
+            Glide.with(this).clear(imageView);
+            imageView.setImageDrawable(null);
             imageView.setVisibility(GONE);
             initialsView.setVisibility(VISIBLE);
             return;

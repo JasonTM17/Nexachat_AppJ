@@ -872,6 +872,7 @@ public final class E2eeSession {
         return tokenStore.readTokens()
                 .flatMap(tokens -> Maybe.fromCallable(() -> {
                     String userId = TimeAndJwt.userIdFromJwt(tokens.getAccessToken(), moshi);
+                    if (userId == null) return null;
                     Identity identity = keyStore.identity(userId);
                     if (identity == null) return null;
                     List<Envelope> parsed = new ArrayList<>(

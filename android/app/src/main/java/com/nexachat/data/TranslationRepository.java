@@ -80,6 +80,9 @@ public final class TranslationRepository {
 
     private Single<Result<TranslateResponseDto>> fetchFor(
             @NonNull MessageEntity entity, String targetLang) {
+        if (isUnavailableForTranslation(entity)) {
+            return Single.just(Result.failure(new ApiError.Unknown("MESSAGE_NOT_FOUND")));
+        }
         long version = entity.getChangeVersion();
         return translationDao.find(entity.getId(), version, targetLang)
                 .flatMapSingle(row -> Single.<Result<TranslateResponseDto>>just(
@@ -87,6 +90,15 @@ public final class TranslationRepository {
                                 row.getTranslatedText(), row.getSourceLang(),
                                 row.getTargetLang(), true))))
                 .switchIfEmpty(remoteTranslate(entity, version, targetLang));
+    }
+
+    private static boolean isUnavailableForTranslation(@NonNull MessageEntity entity) {
+        Long deletedAt = entity.getDeletedAtEpochMs();
+        if (deletedAt != null && deletedAt > 0L) {
+            return true;
+        }
+        Long expiresAt = entity.getExpiresAtEpochMs();
+        return expiresAt != null && expiresAt > 0L && expiresAt <= System.currentTimeMillis();
     }
 
     private Single<Result<TranslateResponseDto>> remoteTranslate(
@@ -126,26 +138,41 @@ public final class TranslationRepository {
         return operationTracker.track(messageDao.byIds(messageIds)
                 .flatMap(entities -> {
                     Map<String, Long> versions = new HashMap<>();
+                    java.util.Set<String> blockedIds = new java.util.HashSet<>();
                     for (MessageEntity message : entities) {
-                        versions.put(message.getId(), message.getChangeVersion());
+                        if (isUnavailableForTranslation(message)) {
+                            blockedIds.add(message.getId());
+                        } else {
+                            versions.put(message.getId(), message.getChangeVersion());
+                        }
+                    }
+                    List<String> eligibleIds = new ArrayList<>(messageIds.size());
+                    for (String id : messageIds) {
+                        if (!blockedIds.contains(id)) {
+                            eligibleIds.add(id);
+                        }
+                    }
+                    if (eligibleIds.isEmpty()) {
+                        return Single.just(new Result.Success<>(new TranslateBatchResponse(List.of())));
                     }
                     return rawCall(api.translateBatch(conversationId,
-                            new TranslateBatchRequest(messageIds, normalized)))
+                            new TranslateBatchRequest(eligibleIds, normalized)))
                             .flatMap(result -> persistBatch(result, conversationId, normalized,
-                                    versions));
+                                    versions, blockedIds));
                 })
                 .subscribeOn(Schedulers.io()));
     }
 
     private Single<Result<TranslateBatchResponse>> persistBatch(
             Result<TranslateBatchResponse> result, String conversationId,
-            String normalized, Map<String, Long> versions) {
+            String normalized, Map<String, Long> versions, java.util.Set<String> blockedIds) {
         TranslateBatchResponse body = successOf(result);
         List<MessageTranslationEntity> rows = new ArrayList<>();
         long now = System.currentTimeMillis();
         if (body != null && body.getResults() != null) {
             for (TranslateBatchResponse.Item item : body.getResults()) {
-                if (item.getMessageId() == null || item.getText() == null) {
+                if (item.getMessageId() == null || item.getText() == null
+                        || blockedIds.contains(item.getMessageId())) {
                     continue;
                 }
                 Long version = versions.get(item.getMessageId());

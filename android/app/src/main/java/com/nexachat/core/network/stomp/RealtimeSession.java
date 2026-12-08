@@ -144,6 +144,8 @@ public final class RealtimeSession {
     /** Consecutive auth-suspect failures since the last successful CONNECT. */
     /** Set by the attempt's state listener so finishAttempt resolves auth before retrying. */
     private volatile boolean authFailurePending;
+    /** Bounds pre-CONNECTED handshake-timeout auth recovery to once per backoff cycle. */
+    private volatile boolean handshakeAuthRecoveredInCycle;
     @Nullable private volatile String attemptAccessToken;
 
     /** Conversation destinations owned by the current account. */
@@ -522,12 +524,13 @@ public final class RealtimeSession {
                     if (connectionState instanceof StompClient.State.Open) {
                         failures = 0;
                         parkedRounds = 0;
+                        handshakeAuthRecoveredInCycle = false;
                         publishOpenState(true, sessionEpoch, attemptId);
                         resubscribeWanted();
                         publishResyncRequest(sessionEpoch, attemptId);
                     } else {
                         publishOpenState(false, sessionEpoch, attemptId);
-                        if (isAuthSuspectFailure(connectionState)) {
+                        if (shouldTriggerAuthRecovery(connectionState)) {
                             authFailurePending = true;
                         }
                         if ((connectionState instanceof StompClient.State.Failed
@@ -589,12 +592,25 @@ public final class RealtimeSession {
         return sessionCurrent && ran.get();
     }
 
-    /** Only explicit STOMP authentication failures trigger token recovery. */
-    private static boolean isAuthSuspectFailure(StompClient.State state) {
+    /**
+     * Explicit STOMP authentication failures always trigger token recovery. A
+     * pre-CONNECTED drop/timeout after WebSocket upgrade attempts token recovery
+     * at most once per backoff cycle when refresh credentials are present.
+     */
+    private boolean shouldTriggerAuthRecovery(StompClient.State state) {
         if (!(state instanceof StompClient.State.Failed failed)) {
             return false;
         }
-        return failed.isAuth();
+        if (failed.isAuth()) {
+            return true;
+        }
+        if (failed.isConnectHandshakingTimeout()
+                && tokensPresent
+                && !handshakeAuthRecoveredInCycle) {
+            handshakeAuthRecoveredInCycle = true;
+            return true;
+        }
+        return false;
     }
 
     private void finishAttempt(long sessionEpoch, long attemptId) {
@@ -627,6 +643,7 @@ public final class RealtimeSession {
             }
             failures = 0;
             parkedRounds++;
+            handshakeAuthRecoveredInCycle = false;
             publishState(new StompClient.State.Failed(StompClient.REASON_OFFLINE),
                     sessionEpoch, attemptId);
             long delay = reconnectPolicy.parkedDelayMillis(parkedRounds);

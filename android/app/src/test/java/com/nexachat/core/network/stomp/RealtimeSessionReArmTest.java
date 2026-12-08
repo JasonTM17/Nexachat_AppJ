@@ -355,6 +355,34 @@ public final class RealtimeSessionReArmTest {
         assertTrue("the reconnect loop should continue during the wake window", connects.get() > 1);
     }
 
+    @Test
+    public void preConnectedHandshakeTimeoutRecoversOncePerCycleWithoutWakeBanner() {
+        TestScheduler scheduler = new TestScheduler();
+        TokenRefresher refresher = mock(TokenRefresher.class);
+        when(refresher.refreshOutcomeIfNeeded("access"))
+                .thenReturn(Single.just(TokenRefreshOutcome.TransientFailure.INSTANCE));
+        AtomicInteger connects = new AtomicInteger();
+        StompClient stomp = mock(StompClient.class);
+        when(stomp.getFrames()).thenReturn(Flowable.empty());
+        when(stomp.connect(anyString(), any())).thenAnswer(ignored -> {
+            connects.incrementAndGet();
+            return Flowable.just(new StompClient.State.Failed(
+                    StompClient.REASON_CONNECT_TIMEOUT, false, false, true));
+        });
+        RealtimeSession session = session(loggedInStore(Long.MAX_VALUE), stomp,
+                BehaviorProcessor.createDefault(false), BehaviorProcessor.createDefault(false),
+                refresher, scheduler);
+        var starting = session.getIsServerStarting().test();
+
+        scheduler.triggerActions();
+        scheduler.advanceTimeBy(5, TimeUnit.MINUTES);
+
+        assertFalse("pre-CONNECTED timeout after WebSocket upgrade must not show startup banner",
+                starting.values().get(starting.values().size() - 1));
+        verify(refresher, times(1)).refreshOutcomeIfNeeded("access");
+        assertEquals(ReconnectPolicy.MAX_ATTEMPTS, connects.get());
+    }
+
     private static RealtimeSession session(
             TokenStore store,
             StompClient stomp,

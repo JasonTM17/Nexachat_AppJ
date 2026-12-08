@@ -25,7 +25,7 @@ import javax.inject.Inject;
 public final class FeedViewModel extends ViewModel {
 
     /** One-shot outcome for actions on the feed list. */
-    public enum Outcome { POST_DELETED, POST_DELETE_FAILED }
+    public enum Outcome { POST_DELETED, POST_DELETE_FAILED, REFRESH_FAILED }
 
     /** One immutable snapshot of the list. */
     public static final class UiState {
@@ -376,6 +376,9 @@ public final class FeedViewModel extends ViewModel {
                             state == null ? authorId : state.authorId,
                             state == null ? null : state.authorName,
                             state == null ? "" : state.query));
+                    if (keepRows) {
+                        outcome.setValue(Outcome.REFRESH_FAILED);
+                    }
                 }));
     }
 

@@ -14,6 +14,7 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.core.common.SafeNavigation;
 import com.nexachat.databinding.FragmentLoginBinding;
 import dagger.hilt.android.AndroidEntryPoint;
 import javax.inject.Inject;
@@ -27,11 +28,17 @@ public final class LoginFragment extends Fragment {
     private boolean rendering;
     private boolean sessionExpired;
     private boolean serverStarting;
+    private boolean invalidIdentifierDisplayed;
     @Nullable private Integer persistedNoticeResId;
+    @Nullable private android.os.CancellationSignal googleSignInCancelSignal;
     private static final String STATE_NOTICE_RES_ID = "loginNoticeResId";
+    private static final String STATE_INVALID_IDENTIFIER = "invalidIdentifierDisplayed";
 
     @Nullable @Override public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle state) {
         binding = FragmentLoginBinding.inflate(inflater, container, false);
+        if (state != null) {
+            invalidIdentifierDisplayed = state.getBoolean(STATE_INVALID_IDENTIFIER);
+        }
         return binding.getRoot();
     }
 
@@ -39,7 +46,10 @@ public final class LoginFragment extends Fragment {
         viewModel = new ViewModelProvider(this).get(AuthViewModel.class);
         sessionExpired = getArguments() != null
                 && getArguments().getBoolean("showSessionExpired", false);
-        binding.phoneInput.addTextChangedListener(watcher(viewModel::onPhoneChange));
+        binding.phoneInput.addTextChangedListener(watcher(value -> {
+            invalidIdentifierDisplayed = false;
+            viewModel.onPhoneChange(value);
+        }));
         binding.passwordInput.addTextChangedListener(watcher(viewModel::onPasswordChange));
         binding.passwordInput.setOnEditorActionListener((v, action, event) -> { if (action == EditorInfo.IME_ACTION_DONE) { submit(); return true; } return false; });
         binding.primaryAction.setText(R.string.action_sign_in);
@@ -47,17 +57,16 @@ public final class LoginFragment extends Fragment {
         int googleVisibility = viewModel.isGoogleSignInAvailable() ? View.VISIBLE : View.GONE;
         binding.googleSignIn.setVisibility(googleVisibility);
         binding.authOrDivider.getRoot().setVisibility(googleVisibility);
-        binding.googleSignIn.setOnClickListener(v -> viewModel.googleSignIn(requireActivity()));
+        binding.googleSignIn.setOnClickListener(v -> viewModel.requestGoogleSignIn());
         if (googleVisibility == View.VISIBLE) {
             viewModel.prefetchGoogleSignInNonce();
         }
-        View.OnClickListener openRegister = v -> {
-            Bundle args = AuthNav.returnArgs(getArguments());
-            NavHostFragment.findNavController(this).navigate(
-                    R.id.registerFragment,
-                    args,
-                    AuthNav.authTabSwitchOptions());
-        };
+        View.OnClickListener openRegister = v -> SafeNavigation.navigateIfAt(
+                this,
+                R.id.loginFragment,
+                R.id.registerFragment,
+                AuthNav.returnArgs(getArguments()),
+                AuthNav.authTabSwitchOptions());
         binding.authModeRegister.setOnClickListener(openRegister);
         // Report this screen's mode as checked to accessibility; clicks never
         // toggle it back off (toggleCheckedStateOnClick is off in the layout).
@@ -71,7 +80,8 @@ public final class LoginFragment extends Fragment {
                     ? "" : binding.phoneInput.getText().toString();
             Bundle args = new Bundle();
             args.putString(ForgotPasswordViewModel.ARG_PREFILL_PHONE, typed);
-            NavHostFragment.findNavController(this).navigate(R.id.forgotPasswordFragment, args);
+            SafeNavigation.navigateIfAt(
+                    this, R.id.loginFragment, R.id.forgotPasswordFragment, args);
         });
         getParentFragmentManager().setFragmentResultListener(
                 ForgotPasswordViewModel.RESULT_PASSWORD_CHANGED,
@@ -95,6 +105,14 @@ public final class LoginFragment extends Fragment {
             binding.noticeBanner.setText(persistedNoticeResId);
             binding.noticeBanner.setVisibility(View.VISIBLE);
         }
+        viewModel.getGoogleSignInNonces().observe(getViewLifecycleOwner(), nonce -> {
+            if (nonce == null || !isAdded()) {
+                return;
+            }
+            cancelGoogleSignInSignal();
+            googleSignInCancelSignal = new android.os.CancellationSignal();
+            viewModel.completeGoogleSignIn(requireActivity(), nonce, googleSignInCancelSignal);
+        });
         viewModel.getEvents().observe(getViewLifecycleOwner(), this::onAuthEvent);
         if (viewModel.hasPendingCompleteProfile()) {
             navigateToCompleteProfile();
@@ -115,8 +133,11 @@ public final class LoginFragment extends Fragment {
         if (!viewModel.onCompleteProfileNavigationHandled()) {
             return;
         }
-        NavHostFragment.findNavController(this).navigate(
-                R.id.completeProfileFragment, AuthNav.returnArgs(getArguments()),
+        SafeNavigation.navigateIfAt(
+                this,
+                R.id.loginFragment,
+                R.id.completeProfileFragment,
+                AuthNav.returnArgs(getArguments()),
                 AuthNav.signedInOptions());
     }
 
@@ -129,6 +150,7 @@ public final class LoginFragment extends Fragment {
     private void submit() {
         String identifier = AuthFieldValidators.normalizeLoginIdentifier(binding.phoneInput.getText().toString());
         boolean valid = AuthFieldValidators.isLoginIdentifier(identifier);
+        invalidIdentifierDisplayed = !valid;
         binding.phoneLayout.setError(valid ? null : getString(R.string.error_login_identifier_invalid));
         if (!valid) return;
         viewModel.onPhoneChange(identifier);
@@ -140,7 +162,13 @@ public final class LoginFragment extends Fragment {
         rendering = true;
         if (!binding.phoneInput.getText().toString().equals(state.getPhone())) binding.phoneInput.setText(state.getPhone());
         if (!binding.passwordInput.getText().toString().equals(state.getPassword())) binding.passwordInput.setText(state.getPassword());
-        binding.phoneLayout.setError(state.getPhoneError() ? getString(R.string.error_login_identifier_required) : null);
+        if (state.getPhoneError()) {
+            binding.phoneLayout.setError(getString(R.string.error_login_identifier_required));
+        } else if (invalidIdentifierDisplayed) {
+            binding.phoneLayout.setError(getString(R.string.error_login_identifier_invalid));
+        } else {
+            binding.phoneLayout.setError(null);
+        }
         binding.passwordLayout.setError(state.getPasswordError() ? getString(R.string.error_password_short) : null);
         boolean googleEmailInUse = GoogleAuthErrors.isGoogleEmailInUse(state.getError());
         binding.googleEmailInUseError.getRoot().setVisibility(
@@ -169,6 +197,19 @@ public final class LoginFragment extends Fragment {
         rendering = false;
     }
 
+    private void cancelGoogleSignInSignal() {
+        if (googleSignInCancelSignal != null) {
+            googleSignInCancelSignal.cancel();
+            googleSignInCancelSignal = null;
+        }
+    }
+
+    @Override
+    public void onStop() {
+        cancelGoogleSignInSignal();
+        super.onStop();
+    }
+
     @Override
     public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
@@ -177,5 +218,9 @@ public final class LoginFragment extends Fragment {
         }
     }
 
-    @Override public void onDestroyView() { super.onDestroyView(); binding = null; }
+    @Override public void onDestroyView() {
+        cancelGoogleSignInSignal();
+        super.onDestroyView();
+        binding = null;
+    }
 }

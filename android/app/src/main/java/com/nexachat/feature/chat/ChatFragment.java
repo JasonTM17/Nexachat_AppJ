@@ -167,6 +167,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private static final int MENU_SCHEDULED = 19;
     private static final String SCHEDULE_SHEET_TAG = "schedule_send_sheet";
     private static final String SCHEDULED_LIST_TAG = "scheduled_list_sheet";
+    private static final String SAVED_SEARCH_OPEN = "chat_search_open";
+    private static final String SAVED_SEARCH_QUERY = "chat_search_query";
+    private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
+            new com.nexachat.core.common.ViewDialogTracker();
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     private FragmentChatBinding binding;
     private ChatViewModel viewModel;
@@ -187,6 +191,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private Set<String> starredIds = Set.of();
     private boolean peerBlocked;
     @Nullable private String lastProbedBlockPeerId;
+    @Nullable private String lastHeaderAvatarKey;
     private String conversationId = "";
     private String pulsingMessageId;
     @Nullable private ChatViewModel.CitationJumpResult pendingCitationFocus;
@@ -200,11 +205,14 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private int pinIndex;
     private boolean settingDraft;
     private boolean searchOpen;
+    private boolean restoringSearchInput;
     @Nullable private Long unreadDividerLocalReadSeq;
     private boolean unreadDividerDismissed;
     private boolean unreadDividerWasVisible;
     private int cachedUnreadDividerAdapterPos = -1;
     private int cachedFirstUnreadAdapterPos = -1;
+    private boolean locationFetchInFlight;
+    @Nullable private android.os.CancellationSignal locationFetchSignal;
     private final ChatRowRenderInputs rowRenderInputs = new ChatRowRenderInputs();
     private final ActivityResultLauncher<PickVisualMediaRequest> visualPicker =
             registerForActivityResult(
@@ -358,10 +366,37 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 viewModel.jumpToCitation(citationId, savedInstanceState.getLong(SAVED_CITATION_SEQ));
             }
         }
+        if (savedInstanceState != null && savedInstanceState.getBoolean(SAVED_SEARCH_OPEN, false)) {
+            String restoredQuery = savedInstanceState.getString(SAVED_SEARCH_QUERY, "");
+            searchOpen = true;
+            binding.chatSearchBar.setVisibility(View.VISIBLE);
+            RecyclerView.LayoutManager lm = binding.messageList.getLayoutManager();
+            if (lm instanceof LinearLayoutManager) {
+                ((LinearLayoutManager) lm).setStackFromEnd(false);
+            }
+            restoringSearchInput = true;
+            binding.chatSearchInput.setText(restoredQuery);
+            restoringSearchInput = false;
+            ChatSearchState currentSearch = viewModel.getSearchState().getValue();
+            if (currentSearch != null) {
+                searchState = currentSearch;
+            }
+            if (!restoredQuery.isBlank()
+                    && (currentSearch == null || !restoredQuery.equals(currentSearch.getQuery()))) {
+                viewModel.search(restoredQuery);
+            }
+            renderSearchResults();
+        }
     }
 
     @Override public void onSaveInstanceState(@NonNull Bundle outState) {
         super.onSaveInstanceState(outState);
+        outState.putBoolean(SAVED_SEARCH_OPEN, searchOpen);
+        if (searchOpen && binding != null && binding.chatSearchInput.getText() != null) {
+            outState.putString(SAVED_SEARCH_QUERY, binding.chatSearchInput.getText().toString());
+        } else if (searchOpen && !searchState.getQuery().isEmpty()) {
+            outState.putString(SAVED_SEARCH_QUERY, searchState.getQuery());
+        }
         if (pendingCitationFocus != null) {
             outState.putString(SAVED_CITATION_ID, pendingCitationFocus.messageId());
             Long seq = pendingCitationFocus.seq();
@@ -419,6 +454,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         binding.callButton.setOnClickListener(v -> startVoiceCall());
         binding.videoCallButton.setOnClickListener(v -> startVideoCall());
         binding.askButton.setOnClickListener(v -> showAsk(v.getId()));
+        binding.disappearingChip.setOnClickListener(v -> {
+            if (state != null && (!state.isGroup() || state.getCanPin())) {
+                showDisappearingPicker();
+            }
+        });
         binding.moreButton.setOnClickListener(v -> showMoreOptions());
         binding.unblockPeerButton.setOnClickListener(v -> viewModel.unblockPeer());
         binding.closeChatSearch.setOnClickListener(v -> setSearchOpen(false));
@@ -428,7 +468,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         });
         binding.chatSearchInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
-            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { if (searchOpen) viewModel.search(s.toString()); }
+            @Override public void onTextChanged(CharSequence s, int start, int before, int count) { if (searchOpen && !restoringSearchInput) viewModel.search(s.toString()); }
             @Override public void afterTextChanged(Editable s) {}
         });
     }
@@ -671,17 +711,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void clearComposerAfterMentionLimit() {
         mentionQuery = null;
-        settingDraft = true;
-        binding.composerBar.messageInput.setText("");
-        settingDraft = false;
-        if (viewModel.isEditing()) {
-            viewModel.onEditDraftChange(MentionDraft.empty(""));
-        } else {
-            composerMentionDraft = MentionDraft.empty("");
-            viewModel.onComposerDraftChange(composerMentionDraft);
-        }
         binding.mentionPicker.setVisibility(View.GONE);
-        updateComposerButtons(false);
         anchoredSnackbar(binding.getRoot(), R.string.mention_limit_exceeded, Snackbar.LENGTH_LONG).show();
     }
 
@@ -939,12 +969,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void showMicRationaleThenRequest() {
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setMessage(R.string.voice_mic_rationale)
                 .setPositiveButton(R.string.call_permission_continue,
                         (dialog, which) -> launchRecordAudioRequest())
                 .setNegativeButton(R.string.call_permission_cancel, null)
-                .show();
+                .show());
     }
 
     private void showVoicePermissionSnackbar(boolean offerSettings) {
@@ -952,12 +982,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (offerSettings) {
             // Permanent denial: a fading snackbar reads as a dead mic button, so
             // show a persistent dialog that routes to app settings instead.
-            new MaterialAlertDialogBuilder(requireContext())
+            dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                     .setMessage(R.string.voice_permission_required)
                     .setPositiveButton(R.string.action_open_app_settings,
                             (dialog, which) -> openAppSettings())
                     .setNegativeButton(R.string.action_cancel, null)
-                    .show();
+                    .show());
             return;
         }
         anchoredSnackbar(binding.getRoot(), R.string.voice_permission_required,
@@ -1022,12 +1052,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void showLocationRationaleThenRequest() {
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setMessage(R.string.location_permission_rationale)
                 .setPositiveButton(R.string.call_permission_continue,
                         (dialog, which) -> launchLocationRequest())
                 .setNegativeButton(R.string.call_permission_cancel, null)
-                .show();
+                .show());
     }
 
     private void showLocationPermissionSnackbar(boolean offerSettings) {
@@ -1035,12 +1065,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (offerSettings) {
             // Permanent denial, same treatment as the mic flow: a dialog
             // routes to app settings instead of a fading snackbar.
-            new MaterialAlertDialogBuilder(requireContext())
+            dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                     .setMessage(R.string.location_permission_required)
                     .setPositiveButton(R.string.action_open_app_settings,
                             (dialog, which) -> openAppSettings())
                     .setNegativeButton(R.string.action_cancel, null)
-                    .show();
+                    .show());
             return;
         }
         anchoredSnackbar(binding.getRoot(), R.string.location_permission_required,
@@ -1048,8 +1078,21 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void beginLocationFetch() {
-        if (!isAdded()) return;
+        if (!isAdded() || locationFetchInFlight) return;
+        locationFetchInFlight = true;
+        if (locationFetchSignal != null) {
+            locationFetchSignal.cancel();
+        }
+        locationFetchSignal = new android.os.CancellationSignal();
+        android.os.CancellationSignal activeSignal = locationFetchSignal;
+        if (binding != null) {
+            anchoredSnackbar(binding.getRoot(), R.string.location_fetching, Snackbar.LENGTH_SHORT).show();
+        }
         CurrentLocationFetcher.fetch(requireContext(), (location, status) -> {
+            if (locationFetchSignal == activeSignal) {
+                locationFetchInFlight = false;
+                locationFetchSignal = null;
+            }
             if (!isAdded() || binding == null || getChildFragmentManager().isStateSaved()) {
                 return;
             }
@@ -1071,7 +1114,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                                 R.string.location_unavailable, Snackbar.LENGTH_LONG)
                         .show();
             }
-        });
+        }, activeSignal);
     }
 
     private void openLocationSettings() {
@@ -1480,14 +1523,19 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             if (!TextUtils.equals(binding.chatHeaderAvatar.getContentDescription(), peerTitle)) {
                 binding.chatHeaderAvatar.setName(peerTitle);
             }
+            String headerAvatarUrl = state.getPeerAvatar();
+            String headerAvatarKey = (conversationId == null ? "" : conversationId) + "|"
+                    + (headerAvatarUrl == null ? "" : headerAvatarUrl);
+            if (!TextUtils.equals(lastHeaderAvatarKey, headerAvatarKey)) {
+                lastHeaderAvatarKey = headerAvatarKey;
+                binding.chatHeaderAvatar.setAvatarUrl(headerAvatarUrl);
+            }
             if (!TextUtils.equals(binding.chatHeaderAvatarHit.getContentDescription(), peerTitle)) {
                 binding.chatHeaderAvatarHit.setContentDescription(peerTitle);
             }
             Boolean peerOnline = null;
             if (!state.isGroup() && state.getPeerPresence() != null) {
                 peerOnline = Boolean.valueOf(state.getPeerPresence().getOnline());
-            } else if (!state.isGroup() && state.getConnected()) {
-                peerOnline = Boolean.TRUE;
             }
             binding.chatHeaderAvatar.setOnlineStatus(peerOnline);
         }
@@ -1528,7 +1576,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         applyMentionSpans(binding.composerBar.messageInput, editing == null
                 ? composerMentionDraft : editing.getDraft());
         updateMentionPicker(input, binding.composerBar.messageInput.getSelectionStart());
-        binding.composerBar.attachButton.setVisibility(editing == null ? View.VISIBLE : View.GONE);
+        boolean voiceBusy = voiceStartPending
+                || viewModel.isVoiceRecordingActive()
+                || accessibleVoiceRecordingActive;
+        binding.composerBar.attachButton.setVisibility(
+                editing == null && !voiceBusy ? View.VISIBLE : View.GONE);
         applyE2eeChrome();
         applyDisappearingChrome();
         boolean hasText = input != null && !input.isBlank();
@@ -1546,7 +1598,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         binding.composerBar.messageInput.setHint(
                 e2ee ? R.string.chat_input_hint_encrypted : R.string.chat_input_hint);
         float alpha = e2ee ? 0.38f : 1f;
-        binding.composerBar.attachButton.setAlpha(alpha);
+        // Attachment picker remains active in E2EE for text-path location and contact sharing.
+        binding.composerBar.attachButton.setAlpha(1f);
         binding.composerBar.micButton.setAlpha(alpha);
     }
 
@@ -1554,6 +1607,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private void applyDisappearingChrome() {
         boolean on = state.isDisappearingEnabled();
         binding.disappearingChip.setVisibility(on ? View.VISIBLE : View.GONE);
+        binding.disappearingChip.setClickable(!state.isGroup() || state.getCanPin());
         binding.disappearingChip.setContentDescription(on
                 ? getString(R.string.cd_disappearing_messages_on,
                         DisappearingDurations.label(requireContext(),
@@ -1576,9 +1630,6 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void renderConversationState() {
         if (searchOpen) {
-            binding.emptyState.setVisibility(View.GONE);
-            binding.loadingState.setVisibility(View.GONE);
-            binding.errorState.setVisibility(View.GONE);
             return;
         }
         boolean hasMessages = !state.getMessages().isEmpty() || !state.getSending().isEmpty();
@@ -2020,6 +2071,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void clearSearchPresentation() {
         binding.chatError.setVisibility(View.GONE);
+        binding.emptyState.setVisibility(View.GONE);
+        binding.errorState.setVisibility(View.GONE);
+        binding.loadingState.setVisibility(View.GONE);
         binding.loadingState.setLabel(getString(R.string.chat_loading_messages));
     }
 
@@ -2096,7 +2150,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void jumpToLoadedMessage(String messageId, int attempt) {
-        if (binding == null || adapter == null || attempt > 5) return;
+        if (binding == null || adapter == null) return;
+        if (attempt > 5) {
+            clearMessagePulse(messageId);
+            return;
+        }
         List<MessageListItem> items = new ArrayList<>();
         for (int i = 0; i < adapter.getItemCount(); i++) items.add(adapter.getCurrentList().get(i));
         for (int i = 0; i < items.size(); i++) {
@@ -2298,10 +2356,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             labels.add(getString(R.string.scheduled_menu_title));
             actions.add(MENU_SCHEDULED);
         }
-        if (flags.group) {
-            labels.add(getString(R.string.group_board_title));
-            actions.add(MENU_GROUP_BOARD);
-        }
+        labels.add(getString(flags.group
+                ? R.string.group_board_title : R.string.group_board_tab_reminders));
+        actions.add(MENU_GROUP_BOARD);
         if (!flags.group && state != null && state.getOtherUserId() != null
                 && !state.getOtherUserId().isBlank()) {
             labels.add(getString(peerBlocked ? R.string.unblock_user : R.string.block_user));
@@ -2310,10 +2367,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             actions.add(MENU_REPORT);
         }
 
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setItems(labels.toArray(new CharSequence[0]), (dialog, which) ->
                         onChatMenuItemSelected(actions.get(which), flags))
-                .show();
+                .show());
     }
 
     private void onChatMenuItemSelected(int action, ChatMenuPolicy.Flags flags) {
@@ -2331,8 +2388,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             // The dialog decides both ways from the live flag: presets when unmuted,
             // the one-tap Unmute item when muted. The old hardcoded false kept the
             // dialog's muted branch unreachable from this entry.
-            ConversationPreferenceMenu.showMutePresets(
-                    requireContext(), flags.muted, preferenceListener());
+            dialogTracker.track(ConversationPreferenceMenu.showMutePresets(
+                    requireContext(), flags.muted, preferenceListener()));
         } else if (action == MENU_ARCHIVE) {
             viewModel.setConversationArchived(!flags.archived);
         } else if (action == MENU_PIN) {
@@ -2519,11 +2576,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (state != null && state.isGroup() && !state.getCanPin()) {
             // Group members who are not admins see the timer read-only; only
             // admins may change it (the server enforces the same rule).
-            new MaterialAlertDialogBuilder(requireContext())
+            dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                     .setTitle(R.string.disappearing_menu_title)
                     .setMessage(DisappearingDurations.label(requireContext(), current))
                     .setPositiveButton(android.R.string.ok, null)
-                    .show();
+                    .show());
             return;
         }
         int[] options = DisappearingDurations.OPTIONS_SECONDS;
@@ -2533,13 +2590,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             labels[i] = DisappearingDurations.label(requireContext(), options[i]);
             if (options[i] == current) checked = i;
         }
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.disappearing_menu_title)
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     dialog.dismiss();
                     viewModel.setDisappearing(options[which]);
                 })
-                .show();
+                .show());
     }
 
     private ConversationPreferenceMenu.Listener preferenceListener() {
@@ -2623,6 +2680,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         row.setOnClickListener(v -> {
             if (toggle.isEnabled()) viewModel.setAiOptOut(!toggle.isChecked());
         });
+        dialogTracker.track(dialog);
         dialog.show();
         viewModel.loadAiOptOut();
     }
@@ -2702,6 +2760,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             }
             @Override public void afterTextChanged(android.text.Editable s) { }
         });
+        dialogTracker.track(picker);
         picker.show();
     }
 
@@ -2747,42 +2806,69 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         };
         addButton.setOnClickListener(v -> addRow.accept(null));
 
-        AlertDialog editor = new MaterialAlertDialogBuilder(requireContext())
+        AlertDialog editor = dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.translate_glossary_title)
                 .setView(content)
                 .setPositiveButton(R.string.action_save, null)
                 .setNegativeButton(R.string.action_close, null)
-                .create();
-        editor.setOnShowListener(ignored -> editor.getButton(AlertDialog.BUTTON_POSITIVE)
-                .setOnClickListener(v -> {
-                    java.util.List<com.nexachat.core.network.dto.TranslationGlossaryDto.Term> terms =
-                            new java.util.ArrayList<>();
-                    for (View rowView : rows) {
-                        String term = ((android.widget.EditText)
-                                rowView.findViewById(R.id.glossaryTermInput)).getText().toString().trim();
-                        String replacement = ((android.widget.EditText)
-                                rowView.findViewById(R.id.glossaryReplacementInput)).getText().toString().trim();
-                        if (term.isEmpty()) continue;
-                        terms.add(new com.nexachat.core.network.dto.TranslationGlossaryDto.Term(
-                                term, replacement.isEmpty() ? null : replacement));
+                .create());
+        CompositeDisposable glossarySubs = new CompositeDisposable();
+        boolean[] glossaryLoaded = new boolean[] { false };
+        boolean[] glossarySaving = new boolean[] { false };
+        editor.setOnDismissListener(ignored -> glossarySubs.dispose());
+        editor.setOnShowListener(ignored -> {
+            android.widget.Button positive = editor.getButton(AlertDialog.BUTTON_POSITIVE);
+            positive.setEnabled(glossaryLoaded[0] && !glossarySaving[0]);
+            positive.setOnClickListener(v -> {
+                if (!glossaryLoaded[0] || glossarySaving[0]) {
+                    return;
+                }
+                java.util.List<com.nexachat.core.network.dto.TranslationGlossaryDto.Term> terms =
+                        new java.util.ArrayList<>();
+                for (View rowView : rows) {
+                    android.widget.EditText termField =
+                            rowView.findViewById(R.id.glossaryTermInput);
+                    String term = termField.getText().toString().trim();
+                    String replacement = ((android.widget.EditText)
+                            rowView.findViewById(R.id.glossaryReplacementInput)).getText().toString().trim();
+                    if (term.isEmpty()) {
+                        if (!replacement.isEmpty()) {
+                            termField.setError(getString(R.string.translate_glossary_term_hint));
+                            return;
+                        }
+                        continue;
                     }
-                    com.nexachat.core.network.dto.TranslationGlossaryDto.Term[] array =
-                            terms.toArray(new com.nexachat.core.network.dto.TranslationGlossaryDto.Term[0]);
-                    subscriptions.add(viewModel.saveGlossary(java.util.Arrays.asList(array))
-                            .observeOn(io.reactivex.rxjava3.android.schedulers.AndroidSchedulers.mainThread())
-                            .subscribe(result -> {
-                                if (result instanceof com.nexachat.core.common.Result.Success<?>) {
-                                    editor.dismiss();
-                                } else {
-                                    showGlossaryError(editor);
-                                }
-                            }, error -> showGlossaryError(editor)));
-                }));
+                    termField.setError(null);
+                    terms.add(new com.nexachat.core.network.dto.TranslationGlossaryDto.Term(
+                            term, replacement.isEmpty() ? null : replacement));
+                }
+                glossarySaving[0] = true;
+                positive.setEnabled(false);
+                com.nexachat.core.network.dto.TranslationGlossaryDto.Term[] array =
+                        terms.toArray(new com.nexachat.core.network.dto.TranslationGlossaryDto.Term[0]);
+                glossarySubs.add(viewModel.saveGlossary(java.util.Arrays.asList(array))
+                        .observeOn(io.reactivex.rxjava3.android.schedulers.AndroidSchedulers.mainThread())
+                        .subscribe(result -> {
+                            glossarySaving[0] = false;
+                            if (result instanceof com.nexachat.core.common.Result.Success<?>) {
+                                editor.dismiss();
+                            } else {
+                                positive.setEnabled(glossaryLoaded[0]);
+                                showGlossaryError(editor);
+                            }
+                        }, error -> {
+                            glossarySaving[0] = false;
+                            positive.setEnabled(glossaryLoaded[0]);
+                            showGlossaryError(editor);
+                        }));
+            });
+        });
         editor.show();
-        subscriptions.add(viewModel.loadGlossary()
+        glossarySubs.add(viewModel.loadGlossary()
                 .observeOn(io.reactivex.rxjava3.android.schedulers.AndroidSchedulers.mainThread())
                 .subscribe(result -> {
                     if (result instanceof com.nexachat.core.common.Result.Success<?> success) {
+                        glossaryLoaded[0] = true;
                         com.nexachat.core.network.dto.TranslationGlossaryDto dto =
                                 (com.nexachat.core.network.dto.TranslationGlossaryDto) success.getValue();
                         if (dto.getTerms() != null) {
@@ -2791,9 +2877,18 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                                 addRow.accept(term);
                             }
                         }
+                        android.widget.Button positive = editor.getButton(AlertDialog.BUTTON_POSITIVE);
+                        if (positive != null && !glossarySaving[0]) {
+                            positive.setEnabled(true);
+                        }
+                    } else {
+                        showGlossaryError(editor);
                     }
                     refreshEmpty.run();
-                }, ignored -> refreshEmpty.run()));
+                }, ignored -> {
+                    showGlossaryError(editor);
+                    refreshEmpty.run();
+                }));
     }
 
     private static int preferenceMessage(@NonNull ChatActionEvent.PreferenceChanged.Kind kind) {
@@ -2827,7 +2922,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             return;
         }
         String name = state.getPeerName() == null ? "" : state.getPeerName();
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(getString(R.string.block_user_dialog_title, name))
                 .setMessage(R.string.block_user_dialog_body)
                 .setNegativeButton(R.string.action_cancel, null)
@@ -2844,7 +2939,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                                 .show();
                     });
                 })
-                .show();
+                .show());
     }
 
     private void openPeerReport() {
@@ -2869,6 +2964,14 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         boolean blocked = peerBlocked && state != null && !state.isGroup();
         binding.composerBar.getRoot().setVisibility(blocked ? View.GONE : View.VISIBLE);
         binding.blockedPeerBanner.setVisibility(blocked ? View.VISIBLE : View.GONE);
+        if (binding.replyEditBanner.getRoot().getLayoutParams()
+                instanceof androidx.constraintlayout.widget.ConstraintLayout.LayoutParams params) {
+            int targetId = blocked ? R.id.blockedPeerBanner : R.id.composerBar;
+            if (params.bottomToTop != targetId) {
+                params.bottomToTop = targetId;
+                binding.replyEditBanner.getRoot().setLayoutParams(params);
+            }
+        }
     }
 
     private void openGroupBoard() {
@@ -3261,6 +3364,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     @Override public void onDestroyView() {
+        dialogTracker.dismissAll();
         foregroundConversationTracker.onConversationPaused(conversationId);
         if (streakRefresh != null && binding != null) binding.getRoot().removeCallbacks(streakRefresh);
         streakRefresh = null;
@@ -3297,11 +3401,17 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         voiceStartPending = false;
         voiceStopWhenStarted = false;
         voiceSendWhenStarted = false;
+        if (locationFetchSignal != null) {
+            locationFetchSignal.cancel();
+            locationFetchSignal = null;
+        }
+        locationFetchInFlight = false;
         if (binding != null) {
             clearPendingCitationFocus();
             binding.messageList.setAdapter(null);
         }
         pulsingMessageId = null;
+        lastHeaderAvatarKey = null;
         adapter = null;
         binding = null;
         jumpProgressSnackbar = null;

@@ -75,6 +75,9 @@ public final class ScheduledMessageListSheet extends NexaBottomSheetFragment {
 
     @Override
     public void onDestroyView() {
+        if (binding != null) {
+            binding.scheduledList.setAdapter(null);
+        }
         binding = null;
         adapter = null;
         super.onDestroyView();

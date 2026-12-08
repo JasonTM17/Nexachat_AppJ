@@ -1184,4 +1184,19 @@ public final class E2eeSessionTest {
                 ("{\"sub\":\"" + userId + "\"}").getBytes(StandardCharsets.UTF_8));
         return new Tokens("header." + payload + ".sig", 0L, "refresh");
     }
+
+    @Test
+    public void decryptMessageWithNullSubjectCompletesEmptyWithoutNpe() {
+        String payload = Base64.getUrlEncoder().withoutPadding().encodeToString(
+                "{}".getBytes(StandardCharsets.UTF_8));
+        when(tokenStore.readTokens())
+                .thenReturn(Maybe.just(new Tokens("header." + payload + ".sig", 0L, "refresh")));
+
+        session.decryptMessage(CONV, USER_B, "m-null-sub", "cipher", List.of())
+                .test()
+                .awaitDone(5, TimeUnit.SECONDS)
+                .assertComplete()
+                .assertNoValues();
+        verify(keyStore, org.mockito.Mockito.never()).identity(org.mockito.ArgumentMatchers.any());
+    }
 }

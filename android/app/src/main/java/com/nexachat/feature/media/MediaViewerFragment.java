@@ -12,9 +12,15 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.core.content.ContextCompat;
+import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
+import androidx.media3.common.AudioAttributes;
+import androidx.media3.common.C;
 import androidx.media3.common.MediaItem;
+import androidx.media3.common.PlaybackException;
+import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.navigation.Navigation;
 import com.bumptech.glide.Glide;
@@ -122,6 +128,13 @@ public final class MediaViewerFragment extends Fragment {
         ui.viewerToolbar.getMenu().add(Menu.NONE, MENU_SHARE, 1, R.string.archive_action_share);
         ui.viewerToolbar.getMenu().add(Menu.NONE, MENU_SAVE, 2, R.string.action_save);
         ui.viewerToolbar.getMenu().add(Menu.NONE, MENU_ZOOM, 3, R.string.media_toggle_zoom);
+        Drawable overflowIcon = ui.viewerToolbar.getOverflowIcon();
+        if (overflowIcon != null) {
+            Drawable wrapped = DrawableCompat.wrap(overflowIcon.mutate());
+            DrawableCompat.setTint(wrapped,
+                    ContextCompat.getColor(requireContext(), R.color.nexa_on_media_meta));
+            ui.viewerToolbar.setOverflowIcon(wrapped);
+        }
         ui.viewerToolbar.setOnMenuItemClickListener(this::onToolbarMenuItem);
         ui.mediaImage.setOnDismiss(() -> {
             if (isAdded()) androidx.navigation.fragment.NavHostFragment.findNavController(this).navigateUp();
@@ -227,20 +240,35 @@ public final class MediaViewerFragment extends Fragment {
         ui.viewerToolbar.setSubtitle(chrome.getSubtitle());
         updateToolbarActions(state);
 
-        hideContent(ui);
         if (state.isImage()) {
+            ui.mediaPlayer.setVisibility(View.GONE);
+            releasePlayer();
+            ui.mediaErrorHost.setVisibility(View.GONE);
             loadImageAttachment(ui, state);
             return;
         }
+        ui.mediaImage.setVisibility(View.GONE);
+        Glide.with(this).clear(ui.mediaImage);
+        loadedImageAttachmentId = null;
+        loadedImageFile = null;
+        imageLoadState.reset();
         if (state.getLoading()) {
+            releasePlayer();
+            ui.mediaPlayer.setVisibility(View.GONE);
+            ui.mediaErrorHost.setVisibility(View.GONE);
             showLoading(ui);
             return;
         }
         File file = state.getFile();
         if (file != null) {
+            ui.mediaLoadingHost.setVisibility(View.GONE);
+            ui.mediaErrorHost.setVisibility(View.GONE);
             showPlayer(ui, file);
             return;
         }
+        releasePlayer();
+        ui.mediaPlayer.setVisibility(View.GONE);
+        ui.mediaLoadingHost.setVisibility(View.GONE);
         showError(ui, viewModel);
     }
 
@@ -249,14 +277,20 @@ public final class MediaViewerFragment extends Fragment {
             @NonNull MediaViewerViewModel.UiState state) {
         String id = state.getAttachmentId();
         if (id.isEmpty()) {
+            ui.mediaLoadingHost.setVisibility(View.GONE);
             ui.mediaImage.setVisibility(View.VISIBLE);
             return;
         }
-        if (id.equals(loadedImageAttachmentId)
-                && imageLoadState.canUseFileActions()
-                && ui.mediaImage.getDrawable() != null) {
-            ui.mediaImage.setVisibility(View.VISIBLE);
-            return;
+        if (id.equals(loadedImageAttachmentId)) {
+            if (imageLoadState.canUseFileActions() && ui.mediaImage.getDrawable() != null) {
+                ui.mediaLoadingHost.setVisibility(View.GONE);
+                ui.mediaImage.setVisibility(View.VISIBLE);
+                return;
+            }
+            if (imageLoadState.isLoading()) {
+                ui.mediaLoadingHost.setVisibility(View.VISIBLE);
+                return;
+            }
         }
         loadedImageAttachmentId = id;
         loadedImageFile = null;
@@ -396,15 +430,6 @@ public final class MediaViewerFragment extends Fragment {
         menu.findItem(MENU_ZOOM).setVisible(hasFile && state.isImage());
     }
 
-    private void hideContent(@NonNull FragmentMediaViewerBinding ui) {
-        ui.mediaImage.setVisibility(View.GONE);
-        ui.mediaPlayer.setVisibility(View.GONE);
-        ui.mediaLoadingHost.setVisibility(View.GONE);
-        ui.mediaErrorHost.setVisibility(View.GONE);
-        Glide.with(this).clear(ui.mediaImage);
-        releasePlayer();
-    }
-
     private void showLoading(@NonNull FragmentMediaViewerBinding ui) {
         ui.mediaLoadingHost.setVisibility(View.VISIBLE);
         if (loadingView == null) {
@@ -436,7 +461,28 @@ public final class MediaViewerFragment extends Fragment {
         }
         releasePlayer();
         playingFile = file;
-        player = new ExoPlayer.Builder(requireContext()).build();
+        AudioAttributes audioAttributes = new AudioAttributes.Builder()
+                .setUsage(C.USAGE_MEDIA)
+                .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
+                .build();
+        player = new ExoPlayer.Builder(requireContext())
+                .setAudioAttributes(audioAttributes, true)
+                .build();
+        player.addListener(new Player.Listener() {
+            @Override
+            public void onPlayerError(@NonNull PlaybackException error) {
+                FragmentMediaViewerBinding current = binding;
+                MediaViewerViewModel vm = viewModel;
+                if (current == null || !isAdded()) {
+                    return;
+                }
+                current.mediaPlayer.setVisibility(View.GONE);
+                releasePlayer();
+                if (vm != null) {
+                    showError(current, vm);
+                }
+            }
+        });
         player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)));
         player.setPlayWhenReady(true);
         player.prepare();
@@ -481,6 +527,10 @@ public final class MediaViewerFragment extends Fragment {
 
         boolean shouldShowRetry() {
             return phase == Phase.ERROR;
+        }
+
+        boolean isLoading() {
+            return phase == Phase.LOADING;
         }
 
         boolean isCurrent(long requestGeneration) {

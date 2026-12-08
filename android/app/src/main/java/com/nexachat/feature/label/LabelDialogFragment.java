@@ -42,6 +42,7 @@ public final class LabelDialogFragment extends DialogFragment {
     private Button retryButton;
     private Button modeButton;
     private Button createButton;
+    @Nullable private androidx.appcompat.app.AlertDialog deleteConfirmDialog;
     private long renderedErrorVersion = -1;
     private Observer<LabelUiState> uiStateObserver;
     private boolean uiStateObserverRegistered;
@@ -217,6 +218,10 @@ public final class LabelDialogFragment extends DialogFragment {
     }
 
     private void discardDialogContent() {
+        if (deleteConfirmDialog != null) {
+            deleteConfirmDialog.dismiss();
+            deleteConfirmDialog = null;
+        }
         content = null;
         rows = null;
         status = null;
@@ -369,6 +374,8 @@ public final class LabelDialogFragment extends DialogFragment {
     private void openEditor(@Nullable ConversationLabel existing) {
         LabelUiState state = viewModel.getUiState().getValue();
         if (existing == null && state != null && state.getLabels().size() >= LabelRules.MAX_LABELS) {
+            status.setTextColor(resolveThemeColor(requireContext(),
+                    com.google.android.material.R.attr.colorError));
             status.setText(R.string.label_error_label_limit);
             status.setVisibility(View.VISIBLE);
             status.announceForAccessibility(status.getText());
@@ -380,13 +387,23 @@ public final class LabelDialogFragment extends DialogFragment {
     }
 
     private void confirmDelete(@NonNull ConversationLabel label) {
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        if (deleteConfirmDialog != null) {
+            deleteConfirmDialog.dismiss();
+        }
+        androidx.appcompat.app.AlertDialog confirm = FormDialogs.markDestructive(
+                new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.label_delete_title)
                 .setMessage(getString(R.string.label_delete_message, label.getName()))
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.action_delete,
                         (dialog, which) -> viewModel.deleteLabel(label.getId()))
                 .show());
+        deleteConfirmDialog = confirm;
+        confirm.setOnDismissListener(d -> {
+            if (deleteConfirmDialog == confirm) {
+                deleteConfirmDialog = null;
+            }
+        });
     }
 
     private int dimenPx(@DimenRes int dimenRes) {

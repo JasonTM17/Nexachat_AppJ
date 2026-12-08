@@ -412,27 +412,94 @@ public final class AskViewModelTest {
     }
 
     @Test
-    public void consentChangeInNoAnswerClearsOldAnswersWithoutPromptingForConsent() {
+    public void consentChangeInNoAnswerClearsOldAnswersAndPromptsConsentOnce() {
         FakeAskApi api = new FakeAskApi();
         AskViewModel sheet = createViewModel(api, new SessionEvents());
         sheet.submitSuggestion("A question with no history?");
         api.lastCall().succeed(noAnswer("CONSENT_REQUIRED", false));
+        assertEquals(AskUiState.Status.CONSENT_REQUIRED, sheet.state().getValue().getStatus());
         assertEquals(AskViewModel.HistoryState.NONE, sheet.getHistoryState().getValue());
+        sheet.retryAfterConsentOnce();
+        assertEquals(2, api.calls.size());
+        api.lastCall().succeed(noAnswer("CONSENT_REQUIRED", false));
+        assertEquals(AskUiState.Status.NOT_FOUND, sheet.state().getValue().getStatus());
 
         sheet.submitSuggestion("Which room is booked?");
         api.lastCall().succeed(provedAnswer("Room 12.", "room-proof"));
         sheet.submitSuggestion("And when?");
         api.lastCall().succeed(noAnswer("CONSENT_REQUIRED", true));
 
-        assertEquals(AskUiState.Status.NOT_FOUND, sheet.state().getValue().getStatus());
+        assertEquals(AskUiState.Status.CONSENT_REQUIRED, sheet.state().getValue().getStatus());
         assertEquals(AskViewModel.HistoryState.UNAVAILABLE, sheet.getHistoryState().getValue());
         assertTrue(sheet.state().getValue().getTurns().stream()
                 .noneMatch(turn -> turn.getStatus() == AskTurn.Status.ANSWER));
-        sheet.retry();
         sheet.retryAfterConsentOnce();
-        assertEquals(3, api.calls.size());
+        assertEquals(5, api.calls.size());
+        api.lastCall().succeed(noAnswer("CONSENT_REQUIRED", true));
+        assertEquals(AskUiState.Status.NOT_FOUND, sheet.state().getValue().getStatus());
         sheet.submit();
         assertTrue(api.request.getVerifiedPriorTurns().isEmpty());
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    public void grantConsentAndRetryCompletesEvenWhenFragmentRecreatedDuringSave()
+            throws Exception {
+        FakeAskApi api = new FakeAskApi();
+        QueuedExecutor main = new QueuedExecutor();
+        com.nexachat.summary.AiConsentApi consentApi =
+                org.mockito.Mockito.mock(com.nexachat.summary.AiConsentApi.class);
+        com.nexachat.summary.SummaryRepository summaryRepo =
+                org.mockito.Mockito.mock(com.nexachat.summary.SummaryRepository.class);
+        com.nexachat.core.network.TokenRefresher refresher =
+                org.mockito.Mockito.mock(com.nexachat.core.network.TokenRefresher.class);
+        org.mockito.Mockito.when(refresher.sessionEpoch()).thenReturn(1L);
+
+        java.util.concurrent.CountDownLatch allowFinish = new java.util.concurrent.CountDownLatch(1);
+        java.util.concurrent.CountDownLatch callFinished = new java.util.concurrent.CountDownLatch(1);
+        retrofit2.Call<com.nexachat.summary.AiSummaryConsentResponse> consentCall =
+                org.mockito.Mockito.mock(retrofit2.Call.class);
+        org.mockito.Mockito.when(consentCall.execute()).thenAnswer(inv -> {
+            allowFinish.await(3, java.util.concurrent.TimeUnit.SECONDS);
+            callFinished.countDown();
+            return retrofit2.Response.success(new com.nexachat.summary.AiSummaryConsentResponse(true));
+        });
+        org.mockito.Mockito.when(consentApi.updateSettings(org.mockito.ArgumentMatchers.any(),
+                org.mockito.ArgumentMatchers.any())).thenReturn(consentCall);
+
+        com.nexachat.summary.AiConsentRepository consentRepository =
+                new com.nexachat.summary.AiConsentRepository(
+                        consentApi,
+                        Runnable::run,
+                        summaryRepo,
+                        new SessionEvents(),
+                        new com.nexachat.data.SessionOperationTracker(),
+                        refresher);
+        com.nexachat.summary.AiConsentRepository.SessionScope origin =
+                consentRepository.currentSession();
+
+        AskViewModel sheet = new AskViewModel(
+                new SavedStateHandle(Map.of(AskViewModel.ARG_CONVERSATION_ID, "conversation-1")),
+                api.repository(),
+                new AskThreadStore(new SessionEvents()),
+                main);
+        sheet.submitSuggestion("Needs consent?");
+        api.lastCall().succeed(noAnswer("CONSENT_REQUIRED", false));
+        main.drain();
+        assertEquals(AskUiState.Status.CONSENT_REQUIRED, sheet.state().getValue().getStatus());
+
+        sheet.grantConsentAndRetry(consentRepository, origin);
+        assertTrue(sheet.isConsentSavePending());
+        allowFinish.countDown();
+        assertTrue(callFinished.await(3, java.util.concurrent.TimeUnit.SECONDS));
+        long deadline = System.currentTimeMillis() + 3000;
+        while (sheet.isConsentSavePending() && System.currentTimeMillis() < deadline) {
+            main.drain();
+            Thread.sleep(10);
+        }
+        main.drain();
+        assertFalse(sheet.isConsentSavePending());
+        assertEquals(2, api.calls.size());
     }
 
     @Test

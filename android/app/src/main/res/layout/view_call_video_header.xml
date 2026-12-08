@@ -15,8 +15,6 @@
         android:id="@+id/call_video_peer_name"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:ellipsize="end"
-        android:maxLines="2"
         android:textAppearance="@style/TextAppearance.NexaChat.TitleMedium"
         android:textColor="@color/call_text_primary"
         android:textDirection="firstStrong" />

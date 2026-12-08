@@ -122,6 +122,9 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         binding.feedList.addOnScrollListener(new RecyclerView.OnScrollListener() {
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                if (binding == null || adapter == null) {
+                    return;
+                }
                 LinearLayoutManager layout =
                         (LinearLayoutManager) recyclerView.getLayoutManager();
                 if (layout != null && layout.findLastVisibleItemPosition()
@@ -313,6 +316,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         switch (outcome) {
             case POST_DELETED -> snackbar(R.string.feed_post_deleted);
             case POST_DELETE_FAILED -> snackbar(R.string.feed_post_delete_failed);
+            case REFRESH_FAILED -> snackbar(R.string.feed_error, R.string.action_retry, viewModel::refresh);
         }
     }
 
@@ -333,10 +337,16 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     }
 
     private void openPost(@NonNull FeedRepository.Post post) {
-        Bundle args = new Bundle();
-        args.putString(PostDetailFragment.ARG_POST_ID, post.id());
-        NavHostFragment.findNavController(this)
-                .navigate(R.id.postDetailFragment, args);
+        if (!isAdded()) {
+            return;
+        }
+        androidx.navigation.NavController nav = NavHostFragment.findNavController(this);
+        androidx.navigation.NavDestination current = nav.getCurrentDestination();
+        if (current != null && current.getId() == R.id.publicFeedFragment) {
+            Bundle args = new Bundle();
+            args.putString(PostDetailFragment.ARG_POST_ID, post.id());
+            nav.navigate(R.id.postDetailFragment, args);
+        }
     }
 
     private void openAuthorSheet(@NonNull FeedRepository.Author author, boolean isMine) {

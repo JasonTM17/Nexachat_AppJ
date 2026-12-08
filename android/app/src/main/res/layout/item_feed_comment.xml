@@ -55,9 +55,7 @@
                         android:id="@+id/commentAuthor"
                         android:layout_width="match_parent"
                         android:layout_height="wrap_content"
-                        android:ellipsize="end"
                         android:importantForAccessibility="no"
-                        android:maxLines="1"
                         android:textAppearance="?attr/textAppearanceTitleSmall"
                         android:textColor="?attr/colorOnSurface" />
 

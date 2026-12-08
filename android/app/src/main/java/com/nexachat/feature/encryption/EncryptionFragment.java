@@ -47,6 +47,8 @@ public final class EncryptionFragment extends Fragment {
     private String peerName;
     private String conversationId = "";
     private android.widget.CompoundButton.OnCheckedChangeListener toggleListener;
+    private boolean syncingToggle;
+    @Nullable private AlertDialog activeDialog;
 
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
@@ -91,6 +93,9 @@ public final class EncryptionFragment extends Fragment {
             android.content.ClipboardManager clipboard =
                     (android.content.ClipboardManager) requireContext()
                             .getSystemService(android.content.Context.CLIPBOARD_SERVICE);
+            if (clipboard == null) {
+                return;
+            }
             clipboard.setPrimaryClip(android.content.ClipData.newPlainText(
                     getString(R.string.e2ee_safety_code_title), state.verificationCode));
             com.google.android.material.snackbar.Snackbar.make(
@@ -100,13 +105,16 @@ public final class EncryptionFragment extends Fragment {
         verifyButton.setOnClickListener(v -> showVerifyConfirmation());
 
         toggleListener = (button, checked) -> {
-            if (!button.isPressed()) {
+            if (syncingToggle) {
                 return;
             }
             // Revert the visual change; the confirmed state comes from render().
-            toggle.setOnCheckedChangeListener(null);
-            toggle.setChecked(!checked);
-            toggle.setOnCheckedChangeListener(toggleListener);
+            syncingToggle = true;
+            try {
+                toggle.setChecked(!checked);
+            } finally {
+                syncingToggle = false;
+            }
             showToggleConfirmation(checked);
         };
         toggle.setOnCheckedChangeListener(toggleListener);
@@ -130,6 +138,10 @@ public final class EncryptionFragment extends Fragment {
             body = canReactivate ? R.string.e2ee_disable_confirm_body
                     : R.string.e2ee_disable_confirm_body_unavailable;
         }
+        if (activeDialog != null) {
+            activeDialog.dismiss();
+            activeDialog = null;
+        }
         AlertDialog confirm = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(enabling ? R.string.e2ee_enable_confirm_title
                         : R.string.e2ee_disable_confirm_title)
@@ -139,6 +151,12 @@ public final class EncryptionFragment extends Fragment {
                         (d, w) -> viewModel.setEnabled(enabling))
                 .setNegativeButton(R.string.action_cancel, null)
                 .show();
+        activeDialog = confirm;
+        confirm.setOnDismissListener(d -> {
+            if (activeDialog == confirm) {
+                activeDialog = null;
+            }
+        });
         if (!enabling) {
             // Turning E2EE off is the destructive half of the same confirm.
             FormDialogs.markDestructive(confirm);
@@ -146,23 +164,61 @@ public final class EncryptionFragment extends Fragment {
     }
 
     private void showVerifyConfirmation() {
+        if (activeDialog != null) {
+            activeDialog.dismiss();
+            activeDialog = null;
+        }
         String name = peerName == null || peerName.isBlank()
                 ? getString(R.string.e2ee_peer_fallback) : peerName;
-        new MaterialAlertDialogBuilder(requireContext())
+        AlertDialog dialog = new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.e2ee_verify_confirm_title)
                 .setMessage(getString(R.string.e2ee_verify_confirm_body, name))
                 .setPositiveButton(R.string.e2ee_action_mark_verified,
                         (d, w) -> viewModel.confirmVerified())
                 .setNegativeButton(R.string.action_cancel, null)
                 .show();
+        activeDialog = dialog;
+        dialog.setOnDismissListener(d -> {
+            if (activeDialog == dialog) {
+                activeDialog = null;
+            }
+        });
+    }
+
+    @Override
+    public void onDestroyView() {
+        if (activeDialog != null) {
+            activeDialog.dismiss();
+            activeDialog = null;
+        }
+        if (toggle != null) {
+            toggle.setOnCheckedChangeListener(null);
+        }
+        toggle = null;
+        loadingIndicator = null;
+        status = null;
+        verificationCode = null;
+        verifyHint = null;
+        trustIcon = null;
+        trustStateText = null;
+        verifyButton = null;
+        verificationCard = null;
+        devicesCard = null;
+        devicesList = null;
+        directoryHint = null;
+        errorState = null;
+        super.onDestroyView();
     }
 
     private void render(@NonNull EncryptionViewModel.UiState state) {
         toggle.setEnabled(!state.busy && !state.loading
                 && (state.enabled || state.activationAllowed));
-        toggle.setOnCheckedChangeListener(null);
-        toggle.setChecked(state.enabled);
-        toggle.setOnCheckedChangeListener(toggleListener);
+        syncingToggle = true;
+        try {
+            toggle.setChecked(state.enabled);
+        } finally {
+            syncingToggle = false;
+        }
 
         loadingIndicator.setVisibility(
                 state.loading || state.busy ? View.VISIBLE : View.GONE);

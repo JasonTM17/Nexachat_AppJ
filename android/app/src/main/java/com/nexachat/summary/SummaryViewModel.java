@@ -1,5 +1,7 @@
 package com.nexachat.summary;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.SavedStateHandle;
@@ -44,10 +46,16 @@ public final class SummaryViewModel extends ViewModel {
     // ViewModel keeps it across rebinds and rotation; the sheet's death drops it, so a
     // freshly opened summary always starts unchecked.
     private final Map<String, Boolean> actionItemChecks = new HashMap<>();
+    private final Map<String, Long> citationSeqs = new HashMap<>();
+    private final Map<String, String> citationSenders = new HashMap<>();
+    private final Map<String, Long> citationTimes = new HashMap<>();
     private final AtomicLong requestGeneration = new AtomicLong();
     private long boundCacheEpoch;
     private final SummaryRepository.Cancellable cacheInvalidationSubscription;
     private volatile boolean cleared;
+    private boolean awaitingAiConsent;
+    private boolean consentSavePending;
+    @Nullable private AiConsentRepository.SessionScope activeConsentOrigin;
     private SummaryRepository.Cancellable activeRequest;
 
     @Inject
@@ -90,6 +98,31 @@ public final class SummaryViewModel extends ViewModel {
     /** Mutable checkbox state shared with the sheet binder; keyed by action item key. */
     public Map<String, Boolean> actionItemChecks() {
         return actionItemChecks;
+    }
+
+    public void setCitationContext(
+            Map<String, Long> seqs,
+            Map<String, String> senders,
+            Map<String, Long> times
+    ) {
+        citationSeqs.clear();
+        if (seqs != null) citationSeqs.putAll(seqs);
+        citationSenders.clear();
+        if (senders != null) citationSenders.putAll(senders);
+        citationTimes.clear();
+        if (times != null) citationTimes.putAll(times);
+    }
+
+    public Map<String, Long> citationSeqs() {
+        return citationSeqs;
+    }
+
+    public Map<String, String> citationSenders() {
+        return citationSenders;
+    }
+
+    public Map<String, Long> citationTimes() {
+        return citationTimes;
     }
 
     public void request(SummaryScope scope, Integer limit) {
@@ -167,10 +200,64 @@ public final class SummaryViewModel extends ViewModel {
         return !zone.equals(period.getTimeZone()) || !today(ZoneId.systemDefault()).equals(period.getDate());
     }
 
+    public boolean isAwaitingAiConsent() {
+        return awaitingAiConsent;
+    }
+
+    public void setAwaitingAiConsent(boolean awaiting) {
+        this.awaitingAiConsent = awaiting;
+    }
+
+    public boolean isConsentSavePending() {
+        return consentSavePending;
+    }
+
+    public void grantAiConsentAndRefresh(
+            @NonNull AiConsentRepository consentRepository,
+            @Nullable AiConsentRepository.SessionScope origin) {
+        if (!consentRepository.isCurrent(origin) || remainingRetryMillis() > 0) {
+            return;
+        }
+        consentSavePending = true;
+        activeConsentOrigin = origin;
+        consentRepository.setConsent(origin, true, () -> {
+            if (!consentSavePending
+                    || !Objects.equals(origin, activeConsentOrigin)
+                    || !consentRepository.isCurrent(origin)) {
+                return;
+            }
+            consentSavePending = false;
+            activeConsentOrigin = null;
+            if (awaitingAiConsent) {
+                awaitingAiConsent = false;
+                refreshWithMode(Mode.AI);
+            }
+        });
+    }
+
+    public boolean handleConsentUpdateError(
+            @NonNull AiConsentRepository consentRepository,
+            @Nullable AiConsentRepository.SessionScope origin,
+            @Nullable SummaryError error) {
+        if (!consentSavePending || error == null || !consentRepository.isCurrent(origin)) {
+            return false;
+        }
+        consentSavePending = false;
+        activeConsentOrigin = null;
+        return true;
+    }
+
+    public void clearConsentUiState() {
+        awaitingAiConsent = false;
+        consentSavePending = false;
+        activeConsentOrigin = null;
+    }
+
     public void dismiss() {
         long token = requestGeneration.incrementAndGet();
         cancelActiveRequest();
         savedStateHandle.remove(KEY_SUMMARY_ID);
+        clearConsentUiState();
         SummaryScope scope = lastScope == null ? restoredScope() : lastScope;
         publish(token, savedStateHandle.get(ARG_CONVERSATION_ID),
                 () -> applyState(SummaryUiState.idle(scope, lastLimit, null)));
@@ -179,6 +266,7 @@ public final class SummaryViewModel extends ViewModel {
     @Override
     protected void onCleared() {
         cleared = true;
+        clearConsentUiState();
         requestGeneration.incrementAndGet();
         cancelActiveRequest();
         if (cacheInvalidationSubscription != null) {

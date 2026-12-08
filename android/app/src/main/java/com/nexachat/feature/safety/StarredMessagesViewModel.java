@@ -10,7 +10,9 @@ import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.ArrayList;
+import java.util.HashSet;
 import java.util.List;
+import java.util.Set;
 import javax.inject.Inject;
 
 /** Paged starred-message list, newest star first. */
@@ -73,6 +75,7 @@ public final class StarredMessagesViewModel extends ViewModel {
         if (state == null || state.loading || state.nextCursor == null) {
             return;
         }
+        uiState.setValue(new UiState(state.items, true, false, state.nextCursor));
         loadPage(state.nextCursor);
     }
 
@@ -101,10 +104,21 @@ public final class StarredMessagesViewModel extends ViewModel {
                 .subscribe(page -> {
                     UiState state = uiState.getValue();
                     List<SafetyRepository.StarredMessage> merged = new ArrayList<>();
+                    Set<String> seen = new HashSet<>();
                     if (cursor != null && state != null) {
-                        merged.addAll(state.items);
+                        for (SafetyRepository.StarredMessage existing : state.items) {
+                            String key = existing.message() != null ? existing.message().getId() : existing.starredAt();
+                            if (key == null || seen.add(key)) {
+                                merged.add(existing);
+                            }
+                        }
                     }
-                    merged.addAll(page.items());
+                    for (SafetyRepository.StarredMessage row : page.items()) {
+                        String key = row.message() != null ? row.message().getId() : row.starredAt();
+                        if (key == null || seen.add(key)) {
+                            merged.add(row);
+                        }
+                    }
                     uiState.setValue(new UiState(merged, false, false, page.nextCursor()));
                 }, error -> {
                     UiState state = uiState.getValue();

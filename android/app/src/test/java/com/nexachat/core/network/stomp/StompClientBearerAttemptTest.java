@@ -629,4 +629,54 @@ public final class StompClientBearerAttemptTest {
         client.connect().test().awaitCount(1);
         assertEquals("from-store", observed.get());
     }
+
+    @Test
+    public void preConnectedAuthErrorFrameAndPolicyCloseAreClassifiedAsAuthFailures() {
+        TokenStore store = mock(TokenStore.class);
+        StompClient client = new StompClient(new OkHttpClient(), store);
+        Map<Long, WebSocketListener> listeners = new ConcurrentHashMap<>();
+        WebSocket socket = mock(WebSocket.class);
+        client.setTestListenerCapture((listener, attemptId) -> listeners.put(attemptId, listener));
+        client.setTestWebSocketFactoryForTests((listener, attemptId) -> socket);
+
+        TestSubscriber<StompClient.State> attempt1 = client.connect("expired").test();
+        WebSocketListener l1 = listeners.get(1L);
+        l1.onOpen(socket, mock(Response.class));
+        l1.onMessage(socket, StompCodec.encode(new StompFrame(
+                StompCommand.ERROR, Map.of("message", "Unauthorized JWT"), "Expired token")));
+        attempt1.assertValueCount(2);
+        assertTrue(attempt1.values().get(1) instanceof StompClient.State.Failed f1
+                && f1.isAuth() && !f1.isWakeRetryable());
+
+        TestSubscriber<StompClient.State> attempt2 = client.connect("expired-2").test();
+        WebSocketListener l2 = listeners.get(2L);
+        l2.onOpen(socket, mock(Response.class));
+        l2.onClosed(socket, 1008, "policy violation");
+        attempt2.assertValueCount(2);
+        assertTrue(attempt2.values().get(1) instanceof StompClient.State.Failed f2
+                && f2.isAuth() && !f2.isWakeRetryable());
+    }
+
+    @Test
+    public void preConnectedTimeoutAfterWebSocketUpgradeMarksConnectHandshakingTimeoutWithoutWake() {
+        TokenStore store = mock(TokenStore.class);
+        StompClient client = new StompClient(new OkHttpClient(), store);
+        io.reactivex.rxjava3.schedulers.TestScheduler watchdog =
+                new io.reactivex.rxjava3.schedulers.TestScheduler();
+        client.setWatchdogSchedulerForTests(watchdog);
+        AtomicReference<WebSocketListener> listenerRef = new AtomicReference<>();
+        WebSocket socket = mock(WebSocket.class);
+        client.setTestListenerCapture((listener, attemptId) -> listenerRef.set(listener));
+        client.setTestWebSocketFactoryForTests((listener, attemptId) -> socket);
+
+        TestSubscriber<StompClient.State> attempt = client.connect("access").test();
+        listenerRef.get().onOpen(socket, mock(Response.class));
+        watchdog.advanceTimeBy(StompClient.CONNECT_ACK_TIMEOUT_MS, TimeUnit.MILLISECONDS);
+
+        attempt.assertValueCount(2);
+        assertTrue(attempt.values().get(1) instanceof StompClient.State.Failed failed
+                && StompClient.REASON_CONNECT_TIMEOUT.equals(failed.getReason())
+                && !failed.isWakeRetryable()
+                && failed.isConnectHandshakingTimeout());
+    }
 }

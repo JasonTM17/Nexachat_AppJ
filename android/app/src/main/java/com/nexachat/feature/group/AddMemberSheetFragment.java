@@ -48,7 +48,7 @@ public final class AddMemberSheetFragment extends NexaBottomSheetFragment {
         binding.addMemberList.setAdapter(adapter);
         binding.addMemberConfirm.setOnClickListener(v -> viewModel.addSelectedMembers());
         binding.addMemberInviteLink.setOnClickListener(v -> {
-            dismiss();
+            safeDismiss();
             ((GroupDetailFragment) parent).openInviteManager();
         });
         applySheetInsets(binding.getRoot());
@@ -67,7 +67,7 @@ public final class AddMemberSheetFragment extends NexaBottomSheetFragment {
             return;
         }
         if (!state.isShowAddPicker()) {
-            dismiss();
+            safeDismiss();
             return;
         }
         adapter.submit(state.getAddableContacts(), state.getSelectedAddIds());
@@ -90,8 +90,22 @@ public final class AddMemberSheetFragment extends NexaBottomSheetFragment {
         super.onDismiss(dialog);
     }
 
+    private void safeDismiss() {
+        if (!isAdded()) {
+            return;
+        }
+        if (isStateSaved()) {
+            dismissAllowingStateLoss();
+        } else {
+            dismiss();
+        }
+    }
+
     @Override
     public void onDestroyView() {
+        if (binding != null) {
+            binding.addMemberList.setAdapter(null);
+        }
         binding = null;
         adapter = null;
         super.onDestroyView();

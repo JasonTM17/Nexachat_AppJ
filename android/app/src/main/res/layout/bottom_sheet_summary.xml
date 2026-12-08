@@ -222,15 +222,13 @@
             android:paddingVertical="@dimen/space_sm"
             android:visibility="gone" />
 
-        <View
-            android:layout_width="match_parent"
-            android:layout_height="1dp"
-            android:layout_marginTop="@dimen/space_md"
-            android:layout_marginBottom="@dimen/space_sm"
-            android:background="?attr/colorSurfaceContainerHighest" />
-
     </LinearLayout>
     </androidx.core.widget.NestedScrollView>
+
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:background="?attr/colorSurfaceContainerHighest" />
 
     <LinearLayout
             android:id="@+id/summaryActions"
