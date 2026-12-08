@@ -889,20 +889,31 @@ like any other text. Receivers that cannot parse a token (truncated, extra
 lines, out-of-range, bad characters) render the raw text instead of a card.
 Senders sanitize labels/names on encode and re-validate on render.
 
-## Maps proxy and live location
+## Maps proxy — `/api/v1/maps`
 
-Read-only map proxy and ephemeral live-location sessions. Both are disabled by
-default (`nexachat.maps.enabled`, `nexachat.location-live.enabled`) and require a
-Bearer session.
+Read-only OSM tile and Nominatim proxy. Disabled by default
+(`nexachat.maps.enabled`); when disabled every route answers `404` so the
+surface is indistinguishable from absent. Every route requires a Bearer session
+and a per-user rate limit, and the proxy sends an identifying User-Agent.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /maps/tiles/{z}/{x}/{y}.png` | Bearer | `z∈[0,19]`, `x/y∈[0,2^z)` | `200` `image/png` (public, max-age) | `400` invalid · `404` disabled/missing · `502/504` upstream |
-| `GET /maps/search?q=&limit=` | Bearer | `q` ≤200 chars, `limit` 1..10 | `200` `{results:[{name,displayName,lat,lon,address}]}` | `400` · `404` disabled · `429` |
-| `GET /maps/reverse?lat=&lon=` | Bearer | `lat∈[-90,90]`, `lon∈[-180,180]` | `200` `{address}` (≤80 chars) | `400` · `404` · `429` |
-| `POST /conversations/{id}/location-live/start` | Bearer member | `{durationSeconds∈{900,3600,28800},lat,lon}` | `200` payload | `400` disabled/E2EE/limit · `403` `NOT_MEMBER` · `BLOCKED` |
-| `POST /conversations/{id}/location-live/update` | Bearer owner | `{sessionId,lat,lon}` | `200` payload | `400` · `429` too soon |
-| `POST /conversations/{id}/location-live/stop` | Bearer owner | `{sessionId}` | `200` `{stopped:true}` | `400` |
+| `GET /api/v1/maps/tiles/{z}/{x}/{y}.png` | Bearer | `z∈[0,19]`, `x/y∈[0,2^z)` | `200` `image/png` (public, max-age) | `400` invalid · `404` disabled/missing · `502/504` upstream |
+| `GET /api/v1/maps/search` | Bearer | query `q` ≤200 chars, `limit` 1..10 | `200` `{results:[{name,displayName,lat,lon,address}]}` | `400` · `404` disabled · `429` |
+| `GET /api/v1/maps/reverse` | Bearer | query `lat∈[-90,90]`, `lon∈[-180,180]` | `200` `{address}` (≤80 chars) | `400` · `404` · `429` |
+
+## Live location — `/api/v1/conversations/{id}/location-live`
+
+Ephemeral live-position sessions. Disabled by default
+(`nexachat.location-live.enabled`) and rejected on E2EE conversations, because a
+live position cannot ride the TEXT-only encrypted path. State is in-memory, so a
+restart ends every active session; TTL is clamped to the disappearing timer.
+
+| Method & path | Auth | Request | Success | Errors |
+|---|---|---|---|---|
+| `POST /api/v1/conversations/{id}/location-live/start` | Bearer member | `{durationSeconds∈{900,3600,28800},lat,lon}` | `200` payload | `400` disabled/E2EE/limit · `403` `NOT_MEMBER` · `BLOCKED` |
+| `POST /api/v1/conversations/{id}/location-live/update` | Bearer owner | `{sessionId,lat,lon}` | `200` payload | `400` · `429` too soon |
+| `POST /api/v1/conversations/{id}/location-live/stop` | Bearer owner | `{sessionId}` | `200` `{stopped:true}` | `400` |
 
 Live frames broadcast as `LOCATION_LIVE_UPDATED` on the conversation topic with
 `{sessionId,userId,lat,lon,expiresAt,status}`. E2EE conversations refuse live
