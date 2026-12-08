@@ -130,6 +130,9 @@ export async function fetchSocialConfig(fetchImpl = globalThis.fetch) {
       && typeof payload.googleWebClientId !== 'string') {
     throw new SocialApiError(response.status, payload, 'Config Google client ID was malformed');
   }
+  if (payload.mapsEnabled !== undefined && typeof payload.mapsEnabled !== 'boolean') {
+    throw new SocialApiError(response.status, payload, 'Config maps flag was malformed');
+  }
   const googleWebClientId = typeof payload.googleWebClientId === 'string'
     ? payload.googleWebClientId.trim()
     : '';
@@ -141,6 +144,9 @@ export async function fetchSocialConfig(fetchImpl = globalThis.fetch) {
   };
   if (googleWebClientId) {
     result.googleWebClientId = googleWebClientId;
+  }
+  if (payload.mapsEnabled === true) {
+    result.mapsEnabled = true;
   }
   return result;
 }
