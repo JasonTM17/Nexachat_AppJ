@@ -3048,6 +3048,9 @@ h3 { margin: 0; font-size: 1rem; }
   border: 1px solid var(--outline);
   border-radius: var(--card-radius);
 }
+.chat-msg-location-thumb { position: relative; width: 100%; aspect-ratio: 1 / 1; max-height: 160px; overflow: hidden; border-radius: var(--control-radius); margin-bottom: 8px; background: var(--surface-container); }
+.chat-msg-location-tile { display: block; width: 100%; height: 100%; object-fit: cover; }
+.chat-msg-location-pin { position: absolute; width: 12px; height: 12px; margin: -6px 0 0 -6px; border-radius: 50%; background: var(--primary); border: 2px solid #fff; box-shadow: 0 1px 3px rgba(0, 0, 0, 0.4); }
 .chat-msg-location-head { display: flex; flex-direction: column; gap: 2px; margin-bottom: 8px; }
 .chat-msg-location-title { font-weight: 600; }
 .chat-msg-location-coords { font-size: 0.82rem; opacity: 0.8; }

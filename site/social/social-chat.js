@@ -1,6 +1,7 @@
 import { SocialApiError, SocialSessionError } from './social-client.js';
 import { createStompClient, resolveDefaultStompUrl } from './social-stomp.js';
 import { parseShared, encodeLocation, previewText, coordinates, formatCoordinate } from './social-location.js';
+import { tileFor } from './social-map.js';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 const SYNC_POLL_INTERVAL_MS = 8000;
@@ -1473,7 +1474,38 @@ export function initSocialChat({
     btn.type = 'button';
     btn.addEventListener('click', () => openSharedMap(shared));
     wrap.append(btn);
+    populateLocationThumb(wrap, shared);
     return wrap;
+  }
+
+  // Renders a static tile thumbnail with a pin at the point, fetched through the
+  // authenticated proxy (a raw <img> cannot carry the bearer token). On failure
+  // or a disabled proxy (404) the thumbnail is removed and the card stays.
+  function populateLocationThumb(card, shared) {
+    if (!client || typeof client.fetchMapTileBlob !== 'function') return;
+    const z = 16;
+    const t = tileFor(shared.latitude, shared.longitude, z);
+    const thumb = el('div', 'chat-msg-location-thumb');
+    thumb.setAttribute('aria-hidden', 'true');
+    card.insertBefore(thumb, card.firstChild);
+    let cancelled = false;
+    Promise.resolve()
+      .then(() => client.fetchMapTileBlob(z, t.xtile, t.ytile))
+      .then((blob) => {
+        if (cancelled || !blob) return;
+        const url = URLImpl.createObjectURL(blob);
+        objectUrls.add(url);
+        const img = el('img', 'chat-msg-location-tile');
+        img.alt = '';
+        img.src = url;
+        const pin = el('span', 'chat-msg-location-pin');
+        pin.style.left = `${(t.px / 256) * 100}%`;
+        pin.style.top = `${(t.py / 256) * 100}%`;
+        thumb.append(img, pin);
+      })
+      .catch(() => {
+        if (!cancelled) thumb.remove();
+      });
   }
 
   function humanizeSharedText(raw) {
