@@ -213,17 +213,18 @@ function createDesktopGoogleOAuthManager({
               'Content-Type': 'application/json',
               'Cache-Control': 'no-store',
             });
-            res.end(JSON.stringify({ ok: true }));
-            try {
-              onFocusWindow();
-            } catch {
-              // Ignore focus errors cleanly.
-            }
-            if (idToken) {
-              finish(null, idToken);
-            } else {
-              finish(new Error(error ? 'GOOGLE_CANCELLED' : 'GOOGLE_FAILED'), null);
-            }
+            res.end(JSON.stringify({ ok: true }), () => {
+              try {
+                onFocusWindow();
+              } catch {
+                // Ignore focus errors cleanly.
+              }
+              if (idToken) {
+                finish(null, idToken);
+              } else {
+                finish(new Error(error ? 'GOOGLE_CANCELLED' : 'GOOGLE_FAILED'), null);
+              }
+            });
           });
           return;
         }

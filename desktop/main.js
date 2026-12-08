@@ -45,6 +45,45 @@ function isOfflinePageUrl(candidate) {
   }
 }
 
+let unresponsivePromptOpen = false;
+let retryingFromOffline = false;
+let offlineLoadPending = false;
+
+function createUnreadOverlayIcon() {
+  const size = 16;
+  const buf = Buffer.alloc(size * size * 4, 0);
+  const cx = 7.5;
+  const cy = 7.5;
+  const r2 = 6.2 * 6.2;
+  for (let y = 0; y < size; y++) {
+    for (let x = 0; x < size; x++) {
+      const dx = x - cx;
+      const dy = y - cy;
+      if (dx * dx + dy * dy <= r2) {
+        const idx = (y * size + x) * 4;
+        // BGR/RGBA badge dot in Nexa plum/crimson (#ba1a1a)
+        buf[idx] = 0x1a;
+        buf[idx + 1] = 0x1a;
+        buf[idx + 2] = 0xba;
+        buf[idx + 3] = 0xff;
+      }
+    }
+  }
+  return nativeImage.createFromBitmap(buf, { width: size, height: size });
+}
+
+function loadOfflinePage(query) {
+  if (!mainWindow || mainWindow.isDestroyed()) return;
+  offlineLoadPending = true;
+  void Promise.resolve(
+    mainWindow.loadFile(OFFLINE_HTML, query ? { query } : undefined),
+  ).catch((err) => {
+    console.error('[nexachat] failed to load offline recovery page:', err);
+  }).finally(() => {
+    offlineLoadPending = false;
+  });
+}
+
 function applyUnreadBadge(count) {
   const safeCount = parseUnreadCount(count);
   try {
@@ -53,6 +92,12 @@ function applyUnreadBadge(count) {
     }
     if (process.platform === 'darwin' && app.dock && typeof app.dock.setBadge === 'function') {
       app.dock.setBadge(safeCount > 0 ? String(safeCount > 99 ? '99+' : safeCount) : '');
+    }
+    if (process.platform === 'win32' && mainWindow && !mainWindow.isDestroyed() && typeof mainWindow.setOverlayIcon === 'function') {
+      mainWindow.setOverlayIcon(
+        safeCount > 0 ? createUnreadOverlayIcon() : null,
+        safeCount > 0 ? `${safeCount}` : '',
+      );
     }
     if (tray && !tray.isDestroyed()) {
       tray.setToolTip(safeCount > 0 ? `NexaChat (${safeCount})` : 'NexaChat');
@@ -109,7 +154,17 @@ function createApplicationMenu() {
       label: labels.window,
       submenu: [
         { role: 'minimize', ...(isMac ? {} : { label: labels.minimize }) },
-        { role: 'zoom', ...(isMac ? {} : { label: labels.zoom }) },
+        ...(isMac
+          ? [{ role: 'zoom' }]
+          : [{
+              label: labels.zoom,
+              click: (_item, win) => {
+                if (win && !win.isDestroyed()) {
+                  if (win.isMaximized()) win.unmaximize();
+                  else win.maximize();
+                }
+              },
+            }]),
         ...(isMac ? [{ type: 'separator' }, { role: 'front' }] : [{ role: 'close', label: labels.close }]),
       ],
     },
@@ -128,10 +183,12 @@ function createTray() {
       {
         label: labels.open,
         click: () => {
-          if (mainWindow) {
+          if (mainWindow && !mainWindow.isDestroyed()) {
             if (mainWindow.isMinimized()) mainWindow.restore();
             mainWindow.show();
             mainWindow.focus();
+          } else {
+            createMainWindow();
           }
         },
       },
@@ -145,10 +202,12 @@ function createTray() {
       },
     ]));
     tray.on('click', () => {
-      if (mainWindow) {
+      if (mainWindow && !mainWindow.isDestroyed()) {
         if (mainWindow.isMinimized()) mainWindow.restore();
         if (mainWindow.isVisible()) mainWindow.focus();
         else mainWindow.show();
+      } else {
+        createMainWindow();
       }
     });
   } catch {
@@ -165,7 +224,7 @@ function attachNavigationGuards(contents) {
       event.preventDefault();
       const safeExternal = sanitizeExternalUrl(targetUrl);
       if (safeExternal) {
-        void shell.openExternal(safeExternal);
+        void shell.openExternal(safeExternal).catch(() => {});
       }
     }
   });
@@ -178,7 +237,7 @@ function attachNavigationGuards(contents) {
       event.preventDefault();
       const safeExternal = sanitizeExternalUrl(targetUrl);
       if (safeExternal) {
-        void shell.openExternal(safeExternal);
+        void shell.openExternal(safeExternal).catch(() => {});
       }
     }
   });
@@ -189,7 +248,7 @@ function attachNavigationGuards(contents) {
     }
     const safeExternal = sanitizeExternalUrl(url);
     if (safeExternal) {
-      void shell.openExternal(safeExternal);
+      void shell.openExternal(safeExternal).catch(() => {});
     }
     return { action: 'deny' };
   });
@@ -231,7 +290,20 @@ function createMainWindow() {
     if (!isMainFrame || errorCode === -3) return;
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (validatedUrl && !isOfflinePageUrl(validatedUrl)) {
-      void mainWindow.loadFile(OFFLINE_HTML);
+      const query = retryingFromOffline
+        ? { reason: 'offline', retryFailed: '1' }
+        : { reason: 'offline' };
+      retryingFromOffline = false;
+      if (!offlineLoadPending) {
+        loadOfflinePage(query);
+      }
+    }
+  });
+
+  mainWindow.webContents.on('did-finish-load', () => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!isOfflinePageUrl(mainWindow.webContents.getURL())) {
+      retryingFromOffline = false;
     }
   });
 
@@ -242,26 +314,30 @@ function createMainWindow() {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
     console.error(`[nexachat] renderer gone (${(details && details.reason) || 'unknown'})`);
-    void mainWindow.loadFile(OFFLINE_HTML);
+    loadOfflinePage({ reason: 'crash' });
   });
 
   mainWindow.on('unresponsive', () => {
-    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!mainWindow || mainWindow.isDestroyed() || unresponsivePromptOpen) return;
+    unresponsivePromptOpen = true;
     const labels = menuLabels(app.getLocale());
-    const choice = dialog.showMessageBoxSync(mainWindow, {
+    void dialog.showMessageBox(mainWindow, {
       type: 'warning',
       buttons: [labels.reload, labels.quit, labels.wait],
       defaultId: 2,
       cancelId: 2,
       title: labels.unresponsiveTitle,
       message: labels.unresponsiveMessage,
+    }).then(({ response }) => {
+      if (response === 1) {
+        isQuitting = true;
+        app.quit();
+      } else if (response === 0 && mainWindow && !mainWindow.isDestroyed()) {
+        mainWindow.webContents.reload();
+      }
+    }).catch(() => {}).finally(() => {
+      unresponsivePromptOpen = false;
     });
-    if (choice === 1) {
-      isQuitting = true;
-      app.quit();
-    } else if (choice === 0 && mainWindow && !mainWindow.isDestroyed()) {
-      mainWindow.webContents.reload();
-    }
   });
 
   mainWindow.on('close', (event) => {
@@ -275,7 +351,12 @@ function createMainWindow() {
     mainWindow = null;
   });
 
-  void mainWindow.loadURL(startUrl);
+  void mainWindow.loadURL(startUrl).catch(() => {
+    if (!mainWindow || mainWindow.isDestroyed()) return;
+    if (!offlineLoadPending && !isOfflinePageUrl(mainWindow.webContents.getURL())) {
+      loadOfflinePage({ reason: 'offline' });
+    }
+  });
 }
 
 const singleLock = app.requestSingleInstanceLock();
@@ -291,7 +372,7 @@ if (!singleLock) {
     if (!mainWindow || mainWindow.isDestroyed()) return;
     if (isOfflinePageUrl(mainWindow.webContents.getURL())) return;
     console.error(`[nexachat] child process gone (${details.type || 'unknown'}:${details.reason || 'unknown'})`);
-    void mainWindow.loadFile(OFFLINE_HTML);
+    loadOfflinePage({ reason: 'crash' });
   });
 
   app.on('second-instance', () => {
@@ -344,7 +425,14 @@ if (!singleLock) {
       const fromOffline = isOfflinePageUrl(senderUrl);
       if (!fromOffline && !isAllowedOrigin(senderUrl, process.env, securityOptions())) return;
       if (mainWindow && !mainWindow.isDestroyed()) {
-        void mainWindow.loadURL(resolveStartUrl(process.env, securityOptions()));
+        retryingFromOffline = true;
+        void mainWindow.loadURL(resolveStartUrl(process.env, securityOptions())).catch(() => {
+          const hadRetry = retryingFromOffline;
+          retryingFromOffline = false;
+          if (!offlineLoadPending && !isOfflinePageUrl(mainWindow?.webContents?.getURL?.())) {
+            loadOfflinePage(hadRetry ? { reason: 'offline', retryFailed: '1' } : { reason: 'offline' });
+          }
+        });
       }
     });
 
@@ -352,9 +440,8 @@ if (!singleLock) {
     createTray();
 
     app.on('activate', () => {
-      if (mainWindow) {
-        mainWindow.show();
-        mainWindow.focus();
+      if (mainWindow && !mainWindow.isDestroyed()) {
+        focusMainWindow();
       } else {
         createMainWindow();
       }

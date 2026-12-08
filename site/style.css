@@ -99,11 +99,13 @@ body {
 }
 
 .skip-link[lang='en'],
-body:has(#lang-en:target, #lang-en :target) .skip-link[lang='vi'] {
+html:not([data-lang]) body:has(#lang-en:target, #lang-en :target) .skip-link[lang='vi'],
+html[data-lang='en'] .skip-link[lang='vi'] {
   display: none;
 }
 
-body:has(#lang-en:target, #lang-en :target) .skip-link[lang='en'] {
+html:not([data-lang]) body:has(#lang-en:target, #lang-en :target) .skip-link[lang='en'],
+html[data-lang='en'] .skip-link[lang='en'] {
   display: inline-block;
 }
 
@@ -188,8 +190,9 @@ body:has(#lang-en:target, #lang-en :target) .skip-link[lang='en'] {
 
 /* The primary (VI) language is active by default; English is active while its
    section or one of its headings is the current anchor target or restored via data-lang. */
-html:not([data-lang='en']) body:not(:has(#lang-en:target, #lang-en :target)) .language-switch a[href='#lang-vi'],
-body:has(#lang-en:target, #lang-en :target) .language-switch a[href='#lang-en'],
+html[data-lang='vi'] .language-switch a[href='#lang-vi'],
+html:not([data-lang]) body:not(:has(#lang-en:target, #lang-en :target)) .language-switch a[href='#lang-vi'],
+html:not([data-lang]) body:has(#lang-en:target, #lang-en :target) .language-switch a[href='#lang-en'],
 html[data-lang='en'] .language-switch a[href='#lang-en'] {
   color: var(--logo-on-brand);
   background-color: var(--btn-bg);
@@ -388,19 +391,19 @@ html[data-lang='vi'] .page-actions a[lang='en'] {
   display: none;
 }
 
-body:has(#lang-en:target) .site-footer a[lang='vi'],
-body:has(#lang-en :target) .site-footer a[lang='vi'],
-body:has(#lang-en:target) .page-actions a[lang='vi'],
-body:has(#lang-en :target) .page-actions a[lang='vi'],
+html:not([data-lang]) body:has(#lang-en:target) .site-footer a[lang='vi'],
+html:not([data-lang]) body:has(#lang-en :target) .site-footer a[lang='vi'],
+html:not([data-lang]) body:has(#lang-en:target) .page-actions a[lang='vi'],
+html:not([data-lang]) body:has(#lang-en :target) .page-actions a[lang='vi'],
 html[data-lang='en'] .site-footer a[lang='vi'],
 html[data-lang='en'] .page-actions a[lang='vi'] {
   display: none;
 }
 
-body:has(#lang-en:target) .site-footer a[lang='en'],
-body:has(#lang-en :target) .site-footer a[lang='en'],
-body:has(#lang-en:target) .page-actions a[lang='en'],
-body:has(#lang-en :target) .page-actions a[lang='en'],
+html:not([data-lang]) body:has(#lang-en:target) .site-footer a[lang='en'],
+html:not([data-lang]) body:has(#lang-en :target) .site-footer a[lang='en'],
+html:not([data-lang]) body:has(#lang-en:target) .page-actions a[lang='en'],
+html:not([data-lang]) body:has(#lang-en :target) .page-actions a[lang='en'],
 html[data-lang='en'] .site-footer a[lang='en'],
 html[data-lang='en'] .page-actions a[lang='en'] {
   display: inline-flex;
@@ -722,9 +725,10 @@ body.home {
 
 /* Vietnamese is the default view; English is active
    whenever the English pane is targeted, contains the target, or restored via data-lang. */
-html:not([data-lang='en']) body:not(:has(#lang-en:target)):not(:has(#lang-en :target)) .home-lang[href="#lang-vi"],
-body:has(#lang-en:target) .home-lang[href="#lang-en"],
-body:has(#lang-en :target) .home-lang[href="#lang-en"],
+html[data-lang='vi'] .home-lang[href="#lang-vi"],
+html:not([data-lang]) body:not(:has(#lang-en:target)):not(:has(#lang-en :target)) .home-lang[href="#lang-vi"],
+html:not([data-lang]) body:has(#lang-en:target) .home-lang[href="#lang-en"],
+html:not([data-lang]) body:has(#lang-en :target) .home-lang[href="#lang-en"],
 html[data-lang='en'] .home-lang[href="#lang-en"] {
   color: var(--logo-on-brand);
   background-color: var(--btn-bg);
@@ -732,12 +736,12 @@ html[data-lang='en'] .home-lang[href="#lang-en"] {
 }
 
 .home-localized[lang="en"],
-.home:has(#lang-en:target, #lang-en :target) .home-localized[lang="vi"],
+html:not([data-lang]) .home:has(#lang-en:target, #lang-en :target) .home-localized[lang="vi"],
 html[data-lang='en'] .home .home-localized[lang="vi"] {
   display: none;
 }
 
-.home:has(#lang-en:target, #lang-en :target) .home-localized[lang="en"],
+html:not([data-lang]) .home:has(#lang-en:target, #lang-en :target) .home-localized[lang="en"],
 html[data-lang='en'] .home .home-localized[lang="en"] {
   display: inline-flex;
 }
@@ -767,8 +771,8 @@ html[data-lang='en'] .home .home-localized[lang="en"] {
   display: none;
 }
 
-#lang-en:target,
-#lang-en:has(:target),
+html:not([data-lang]) #lang-en:target,
+html:not([data-lang]) #lang-en:has(:target),
 html[data-lang='en'] #lang-en {
   display: block;
 }
@@ -776,8 +780,8 @@ html[data-lang='en'] #lang-en {
 /* Hide the Vietnamese pane with a body-scoped :has() rule instead of a
    general-sibling rule: the home page orders English before Vietnamese, while
    the secondary pages order Vietnamese before English. */
-body:has(#lang-en:target) #lang-vi,
-body:has(#lang-en :target) #lang-vi,
+html:not([data-lang]) body:has(#lang-en:target) #lang-vi,
+html:not([data-lang]) body:has(#lang-en :target) #lang-vi,
 html[data-lang='en'] #lang-vi {
   display: none;
 }
@@ -1236,7 +1240,7 @@ html[data-lang='en'] #lang-vi {
 }
 
 html[data-lang='en'] .language-section + .language-section,
-body:has(#lang-en:target, #lang-en :target) .language-section + .language-section {
+html:not([data-lang]) body:has(#lang-en:target, #lang-en :target) .language-section + .language-section {
   margin-top: 0;
   padding-top: 0;
   border-top: 0;

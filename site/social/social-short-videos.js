@@ -281,7 +281,9 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     }, 'checkFailed', confirmLastClip);
   }
 
-  function loadPage(stepDirection = 1) {
+  const MAX_EMPTY_PAGES = 5;
+
+  function loadPage(stepDirection = 1, emptyPagesSkipped = 0) {
     const params = new URLSearchParams({ media: 'SHORT_VIDEO', limit: '12' });
     if (cursor) params.set('cursor', cursor);
     const position = clipIds.length;
@@ -330,6 +332,11 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
         return;
       }
 
+      if (pageRows.length === 0 && canLoadMore && emptyPagesSkipped < MAX_EMPTY_PAGES) {
+        loadPage(stepDirection, emptyPagesSkipped + 1);
+        return;
+      }
+
       for (const id of pageRows) {
         if (!clipIds.includes(id)) clipIds.push(id);
       }
@@ -343,7 +350,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       } else if (!visibleClip) {
         message = 'empty';
       }
-    }, 'pageFailed', () => loadPage(stepDirection));
+    }, 'pageFailed', () => loadPage(stepDirection, emptyPagesSkipped));
   }
 
   function open(postId = null, trigger = entry) {
@@ -470,6 +477,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       }
     },
     setLanguage(value) { language = value; render(); },
+    pause() { if (player && !player.paused) player.pause?.(); },
     clear,
   };
 }

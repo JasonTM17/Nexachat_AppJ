@@ -2041,7 +2041,7 @@ h3 { margin: 0; font-size: 1rem; }
 }
 
 @media (prefers-reduced-motion: reduce) {
-  *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; }
+  *, *::before, *::after { scroll-behavior: auto !important; transition: none !important; animation: none !important; }
 }
 
 .announcement-card h2 {
@@ -2908,6 +2908,12 @@ h3 { margin: 0; font-size: 1rem; }
   outline-offset: 2px;
 }
 
+.chat-composer-form:has(.chat-file-input-hidden:disabled) .chat-attach-label {
+  opacity: 0.5;
+  cursor: not-allowed;
+  pointer-events: none;
+}
+
 .chat-attach-label,
 .chat-send-btn {
   min-height: 44px;
@@ -2967,8 +2973,17 @@ h3 { margin: 0; font-size: 1rem; }
     flex-wrap: wrap;
   }
 
+  .settings-disclosure {
+    position: relative;
+  }
+
+  .settings-panel {
+    inset-inline-end: 0;
+  }
+
   .messenger-workspace {
     grid-template-columns: minmax(0, 1fr);
+    min-height: 0;
     height: calc(100dvh - 10.5rem);
   }
 

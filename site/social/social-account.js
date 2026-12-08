@@ -184,6 +184,10 @@ export function initSocialAccount({
   let returnFocusEl = null;
   let bannerVisible = false;
   let fetchSeq = 0;
+  let emailFlowSeq = 0;
+  let sessionEpoch = 0;
+  let phoneSaving = false;
+  let googleSaving = false;
 
   const els = {
     sessionUserPill: $('session-user-pill'),
@@ -216,6 +220,7 @@ export function initSocialAccount({
     emailSendBtn: $('account-email-send'),
     emailCodeInput: $('account-email-code'),
     emailVerifyBtn: $('account-email-verify'),
+    emailBackBtn: $('account-email-back'),
     emailCancelBtn: $('account-email-cancel'),
     emailStatus: $('account-email-status'),
 
@@ -415,11 +420,19 @@ export function initSocialAccount({
     void fetchProfile();
   };
 
-  const closeDialog = () => {
-    fetchSeq += 1;
+  const resetSensitiveFields = () => {
     phoneFormOpen = false;
     emailFormStep = 0;
+    googleFormOpen = false;
+    if (els.emailCodeInput) els.emailCodeInput.value = '';
     if (els.phonePasswordInput) els.phonePasswordInput.value = '';
+    if (els.googlePasswordInput) els.googlePasswordInput.value = '';
+  };
+
+  const closeDialog = () => {
+    fetchSeq += 1;
+    emailFlowSeq += 1;
+    resetSensitiveFields();
     if (els.dialog && els.dialog.open) {
       if (typeof els.dialog.close === 'function') {
         els.dialog.close();
@@ -439,6 +452,7 @@ export function initSocialAccount({
   };
 
   const handleSendEmailLink = async () => {
+    const seq = ++emailFlowSeq;
     setMsg(els.emailStatus, '');
     const email = (els.emailInput?.value || '').trim();
     if (!/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email)) {
@@ -450,10 +464,12 @@ export function initSocialAccount({
     els.emailSendBtn.textContent = t('sending');
     try {
       await client.requestEmailLink(email);
+      if (seq !== emailFlowSeq) return;
       emailFormStep = 2;
       renderProfile();
       els.emailCodeInput?.focus();
     } catch (error) {
+      if (seq !== emailFlowSeq) return;
       if (error instanceof SocialSessionError) {
         closeDialog();
         onSessionExpired?.();
@@ -462,8 +478,10 @@ export function initSocialAccount({
       const mapped = extractAuthApiError(error);
       setMsg(els.emailStatus, mapped.key, mapped.values);
     } finally {
-      els.emailSendBtn.disabled = false;
-      els.emailSendBtn.textContent = t('sendEmailCodeBtn');
+      if (seq === emailFlowSeq && els.emailSendBtn) {
+        els.emailSendBtn.disabled = false;
+        els.emailSendBtn.textContent = t('sendEmailCodeBtn');
+      }
     }
   };
 
@@ -473,6 +491,7 @@ export function initSocialAccount({
       await handleSendEmailLink();
       return;
     }
+    const seq = emailFlowSeq;
     setMsg(els.emailStatus, '');
     const code = (els.emailCodeInput?.value || '').trim();
     if (!code) {
@@ -484,6 +503,7 @@ export function initSocialAccount({
     els.emailVerifyBtn.textContent = t('verifying');
     try {
       const result = await client.verifyEmailLink(code);
+      if (seq !== emailFlowSeq) return;
       profile = {
         ...profile,
         email: result?.email || els.emailInput?.value?.trim() || profile?.email,
@@ -495,6 +515,7 @@ export function initSocialAccount({
       setMsg(els.emailStatus, 'emailLinkedSuccess', {}, 'success');
       renderProfile();
     } catch (error) {
+      if (seq !== emailFlowSeq) return;
       if (error instanceof SocialSessionError) {
         closeDialog();
         onSessionExpired?.();
@@ -503,13 +524,16 @@ export function initSocialAccount({
       const mapped = extractAuthApiError(error);
       setMsg(els.emailStatus, mapped.key, mapped.values);
     } finally {
-      els.emailVerifyBtn.disabled = false;
-      els.emailVerifyBtn.textContent = t('verifyCodeBtn');
+      if (seq === emailFlowSeq && els.emailVerifyBtn) {
+        els.emailVerifyBtn.disabled = false;
+        els.emailVerifyBtn.textContent = t('verifyCodeBtn');
+      }
     }
   };
 
   const handleSavePhone = async (event) => {
     event.preventDefault();
+    if (phoneSaving) return;
     setMsg(els.phoneStatus, '');
     const phone = (els.phoneInput?.value || '').trim();
     const needsPassword = Boolean(profile?.phone && profile?.passwordSet);
@@ -526,10 +550,13 @@ export function initSocialAccount({
       return;
     }
 
+    const epoch = sessionEpoch;
+    phoneSaving = true;
     els.phoneSaveBtn.disabled = true;
     els.phoneSaveBtn.textContent = t('saving');
     try {
       const updated = await client.linkPhone(phone, needsPassword ? password : null);
+      if (epoch !== sessionEpoch) return;
       profile = updated;
       phoneFormOpen = false;
       if (els.phoneInput) els.phoneInput.value = '';
@@ -540,6 +567,7 @@ export function initSocialAccount({
       }
       renderProfile();
     } catch (error) {
+      if (epoch !== sessionEpoch) return;
       if (error instanceof SocialSessionError) {
         closeDialog();
         onSessionExpired?.();
@@ -553,12 +581,16 @@ export function initSocialAccount({
       const mapped = extractAuthApiError(error);
       setMsg(els.phoneStatus, mapped.key, mapped.values);
     } finally {
-      els.phoneSaveBtn.disabled = false;
-      els.phoneSaveBtn.textContent = t('savePhoneBtn');
+      phoneSaving = false;
+      if (epoch === sessionEpoch && els.phoneSaveBtn) {
+        els.phoneSaveBtn.disabled = false;
+        els.phoneSaveBtn.textContent = t('savePhoneBtn');
+      }
     }
   };
 
   function setSignedIn(user, options = {}) {
+    sessionEpoch += 1;
     accountUser = user || null;
     profile = null;
     loadingProfile = false;
@@ -573,10 +605,23 @@ export function initSocialAccount({
   }
 
   function clear() {
+    sessionEpoch += 1;
+    phoneSaving = false;
+    googleSaving = false;
+    fetchSeq += 1;
+    emailFlowSeq += 1;
     accountUser = null;
     profile = null;
     linkedIdentities = [];
+    phoneFormOpen = false;
+    emailFormStep = 0;
+    googleFormOpen = false;
     bannerVisible = false;
+    if (els.emailInput) els.emailInput.value = '';
+    if (els.emailCodeInput) els.emailCodeInput.value = '';
+    if (els.phoneInput) els.phoneInput.value = '';
+    if (els.phonePasswordInput) els.phonePasswordInput.value = '';
+    if (els.googlePasswordInput) els.googlePasswordInput.value = '';
     if (els.appLinkBanner) els.appLinkBanner.hidden = true;
     if (els.companionManageBtn) els.companionManageBtn.hidden = true;
     closeDialog();
@@ -607,6 +652,7 @@ export function initSocialAccount({
 
   const handleGoogleSubmit = async (event) => {
     event.preventDefault();
+    if (googleSaving) return;
     setMsg(els.googleStatus, '');
     const password = els.googlePasswordInput?.value || '';
     if (!password) {
@@ -622,6 +668,8 @@ export function initSocialAccount({
       setMsg(els.googleStatus, 'errGoogleNotConfigured', {}, 'info');
       return;
     }
+    const epoch = sessionEpoch;
+    googleSaving = true;
     if (els.googleSubmitBtn) {
       els.googleSubmitBtn.disabled = true;
       els.googleSubmitBtn.textContent = t(isLinked ? 'googleUnlinking' : 'googleLinking');
@@ -629,12 +677,14 @@ export function initSocialAccount({
     try {
       if (isLinked) {
         await client.unlinkGoogle(password);
+        if (epoch !== sessionEpoch) return;
         linkedIdentities = linkedIdentities.filter((row) => !row || row.provider !== 'google');
         googleFormOpen = false;
         if (els.googlePasswordInput) els.googlePasswordInput.value = '';
         setMsg(els.googleStatus, 'googleUnlinkedSuccess', {}, 'success');
       } else {
         const nonceRes = await client.requestGoogleLinkNonce();
+        if (epoch !== sessionEpoch) return;
         const nonce = nonceRes?.nonce;
         if (!nonce) throw new Error('GOOGLE_FAILED');
         const idToken = await acquireGoogleOidcToken({
@@ -644,10 +694,13 @@ export function initSocialAccount({
           clientId: configuredClientId,
           customAcquirer,
         });
+        if (epoch !== sessionEpoch) return;
         await client.linkGoogle(idToken, nonce, password);
+        if (epoch !== sessionEpoch) return;
         const refreshed = typeof client.getLinkedIdentities === 'function'
           ? await client.getLinkedIdentities().catch(() => null)
           : null;
+        if (epoch !== sessionEpoch) return;
         if (Array.isArray(refreshed?.identities)) {
           linkedIdentities = refreshed.identities;
         } else {
@@ -659,6 +712,7 @@ export function initSocialAccount({
       }
       renderProfile();
     } catch (error) {
+      if (epoch !== sessionEpoch) return;
       if (error instanceof SocialSessionError) {
         closeDialog();
         onSessionExpired?.();
@@ -696,7 +750,8 @@ export function initSocialAccount({
             : 'errGoogleFailed';
       setMsg(els.googleStatus, key, {}, key === 'errGoogleCancelled' || key === 'errGoogleNotConfigured' ? 'info' : '');
     } finally {
-      if (els.googleSubmitBtn) {
+      googleSaving = false;
+      if (epoch === sessionEpoch && els.googleSubmitBtn) {
         els.googleSubmitBtn.disabled = false;
         renderProfile();
       }
@@ -717,8 +772,15 @@ export function initSocialAccount({
 
   els.dialogClose?.addEventListener('click', closeDialog);
   els.dialogRetryBtn?.addEventListener('click', () => void fetchProfile());
+  els.dialog?.addEventListener('cancel', () => {
+    fetchSeq += 1;
+    emailFlowSeq += 1;
+    resetSensitiveFields();
+  });
   els.dialog?.addEventListener('close', () => {
     fetchSeq += 1;
+    emailFlowSeq += 1;
+    resetSensitiveFields();
     restoreFocus();
   });
   els.dialog?.addEventListener('keydown', (event) => {
@@ -737,12 +799,16 @@ export function initSocialAccount({
     renderProfile();
     if (emailFormStep === 1) els.emailInput?.focus();
   });
-  els.emailCancelBtn?.addEventListener('click', () => {
+  const cancelEmailForm = () => {
+    emailFlowSeq += 1;
     emailFormStep = 0;
+    if (els.emailCodeInput) els.emailCodeInput.value = '';
     setMsg(els.emailStatus, '');
     renderProfile();
     els.emailToggleBtn?.focus();
-  });
+  };
+  els.emailCancelBtn?.addEventListener('click', cancelEmailForm);
+  els.emailBackBtn?.addEventListener('click', cancelEmailForm);
   els.emailSendBtn?.addEventListener('click', () => void handleSendEmailLink());
   els.emailForm?.addEventListener('submit', (e) => void handleVerifyEmailLink(e));
 

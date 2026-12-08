@@ -541,6 +541,7 @@
                 <label class="field-label" for="account-email-code" data-account-i18n="emailOtpLabel">Mã xác minh 6 số</label>
                 <input class="text-input otp-input" id="account-email-code" type="text" inputmode="numeric" maxlength="12" data-account-placeholder="emailOtpPlaceholder" required>
                 <div class="identity-form-actions">
+                  <button class="button button-secondary" id="account-email-back" type="button" data-account-i18n="cancelAction">Hủy</button>
                   <button class="button button-primary" id="account-email-verify" type="submit" data-account-i18n="verifyCodeBtn">Xác nhận email</button>
                 </div>
               </div>
@@ -703,6 +704,15 @@
         <button class="button button-secondary" id="author-dialog-close" type="button" data-i18n="close">Đóng</button>
         <button class="button button-secondary" id="author-dialog-message" type="button" data-i18n="messageAuthor" hidden>Nhắn tin</button>
         <button class="button button-primary" id="author-dialog-filter" type="button" data-i18n="filterByAuthor" hidden>Xem bài viết của tác giả</button>
+      </div>
+    </section>
+  </dialog>
+  <dialog class="report-dialog confirm-dialog" id="confirm-dialog" aria-labelledby="confirm-dialog-message">
+    <section class="card report-card">
+      <p id="confirm-dialog-message"></p>
+      <div class="dialog-actions">
+        <button class="button button-secondary" id="confirm-dialog-cancel" type="button" data-i18n="cancel">Hủy</button>
+        <button class="button button-primary" id="confirm-dialog-ok" type="button" data-i18n="delete">Xóa</button>
       </div>
     </section>
   </dialog>

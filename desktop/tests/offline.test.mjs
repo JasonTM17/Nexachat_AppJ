@@ -48,3 +48,19 @@ test('retry uses the desktop bridge and retains the official web fallback', () =
   browser.nodes['retry-btn'].click();
   assert.equal(browser.window.location.href, 'https://nexachat.io.vn/social/');
 });
+
+test('the offline screen distinguishes crash recovery and retry failures cleanly', () => {
+  const crashNodes = {
+    'offline-heading': { textContent: '' },
+    'offline-instruction': { textContent: '' },
+    'offline-status': { textContent: '' },
+    'retry-btn': { textContent: '', disabled: false, addEventListener() {} },
+  };
+  runInNewContext(pageScript, {
+    document: { documentElement: {}, getElementById: (id) => crashNodes[id] },
+    navigator: { language: 'en-US' },
+    window: { location: { href: 'file:///offline.html', search: '?reason=crash&retryFailed=1' } },
+  });
+  assert.ok(crashNodes['offline-heading'].textContent.includes('stopped unexpectedly'));
+  assert.ok(crashNodes['offline-status'].textContent.includes('Still offline'));
+});

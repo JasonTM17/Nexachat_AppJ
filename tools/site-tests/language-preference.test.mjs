@@ -34,4 +34,51 @@ test('lang.js preserves non-language deep-link anchors and social-app.js syncs n
   assert.match(langJs, /href\.startsWith\('#lang-'\)/);
   const socialAppJs = readFileSync(new URL('../../site/social/social-app.js', import.meta.url), 'utf8');
   assert.match(socialAppJs, /setItem\(SITE_LANGUAGE_KEY,\s*lang\)/);
+  assert.match(langJs, /skip-link/);
+});
+
+test('skip-link targeting #lang-en does not suppress default jump and moves focus/scroll cleanly', async () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevLoc = globalThis.location;
+  const prevHist = globalThis.history;
+  const listeners = new Map();
+  let focused = false;
+  let scrolled = false;
+  const enPane = {
+    contains: () => false,
+    focus: () => { focused = true; },
+    scrollIntoView: () => { scrolled = true; },
+  };
+  const skipLink = {
+    classList: { contains: (c) => c === 'skip-link' },
+    getAttribute: (n) => (n === 'href' ? '#lang-en' : null),
+    closest: (sel) => (sel.includes('#lang-en') ? skipLink : null),
+  };
+  try {
+    globalThis.location = { hash: '' };
+    globalThis.history = { replaceState: () => {} };
+    globalThis.window = {
+      addEventListener: () => {},
+      requestAnimationFrame: () => {},
+      setTimeout: () => {},
+    };
+    globalThis.document = {
+      documentElement: { dataset: {}, lang: 'vi' },
+      getElementById: (id) => (id === 'lang-en' ? enPane : null),
+      addEventListener: (type, fn) => listeners.set(type, fn),
+    };
+    await import(`../../site/lang.js?t=${Date.now()}`);
+    const click = listeners.get('click');
+    let prevented = false;
+    click({ target: skipLink, preventDefault: () => { prevented = true; } });
+    assert.equal(prevented, false);
+    assert.equal(focused, true);
+    assert.equal(scrolled, true);
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.location = prevLoc;
+    globalThis.history = prevHist;
+  }
 });

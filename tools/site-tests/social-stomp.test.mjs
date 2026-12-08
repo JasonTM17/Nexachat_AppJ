@@ -315,3 +315,80 @@ test('healthy handshake and explicit disconnect cancel the STOMP deadline', () =
   assert.equal(sockets.length, 2);
   assert.deepEqual(counts(), { connectedCount: 1, errorCount: 0, disconnectedCount: 1 });
 });
+
+test('heartbeat watchdog closes stalled socket when server activity stops', () => {
+  let currentInterval = null;
+  let clock = 1000;
+  const origNow = Date.now;
+  Date.now = () => clock;
+  try {
+    const sockets = [];
+    class MockWs {
+      constructor() { this.readyState = 1; this.closed = 0; sockets.push(this); }
+      send() {}
+      close() { this.closed += 1; this.readyState = 3; this.onclose?.(); }
+    }
+    const stomp = createStompClient({
+      url: 'wss://api.nexachat.io.vn/ws',
+      getAccessToken: () => 'tok',
+      WebSocketImpl: MockWs,
+      setIntervalFn: (fn) => { currentInterval = fn; return 1; },
+      clearIntervalFn: () => { currentInterval = null; },
+    });
+    stomp.connect();
+    sockets[0].onopen();
+    sockets[0].onmessage({ data: encodeStompFrame('CONNECTED', { version: '1.2' }, '') });
+    assert.ok(currentInterval);
+    clock += 35_000;
+    currentInterval();
+    assert.equal(sockets[0].closed, 1);
+    stomp.disconnect();
+  } finally {
+    Date.now = origNow;
+  }
+});
+
+test('heartbeat watchdog retires half-open socket without onclose and triggers reconnect immediately', () => {
+  let currentInterval = null;
+  let reconnectDelay = null;
+  let disconnectEvents = 0;
+  let clock = 1000;
+  const origNow = Date.now;
+  Date.now = () => clock;
+  try {
+    const sockets = [];
+    class HalfOpenWs {
+      constructor() { this.readyState = 1; this.closed = 0; sockets.push(this); }
+      send() {}
+      // Simulates a half-open TCP socket where close() never emits onclose.
+      close() { this.closed += 1; }
+    }
+    const stomp = createStompClient({
+      url: 'wss://api.nexachat.io.vn/ws',
+      getAccessToken: () => 'tok',
+      WebSocketImpl: HalfOpenWs,
+      setIntervalFn: (fn) => { currentInterval = fn; return 1; },
+      clearIntervalFn: () => { currentInterval = null; },
+      setTimer: (_fn, ms) => { reconnectDelay = ms; return 2; },
+      clearTimer: () => {},
+      onDisconnected: () => { disconnectEvents += 1; },
+    });
+    stomp.connect();
+    sockets[0].onopen();
+    sockets[0].onmessage({ data: encodeStompFrame('CONNECTED', { version: '1.2' }, '') });
+    const orphanOnClose = sockets[0].onclose;
+    assert.equal(stomp.isConnected(), true);
+
+    clock += 35_000;
+    currentInterval();
+
+    assert.equal(sockets[0].closed, 1);
+    assert.equal(stomp.isConnected(), false);
+    assert.equal(disconnectEvents, 1);
+    assert.equal(sockets[0].onclose, null);
+    assert.ok(reconnectDelay !== null && reconnectDelay > 0);
+    stomp.disconnect();
+  } finally {
+    Date.now = origNow;
+  }
+});
