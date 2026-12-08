@@ -86,6 +86,8 @@ public class LiveLocationService {
         if (!startBudget.allowed()) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many live sessions started");
         }
+        Conversation conversation = conversations.findById(conversationId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
         requireMember(conversationId, userId);
         requireNotSuspended(userId);
         if (!Double.isFinite(lat) || Math.abs(lat) > 90 || !Double.isFinite(lon) || Math.abs(lon) > 180) {
@@ -94,8 +96,6 @@ public class LiveLocationService {
         if (!ALLOWED_DURATIONS_SECONDS.contains(durationSeconds)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "duration not allowed");
         }
-        Conversation conversation = conversations.findById(conversationId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
         if (conversation.isE2eeEnabled()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Live location is not available in encrypted conversations");
         }
@@ -118,6 +118,12 @@ public class LiveLocationService {
         if (!props.enabled()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Live location is disabled");
         }
+        // Conversation existence and membership are decided before the session
+        // lookup: an unknown conversation is 404, a non-member is 403, and
+        // neither caller learns whether the session exists.
+        Conversation conversation = conversations.findById(conversationId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
+        requireMember(conversationId, userId);
         LiveLocationRegistry.LiveSession session = registry.get(sessionId);
         if (session == null || !session.sharerId().equals(userId) || !session.conversationId().equals(conversationId)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "No such live session");
@@ -133,9 +139,6 @@ public class LiveLocationService {
         if (!Double.isFinite(lat) || Math.abs(lat) > 90 || !Double.isFinite(lon) || Math.abs(lon) > 180) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "coordinate out of range");
         }
-        requireMember(conversationId, userId);
-        Conversation conversation = conversations.findById(conversationId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
         if (conversation.isE2eeEnabled()) {
             if (registry.removeIfSame(session)) broadcast(session, "STOPPED");
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Live location is not available in encrypted conversations");
@@ -149,6 +152,12 @@ public class LiveLocationService {
     }
 
     public void stop(UUID userId, UUID conversationId, UUID sessionId) {
+        if (!props.enabled()) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Live location is disabled");
+        }
+        conversations.findById(conversationId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
+        requireMember(conversationId, userId);
         LiveLocationRegistry.LiveSession session = registry.get(sessionId);
         if (session == null) return;
         if (!session.sharerId().equals(userId) || !session.conversationId().equals(conversationId)) {

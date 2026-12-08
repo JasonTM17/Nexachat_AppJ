@@ -222,8 +222,21 @@ class LiveLocationServiceTest {
     void updateByNonOwnerRejected() {
         var started = service.start(userId, convId, 900, 1, 1);
         clock.advance(Duration.ofSeconds(4));
-        assertThatThrownBy(() -> service.update(UUID.randomUUID(), convId, started.sessionId(), 2, 2))
+        UUID otherMember = UUID.randomUUID();
+        when(members.existsByConversation_IdAndUser_Id(convId, otherMember)).thenReturn(true);
+        assertThatThrownBy(() -> service.update(otherMember, convId, started.sessionId(), 2, 2))
                 .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+    }
+
+    @Test
+    void updateAndStopRefuseNonMembersBeforeTheSessionLookup() {
+        var started = service.start(userId, convId, 900, 1, 1);
+        UUID outsider = UUID.randomUUID();
+        assertThatThrownBy(() -> service.update(outsider, convId, started.sessionId(), 2, 2))
+                .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
+        assertThatThrownBy(() -> service.stop(outsider, convId, started.sessionId()))
+                .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER);
+        assertThat(registry.get(started.sessionId())).isNotNull();
     }
 
     @Test
