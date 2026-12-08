@@ -72,7 +72,7 @@ public class ContactService {
         final String email = EmailOtpService.normalizeEmail(rawEmail);
         User target = userRepository.findActiveByVerifiedEmail(email)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND,
-                        "No user registered with that email"));
+                        LOOKUP_NOT_FOUND));
         return persistNewContact(ownerId, target);
     }
 
