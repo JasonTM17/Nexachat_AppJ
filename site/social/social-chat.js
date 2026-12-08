@@ -1338,6 +1338,7 @@ export function initSocialChat({
       els.sendBtn.disabled = locked || Boolean(pendingFileRejection && contextMode?.kind !== 'edit');
       els.sendBtn.textContent = sending ? tr('sending') : tr('send');
     }
+    if (els.attachMenuBtn) els.attachMenuBtn.disabled = locked;
   }
 
   async function populateAuthenticatedImage(path, mediaEl, containerEl = null) {
@@ -1960,6 +1961,7 @@ export function initSocialChat({
     if (!conv || isEncryptedConversation(conv)) return;
     const epoch = sessionEpoch;
     const wire = encodeLocation(latitude, longitude, label);
+    const replyToId = contextMode && contextMode.kind === 'reply' ? contextMode.message.id : null;
     const clientMessageId = makeId();
     const optimisticId = `optimistic-${clientMessageId}`;
     const optimisticMsg = {
@@ -1970,7 +1972,7 @@ export function initSocialChat({
       type: 'TEXT',
       content: wire,
       clientMessageId,
-      replyToId: null,
+      replyToId,
       attachments: [],
       reactions: [],
       createdAt: new Date().toISOString(),
@@ -1980,8 +1982,9 @@ export function initSocialChat({
     setComposeActionsDisabled(true);
     messagesByConv.set(convId, [...(messagesByConv.get(convId) || []), optimisticMsg]);
     renderMessages();
+    if (replyToId && typeof clearContextBar === 'function') clearContextBar();
     try {
-      const sent = await client.sendMessage(convId, { type: 'TEXT', content: wire, clientMessageId });
+      const sent = await client.sendMessage(convId, { type: 'TEXT', content: wire, clientMessageId, replyToId: replyToId || undefined });
       if (epoch === sessionEpoch && sent) applyIncomingMessage(convId, sent, false);
     } catch (error) {
       if (epoch !== sessionEpoch || handleChatError(error)) return;
@@ -2013,6 +2016,8 @@ export function initSocialChat({
 
   function startLocationShare() {
     setComposerStatus();
+    const conv = conversations.find((c) => c.id === activeConversationId);
+    if (!conv || isEncryptedConversation(conv)) return;
     const geo = typeof navigator !== 'undefined' && navigator.geolocation;
     if (!geo || typeof geo.getCurrentPosition !== 'function') {
       setComposerStatus('locationUnsupported');

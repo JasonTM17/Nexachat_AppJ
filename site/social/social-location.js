@@ -115,7 +115,7 @@ export function sanitizeText(raw) {
   let out = '';
   for (const ch of String(raw)) {
     const c = ch.codePointAt(0);
-    if (c < 0x20 || c === 0x7f || isBidiControl(c) || c === 0xfeff
+    if (c < 0x20 || c === 0x7f || (c >= 0x80 && c <= 0x9f) || isBidiControl(c) || c === 0xfeff
       || c === 0x2028 || c === 0x2029) {
       continue;
     }
@@ -137,7 +137,7 @@ export function formatCoordinate(value) {
   let text = normalized.toFixed(6);
   text = text.replace(/0+$/, '');
   if (text.endsWith('.')) text = text.slice(0, -1);
-  return text === '-0' ? '0' : text;
+  return text;
 }
 
 function sanitizePhone(raw) {

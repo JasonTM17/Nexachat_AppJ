@@ -20,10 +20,10 @@ import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
 
 /**
- * Same-origin read endpoints backing the web/desktop map. Every route requires
- * a signed-in session and is disabled (404) unless {@code nexachat.maps.enabled}.
- * Upstream failures degrade to 502/504 so clients fall back to the plain
- * location card; rate limits return 429 with a Retry-After.
+ * Same-origin read endpoints backing the web/desktop map. A disabled proxy
+ * answers 404 (feature hidden, not an auth signal); otherwise every route
+ * requires a signed-in session and a per-user rate budget. Upstream failures
+ * degrade to 502/504 so clients fall back to the plain location card.
  */
 @RestController
 @RequestMapping("/api/v1/maps")
@@ -44,6 +44,7 @@ public class MapProxyController {
                                        @PathVariable int z,
                                        @PathVariable int x,
                                        @PathVariable int y) {
+        if (!props.enabled()) return ResponseEntity.notFound().build();
         UUID userId = admit(principal, "tiles", props.tileRatePerMinute());
         try {
             byte[] png = service.fetchTile(z, x, y);
@@ -52,7 +53,7 @@ public class MapProxyController {
                     .cacheControl(CacheControl.maxAge(Duration.ofSeconds(props.cacheTtlSeconds())).cachePublic())
                     .body(png);
         } catch (MapProxyService.MapProxyException ex) {
-            return failure(ex, userId);
+            return failure(ex);
         }
     }
 
@@ -60,12 +61,13 @@ public class MapProxyController {
     public ResponseEntity<?> search(@AuthenticationPrincipal JwtPrincipal principal,
                                     @RequestParam String q,
                                     @RequestParam(required = false) Integer limit) {
-        UUID userId = admit(principal, "search", props.geoRatePerMinute());
+        if (!props.enabled()) return ResponseEntity.notFound().build();
+        admit(principal, "search", props.geoRatePerMinute());
         try {
             List<Map<String, Object>> results = service.search(q, limit);
-            return ResponseEntity.ok(Map.of("results", results));
+            return noStore(Map.of("results", results));
         } catch (MapProxyService.MapProxyException ex) {
-            return failure(ex, userId);
+            return failure(ex);
         }
     }
 
@@ -73,18 +75,16 @@ public class MapProxyController {
     public ResponseEntity<?> reverse(@AuthenticationPrincipal JwtPrincipal principal,
                                      @RequestParam double lat,
                                      @RequestParam double lon) {
-        UUID userId = admit(principal, "reverse", props.geoRatePerMinute());
+        if (!props.enabled()) return ResponseEntity.notFound().build();
+        admit(principal, "reverse", props.geoRatePerMinute());
         try {
-            return ResponseEntity.ok(Map.of("address", service.reverse(lat, lon)));
+            return noStore(Map.of("address", service.reverse(lat, lon)));
         } catch (MapProxyService.MapProxyException ex) {
-            return failure(ex, userId);
+            return failure(ex);
         }
     }
 
     private UUID admit(JwtPrincipal principal, String bucket, long perMinute) {
-        if (!props.enabled()) {
-            throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Maps proxy disabled");
-        }
         UUID userId = requireUserId(principal);
         RateLimitService.Consumption consumption =
                 rateLimit.tryConsume("maps-" + bucket + "|user:" + userId, perMinute, Duration.ofMinutes(1));
@@ -95,12 +95,15 @@ public class MapProxyController {
         return userId;
     }
 
-    private ResponseEntity<byte[]> failure(MapProxyService.MapProxyException ex, UUID userId) {
+    private static ResponseEntity<Map<String, Object>> noStore(Map<String, Object> body) {
+        return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(body);
+    }
+
+    private ResponseEntity<byte[]> failure(MapProxyService.MapProxyException ex) {
         return switch (ex.kind()) {
             case INVALID -> ResponseEntity.badRequest().build();
-            case NOT_FOUND -> ResponseEntity.notFound().build();
+            case NOT_FOUND, DISABLED -> ResponseEntity.notFound().build();
             case TIMEOUT -> ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).build();
-            case DISABLED -> ResponseEntity.notFound().build();
             case RATE_LIMITED, UPSTREAM -> ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
         };
     }

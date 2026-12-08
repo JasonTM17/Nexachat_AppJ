@@ -23,12 +23,14 @@ class MapProxyServiceTest {
     private static final class FakeUpstream implements MapProxyService.Upstream {
         final AtomicInteger calls = new AtomicInteger();
         String lastUrl;
+        int lastMaxBytes;
         int status = 200;
         byte[] body = PNG;
         @Override
-        public MapProxyService.Fetch fetch(String url, long timeoutMs) {
+        public MapProxyService.Fetch fetch(String url, long timeoutMs, int maxBytes) {
             calls.incrementAndGet();
             lastUrl = url;
+            lastMaxBytes = maxBytes;
             return new MapProxyService.Fetch(status, body);
         }
     }
@@ -54,6 +56,7 @@ class MapProxyServiceTest {
         assertThat(s.fetchTile(3, 4, 5)).isEqualTo(PNG);
         assertThat(up.calls.get()).isEqualTo(1);
         assertThat(up.lastUrl).isEqualTo("https://tile.openstreetmap.org/3/4/5.png");
+        assertThat(up.lastMaxBytes).isEqualTo(327680);
     }
 
     @Test
@@ -85,6 +88,7 @@ class MapProxyServiceTest {
         assertThat(results).hasSize(1);
         assertThat(results.get(0)).containsEntry("name", "Hoan Kiem");
         assertThat(results.get(0)).containsEntry("address", "Hang Bai");
+        assertThat(up.lastMaxBytes).isEqualTo(65536);
     }
 
     @Test

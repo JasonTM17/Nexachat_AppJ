@@ -9,6 +9,12 @@ import {
 const CHAT = readFileSync(new URL('../../site/social/social-chat.js', import.meta.url), 'utf8');
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
 
+const loc = (lat, lon, label = null) => ({ kind: 'location', latitude: lat, longitude: lon, label });
+
+function closeTo(actual, expected) {
+  assert.ok(Math.abs(actual - expected) < 0.000001, `${actual} !~ ${expected}`);
+}
+
 test('social-chat wires location parse, card render, humanize, and send', () => {
   assert.match(CHAT, /from '\.\/social-location\.js'/);
   assert.match(CHAT, /function buildLocationView\b/);
@@ -33,12 +39,6 @@ test('social-app.js defines location i18n keys for vi and en', () => {
     assert.equal(hits, 2, `${key} must appear in both vi and en dicts`);
   }
 });
-
-const loc = (lat, lon, label = null) => ({ kind: 'location', latitude: lat, longitude: lon, label });
-
-function closeTo(actual, expected) {
-  assert.ok(Math.abs(actual - expected) < 0.000001, `${actual} !~ ${expected}`);
-}
 
 test('location round-trips with and without label', () => {
   assert.equal(encodeLocation(21.0278, 105.8342, 'Home'), 'nexachat:loc:v1 21.0278,105.8342 Home');
@@ -81,9 +81,16 @@ test('location trims overlong labels to 80', () => {
   assert.equal(p.label.length, 80);
 });
 
-test('location label strips controls and bidi overrides', () => {
-  const p = parseShared(`${LOCATION_PREFIX} 10,20  evillabel`);
-  assert.equal(p.label, 'evillabel');
+test('location label strips bidi overrides and BOM (real code points)', () => {
+  const raw = LOCATION_PREFIX + ' 10,20 '
+    + String.fromCharCode(0xFEFF) + 'evil'
+    + String.fromCharCode(0x2066) + 'label' + String.fromCharCode(0x2069);
+  assert.equal(parseShared(raw).label, 'evillabel');
+});
+
+test('location label strips C1 controls like Java isISOControl', () => {
+  const raw = LOCATION_PREFIX + ' 10,20 a' + String.fromCharCode(0x85) + 'b';
+  assert.equal(parseShared(raw).label, 'ab');
 });
 
 test('boundary coordinates parse', () => {

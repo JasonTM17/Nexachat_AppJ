@@ -3012,7 +3012,8 @@ h3 { margin: 0; font-size: 1rem; }
   }
 }
 
-.chat-attach-wrap { position: relative; }
+.chat-attach-wrap { position: relative; order: -1; display: inline-flex; align-items: center; justify-content: center; min-height: 44px; flex: 0 0 auto; }
+.chat-attach-menu-btn { min-height: 44px; display: inline-flex; align-items: center; justify-content: center; cursor: pointer; }
 .chat-attach-menu {
   position: absolute;
   bottom: calc(100% + 6px);
@@ -3057,3 +3058,6 @@ h3 { margin: 0; font-size: 1rem; }
 .chat-location-dialog-body { padding: 16px 18px; display: flex; flex-direction: column; gap: 10px; }
 .chat-location-coords { margin: 0; font-variant-numeric: tabular-nums; }
 .chat-location-dialog-actions { display: flex; justify-content: flex-end; gap: 8px; margin-top: 4px; }
+@container chat-thread (max-width: 19.25rem) {
+  .chat-attach-menu-btn { min-width: 0; white-space: normal; overflow-wrap: anywhere; text-align: center; }
+}

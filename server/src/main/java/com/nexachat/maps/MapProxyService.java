@@ -12,6 +12,7 @@ import java.time.Duration;
 import java.util.ArrayList;
 import java.util.LinkedHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.concurrent.TimeUnit;
 import com.nexachat.common.BoundedHttpResponse;
@@ -20,17 +21,16 @@ import org.springframework.stereotype.Service;
 /**
  * Read-only proxy over OpenStreetMap raster tiles and the Nominatim geocoder.
  * Fetching is delegated to an {@link Upstream} seam so the byte-cache, PNG
- * sniffing, per-key range validation and the Nominatim min-interval serializer
- * are all testable without a live network. Disabled state, bad ranges and
- * upstream failures surface as {@link MapProxyException} the controller maps to
- * 404/400/502/504.
+ * sniffing, range validation and the Nominatim min-interval serializer are
+ * testable without a live network. Disabled state, bad ranges and upstream
+ * failures surface as {@link MapProxyException}.
  */
 @Service
 public class MapProxyService {
 
-    /** Raw GET against a fixed upstream host; returns the HTTP status and body bytes. */
+    /** Raw GET against a fixed upstream host; the byte cap bounds the response. */
     public interface Upstream {
-        Fetch fetch(String url, long timeoutMs) throws IOException, InterruptedException;
+        Fetch fetch(String url, long timeoutMs, int maxBytes) throws IOException, InterruptedException;
     }
 
     public record Fetch(int statusCode, byte[] body) {
@@ -49,9 +49,10 @@ public class MapProxyService {
     }
 
     private static final int MAX_ZOOM = 19;
-    private static final int MAX_BYTES = 64 * 1024; // geocoder JSON response cap
+    private static final int MAX_GEO_BYTES = 64 * 1024;
     private static final long NOMINATIM_MIN_INTERVAL_MS = 1000L;
     private static final int MAX_ADDRESS_CHARS = 80;
+    private static final int MAX_GEO_ENTRIES = 2000;
 
     private final MapProxyProperties props;
     private final ObjectMapper objectMapper;
@@ -61,9 +62,10 @@ public class MapProxyService {
     private final Map<String, CacheEntry> tileCache = new LinkedHashMap<>(16, 0.75f, true);
     private final Map<String, CacheEntry> geoCache = new LinkedHashMap<>(16, 0.75f, true);
     private long tileCacheBytes;
-    private long lastNominatimCallMs;
+    private long geoCacheBytes;
+    private long nextNominatimSlotMs;
 
-    public MapProxyService(MapProxyProperties props, ObjectMapper objectMapper, Upstream upstream) {
+    public MapProxyService(MapProxyProperties props, ObjectMapper objectMapper, MapProxyService.Upstream upstream) {
         this(props, objectMapper, upstream, System::currentTimeMillis);
     }
 
@@ -88,7 +90,7 @@ public class MapProxyService {
         byte[] hit = cacheGet(tileCache, key);
         if (hit != null) return hit;
         String url = props.tileBaseUrl() + "/" + z + "/" + x + "/" + y + ".png";
-        Fetch response = call(url);
+        Fetch response = call(url, props.maxTileBytes());
         if (response.statusCode() == 404) throw new MapProxyException(MapProxyException.Kind.NOT_FOUND, "tile not found");
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new MapProxyException(MapProxyException.Kind.UPSTREAM, "tile upstream HTTP " + response.statusCode());
@@ -103,7 +105,7 @@ public class MapProxyService {
         String q = query == null ? "" : query.trim();
         if (q.isEmpty() || q.length() > 200) throw new MapProxyException(MapProxyException.Kind.INVALID, "invalid query");
         int n = Math.max(1, Math.min(10, limit == null ? 5 : limit));
-        String key = "search:" + q.toLowerCase() + ":" + n;
+        String key = "search:" + q.toLowerCase(Locale.ROOT) + ":" + n;
         byte[] hit = cacheGet(geoCache, key);
         if (hit != null) return parseResults(hit);
         String url = props.nominatimBaseUrl() + "/search?q=" + urlEncode(q)
@@ -131,27 +133,38 @@ public class MapProxyService {
     }
 
     private byte[] nominatim(String url) {
-        long now = clock.getAsLong();
-        long wait = NOMINATIM_MIN_INTERVAL_MS - (now - lastNominatimCallMs);
-        if (wait > 0) {
+        long waitMs = reserveNominatimSlot();
+        if (waitMs > 0) {
             try {
-                TimeUnit.MILLISECONDS.sleep(wait);
+                TimeUnit.MILLISECONDS.sleep(waitMs);
             } catch (InterruptedException ex) {
                 Thread.currentThread().interrupt();
                 throw new MapProxyException(MapProxyException.Kind.UPSTREAM, "interrupted");
             }
         }
-        lastNominatimCallMs = clock.getAsLong();
-        Fetch response = call(url);
+        Fetch response = call(url, MAX_GEO_BYTES);
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
             throw new MapProxyException(MapProxyException.Kind.UPSTREAM, "geocoder upstream HTTP " + response.statusCode());
         }
         return response.body();
     }
 
-    private Fetch call(String url) {
+    /**
+     * Hands out a strictly serialized call slot at least one second after the
+     * previously reserved one, under the monitor so concurrent requests cannot
+     * all compute the same wait and fire inside one second (Nominatim policy).
+     * Returns the milliseconds the caller must sleep before issuing.
+     */
+    private synchronized long reserveNominatimSlot() {
+        long now = clock.getAsLong();
+        long slot = Math.max(now, nextNominatimSlotMs);
+        nextNominatimSlotMs = slot + NOMINATIM_MIN_INTERVAL_MS;
+        return Math.max(0L, slot - now);
+    }
+
+    private Fetch call(String url, int maxBytes) {
         try {
-            return upstream.fetch(url, 5000);
+            return upstream.fetch(url, 5000, maxBytes);
         } catch (HttpTimeoutException ex) {
             throw new MapProxyException(MapProxyException.Kind.TIMEOUT, "upstream timed out");
         } catch (IOException | InterruptedException ex) {
@@ -164,7 +177,6 @@ public class MapProxyService {
         if (!props.enabled()) throw new MapProxyException(MapProxyException.Kind.DISABLED, "maps disabled");
     }
 
-    @SuppressWarnings("unchecked")
     private List<Map<String, Object>> parseResults(byte[] body) {
         try {
             JsonNode root = objectMapper.readTree(body);
@@ -182,8 +194,10 @@ public class MapProxyService {
         Map<String, Object> m = new LinkedHashMap<>();
         m.put("name", node.path("name").asText(node.path("display_name").asText("")));
         m.put("displayName", truncate(node.path("display_name").asText("")));
-        m.put("lat", parseDouble(node.path("lat").asText("")));
-        m.put("lon", parseDouble(node.path("lon").asText("")));
+        double lat = parseDouble(node.path("lat").asText(""));
+        double lon = parseDouble(node.path("lon").asText(""));
+        if (Double.isFinite(lat)) m.put("lat", lat);
+        if (Double.isFinite(lon)) m.put("lon", lon);
         m.put("address", truncate(composeAddress(node.path("address"))));
         return m;
     }
@@ -222,11 +236,15 @@ public class MapProxyService {
         synchronized (this) {
             removeCost(cache, key);
             cache.put(key, new CacheEntry(bytes, clock.getAsLong()));
-            if (isTile) tileCacheBytes += bytes.length;
             if (isTile) {
+                tileCacheBytes += bytes.length;
                 while (tileCacheBytes > props.maxCacheBytes() && !cache.isEmpty()) {
-                    String oldest = cache.keySet().iterator().next();
-                    removeCost(cache, oldest);
+                    removeCost(cache, cache.keySet().iterator().next());
+                }
+            } else {
+                geoCacheBytes += bytes.length;
+                while ((geoCacheBytes > props.maxCacheBytes() || cache.size() > MAX_GEO_ENTRIES) && !cache.isEmpty()) {
+                    removeCost(cache, cache.keySet().iterator().next());
                 }
             }
         }
@@ -234,7 +252,9 @@ public class MapProxyService {
 
     private void removeCost(Map<String, CacheEntry> cache, String key) {
         CacheEntry removed = cache.remove(key);
-        if (removed != null && cache == tileCache) tileCacheBytes -= removed.bytes.length;
+        if (removed == null) return;
+        if (cache == tileCache) tileCacheBytes -= removed.bytes.length;
+        else geoCacheBytes -= removed.bytes.length;
     }
 
     private record CacheEntry(byte[] bytes, long storedAtMs) {
@@ -282,16 +302,16 @@ public class MapProxyService {
         }
 
         @Override
-        public Fetch fetch(String url, long timeoutMs) throws IOException, InterruptedException {
+        public Fetch fetch(String url, long timeoutMs, int maxBytes) throws IOException, InterruptedException {
+            long millis = Math.max(100, timeoutMs);
             HttpRequest request = HttpRequest.newBuilder(URI.create(url))
-                    .timeout(Duration.ofMillis(Math.max(100, timeoutMs)))
+                    .timeout(Duration.ofMillis(millis))
                     .header("User-Agent", userAgent)
                     .header("Accept", "*/*")
                     .GET()
                     .build();
-            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(Math.max(100, timeoutMs));
-            BoundedHttpResponse.Response response =
-                    BoundedHttpResponse.send(client, request, deadline, MAX_BYTES);
+            long deadline = System.nanoTime() + TimeUnit.MILLISECONDS.toNanos(millis);
+            BoundedHttpResponse.Response response = BoundedHttpResponse.send(client, request, deadline, maxBytes);
             return new Fetch(response.statusCode(), response.body());
         }
     }
