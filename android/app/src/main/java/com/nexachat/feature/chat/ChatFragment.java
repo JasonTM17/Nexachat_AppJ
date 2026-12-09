@@ -3318,6 +3318,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                         if (isAdded()) {
                             com.nexachat.feature.chat.live.LiveLocationShareService
                                     .start(requireContext());
+                            // Transcript anchor: a plain shared-location message carrying the
+                            // server-normalized first fix, so a client that never saw the
+                            // ephemeral frame, or a member who joins later, still has a pin.
+                            viewModel.sendSharedContent(new SharedContent.Location(
+                                    share.lat(), share.lon(), null));
                             if (binding != null) {
                                 anchoredSnackbar(binding.getRoot(),
                                         R.string.live_location_started, Snackbar.LENGTH_LONG)
