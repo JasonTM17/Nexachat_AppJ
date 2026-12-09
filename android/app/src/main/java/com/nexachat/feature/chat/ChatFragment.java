@@ -132,6 +132,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         ForwardPickerSheet.Host,
         AttachmentPickerSheet.Host,
         SharedContentSheet.Host,
+        com.nexachat.feature.chat.map.LocationPickerDialog.Host,
         ReportSheetFragment.Host {
     @Inject ForegroundConversationTracker foregroundConversationTracker;
     @Inject com.nexachat.feature.chat.live.LiveLocationSender liveLocationSender;
@@ -3272,9 +3273,29 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
     }
     @Override public void onPickLocation() {
-        if (ensureLocationPermission()) {
-            beginLocationFetch();
+        if (!ensureLocationPermission()) {
+            return;
         }
+        // A map beats a bare "use my current position": the user can send any spot.
+        if (isStateSaved() || getChildFragmentManager()
+                .findFragmentByTag(com.nexachat.feature.chat.map.LocationPickerDialog.TAG) != null) {
+            beginLocationFetch();
+            return;
+        }
+        com.nexachat.feature.chat.map.LocationPickerDialog.newInstance(state.isE2eeEnabled())
+                .show(getChildFragmentManager(),
+                        com.nexachat.feature.chat.map.LocationPickerDialog.TAG);
+    }
+
+    /** The picker chose a spot; the existing confirmation sheet owns the send. */
+    @Override public void onPlacePicked(
+            double latitude, double longitude, @Nullable String label) {
+        if (isStateSaved() || binding == null || getChildFragmentManager()
+                .findFragmentByTag(SharedContentSheet.TAG) != null) {
+            return;
+        }
+        SharedContentSheet.forLocation(latitude, longitude, label)
+                .show(getChildFragmentManager(), SharedContentSheet.TAG);
     }
     @Override public void onPickContact() {
         // ACTION_PICK on the phone row needs no contacts permission; the

@@ -38,4 +38,25 @@ public final class LocationPickerRulesTest {
         String longName = "a".repeat(120);
         assertEquals(80, LocationPickerRules.labelForPlace(longName, null).length());
     }
+
+    @Test
+    public void searchWaitsForAQueryTheGeocoderCanAnswer() {
+        assertFalse(LocationPickerRules.shouldSearch(null));
+        assertFalse(LocationPickerRules.shouldSearch(""));
+        assertFalse(LocationPickerRules.shouldSearch("  "));
+        assertFalse(LocationPickerRules.shouldSearch("da"));
+        assertTrue(LocationPickerRules.shouldSearch(" dal"));
+        assertTrue(LocationPickerRules.shouldSearch("Da Lat"));
+    }
+
+    @Test
+    public void onlyWorldBoundsCanBeCenteredOn() {
+        assertTrue(LocationPickerRules.isPlaceable(11.9404, 108.458));
+        assertTrue(LocationPickerRules.isPlaceable(90.0, 180.0));
+        assertTrue(LocationPickerRules.isPlaceable(-90.0, -180.0));
+        assertFalse(LocationPickerRules.isPlaceable(90.1, 108.458));
+        assertFalse(LocationPickerRules.isPlaceable(11.9404, 180.1));
+        assertFalse(LocationPickerRules.isPlaceable(Double.NaN, 108.458));
+        assertFalse(LocationPickerRules.isPlaceable(11.9404, Double.POSITIVE_INFINITY));
+    }
 }

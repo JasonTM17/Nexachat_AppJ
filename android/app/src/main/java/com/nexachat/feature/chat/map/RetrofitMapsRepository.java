@@ -72,7 +72,8 @@ public final class RetrofitMapsRepository implements MapsRepository {
         List<MapPlaceDto> usable = new ArrayList<>(results.size());
         for (MapPlaceDto place : results) {
             if (place != null && place.getLat() != null && place.getLon() != null
-                    && Double.isFinite(place.getLat()) && Double.isFinite(place.getLon())) {
+                    && com.nexachat.feature.chat.LocationPickerRules.isPlaceable(
+                            place.getLat(), place.getLon())) {
                 usable.add(place);
             }
         }

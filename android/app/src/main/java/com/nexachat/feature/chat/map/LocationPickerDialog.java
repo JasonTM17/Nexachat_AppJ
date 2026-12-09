@@ -1,0 +1,385 @@
+package com.nexachat.feature.chat.map;
+
+import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.view.inputmethod.EditorInfo;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.fragment.app.Fragment;
+import com.nexachat.R;
+import com.nexachat.core.network.ApiResult;
+import com.nexachat.databinding.DialogLocationPickerBinding;
+import com.nexachat.databinding.ItemPlaceResultBinding;
+import com.nexachat.feature.chat.CurrentLocationFetcher;
+import com.nexachat.feature.chat.LocationPickerRules;
+import com.nexachat.feature.chat.SharedContent;
+import com.nexachat.feature.ui.NexaBottomSheetFragment;
+import dagger.hilt.android.AndroidEntryPoint;
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import java.util.List;
+import java.util.Locale;
+import javax.inject.Inject;
+import org.osmdroid.api.IGeoPoint;
+import org.osmdroid.events.MapListener;
+import org.osmdroid.events.ScrollEvent;
+import org.osmdroid.events.ZoomEvent;
+import org.osmdroid.tileprovider.tilesource.TileSourceFactory;
+import org.osmdroid.util.GeoPoint;
+
+/**
+ * Full map picker: the pin is a fixed screen cursor, so the spot being sent is
+ * always the map center under it. Place search and reverse geocoding go through
+ * our own proxy and are never offered in an end-to-end encrypted conversation,
+ * because handing a live position to a third-party geocoder would leak exactly
+ * what that chat is meant to protect.
+ */
+@AndroidEntryPoint
+public final class LocationPickerDialog extends NexaBottomSheetFragment {
+
+    public static final String TAG = "location_picker";
+
+    private static final String ARG_E2EE = "e2ee";
+    private static final int WORLD_ZOOM = 2;
+    private static final int STREET_ZOOM = 16;
+    private static final int SEARCH_LIMIT = 5;
+
+    /** Receives the chosen spot; the host confirms and sends it. */
+    public interface Host {
+        void onPlacePicked(double latitude, double longitude, @Nullable String label);
+    }
+
+    @Inject
+    MapsRepository mapsRepository;
+
+    private final CompositeDisposable disposables = new CompositeDisposable();
+    private final Handler handler = new Handler(Looper.getMainLooper());
+    @Nullable private Runnable pendingAddress;
+    @Nullable private String resolvedAddress;
+    @Nullable private String chosenPlaceLabel;
+    private boolean endToEndEncrypted;
+    private boolean geocoderAvailable = true;
+    private boolean centeredOnUser;
+    private DialogLocationPickerBinding binding;
+
+    @NonNull
+    public static LocationPickerDialog newInstance(boolean endToEndEncrypted) {
+        Bundle args = new Bundle();
+        args.putBoolean(ARG_E2EE, endToEndEncrypted);
+        LocationPickerDialog dialog = new LocationPickerDialog();
+        dialog.setArguments(args);
+        return dialog;
+    }
+
+    @Nullable
+    @Override
+    public View onCreateView(
+            @NonNull LayoutInflater inflater,
+            @Nullable ViewGroup container,
+            @Nullable Bundle savedInstanceState) {
+        binding = DialogLocationPickerBinding.inflate(inflater, container, false);
+        return binding.getRoot();
+    }
+
+    @Override
+    public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
+        super.onViewCreated(view, savedInstanceState);
+        Bundle args = getArguments();
+        endToEndEncrypted = args != null && args.getBoolean(ARG_E2EE, false);
+        applySheetInsets(view);
+        binding.pickerMap.setTileSource(TileSourceFactory.MAPNIK);
+        binding.pickerMap.setMultiTouchControls(true);
+        binding.pickerMap.setClickable(true);
+        binding.pickerMap.getController().setZoom(WORLD_ZOOM);
+        binding.pickerMap.setMapListener(new MapListener() {
+            @Override
+            public boolean onScroll(ScrollEvent event) {
+                onMapMoved();
+                return true;
+            }
+
+            @Override
+            public boolean onZoom(ZoomEvent event) {
+                onMapMoved();
+                return true;
+            }
+        });
+        binding.pickerAddress.setText(R.string.picker_center_hint);
+        if (endToEndEncrypted) {
+            // Never reveal that a position is being looked up in an encrypted chat.
+            binding.pickerSearchLayout.setVisibility(View.GONE);
+            binding.pickerSearchButton.setVisibility(View.GONE);
+            geocoderAvailable = false;
+        }
+        binding.pickerSearchButton.setOnClickListener(ignored -> submitSearch());
+        binding.pickerSearchInput.setOnEditorActionListener((field, actionId, keyEvent) -> {
+            if (actionId == EditorInfo.IME_ACTION_SEARCH) {
+                submitSearch();
+                return true;
+            }
+            return false;
+        });
+        binding.pickerCurrentButton.setOnClickListener(ignored -> centerOnUser(true));
+        binding.pickerCancel.setOnClickListener(ignored -> dismiss());
+        binding.pickerShare.setOnClickListener(ignored -> sharePicked());
+        centerOnUser(false);
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (binding != null) {
+            binding.pickerMap.onResume();
+        }
+    }
+
+    @Override
+    public void onPause() {
+        if (binding != null) {
+            binding.pickerMap.onPause();
+        }
+        handler.removeCallbacksAndMessages(null);
+        pendingAddress = null;
+        super.onPause();
+    }
+
+    @Override
+    public void onDestroyView() {
+        disposables.clear();
+        if (binding != null) {
+            binding.pickerMap.onDetach();
+        }
+        binding = null;
+        super.onDestroyView();
+    }
+
+    private void onMapMoved() {
+        // A hand-moved map is no longer the place that was searched or resolved.
+        chosenPlaceLabel = null;
+        resolvedAddress = null;
+        if (binding == null) {
+            return;
+        }
+        binding.pickerAddress.setText(R.string.picker_center_hint);
+        queueAddress();
+    }
+
+    private void queueAddress() {
+        if (pendingAddress != null) {
+            handler.removeCallbacks(pendingAddress);
+        }
+        if (!LocationPickerRules.shouldOfferReverseAddress(endToEndEncrypted, geocoderAvailable)) {
+            return;
+        }
+        pendingAddress = this::loadAddress;
+        handler.postDelayed(pendingAddress, LocationPickerRules.SEARCH_DEBOUNCE_MS);
+    }
+
+    private void loadAddress() {
+        IGeoPoint center = centerPoint();
+        if (center == null || binding == null) {
+            return;
+        }
+        double latitude = LocationPickerRules.roundCoordinate(center.getLatitude());
+        double longitude = LocationPickerRules.roundCoordinate(center.getLongitude());
+        binding.pickerAddress.setText(R.string.picker_address_resolving);
+        disposables.add(mapsRepository.reverse(latitude, longitude)
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(result -> onAddressResult(result, latitude, longitude),
+                        ignored -> showCoordinate(latitude, longitude)));
+    }
+
+    private void onAddressResult(ApiResult<String> result, double latitude, double longitude) {
+        if (binding == null) {
+            return;
+        }
+        if (result instanceof ApiResult.Success<String> success) {
+            String address = success.getBody() == null ? "" : success.getBody().trim();
+            if (address.isEmpty()) {
+                binding.pickerAddress.setText(R.string.picker_address_unavailable);
+                showCoordinate(latitude, longitude);
+                return;
+            }
+            resolvedAddress = address;
+            binding.pickerAddress.setText(address);
+            return;
+        }
+        if (result instanceof ApiResult.HttpError<?> http && http.getStatus() == 404) {
+            // The server has the geocoder switched off: stop asking, keep the map.
+            geocoderAvailable = false;
+            binding.pickerSearchLayout.setVisibility(View.GONE);
+            binding.pickerSearchButton.setVisibility(View.GONE);
+        }
+        showCoordinate(latitude, longitude);
+    }
+
+    private void showCoordinate(double latitude, double longitude) {
+        if (binding == null) {
+            return;
+        }
+        binding.pickerAddress.setText(getString(R.string.shared_location_title) + " · "
+                + SharedContent.formatCoordinate(latitude) + ", "
+                + SharedContent.formatCoordinate(longitude));
+    }
+
+    private void submitSearch() {
+        if (binding == null) {
+            return;
+        }
+        CharSequence typed = binding.pickerSearchInput.getText();
+        String query = typed == null ? "" : typed.toString();
+        if (!LocationPickerRules.shouldSearch(query)) {
+            return;
+        }
+        binding.pickerResults.removeAllViews();
+        binding.pickerResults.setVisibility(View.VISIBLE);
+        disposables.add(mapsRepository.search(query.trim(), SEARCH_LIMIT)
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(this::renderSearchResult, ignored -> renderNoResults()));
+    }
+
+    private void renderSearchResult(ApiResult<List<MapPlaceDto>> result) {
+        if (binding == null) {
+            return;
+        }
+        if (result instanceof ApiResult.Success<List<MapPlaceDto>> success) {
+            renderResults(success.getBody());
+            return;
+        }
+        if (result instanceof ApiResult.HttpError<?> http && http.getStatus() == 404) {
+            geocoderAvailable = false;
+            binding.pickerSearchLayout.setVisibility(View.GONE);
+            binding.pickerSearchButton.setVisibility(View.GONE);
+        }
+        renderNoResults();
+    }
+
+    private void renderResults(List<MapPlaceDto> places) {
+        if (binding == null) {
+            return;
+        }
+        binding.pickerResults.removeAllViews();
+        if (places == null || places.isEmpty()) {
+            renderNoResults();
+            return;
+        }
+        LayoutInflater inflater = LayoutInflater.from(requireContext());
+        for (MapPlaceDto place : places) {
+            ItemPlaceResultBinding row = ItemPlaceResultBinding.inflate(
+                    inflater, binding.pickerResults, false);
+            String label = LocationPickerRules.labelForPlace(place.getName(), place.getDisplayName());
+            row.placeName.setText(label);
+            String address = place.getAddress() == null ? "" : place.getAddress();
+            if (address.isEmpty()) {
+                row.placeAddress.setVisibility(View.GONE);
+            } else {
+                row.placeAddress.setText(address);
+            }
+            row.getRoot().setOnClickListener(ignored -> choosePlace(place, label));
+            binding.pickerResults.addView(row.getRoot());
+        }
+    }
+
+    private void renderNoResults() {
+        if (binding == null) {
+            return;
+        }
+        binding.pickerResults.removeAllViews();
+        ItemPlaceResultBinding row = ItemPlaceResultBinding.inflate(
+                LayoutInflater.from(requireContext()), binding.pickerResults, false);
+        row.placeName.setText(R.string.picker_search_empty);
+        row.placeAddress.setVisibility(View.GONE);
+        row.getRoot().setClickable(false);
+        binding.pickerResults.addView(row.getRoot());
+        binding.pickerResults.setVisibility(View.VISIBLE);
+    }
+
+    private void choosePlace(MapPlaceDto place, @Nullable String label) {
+        if (binding == null || place.getLat() == null || place.getLon() == null) {
+            return;
+        }
+        binding.pickerResults.setVisibility(View.GONE);
+        chosenPlaceLabel = label;
+        resolvedAddress = place.getAddress() == null || place.getAddress().isBlank()
+                ? label : place.getAddress();
+        binding.pickerAddress.setText(resolvedAddress);
+        centerOn(place.getLat(), place.getLon(), STREET_ZOOM);
+    }
+
+    /** Centers the map and keeps the pin cursor over the same spot. */
+    private void centerOn(double latitude, double longitude, int zoom) {
+        if (binding == null) {
+            return;
+        }
+        binding.pickerMap.getController().setZoom(zoom);
+        binding.pickerMap.getController().setCenter(new GeoPoint(latitude, longitude));
+        centeredOnUser = true;
+        queueAddress();
+    }
+
+    private void centerOnUser(boolean announceFailure) {
+        if (!isAdded()) {
+            return;
+        }
+        CurrentLocationFetcher.fetch(requireContext(), (location, status) -> {
+            if (binding == null || !isAdded()) {
+                return;
+            }
+            if (status == CurrentLocationFetcher.Status.OK && location != null) {
+                centerOn(location.getLatitude(), location.getLongitude(), STREET_ZOOM);
+                return;
+            }
+            if (status == CurrentLocationFetcher.Status.DISABLED && !centeredOnUser) {
+                binding.pickerAddress.setText(R.string.location_disabled);
+                return;
+            }
+            if (announceFailure) {
+                binding.pickerAddress.setText(R.string.picker_location_unavailable);
+            }
+        });
+    }
+
+    @Nullable
+    private IGeoPoint centerPoint() {
+        if (binding == null
+                || binding.pickerMap.getWidth() == 0
+                || binding.pickerMap.getHeight() == 0) {
+            return null;
+        }
+        try {
+            return binding.pickerMap.getProjection().fromPixels(
+                    binding.pickerMap.getWidth() / 2, binding.pickerMap.getHeight() / 2);
+        } catch (RuntimeException notMeasured) {
+            return null;
+        }
+    }
+
+    private void sharePicked() {
+        IGeoPoint center = centerPoint();
+        if (center == null || binding == null) {
+            binding.pickerAddress.setText(R.string.picker_center_hint);
+            return;
+        }
+        double latitude = LocationPickerRules.roundCoordinate(center.getLatitude());
+        double longitude = LocationPickerRules.roundCoordinate(center.getLongitude());
+        String label = chosenPlaceLabel != null ? chosenPlaceLabel : resolvedAddress;
+        dismiss();
+        Host host = host();
+        if (host != null) {
+            host.onPlacePicked(latitude, longitude, label);
+        }
+    }
+
+    @Nullable
+    private Host host() {
+        Fragment parent = getParentFragment();
+        if (parent instanceof Host) {
+            return (Host) parent;
+        }
+        return getActivity() instanceof Host ? (Host) getActivity() : null;
+    }
+}

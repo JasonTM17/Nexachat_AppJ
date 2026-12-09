@@ -26,6 +26,7 @@ public final class SharedContentSheet extends NexaBottomSheetFragment {
     private static final String ARG_LON = "lon";
     private static final String ARG_NAME = "name";
     private static final String ARG_PHONE = "phone";
+    private static final String ARG_LABEL = "label";
     private static final int KIND_LOCATION = 1;
     private static final int KIND_CONTACT = 2;
 
@@ -40,10 +41,20 @@ public final class SharedContentSheet extends NexaBottomSheetFragment {
 
     @NonNull
     public static SharedContentSheet forLocation(double latitude, double longitude) {
+        return forLocation(latitude, longitude, null);
+    }
+
+    /** Same confirmation step, with the label the map picker already resolved. */
+    @NonNull
+    public static SharedContentSheet forLocation(
+            double latitude, double longitude, @Nullable String presetLabel) {
         Bundle args = new Bundle();
         args.putInt(ARG_KIND, KIND_LOCATION);
         args.putDouble(ARG_LAT, latitude);
         args.putDouble(ARG_LON, longitude);
+        if (presetLabel != null && !presetLabel.isBlank()) {
+            args.putString(ARG_LABEL, presetLabel);
+        }
         SharedContentSheet sheet = new SharedContentSheet();
         sheet.setArguments(args);
         return sheet;
@@ -105,6 +116,11 @@ public final class SharedContentSheet extends NexaBottomSheetFragment {
                 SharedContent.formatCoordinate(latitude)
                         + ", "
                         + SharedContent.formatCoordinate(longitude));
+        String preset = SharedContent.sanitizeText(args.getString(ARG_LABEL, ""));
+        if (!preset.isEmpty()) {
+            binding.sharedLabelInput.setText(preset);
+            binding.sharedLabelInput.setSelection(binding.sharedLabelInput.getText().length());
+        }
         binding.sharedSend.setOnClickListener(v -> {
             CharSequence label = binding.sharedLabelInput.getText();
             String clean = SharedContent.sanitizeText(
