@@ -55,6 +55,12 @@
 -keep class com.nexachat.feature.poll.PollChangesDto$ChangeDto { *; }
 -keep class com.nexachat.feature.poll.CreatePollRequest { *; }
 -keep class com.nexachat.feature.poll.VoteRequest { *; }
+# Ephemeral live-location wire beans: Moshi binds these by field name.
+-keep class com.nexachat.feature.chat.live.LiveLocationDto { *; }
+-keep class com.nexachat.feature.chat.live.LiveLocationStartRequest { *; }
+-keep class com.nexachat.feature.chat.live.LiveLocationUpdateRequest { *; }
+-keep class com.nexachat.feature.chat.live.LiveLocationStopDto { *; }
+-keep class com.nexachat.feature.chat.live.LiveLocationStopRequest { *; }
 -keep class com.nexachat.feature.label.LabelDto { *; }
 -keep class com.nexachat.feature.label.LabelWriteRequest { *; }
 -keep class com.nexachat.feature.invite.InviteLinkRequest { *; }

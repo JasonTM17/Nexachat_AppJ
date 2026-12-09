@@ -281,6 +281,27 @@
     <string name="location_unavailable">Couldn\'t determine your location</string>
     <string name="location_fetching">Getting your location…</string>
     <string name="location_disabled">Turn on location to share it</string>
+    <!-- Ephemeral live location: the sharer's own session, in-memory only. -->
+    <string name="live_location_channel">Live location</string>
+    <string name="live_location_channel_description">Shown while you are sharing your live position</string>
+    <string name="live_location_notification_title">Sharing your live location</string>
+    <string name="live_location_notification_text">Ends in %1$s</string>
+    <string name="live_location_notification_stop">Stop sharing</string>
+    <string name="live_location_notification_public_text">Ongoing notification</string>
+    <string name="live_location_share_title">Share live location</string>
+    <string name="live_location_duration_label">Share for</string>
+    <string name="live_location_duration_15m">15 min</string>
+    <string name="live_location_duration_1h">1 hour</string>
+    <string name="live_location_duration_8h">8 hours</string>
+    <string name="live_location_started">You are sharing your live location</string>
+    <string name="live_location_start_failed">Couldn\'t start live location sharing</string>
+    <string name="live_location_unavailable">Live location isn\'t available right now</string>
+    <string name="live_location_rate_limited">Too many attempts. Try again in a few minutes.</string>
+    <string name="live_location_blocked">You can\'t share a live location with this person</string>
+    <string name="live_location_stop_action">Stop</string>
+    <string name="cd_live_location_stop">Stop sharing your live location</string>
+    <string name="live_location_self_banner">Sharing your live location · %1$s left</string>
+    <string name="live_location_peer_banner">Someone is sharing a live location · %1$s left</string>
     <string name="contact_pick_error">Couldn\'t read that contact</string>
     <string name="contact_invalid_phone">This contact has no valid phone number</string>
     <string name="media_attachment">Attachment</string>

@@ -4,6 +4,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.network.dto.ReactionSummaryDto;
+import com.nexachat.core.network.stomp.dto.LiveLocationFrameDto;
 import java.util.List;
 
 /** Typed realtime events decoded from the STOMP envelope. */
@@ -18,6 +19,7 @@ public sealed interface ChatEvent
                 ChatEvent.ConversationUpdated,
                 ChatEvent.ReactionUpdated,
                 ChatEvent.PinUpdated,
+                ChatEvent.LocationLiveUpdated,
                 ChatEvent.ScheduledMessageUpdated,
                 ChatEvent.SendRejected,
                 ChatEvent.Unknown {
@@ -368,6 +370,27 @@ public sealed interface ChatEvent
         @Nullable
         public String getConversationId() {
             return conversationId;
+        }
+    }
+
+    /**
+     * A peer's ephemeral live position. Nothing is persisted: the absolute
+     * expiry in the frame lets the UI retire the marker on its own clock, which
+     * is what makes a server restart harmless.
+     */
+    record LocationLiveUpdated(
+            @Nullable LiveLocationFrameDto frame,
+            @Nullable String conversationId,
+            @Nullable String serverTs) implements ChatEvent {
+
+        @Nullable
+        public LiveLocationFrameDto getFrame() {
+            return frame;
+        }
+
+        @Nullable
+        public String getServerTs() {
+            return serverTs;
         }
     }
 
