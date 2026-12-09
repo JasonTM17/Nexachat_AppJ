@@ -187,13 +187,14 @@ public final class RetrofitFeedRepositoryTest {
     }
 
     @Test public void getSocialConfigMapsFlags() {
-        Call<FeedSocialConfigDto> call = success(new FeedSocialConfigDto(true, false));
+        Call<FeedSocialConfigDto> call = success(new FeedSocialConfigDto(true, false, true));
         when(api.getSocialConfig()).thenReturn(call);
 
         FeedRepository.SocialConfig config = repository.getSocialConfig().blockingGet();
 
         assertTrue(config.webEnabled());
         assertFalse(config.videoUploadsEnabled());
+        assertTrue(config.mapsEnabled());
     }
 
     @Test public void uploadVideoValidatesMp4HeaderAndUploads() throws Exception {

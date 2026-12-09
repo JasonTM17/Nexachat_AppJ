@@ -299,6 +299,17 @@
     <string name="cd_live_location_stop">Dừng chia sẻ vị trí trực tiếp của bạn</string>
     <string name="live_location_self_banner">Đang chia sẻ vị trí trực tiếp · còn %1$s</string>
     <string name="live_location_peer_banner">Có người đang chia sẻ vị trí trực tiếp · còn %1$s</string>
+    <!-- Chọn vị trí: ghim đứng yên giữa màn hình, người dùng di chuyển bản đồ. -->
+    <string name="picker_title">Chọn vị trí</string>
+    <string name="picker_search_hint">Địa điểm, đường phố, thành phố</string>
+    <string name="picker_use_current">Vị trí của tôi</string>
+    <string name="picker_share">Gửi vị trí này</string>
+    <string name="picker_address_resolving">Đang tìm địa chỉ…</string>
+    <string name="picker_address_unavailable">Không có địa chỉ cho vị trí này</string>
+    <string name="picker_center_hint">Di chuyển bản đồ để đặt ghim</string>
+    <string name="picker_search_empty">Không tìm thấy địa điểm nào</string>
+    <string name="picker_location_unavailable">Không xác định được vị trí của bạn. Hãy di chuyển bản đồ.</string>
+    <string name="cd_picker_pin">Ghim đánh dấu vị trí bạn sẽ gửi</string>
     <string name="contact_pick_error">Không đọc được liên hệ đó</string>
     <string name="contact_invalid_phone">Liên hệ này không có số điện thoại hợp lệ</string>
     <string name="media_attachment">Đính kèm</string>

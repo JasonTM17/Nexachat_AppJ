@@ -11,8 +11,21 @@ public final class LocationPickerRules {
     /** Debounce before firing a place search as the user types. */
     public static final long SEARCH_DEBOUNCE_MS = 300L;
     private static final double COORD_SCALE = 1_000_000.0d;
+    /** One or two characters return noise from a geocoder, not places. */
+    private static final int MIN_SEARCH_LENGTH = 3;
 
     private LocationPickerRules() {
+    }
+
+    /** True once a typed query is long enough to be worth sending upstream. */
+    public static boolean shouldSearch(String query) {
+        return query != null && query.trim().length() >= MIN_SEARCH_LENGTH;
+    }
+
+    /** A point outside the world bounds cannot be centered on or sent. */
+    public static boolean isPlaceable(double lat, double lon) {
+        return Double.isFinite(lat) && Double.isFinite(lon)
+                && Math.abs(lat) <= 90.0 && Math.abs(lon) <= 180.0;
     }
 
     /**

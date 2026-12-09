@@ -209,7 +209,8 @@ public final class RetrofitFeedRepository implements FeedRepository {
     @Override
     public Single<SocialConfig> getSocialConfig() {
         return operationTracker.track(requiredBody(api.getSocialConfig()).map(dto ->
-                new SocialConfig(dto.isWebEnabled(), dto.isVideoUploadsEnabled())));
+                new SocialConfig(dto.isWebEnabled(), dto.isVideoUploadsEnabled(),
+                        dto.isMapsEnabled())));
     }
 
     private PreparedImage prepare(@NonNull Uri uri) throws IOException {

@@ -302,6 +302,17 @@
     <string name="cd_live_location_stop">Stop sharing your live location</string>
     <string name="live_location_self_banner">Sharing your live location · %1$s left</string>
     <string name="live_location_peer_banner">Someone is sharing a live location · %1$s left</string>
+    <!-- Map picker: the pin is a fixed cursor, so the copy talks about the map. -->
+    <string name="picker_title">Choose a spot</string>
+    <string name="picker_search_hint">Place, street, city</string>
+    <string name="picker_use_current">My location</string>
+    <string name="picker_share">Send this spot</string>
+    <string name="picker_address_resolving">Finding the address…</string>
+    <string name="picker_address_unavailable">No address for this spot</string>
+    <string name="picker_center_hint">Move the map to place the pin</string>
+    <string name="picker_search_empty">No places found</string>
+    <string name="picker_location_unavailable">Couldn\'t find your location. Move the map instead.</string>
+    <string name="cd_picker_pin">Pin marking the spot you are sending</string>
     <string name="contact_pick_error">Couldn\'t read that contact</string>
     <string name="contact_invalid_phone">This contact has no valid phone number</string>
     <string name="media_attachment">Attachment</string>

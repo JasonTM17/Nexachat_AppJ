@@ -555,6 +555,9 @@ dependencies {
     implementation(libs.rxjava)
     implementation(libs.rxandroid)
 
+    // Map surface — osmdroid renders the OSM tiles our proxy serves
+    implementation(libs.osmdroid.android)
+
     // Image loading (avatars, media messages)
     implementation(libs.glide)
     annotationProcessor(libs.glide.compiler)
