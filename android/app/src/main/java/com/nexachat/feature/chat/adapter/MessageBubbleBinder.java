@@ -847,6 +847,14 @@ public final class MessageBubbleBinder {
             image.setImageDrawable(null);
         }
         View locationCard = root.findViewById(R.id.sharedLocationCard);
+        if (locationCard != null) {
+            ImageView locationThumb = locationCard.findViewById(R.id.sharedLocationThumb);
+            if (locationThumb != null) {
+                locationThumb.setTag(null);
+                locationThumb.setImageDrawable(null);
+                locationThumb.setVisibility(View.GONE);
+            }
+        }
         View contactCard = root.findViewById(R.id.sharedContactCard);
         hideAll(body, image, play, fileName, systemLabel, locationCard, contactCard);
         if (VoiceBubbleBinder.bindIfVoice(
@@ -1049,12 +1057,27 @@ public final class MessageBubbleBinder {
         coords.setText(SharedContent.coordinates(location));
         coords.setTextColor(palette[2]);
         card.setContentDescription(titleText + ", " + SharedContent.coordinates(location));
+        ImageView thumb = card.findViewById(R.id.sharedLocationThumb);
+        if (thumb != null) {
+            String messageKey = message.getId() != null
+                    ? message.getId()
+                    : (message.getClientMessageId() != null
+                            ? message.getClientMessageId()
+                            : String.valueOf(System.identityHashCode(message)));
+            com.nexachat.feature.chat.map.LocationThumbnailLoader.bind(
+                    thumb,
+                    location.getLatitude(),
+                    location.getLongitude(),
+                    messageKey + "|" + location.getLatitude() + "," + location.getLongitude());
+        }
         View open = card.findViewById(R.id.sharedLocationOpen);
-        open.setOnClickListener(v -> {
+        View.OnClickListener openListener = v -> {
             if (actionListener != null) {
                 actionListener.onOpenMap(location);
             }
-        });
+        };
+        card.setOnClickListener(openListener);
+        open.setOnClickListener(openListener);
     }
 
     private void bindSharedContactCard(

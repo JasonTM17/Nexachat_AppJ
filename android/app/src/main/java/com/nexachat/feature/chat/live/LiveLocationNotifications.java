@@ -123,10 +123,15 @@ public final class LiveLocationNotifications {
     }
 
     @NonNull
-    private static PendingIntent stopIntent(@NonNull Context context) {
+    static Intent stopServiceIntent(@NonNull Context context) {
+        return new Intent(context, LiveLocationShareService.class)
+                .setAction(LiveLocationShareService.ACTION_STOP);
+    }
+
+    @NonNull
+    static PendingIntent stopIntent(@NonNull Context context) {
         return PendingIntent.getService(context, NOTIFICATION_ID + 1,
-                new Intent(context, LiveLocationShareService.class)
-                        .setAction(LiveLocationShareService.ACTION_STOP),
+                stopServiceIntent(context),
                 pendingIntentFlags());
     }
 
