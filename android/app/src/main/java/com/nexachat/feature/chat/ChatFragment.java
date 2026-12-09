@@ -134,6 +134,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         SharedContentSheet.Host,
         ReportSheetFragment.Host {
     @Inject ForegroundConversationTracker foregroundConversationTracker;
+    @Inject com.nexachat.feature.chat.live.LiveLocationSender liveLocationSender;
     @Inject ContactsRepository contactsRepository;
     @Inject ConversationRepository conversationRepository;
     private static final String PREFS_VOICE_PERMISSION = "chat_voice_permission";
@@ -3293,6 +3294,59 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
     @Override public void onShareContactConfirmed(@NonNull String name, @NonNull String phone) {
         viewModel.sendSharedContent(new SharedContent.Contact(name, phone));
+    }
+
+    /**
+     * Opens an ephemeral live session for the fix the sheet already confirmed and
+     * hands it to the foreground service once the server accepts it. The watch
+     * disposes itself on the first terminal state, which every start reaches.
+     */
+    @Override public void onShareLiveLocationRequested(
+            double latitude, double longitude, long durationSeconds) {
+        if (conversationId.isEmpty()) {
+            return;
+        }
+        liveLocationSender.startSharing(conversationId, durationSeconds, latitude, longitude);
+        final io.reactivex.rxjava3.disposables.Disposable[] watch =
+                new io.reactivex.rxjava3.disposables.Disposable[1];
+        watch[0] = liveLocationSender.shares()
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(share -> {
+                    if (share.isSharing()) {
+                        if (isAdded()) {
+                            com.nexachat.feature.chat.live.LiveLocationShareService
+                                    .start(requireContext());
+                            if (binding != null) {
+                                anchoredSnackbar(binding.getRoot(),
+                                        R.string.live_location_started, Snackbar.LENGTH_LONG)
+                                        .show();
+                            }
+                        }
+                        watch[0].dispose();
+                        return;
+                    }
+                    if (share.phase()
+                            == com.nexachat.feature.chat.live.LiveLocationSender.Phase.IDLE
+                            && share.failure() != null) {
+                        if (isAdded() && binding != null) {
+                            anchoredSnackbar(binding.getRoot(),
+                                    liveFailureMessage(share.failure()), Snackbar.LENGTH_LONG)
+                                    .show();
+                        }
+                        watch[0].dispose();
+                    }
+                }, ignored -> { });
+    }
+
+    /** One message per refusal class the server distinguishes on the wire. */
+    private static int liveFailureMessage(@NonNull String failure) {
+        return switch (failure) {
+            case "RATE_LIMITED" -> R.string.live_location_rate_limited;
+            case "BLOCKED" -> R.string.live_location_blocked;
+            case com.nexachat.feature.chat.live.LiveLocationSender.FAILURE_NETWORK ->
+                    R.string.live_location_start_failed;
+            default -> R.string.live_location_unavailable;
+        };
     }
     @Override public void onOpenMap(@NonNull SharedContent.Location location) {
         if (isAdded()) {

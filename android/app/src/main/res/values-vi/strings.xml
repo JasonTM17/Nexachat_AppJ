@@ -285,6 +285,16 @@
     <string name="live_location_notification_text">Kết thúc sau %1$s</string>
     <string name="live_location_notification_stop">Dừng chia sẻ</string>
     <string name="live_location_notification_public_text">Thông báo đang chạy</string>
+    <string name="live_location_share_title">Chia sẻ vị trí trực tiếp</string>
+    <string name="live_location_duration_label">Chia sẻ trong</string>
+    <string name="live_location_duration_15m">15 phút</string>
+    <string name="live_location_duration_1h">1 giờ</string>
+    <string name="live_location_duration_8h">8 giờ</string>
+    <string name="live_location_started">Bạn đang chia sẻ vị trí trực tiếp</string>
+    <string name="live_location_start_failed">Không thể bắt đầu chia sẻ vị trí trực tiếp</string>
+    <string name="live_location_unavailable">Hiện chưa thể chia sẻ vị trí trực tiếp</string>
+    <string name="live_location_rate_limited">Quá nhiều lần thử. Hãy thử lại sau ít phút.</string>
+    <string name="live_location_blocked">Bạn không thể chia sẻ vị trí trực tiếp với người này</string>
     <string name="contact_pick_error">Không đọc được liên hệ đó</string>
     <string name="contact_invalid_phone">Liên hệ này không có số điện thoại hợp lệ</string>
     <string name="media_attachment">Đính kèm</string>

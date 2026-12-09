@@ -9,6 +9,7 @@ import androidx.annotation.Nullable;
 import androidx.fragment.app.Fragment;
 import com.nexachat.R;
 import com.nexachat.databinding.SheetSharedContentBinding;
+import com.nexachat.feature.chat.live.LiveLocationRules;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 
 /**
@@ -32,6 +33,9 @@ public final class SharedContentSheet extends NexaBottomSheetFragment {
     public interface Host {
         void onShareLocationConfirmed(double latitude, double longitude, @Nullable String label);
         void onShareContactConfirmed(@NonNull String name, @NonNull String phone);
+
+        /** Starts an ephemeral live session for the same fix; the host owns it. */
+        void onShareLiveLocationRequested(double latitude, double longitude, long durationSeconds);
     }
 
     @NonNull
@@ -111,6 +115,27 @@ public final class SharedContentSheet extends NexaBottomSheetFragment {
                 host.onShareLocationConfirmed(latitude, longitude, clean.isEmpty() ? null : clean);
             }
         });
+        binding.sharedLiveLayout.setVisibility(View.VISIBLE);
+        binding.sharedLiveDurations.check(R.id.sharedLiveDuration15);
+        binding.sharedSendLive.setOnClickListener(v -> {
+            long durationSeconds = durationFor(binding.sharedLiveDurations.getCheckedButtonId());
+            dismiss();
+            Host host = host();
+            if (host != null) {
+                host.onShareLiveLocationRequested(latitude, longitude, durationSeconds);
+            }
+        });
+    }
+
+    /** The three durations the server allow-lists; anything else falls back to the shortest. */
+    private static long durationFor(int checkedButtonId) {
+        if (checkedButtonId == R.id.sharedLiveDuration60) {
+            return LiveLocationRules.ALLOWED_DURATIONS_SECONDS[1];
+        }
+        if (checkedButtonId == R.id.sharedLiveDuration480) {
+            return LiveLocationRules.ALLOWED_DURATIONS_SECONDS[2];
+        }
+        return LiveLocationRules.DEFAULT_DURATION_SECONDS;
     }
 
     private void bindContact(@NonNull Bundle args) {
