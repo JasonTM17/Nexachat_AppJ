@@ -135,6 +135,19 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintBottom_toTopOf="@id/composerBar" />
 
+    <!-- Zalo-style sticker panel: pack strip + 4-column grid, shown between the
+         message list and the composer. It hangs off the reply banner, which is
+         gone by default and collapses to a point at the composer top, so the
+         panel sits directly above the composer until a reply banner appears. -->
+    <com.nexachat.feature.chat.sticker.StickerPickerView
+        android:id="@+id/stickerPanel"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/replyEditBanner"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent" />
+
     <com.nexachat.feature.summary.UnreadBannerView android:id="@+id/unreadBanner" android:layout_width="0dp" android:layout_height="wrap_content" android:visibility="gone" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent" app:layout_constraintTop_toBottomOf="@id/pinnedBanner" />
 
     <LinearLayout

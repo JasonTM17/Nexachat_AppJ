@@ -15,6 +15,7 @@ import android.text.style.StyleSpan;
 import android.text.style.UnderlineSpan;
 import android.text.TextUtils;
 import android.view.View;
+import android.view.ViewGroup;
 import android.view.ViewStub;
 import android.widget.ImageButton;
 import android.widget.ImageView;
@@ -44,6 +45,8 @@ import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarColors;
 import com.nexachat.feature.chat.SharedContent;
 import com.nexachat.feature.chat.SharedContentUi;
+import com.nexachat.feature.chat.sticker.StickerCatalog;
+import com.nexachat.feature.chat.sticker.StickerPack;
 import com.nexachat.feature.chat.system.SystemEventFormatter;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.media.AttachmentBlurHashRegistry;
@@ -456,6 +459,7 @@ public final class MessageBubbleBinder {
         for (@IdRes int id : new int[] {
                 R.id.messageBody, R.id.fileName, R.id.systemLabel,
                 R.id.sharedLocationTitle, R.id.sharedContactName,
+                R.id.stickerImage,
                 R.id.messageImage, R.id.playButton, R.id.voicePlayButton}) {
             View view = root.findViewById(id);
             if (view == null || view.getVisibility() != View.VISIBLE) {
@@ -856,7 +860,13 @@ public final class MessageBubbleBinder {
             }
         }
         View contactCard = root.findViewById(R.id.sharedContactCard);
-        hideAll(body, image, play, fileName, systemLabel, locationCard, contactCard);
+        View stickerView = root.findViewById(R.id.stickerImage);
+        if (stickerView instanceof ImageView stickerImage) {
+            Glide.with(stickerImage).clear(stickerImage);
+            stickerImage.setTag(null);
+            stickerImage.setImageDrawable(null);
+        }
+        hideAll(body, image, play, fileName, systemLabel, locationCard, contactCard, stickerView);
         if (VoiceBubbleBinder.bindIfVoice(
                 root, message, voiceLifecycleOwner, voiceStoreOwner)) return;
 
@@ -1000,6 +1010,20 @@ public final class MessageBubbleBinder {
                     bindSharedContactCard(root, card, contact, message);
                     return;
                 }
+            } else if (shared instanceof SharedContent.Sticker sticker) {
+                if (StickerCatalog.isKnown(sticker.getPackId(), sticker.getStickerId())) {
+                    View inflated = stickerView != null ? stickerView : inflateStub(root, R.id.sharedStickerStub);
+                    if (inflated != null) {
+                        body.setVisibility(View.GONE);
+                        bindSticker(root, body, inflated, sticker);
+                        return;
+                    }
+                } else {
+                    // Well-formed token but not in the bundled catalog: show the
+                    // human fallback, never the raw wire token.
+                    showStickerFallback(root, body, root.findViewById(R.id.stickerImage));
+                    return;
+                }
             }
             if (raw != null && raw.startsWith("CALL|")) {
                 body.setText(SystemEventFormatter.format(
@@ -1118,6 +1142,86 @@ public final class MessageBubbleBinder {
                 actionListener.onAddContact(contact);
             }
         });
+    }
+
+    /**
+     * Sticker messages render borderless: a 160dp square with the bubble frame
+     * and padding removed, so the meta row (timestamp, delivery) sits below the
+     * image instead of overlapping it. Reply quote, reactions and seen receipts
+     * live outside the bubble and keep working. A missing asset degrades to the
+     * "[Sticker]" text fallback via the load listener.
+     */
+    private void bindSticker(
+            @NonNull View root,
+            @NonNull TextView body,
+            @NonNull View stickerView,
+            @NonNull SharedContent.Sticker sticker) {
+        ImageView image = stickerView instanceof ImageView imageView
+                ? imageView
+                : stickerView.findViewById(R.id.stickerImage);
+        if (image == null) {
+            showStickerFallback(root, body, stickerView);
+            return;
+        }
+        stickerView.setVisibility(View.VISIBLE);
+        int size = Math.round(160f * image.getResources().getDisplayMetrics().density);
+        image.setLayoutParams(new ViewGroup.LayoutParams(size, size));
+        View bubble = root.findViewById(R.id.bubbleContainer);
+        if (bubble != null) {
+            bubble.setBackground(null);
+            bubble.setBackgroundTintList(null);
+            bubble.setPadding(0, 0, 0, 0);
+        }
+        android.content.Context context = root.getContext();
+        StickerPack pack = StickerCatalog.findPack(sticker.getPackId());
+        String packName = pack != null
+                ? context.getString(pack.getNameRes())
+                : sticker.getPackId();
+        image.setContentDescription(
+                context.getString(R.string.sticker_content_description, packName));
+        String assetPath = StickerCatalog.stickerAssetPath(sticker.getPackId(), sticker.getStickerId());
+        image.setTag(assetPath);
+        image.setImageDrawable(null);
+        Glide.with(image)
+                .load(assetPath)
+                .listener(new RequestListener<>() {
+                    @Override
+                    public boolean onLoadFailed(
+                            @Nullable GlideException exception,
+                            Object model,
+                            @NonNull Target<Drawable> requestTarget,
+                            boolean isFirstResource) {
+                        if (!assetPath.equals(image.getTag())) {
+                            return false; // a newer bind owns this view now
+                        }
+                        showStickerFallback(root, body, stickerView);
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onResourceReady(
+                            @NonNull Drawable resource,
+                            Object model,
+                            @NonNull Target<Drawable> requestTarget,
+                            @NonNull DataSource dataSource,
+                            boolean isFirstResource) {
+                        return !assetPath.equals(image.getTag());
+                    }
+                })
+                .into(image);
+    }
+
+    /** Hides the sticker image and shows the localized "[Sticker]" text instead. */
+    private static void showStickerFallback(
+            @NonNull View root,
+            @NonNull TextView body,
+            @Nullable View stickerView) {
+        if (stickerView != null) {
+            stickerView.setVisibility(View.GONE);
+        }
+        body.setVisibility(View.VISIBLE);
+        body.setContentDescription(root.getContext().getString(R.string.sticker_fallback));
+        body.setText(R.string.sticker_fallback);
     }
 
     private void applyMentionHighlights(View root, ChatMessage message, boolean mentionedMe) {
@@ -1356,9 +1460,15 @@ public final class MessageBubbleBinder {
         ImageView star = metaInclude.findViewById(R.id.starIcon);
 
         boolean isMine = message.getMine();
+        // Sticker rows are borderless, so the meta row sits on the chat
+        // background — never on a bubble fill — and uses the neutral text role.
+        boolean stickerMessage = SharedContent.parse(message.getContent()) instanceof SharedContent.Sticker;
         int metaColor;
         if (mediaMeta) {
             metaColor = ContextCompat.getColor(root.getContext(), R.color.nexa_on_media_meta);
+        } else if (stickerMessage) {
+            metaColor = resolveThemeColor(root.getContext(),
+                    com.google.android.material.R.attr.colorOnSurfaceVariant);
         } else if (pulsing) {
             metaColor = resolveThemeColor(root.getContext(), com.google.android.material.R.attr.colorOnTertiaryContainer);
         } else if (MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs())) {
@@ -1374,6 +1484,7 @@ public final class MessageBubbleBinder {
         boolean tombstone = MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs());
         boolean quietOutgoingMeta = isMine
                 && !mediaMeta
+                && !stickerMessage
                 && message.getStatus() != DeliveryStatus.FAILED
                 && !tombstone;
         float metaLabelAlpha = quietOutgoingMeta ? 0.75f : 1.0f;

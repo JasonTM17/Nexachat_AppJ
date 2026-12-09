@@ -5,6 +5,7 @@ import android.annotation.SuppressLint;
 import android.app.Activity;
 import android.content.ClipData;
 import android.content.ClipboardManager;
+import android.content.Context;
 import android.content.Intent;
 import android.content.pm.PackageManager;
 import android.database.Cursor;
@@ -34,6 +35,7 @@ import android.view.ViewTreeObserver;
 import android.view.accessibility.AccessibilityManager;
 import android.view.accessibility.AccessibilityNodeInfo;
 import android.view.inputmethod.EditorInfo;
+import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
@@ -78,6 +80,7 @@ import com.nexachat.data.GroupMember;
 import com.nexachat.data.MessageJump;
 import com.nexachat.databinding.FragmentChatBinding;
 import com.nexachat.feature.auth.ApiErrorText;
+import com.nexachat.feature.chat.sticker.StickerCatalog;
 import com.nexachat.feature.chat.ui.MessageActionListener;
 import com.nexachat.feature.chat.voice.VoiceRecorder;
 import java.io.File;
@@ -330,6 +333,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         configureMentionPicker();
         configureToolbar();
         configureComposer();
+        configureStickerPanel();
         composerMentionDraft = viewModel.getMentionDraft();
         viewModel.getClipLinkToCopy().observe(getViewLifecycleOwner(), link -> {
             if (link == null) return;
@@ -619,6 +623,70 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             @Override public void afterTextChanged(Editable s) {}
         });
         configureVoiceRecording();
+    }
+
+    /**
+     * Zalo-style sticker panel above the composer: the sticker button toggles
+     * it, the IME and the panel are mutually exclusive (opening the panel
+     * closes the keyboard, focusing the input closes the panel), and picking
+     * a sticker sends it as shared content while the panel stays open for
+     * chained sending.
+     */
+    private void configureStickerPanel() {
+        binding.stickerPanel.setPacks(StickerCatalog.packs());
+        binding.stickerPanel.setOnStickerSelectedListener(sticker -> {
+            if (binding == null) {
+                return;
+            }
+            binding.stickerPanel.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
+            viewModel.sendSharedContent(sticker);
+        });
+        binding.composerBar.stickerButton.setOnClickListener(v -> toggleStickerPanel());
+        binding.composerBar.messageInput.setOnFocusChangeListener((v, hasFocus) -> {
+            if (hasFocus) {
+                hideStickerPanel();
+            }
+        });
+    }
+
+    private void toggleStickerPanel() {
+        if (binding == null) {
+            return;
+        }
+        if (binding.stickerPanel.getVisibility() == View.VISIBLE) {
+            hideStickerPanel();
+        } else {
+            showStickerPanel();
+        }
+    }
+
+    private void showStickerPanel() {
+        if (binding == null) {
+            return;
+        }
+        hideSoftKeyboard();
+        binding.stickerPanel.setVisibility(View.VISIBLE);
+        binding.composerBar.stickerButton.setSelected(true);
+    }
+
+    private void hideStickerPanel() {
+        if (binding == null) {
+            return;
+        }
+        binding.stickerPanel.setVisibility(View.GONE);
+        binding.composerBar.stickerButton.setSelected(false);
+    }
+
+    /** Closes the IME so the sticker panel owns the space above the composer. */
+    private void hideSoftKeyboard() {
+        if (binding == null) {
+            return;
+        }
+        InputMethodManager imm = (InputMethodManager) requireContext()
+                .getSystemService(Context.INPUT_METHOD_SERVICE);
+        if (imm != null) {
+            imm.hideSoftInputFromWindow(binding.composerBar.messageInput.getWindowToken(), 0);
+        }
     }
 
     /** Keeps the attach button's touch zone out of the system back gesture. */

@@ -9,7 +9,7 @@ import androidx.annotation.Nullable;
 import com.nexachat.R;
 
 /**
- * Localized presentation and outbound intents for shared location/contact
+ * Localized presentation and outbound intents for shared location/contact/sticker
  * payloads. Received content stays sanitized upstream in
  * {@link SharedContent}; this layer only turns it into human text and system
  * intents, never crashing when no handler exists.
@@ -40,6 +40,8 @@ public final class SharedContentUi {
             text = location.getLabel() != null
                     ? location.getLabel()
                     : context.getString(R.string.shared_location_title);
+        } else if (shared instanceof SharedContent.Sticker) {
+            text = context.getString(R.string.sticker_preview);
         } else {
             text = context.getString(R.string.shared_contact_preview,
                     ((SharedContent.Contact) shared).getDisplayName());

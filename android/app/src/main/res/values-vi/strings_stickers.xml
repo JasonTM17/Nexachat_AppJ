@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_sticker_button">Nhãn dán</string>
+    <string name="sticker_panel_cd">Bảng nhãn dán</string>
+    <string name="sticker_fallback">[Nhãn dán]</string>
+    <string name="sticker_preview">[Nhãn dán]</string>
+    <string name="sticker_content_description">Nhãn dán %1$s</string>
+    <string name="sticker_pack_tab_cd">Gói nhãn dán %1$s</string>
+    <string name="sticker_pack_name_gc_meo_may">Mèo May Mắn</string>
+    <string name="sticker_pack_name_gc_gau_bong">Gấu Bông</string>
+    <string name="sticker_pack_name_gc_cun_con">Cún Con</string>
+    <string name="sticker_pack_name_gc_tho_ngoc">Thỏ Ngọc</string>
+    <string name="sticker_pack_name_gc_vit_vang">Vịt Vàng</string>
+    <string name="sticker_pack_name_gc_capybara">Chuột Capybara</string>
+</resources>

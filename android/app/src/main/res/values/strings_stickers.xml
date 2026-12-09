@@ -1,0 +1,15 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <string name="cd_sticker_button">Stickers</string>
+    <string name="sticker_panel_cd">Sticker panel</string>
+    <string name="sticker_fallback">[Sticker]</string>
+    <string name="sticker_preview">[Sticker]</string>
+    <string name="sticker_content_description">Sticker %1$s</string>
+    <string name="sticker_pack_tab_cd">Sticker pack %1$s</string>
+    <string name="sticker_pack_name_gc_meo_may">Lucky Cloud Cat</string>
+    <string name="sticker_pack_name_gc_gau_bong">Teddy Bear</string>
+    <string name="sticker_pack_name_gc_cun_con">Little Puppy</string>
+    <string name="sticker_pack_name_gc_tho_ngoc">Silly Bunny</string>
+    <string name="sticker_pack_name_gc_vit_vang">Yellow Duckling</string>
+    <string name="sticker_pack_name_gc_capybara">Capybara</string>
+</resources>

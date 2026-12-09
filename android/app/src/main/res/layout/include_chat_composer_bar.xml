@@ -12,6 +12,16 @@
     android:paddingVertical="@dimen/space_xs">
 
     <ImageButton
+        android:id="@+id/stickerButton"
+        android:layout_width="@dimen/min_touch_target"
+        android:layout_height="@dimen/min_touch_target"
+        android:background="?attr/selectableItemBackground"
+        android:contentDescription="@string/cd_sticker_button"
+        android:padding="@dimen/list_item_padding_vertical"
+        android:src="@drawable/ic_sticker_24"
+        app:tint="?attr/colorOnSurfaceVariant" />
+
+    <ImageButton
         android:id="@+id/attachButton"
         android:layout_width="@dimen/min_touch_target"
         android:layout_height="@dimen/min_touch_target"
