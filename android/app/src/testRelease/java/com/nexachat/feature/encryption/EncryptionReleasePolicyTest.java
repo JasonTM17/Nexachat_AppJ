@@ -16,5 +16,7 @@ public final class EncryptionReleasePolicyTest {
     public void releaseBuildNeverAllowsV1Activation() {
         assertFalse("release must never compile experimental E2EE v1 activation on",
                 BuildConfig.E2EE_V1_ACTIVATION_ALLOWED);
+        assertFalse("release keeps encryption settings chrome hidden by policy",
+                BuildConfig.E2EE_SETTINGS_UI_ENABLED);
     }
 }

@@ -455,6 +455,8 @@
     <string name="voice_mic_rationale">Cần quyền micrô để ghi âm tin nhắn thoại.</string>
     <string name="voice_play">Phát tin nhắn thoại</string>
     <string name="voice_pause">Tạm dừng tin nhắn thoại</string>
+    <string name="voice_playback_speed">Tốc độ phát tin nhắn thoại</string>
+    <string name="voice_speed_default" translatable="false">1x</string>
     <string name="voice_loading">Đang tải tin nhắn thoại…</string>
     <string name="voice_status_playing">đang phát</string>
     <string name="voice_status_paused">đã tạm dừng</string>

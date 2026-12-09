@@ -64,7 +64,7 @@ public class NexaHostActivity extends AppCompatActivity {
                 EntryPointAccessors.fromApplication(
                                 getApplicationContext(), SettingsRepositoryEntryPoint.class)
                         .settingsRepository();
-        amoledDecisionMode = settingsRepository.getThemeMode().blockingFirst();
+        amoledDecisionMode = settingsRepository.currentThemeMode();
         amoledBlackApplied = ThemeMapper.shouldApplyAmoledBlack(
                 settingsRepository.isAmoledBlack(), amoledDecisionMode, isConfigurationNight());
         if (amoledBlackApplied) {

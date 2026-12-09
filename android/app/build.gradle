@@ -210,6 +210,7 @@ android {
         buildConfigField 'String', 'GOOGLE_WEB_CLIENT_ID', "\"${googleWebClientId}\""
         // Experimental E2EE v1 activation is off for every variant by default.
         buildConfigField 'boolean', 'E2EE_V1_ACTIVATION_ALLOWED', 'false'
+        buildConfigField 'boolean', 'E2EE_SETTINGS_UI_ENABLED', 'false'
         buildConfigField 'String', 'INVITE_LINK_HTTPS_HOST', '""'
         manifestPlaceholders = [inviteLinkHttpsHost: '']
         resValue 'string', 'invite_https_deep_link_pattern', nonReleaseInviteDeepLinkPattern

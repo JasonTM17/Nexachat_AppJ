@@ -139,6 +139,13 @@ public final class SettingsRepository implements AutoCloseable {
         return themeMode;
     }
 
+    /** Current cached value for pre-inflation decisions without blocking the UI thread. */
+    @NonNull
+    public ThemeMode currentThemeMode() {
+        ThemeMode value = mutableThemeMode.getValue();
+        return value == null ? ThemeMode.SYSTEM : value;
+    }
+
     @NonNull
     public Flowable<ChatColor> getChatColor() {
         return chatColor;

@@ -56,6 +56,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.appbar.MaterialToolbar;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
+import com.nexachat.BuildConfig;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
 import com.nexachat.call.core.CallMediaType;
@@ -1546,10 +1547,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         bindGroupInfoShortcut(state.isGroup(), peerTitle);
         renderSubtitle();
         boolean calls = ChatToolbarPolicy.callAvailable(state.isGroup());
-        boolean compactActions = ChatToolbarPolicy.compactToolbarActions(windowWidthDp());
         binding.callButton.setVisibility(calls ? View.VISIBLE : View.GONE);
-        binding.videoCallButton.setVisibility(
-                calls && !compactActions ? View.VISIBLE : View.GONE);
+        binding.videoCallButton.setVisibility(calls ? View.VISIBLE : View.GONE);
         binding.askButton.setVisibility(
                 ChatToolbarPolicy.askToolbarAvailable(state.isE2eeEnabled(), windowWidthDp())
                         ? View.VISIBLE
@@ -1598,7 +1597,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
      */
     private void applyE2eeChrome() {
         boolean e2ee = state.isE2eeEnabled();
-        binding.e2eeLock.setVisibility(e2ee ? View.VISIBLE : View.GONE);
+        binding.e2eeLock.setVisibility(
+                e2ee && BuildConfig.E2EE_SETTINGS_UI_ENABLED ? View.VISIBLE : View.GONE);
         binding.composerBar.messageInput.setHint(
                 e2ee ? R.string.chat_input_hint_encrypted : R.string.chat_input_hint);
         float alpha = e2ee ? 0.38f : 1f;
@@ -2314,10 +2314,6 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 System.currentTimeMillis());
         List<CharSequence> labels = new ArrayList<>();
         List<Integer> actions = new ArrayList<>();
-        if (!flags.group && ChatToolbarPolicy.compactToolbarActions(windowWidthDp())) {
-            labels.add(getString(R.string.cd_video_call));
-            actions.add(MENU_VIDEO_CALL);
-        }
         if (!flags.e2ee) {
             labels.add(getString(R.string.ask_action));
             actions.add(MENU_ASK);
@@ -2330,7 +2326,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             labels.add(getString(R.string.summary_overflow_action));
             actions.add(MENU_SUMMARY);
         }
-        if (!flags.group) {
+        if (!flags.group && BuildConfig.E2EE_SETTINGS_UI_ENABLED) {
             labels.add(getString(R.string.e2ee_menu_title));
             actions.add(MENU_ENCRYPTION);
         }
@@ -2633,7 +2629,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void openEncryption() {
-        if (conversationId.isBlank()) {
+        if (!BuildConfig.E2EE_SETTINGS_UI_ENABLED || conversationId.isBlank()) {
             return;
         }
         Bundle args = new Bundle();
@@ -3602,7 +3598,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
         /** On narrow phones the title needs the width occupied by the duplicate Ask shortcut. */
         static boolean askToolbarAvailable(boolean e2ee, int widthDp) {
-            return askAvailable(e2ee) && widthDp >= 360;
+            return askAvailable(e2ee) && !compactToolbarActions(widthDp);
         }
 
         /** Hide the header avatar only when large type would collide with the title. */
@@ -3611,8 +3607,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
 
         /**
-         * Narrow phones cannot fit call + video + overflow beside the peer name.
-         * Video moves into the overflow so the subtitle stays readable.
+         * Narrow phones cannot fit the secondary Ask shortcut beside both call
+         * actions, so Ask moves into overflow while voice/video stay visible.
          */
         static boolean compactToolbarActions(int widthDp) {
             return widthDp < 400;

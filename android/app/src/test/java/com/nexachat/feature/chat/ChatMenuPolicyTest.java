@@ -141,6 +141,14 @@ public final class ChatMenuPolicyTest {
         assertTrue(unpinned.pinTarget());
     }
 
+    @Test
+    public void askLeavesTheToolbarBelowFourHundredDp() {
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 320));
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 399));
+        assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 400));
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(true, 480));
+    }
+
     private static ConversationSummary conversation(
             String type,
             boolean pinned,

@@ -16,6 +16,7 @@ import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.materialswitch.MaterialSwitch;
+import com.nexachat.BuildConfig;
 import com.nexachat.R;
 import com.nexachat.core.network.dto.E2eeDeviceDtos.MemberDeviceDto;
 import com.nexachat.feature.ui.FormDialogs;
@@ -68,6 +69,10 @@ public final class EncryptionFragment extends Fragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+        if (!BuildConfig.E2EE_SETTINGS_UI_ENABLED) {
+            NavHostFragment.findNavController(this).navigateUp();
+            return;
+        }
         toggle = view.findViewById(R.id.e2eeToggle);
         loadingIndicator = view.findViewById(R.id.e2eeLoading);
         status = view.findViewById(R.id.e2eeStatus);

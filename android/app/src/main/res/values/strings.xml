@@ -458,6 +458,8 @@
     <string name="voice_mic_rationale">Microphone access is needed to record voice messages.</string>
     <string name="voice_play">Play voice message</string>
     <string name="voice_pause">Pause voice message</string>
+    <string name="voice_playback_speed">Voice message playback speed</string>
+    <string name="voice_speed_default" translatable="false">1x</string>
     <string name="voice_loading">Loading voice message</string>
     <string name="voice_status_playing">playing</string>
     <string name="voice_status_paused">paused</string>

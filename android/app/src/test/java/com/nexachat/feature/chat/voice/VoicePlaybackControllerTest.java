@@ -60,6 +60,20 @@ public final class VoicePlaybackControllerTest {
     }
 
     @Test
+    public void playbackSpeedCyclesThroughSupportedValuesAndAppliesToPlayer() {
+        assertEquals(1.0f, controller.playbackSpeed(), 0.001f);
+        assertEquals(1.5f, controller.cyclePlaybackSpeed(), 0.001f);
+        assertEquals(2.0f, controller.cyclePlaybackSpeed(), 0.001f);
+        assertEquals(1.0f, controller.cyclePlaybackSpeed(), 0.001f);
+
+        controller.toggle(attachment("voice"));
+
+        assertEquals(1.0f, player.playbackSpeed, 0.001f);
+        controller.cyclePlaybackSpeed();
+        assertEquals(1.5f, player.playbackSpeed, 0.001f);
+    }
+
+    @Test
     public void focusLossPausesPlayback() {
         AttachmentDto attachment = attachment("voice");
         controller.toggle(attachment);
@@ -209,6 +223,7 @@ public final class VoicePlaybackControllerTest {
         private int pauseCount;
         private int stopCount;
         private int releaseCount;
+        private float playbackSpeed = 1.0f;
 
         @Override public void setListener(Listener listener) { this.listener = listener; }
 
@@ -222,6 +237,7 @@ public final class VoicePlaybackControllerTest {
 
         @Override public void play() { listener.onPlayingChanged(true); }
         @Override public void pause() { pauseCount++; listener.onPlayingChanged(false); }
+        @Override public void setPlaybackSpeed(float speed) { playbackSpeed = speed; }
         @Override public void seekTo(long positionMs) { this.positionMs = positionMs; }
         @Override public long positionMs() { return positionMs; }
         @Override public long durationMs() { return 10_000L; }

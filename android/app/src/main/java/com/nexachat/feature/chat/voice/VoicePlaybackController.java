@@ -64,6 +64,7 @@ public final class VoicePlaybackController {
         void prepareAndPlay(@NonNull File file);
         void play();
         void pause();
+        void setPlaybackSpeed(float speed);
         void seekTo(long positionMs);
         long positionMs();
         long durationMs();
@@ -100,6 +101,7 @@ public final class VoicePlaybackController {
             "", VoicePlaybackState.Status.IDLE, 0L, 0L, WaveformExtractor.flatBars());
     private long pendingSeekMs = -1L;
     private boolean playerReady;
+    private float playbackSpeed = 1.0f;
 
     public VoicePlaybackController(
             @NonNull AttachmentSource attachmentSource,
@@ -182,6 +184,25 @@ public final class VoicePlaybackController {
                 ? remembered.getPositionMs()
                 : -1L;
         start(attachment, startPosition);
+    }
+
+    public float playbackSpeed() {
+        return playbackSpeed;
+    }
+
+    /** Cycles 1x -> 1.5x -> 2x and applies the preference to the shared player. */
+    public float cyclePlaybackSpeed() {
+        if (playbackSpeed < 1.25f) {
+            playbackSpeed = 1.5f;
+        } else if (playbackSpeed < 1.75f) {
+            playbackSpeed = 2.0f;
+        } else {
+            playbackSpeed = 1.0f;
+        }
+        if (player != null) {
+            player.setPlaybackSpeed(playbackSpeed);
+        }
+        return playbackSpeed;
     }
 
     public void seek(@NonNull AttachmentDto attachment, float fraction) {
@@ -331,6 +352,7 @@ public final class VoicePlaybackController {
         }
         try {
             Player current = ensurePlayer();
+            current.setPlaybackSpeed(playbackSpeed);
             current.prepareAndPlay(file);
         } catch (RuntimeException exception) {
             onFailure(id, exception);

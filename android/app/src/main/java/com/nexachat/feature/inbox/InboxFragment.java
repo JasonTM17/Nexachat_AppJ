@@ -197,7 +197,7 @@ public final class InboxFragment extends Fragment {
             else if (tag instanceof String labelId) labelViewModel.selectFilter(labelId);
         });
         binding.createGroupFab.setOnClickListener(
-                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.searchFragment));
+                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.groupCreateFragment));
         binding.inboxRefreshRetry.setOnClickListener(v -> {
             if (selectedLabelFilterError() != LabelUiState.Error.NONE) {
                 labelViewModel.retrySelectedFilter();
