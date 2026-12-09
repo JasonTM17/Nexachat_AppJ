@@ -2,7 +2,7 @@ import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
-  parseShared, encodeLocation, encodeContact, previewText, copyText,
+  parseShared, encodeLocation, encodeContact, encodeSticker, previewText, copyText,
   formatCoordinate, isE164, LOCATION_PREFIX,
 } from '../../site/social/social-location.js';
 
@@ -160,4 +160,32 @@ test('isE164 validates shape', () => {
   assert.equal(isE164('+'), false);
   assert.equal(isE164(''), false);
   assert.equal(isE164(null), false);
+});
+
+test('sticker round-trips', () => {
+  const wire = encodeSticker('gc-meo-may', 'hi');
+  assert.equal(wire, 'nexachat:sticker:v1 gc-meo-may/hi');
+  const p = parseShared(wire);
+  assert.equal(p.kind, 'sticker');
+  assert.equal(p.packId, 'gc-meo-may');
+  assert.equal(p.stickerId, 'hi');
+});
+
+test('sticker rejects malformed shapes', () => {
+  for (const s of [
+    'nexachat:sticker:v1', 'nexachat:sticker:v1 ', 'nexachat:sticker:v1gc',
+    'nexachat:sticker:v1 gc-meo-may', 'nexachat:sticker:v1 /hi',
+    'nexachat:sticker:v1 gc/hi/there', 'nexachat:sticker:v1 GC/hi',
+    'nexachat:sticker:v1 gc_may/hi', 'nexachat:sticker:v1 gc/hello world',
+    `nexachat:sticker:v1 ${'a'.repeat(33)}/hi`,
+    'nexachat:sticker:v1 gc/\nhi', 'nexachat:sticker:v2 gc/hi',
+  ]) {
+    assert.equal(parseShared(s), null, `expected null for: ${JSON.stringify(s)}`);
+  }
+});
+
+test('sticker never leaks the wire token through preview or copy', () => {
+  const wire = 'nexachat:sticker:v1 gc-tho-ngoc/love';
+  assert.equal(previewText(parseShared(wire)), '[Sticker]');
+  assert.equal(copyText(wire), '[Sticker]');
 });

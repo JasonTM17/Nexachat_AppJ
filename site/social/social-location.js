@@ -5,8 +5,11 @@
 
 export const LOCATION_PREFIX = 'nexachat:loc:v1';
 export const CONTACT_PREFIX = 'nexachat:contact:v1';
+export const STICKER_PREFIX = 'nexachat:sticker:v1';
 export const MAX_TEXT_CHARS = 80;
+export const MAX_STICKER_ID_CHARS = 32;
 const MAX_E164_DIGITS = 15;
+const STICKER_ID_RE = /^[a-z0-9-]{1,32}$/;
 
 // Java Double.parseDouble is strict; JS Number/parseFloat are lenient, so gate
 // on an explicit decimal/exponent shape before trusting the value.
@@ -17,10 +20,14 @@ export function parseShared(text) {
   const raw = String(text);
   if (raw.startsWith(LOCATION_PREFIX)) return parseLocation(raw);
   if (raw.startsWith(CONTACT_PREFIX)) return parseContact(raw);
+  if (raw.startsWith(STICKER_PREFIX)) return parseSticker(raw);
   return null;
 }
 
-// {kind:'location',latitude,longitude,label|null} | {kind:'contact',displayName,phone} | null
+// {kind:'location',latitude,longitude,label|null}
+//   | {kind:'contact',displayName,phone}
+//   | {kind:'sticker',packId,stickerId}
+//   | null
 function parseLocation(raw) {
   // "nexachat:loc:v1 <lat>,<lon>[ <label>]" on exactly one line.
   if (raw.indexOf('\n') >= 0 || raw.indexOf('\r') >= 0
@@ -50,7 +57,7 @@ function parseCoordinate(token, maxAbs) {
 }
 
 function parseContact(raw) {
-  // "nexachat:contact:v1\n<display name>\n<+E.164>" — exactly 3 lines.
+  // "nexachat:contact:v1\n<display name>\n<+E.164>" - exactly 3 lines.
   const lines = raw.split('\n');
   if (lines.length !== 3 || lines[0] !== CONTACT_PREFIX) return null;
   const name = sanitizeText(lines[1]);
@@ -59,11 +66,38 @@ function parseContact(raw) {
   return { kind: 'contact', displayName: name, phone };
 }
 
+function parseSticker(raw) {
+  // "nexachat:sticker:v1 <packId>/<stickerId>" on exactly one line, one space
+  // after the prefix and one slash in the body; both ids are [a-z0-9-]{1,32}
+  // so a token can never smuggle spaces or control characters.
+  if (raw.indexOf('\n') >= 0 || raw.indexOf('\r') >= 0
+    || raw.length <= STICKER_PREFIX.length + 1
+    || raw.charAt(STICKER_PREFIX.length) !== ' ') {
+    return null;
+  }
+  const body = raw.slice(STICKER_PREFIX.length + 1);
+  const slash = body.indexOf('/');
+  if (slash <= 0 || slash !== body.lastIndexOf('/') || slash === body.length - 1) {
+    return null;
+  }
+  const packId = body.slice(0, slash);
+  const stickerId = body.slice(slash + 1);
+  if (!STICKER_ID_RE.test(packId) || !STICKER_ID_RE.test(stickerId)) return null;
+  return { kind: 'sticker', packId, stickerId };
+}
+
 export function encodeShared(shared) {
   if (shared.kind === 'location') {
     return encodeLocation(shared.latitude, shared.longitude, shared.label);
   }
+  if (shared.kind === 'sticker') {
+    return encodeSticker(shared.packId, shared.stickerId);
+  }
   return encodeContact(shared.displayName, shared.phone);
+}
+
+export function encodeSticker(packId, stickerId) {
+  return `${STICKER_PREFIX} ${packId}/${stickerId}`;
 }
 
 export function encodeLocation(latitude, longitude, label) {
@@ -79,6 +113,7 @@ export function encodeContact(displayName, phone) {
 
 export function previewText(shared) {
   if (shared.kind === 'location') return shared.label || 'Location';
+  if (shared.kind === 'sticker') return '[Sticker]';
   return `Contact: ${shared.displayName}`;
 }
 
@@ -90,6 +125,7 @@ export function copyText(raw) {
     const coords = coordinates(shared);
     return shared.label ? `${shared.label} (${coords})` : coords;
   }
+  if (shared.kind === 'sticker') return '[Sticker]';
   return `${shared.displayName}, ${shared.phone}`;
 }
 
