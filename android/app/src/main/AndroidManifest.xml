@@ -10,6 +10,8 @@
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_MICROPHONE" />
     <uses-permission android:name="android.permission.FOREGROUND_SERVICE_CAMERA" />
+    <!-- Live-location sharing keeps publishing fixes while the app is backgrounded. -->
+    <uses-permission android:name="android.permission.FOREGROUND_SERVICE_LOCATION" />
     <uses-permission android:name="android.permission.POST_NOTIFICATIONS" />
     <uses-permission android:name="android.permission.USE_FULL_SCREEN_INTENT" />
     <uses-permission android:name="android.permission.MODIFY_AUDIO_SETTINGS" />
@@ -109,6 +111,11 @@
             android:exported="false"
             android:foregroundServiceType="microphone|camera"
             tools:ignore="ForegroundServicePermission" />
+
+        <service
+            android:name=".feature.chat.live.LiveLocationShareService"
+            android:exported="false"
+            android:foregroundServiceType="location" />
 
         <service
             android:name=".notification.NexaFirebaseMessagingService"

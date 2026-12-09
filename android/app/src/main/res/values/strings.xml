@@ -281,6 +281,13 @@
     <string name="location_unavailable">Couldn\'t determine your location</string>
     <string name="location_fetching">Getting your location…</string>
     <string name="location_disabled">Turn on location to share it</string>
+    <!-- Ephemeral live location: the sharer's own session, in-memory only. -->
+    <string name="live_location_channel">Live location</string>
+    <string name="live_location_channel_description">Shown while you are sharing your live position</string>
+    <string name="live_location_notification_title">Sharing your live location</string>
+    <string name="live_location_notification_text">Ends in %1$s</string>
+    <string name="live_location_notification_stop">Stop sharing</string>
+    <string name="live_location_notification_public_text">Ongoing notification</string>
     <string name="contact_pick_error">Couldn\'t read that contact</string>
     <string name="contact_invalid_phone">This contact has no valid phone number</string>
     <string name="media_attachment">Attachment</string>
