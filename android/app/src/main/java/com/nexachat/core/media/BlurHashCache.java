@@ -56,6 +56,23 @@ public final class BlurHashCache {
     private BlurHashCache() { }
 
     /**
+     * Synchronous cache-hit only: returns the placeholder for {@code blurHash}
+     * when it has already been decoded, {@code null} otherwise. Pair with
+     * {@link #load(ImageView, String)} so a miss decodes off the UI thread
+     * instead of blocking scroll.
+     */
+    @Nullable
+    public static BitmapDrawable peek(@Nullable String blurHash) {
+        if (!isUsable(blurHash)) {
+            return null;
+        }
+        synchronized (LOCK) {
+            LruCache<String, BitmapDrawable> entries = cache();
+            return entries == null ? null : entries.get(blurHash);
+        }
+    }
+
+    /**
      * Shows the placeholder for {@code blurHash} in {@code target}, now if it is already
      * cached, otherwise as soon as the background decode finishes.
      *

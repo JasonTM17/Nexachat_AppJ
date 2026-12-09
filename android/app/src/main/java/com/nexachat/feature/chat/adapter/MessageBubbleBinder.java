@@ -1,8 +1,6 @@
 package com.nexachat.feature.chat.adapter;
 
 import android.content.res.ColorStateList;
-import android.graphics.Bitmap;
-import android.graphics.drawable.BitmapDrawable;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
@@ -50,8 +48,7 @@ import com.nexachat.feature.chat.sticker.StickerPack;
 import com.nexachat.feature.chat.system.SystemEventFormatter;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.media.AttachmentBlurHashRegistry;
-import com.nexachat.core.media.BlurHashDecoder;
-import com.nexachat.core.media.BlurHashPlaceholderCache;
+import com.nexachat.core.media.BlurHashCache;
 import com.nexachat.core.media.ImageAttachmentBinding;
 import com.nexachat.core.media.VideoThumbnailLoader;
 import com.nexachat.core.network.dto.AttachmentDto;
@@ -77,9 +74,6 @@ import java.util.function.Function;
  */
 public final class MessageBubbleBinder {
 
-    private static final int BLUR_HASH_BITMAP_EDGE = 32;
-    private static final BlurHashPlaceholderCache<Bitmap> BLUR_HASH_BITMAPS =
-            new BlurHashPlaceholderCache<>();
     private static final ImageAttachmentBinding<Drawable> IMAGE_BINDING =
             new ImageAttachmentBinding<>();
     private static final int[] SENDER_NAME_COLORS = {
@@ -926,11 +920,18 @@ public final class MessageBubbleBinder {
             String hash = attachment.getBlurHash() != null
                     ? attachment.getBlurHash()
                     : AttachmentBlurHashRegistry.get(attachment.getId());
-            Drawable placeholder = createBlurHashPlaceholder(image, hash);
+            // Cache hit only: the placeholder drawable must exist now for the
+            // Glide request; a miss decodes off-thread via BlurHashCache below.
+            Drawable placeholder = BlurHashCache.peek(hash);
             // absoluteMediaUrl rejects absolute URLs off the API origin and
             // non-http(s) schemes; a null result leaves the placeholder in place.
             String remoteUrl = AppConfig.absoluteMediaUrl(url);
             bindImage(image, remoteUrl, placeholder);
+            if (placeholder == null && hash != null) {
+                // bindImage has stamped the request-token tag, so the off-thread
+                // decode posts its drawable only while this bind owns the row.
+                BlurHashCache.load(image, hash);
+            }
             image.setOnClickListener(v -> openAttachment(message, attachment, true));
             return;
         }
@@ -1399,27 +1400,6 @@ public final class MessageBubbleBinder {
             }
             request.into(image);
         });
-    }
-
-    @Nullable
-    private static Drawable createBlurHashPlaceholder(ImageView image, @Nullable String hash) {
-        if (hash == null) {
-            return null;
-        }
-        Bitmap bitmap = BLUR_HASH_BITMAPS.getOrCreate(hash, value -> {
-            try {
-                int[] pixels = BlurHashDecoder.decode(
-                        value, BLUR_HASH_BITMAP_EDGE, BLUR_HASH_BITMAP_EDGE);
-                return Bitmap.createBitmap(
-                        pixels,
-                        BLUR_HASH_BITMAP_EDGE,
-                        BLUR_HASH_BITMAP_EDGE,
-                        Bitmap.Config.ARGB_8888);
-            } catch (RuntimeException | OutOfMemoryError ignored) {
-                return null;
-            }
-        });
-        return bitmap == null ? null : new BitmapDrawable(image.getResources(), bitmap);
     }
 
     private void bindMetaRow(
