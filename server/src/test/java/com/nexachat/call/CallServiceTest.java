@@ -78,6 +78,7 @@ class CallServiceTest {
                 memberRepository, rateLimitService, systemMessageWriter,
                 userRepository, eventPublisher,
                 "stun:stun.l.google.com:19302",
+                "", "", "", "",
                 blockRepository);
     }
 
@@ -403,6 +404,7 @@ class CallServiceTest {
                 memberRepository, rateLimitService, systemMessageWriter,
                 userRepository, eventPublisher,
                 "stun:stun.l.google.com:19302",
+                "", "", "", "",
                 mock(com.nexachat.user.UserBlockRepository.class));
         UUID callId = UUID.randomUUID();
         service.signal(conversationId, callerId,

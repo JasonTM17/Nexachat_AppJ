@@ -62,6 +62,10 @@ public class CallService {
                        UserRepository userRepository,
                        ApplicationEventPublisher eventPublisher,
                        @Value("${nexachat.calls.ice-servers:stun:stun.l.google.com:19302}") String iceServers,
+                       @Value("${nexachat.calls.turn-urls:}") String turnUrls,
+                       @Value("${nexachat.calls.turn-username:}") String turnUsername,
+                       @Value("${nexachat.calls.turn-credential:}") String turnCredential,
+                       @Value("${nexachat.calls.turn-shared-secret:}") String turnSharedSecret,
                        UserBlockRepository blockRepository) {
         this.registry = registry;
         this.recordRepository = recordRepository;
@@ -77,7 +81,14 @@ public class CallService {
         if (urls.isEmpty()) {
             throw new IllegalArgumentException("At least one ICE server URL is required");
         }
-        this.iceConfig = new CallIceConfig(List.of(new CallIceConfig.IceServer(urls)), 3600);
+        List<CallIceConfig.IceServer> servers = new java.util.ArrayList<>();
+        servers.add(new CallIceConfig.IceServer(urls));
+        CallIceConfig.IceServer turnServer = TurnCredentials.turnServer(
+                turnUrls, turnUsername, turnCredential, turnSharedSecret);
+        if (turnServer != null) {
+            servers.add(turnServer);
+        }
+        this.iceConfig = new CallIceConfig(List.copyOf(servers), 3600);
     }
 
     @Transactional(noRollbackFor = CallException.class)

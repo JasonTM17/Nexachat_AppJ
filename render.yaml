@@ -161,6 +161,20 @@ services:
       - key: FIREBASE_DATABASE_URL
         sync: false
 
+      # ---- WebRTC TURN relay (optional) -------------------------------------
+      # TURN_URL enables authenticated TURN for calls behind 4G/5G CGNAT and
+      # symmetric NATs. Static TURN_USERNAME/TURN_CREDENTIAL pass through;
+      # TURN_SECRET alone makes the server generate coturn-style ephemeral
+      # HMAC credentials on boot (TurnCredentials.java).
+      - key: TURN_URL
+        sync: false
+      - key: TURN_USERNAME
+        sync: false
+      - key: TURN_CREDENTIAL
+        sync: false
+      - key: TURN_SECRET
+        sync: false
+
       # ---- Google sign-in / sign-up (optional) ---------------------------
       - key: NEXACHAT_GOOGLE_SIGNIN_ENABLED
         value: "false"

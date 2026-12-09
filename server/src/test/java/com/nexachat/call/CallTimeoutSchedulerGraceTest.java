@@ -112,6 +112,7 @@ class CallTimeoutSchedulerGraceTest {
                 mock(com.nexachat.user.UserRepository.class),
                 mock(org.springframework.context.ApplicationEventPublisher.class),
                 "stun:stun.l.google.com:19302",
+                "", "", "", "",
                 mock(com.nexachat.user.UserBlockRepository.class)
         );
 
@@ -150,6 +151,7 @@ class CallTimeoutSchedulerGraceTest {
                 mock(com.nexachat.user.UserRepository.class),
                 mock(org.springframework.context.ApplicationEventPublisher.class),
                 "stun:stun.l.google.com:19302",
+                "", "", "", "",
                 mock(com.nexachat.user.UserBlockRepository.class)
         );
 

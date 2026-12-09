@@ -219,6 +219,14 @@ nexachat:
   calls:
     ring-timeout-ms: ${NEXACHAT_CALLS_RING_TIMEOUT_MS:45000}
     disconnect-grace-ms: ${NEXACHAT_CALLS_DISCONNECT_GRACE_MS:15000}
+    # TURN relay (optional): set TURN_URL to enable authenticated TURN for
+    # 4G/5G CGNAT calls. Static credentials pass through verbatim; with only
+    # TURN_SECRET set, coturn-style ephemeral HMAC credentials are generated
+    # per boot (TurnCredentials.java).
+    turn-urls: ${TURN_URL:}
+    turn-username: ${TURN_USERNAME:}
+    turn-credential: ${TURN_CREDENTIAL:}
+    turn-shared-secret: ${TURN_SECRET:}
   storage:
     provider: ${NEXACHAT_STORAGE_PROVIDER:local}
     root: ${STORAGE_ROOT:./data/uploads}
