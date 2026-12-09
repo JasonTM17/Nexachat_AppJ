@@ -22,7 +22,7 @@ public interface FeedRepository {
             @Nullable String avatarUrl,
             long postCount) { }
 
-    record SocialConfig(boolean webEnabled, boolean videoUploadsEnabled) { }
+    record SocialConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean mapsEnabled) { }
 
     record Image(@Nullable String url, int width, int height, @Nullable String mimeType) { }
 

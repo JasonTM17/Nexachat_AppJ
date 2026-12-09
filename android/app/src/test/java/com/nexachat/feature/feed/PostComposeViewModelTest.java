@@ -204,7 +204,8 @@ public final class PostComposeViewModelTest {
     }
 
     @Test public void videoUploadsDisabledFlagBlocksVideoSubmitCleanly() {
-        repository.getSocialConfigCalls.get(0).onSuccess(new FeedRepository.SocialConfig(true, false));
+        repository.getSocialConfigCalls.get(0).onSuccess(
+                new FeedRepository.SocialConfig(true, false, false));
         assertFalse(state().isVideoUploadsEnabled());
 
         viewModel.setVideo(mock(Uri.class));
