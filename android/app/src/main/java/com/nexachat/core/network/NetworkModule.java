@@ -128,6 +128,12 @@ public final class NetworkModule {
 
     @Provides
     @Singleton
+    public static com.nexachat.core.network.PresenceApi providePresenceApi(Retrofit retrofit) {
+        return retrofit.create(com.nexachat.core.network.PresenceApi.class);
+    }
+
+    @Provides
+    @Singleton
     public static AttachmentApi provideAttachmentApi(Retrofit retrofit) {
         return retrofit.create(AttachmentApi.class);
     }

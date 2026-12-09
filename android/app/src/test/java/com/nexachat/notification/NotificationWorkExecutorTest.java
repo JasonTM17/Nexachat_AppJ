@@ -5,6 +5,7 @@ import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.times;
@@ -46,12 +47,34 @@ public final class NotificationWorkExecutorTest {
     private final SyncEngine syncEngine = mock(SyncEngine.class);
     private final MessageDao messageDao = mock(MessageDao.class);
     private final ConversationEntity conversation = mock(ConversationEntity.class);
-    private final ForegroundConversationTracker foreground = new ForegroundConversationTracker();
+    private final ForegroundConversationTracker foreground =
+            new ForegroundConversationTracker(fakePresenceApi(), directScheduler());
     private final FakeOccurrenceLedger occurrenceLedger = new FakeOccurrenceLedger();
     private final MessageNotifications messageNotifications = mock(MessageNotifications.class);
     private final ReminderNotifications reminderNotifications = mock(ReminderNotifications.class);
     private NotificationWorkExecutor executor;
     private MessageEntity messageEntity;
+
+    private static com.nexachat.core.network.PresenceApi fakePresenceApi() {
+        com.nexachat.core.network.PresenceApi api =
+                mock(com.nexachat.core.network.PresenceApi.class);
+        lenient().when(api.report(any())).thenReturn(noopCall());
+        lenient().when(api.clear()).thenReturn(noopCall());
+        return api;
+    }
+
+    @SuppressWarnings("unchecked")
+    private static retrofit2.Call<Void> noopCall() {
+        return mock(retrofit2.Call.class);
+    }
+
+    private static java.util.concurrent.ScheduledExecutorService directScheduler() {
+        return java.util.concurrent.Executors.newSingleThreadScheduledExecutor(runnable -> {
+            Thread thread = new Thread(runnable, "tracker-test-scheduler");
+            thread.setDaemon(true);
+            return thread;
+        });
+    }
 
     @Before
     public void setUp() {
