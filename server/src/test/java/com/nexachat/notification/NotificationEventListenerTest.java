@@ -70,7 +70,8 @@ class NotificationEventListenerTest {
         listener = new NotificationEventListener(
                 fcmPushService, memberRepository, messageRepository, blockRepository,
                 presenceState, callRegistry, userRepository,
-                tokenRepository, Clock.fixed(Instant.parse("2026-11-11T12:00:00Z"), ZoneOffset.UTC));
+                tokenRepository, Clock.fixed(Instant.parse("2026-11-11T12:00:00Z"), ZoneOffset.UTC),
+                PresenceSessionState.ACTIVE_CONVERSATION_TTL_MS);
         // The listener batches token reads through findByUserIdIn; route the
         // batch call through the per-user stubs each test sets up.
         lenient().when(tokenRepository.findByUserIdIn(any())).thenAnswer(inv -> {
@@ -105,12 +106,42 @@ class NotificationEventListenerTest {
     }
 
     @Test
+    void onlineMemberViewingAnotherConversationStillReceivesThePush() {
+        MessageResponse message = message(Message.Type.TEXT, 11L);
+        stubOfflineRecipient();
+        // Online but focused elsewhere (or simply not reporting): the gate is
+        // presence-conservative, so the notification must still flow.
+        when(presenceState.isActiveIn(eq(recipientId), eq(conversationId), anyLong(), anyLong()))
+                .thenReturn(false);
+
+        listener.onMessageCreated(new MessageCreatedEvent(conversationId, message));
+
+        assertSinglePush(message, false);
+    }
+
+    @Test
+    void onlineMemberActivelyViewingTheSameConversationIsSuppressed() {
+        MessageResponse message = message(Message.Type.TEXT, 12L);
+        when(memberRepository.findPushRecipients(eq(conversationId), any(Instant.class), any(Instant.class)))
+                .thenReturn(List.of(new PushRecipientRow(senderId, false),
+                        new PushRecipientRow(recipientId, false)));
+        when(presenceState.isActiveIn(eq(recipientId), eq(conversationId), anyLong(), anyLong()))
+                .thenReturn(true);
+
+        listener.onMessageCreated(new MessageCreatedEvent(conversationId, message));
+
+        // The only recipient is actively viewing this exact conversation: no
+        // NEW_MESSAGE push is dispatched at all (and no token read happens).
+        verify(fcmPushService, never()).sendNewMessageNotification(
+                any(), any(), any(), any(), anyLong(), any(), anyBoolean());
+    }
+
+    @Test
     void createdSystemEventStillDispatchesPushToRemovedSubject() {
         MessageResponse message = message(Message.Type.SYSTEM, 9L);
         // The removed subject is no longer in the member list at fan-out time.
         when(memberRepository.findPushRecipients(eq(conversationId), any(Instant.class), any(Instant.class)))
                 .thenReturn(List.of(new PushRecipientRow(senderId, false)));
-        when(presenceState.isOnline(recipientId)).thenReturn(false);
         User owner = mock(User.class);
         when(owner.getId()).thenReturn(recipientId);
         UserDeviceToken token = UserDeviceToken.create(
@@ -127,7 +158,8 @@ class NotificationEventListenerTest {
         when(memberRepository.findPushRecipients(eq(conversationId), any(Instant.class), any(Instant.class)))
                 .thenReturn(List.of(new PushRecipientRow(senderId, false),
                         new PushRecipientRow(recipientId, false)));
-        when(presenceState.isOnline(recipientId)).thenReturn(false);
+        // The mocked gate defaults to "not actively viewing", which is the
+        // not-suppressed admission state for every recipient.
         User owner = mock(User.class);
         when(owner.getId()).thenReturn(recipientId);
         UserDeviceToken token = UserDeviceToken.create(
@@ -144,8 +176,8 @@ class NotificationEventListenerTest {
                 .thenReturn(List.of(new PushRecipientRow(senderId, false),
                         new PushRecipientRow(recipientId, false),
                         new PushRecipientRow(secondRecipientId, false)));
-        when(presenceState.isOnline(recipientId)).thenReturn(false);
-        when(presenceState.isOnline(secondRecipientId)).thenReturn(false);
+        // Mocked isActiveIn defaults to false: both recipients are treated as
+        // not actively viewing this conversation, so each still receives a push.
         UserDeviceToken older = sharedRow(Instant.parse("2026-11-10T08:00:00Z"), recipientId);
         UserDeviceToken newer = sharedRow(Instant.parse("2026-11-11T08:00:00Z"), secondRecipientId);
         when(tokenRepository.findByUserId(recipientId)).thenReturn(List.of(older));

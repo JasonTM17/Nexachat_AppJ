@@ -29,6 +29,7 @@ import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.lenient;
@@ -68,7 +69,8 @@ class FcmPushServiceTest {
                 mock(com.nexachat.message.MessageRepository.class),
                 mock(com.nexachat.user.UserBlockRepository.class),
                 presenceState, callRegistry, userRepository,
-                tokenRepository, Clock.systemUTC());
+                tokenRepository, Clock.systemUTC(),
+                com.nexachat.presence.PresenceSessionState.ACTIVE_CONVERSATION_TTL_MS);
         // The listener batches token reads through findByUserIdIn; route the
         // batch call through the per-user stubs each test sets up.
         lenient().when(tokenRepository.findByUserIdIn(any())).thenAnswer(inv -> {
@@ -348,14 +350,16 @@ class FcmPushServiceTest {
     }
 
     @Test
-    void notificationEventListenerOnlyPushesToOfflineMembers() {
+    void notificationEventListenerOnlyPushesToMembersNotViewingTheConversation() {
         UUID onlineMember = UUID.randomUUID();
         UUID offlineMember = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
 
         stubPushRecipients(List.of(senderId, onlineMember, offlineMember), List.of());
-        when(presenceState.isOnline(onlineMember)).thenReturn(true);
-        when(presenceState.isOnline(offlineMember)).thenReturn(false);
+        // New admission contract: bare "online" never suppresses a push; only
+        // an online member actively viewing THIS exact conversation is skipped.
+        when(presenceState.isActiveIn(eq(onlineMember), eq(conversationId), anyLong(), anyLong()))
+                .thenReturn(true);
 
         User user = mock(User.class);
         when(user.getId()).thenReturn(offlineMember);
@@ -426,8 +430,8 @@ class FcmPushServiceTest {
         UUID memberB = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
         stubPushRecipients(List.of(senderId, memberA, memberB), List.of());
-        when(presenceState.isOnline(memberA)).thenReturn(false);
-        when(presenceState.isOnline(memberB)).thenReturn(false);
+        lenient().when(presenceState.isOnline(memberA)).thenReturn(false);
+        lenient().when(presenceState.isOnline(memberB)).thenReturn(false);
 
         User userA = mock(User.class);
         when(userA.getId()).thenReturn(memberA);
@@ -480,7 +484,7 @@ class FcmPushServiceTest {
         UUID unmutedMember = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
         stubPushRecipients(List.of(senderId, unmutedMember), List.of());
-        when(presenceState.isOnline(unmutedMember)).thenReturn(false);
+        lenient().when(presenceState.isOnline(unmutedMember)).thenReturn(false);
 
         User user = mock(User.class);
         when(user.getId()).thenReturn(unmutedMember);
@@ -519,7 +523,7 @@ class FcmPushServiceTest {
         UUID unmutedMember = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
         stubPushRecipients(List.of(senderId, unmutedMember), List.of());
-        when(presenceState.isOnline(unmutedMember)).thenReturn(false);
+        lenient().when(presenceState.isOnline(unmutedMember)).thenReturn(false);
 
         User user = mock(User.class);
         when(user.getId()).thenReturn(unmutedMember);
@@ -541,7 +545,7 @@ class FcmPushServiceTest {
         UUID mutedMember = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
         stubPushRecipients(List.of(senderId, mutedMember), List.of(mutedMember));
-        when(presenceState.isOnline(mutedMember)).thenReturn(false);
+        lenient().when(presenceState.isOnline(mutedMember)).thenReturn(false);
 
         User user = mock(User.class);
         when(user.getId()).thenReturn(mutedMember);
@@ -563,7 +567,7 @@ class FcmPushServiceTest {
         UUID removedMember = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
         stubPushRecipients(List.of(senderId, mutedMember), List.of(mutedMember));
-        when(presenceState.isOnline(removedMember)).thenReturn(false);
+        lenient().when(presenceState.isOnline(removedMember)).thenReturn(false);
 
         User user = mock(User.class);
         when(user.getId()).thenReturn(removedMember);
@@ -586,7 +590,7 @@ class FcmPushServiceTest {
         UUID subjectMember = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
         stubPushRecipients(List.of(senderId, mutedMember, subjectMember), List.of(mutedMember));
-        when(presenceState.isOnline(subjectMember)).thenReturn(false);
+        lenient().when(presenceState.isOnline(subjectMember)).thenReturn(false);
 
         User user = mock(User.class);
         when(user.getId()).thenReturn(subjectMember);
@@ -608,7 +612,7 @@ class FcmPushServiceTest {
         UUID mutedMember = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
         stubPushRecipients(List.of(senderId, mutedMember), List.of(mutedMember));
-        when(presenceState.isOnline(mutedMember)).thenReturn(false);
+        lenient().when(presenceState.isOnline(mutedMember)).thenReturn(false);
 
         User user = mock(User.class);
         when(user.getId()).thenReturn(mutedMember);
@@ -631,7 +635,7 @@ class FcmPushServiceTest {
         UUID mutedMember = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
         stubPushRecipients(List.of(senderId, mutedMember), List.of(mutedMember));
-        when(presenceState.isOnline(mutedMember)).thenReturn(false);
+        lenient().when(presenceState.isOnline(mutedMember)).thenReturn(false);
 
         User user = mock(User.class);
         when(user.getId()).thenReturn(mutedMember);
@@ -659,7 +663,7 @@ class FcmPushServiceTest {
         UUID member = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
         stubPushRecipients(List.of(senderId, member), List.of()); // an expired mute is not active
-        when(presenceState.isOnline(member)).thenReturn(false);
+        lenient().when(presenceState.isOnline(member)).thenReturn(false);
 
         User user = mock(User.class);
         when(user.getId()).thenReturn(member);

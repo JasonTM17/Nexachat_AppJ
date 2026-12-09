@@ -11,6 +11,7 @@ import com.nexachat.presence.PresenceSessionState;
 import com.nexachat.user.User;
 import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.event.TransactionalEventListener;
 import org.springframework.transaction.event.TransactionPhase;
@@ -36,6 +37,7 @@ public class NotificationEventListener {
     private final UserRepository userRepository;
     private final UserDeviceTokenRepository tokenRepository;
     private final Clock clock;
+    private final long activeFocusTtlMillis;
 
     public NotificationEventListener(FcmPushService fcmPushService,
                                      ConversationMemberRepository memberRepository,
@@ -45,7 +47,9 @@ public class NotificationEventListener {
                                      CallRegistry callRegistry,
                                      UserRepository userRepository,
                                      UserDeviceTokenRepository tokenRepository,
-                                     Clock clock) {
+                                     Clock clock,
+                                     @Value("${nexachat.notification.active-focus-ttl-ms:"
+                                             + "90000}") long activeFocusTtlMillis) {
         this.fcmPushService = fcmPushService;
         this.memberRepository = memberRepository;
         this.messageRepository = messageRepository;
@@ -55,6 +59,7 @@ public class NotificationEventListener {
         this.userRepository = userRepository;
         this.tokenRepository = tokenRepository;
         this.clock = clock;
+        this.activeFocusTtlMillis = activeFocusTtlMillis;
     }
 
     /**
@@ -127,7 +132,13 @@ public class NotificationEventListener {
             if (recipient.getValue() && !mentioned) {
                 continue;
             }
-            if (!presenceState.isOnline(memberId)) {
+            // R9 admission reliability: a socket can look online while half
+            // open, so bare presence must never swallow a push. Suppress only
+            // while the member is online AND their freshest report names this
+            // exact conversation; everyone else - backgrounded, elsewhere in
+            // the app, stale, or offline - still gets the notification.
+            if (!presenceState.isActiveIn(memberId, conversationId,
+                    activeFocusTtlMillis, clock.millis())) {
                 offlineRows.put(memberId, new ArrayList<>());
                 if (mentioned) {
                     mentionedRecipients.add(memberId);
