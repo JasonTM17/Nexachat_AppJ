@@ -1165,7 +1165,13 @@ public final class MessageBubbleBinder {
         }
         stickerView.setVisibility(View.VISIBLE);
         int size = Math.round(160f * image.getResources().getDisplayMetrics().density);
-        image.setLayoutParams(new ViewGroup.LayoutParams(size, size));
+        // Resize in place: the inflater already gave the image the parent's
+        // LayoutParams type, and replacing it with a bare ViewGroup.LayoutParams
+        // makes the parent LinearLayout's measure pass throw ClassCastException.
+        ViewGroup.LayoutParams stickerParams = image.getLayoutParams();
+        stickerParams.width = size;
+        stickerParams.height = size;
+        image.setLayoutParams(stickerParams);
         View bubble = root.findViewById(R.id.bubbleContainer);
         if (bubble != null) {
             bubble.setBackground(null);
