@@ -54,7 +54,9 @@ public final class MessageNotifications {
                 .setContentText(context.getString(R.string.message_notification_generic))
                 .setCategory(NotificationCompat.CATEGORY_MESSAGE)
                 .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
-                .setOnlyAlertOnce(true)
+                // A still-visible notification for the same conversation must
+                // not swallow the alert for the next arriving message.
+                .setOnlyAlertOnce(false)
                 .setAutoCancel(true)
                 .setContentIntent(contentIntent(request, notificationId));
         try {
@@ -110,7 +112,9 @@ public final class MessageNotifications {
         NotificationChannel channel = new NotificationChannel(
                 CHANNEL_ID,
                 context.getString(R.string.message_notification_channel),
-                NotificationManager.IMPORTANCE_DEFAULT);
+                // High importance gives fresh messages a heads-up pass; users
+                // can still lower it per-app in system settings.
+                NotificationManager.IMPORTANCE_HIGH);
         channel.setDescription(context.getString(R.string.message_notification_channel_description));
         manager.createNotificationChannel(channel);
     }

@@ -8,6 +8,7 @@ import androidx.work.Constraints;
 import androidx.work.ExistingWorkPolicy;
 import androidx.work.NetworkType;
 import androidx.work.OneTimeWorkRequest;
+import androidx.work.OutOfQuotaPolicy;
 import androidx.work.WorkManager;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import java.util.concurrent.TimeUnit;
@@ -39,6 +40,10 @@ public final class NotificationWorkScheduler {
                 .setConstraints(new Constraints.Builder()
                         .setRequiredNetworkType(NetworkType.CONNECTED)
                         .build())
+                // Expedited lanes run while the app process is alive for the
+                // push: a notification that must hydrate Room first should not
+                // queue behind deferred maintenance work.
+                .setExpedited(OutOfQuotaPolicy.RUN_AS_NON_EXPEDITED_WORK_REQUEST)
                 .setBackoffCriteria(BackoffPolicy.EXPONENTIAL, 10L, TimeUnit.SECONDS)
                 .build();
         manager.enqueueUniqueWork(request.uniqueWorkName(), ExistingWorkPolicy.KEEP, work);

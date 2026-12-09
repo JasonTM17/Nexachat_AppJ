@@ -71,8 +71,7 @@ public final class NotificationAdmission {
                 .filter(credential -> recipientId.equals(
                         TimeAndJwt.userIdFromJwt(credential.accessToken, moshi)))
                 .filter(credential -> tokenRefresher.isSessionCurrent(credential.epoch))
-                .flatMap(credential -> conversationDao.byId(conversationId)
-                        .filter(ignored -> tokenRefresher.isSessionCurrent(credential.epoch))
+                .flatMap(credential -> hydrateConversationRow(conversationId, credential.epoch)
                         .map(ignored -> new NotificationSession(recipientId, credential.epoch)))
                 .subscribeOn(ioScheduler);
     }
@@ -89,11 +88,28 @@ public final class NotificationAdmission {
                 .flatMap(credential -> {
                     String recipientId = TimeAndJwt.userIdFromJwt(credential.accessToken, moshi);
                     if (!hasText(recipientId)) return Maybe.empty();
-                    return conversationDao.byId(conversationId)
+                    return hydrateConversationRow(conversationId, credential.epoch)
                             .filter(ignored -> tokenRefresher.isSessionCurrent(credential.epoch))
                             .map(ignored -> new NotificationSession(recipientId, credential.epoch));
                 })
                 .subscribeOn(ioScheduler);
+    }
+
+    /**
+     * Membership row for the push's conversation, hydrating through an
+     * authoritative sync when Room has never cached it (fresh install, cleared
+     * storage). The push is still dropped when the sync cannot produce the row:
+     * failing closed here is better than notifying about a conversation the
+     * account cannot see.
+     */
+    @NonNull
+    private Maybe<ConversationEntity> hydrateConversationRow(
+            @NonNull String conversationId, long epoch) {
+        return conversationDao.byId(conversationId)
+                .filter(ignored -> tokenRefresher.isSessionCurrent(epoch))
+                .switchIfEmpty(syncEngine.sync()
+                        .andThen(Maybe.defer(() -> conversationDao.byId(conversationId)
+                                .filter(ignored -> tokenRefresher.isSessionCurrent(epoch)))));
     }
 
     /** Rechecks audience and local membership before and after authoritative delta sync. */

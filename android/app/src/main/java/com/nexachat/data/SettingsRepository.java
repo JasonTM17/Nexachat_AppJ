@@ -52,6 +52,13 @@ public final class SettingsRepository implements AutoCloseable {
     private static final String KEY_THEME = "theme_mode";
     private static final String KEY_CHAT_COLOR = "chat_color";
     private static final String KEY_AMOLED_BLACK = "amoled_black";
+    private static final String KEY_NOTIFICATION_PROMPT_AT = "notification_permission_prompted_at";
+    /**
+     * Cooldown before the inbox re-prompts a user who denied
+     * {@code POST_NOTIFICATIONS}: long enough to respect a denial, short enough
+     * that a user who missed the dialog sees it again within days.
+     */
+    private static final long NOTIFICATION_PROMPT_COOLDOWN_MS = 3L * 24L * 60L * 60L * 1000L;
     /** Single daemon thread for the disk half of the logout image-cache wipe. */
     private static final Executor IMAGE_CACHE_EXECUTOR = Executors.newSingleThreadExecutor(
             runnable -> {
@@ -217,6 +224,24 @@ public final class SettingsRepository implements AutoCloseable {
     public boolean isAmoledBlack() {
         Boolean value = mutableAmoledBlack.getValue();
         return value != null && value;
+    }
+
+    /**
+     * Whether the inbox entry may politely prompt for {@code POST_NOTIFICATIONS}
+     * on Android 13+. The OS permission is device-level, so the cooldown also
+     * survives logout and account switches; a denial silences the prompt for
+     * the cooldown window instead of nagging on every resume.
+     */
+    public boolean shouldPromptNotificationPermission() {
+        return prefs.getLong(KEY_NOTIFICATION_PROMPT_AT, 0L) + NOTIFICATION_PROMPT_COOLDOWN_MS
+                <= System.currentTimeMillis();
+    }
+
+    /** Records a prompt so the cooldown clock starts even when the user denies. */
+    public void recordNotificationPermissionPrompt() {
+        prefs.edit()
+                .putLong(KEY_NOTIFICATION_PROMPT_AT, System.currentTimeMillis())
+                .apply();
     }
 
     @NonNull

@@ -3,6 +3,7 @@ package com.nexachat.data;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 import static org.mockito.ArgumentMatchers.anyBoolean;
+import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.nullable;
 import static org.mockito.ArgumentMatchers.any;
@@ -66,16 +67,40 @@ public final class SettingsRepositoryTest {
     }
 
     private void build(Map<String, String> store, Map<String, Boolean> bools) {
+        build(store, bools, new HashMap<>());
+    }
+
+    private void build(
+            Map<String, String> store, Map<String, Boolean> bools, Map<String, Long> longs) {
         when(tokenStore.getHasValidRefresh()).thenReturn(hasSession.hide());
         when(tokenRefresher.sessionEpoch()).thenReturn(SESSION.epoch());
         when(sessionEvents.getEvents()).thenReturn(sessionSignals);
         repository = new SettingsRepository(
-                fakeContext(store, bools), userApi, tokenStore, sessionEvents, sessionOperations, tokenRefresher);
+                fakeContext(store, bools, longs), userApi, tokenStore, sessionEvents, sessionOperations, tokenRefresher);
     }
 
     @Test
-    public void amoledBlackDefaultsToOffAndPersistsSelection() {
-        Map<String, Boolean> bools = new HashMap<>();
+    public void notificationPermissionPromptIsCooldownTracked() {
+        Map<String, Long> longs = new HashMap<>();
+        build(new HashMap<>(), new HashMap<>(), longs);
+
+        // Never prompted: the inbox entry may ask.
+        assertEquals(true, repository.shouldPromptNotificationPermission());
+
+        // A prompt (even a denied one) starts the cooldown clock.
+        repository.recordNotificationPermissionPrompt();
+        assertEquals(false, repository.shouldPromptNotificationPermission());
+        assertEquals(false, repository.shouldPromptNotificationPermission());
+        assertTrue(longs.get("notification_permission_prompted_at") > 0L);
+
+        // Once the cooldown window passes, the polite re-ask is allowed again.
+        longs.put("notification_permission_prompted_at",
+                System.currentTimeMillis() - 4L * 24L * 60L * 60L * 1000L);
+        assertEquals(true, repository.shouldPromptNotificationPermission());
+    }
+
+    @Test
+    public void amoledBlackDefaultsToOffAndPersistsSelection() {        Map<String, Boolean> bools = new HashMap<>();
         build(new HashMap<>(), bools);
         assertEquals(false, repository.getAmoledBlack().blockingFirst());
         assertEquals(false, repository.isAmoledBlack());
@@ -377,7 +402,8 @@ public final class SettingsRepositoryTest {
         return call;
     }
 
-    private Context fakeContext(Map<String, String> store, Map<String, Boolean> bools) {
+    private Context fakeContext(
+            Map<String, String> store, Map<String, Boolean> bools, Map<String, Long> longs) {
         SharedPreferences.Editor editor = mock(SharedPreferences.Editor.class);
         when(editor.putString(anyString(), nullable(String.class))).thenAnswer(invocation -> {
             store.put(invocation.getArgument(0), invocation.getArgument(1));
@@ -385,6 +411,10 @@ public final class SettingsRepositoryTest {
         });
         when(editor.putBoolean(anyString(), anyBoolean())).thenAnswer(invocation -> {
             bools.put(invocation.getArgument(0), invocation.getArgument(1));
+            return editor;
+        });
+        when(editor.putLong(anyString(), anyLong())).thenAnswer(invocation -> {
+            longs.put(invocation.getArgument(0), invocation.getArgument(1));
             return editor;
         });
         doNothing().when(editor).apply();
@@ -396,6 +426,10 @@ public final class SettingsRepositoryTest {
         });
         when(prefs.getBoolean(anyString(), anyBoolean())).thenAnswer(invocation -> {
             Boolean stored = bools.get(invocation.getArgument(0));
+            return stored != null ? stored : invocation.getArgument(1);
+        });
+        when(prefs.getLong(anyString(), anyLong())).thenAnswer(invocation -> {
+            Long stored = longs.get(invocation.getArgument(0));
             return stored != null ? stored : invocation.getArgument(1);
         });
         when(prefs.edit()).thenReturn(editor);

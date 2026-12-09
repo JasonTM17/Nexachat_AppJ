@@ -4,11 +4,13 @@ import com.nexachat.feature.notes.NotesRail;
 import com.nexachat.feature.notes.NotesRepository;
 
 import android.content.Context;
+import android.content.pm.PackageManager;
 import android.content.res.ColorStateList;
 import android.graphics.Canvas;
 import android.graphics.Color;
 import android.graphics.Paint;
 import android.graphics.RectF;
+import android.os.Build;
 import android.os.Bundle;
 import android.text.Layout;
 import android.text.TextPaint;
@@ -27,6 +29,8 @@ import android.widget.PopupMenu;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.fragment.app.Fragment;
@@ -44,6 +48,7 @@ import com.nexachat.core.common.ApiError;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.core.ui.SnackbarDurations;
 import com.nexachat.data.ConversationSummary;
+import com.nexachat.data.SettingsRepository;
 import com.nexachat.databinding.FragmentInboxBinding;
 import com.nexachat.feature.chat.ChatErrorIds;
 import com.nexachat.feature.inbox.adapter.ConversationListAdapter;
@@ -79,6 +84,15 @@ public final class InboxFragment extends Fragment {
     private StreakViewModel streakViewModel;
     @Inject StreakCheckInCoordinator streakCheckIn;
     @Inject NotesRepository notesRepository;
+    @Inject SettingsRepository settingsRepository;
+    /**
+     * Polite Android 13+ notification prompt registered at construction:
+     * {@code registerForActivityResult} must run before the fragment reaches
+     * CREATED, so the launcher cannot live inside {@link #onResume()}.
+     */
+    private final ActivityResultLauncher<String> notificationPermissionRequest =
+            registerForActivityResult(
+                    new ActivityResultContracts.RequestPermission(), granted -> { });
     private ConversationListAdapter adapter;
     private LinearLayoutManager layoutManager;
     @Nullable private RecyclerView.OnScrollListener paginationScrollListener;
@@ -106,6 +120,34 @@ public final class InboxFragment extends Fragment {
             @Nullable Bundle state) {
         binding = FragmentInboxBinding.inflate(inflater, container, false);
         return binding.getRoot();
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        maybePromptNotificationPermission();
+    }
+
+    /**
+     * Prompts for {@code POST_NOTIFICATIONS} once at authenticated inbox entry
+     * instead of hiding the toggle in Profile settings. The SettingsRepository
+     * cooldown records the prompt even on denial, so a denied user is not
+     * re-asked on every resume or navigation pop.
+     */
+    private void maybePromptNotificationPermission() {
+        if (Build.VERSION.SDK_INT < 33) {
+            return;
+        }
+        if (ContextCompat.checkSelfPermission(
+                requireContext(), android.Manifest.permission.POST_NOTIFICATIONS)
+                == PackageManager.PERMISSION_GRANTED) {
+            return;
+        }
+        if (!settingsRepository.shouldPromptNotificationPermission()) {
+            return;
+        }
+        settingsRepository.recordNotificationPermissionPrompt();
+        notificationPermissionRequest.launch(android.Manifest.permission.POST_NOTIFICATIONS);
     }
 
     @Override
