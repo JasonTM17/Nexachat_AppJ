@@ -313,6 +313,46 @@ class FileControllerTest {
     }
 
     @Test
+    void serve_attachmentRowWithoutCreatedAt_servesIdOnlyEtagWithoutNpe() throws Exception {
+        UUID id = UUID.randomUUID();
+        MessageAttachment metadata = attachment(id, null);
+        when(attachmentRepository.findByStorageKey("attachments/x.png"))
+                .thenReturn(Optional.of(metadata));
+        when(storageService.open("attachments/x.png"))
+                .thenReturn(handle("0123456789".getBytes()));
+
+        ResponseEntity<?> response = fileController.serve(
+                mappedTo("/api/v1/files/attachments/x.png"), new JwtPrincipal(userId));
+
+        // Legacy rows without a creation timestamp still get a stable, strong
+        // ETag derived from the immutable attachment id instead of a 500.
+        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getHeaders().getETag()).isEqualTo("\"" + id + "\"");
+        assertThat(response.getHeaders().getCacheControl())
+                .contains("max-age=86400").contains("private").contains("immutable");
+        drain(response);
+    }
+
+    @Test
+    void serve_rangeWithMatchingIfNoneMatch_stillStreams206() throws Exception {
+        when(storageService.readPrefix("attachments/x.txt", SNIFF_WINDOW))
+                .thenReturn(prefix("0123456789".getBytes()));
+        when(storageService.openRange("attachments/x.txt", 2, 4))
+                .thenReturn(handle("2345".getBytes()));
+
+        // Pin the range-path contract: byte ranges never revalidate against
+        // If-None-Match, so a matching etag must not swallow the slice.
+        MockHttpServletRequest rangeRequest =
+                mappedTo("/api/v1/files/attachments/x.txt", "bytes=2-5");
+        rangeRequest.addHeader("If-None-Match", "\"stale-or-fresh-anyway\"");
+        ResponseEntity<?> response = fileController.serve(rangeRequest, new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        MockHttpServletResponse servletResponse = drain(response);
+        assertThat(servletResponse.getContentAsByteArray()).containsExactly("2345".getBytes());
+    }
+
+    @Test
     void serve_nonMatchingIfNoneMatch_returnsFullBody() throws Exception {
         UUID id = UUID.randomUUID();
         Instant createdAt = Instant.parse("2025-06-01T12:00:00Z");

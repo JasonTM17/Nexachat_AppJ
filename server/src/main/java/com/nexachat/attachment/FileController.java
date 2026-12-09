@@ -152,23 +152,34 @@ public class FileController {
             return notModified(etag);
         }
         StorageService.StreamHandle handle = storageService.open(storageKey);
-        String contentType = storedContentType(attachment, storageKey);
-        long size = handle.sizeBytes();
-        ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(contentType))
-                .header("X-Content-Type-Options", "nosniff")
-                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
-                .header(HttpHeaders.ACCEPT_RANGES, ByteRanges.BYTES_UNIT);
-        if (etag != null) {
-            builder.eTag(etag)
-                    .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS)
-                            .cachePrivate()
-                            .immutable());
-        } else {
-            builder.cacheControl(CacheControl.noStore().cachePrivate());
+        try {
+            String contentType = storedContentType(attachment, storageKey);
+            long size = handle.sizeBytes();
+            ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType(contentType))
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                    .header(HttpHeaders.ACCEPT_RANGES, ByteRanges.BYTES_UNIT);
+            if (etag != null) {
+                builder.eTag(etag)
+                        .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS)
+                                .cachePrivate()
+                                .immutable());
+            } else {
+                builder.cacheControl(CacheControl.noStore().cachePrivate());
+            }
+            return builder.contentLength(size)
+                    .body(new SizedInputStreamResource(handle.content(), size));
+        } catch (RuntimeException exception) {
+            // The response never took ownership of the stream, so the handle
+            // must not leak when building the entity fails mid-flight.
+            try {
+                handle.close();
+            } catch (Exception suppressed) {
+                exception.addSuppressed(suppressed);
+            }
+            throw exception;
         }
-        return builder.contentLength(size)
-                .body(new SizedInputStreamResource(handle.content(), size));
     }
 
     /**
@@ -199,6 +210,11 @@ public class FileController {
      * the representation for its whole lifetime.
      */
     private static String etagOf(MessageAttachment attachment) {
+        // Legacy rows without a creation timestamp still never change bytes,
+        // so the id alone identifies the representation.
+        if (attachment.getCreatedAt() == null) {
+            return "\"" + attachment.getId() + "\"";
+        }
         return "\"" + attachment.getId() + "-" + attachment.getCreatedAt().toEpochMilli() + "\"";
     }
 

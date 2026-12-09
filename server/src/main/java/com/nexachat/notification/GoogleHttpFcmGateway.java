@@ -186,6 +186,10 @@ public class GoogleHttpFcmGateway implements FcmGateway {
         GoogleError error = parseError(response.body());
         if (error.fcmErrorCode() != null) {
             return switch (error.fcmErrorCode()) {
+                // FcmError-detail INVALID_ARGUMENT is token-level (dead
+                // registration) while a BadRequest-detail INVALID_ARGUMENT is
+                // request-shaped and never reaches this switch - see
+                // parseError and the badRequestInvalidArgumentKeepsToken test.
                 case "UNREGISTERED", "INVALID_ARGUMENT" -> {
                     log.warn("FCM token no longer valid (HTTP {}), removing it", status);
                     yield PushResult.unregistered(error.fcmErrorCode());
