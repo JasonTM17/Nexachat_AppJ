@@ -12,6 +12,11 @@ public final class CallNotificationPrivacyPolicy {
                 genericIncomingText);
     }
 
+    /** Missed-call alert: the peer name stays in the private title only. */
+    public static Content missed(String peerName, String missedText) {
+        return new Content(peerName, missedText, missedText, missedText);
+    }
+
     public static Content ongoing(String peerName, String status, String genericOngoingText) {
         return new Content(peerName, status, genericOngoingText, genericOngoingText);
     }

@@ -45,6 +45,7 @@ import com.nexachat.call.core.CallState;
 import com.nexachat.call.core.CallMediaType;
 import com.nexachat.call.media.CallMediaEngineProvider;
 import com.nexachat.call.service.CallForegroundService;
+import com.nexachat.call.service.CallNotifications;
 import com.nexachat.call.ui.CallPermissionHelper.Decision;
 import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.realtime.ephemeral.EphemeralStateSource;
@@ -229,6 +230,11 @@ public class CallActivity extends ComponentActivity {
         startRequested = currentSession != null;
         render(currentSession);
         if (launchDecision == CallActivityLaunchPolicy.Decision.START_OUTGOING) {
+            // A call placed from the missed-call alert's Call Back action retires
+            // that alert: the user is acting on it, so it must not linger.
+            if (getIntent().getBooleanExtra(CallNotifications.EXTRA_FROM_MISSED_CALLBACK, false)) {
+                CallNotifications.clearMissed(this);
+            }
             requestOperation(PendingOperation.START_OUTGOING);
         }
         bindActions();

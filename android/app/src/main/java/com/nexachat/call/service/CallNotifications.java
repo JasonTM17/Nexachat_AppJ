@@ -13,6 +13,7 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
+import com.nexachat.call.core.CallEndReason;
 import com.nexachat.call.core.CallMediaType;
 import com.nexachat.call.core.CallSession;
 import com.nexachat.call.core.CallState;
@@ -28,8 +29,12 @@ import com.nexachat.core.common.AppLocaleManager;
 public final class CallNotifications {
     public static final String CHANNEL_ID = "calls";
     public static final String ONGOING_CHANNEL_ID = "ongoing_calls";
+    public static final String MISSED_CHANNEL_ID = "missed_calls";
     public static final int INCOMING_NOTIFICATION_ID = 4701;
     public static final int ONGOING_NOTIFICATION_ID = 4702;
+    public static final int MISSED_NOTIFICATION_ID = 4703;
+    /** Marks the launch that came from the missed-call alert's Call Back action. */
+    public static final String EXTRA_FROM_MISSED_CALLBACK = "com.nexachat.call.FROM_MISSED_CALLBACK";
 
     private static final long[] VIBRATION_PATTERN = {0L, 700L, 500L, 700L, 1800L};
 
@@ -170,6 +175,73 @@ public final class CallNotifications {
                 || postedCallId.equals(requestedCallId);
     }
 
+    /** Whether the session is the terminal state of an incoming call nobody answered. */
+    public static boolean isMissedIncoming(@Nullable CallSession session) {
+        return session != null
+                && session.getState() == CallState.ENDED
+                && session.getDirection() == CallSession.Direction.INCOMING
+                && session.getEndReason() == CallEndReason.MISSED;
+    }
+
+    /**
+     * Posts the persistent missed-call alert after an incoming call ends
+     * unanswered. Tapping the notification - or its Call Back action - opens
+     * the call screen as a fresh outgoing call to the same peer via the
+     * {@link CallLauncher} extras contract, so the standard launch policy and
+     * its permission handling apply unchanged.
+     */
+    public static boolean showMissed(Context context, CallSession session) {
+        if (context == null
+                || !isMissedIncoming(session)
+                || session.getConversationId() == null
+                || session.getPeerUserId() == null) {
+            return false;
+        }
+        Context appContext = localizedAppContext(context);
+        ensureMissedChannel(appContext);
+        if (!canPost(appContext, MISSED_CHANNEL_ID)) return false;
+        boolean video = session.getMediaType() == CallMediaType.VIDEO;
+        String missedText = appContext.getString(video
+                ? R.string.call_log_video_missed : R.string.call_log_missed);
+        CallNotificationPrivacyPolicy.Content copy =
+                CallNotificationPrivacyPolicy.missed(displayName(appContext, session), missedText);
+        Intent callbackIntent = new Intent(appContext, CallActivity.class)
+                .putExtra(CallLauncher.EXTRA_CONVERSATION_ID, session.getConversationId())
+                .putExtra(CallLauncher.EXTRA_PEER_USER_ID, session.getPeerUserId())
+                .putExtra(CallLauncher.EXTRA_PEER_NAME, session.getPeerDisplayName())
+                .putExtra(CallLauncher.EXTRA_MEDIA_TYPE, session.getMediaType().name())
+                .putExtra(EXTRA_FROM_MISSED_CALLBACK, true);
+        PendingIntent callBack = PendingIntent.getActivity(
+                appContext, MISSED_NOTIFICATION_ID, callbackIntent, pendingIntentFlags());
+        NotificationCompat.Builder builder =
+                new NotificationCompat.Builder(appContext, MISSED_CHANNEL_ID)
+                        .setSmallIcon(R.drawable.ic_notification)
+                        .setContentTitle(copy.getPrivateTitle())
+                        .setContentText(copy.getPrivateText())
+                        .setCategory(NotificationCompat.CATEGORY_CALL)
+                        .setPriority(NotificationCompat.PRIORITY_DEFAULT)
+                        .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                        .setPublicVersion(publicVersion(appContext, MISSED_CHANNEL_ID, copy))
+                        .setWhen(session.getStartedAtMs())
+                        .setShowWhen(true)
+                        // The alert stays in the tray until the user calls back,
+                        // opens the chat, or dismisses it; a re-post for the same
+                        // call must not re-sound.
+                        .setOnlyAlertOnce(true)
+                        .setAutoCancel(true)
+                        .setContentIntent(callBack)
+                        .addAction(android.R.drawable.sym_action_call,
+                                appContext.getString(R.string.call_notification_callback), callBack);
+        return notifySafely(appContext, MISSED_NOTIFICATION_ID, builder.build());
+    }
+
+    /** Clears the persistent missed-call alert (used when the user calls back or opens the call). */
+    public static void clearMissed(Context context) {
+        if (context == null) return;
+        NotificationManagerCompat.from(context.getApplicationContext())
+                .cancel(MISSED_NOTIFICATION_ID);
+    }
+
     public static android.app.Notification buildOngoing(Context context, CallSession session) {
         Context appContext = localizedAppContext(context);
         ensureOngoingChannel(appContext);
@@ -300,6 +372,20 @@ public final class CallNotifications {
                 ONGOING_CHANNEL_ID, context.getString(R.string.call_notification_ongoing_channel),
                 NotificationManager.IMPORTANCE_LOW);
         channel.setDescription(context.getString(R.string.call_notification_ongoing));
+        channel.enableVibration(false);
+        channel.setSound(null, null);
+        channel.setLockscreenVisibility(android.app.Notification.VISIBILITY_PRIVATE);
+        manager.createNotificationChannel(channel);
+    }
+
+    private static void ensureMissedChannel(Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager manager = (NotificationManager) context.getSystemService(Context.NOTIFICATION_SERVICE);
+        if (manager == null) return;
+        NotificationChannel channel = new NotificationChannel(
+                MISSED_CHANNEL_ID, context.getString(R.string.call_notification_missed_channel),
+                NotificationManager.IMPORTANCE_DEFAULT);
+        channel.setDescription(context.getString(R.string.call_notification_missed_channel));
         channel.enableVibration(false);
         channel.setSound(null, null);
         channel.setLockscreenVisibility(android.app.Notification.VISIBILITY_PRIVATE);

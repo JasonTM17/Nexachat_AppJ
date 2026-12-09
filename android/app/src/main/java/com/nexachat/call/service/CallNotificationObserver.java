@@ -10,7 +10,6 @@ import com.nexachat.call.core.CallState;
 import com.nexachat.call.core.IncomingCallPushData;
 import com.nexachat.call.ui.CallNotificationActionRouter;
 import com.nexachat.call.ui.CallNotificationFallbackPolicy;
-
 /** Bridges the process-wide call manager to a foreground screen or an incoming call notification. */
 public final class CallNotificationObserver implements CallManager.CallListener {
     private final Context appContext;
@@ -52,6 +51,11 @@ public final class CallNotificationObserver implements CallManager.CallListener 
         } else {
             activityFallbackCallId = null;
             CallNotifications.clearIncoming(appContext);
+            // A ring that died unanswered becomes a persistent missed-call
+            // alert with a one-tap Call Back, instead of vanishing silently.
+            if (CallNotifications.isMissedIncoming(session)) {
+                CallNotifications.showMissed(appContext, session);
+            }
         }
     }
 
