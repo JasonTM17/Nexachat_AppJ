@@ -12,6 +12,7 @@ import com.nexachat.core.network.dto.ReactionUpdateDto;
 import com.nexachat.core.network.dto.ScheduledMessageUpdateDto;
 import com.nexachat.core.network.dto.ConversationUpdateDto;
 import com.nexachat.core.network.dto.SendMessageRequest;
+import com.nexachat.core.network.stomp.dto.LiveLocationFrameDto;
 import com.nexachat.core.network.stomp.dto.MessageDeletedDto;
 import com.nexachat.core.network.stomp.dto.PresenceEventDto;
 import com.nexachat.core.network.stomp.dto.ReadUpdateDto;
@@ -74,6 +75,7 @@ public final class RealtimeSession {
     public static final String EVENT_REACTION_UPDATED = "REACTION_UPDATED";
     public static final String EVENT_PIN_UPDATED = "PIN_UPDATED";
     public static final String EVENT_SCHEDULED_MESSAGE_UPDATED = "SCHEDULED_MESSAGE_UPDATED";
+    public static final String EVENT_LOCATION_LIVE_UPDATED = "LOCATION_LIVE_UPDATED";
 
     /** First parked re-arm delay; doubles per round up to {@link #PARKED_RETRY_MAX_MS}. */
     public static final long PARKED_RETRY_BASE_MS = 5_000L;
@@ -107,6 +109,7 @@ public final class RealtimeSession {
     private final JsonAdapter<PresenceEventDto> presenceAdapter;
     private final JsonAdapter<ConversationUpdateDto> conversationUpdateAdapter;
     private final JsonAdapter<ScheduledMessageUpdateDto> scheduledMessageUpdateAdapter;
+    private final JsonAdapter<LiveLocationFrameDto> liveLocationAdapter;
 
     private final FlowableProcessor<EpochPublication<StompClient.State>> state =
             BehaviorProcessor.<EpochPublication<StompClient.State>>createDefault(
@@ -210,6 +213,7 @@ public final class RealtimeSession {
         presenceAdapter = moshi.adapter(PresenceEventDto.class);
         conversationUpdateAdapter = moshi.adapter(ConversationUpdateDto.class);
         scheduledMessageUpdateAdapter = moshi.adapter(ScheduledMessageUpdateDto.class);
+        liveLocationAdapter = moshi.adapter(LiveLocationFrameDto.class);
 
         subscriptions.add(tokenStore.getHasValidRefresh()
                 .distinctUntilChanged()
@@ -895,6 +899,14 @@ public final class RealtimeSession {
                         update == null ? null : update.getFailureCode(),
                         update == null ? null : update.getSendAt(),
                         update == null ? null : update.getSentMessageId());
+            }
+            case EVENT_LOCATION_LIVE_UPDATED: {
+                LiveLocationFrameDto frame = parse(liveLocationAdapter, payload);
+                if (frame == null) {
+                    return new ChatEvent.Unknown(eventType, conversationId);
+                }
+                return new ChatEvent.LocationLiveUpdated(
+                        frame, conversationId, envelope.getServerTs());
             }
             default:
                 return new ChatEvent.Unknown(eventType, conversationId);
