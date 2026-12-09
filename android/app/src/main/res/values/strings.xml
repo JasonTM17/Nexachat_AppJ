@@ -313,6 +313,10 @@
     <string name="picker_search_empty">No places found</string>
     <string name="picker_location_unavailable">Couldn\'t find your location. Move the map instead.</string>
     <string name="cd_picker_pin">Pin marking the spot you are sending</string>
+    <string name="viewer_open_external">Open in Maps app</string>
+    <string name="viewer_live_active">Live · %1$s left</string>
+    <string name="viewer_live_ended">Live location ended</string>
+    <string name="viewer_live_waiting">Waiting for live position…</string>
     <string name="contact_pick_error">Couldn\'t read that contact</string>
     <string name="contact_invalid_phone">This contact has no valid phone number</string>
     <string name="media_attachment">Attachment</string>

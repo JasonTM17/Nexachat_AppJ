@@ -3385,6 +3385,18 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
      * further frame ever arrives.
      */
     private void observeLiveLocationBanner() {
+        binding.liveLocationBanner.setOnClickListener(v -> {
+            if (!isAdded() || conversationId.isEmpty()) {
+                return;
+            }
+            if (getChildFragmentManager().findFragmentByTag(
+                    com.nexachat.feature.chat.map.LocationViewerDialog.TAG) != null) {
+                return;
+            }
+            com.nexachat.feature.chat.map.LocationViewerDialog.newLiveInstance(conversationId)
+                    .show(getChildFragmentManager(),
+                            com.nexachat.feature.chat.map.LocationViewerDialog.TAG);
+        });
         binding.liveLocationStopButton.setOnClickListener(v -> liveLocationSender.stopSharing());
         subscriptions.add(io.reactivex.rxjava3.core.Flowable
                 .interval(0L, 1L, java.util.concurrent.TimeUnit.SECONDS,
@@ -3426,9 +3438,17 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         binding.liveLocationStopButton.setVisibility(stoppable ? View.VISIBLE : View.GONE);
     }
     @Override public void onOpenMap(@NonNull SharedContent.Location location) {
-        if (isAdded()) {
-            SharedContentUi.openMap(requireContext(), location);
+        if (!isAdded()) {
+            return;
         }
+        if (getChildFragmentManager().findFragmentByTag(
+                com.nexachat.feature.chat.map.LocationViewerDialog.TAG) != null) {
+            return;
+        }
+        com.nexachat.feature.chat.map.LocationViewerDialog.newInstance(
+                        location, conversationId.isEmpty() ? null : conversationId)
+                .show(getChildFragmentManager(),
+                        com.nexachat.feature.chat.map.LocationViewerDialog.TAG);
     }
     @Override public void onAddContact(@NonNull SharedContent.Contact contact) {
         if (isAdded() && !SharedContentUi.addContact(requireContext(), contact) && binding != null) {
