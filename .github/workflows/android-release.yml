@@ -145,6 +145,44 @@ jobs:
           fi
           echo 'Release API URL passed the HTTPS guard.'
 
+      - name: Decode google-services.json for the release build
+        env:
+          GOOGLE_SERVICES_JSON: ${{ secrets.GOOGLE_SERVICES_JSON }}
+        shell: bash
+        run: |
+          set -euo pipefail
+          if [[ -z "$GOOGLE_SERVICES_JSON" ]]; then
+            echo '::error::Required repository secret GOOGLE_SERVICES_JSON is missing: a release APK must ship FCM push.'
+            exit 1
+          fi
+          umask 077
+          services_path="android/app/google-services.json"
+          if ! printf '%s' "$GOOGLE_SERVICES_JSON" | base64 --decode > "$services_path"; then
+            echo '::error::GOOGLE_SERVICES_JSON could not be base64-decoded.'
+            exit 1
+          fi
+          if ! python - "$services_path" <<'PY'
+          import json, sys
+          path = sys.argv[1]
+          with open(path, encoding='utf-8') as handle:
+              doc = json.load(handle)
+          if not isinstance(doc, dict) or not doc.get('project_id'):
+              print('::error::google-services.json is missing the project_id field.')
+              sys.exit(1)
+          packages = [
+              (client.get('client_info') or {}).get('android_client_info', {}).get('package_name')
+              for client in doc.get('client', [])
+          ]
+          if 'com.nexachat' not in packages:
+              print("::error::google-services.json has no client for the release application id 'com.nexachat'.")
+              sys.exit(1)
+          PY
+          then
+            echo '::error::GOOGLE_SERVICES_JSON did not decode to a valid google-services.json for this app.'
+            exit 1
+          fi
+          echo 'google-services.json decoded and validated for the release build.'
+
       - name: Build signed release APK and AAB
         working-directory: android
         env:

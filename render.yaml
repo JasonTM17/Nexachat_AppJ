@@ -146,8 +146,13 @@ services:
         sync: false
 
       # ---- Push / realtime (optional) --------------------------------------
-      # Keep FCM off until FCM_PROJECT_ID and FCM_SERVICE_ACCOUNT_JSON are set:
-      # enabling it with empty credentials fails startup (FcmTokenProvider.java:54-63).
+      # FCM stays off until FCM_PROJECT_ID and FCM_SERVICE_ACCOUNT_JSON are
+      # provisioned on Render (plan Open Decision): enabling it with empty
+      # credentials fails startup (FcmTokenProvider.java:54-63, pinned by
+      # FcmStartupTest). Flip this to "true" only after setting both secrets.
+      # The release CI decodes the GOOGLE_SERVICES_JSON repository secret into
+      # android/app/google-services.json (android-release.yml), so the APK side
+      # ships FCM as soon as that secret exists.
       # FCM_SERVICE_ACCOUNT_JSON accepts the full JSON inline, so no file is
       # needed on the ephemeral disk (GoogleServiceAccountCredentialsFactory.java:58-101).
       - key: FCM_ENABLED
