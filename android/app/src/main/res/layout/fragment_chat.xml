@@ -264,6 +264,43 @@
             android:text="@string/unblock_user" />
     </LinearLayout>
 
+    <!-- Ephemeral live-location state: the sharer's own countdown and stop, or a
+         notice that a peer is still broadcasting. Sits above the blocked-peer
+         banner, which collapses to the parent bottom while it is gone. -->
+    <LinearLayout
+        android:id="@+id/liveLocationBanner"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="?attr/colorSurfaceContainer"
+        android:gravity="center_vertical"
+        android:minHeight="@dimen/min_touch_target"
+        android:orientation="horizontal"
+        android:paddingHorizontal="@dimen/space_md"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/blockedPeerBanner"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <TextView
+            android:id="@+id/liveLocationBannerText"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginEnd="@dimen/space_sm"
+            android:layout_weight="1"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="?attr/colorOnSurfaceVariant" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/liveLocationStopButton"
+            style="@style/Widget.NexaChat.Button.Text"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:contentDescription="@string/cd_live_location_stop"
+            android:minHeight="@dimen/min_touch_target"
+            android:text="@string/live_location_stop_action"
+            android:visibility="gone" />
+    </LinearLayout>
+
     <LinearLayout
         android:id="@+id/chatError"
         android:layout_width="0dp"

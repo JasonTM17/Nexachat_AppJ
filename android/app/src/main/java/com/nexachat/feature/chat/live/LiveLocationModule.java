@@ -29,7 +29,8 @@ public final class LiveLocationModule {
 
     @Provides
     @Singleton
-    public static LiveLocationTracker provideLiveLocationTracker() {
-        return new LiveLocationTracker();
+    public static LiveLocationTracker provideLiveLocationTracker(
+            @NonNull LiveLocationEventSource source) {
+        return source.tracker();
     }
 }

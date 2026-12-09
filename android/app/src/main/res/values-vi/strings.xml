@@ -295,6 +295,10 @@
     <string name="live_location_unavailable">Hiện chưa thể chia sẻ vị trí trực tiếp</string>
     <string name="live_location_rate_limited">Quá nhiều lần thử. Hãy thử lại sau ít phút.</string>
     <string name="live_location_blocked">Bạn không thể chia sẻ vị trí trực tiếp với người này</string>
+    <string name="live_location_stop_action">Dừng</string>
+    <string name="cd_live_location_stop">Dừng chia sẻ vị trí trực tiếp của bạn</string>
+    <string name="live_location_self_banner">Đang chia sẻ vị trí trực tiếp · còn %1$s</string>
+    <string name="live_location_peer_banner">Có người đang chia sẻ vị trí trực tiếp · còn %1$s</string>
     <string name="contact_pick_error">Không đọc được liên hệ đó</string>
     <string name="contact_invalid_phone">Liên hệ này không có số điện thoại hợp lệ</string>
     <string name="media_attachment">Đính kèm</string>

@@ -135,6 +135,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         ReportSheetFragment.Host {
     @Inject ForegroundConversationTracker foregroundConversationTracker;
     @Inject com.nexachat.feature.chat.live.LiveLocationSender liveLocationSender;
+    @Inject com.nexachat.feature.chat.live.LiveLocationTracker liveLocationTracker;
     @Inject ContactsRepository contactsRepository;
     @Inject ConversationRepository conversationRepository;
     private static final String PREFS_VOICE_PERMISSION = "chat_voice_permission";
@@ -310,6 +311,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         conversationId = getArguments() == null ? "" : getArguments().getString(ARG_CONVERSATION_ID, "");
+        observeLiveLocationBanner();
         viewModel = new ViewModelProvider(this).get(ChatViewModel.class);
         // Fragment scope, not the activity store: a retained instance would keep the
         // previous account's user id and inbox rows across an account switch.
@@ -3347,6 +3349,55 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                     R.string.live_location_start_failed;
             default -> R.string.live_location_unavailable;
         };
+    }
+
+    /**
+     * One banner for both sides of an ephemeral session: the sharer's own
+     * countdown with a stop control, otherwise a notice that a peer is still
+     * broadcasting. A 1 Hz tick reads the sender and the frame tracker, so the
+     * countdown ends when the server's absolute deadline passes even if no
+     * further frame ever arrives.
+     */
+    private void observeLiveLocationBanner() {
+        binding.liveLocationStopButton.setOnClickListener(v -> liveLocationSender.stopSharing());
+        subscriptions.add(io.reactivex.rxjava3.core.Flowable
+                .interval(0L, 1L, java.util.concurrent.TimeUnit.SECONDS,
+                        AndroidSchedulers.mainThread())
+                .subscribe(tick -> renderLiveLocationBanner(), ignored -> { }));
+    }
+
+    private void renderLiveLocationBanner() {
+        if (binding == null) {
+            return;
+        }
+        long now = System.currentTimeMillis();
+        com.nexachat.feature.chat.live.LiveLocationSender.Share share = liveLocationSender.current();
+        if (share.isSharing() && conversationId.equals(share.conversationId())) {
+            showLiveBanner(getString(R.string.live_location_self_banner,
+                    com.nexachat.feature.chat.live.LiveLocationRules.formatRemaining(
+                            share.remainingSeconds(now))), true);
+            return;
+        }
+        long latestPeerSeconds = 0L;
+        if (!conversationId.isEmpty()) {
+            for (com.nexachat.feature.chat.live.LiveLocationTracker.LiveSession peer
+                    : liveLocationTracker.current(conversationId)) {
+                latestPeerSeconds = Math.max(latestPeerSeconds, peer.remainingSeconds(now));
+            }
+        }
+        if (latestPeerSeconds > 0L) {
+            showLiveBanner(getString(R.string.live_location_peer_banner,
+                    com.nexachat.feature.chat.live.LiveLocationRules.formatRemaining(
+                            latestPeerSeconds)), false);
+            return;
+        }
+        binding.liveLocationBanner.setVisibility(View.GONE);
+    }
+
+    private void showLiveBanner(@NonNull String text, boolean stoppable) {
+        binding.liveLocationBanner.setVisibility(View.VISIBLE);
+        binding.liveLocationBannerText.setText(text);
+        binding.liveLocationStopButton.setVisibility(stoppable ? View.VISIBLE : View.GONE);
     }
     @Override public void onOpenMap(@NonNull SharedContent.Location location) {
         if (isAdded()) {

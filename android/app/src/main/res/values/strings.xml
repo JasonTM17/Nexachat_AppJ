@@ -298,6 +298,10 @@
     <string name="live_location_unavailable">Live location isn\'t available right now</string>
     <string name="live_location_rate_limited">Too many attempts. Try again in a few minutes.</string>
     <string name="live_location_blocked">You can\'t share a live location with this person</string>
+    <string name="live_location_stop_action">Stop</string>
+    <string name="cd_live_location_stop">Stop sharing your live location</string>
+    <string name="live_location_self_banner">Sharing your live location · %1$s left</string>
+    <string name="live_location_peer_banner">Someone is sharing a live location · %1$s left</string>
     <string name="contact_pick_error">Couldn\'t read that contact</string>
     <string name="contact_invalid_phone">This contact has no valid phone number</string>
     <string name="media_attachment">Attachment</string>
