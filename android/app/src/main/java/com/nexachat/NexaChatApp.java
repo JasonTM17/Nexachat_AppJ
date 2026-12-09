@@ -14,11 +14,13 @@ import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
 import com.nexachat.feature.streak.StreakCheckInCoordinator;
 import dagger.hilt.android.HiltAndroidApp;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.io.File;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
 import java.util.logging.Level;
 import java.util.logging.Logger;
 import javax.inject.Inject;
+import org.osmdroid.config.Configuration;
 
 /**
  * Application entry point; Hilt-generated component attaches here; modules under {@code core/} and {@code data/} supply bindings.
@@ -49,6 +51,7 @@ public final class NexaChatApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        configureMapTiles();
         Schedulers.io().scheduleDirect(() -> {
             try {
                 tokenRefresher.warmSessionAdmission();
@@ -85,5 +88,22 @@ public final class NexaChatApp extends Application {
                 lifecycleExecutor.execute(() -> ephemeralStateRouter.onAppBackground());
             }
         });
+    }
+
+    /**
+     * osmdroid reads this before any {@code MapView} is inflated. Android draws
+     * tiles straight from OpenStreetMap instead of through the web proxy, so the
+     * identifying user-agent is the abuse signal OSM's usage policy asks for, and
+     * the tile cache stays bounded inside the app's own cache directory.
+     */
+    private void configureMapTiles() {
+        var config = Configuration.getInstance();
+        config.load(getApplicationContext(), getSharedPreferences("osmdroid", MODE_PRIVATE));
+        config.setOsmdroidBasePath(getCacheDir());
+        config.setOsmdroidTileCache(new File(getCacheDir(), "osm-tiles"));
+        config.setTileFileSystemCacheMaxBytes(48L * 1024 * 1024);
+        config.setTileFileSystemCacheTrimBytes(40L * 1024 * 1024);
+        config.setUserAgentValue(BuildConfig.APPLICATION_ID + "/" + BuildConfig.VERSION_NAME
+                + " (https://nexachat.io.vn)");
     }
 }

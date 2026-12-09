@@ -61,6 +61,10 @@
 -keep class com.nexachat.feature.chat.live.LiveLocationUpdateRequest { *; }
 -keep class com.nexachat.feature.chat.live.LiveLocationStopDto { *; }
 -keep class com.nexachat.feature.chat.live.LiveLocationStopRequest { *; }
+# Geocoder proxy wire beans: same reflective-Moshi requirement.
+-keep class com.nexachat.feature.chat.map.MapPlaceDto { *; }
+-keep class com.nexachat.feature.chat.map.MapSearchResponse { *; }
+-keep class com.nexachat.feature.chat.map.MapReverseResponse { *; }
 -keep class com.nexachat.feature.label.LabelDto { *; }
 -keep class com.nexachat.feature.label.LabelWriteRequest { *; }
 -keep class com.nexachat.feature.invite.InviteLinkRequest { *; }
