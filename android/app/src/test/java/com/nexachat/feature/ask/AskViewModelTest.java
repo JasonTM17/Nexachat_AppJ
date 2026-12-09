@@ -493,13 +493,26 @@ public final class AskViewModelTest {
         allowFinish.countDown();
         assertTrue(callFinished.await(3, java.util.concurrent.TimeUnit.SECONDS));
         long deadline = System.currentTimeMillis() + 3000;
-        while (sheet.isConsentSavePending() && System.currentTimeMillis() < deadline) {
+        // The consent callback clears the pending flag on its own thread and only
+        // issues the retry on the next statement, so a cleared flag cannot prove
+        // the retry was sent; wait for the request itself and then finish it.
+        while (api.calls.size() < 2 && System.currentTimeMillis() < deadline) {
             main.drain();
             Thread.sleep(10);
         }
         main.drain();
         assertFalse(sheet.isConsentSavePending());
         assertEquals(2, api.calls.size());
+        api.lastCall().succeed(provedAnswer("Room 12.", "room-proof"));
+        while (System.currentTimeMillis() < deadline
+                && sheet.state().getValue().getTurns().stream()
+                        .noneMatch(turn -> turn.getStatus() == AskTurn.Status.ANSWER)) {
+            main.drain();
+            Thread.sleep(10);
+        }
+        main.drain();
+        assertTrue(sheet.state().getValue().getTurns().stream()
+                .anyMatch(turn -> turn.getStatus() == AskTurn.Status.ANSWER));
     }
 
     @Test
