@@ -92,7 +92,10 @@ public class AvatarView extends FrameLayout {
     public void setAvatarUrl(@Nullable String avatarUrl) {
         String absolute = AppConfig.absoluteMediaUrl(avatarUrl);
         if (absolute == null) {
-            // Blank, or an absolute URL off the API origin: clear any stale Glide request and show initials.
+            // Blank, or an absolute URL off the API origin: drop the in-flight request and
+            // the photo this view was showing, then fall back to initials. This is the
+            // placeholder path, not a rebind: a rebind is handled by Glide replacing the
+            // target itself.
             Glide.with(this).clear(imageView);
             imageView.setImageDrawable(null);
             imageView.setVisibility(GONE);
@@ -101,9 +104,12 @@ public class AvatarView extends FrameLayout {
         }
         initialsView.setVisibility(VISIBLE);
         imageView.setVisibility(VISIBLE);
+        // The model string is the cache key: the API origin URL, never a bearer token,
+        // so the same avatar is decoded once and served from the Glide memory and disk
+        // caches on every later bind.
         var request = Glide.with(this)
                 .load(absolute)
-                .diskCacheStrategy(DiskCacheStrategy.NONE);
+                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC);
         if (AvatarPhotoLoadingRules.useCircleCropForPhotoUrl(avatarUrl)) {
             request = request.circleCrop();
         } else {

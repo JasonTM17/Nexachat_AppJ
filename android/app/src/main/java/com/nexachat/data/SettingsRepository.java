@@ -2,11 +2,16 @@ package com.nexachat.data;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.os.Handler;
+import android.os.Looper;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.bumptech.glide.Glide;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.common.Unit;
+import com.nexachat.core.media.BlurHashCache;
+import com.nexachat.core.media.VideoThumbnailLoader;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.core.network.SessionBoundRequest;
 import com.nexachat.core.network.SessionEvents;
@@ -24,6 +29,8 @@ import io.reactivex.rxjava3.processors.BehaviorProcessor;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
+import java.util.concurrent.Executor;
+import java.util.concurrent.Executors;
 import java.util.function.Function;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -45,10 +52,18 @@ public final class SettingsRepository implements AutoCloseable {
     private static final String KEY_THEME = "theme_mode";
     private static final String KEY_CHAT_COLOR = "chat_color";
     private static final String KEY_AMOLED_BLACK = "amoled_black";
+    /** Single daemon thread for the disk half of the logout image-cache wipe. */
+    private static final Executor IMAGE_CACHE_EXECUTOR = Executors.newSingleThreadExecutor(
+            runnable -> {
+                Thread thread = new Thread(runnable, "image-cache-clear");
+                thread.setDaemon(true);
+                return thread;
+            });
 
     private final UserApi userApi;
     private final SessionOperationTracker sessionOperations;
     private final TokenRefresher tokenRefresher;
+    private final Context appContext;
     private final SharedPreferences prefs;
     private final BehaviorProcessor<ThemeMode> mutableThemeMode;
     private final Flowable<ThemeMode> themeMode;
@@ -83,9 +98,8 @@ public final class SettingsRepository implements AutoCloseable {
         this.userApi = Objects.requireNonNull(userApi, "userApi");
         this.sessionOperations = Objects.requireNonNull(sessionOperations, "sessionOperations");
         this.tokenRefresher = Objects.requireNonNull(tokenRefresher, "tokenRefresher");
-        this.prefs = Objects.requireNonNull(context, "context")
-                .getApplicationContext()
-                .getSharedPreferences(PREFS, Context.MODE_PRIVATE);
+        this.appContext = Objects.requireNonNull(context, "context").getApplicationContext();
+        this.prefs = appContext.getSharedPreferences(PREFS, Context.MODE_PRIVATE);
         this.mutableThemeMode = BehaviorProcessor.createDefault(
                 ThemeMode.fromName(prefs.getString(KEY_THEME, null)));
         this.themeMode = mutableThemeMode.hide().distinctUntilChanged();
@@ -110,14 +124,56 @@ public final class SettingsRepository implements AutoCloseable {
         subscriptions.add(sessionState);
         subscriptions.add(sessionEvents.getEvents().subscribe(
                 event -> {
-                    if (event instanceof SessionEvents.Event.LoggedOut
-                            || event instanceof SessionEvents.Event.ReauthenticationRequired) {
+                    if (event instanceof SessionEvents.Event.LoggedOut) {
+                        resetAccountSettings();
+                        // Explicit logout only: an account switch on a shared device must
+                        // leave no cached private image behind for the next sign-in.
+                        clearImageCaches();
+                    } else if (event instanceof SessionEvents.Event.ReauthenticationRequired) {
                         resetAccountSettings();
                     } else if (event instanceof SessionEvents.Event.SessionAvailable) {
                         refreshForActiveSession();
                     }
                 },
                 ignored -> { }));
+    }
+
+    /**
+     * Drops every cached image on logout: Glide's memory cache (main thread only),
+     * Glide's disk cache and the extracted video frames (both off the main thread),
+     * plus the decoded BlurHash placeholders.
+     *
+     * <p>Glide requires {@code clearMemory()} on the main thread and
+     * {@code clearDiskCache()} off it, so neither half blocks the logout call. A
+     * failure — Glide uninitialized in tests, an unwritable cache directory — is
+     * ignored: the media cache cleaner still sweeps the directory at the next
+     * session boundary.
+     */
+    private void clearImageCaches() {
+        try {
+            new Handler(Looper.getMainLooper()).post(() -> {
+                try {
+                    Glide.get(appContext).clearMemory();
+                } catch (RuntimeException ignored) {
+                    // Glide may be uninitialized in tests.
+                }
+            });
+        } catch (RuntimeException ignored) {
+            // Looper unavailable in pure JVM tests.
+        }
+        BlurHashCache.clear();
+        try {
+            IMAGE_CACHE_EXECUTOR.execute(() -> {
+                VideoThumbnailLoader.clearCachedFrames(appContext);
+                try {
+                    Glide.get(appContext).clearDiskCache();
+                } catch (RuntimeException ignored) {
+                    // Glide may be uninitialized in tests.
+                }
+            });
+        } catch (RuntimeException ignored) {
+            // Executor rejected (shutdown): the startup sweep still runs.
+        }
     }
 
     private void refreshForActiveSession() {

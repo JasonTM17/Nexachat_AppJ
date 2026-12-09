@@ -16,6 +16,7 @@ import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.signature.ObjectKey;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.media.AttachmentBlurHashRegistry;
@@ -155,11 +156,26 @@ public final class ArchiveMediaAdapter
         }
         Glide.with(binding.archiveThumbnail)
                 .load(absoluteUrl)
-                .diskCacheStrategy(DiskCacheStrategy.NONE)
+                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                .signature(new ObjectKey(thumbnailKey(attachment, absoluteUrl)))
                 .centerCrop()
                 .placeholder(placeholder)
                 .error(tintedImagePlaceholder(binding.archiveThumbnail))
                 .into(binding.archiveThumbnail);
+    }
+
+    /**
+     * Cache key for one grid thumbnail: the attachment id plus its size, so a re-uploaded
+     * attachment misses instead of showing the replaced file. The URL is a content path
+     * on the API origin, never a bearer token, so no credential ever reaches the cache key.
+     */
+    @NonNull
+    private static String thumbnailKey(
+            @NonNull ArchivePage.Attachment attachment,
+            @NonNull String absoluteUrl) {
+        String id = attachment.getId();
+        Long size = attachment.getSizeBytes();
+        return (id == null ? absoluteUrl : id) + "|" + (size == null ? 0L : size);
     }
 
     private static void showTintedImagePlaceholder(@NonNull ImageView target) {

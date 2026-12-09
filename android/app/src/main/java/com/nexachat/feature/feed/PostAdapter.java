@@ -28,6 +28,7 @@ import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
+import com.bumptech.glide.signature.ObjectKey;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
@@ -113,7 +114,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             holder.body.setText(body);
         }
 
-        bindImage(holder.image, post.image());
+        bindImage(holder.image, post.image(), post.id());
         bindVideo(videoController, holder, post);
         bindReactions(holder, post);
 
@@ -141,7 +142,10 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
 
     @Override
     public void onViewRecycled(@NonNull Holder holder) {
-        Glide.with(holder.image).clear(holder.image);
+        // No Glide.clear() here: clearing on recycle cancels nothing that the next
+        // bind does not replace, and it dropped the memory-cached bitmap so a scroll
+        // back re-decoded the same image. bindImage() rebinds or hides the target on
+        // every bind, so a stale row image cannot survive.
         if (videoController != null) {
             videoController.onRecycled(holder, holder.videoPlayer);
         } else {
@@ -150,7 +154,10 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         super.onViewRecycled(holder);
     }
 
-    private static void bindImage(@NonNull ImageView image, @Nullable FeedRepository.Image model) {
+    private static void bindImage(
+            @NonNull ImageView image,
+            @Nullable FeedRepository.Image model,
+            @NonNull String postId) {
         String absolute = model == null ? null : AppConfig.absoluteMediaUrl(model.url());
         if (absolute == null) {
             // No url, or an absolute URL off the API origin: nothing to load.
@@ -162,7 +169,10 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         image.setVisibility(View.VISIBLE);
         Glide.with(image)
                 .load(absolute)
-                .diskCacheStrategy(DiskCacheStrategy.NONE)
+                .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                // Post id plus the API-origin image URL: stable across binds, distinct
+                // per post, and free of any bearer token.
+                .signature(new ObjectKey(postId + "|" + absolute))
                 .centerCrop()
                 .listener(new RequestListener<Drawable>() {
                     @Override

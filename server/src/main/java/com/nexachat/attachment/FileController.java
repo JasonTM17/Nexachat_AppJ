@@ -5,6 +5,8 @@ import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.feed.FeedImageAccess;
+import com.nexachat.message.MessageAttachment;
+import com.nexachat.message.MessageAttachmentRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
@@ -18,30 +20,39 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.HandlerMapping;
 
-import java.io.ByteArrayInputStream;
-import java.io.IOException;
-import java.io.InputStream;
-import java.io.SequenceInputStream;
-import java.util.UUID;
+import java.net.URLConnection;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Streams stored files through the API after the existing authorization checks.
  *
  * <p>The storage key is the request path after {@code /api/v1/files/}. It is
  * normalized and validated before any read, so a crafted key cannot address
- * a different object. The response Content-Type
- * is re-sniffed from the stored bytes — the same sniff the store path applied
- * — with {@code application/octet-stream} as the final fallback.</p>
+ * a different object. A whole-object GET never re-reads stored bytes to sniff
+ * the Content-Type: message attachments carry the MIME type persisted at
+ * upload time (itself content-sniffed, never client-declared); when no
+ * attachment metadata exists or it is null, the key's filename extension is
+ * tried and {@code application/octet-stream} is the final fallback.</p>
  *
- * <p><b>ISO-BMFF window:</b> a brand-only sniff cannot tell an audio-only
- * voice note from a video because Android's {@code MediaRecorder} writes a
- * generic {@code isom}/{@code mp42} brand. The sniffer therefore needs the
- * {@code moov} box, which may sit at the end of the file. The leading window
- * is {@value #SNIFF_PREFIX_LENGTH} bytes; when it holds an {@code ftyp} box
- * whose kind is still undecided, a bounded trailing window of
- * {@value #SNIFF_SUFFIX_LENGTH} bytes is read through a second handle so the
- * body stream stays intact. Both windows are capped, so a large file is never
- * buffered whole.</p>
+ * <p><b>Caching:</b> whole-object attachment GETs are immutable — the stored
+ * bytes never change after upload — so they carry a strong ETag derived from
+ * the attachment identity ({@code id} + {@code created_at}) and
+ * {@code Cache-Control: private, max-age=86400, immutable}. A matching
+ * {@code If-None-Match} (single tag, weak form, list, or {@code *}) is
+ * answered with {@code 304 Not Modified} and no storage read at all. Keys
+ * with no attachment row — avatars and other profile-public files — keep the
+ * previous {@code no-store, private} behaviour.</p>
+ *
+ * <p><b>ISO-BMFF window (range requests only):</b> a brand-only sniff cannot
+ * tell an audio-only voice note from a video because Android's
+ * {@code MediaRecorder} writes a generic {@code isom}/{@code mp42} brand. The
+ * sniffer therefore needs the {@code moov} box, which may sit at the end of
+ * the file. The leading window is {@value #SNIFF_PREFIX_LENGTH} bytes; when
+ * it holds an {@code ftyp} box whose kind is still undecided, a bounded
+ * trailing window of {@value #SNIFF_SUFFIX_LENGTH} bytes is read through a
+ * second handle so the body stream stays intact. Both windows are capped, so
+ * a large file is never buffered whole. Range requests still need the size,
+ * which only a leading read provides, so they keep this bounded sniff.</p>
  *
  * <p><b>Authorization (phase-09 fix):</b> before serving, the key is checked
  * against {@code message_attachments} via
@@ -76,11 +87,25 @@ public class FileController {
 
     private final StorageService storageService;
     private final AttachmentService attachmentService;
+    private final MessageAttachmentRepository attachmentRepository;
     private FeedImageAccess feedImageAccess;
 
-    public FileController(StorageService storageService, AttachmentService attachmentService) {
+    @Autowired
+    public FileController(StorageService storageService, AttachmentService attachmentService,
+                          MessageAttachmentRepository attachmentRepository) {
         this.storageService = storageService;
         this.attachmentService = attachmentService;
+        this.attachmentRepository = attachmentRepository;
+    }
+
+    /**
+     * Legacy two-argument constructor kept for existing tests that exercise
+     * the controller without attachment metadata; it never receives a
+     * repository, so whole-object GETs fall back to filename-extension MIME
+     * resolution. Production wiring uses the three-argument constructor.
+     */
+    public FileController(StorageService storageService, AttachmentService attachmentService) {
+        this(storageService, attachmentService, null);
     }
 
     /**
@@ -110,36 +135,102 @@ public class FileController {
         if (rangeHeader != null && !rangeHeader.isBlank()) {
             return serveRange(storageKey, rangeHeader);
         }
-        return serveWhole(storageKey);
+        return serveWhole(storageKey, request.getHeader(HttpHeaders.IF_NONE_MATCH));
     }
 
-    /** Streams the whole object through one backend read. */
-    private ResponseEntity<?> serveWhole(String storageKey) {
-        StorageService.StreamHandle handle = storageService.open(storageKey);
-        final byte[] prefix;
-        final byte[] suffix;
-        try {
-            prefix = handle.content().readNBytes(SNIFF_PREFIX_LENGTH);
-            suffix = sniffSuffix(storageKey, handle.sizeBytes(), prefix);
-        } catch (IOException ex) {
-            closeQuietly(handle);
-            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to read stored file");
-        } catch (RuntimeException ex) {
-            closeQuietly(handle);
-            throw ex;
+    /**
+     * Streams the whole object through one backend read. The Content-Type
+     * comes from the persisted attachment metadata (with the key's filename
+     * extension and {@code application/octet-stream} as fallbacks), so no
+     * sniff prefix is ever read and the serving stream is handed to the
+     * response unopened.
+     */
+    private ResponseEntity<?> serveWhole(String storageKey, String ifNoneMatch) {
+        MessageAttachment attachment = findAttachment(storageKey);
+        String etag = attachment == null ? null : etagOf(attachment);
+        if (etag != null && ifNoneMatchMatches(ifNoneMatch, etag)) {
+            return notModified(etag);
         }
-        String contentType = contentType(prefix, suffix);
-        InputStream bodyStream = new SequenceInputStream(
-                new ByteArrayInputStream(prefix), handle.content());
+        StorageService.StreamHandle handle = storageService.open(storageKey);
+        String contentType = storedContentType(attachment, storageKey);
         long size = handle.sizeBytes();
-        return ResponseEntity.ok()
+        ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(contentType))
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
-                .header(HttpHeaders.ACCEPT_RANGES, ByteRanges.BYTES_UNIT)
-                .cacheControl(CacheControl.noStore().cachePrivate())
-                .contentLength(size)
-                .body(new SizedInputStreamResource(bodyStream, size));
+                .header(HttpHeaders.ACCEPT_RANGES, ByteRanges.BYTES_UNIT);
+        if (etag != null) {
+            builder.eTag(etag)
+                    .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS)
+                            .cachePrivate()
+                            .immutable());
+        } else {
+            builder.cacheControl(CacheControl.noStore().cachePrivate());
+        }
+        return builder.contentLength(size)
+                .body(new SizedInputStreamResource(handle.content(), size));
+    }
+
+    /**
+     * {@code 304 Not Modified} for a matching {@code If-None-Match}: the ETag
+     * and the caching policy are repeated, the body is absent, and storage is
+     * never opened.
+     */
+    private static ResponseEntity<Void> notModified(String etag) {
+        return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                .eTag(etag)
+                .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS)
+                        .cachePrivate()
+                        .immutable())
+                .build();
+    }
+
+    /** Attachment metadata for the key, or {@code null} when there is no row. */
+    private MessageAttachment findAttachment(String storageKey) {
+        if (attachmentRepository == null) {
+            return null;
+        }
+        return attachmentRepository.findByStorageKey(storageKey).orElse(null);
+    }
+
+    /**
+     * Strong entity tag from the immutable attachment identity. Stored bytes
+     * never change after upload, so {@code id} + {@code created_at} identify
+     * the representation for its whole lifetime.
+     */
+    private static String etagOf(MessageAttachment attachment) {
+        return "\"" + attachment.getId() + "-" + attachment.getCreatedAt().toEpochMilli() + "\"";
+    }
+
+    /**
+     * RFC 9110 {@code If-None-Match}: a comma-separated list, a {@code W/}
+     * weak prefix (compared as if strong, as GET allows), or {@code *} all
+     * count as a match for the current representation.
+     */
+    private static boolean ifNoneMatchMatches(String ifNoneMatch, String etag) {
+        if (ifNoneMatch == null || ifNoneMatch.isBlank()) {
+            return false;
+        }
+        for (String candidate : ifNoneMatch.split(",")) {
+            String tag = candidate.trim();
+            if (tag.startsWith("W/")) {
+                tag = tag.substring(2).trim();
+            }
+            if ("*".equals(tag) || tag.equals(etag)) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    /** Persisted media type, then key extension, then octet-stream. */
+    private static String storedContentType(MessageAttachment attachment, String storageKey) {
+        String stored = attachment == null ? null : attachment.getMimeType();
+        if (stored != null && !stored.isBlank()) {
+            return stored;
+        }
+        String guessed = URLConnection.guessContentTypeFromName(storageKey);
+        return guessed == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : guessed;
     }
 
     /**
@@ -180,14 +271,6 @@ public class FileController {
     private static String contentType(byte[] prefix, byte[] suffix) {
         String contentType = MagicBytes.sniff(prefix, suffix);
         return contentType == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : contentType;
-    }
-
-    private static void closeQuietly(StorageService.StreamHandle handle) {
-        try {
-            handle.close();
-        } catch (IOException ignored) {
-            // Best-effort release of the handle on an error path.
-        }
     }
 
     private static String extractKey(HttpServletRequest request) {
