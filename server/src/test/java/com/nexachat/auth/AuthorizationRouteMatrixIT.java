@@ -877,6 +877,9 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         if (route.policy().equals("AUTHENTICATED_INVITE") && route.method().equals("POST")) {
             return 0;
         }
+        if (route.method().equals("POST") && route.path().equals("/api/v1/attachments/{id}/copy")) {
+            return 201;
+        }
         if (route.policy().equals("CALL_PARTICIPANT") || route.policy().equals("FILE_OWNER_OR_MEMBER")
                 || route.policy().equals("SELF_GROUP_REQUEST") || route.method().equals("GET")) {
             return 200;

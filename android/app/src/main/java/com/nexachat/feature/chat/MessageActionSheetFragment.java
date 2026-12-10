@@ -180,7 +180,9 @@ public final class MessageActionSheetFragment extends NexaBottomSheetFragment {
                     () -> copy(context, SharedContent.copyText(message.getContent())),
                     MessageActionKind.COPY));
         }
-        if (sent && message.getContent() != null && !message.getContent().isBlank()
+        boolean hasPayload = (message.getContent() != null && !message.getContent().isBlank())
+                || (message.getAttachments() != null && !message.getAttachments().isEmpty());
+        if (sent && hasPayload
                 && !message.isEncrypted()
                 && ForwardFilter.canForward(message.getType(), message.isDeleted())) {
             entries.add(new MessageActionEntry(getString(R.string.action_forward),

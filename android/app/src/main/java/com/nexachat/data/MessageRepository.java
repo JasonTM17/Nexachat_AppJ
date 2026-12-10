@@ -213,6 +213,10 @@ public final class MessageRepository {
             PublishProcessor.<SendValidationFailure>create().toSerialized();
 
     public record SendValidationFailure(String conversationId, String clientMessageId) { }
+    private final FlowableProcessor<UploadProgress> uploadProgressEvents =
+            PublishProcessor.<UploadProgress>create().toSerialized();
+
+    public record UploadProgress(String clientMessageId, float progress) { }
     @Nullable private volatile Disposable rateLimitRetry;
     @Nullable private volatile TokenUser tokenToUser;
     @Nullable private final SyncEngine syncEngine;
@@ -436,6 +440,10 @@ public final class MessageRepository {
     public Flowable<SendValidationFailure> getSendValidationFailures() {
         return sendValidationFailures.onBackpressureBuffer(EVENT_BUFFER, () -> {},
                 io.reactivex.rxjava3.core.BackpressureOverflowStrategy.DROP_OLDEST);
+    }
+
+    public Flowable<UploadProgress> uploadProgressFlow() {
+        return uploadProgressEvents.onBackpressureLatest();
     }
 
     public Flowable<Boolean> getRestReachability() {
@@ -1217,7 +1225,8 @@ public final class MessageRepository {
                                                 metadata.getType(), name, replyToId, OutboxState.WAITING_UPLOAD,
                                                 createdAt, payload, "[]", false, owner);
                                         acceptStagedAttachment(row, bound, ticket);
-                                    })))
+                                    }, fraction -> uploadProgressEvents.onNext(
+                                            new UploadProgress(id, Math.max(0f, Math.min(1f, fraction)))))))
                     .subscribeOn(Schedulers.io());
             return outboxWrites.enqueue(conversationId, write);
         }));
@@ -1436,6 +1445,12 @@ public final class MessageRepository {
             String id = row.getClientMessageId();
             String owner = row.getOwnerUserId();
             return attachmentRepository.uploadStaged(owner, id, row.getContent(), mime, duration, bound)
+                    .doOnNext(event -> {
+                        if (event instanceof AttachmentUploadEvent.Progress progress) {
+                            uploadProgressEvents.onNext(new UploadProgress(
+                                    id, Math.max(0f, Math.min(1f, progress.getFraction()))));
+                        }
+                    })
                     .filter(event -> !(event instanceof AttachmentUploadEvent.Progress))
                     .firstOrError()
                     .flatMapCompletable(event -> {

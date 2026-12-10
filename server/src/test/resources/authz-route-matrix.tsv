@@ -250,3 +250,10 @@ POST	/api/v1/presence/active-conversation	AUTHENTICATED	authenticated_self	rest-
 DELETE	/api/v1/presence/active-conversation	AUTHENTICATED	authenticated_self	rest-249
 PUT	/api/v1/conversations/{conversationId}/wallpaper	CONVERSATION_MEMBER	conversation_member	rest-250
 DELETE	/api/v1/conversations/{conversationId}/wallpaper	CONVERSATION_MEMBER	conversation_member	rest-251
+POST	/api/v1/attachments/presign	AUTHENTICATED	authenticated_self	rest-252
+POST	/api/v1/attachments/{id}/finalize	AUTHENTICATED	authenticated_self	rest-253
+POST	/api/v1/attachments/{id}/copy	FILE_OWNER_OR_MEMBER	file_owner_or_member	rest-254
+POST	/api/v1/feed/media/presign	AUTHENTICATED	authenticated_public_feed	rest-255
+POST	/api/v1/feed/media/{mediaId}/finalize	AUTHENTICATED	authenticated_public_feed	rest-256
+POST	/api/social/v1/media/presign	AUTHENTICATED	authenticated_public_feed	rest-257
+POST	/api/social/v1/media/{mediaId}/finalize	AUTHENTICATED	authenticated_public_feed	rest-258

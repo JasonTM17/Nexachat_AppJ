@@ -119,7 +119,7 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                 // These routes resolve the target resource before any conversation
                 // id exists, so their "unknown target" case is an unknown message or
                 // attachment rather than an unknown conversation.
-                case "rest-017", "rest-081", "rest-091", "rest-019", "rest-037", "rest-137", "rest-149" -> unknownTarget;
+                case "rest-017", "rest-081", "rest-091", "rest-019", "rest-037", "rest-137", "rest-149", "rest-254" -> unknownTarget;
                 default -> unknownConversation;
             };
             assertCase(op, "unknown", f.outsider(), unknownProbe, op.unknown());
@@ -216,6 +216,8 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         get("/api/v1/conversations/" + directId + "/archive?type=MEDIA", peer).andExpect(status().is(200));
         get("/api/v1/conversations/" + directId + "/calls", peer).andExpect(status().is(200));
         get("/api/v1/attachments/" + attachmentId + "/content", peer).andExpect(status().is(200));
+        request(HttpMethod.POST, "/api/v1/attachments/" + attachmentId + "/copy", peer, null)
+                .andExpect(status().is(201));
         get(attachmentUrl, peer).andExpect(status().is(200));
 
         // Polls are the one GROUP-only surface on this list: the member is
@@ -579,7 +581,7 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                 .replace("{scheduledId}", probe.messageId().toString())
                 .replace("{emoji}", PROBE_EMOJI);
         if (path.contains("{id}")) {
-            String id = op.probeId().equals("rest-019")
+            String id = op.probeId().equals("rest-019") || op.probeId().equals("rest-254")
                     ? probe.attachmentId().toString()
                     : probe.conversationId().toString();
             path = path.replace("{id}", id);
@@ -848,6 +850,8 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         // Attachment and file reads resolve the stored object first, then the
         // owner-or-member rule of the bound message.
         ops.put("rest-019", attachmentContent("rest-019"));
+        ops.put("rest-254", new Op("rest-254", "POST", "/api/v1/attachments/{id}/copy",
+                null, null, null, ATTACHMENT_NOT_FOUND, NOT_MEMBER, NOT_MEMBER, null, null));
         ops.put("rest-037", fileContent("rest-037"));
 
         // Call history is DIRECT-only: membership before the type check.
@@ -979,6 +983,7 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         return path.startsWith("/api/v1/conversations/{")
                 || path.startsWith("/api/v1/messages/")
                 || path.equals("/api/v1/attachments/{id}/content")
+                || path.equals("/api/v1/attachments/{id}/copy")
                 || path.equals("/api/v1/files/**");
     }
 

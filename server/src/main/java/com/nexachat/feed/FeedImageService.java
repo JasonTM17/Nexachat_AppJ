@@ -2,9 +2,12 @@ package com.nexachat.feed;
 
 import com.nexachat.attachment.ByteRanges;
 import com.nexachat.attachment.MultipartTempDirectory;
+import com.nexachat.attachment.PresignTokenService;
+import com.nexachat.attachment.StorageContentPolicy;
 import com.nexachat.attachment.StorageService;
 import com.nexachat.attachment.StorageTransactionCleanup;
 import com.nexachat.attachment.UploadAdmission;
+import com.nexachat.attachment.dto.PresignUploadDto;
 import com.nexachat.common.MagicBytes;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -13,6 +16,7 @@ import com.nexachat.feed.dto.FeedVideoResponse;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.support.TransactionTemplate;
@@ -26,6 +30,8 @@ import java.nio.file.Files;
 import java.nio.file.Path;
 import java.time.Clock;
 import java.time.Duration;
+import java.util.Locale;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 
@@ -83,6 +89,7 @@ public class FeedImageService {
     private final MultipartTempDirectory multipartTempDirectory;
     private final Clock clock;
     private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
+    private final PresignTokenService presignTokenService;
 
     public FeedImageService(FeedStore store,
                             FeedRateLimits rateLimits,
@@ -91,6 +98,32 @@ public class FeedImageService {
                             MultipartTempDirectory multipartTempDirectory,
                             Clock clock,
                             ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
+        this(store, rateLimits, storageService, uploadAdmission, multipartTempDirectory, clock,
+                transactionManagerProvider, (PresignTokenService) null);
+    }
+
+    @Autowired
+    public FeedImageService(FeedStore store,
+                            FeedRateLimits rateLimits,
+                            StorageService storageService,
+                            UploadAdmission uploadAdmission,
+                            MultipartTempDirectory multipartTempDirectory,
+                            Clock clock,
+                            ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
+                            ObjectProvider<PresignTokenService> presignTokenServiceProvider) {
+        this(store, rateLimits, storageService, uploadAdmission, multipartTempDirectory, clock,
+                transactionManagerProvider,
+                presignTokenServiceProvider == null ? null : presignTokenServiceProvider.getIfAvailable());
+    }
+
+    FeedImageService(FeedStore store,
+                     FeedRateLimits rateLimits,
+                     StorageService storageService,
+                     UploadAdmission uploadAdmission,
+                     MultipartTempDirectory multipartTempDirectory,
+                     Clock clock,
+                     ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
+                     PresignTokenService presignTokenService) {
         this.store = store;
         this.rateLimits = rateLimits;
         this.storageService = storageService;
@@ -98,6 +131,7 @@ public class FeedImageService {
         this.multipartTempDirectory = multipartTempDirectory;
         this.clock = clock;
         this.transactionManagerProvider = transactionManagerProvider;
+        this.presignTokenService = presignTokenService;
     }
 
     private TransactionTemplate bindTransaction() {
@@ -222,6 +256,131 @@ public class FeedImageService {
                                 width, height, stored.mimeType());
                     });
         }
+    }
+
+    /** Issues a direct-to-S3 presigned PUT URL for feed images and short MP4 videos. */
+    public PresignUploadDto.PresignUploadResponse presignMedia(
+            UUID ownerId, PresignUploadDto.PresignFeedMediaRequest request, boolean videoUploadsEnabled) {
+        if (request == null || request.mimeType() == null || request.mimeType().isBlank()) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "mimeType is required");
+        }
+        String normalizedMime = request.mimeType().trim().toLowerCase(Locale.ROOT);
+        boolean video = VIDEO_MIME.equals(normalizedMime);
+        if (!video && !ALLOWED_MIME_TYPES.contains(normalizedMime)) {
+            throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+        }
+        if (video && !videoUploadsEnabled) {
+            throw ApiException.of(ApiErrorCode.SOCIAL_FEATURE_DISABLED,
+                    "Video uploads are currently disabled");
+        }
+        long maxBytes = video ? MAX_VIDEO_BYTES : StorageService.MAX_FILE_SIZE_BYTES;
+        if (request.sizeBytes() <= 0L || request.sizeBytes() > maxBytes) {
+            throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+        }
+        validateDimension("width", request.width());
+        validateDimension("height", request.height());
+        if (store.countUnboundImages(ownerId) >= MAX_UNBOUND_IMAGES) {
+            throw ApiException.of(ApiErrorCode.RATE_LIMITED,
+                    "Too many unattached feed images; bind or let them expire first");
+        }
+        if (!storageService.supportsDirectPresignedPut() || presignTokenService == null) {
+            return PresignUploadDto.PresignUploadResponse.unsupported();
+        }
+        StorageService.PresignedPutUrl putUrl = storageService.createPresignedPutUrl(
+                STORAGE_SUBDIR, normalizedMime, request.sizeBytes(), Duration.ofMinutes(5));
+        UUID uploadId = UUID.randomUUID();
+        PresignTokenService.UploadClaims claims = new PresignTokenService.UploadClaims(
+                uploadId,
+                ownerId,
+                PresignTokenService.SCOPE_FEED,
+                putUrl.storageKey(),
+                normalizedMime,
+                request.sizeBytes(),
+                null,
+                video ? null : request.width(),
+                video ? null : request.height(),
+                null,
+                null,
+                putUrl.expiresAt().getEpochSecond());
+        return PresignUploadDto.PresignUploadResponse.direct(
+                uploadId, putUrl.uploadUrl(), putUrl.requiredHeaders(),
+                presignTokenService.issue(claims), putUrl.expiresAt());
+    }
+
+    /** Verifies a presigned feed upload via bounded HEAD/range magic-byte checks and binds the asset row. */
+    public PresignUploadDto.FeedMediaFinalizeResponse finalizePresignedMedia(
+            UUID ownerId,
+            UUID uploadId,
+            PresignUploadDto.FinalizeUploadRequest request,
+            boolean videoUploadsEnabled) {
+        if (presignTokenService == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Direct upload is unavailable");
+        }
+        PresignTokenService.UploadClaims claims = presignTokenService.verify(
+                request == null ? null : request.uploadToken(),
+                ownerId,
+                uploadId,
+                PresignTokenService.SCOPE_FEED);
+        boolean video = VIDEO_MIME.equals(claims.mimeType());
+        if (video && !videoUploadsEnabled) {
+            storageService.deleteIfExists(claims.storageKey());
+            throw ApiException.of(ApiErrorCode.SOCIAL_FEATURE_DISABLED,
+                    "Video uploads are currently disabled");
+        }
+        Optional<FeedStore.ImageRow> existing = store.findImageByStorageKey(claims.storageKey());
+        if (existing.isPresent()) {
+            FeedStore.ImageRow row = existing.get();
+            if (!ownerId.equals(row.ownerId())) {
+                throw ApiException.of(ApiErrorCode.FORBIDDEN, "Feed media is owned by another user");
+            }
+            return toFinalizeResponse(row);
+        }
+        long maxBytes = video ? MAX_VIDEO_BYTES : StorageService.MAX_FILE_SIZE_BYTES;
+        Set<String> allowed = video ? Set.of(VIDEO_MIME) : ALLOWED_MIME_TYPES;
+        StorageContentPolicy.VerifiedStoredUpload verified = StorageContentPolicy.verifyPresignedUpload(
+                storageService, claims.storageKey(), claims.mimeType(), maxBytes, video, allowed);
+        rateLimits.consume("feed:image:minute:" + ownerId, IMAGES_PER_MINUTE,
+                Duration.ofMinutes(1), "Too many image uploads");
+        rateLimits.consume("feed:image:day:" + ownerId, IMAGES_PER_DAY,
+                Duration.ofDays(1), "Daily image upload limit reached");
+        Integer width = video ? null : claims.width();
+        Integer height = video ? null : claims.height();
+        Integer videoDuration = video ? verified.videoDurationMs() : null;
+        return StorageTransactionCleanup.bind(storageService, claims.storageKey(), bindTransaction(), () -> {
+            Optional<FeedStore.ImageRow> replay = store.findImageByStorageKey(claims.storageKey());
+            if (replay.isPresent()) {
+                FeedStore.ImageRow row = replay.get();
+                if (!ownerId.equals(row.ownerId())) {
+                    throw ApiException.of(ApiErrorCode.FORBIDDEN, "Feed media is owned by another user");
+                }
+                return toFinalizeResponse(row);
+            }
+            store.lockUnboundImageQuota(ownerId);
+            if (store.countUnboundImages(ownerId) >= MAX_UNBOUND_IMAGES) {
+                throw ApiException.of(ApiErrorCode.RATE_LIMITED,
+                        "Too many unattached feed images; bind or let them expire first");
+            }
+            UUID mediaId = UUID.randomUUID();
+            store.insertImage(mediaId, ownerId, claims.storageKey(), verified.sniffedMimeType(),
+                    verified.sizeBytes(), width, height, videoDuration, clock.instant());
+            log.info("Presigned feed {} {} stored for {}", video ? "video" : "image", mediaId, ownerId);
+            return video
+                    ? PresignUploadDto.FeedMediaFinalizeResponse.forVideo(
+                            mediaId, FeedService.VIDEO_PATH + mediaId, verified.sniffedMimeType())
+                    : PresignUploadDto.FeedMediaFinalizeResponse.forImage(
+                            mediaId, FeedService.IMAGE_PATH + mediaId, width, height,
+                            verified.sniffedMimeType());
+        });
+    }
+
+    private static PresignUploadDto.FeedMediaFinalizeResponse toFinalizeResponse(FeedStore.ImageRow row) {
+        boolean isVideo = VIDEO_MIME.equals(row.mimeType());
+        return isVideo
+                ? PresignUploadDto.FeedMediaFinalizeResponse.forVideo(
+                        row.id(), FeedService.VIDEO_PATH + row.id(), row.mimeType())
+                : PresignUploadDto.FeedMediaFinalizeResponse.forImage(
+                        row.id(), FeedService.IMAGE_PATH + row.id(), row.width(), row.height(),
+                        row.mimeType());
     }
 
     static byte[] readVideoBytes(MultipartFile file, long maxBytes) {

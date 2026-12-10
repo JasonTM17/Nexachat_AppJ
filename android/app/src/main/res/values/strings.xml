@@ -742,7 +742,10 @@
     <string name="media_zoom_out">Zoom out</string>
     <string name="media_zoom_level">Zoom %1$d%%</string>
     <string name="media_saved">File saved</string>
+    <string name="media_saved_to_gallery">Saved to gallery</string>
     <string name="media_save_failed">Could not save file</string>
+    <string name="attachment_upload_progress_pct" translatable="false">%1$d%%</string>
+    <string name="cd_pending_attachment_preview">Selected attachment preview</string>
 
     <plurals name="chat_unread_divider">
         <item quantity="one">%d unread message</item>

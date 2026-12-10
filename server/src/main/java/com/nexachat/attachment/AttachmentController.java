@@ -1,11 +1,13 @@
 package com.nexachat.attachment;
 
+import com.nexachat.attachment.dto.PresignUploadDto;
 import com.nexachat.common.MultipartRequests;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.message.MessageAttachment;
 import com.nexachat.message.dto.AttachmentResponse;
+import jakarta.validation.Valid;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
@@ -18,6 +20,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
@@ -67,6 +70,30 @@ public class AttachmentController {
         AttachmentResponse response = attachmentService.upload(
                 requireUserId(principal), MultipartRequests.requireSingleFile(files),
                 width, height, duration, blurHash);
+        return ResponseEntity.status(HttpStatus.CREATED).body(response);
+    }
+
+    @PostMapping("/presign")
+    public PresignUploadDto.PresignUploadResponse presign(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @Valid @RequestBody PresignUploadDto.PresignAttachmentRequest request) {
+        return attachmentService.presignUpload(requireUserId(principal), request);
+    }
+
+    @PostMapping("/{id}/finalize")
+    public AttachmentResponse finalizeUpload(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable("id") UUID uploadId,
+            @Valid @RequestBody PresignUploadDto.FinalizeUploadRequest request) {
+        return attachmentService.finalizeUpload(requireUserId(principal), uploadId, request);
+    }
+
+    @PostMapping("/{id}/copy")
+    public ResponseEntity<AttachmentResponse> copy(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable("id") UUID attachmentId) {
+        AttachmentResponse response = attachmentService.copyForForward(
+                attachmentId, requireUserId(principal));
         return ResponseEntity.status(HttpStatus.CREATED).body(response);
     }
 

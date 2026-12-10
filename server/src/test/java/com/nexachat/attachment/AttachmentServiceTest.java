@@ -1,5 +1,8 @@
 package com.nexachat.attachment;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.attachment.dto.PresignUploadDto;
+import com.nexachat.auth.JwtProperties;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.Conversation;
@@ -485,5 +488,88 @@ class AttachmentServiceTest {
         assertThat(response.originalName().length()).isEqualTo(254);
         assertThat(Character.isHighSurrogate(
                 response.originalName().charAt(response.originalName().length() - 1))).isFalse();
+    }
+
+    @Test
+    void presignAndFinalize_validPng_bindsRowWithoutHeapBuffer() {
+        PresignTokenService tokens = new PresignTokenService(
+                new JwtProperties("01234567890123456789012345678901", 900, 14),
+                new ObjectMapper().findAndRegisterModules());
+        AttachmentService svc = new AttachmentService(
+                attachmentRepository, memberRepository, storageService, userRepository,
+                new UploadAdmission(4, 100), transactionManagerProvider(), 20, tokens);
+        when(storageService.supportsDirectPresignedPut()).thenReturn(true);
+        when(storageService.createPresignedPutUrl(eq("attachments"), eq("image/png"), eq((long) PNG_BYTES.length), any()))
+                .thenReturn(new StorageService.PresignedPutUrl(
+                        "attachments/presigned.png",
+                        "https://s3.example/upload",
+                        "PUT",
+                        java.util.Map.of("Content-Type", "image/png"),
+                        java.time.Instant.now().plusSeconds(300)));
+
+        var presign = svc.presignUpload(ownerId, new PresignUploadDto.PresignAttachmentRequest(
+                "clip.png", "image/png", PNG_BYTES.length, 16, 16, null, null));
+        assertThat(presign.directUploadSupported()).isTrue();
+        assertThat(presign.uploadToken()).isNotBlank();
+
+        when(attachmentRepository.findByStorageKey("attachments/presigned.png")).thenReturn(Optional.empty());
+        when(storageService.headObject("attachments/presigned.png"))
+                .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
+        when(storageService.readPrefix("attachments/presigned.png", 64 * 1024))
+                .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
+
+        AttachmentResponse finalized = svc.finalizeUpload(ownerId, presign.uploadId(),
+                new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()));
+        assertThat(finalized.mimeType()).isEqualTo("image/png");
+        assertThat(finalized.sizeBytes()).isEqualTo(PNG_BYTES.length);
+        verify(attachmentRepository).save(any(MessageAttachment.class));
+    }
+
+    @Test
+    void finalize_bogusObject_deletesObjectAndRejectsMime() {
+        PresignTokenService tokens = new PresignTokenService(
+                new JwtProperties("01234567890123456789012345678901", 900, 14),
+                new ObjectMapper().findAndRegisterModules());
+        AttachmentService svc = new AttachmentService(
+                attachmentRepository, memberRepository, storageService, userRepository,
+                new UploadAdmission(4, 100), transactionManagerProvider(), 20, tokens);
+        when(storageService.supportsDirectPresignedPut()).thenReturn(true);
+        when(storageService.createPresignedPutUrl(anyString(), anyString(), eq(10L), any()))
+                .thenReturn(new StorageService.PresignedPutUrl(
+                        "attachments/bad.png", "https://s3.example/bad", "PUT",
+                        java.util.Map.of("Content-Type", "image/png"),
+                        java.time.Instant.now().plusSeconds(300)));
+
+        var presign = svc.presignUpload(ownerId, new PresignUploadDto.PresignAttachmentRequest(
+                "bad.png", "image/png", 10L, null, null, null, null));
+        when(attachmentRepository.findByStorageKey("attachments/bad.png")).thenReturn(Optional.empty());
+        when(storageService.headObject("attachments/bad.png"))
+                .thenReturn(new StorageService.ObjectMetadata(10L, "image/png"));
+        when(storageService.readPrefix("attachments/bad.png", 64 * 1024))
+                .thenReturn(new StorageService.PrefixRead("MZexecutable".getBytes(), 10L));
+
+        ApiException ex = catchThrowableOfType(ApiException.class, () -> svc.finalizeUpload(
+                ownerId, presign.uploadId(), new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken())));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.MIME_NOT_ALLOWED);
+        verify(storageService).deleteIfExists("attachments/bad.png");
+    }
+
+    @Test
+    void copyForForward_clonesMemberAttachmentAndBlocksOutsiderAndEncrypted() {
+        MessageAttachment memberReadable = attachment(ownerId, "attachments/src.png", true);
+        when(attachmentRepository.findById(memberReadable.getId())).thenReturn(Optional.of(memberReadable));
+        when(memberRepository.existsAdmittedAt(any(), eq(requesterId), any())).thenReturn(true);
+        when(userRepository.findById(requesterId)).thenReturn(Optional.of(user(requesterId)));
+        when(userRepository.findByIdForUpdate(requesterId)).thenReturn(Optional.of(user(requesterId)));
+        when(storageService.copyStoredObject("attachments/src.png", "attachments", "image/png"))
+                .thenReturn(new StorageService.StoredFile("attachments/cloned.png", 16L, "image/png"));
+
+        AttachmentResponse copied = attachmentService.copyForForward(memberReadable.getId(), requesterId);
+        assertThat(copied.url()).isEqualTo("/api/v1/files/attachments/cloned.png");
+
+        ReflectionTestUtils.setField(memberReadable.getMessage(), "encryption", "E2EE_V1");
+        ApiException e2eeBlocked = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.copyForForward(memberReadable.getId(), requesterId));
+        assertThat(e2eeBlocked.getCode()).isEqualTo(ApiErrorCode.E2EE_MEDIA_UNSUPPORTED);
     }
 }

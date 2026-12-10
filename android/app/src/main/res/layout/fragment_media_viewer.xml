@@ -5,42 +5,10 @@
     android:layout_height="match_parent"
     android:background="@color/nexa_media_meta_surface">
 
-    <FrameLayout
-        android:id="@+id/mediaContent"
+    <androidx.viewpager2.widget.ViewPager2
+        android:id="@+id/mediaPager"
         android:layout_width="match_parent"
-        android:layout_height="match_parent">
-
-        <com.nexachat.feature.media.ZoomableMediaImageView
-            android:id="@+id/mediaImage"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:contentDescription="@string/cd_media_photo_zoom"
-            android:visibility="gone" />
-
-        <androidx.media3.ui.PlayerView
-            android:id="@+id/mediaPlayer"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:visibility="gone"
-            app:show_buffering="when_playing"
-            app:use_controller="true" />
-
-        <FrameLayout
-            android:id="@+id/mediaLoadingHost"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_marginTop="?attr/actionBarSize"
-            android:background="?attr/colorSurface"
-            android:visibility="gone" />
-
-        <FrameLayout
-            android:id="@+id/mediaErrorHost"
-            android:layout_width="match_parent"
-            android:layout_height="match_parent"
-            android:layout_marginTop="?attr/actionBarSize"
-            android:background="?attr/colorSurface"
-            android:visibility="gone" />
-    </FrameLayout>
+        android:layout_height="match_parent" />
 
     <View
         android:id="@+id/viewerTopScrim"

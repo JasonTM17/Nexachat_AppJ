@@ -109,7 +109,15 @@ public final class PostComposeFragment extends Fragment {
         binding.composeCounter.setText(getString(
                 R.string.feed_compose_counter, state.getLength(), FeedRules.MAX_POST_LENGTH));
         binding.composeSubmit.setEnabled(state.canSubmit() && !state.isBusy());
-        binding.composeProgress.setVisibility(state.isBusy() ? View.VISIBLE : View.GONE);
+        int pct = state.getUploadProgressPercent();
+        boolean showDeterminate = state.isBusy() && pct >= 0;
+        binding.composeUploadProgress.setVisibility(showDeterminate ? View.VISIBLE : View.GONE);
+        binding.composeUploadPercent.setVisibility(showDeterminate ? View.VISIBLE : View.GONE);
+        if (showDeterminate) {
+            binding.composeUploadProgress.setProgressCompat(pct, true);
+            binding.composeUploadPercent.setText(getString(R.string.attachment_upload_progress_pct, pct));
+        }
+        binding.composeProgress.setVisibility(state.isBusy() && !showDeterminate ? View.VISIBLE : View.GONE);
 
         if (state.isEditMode()) {
             binding.composeMediaActions.setVisibility(View.GONE);

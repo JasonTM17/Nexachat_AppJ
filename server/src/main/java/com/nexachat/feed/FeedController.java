@@ -3,6 +3,7 @@ package com.nexachat.feed;
 import com.nexachat.attachment.ByteRanges;
 import com.nexachat.attachment.MediaResponseHelper;
 import com.nexachat.attachment.SizedInputStreamResource;
+import com.nexachat.attachment.dto.PresignUploadDto;
 import com.nexachat.common.MultipartRequests;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
@@ -217,6 +218,23 @@ public class FeedController {
         return ResponseEntity.status(HttpStatus.CREATED)
                 .body(imageService.uploadVideo(requireUserId(principal),
                         MultipartRequests.requireSingleFile(files)));
+    }
+
+    @PostMapping("/media/presign")
+    public PresignUploadDto.PresignUploadResponse presignMedia(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @Valid @RequestBody PresignUploadDto.PresignFeedMediaRequest request) {
+        return imageService.presignMedia(
+                requireUserId(principal), request, socialSettings.isVideoUploadsEnabled());
+    }
+
+    @PostMapping("/media/{mediaId}/finalize")
+    public PresignUploadDto.FeedMediaFinalizeResponse finalizeMedia(
+            @AuthenticationPrincipal JwtPrincipal principal,
+            @PathVariable UUID mediaId,
+            @Valid @RequestBody PresignUploadDto.FinalizeUploadRequest request) {
+        return imageService.finalizePresignedMedia(
+                requireUserId(principal), mediaId, request, socialSettings.isVideoUploadsEnabled());
     }
 
     @GetMapping("/videos/{videoId}")

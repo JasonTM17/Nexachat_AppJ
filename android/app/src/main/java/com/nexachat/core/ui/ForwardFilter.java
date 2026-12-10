@@ -26,12 +26,16 @@ public final class ForwardFilter {
 
     /**
      * Checks if a message can be forwarded.
-     * Forwarding is TEXT only: attachments and deleted messages cannot be forwarded.
+     * Supports TEXT and non-deleted IMAGE, VIDEO, AUDIO, and FILE messages.
      */
     public static boolean canForward(String type, boolean isDeleted) {
-        if (isDeleted) {
+        if (isDeleted || type == null) {
             return false;
         }
-        return "TEXT".equalsIgnoreCase(type);
+        return "TEXT".equalsIgnoreCase(type)
+                || "IMAGE".equalsIgnoreCase(type)
+                || "VIDEO".equalsIgnoreCase(type)
+                || "AUDIO".equalsIgnoreCase(type)
+                || "FILE".equalsIgnoreCase(type);
     }
 }

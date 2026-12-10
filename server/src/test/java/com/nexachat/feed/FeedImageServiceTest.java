@@ -1,8 +1,14 @@
 package com.nexachat.feed;
 
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.attachment.PresignTokenService;
 import com.nexachat.attachment.StorageService;
 import com.nexachat.attachment.MultipartTempDirectory;
 import com.nexachat.attachment.UploadAdmission;
+import com.nexachat.attachment.dto.PresignUploadDto;
+import com.nexachat.auth.JwtProperties;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.transaction.PlatformTransactionManager;
@@ -120,6 +126,49 @@ class FeedImageServiceTest {
                 .isInstanceOf(com.nexachat.common.error.ApiException.class)
                 .satisfies(ex -> assertThat(((com.nexachat.common.error.ApiException) ex).getCode())
                         .isEqualTo(com.nexachat.common.error.ApiErrorCode.FILE_TOO_LARGE));
+    }
+
+    @Test
+    void presignFeedMediaEnforcesVideoToggleAndSizeCeiling() {
+        FeedStore store = mock(FeedStore.class);
+        FeedRateLimits rateLimits = mock(FeedRateLimits.class);
+        StorageService storageService = mock(StorageService.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<PlatformTransactionManager> provider = mock(ObjectProvider.class);
+        when(provider.getObject()).thenReturn(new StubTransactionManager());
+        PresignTokenService tokens = new PresignTokenService(
+                new JwtProperties("01234567890123456789012345678901", 900, 14),
+                new ObjectMapper().findAndRegisterModules(),
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        FeedImageService service = new FeedImageService(
+                store, rateLimits, storageService, new UploadAdmission(2, 100),
+                new MultipartTempDirectory(""), Clock.fixed(NOW, ZoneOffset.UTC), provider, tokens);
+
+        UUID ownerId = UUID.randomUUID();
+        assertThatThrownBy(() -> service.presignMedia(
+                ownerId, new PresignUploadDto.PresignFeedMediaRequest("video/mp4", 1024L, null, null), false))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                        .isEqualTo(ApiErrorCode.SOCIAL_FEATURE_DISABLED));
+
+        assertThatThrownBy(() -> service.presignMedia(
+                ownerId, new PresignUploadDto.PresignFeedMediaRequest(
+                        "video/mp4", FeedImageService.MAX_VIDEO_BYTES + 1L, null, null), true))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                        .isEqualTo(ApiErrorCode.FILE_TOO_LARGE));
+
+        when(storageService.supportsDirectPresignedPut()).thenReturn(true);
+        when(storageService.createPresignedPutUrl("feed", "image/png", 512L, java.time.Duration.ofMinutes(5)))
+                .thenReturn(new StorageService.PresignedPutUrl(
+                        "feed/p.png", "https://s3.example/p", "PUT",
+                        java.util.Map.of("Content-Type", "image/png"),
+                        NOW.plusSeconds(300)));
+
+        var resp = service.presignMedia(
+                ownerId, new PresignUploadDto.PresignFeedMediaRequest("image/png", 512L, 100, 100), true);
+        assertThat(resp.directUploadSupported()).isTrue();
+        assertThat(resp.uploadToken()).isNotBlank();
     }
 
     private static final class StubTransactionManager extends AbstractPlatformTransactionManager {

@@ -3,6 +3,7 @@ package com.nexachat.feed;
 import com.nexachat.attachment.RangeNotSatisfiableException;
 import com.nexachat.attachment.SizedInputStreamResource;
 import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.dto.PresignUploadDto;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -193,6 +194,28 @@ class FeedControllerTest {
         assertThat(videoResponse.getBody()).isNull();
         verify(imageService, never()).openAuthorized(any());
         verify(imageService, never()).openAuthorizedVideoRange(any(), anyString());
+    }
+
+    @Test
+    void presignAndFinalizeMediaPassSocialVideoFlag() {
+        when(socialSettings.isVideoUploadsEnabled()).thenReturn(true);
+        var presignReq = new PresignUploadDto.PresignFeedMediaRequest("video/mp4", 2048L, null, null);
+        var presignResp = PresignUploadDto.PresignUploadResponse.direct(
+                UUID.randomUUID(), "https://s3.example/v", java.util.Map.of("Content-Type", "video/mp4"),
+                "tok", java.time.Instant.now().plusSeconds(300));
+        when(imageService.presignMedia(viewerId, presignReq, true)).thenReturn(presignResp);
+
+        var got = controller.presignMedia(new JwtPrincipal(viewerId), presignReq);
+        assertThat(got.uploadId()).isEqualTo(presignResp.uploadId());
+
+        UUID mediaId = UUID.randomUUID();
+        var finReq = new PresignUploadDto.FinalizeUploadRequest("tok");
+        var finResp = PresignUploadDto.FeedMediaFinalizeResponse.forVideo(
+                mediaId, "/api/v1/feed/videos/" + mediaId, "video/mp4");
+        when(imageService.finalizePresignedMedia(viewerId, mediaId, finReq, true)).thenReturn(finResp);
+
+        var finGot = controller.finalizeMedia(new JwtPrincipal(viewerId), mediaId, finReq);
+        assertThat(finGot.videoId()).isEqualTo(mediaId);
     }
 
 }

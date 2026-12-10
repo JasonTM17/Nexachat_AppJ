@@ -9,6 +9,7 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.plugins.RxJavaPlugins;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.io.File;
+import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.Map;
 import org.junit.After;
@@ -126,6 +127,38 @@ public final class MediaViewerViewModelTest {
         assertNull(state.getDisplayName());
         assertNull(state.getMimeType());
         assertFalse(state.isImage());
+    }
+
+    @Test
+    public void multiPageMediaItemsSupportSwipeAndCacheDownloadedFiles() {
+        File cachedVid = new File("cached-vid.mp4");
+        when(attachmentRepository.downloadToCache("vid-2", "clip.mp4"))
+                .thenReturn(Single.just(new Result.Success<>(cachedVid)));
+
+        ArrayList<MediaViewerItem> items = new ArrayList<>();
+        items.add(new MediaViewerItem("img-1", "a.jpg", "image/jpeg", "Lan", 1_000L));
+        items.add(new MediaViewerItem("vid-2", "clip.mp4", "video/mp4", "Minh", 2_000L));
+        Map<String, Object> args = new HashMap<>();
+        args.put("mediaItems", items);
+        args.put("initialIndex", 0);
+
+        MediaViewerViewModel viewModel = new MediaViewerViewModel(
+                new SavedStateHandle(args), attachmentRepository);
+
+        assertEquals("img-1", viewModel.getUiState().getValue().getAttachmentId());
+        assertEquals(2, viewModel.getPages().getValue().size());
+
+        viewModel.selectPage(1);
+        assertEquals("vid-2", viewModel.getUiState().getValue().getAttachmentId());
+        assertEquals(cachedVid, viewModel.getUiState().getValue().getFile());
+        verify(attachmentRepository, times(1)).downloadToCache("vid-2", "clip.mp4");
+
+        viewModel.selectPage(0);
+        assertEquals("img-1", viewModel.getUiState().getValue().getAttachmentId());
+
+        viewModel.selectPage(1);
+        assertEquals(cachedVid, viewModel.getUiState().getValue().getFile());
+        verify(attachmentRepository, times(1)).downloadToCache("vid-2", "clip.mp4");
     }
 
     private MediaViewerViewModel createViewModel(String name, String mime) {

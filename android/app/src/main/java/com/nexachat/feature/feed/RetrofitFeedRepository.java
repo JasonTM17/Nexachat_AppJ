@@ -4,8 +4,16 @@ import android.content.Context;
 import android.net.Uri;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.nexachat.core.config.HardeningFlags;
 import com.nexachat.core.media.ImageCompressor;
+import com.nexachat.core.media.VideoCompressor;
 import com.nexachat.core.network.ApiResult;
+import com.nexachat.core.network.PresignDirectUploader;
+import com.nexachat.core.network.ProgressRequestBody;
+import com.nexachat.core.network.dto.FeedMediaFinalizeDto;
+import com.nexachat.core.network.dto.FinalizeUploadRequest;
+import com.nexachat.core.network.dto.PresignUploadRequest;
+import com.nexachat.core.network.dto.PresignUploadResponse;
 import com.nexachat.data.SessionOperationTracker;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import io.reactivex.rxjava3.core.Completable;
@@ -13,12 +21,14 @@ import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.io.ByteArrayOutputStream;
 import java.io.File;
+import java.io.FileInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.function.Consumer;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import okhttp3.MediaType;
@@ -42,8 +52,25 @@ public final class RetrofitFeedRepository implements FeedRepository {
     private final Context context;
     private final ImageCompressor imageCompressor;
     private final SessionOperationTracker operationTracker;
+    @Nullable private final VideoCompressor videoCompressor;
+    @Nullable private final PresignDirectUploader directUploader;
 
     @Inject
+    public RetrofitFeedRepository(
+            @NonNull FeedApi api,
+            @NonNull @ApplicationContext Context context,
+            @NonNull ImageCompressor imageCompressor,
+            @NonNull VideoCompressor videoCompressor,
+            @NonNull PresignDirectUploader directUploader,
+            @NonNull SessionOperationTracker operationTracker) {
+        this.api = api;
+        this.context = context.getApplicationContext();
+        this.imageCompressor = imageCompressor;
+        this.operationTracker = operationTracker;
+        this.videoCompressor = videoCompressor;
+        this.directUploader = directUploader;
+    }
+
     public RetrofitFeedRepository(
             @NonNull FeedApi api,
             @NonNull @ApplicationContext Context context,
@@ -53,6 +80,8 @@ public final class RetrofitFeedRepository implements FeedRepository {
         this.context = context.getApplicationContext();
         this.imageCompressor = imageCompressor;
         this.operationTracker = operationTracker;
+        this.videoCompressor = null;
+        this.directUploader = null;
     }
 
     @Override
@@ -173,14 +202,23 @@ public final class RetrofitFeedRepository implements FeedRepository {
      */
     @Override
     public Single<UploadedImage> uploadImage(@NonNull Uri uri) {
+        return uploadImage(uri, null);
+    }
+
+    @Override
+    public Single<UploadedImage> uploadImage(
+            @NonNull Uri uri, @Nullable Consumer<Float> onProgress) {
         return Single.using(
-                        () -> prepare(uri),
+                        () -> prepare(uri, onProgress),
                         prepared -> operationTracker.track(requiredBody(api.uploadImage(prepared.part))),
                         prepared -> deleteQuietly(prepared.temporaryFile))
                 .subscribeOn(Schedulers.io())
                 .map(dto -> {
                     if (dto.getImageId() == null) {
                         throw new FeedApiException(200, "EMPTY_RESPONSE");
+                    }
+                    if (onProgress != null) {
+                        onProgress.accept(1f);
                     }
                     return new UploadedImage(
                             dto.getImageId(),
@@ -193,18 +231,131 @@ public final class RetrofitFeedRepository implements FeedRepository {
 
     @Override
     public Single<UploadedVideo> uploadVideo(@NonNull Uri uri) {
-        return operationTracker.track(Single.fromCallable(() -> prepareVideo(uri))
-                        .flatMap(part -> requiredBody(api.uploadVideo(part))))
-                .subscribeOn(Schedulers.io())
-                .map(dto -> {
-                    if (dto.getVideoId() == null) {
-                        throw new FeedApiException(200, "EMPTY_RESPONSE");
+        return uploadVideo(uri, null);
+    }
+
+    @Override
+    public Single<UploadedVideo> uploadVideo(
+            @NonNull Uri uri, @Nullable Consumer<Float> onProgress) {
+        if (videoCompressor == null) {
+            return operationTracker.track(Single.fromCallable(() -> prepareVideo(uri, onProgress))
+                            .flatMap(part -> requiredBody(api.uploadVideo(part))))
+                    .subscribeOn(Schedulers.io())
+                    .map(dto -> {
+                        if (dto.getVideoId() == null) {
+                            throw new FeedApiException(200, "EMPTY_RESPONSE");
+                        }
+                        if (onProgress != null) {
+                            onProgress.accept(1f);
+                        }
+                        return new UploadedVideo(dto.getVideoId(), dto.getUrl(), dto.getMimeType());
+                    });
+        }
+        return Single.using(
+                        () -> prepareCompressedVideo(uri, onProgress),
+                        compressedFile -> operationTracker.track(
+                                uploadPreparedVideoFile(compressedFile, onProgress)),
+                        RetrofitFeedRepository::deleteQuietly)
+                .subscribeOn(Schedulers.io());
+    }
+
+    private File prepareCompressedVideo(@NonNull Uri uri, @Nullable Consumer<Float> onProgress)
+            throws IOException {
+        String declared = context.getContentResolver().getType(uri);
+        if (declared != null && !FeedRules.isMp4Mime(declared)) {
+            throw new FeedApiException(415, "MIME_NOT_ALLOWED");
+        }
+        final VideoCompressor.Result compressed;
+        try {
+            compressed = videoCompressor.compress(uri, FeedRules.MAX_VIDEO_BYTES, fraction -> {
+                if (onProgress != null) {
+                    onProgress.accept(Math.max(0f, Math.min(0.45f, fraction * 0.45f)));
+                }
+            });
+        } catch (VideoCompressor.OversizeException tooLarge) {
+            throw new FeedApiException(413, "FILE_TOO_LARGE");
+        }
+        File file = compressed.file();
+        byte[] header = new byte[12];
+        int read;
+        try (FileInputStream in = new FileInputStream(file)) {
+            read = in.read(header);
+        }
+        byte[] prefix = read <= 0 ? new byte[0]
+                : (read < header.length ? java.util.Arrays.copyOf(header, read) : header);
+        if (!FeedRules.hasIsoBmffFtypBox(prefix)) {
+            deleteQuietly(file);
+            throw new FeedApiException(415, "MIME_NOT_ALLOWED");
+        }
+        return file;
+    }
+
+    private Single<UploadedVideo> uploadPreparedVideoFile(
+            @NonNull File compressedFile, @Nullable Consumer<Float> onProgress) {
+        if (directUploader != null && HardeningFlags.presignedVideoUploadEnabled()) {
+            return requiredBody(api.presignMedia(
+                    PresignUploadRequest.forFeedMedia(VIDEO_MIME, compressedFile.length(), null, null)))
+                    .flatMap(presign -> {
+                        if (presign.isDirectUploadSupported()
+                                && presign.getUploadId() != null
+                                && presign.getUploadUrl() != null
+                                && presign.getUploadToken() != null) {
+                            return Single.fromCallable(() -> {
+                                directUploader.putFile(
+                                        presign.getUploadUrl(),
+                                        presign.getRequiredHeaders(),
+                                        compressedFile,
+                                        VIDEO_MIME,
+                                        (written, total) -> {
+                                            if (onProgress != null && total > 0L) {
+                                                float wire = Math.max(0f, Math.min(1f,
+                                                        (float) written / (float) total));
+                                                onProgress.accept(0.45f + wire * 0.50f);
+                                            }
+                                        });
+                                return presign;
+                            }).flatMap(p -> requiredBody(api.finalizeMedia(
+                                    p.getUploadId(),
+                                    new FinalizeUploadRequest(p.getUploadToken()))))
+                            .map(fin -> {
+                                String id = fin.getVideoId() != null
+                                        ? fin.getVideoId() : fin.getMediaId();
+                                if (id == null) {
+                                    throw new FeedApiException(200, "EMPTY_RESPONSE");
+                                }
+                                if (onProgress != null) {
+                                    onProgress.accept(1f);
+                                }
+                                return new UploadedVideo(id, fin.getUrl(), fin.getMimeType());
+                            });
+                        }
+                        return uploadPreparedVideoMultipart(compressedFile, onProgress);
+                    });
+        }
+        return uploadPreparedVideoMultipart(compressedFile, onProgress);
+    }
+
+    private Single<UploadedVideo> uploadPreparedVideoMultipart(
+            @NonNull File compressedFile, @Nullable Consumer<Float> onProgress) {
+        RequestBody fileBody = RequestBody.create(compressedFile, MediaType.parse(VIDEO_MIME));
+        RequestBody tracked = onProgress == null
+                ? fileBody
+                : new ProgressRequestBody(fileBody, (written, total) -> {
+                    if (total > 0L) {
+                        float wire = Math.max(0f, Math.min(1f, (float) written / (float) total));
+                        onProgress.accept(0.45f + wire * 0.50f);
                     }
-                    return new UploadedVideo(
-                            dto.getVideoId(),
-                            dto.getUrl(),
-                            dto.getMimeType());
                 });
+        MultipartBody.Part part = MultipartBody.Part.createFormData(PART_FILE, "clip.mp4", tracked);
+        return requiredBody(api.uploadVideo(part)).map(dto -> {
+            if (dto.getVideoId() == null) {
+                throw new FeedApiException(200, "EMPTY_RESPONSE");
+            }
+            if (onProgress != null) {
+                onProgress.accept(1f);
+            }
+            return new UploadedVideo(dto.getVideoId(), dto.getUrl(), dto.getMimeType());
+        });
     }
 
     @Override
@@ -214,7 +365,7 @@ public final class RetrofitFeedRepository implements FeedRepository {
                         dto.isMapsEnabled())));
     }
 
-    private PreparedImage prepare(@NonNull Uri uri) throws IOException {
+    private PreparedImage prepare(@NonNull Uri uri, @Nullable Consumer<Float> onProgress) throws IOException {
         byte[] original = readBounded(uri, MAX_IMAGE_BYTES, "picked image");
         String declared = context.getContentResolver().getType(uri);
         String mime = declared == null ? "image/jpeg" : declared.toLowerCase(Locale.ROOT);
@@ -233,12 +384,20 @@ public final class RetrofitFeedRepository implements FeedRepository {
         RequestBody body = bytes != null
                 ? RequestBody.create(bytes, mediaType)
                 : RequestBody.create(temporary, mediaType);
+        RequestBody tracked = onProgress == null
+                ? body
+                : new ProgressRequestBody(body, (written, total) -> {
+                    if (total > 0L) {
+                        onProgress.accept(Math.max(0f, Math.min(0.95f, (float) written / (float) total)));
+                    }
+                });
         return new PreparedImage(
-                MultipartBody.Part.createFormData(PART_FILE, optimized.fileName(), body),
+                MultipartBody.Part.createFormData(PART_FILE, optimized.fileName(), tracked),
                 temporary);
     }
 
-    private MultipartBody.Part prepareVideo(@NonNull Uri uri) throws IOException {
+    private MultipartBody.Part prepareVideo(@NonNull Uri uri, @Nullable Consumer<Float> onProgress)
+            throws IOException {
         String declared = context.getContentResolver().getType(uri);
         if (declared != null && !FeedRules.isMp4Mime(declared)) {
             throw new FeedApiException(415, "MIME_NOT_ALLOWED");
@@ -252,8 +411,15 @@ public final class RetrofitFeedRepository implements FeedRepository {
         if (!FeedRules.hasIsoBmffFtypBox(bytes)) {
             throw new FeedApiException(415, "MIME_NOT_ALLOWED");
         }
-        RequestBody body = RequestBody.create(bytes, MediaType.parse(VIDEO_MIME));
-        return MultipartBody.Part.createFormData(PART_FILE, "clip.mp4", body);
+        RequestBody raw = RequestBody.create(bytes, MediaType.parse(VIDEO_MIME));
+        RequestBody tracked = onProgress == null
+                ? raw
+                : new ProgressRequestBody(raw, (written, total) -> {
+                    if (total > 0L) {
+                        onProgress.accept(Math.max(0f, Math.min(0.95f, (float) written / (float) total)));
+                    }
+                });
+        return MultipartBody.Part.createFormData(PART_FILE, "clip.mp4", tracked);
     }
 
     private byte[] readBounded(@NonNull Uri uri, long maxBytes, @NonNull String label)

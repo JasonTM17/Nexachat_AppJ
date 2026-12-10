@@ -3,8 +3,10 @@ package com.nexachat.attachment;
 import java.io.IOException;
 import java.io.InputStream;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Map;
 import java.util.Set;
 
 /**
@@ -152,6 +154,41 @@ public interface StorageService {
      * @return {@code true} only when the key resolves to a stored object
      */
     boolean exists(String storageKey);
+
+    /** Returns {@code true} when direct-to-object-store presigned PUT uploads are available. */
+    default boolean supportsDirectPresignedPut() {
+        return false;
+    }
+
+    /** Generates a time-limited presigned PUT URL for streaming direct upload into {@code subdir}. */
+    default PresignedPutUrl createPresignedPutUrl(String subdir, String mimeType, long contentLength, Duration ttl) {
+        throw new UnsupportedOperationException("Presigned PUT upload is not supported by this storage backend");
+    }
+
+    /** Reads authoritative size and stored content type for a previously stored or presigned object. */
+    default ObjectMetadata headObject(String storageKey) {
+        PrefixRead prefix = readPrefix(storageKey, 1);
+        return new ObjectMetadata(prefix.sizeBytes(), null);
+    }
+
+    /** Server-side copies an existing stored object to a newly minted key inside {@code subdir}. */
+    default StoredFile copyStoredObject(String sourceStorageKey, String subdir, String expectedMimeType) {
+        byte[] bytes = read(sourceStorageKey);
+        return store(subdir, "forwarded", expectedMimeType, bytes);
+    }
+
+    /** Metadata returned from an object-store HEAD probe. */
+    record ObjectMetadata(long contentLength, String contentType) {
+    }
+
+    /** Time-limited direct upload instructions signed for a specific storage key and Content-Type. */
+    record PresignedPutUrl(
+            String storageKey,
+            String uploadUrl,
+            String method,
+            Map<String, String> requiredHeaders,
+            Instant expiresAt) {
+    }
 
     /**
      * Deletes a stored file if it still exists.

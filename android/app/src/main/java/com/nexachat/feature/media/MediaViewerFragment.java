@@ -1,17 +1,19 @@
 package com.nexachat.feature.media;
 
-import android.net.Uri;
-import android.os.Bundle;
+import android.content.Context;
 import android.graphics.drawable.Drawable;
+import android.net.Uri;
+import android.os.Build;
+import android.os.Bundle;
 import android.view.LayoutInflater;
 import android.view.Menu;
 import android.view.MenuItem;
 import android.view.View;
 import android.view.ViewGroup;
-import androidx.annotation.NonNull;
-import androidx.annotation.Nullable;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.core.content.ContextCompat;
 import androidx.core.graphics.drawable.DrawableCompat;
 import androidx.fragment.app.Fragment;
@@ -23,6 +25,9 @@ import androidx.media3.common.PlaybackException;
 import androidx.media3.common.Player;
 import androidx.media3.exoplayer.ExoPlayer;
 import androidx.navigation.Navigation;
+import androidx.navigation.fragment.NavHostFragment;
+import androidx.recyclerview.widget.RecyclerView;
+import androidx.viewpager2.widget.ViewPager2;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
@@ -31,20 +36,30 @@ import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
-import com.nexachat.core.network.dto.AttachmentDto;
+import com.nexachat.core.ui.components.ChatUiRules;
 import com.nexachat.core.ui.components.ErrorStateView;
 import com.nexachat.core.ui.components.LoadingStateView;
 import com.nexachat.data.AttachmentRepository;
 import com.nexachat.databinding.FragmentMediaViewerBinding;
+import com.nexachat.databinding.ItemMediaViewerPageBinding;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.io.File;
+import java.io.FileInputStream;
+import java.io.IOException;
+import java.io.OutputStream;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import javax.inject.Inject;
 
 /**
- * Full-screen attachment preview backed by the authenticated cache. Images support
- * bounded zoom/pan; video and audio play locally via Media3.
+ * Swipeable full-screen media viewer backed by {@link ViewPager2} and the authenticated cache.
+ * Photos support zoom/pan/dismiss gestures; videos/audio stream locally via a single active
+ * Media3 {@link ExoPlayer}; visual items save directly to gallery via scoped {@code MediaStore}.
  */
 @AndroidEntryPoint
 public final class MediaViewerFragment extends Fragment {
@@ -54,20 +69,23 @@ public final class MediaViewerFragment extends Fragment {
     private static final int MENU_SAVE = 3;
     private static final int MENU_ZOOM = 4;
     private static final String SAVED_EXPORT = "media.pendingExport";
+
     private final MediaViewerSubscriptions subscriptions = new MediaViewerSubscriptions();
     private final ImageLoadState imageLoadState = new ImageLoadState();
+    private final Map<Integer, PageHolder> boundPages = new HashMap<>();
+
     @Nullable private File pendingExport;
     private final ActivityResultLauncher<String> saveDocument = registerForActivityResult(
             new ActivityResultContracts.CreateDocument("application/octet-stream"), uri -> {
                 File file = pendingExport;
                 pendingExport = null;
                 if (uri == null || file == null || !isAdded()) return;
-                android.content.Context context = requireContext().getApplicationContext();
+                Context context = requireContext().getApplicationContext();
                 FragmentMediaViewerBinding exportView = MediaViewerFragment.this.binding;
-                subscriptions.addExport(io.reactivex.rxjava3.core.Completable.fromAction(() -> {
-                    try (var input = new java.io.FileInputStream(file);
-                         var output = context.getContentResolver().openOutputStream(uri)) {
-                        if (output == null) throw new java.io.IOException("Unavailable document output");
+                subscriptions.addExport(Completable.fromAction(() -> {
+                    try (FileInputStream input = new FileInputStream(file);
+                         OutputStream output = context.getContentResolver().openOutputStream(uri)) {
+                        if (output == null) throw new IOException("Unavailable document output");
                         byte[] buffer = new byte[8192];
                         int count;
                         while ((count = input.read(buffer)) != -1) {
@@ -82,29 +100,34 @@ public final class MediaViewerFragment extends Fragment {
     @Inject
     AttachmentRepository attachmentRepository;
 
-    @Nullable
-    private String loadedImageAttachmentId;
+    @Nullable private String loadedImageAttachmentId;
+    @Nullable private File loadedImageFile;
+    @Nullable private FragmentMediaViewerBinding binding;
+    @Nullable private MediaViewerViewModel viewModel;
+    @Nullable private MediaPagerAdapter pagerAdapter;
+    @Nullable private ExoPlayer player;
+    @Nullable private File playingFile;
 
-    @Nullable
-    private File loadedImageFile;
-
-    @Nullable
-    private FragmentMediaViewerBinding binding;
-
-    @Nullable
-    private MediaViewerViewModel viewModel;
-
-    @Nullable
-    private ExoPlayer player;
-
-    @Nullable
-    private LoadingStateView loadingView;
-
-    @Nullable
-    private ErrorStateView errorView;
-
-    @Nullable
-    private File playingFile;
+    private final ViewPager2.OnPageChangeCallback pageChangeCallback = new ViewPager2.OnPageChangeCallback() {
+        @Override
+        public void onPageSelected(int position) {
+            if (viewModel == null) {
+                return;
+            }
+            if (position != viewModel.getCurrentIndex()) {
+                releasePlayer();
+                imageLoadState.reset();
+                loadedImageAttachmentId = null;
+                loadedImageFile = null;
+                viewModel.selectPage(position);
+            } else {
+                MediaViewerViewModel.UiState state = viewModel.getUiState().getValue();
+                if (state != null) {
+                    render(state);
+                }
+            }
+        }
+    };
 
     @Nullable
     @Override
@@ -136,17 +159,29 @@ public final class MediaViewerFragment extends Fragment {
             ui.viewerToolbar.setOverflowIcon(wrapped);
         }
         ui.viewerToolbar.setOnMenuItemClickListener(this::onToolbarMenuItem);
-        ui.mediaImage.setOnDismiss(() -> {
-            if (isAdded()) androidx.navigation.fragment.NavHostFragment.findNavController(this).navigateUp();
-        });
         if (savedInstanceState != null) {
             String path = savedInstanceState.getString(SAVED_EXPORT);
             if (path != null) pendingExport = new File(path);
         }
 
+        pagerAdapter = new MediaPagerAdapter();
+        ui.mediaPager.setAdapter(pagerAdapter);
+        ui.mediaPager.setOffscreenPageLimit(1);
+        ui.mediaPager.registerOnPageChangeCallback(pageChangeCallback);
+
         viewModel = new ViewModelProvider(this).get(MediaViewerViewModel.class);
-        viewModel.getUiState()
-                .observe(getViewLifecycleOwner(), this::render);
+        viewModel.getPages().observe(getViewLifecycleOwner(), pages -> {
+            if (pagerAdapter == null || binding == null || viewModel == null) {
+                return;
+            }
+            pagerAdapter.submitPages(pages);
+            int targetIdx = viewModel.getCurrentIndex();
+            if (targetIdx >= 0 && targetIdx < pages.size()
+                    && binding.mediaPager.getCurrentItem() != targetIdx) {
+                binding.mediaPager.setCurrentItem(targetIdx, false);
+            }
+        });
+        viewModel.getUiState().observe(getViewLifecycleOwner(), this::render);
     }
 
     private boolean onToolbarMenuItem(@NonNull MenuItem item) {
@@ -186,35 +221,60 @@ public final class MediaViewerFragment extends Fragment {
             return true;
         }
         if (item.getItemId() == MENU_SAVE) {
-            pendingExport = file;
-            try {
-                saveDocument.launch(state.getDisplayName() == null ? file.getName() : state.getDisplayName());
-            } catch (android.content.ActivityNotFoundException ignored) {
-                pendingExport = null;
-                FragmentMediaViewerBinding ui = binding;
-                if (ui != null) {
-                    Snackbar.make(ui.getRoot(), R.string.error_attachment_open,
-                            Snackbar.LENGTH_SHORT).show();
-                }
-            }
+            saveAttachment(file, mime, state.getDisplayName());
             return true;
         }
-        if (item.getItemId() == MENU_ZOOM && binding != null) {
-            binding.mediaImage.performClick();
-            return true;
+        if (item.getItemId() == MENU_ZOOM) {
+            PageHolder active = activeHolder();
+            if (active != null) {
+                active.pageBinding.mediaImage.performClick();
+                return true;
+            }
         }
         return false;
     }
 
-    /**
-     * Export work outlives the view by design, so the completion must only render onto the
-     * binding the export was started with — a recreated view would otherwise announce a save
-     * the user no longer has context for.
-     */
+    private void saveAttachment(@NonNull File file, @NonNull String mime, @Nullable String displayName) {
+        FragmentMediaViewerBinding exportView = this.binding;
+        if (MediaGalleryExporter.resolveTarget(mime, Build.VERSION.SDK_INT) != null) {
+            Context appContext = requireContext().getApplicationContext();
+            subscriptions.addExport(Completable.fromAction(() ->
+                            MediaGalleryExporter.saveToGalleryOnIo(appContext, file, mime, displayName))
+                    .subscribeOn(Schedulers.io())
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe(
+                            () -> showExportResult(exportView, R.string.media_saved_to_gallery),
+                            error -> launchSafDocumentFallback(file, displayName)));
+            return;
+        }
+        launchSafDocumentFallback(file, displayName);
+    }
+
+    private void launchSafDocumentFallback(@NonNull File file, @Nullable String displayName) {
+        pendingExport = file;
+        try {
+            saveDocument.launch(displayName == null ? file.getName() : displayName);
+        } catch (android.content.ActivityNotFoundException ignored) {
+            pendingExport = null;
+            if (binding != null) {
+                Snackbar.make(binding.getRoot(), R.string.error_attachment_open,
+                        Snackbar.LENGTH_SHORT).show();
+            }
+        }
+    }
+
     private void showExportResult(@Nullable FragmentMediaViewerBinding exportView, int message) {
         if (exportView != null && binding == exportView && isAdded()) {
             Snackbar.make(exportView.getRoot(), message, Snackbar.LENGTH_SHORT).show();
         }
+    }
+
+    @Nullable
+    private PageHolder activeHolder() {
+        if (viewModel == null) {
+            return null;
+        }
+        return boundPages.get(viewModel.getCurrentIndex());
     }
 
     private void render(@NonNull MediaViewerViewModel.UiState state) {
@@ -224,7 +284,7 @@ public final class MediaViewerFragment extends Fragment {
             return;
         }
         String sentAtLabel = state.getSentAtEpochMs() > 0
-                ? com.nexachat.core.ui.components.ChatUiRules.resolveRelativeTimeLabel(
+                ? ChatUiRules.resolveRelativeTimeLabel(
                         state.getSentAtEpochMs(),
                         System.currentTimeMillis(),
                         getString(R.string.time_just_now),
@@ -237,58 +297,81 @@ public final class MediaViewerFragment extends Fragment {
                 state.getDisplayName(),
                 getString(R.string.media_attachment));
         ui.viewerToolbar.setTitle(chrome.getTitle());
-        ui.viewerToolbar.setSubtitle(chrome.getSubtitle());
+        List<MediaViewerItem> pages = viewModel.getPages().getValue();
+        int totalPages = pages == null ? 1 : pages.size();
+        String baseSubtitle = chrome.getSubtitle();
+        String positionTag = totalPages > 1
+                ? (viewModel.getCurrentIndex() + 1) + " / " + totalPages
+                : null;
+        if (positionTag != null && baseSubtitle != null && !baseSubtitle.isBlank()) {
+            ui.viewerToolbar.setSubtitle(baseSubtitle + " · " + positionTag);
+        } else {
+            ui.viewerToolbar.setSubtitle(positionTag != null ? positionTag : baseSubtitle);
+        }
         updateToolbarActions(state);
 
-        if (state.isImage()) {
-            ui.mediaPlayer.setVisibility(View.GONE);
-            releasePlayer();
-            ui.mediaErrorHost.setVisibility(View.GONE);
-            loadImageAttachment(ui, state);
+        PageHolder holder = activeHolder();
+        if (holder == null) {
             return;
         }
-        ui.mediaImage.setVisibility(View.GONE);
-        Glide.with(this).clear(ui.mediaImage);
+        renderPageContent(holder, state, viewModel);
+    }
+
+    private void renderPageContent(
+            @NonNull PageHolder holder,
+            @NonNull MediaViewerViewModel.UiState state,
+            @NonNull MediaViewerViewModel viewModel) {
+        ItemMediaViewerPageBinding page = holder.pageBinding;
+        if (state.isImage()) {
+            page.mediaPlayer.setVisibility(View.GONE);
+            releasePlayer();
+            page.mediaErrorHost.setVisibility(View.GONE);
+            loadImageAttachment(holder, state);
+            return;
+        }
+        page.mediaImage.setVisibility(View.GONE);
+        Glide.with(this).clear(page.mediaImage);
         loadedImageAttachmentId = null;
         loadedImageFile = null;
         imageLoadState.reset();
         if (state.getLoading()) {
             releasePlayer();
-            ui.mediaPlayer.setVisibility(View.GONE);
-            ui.mediaErrorHost.setVisibility(View.GONE);
-            showLoading(ui);
+            page.mediaPlayer.setVisibility(View.GONE);
+            page.mediaErrorHost.setVisibility(View.GONE);
+            holder.showLoading(requireContext());
             return;
         }
         File file = state.getFile();
         if (file != null) {
-            ui.mediaLoadingHost.setVisibility(View.GONE);
-            ui.mediaErrorHost.setVisibility(View.GONE);
-            showPlayer(ui, file);
+            page.mediaLoadingHost.setVisibility(View.GONE);
+            page.mediaErrorHost.setVisibility(View.GONE);
+            showPlayer(page, holder, file, viewModel);
             return;
         }
         releasePlayer();
-        ui.mediaPlayer.setVisibility(View.GONE);
-        ui.mediaLoadingHost.setVisibility(View.GONE);
-        showError(ui, viewModel);
+        page.mediaPlayer.setVisibility(View.GONE);
+        page.mediaLoadingHost.setVisibility(View.GONE);
+        holder.showError(requireContext(), R.string.error_network, viewModel::reload);
     }
 
     private void loadImageAttachment(
-            @NonNull FragmentMediaViewerBinding ui,
+            @NonNull PageHolder holder,
             @NonNull MediaViewerViewModel.UiState state) {
+        ItemMediaViewerPageBinding page = holder.pageBinding;
         String id = state.getAttachmentId();
         if (id.isEmpty()) {
-            ui.mediaLoadingHost.setVisibility(View.GONE);
-            ui.mediaImage.setVisibility(View.VISIBLE);
+            page.mediaLoadingHost.setVisibility(View.GONE);
+            page.mediaImage.setVisibility(View.VISIBLE);
             return;
         }
         if (id.equals(loadedImageAttachmentId)) {
-            if (imageLoadState.canUseFileActions() && ui.mediaImage.getDrawable() != null) {
-                ui.mediaLoadingHost.setVisibility(View.GONE);
-                ui.mediaImage.setVisibility(View.VISIBLE);
+            if (imageLoadState.canUseFileActions() && page.mediaImage.getDrawable() != null) {
+                page.mediaLoadingHost.setVisibility(View.GONE);
+                page.mediaImage.setVisibility(View.VISIBLE);
                 return;
             }
             if (imageLoadState.isLoading()) {
-                ui.mediaLoadingHost.setVisibility(View.VISIBLE);
+                page.mediaLoadingHost.setVisibility(View.VISIBLE);
                 return;
             }
         }
@@ -296,8 +379,8 @@ public final class MediaViewerFragment extends Fragment {
         loadedImageFile = null;
         long requestGeneration = imageLoadState.begin();
         updateToolbarActions(state);
-        showLoading(ui);
-        ui.mediaImage.setImageDrawable(null);
+        holder.showLoading(requireContext());
+        page.mediaImage.setImageDrawable(null);
         subscriptions.clearImageLoads();
         subscriptions.addImageLoad(
                 attachmentRepository.downloadToCache(id, state.getDisplayName())
@@ -305,13 +388,12 @@ public final class MediaViewerFragment extends Fragment {
                         .observeOn(AndroidSchedulers.mainThread())
                         .subscribe(
                                 result -> {
-                                    FragmentMediaViewerBinding current = binding;
-                                    if (current == null || !isAdded()) {
+                                    if (binding == null || !isAdded()) {
                                         return;
                                     }
                                     if (result instanceof com.nexachat.core.common.Result.Success<?> success
                                             && success.getValue() instanceof File file) {
-                                        current.mediaImage.setVisibility(View.VISIBLE);
+                                        page.mediaImage.setVisibility(View.VISIBLE);
                                         Glide.with(this)
                                                 .load(file)
                                                 .diskCacheStrategy(DiskCacheStrategy.NONE)
@@ -323,17 +405,20 @@ public final class MediaViewerFragment extends Fragment {
                                                             Object model,
                                                             Target<Drawable> target,
                                                             boolean isFirstResource) {
-                                                        FragmentMediaViewerBinding latest = binding;
-                                                        if (isCurrentImageRequest(
-                                                                latest, id, requestGeneration)) {
-                                                            latest.mediaLoadingHost.setVisibility(View.GONE);
-                                                            latest.mediaImage.setVisibility(View.GONE);
-                                                            latest.mediaImage.setImageDrawable(null);
+                                                        if (isCurrentImageRequest(id, requestGeneration)) {
+                                                            page.mediaLoadingHost.setVisibility(View.GONE);
+                                                            page.mediaImage.setVisibility(View.GONE);
+                                                            page.mediaImage.setImageDrawable(null);
                                                             loadedImageAttachmentId = null;
                                                             loadedImageFile = null;
                                                             imageLoadState.fail();
                                                             updateToolbarActions(state);
-                                                            showImageError(latest, state, R.string.error_generic);
+                                                            holder.showError(requireContext(), R.string.error_generic, () -> {
+                                                                if (binding != null && isAdded()) {
+                                                                    page.mediaErrorHost.setVisibility(View.GONE);
+                                                                    loadImageAttachment(holder, state);
+                                                                }
+                                                            });
                                                         }
                                                         return true;
                                                     }
@@ -345,72 +430,54 @@ public final class MediaViewerFragment extends Fragment {
                                                             Target<Drawable> target,
                                                             DataSource dataSource,
                                                             boolean isFirstResource) {
-                                                        FragmentMediaViewerBinding latest = binding;
-                                                        if (isCurrentImageRequest(
-                                                                latest, id, requestGeneration)) {
+                                                        if (isCurrentImageRequest(id, requestGeneration)) {
                                                             imageLoadState.decodeSucceeded();
                                                             loadedImageFile = file;
-                                                            latest.mediaLoadingHost.setVisibility(View.GONE);
-                                                            latest.mediaErrorHost.setVisibility(View.GONE);
-                                                            latest.mediaImage.setVisibility(View.VISIBLE);
+                                                            page.mediaLoadingHost.setVisibility(View.GONE);
+                                                            page.mediaErrorHost.setVisibility(View.GONE);
+                                                            page.mediaImage.setVisibility(View.VISIBLE);
                                                             updateToolbarActions(state);
                                                         }
                                                         return false;
                                                     }
                                                 })
-                                                .into(current.mediaImage);
+                                                .into(page.mediaImage);
                                     } else {
                                         loadedImageAttachmentId = null;
                                         loadedImageFile = null;
                                         imageLoadState.fail();
                                         updateToolbarActions(state);
-                                        current.mediaLoadingHost.setVisibility(View.GONE);
-                                        showImageError(current, state, R.string.error_network);
+                                        page.mediaLoadingHost.setVisibility(View.GONE);
+                                        holder.showError(requireContext(), R.string.error_network, () -> {
+                                            if (binding != null && isAdded()) {
+                                                page.mediaErrorHost.setVisibility(View.GONE);
+                                                loadImageAttachment(holder, state);
+                                            }
+                                        });
                                     }
                                 },
                                 error -> {
-                                    FragmentMediaViewerBinding current = binding;
-                                    if (current != null && isAdded()) {
-                                        current.mediaLoadingHost.setVisibility(View.GONE);
+                                    if (binding != null && isAdded()) {
+                                        page.mediaLoadingHost.setVisibility(View.GONE);
                                         loadedImageAttachmentId = null;
                                         loadedImageFile = null;
                                         imageLoadState.fail();
                                         updateToolbarActions(state);
-                                        showImageError(current, state, R.string.error_network);
+                                        holder.showError(requireContext(), R.string.error_network, () -> {
+                                            if (binding != null && isAdded()) {
+                                                page.mediaErrorHost.setVisibility(View.GONE);
+                                                loadImageAttachment(holder, state);
+                                            }
+                                        });
                                     }
                                 }));
     }
 
-    private boolean isCurrentImageRequest(
-            @Nullable FragmentMediaViewerBinding current,
-            @NonNull String attachmentId,
-            long requestGeneration) {
-        return current != null
-                && current == binding
+    private boolean isCurrentImageRequest(@NonNull String attachmentId, long requestGeneration) {
+        return binding != null
                 && isAdded()
                 && imageLoadState.isCurrent(requestGeneration)
                 && attachmentId.equals(loadedImageAttachmentId);
-    }
-
-    private void showImageError(
-            @NonNull FragmentMediaViewerBinding ui,
-            @NonNull MediaViewerViewModel.UiState state,
-            int messageResource) {
-        ui.mediaErrorHost.setVisibility(View.VISIBLE);
-        if (errorView == null) {
-            errorView = new ErrorStateView(requireContext());
-            ui.mediaErrorHost.addView(errorView, new ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT));
-        }
-        errorView.setMessage(getString(messageResource));
-        errorView.setOnRetry(imageLoadState.shouldShowRetry() ? () -> {
-            FragmentMediaViewerBinding current = binding;
-            if (current != null && isAdded()) {
-                current.mediaErrorHost.setVisibility(View.GONE);
-                loadImageAttachment(current, state);
-            }
-        } : null);
     }
 
     private void updateToolbarActions(@NonNull MediaViewerViewModel.UiState state) {
@@ -430,33 +497,13 @@ public final class MediaViewerFragment extends Fragment {
         menu.findItem(MENU_ZOOM).setVisible(hasFile && state.isImage());
     }
 
-    private void showLoading(@NonNull FragmentMediaViewerBinding ui) {
-        ui.mediaLoadingHost.setVisibility(View.VISIBLE);
-        if (loadingView == null) {
-            loadingView = new LoadingStateView(requireContext());
-            ui.mediaLoadingHost.addView(loadingView, new ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT));
-        }
-    }
-
-    private void showError(
-            @NonNull FragmentMediaViewerBinding ui,
+    private void showPlayer(
+            @NonNull ItemMediaViewerPageBinding page,
+            @NonNull PageHolder holder,
+            @NonNull File file,
             @NonNull MediaViewerViewModel viewModel) {
-        ui.mediaErrorHost.setVisibility(View.VISIBLE);
-        if (errorView == null) {
-            errorView = new ErrorStateView(requireContext());
-            ui.mediaErrorHost.addView(errorView, new ViewGroup.LayoutParams(
-                    ViewGroup.LayoutParams.MATCH_PARENT,
-                    ViewGroup.LayoutParams.MATCH_PARENT));
-        }
-        errorView.setMessage(getString(R.string.error_network));
-        errorView.setOnRetry(viewModel::reload);
-    }
-
-    private void showPlayer(@NonNull FragmentMediaViewerBinding ui, @NonNull File file) {
-        ui.mediaPlayer.setVisibility(View.VISIBLE);
-        if (player != null && file.equals(playingFile)) {
+        page.mediaPlayer.setVisibility(View.VISIBLE);
+        if (player != null && file.equals(playingFile) && page.mediaPlayer.getPlayer() == player) {
             return;
         }
         releasePlayer();
@@ -471,34 +518,110 @@ public final class MediaViewerFragment extends Fragment {
         player.addListener(new Player.Listener() {
             @Override
             public void onPlayerError(@NonNull PlaybackException error) {
-                FragmentMediaViewerBinding current = binding;
-                MediaViewerViewModel vm = viewModel;
-                if (current == null || !isAdded()) {
+                if (binding == null || !isAdded()) {
                     return;
                 }
-                current.mediaPlayer.setVisibility(View.GONE);
+                page.mediaPlayer.setVisibility(View.GONE);
                 releasePlayer();
-                if (vm != null) {
-                    showError(current, vm);
-                }
+                holder.showError(requireContext(), R.string.error_network, viewModel::reload);
             }
         });
         player.setMediaItem(MediaItem.fromUri(Uri.fromFile(file)));
         player.setPlayWhenReady(true);
         player.prepare();
-        ui.mediaPlayer.setPlayer(player);
+        page.mediaPlayer.setPlayer(player);
     }
 
     private void releasePlayer() {
-        FragmentMediaViewerBinding ui = binding;
-        if (ui != null) {
-            ui.mediaPlayer.setPlayer(null);
+        for (PageHolder holder : boundPages.values()) {
+            holder.pageBinding.mediaPlayer.setPlayer(null);
         }
         if (player != null) {
             player.release();
             player = null;
         }
         playingFile = null;
+    }
+
+    private final class MediaPagerAdapter extends RecyclerView.Adapter<PageHolder> {
+        private List<MediaViewerItem> items = List.of();
+
+        void submitPages(@NonNull List<MediaViewerItem> next) {
+            items = next;
+            notifyDataSetChanged();
+        }
+
+        @NonNull
+        @Override
+        public PageHolder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+            ItemMediaViewerPageBinding itemBinding = ItemMediaViewerPageBinding.inflate(
+                    LayoutInflater.from(parent.getContext()), parent, false);
+            itemBinding.mediaImage.setOnDismiss(() -> {
+                if (isAdded()) {
+                    NavHostFragment.findNavController(MediaViewerFragment.this).navigateUp();
+                }
+            });
+            return new PageHolder(itemBinding);
+        }
+
+        @Override
+        public void onBindViewHolder(@NonNull PageHolder holder, int position) {
+            boundPages.put(position, holder);
+            MediaViewerViewModel vm = MediaViewerFragment.this.viewModel;
+            if (vm != null && position == vm.getCurrentIndex()) {
+                MediaViewerViewModel.UiState state = vm.getUiState().getValue();
+                if (state != null) {
+                    renderPageContent(holder, state, vm);
+                }
+            }
+        }
+
+        @Override
+        public void onViewRecycled(@NonNull PageHolder holder) {
+            holder.pageBinding.mediaPlayer.setPlayer(null);
+            if (isAdded()) {
+                Glide.with(MediaViewerFragment.this).clear(holder.pageBinding.mediaImage);
+            }
+            boundPages.values().removeIf(existing -> existing == holder);
+        }
+
+        @Override
+        public int getItemCount() {
+            return items.size();
+        }
+    }
+
+    private static final class PageHolder extends RecyclerView.ViewHolder {
+        final ItemMediaViewerPageBinding pageBinding;
+        @Nullable LoadingStateView loadingView;
+        @Nullable ErrorStateView errorView;
+
+        PageHolder(@NonNull ItemMediaViewerPageBinding pageBinding) {
+            super(pageBinding.getRoot());
+            this.pageBinding = pageBinding;
+        }
+
+        void showLoading(@NonNull Context context) {
+            pageBinding.mediaLoadingHost.setVisibility(View.VISIBLE);
+            if (loadingView == null) {
+                loadingView = new LoadingStateView(context);
+                pageBinding.mediaLoadingHost.addView(loadingView, new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+        }
+
+        void showError(@NonNull Context context, int messageRes, @Nullable Runnable onRetry) {
+            pageBinding.mediaErrorHost.setVisibility(View.VISIBLE);
+            if (errorView == null) {
+                errorView = new ErrorStateView(context);
+                pageBinding.mediaErrorHost.addView(errorView, new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT,
+                        ViewGroup.LayoutParams.MATCH_PARENT));
+            }
+            errorView.setMessage(context.getString(messageRes));
+            errorView.setOnRetry(onRetry);
+        }
     }
 
     static final class ImageLoadState {
@@ -567,15 +690,14 @@ public final class MediaViewerFragment extends Fragment {
     public void onDestroyView() {
         subscriptions.clearOnDestroyView();
         imageLoadState.reset();
-        FragmentMediaViewerBinding ui = binding;
-        if (ui != null) {
-            Glide.with(this).clear(ui.mediaImage);
-        }
         loadedImageAttachmentId = null;
         loadedImageFile = null;
         releasePlayer();
-        loadingView = null;
-        errorView = null;
+        boundPages.clear();
+        pagerAdapter = null;
+        if (binding != null) {
+            binding.mediaPager.unregisterOnPageChangeCallback(pageChangeCallback);
+        }
         binding = null;
         super.onDestroyView();
     }

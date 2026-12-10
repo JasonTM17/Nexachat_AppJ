@@ -15,11 +15,17 @@ import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
+import java.util.OptionalLong;
 import java.util.Set;
 import java.util.UUID;
 
 /** Shared key and content checks for every {@link StorageService} backend. */
-final class StorageContentPolicy {
+public final class StorageContentPolicy {
+
+    private static final int PRESIGN_SNIFF_PREFIX_BYTES = 64 * 1024;
+    private static final int PRESIGN_SNIFF_SUFFIX_BYTES = 64 * 1024;
+    private static final int MAX_MP4_MOOV_BYTES = 512 * 1024;
+    private static final int MAX_MP4_TOP_LEVEL_BOX_HOPS = 64;
 
     private static final Map<String, String> MIME_TO_EXTENSION = Map.ofEntries(
             Map.entry("image/jpeg", ".jpg"),
@@ -118,6 +124,10 @@ final class StorageContentPolicy {
         return MIME_TO_EXTENSION.getOrDefault(mimeType, ".bin");
     }
 
+    public static boolean isPresignMimeAllowed(String mimeType) {
+        return mimeType != null && MIME_TO_EXTENSION.containsKey(mimeType);
+    }
+
     private static String sniffTextContent(String contentTypeDeclared, byte[] bytes) {
         if (contentTypeDeclared == null || !TEXT_FALLBACK_MIMES.contains(contentTypeDeclared)) {
             return null;
@@ -134,6 +144,137 @@ final class StorageContentPolicy {
             return null;
         }
         return contentTypeDeclared;
+    }
+
+    /** Verified metadata extracted from a direct-to-storage presigned upload without whole-file heap buffering. */
+    public record VerifiedStoredUpload(long sizeBytes, String sniffedMimeType, Integer videoDurationMs) {
+    }
+
+    /**
+     * Verifies an object previously written via presigned PUT using bounded metadata/range reads.
+     * Deletes the stored object on validation rejection so unverified payloads never linger.
+     */
+    public static VerifiedStoredUpload verifyPresignedUpload(
+            StorageService storageService,
+            String storageKey,
+            String declaredMime,
+            long maxBytes,
+            boolean requireMp4VideoTrack,
+            Set<String> allowedMimes) {
+        StorageService.ObjectMetadata head = storageService.headObject(storageKey);
+        long size = head.contentLength();
+        if (size <= 0L) {
+            storageService.deleteIfExists(storageKey);
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Uploaded file is empty");
+        }
+        if (size > maxBytes) {
+            storageService.deleteIfExists(storageKey);
+            throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+        }
+        try {
+            StorageService.PrefixRead prefixRead = storageService.readPrefix(storageKey, PRESIGN_SNIFF_PREFIX_BYTES);
+            byte[] prefix = prefixRead.bytes();
+            long actualSize = prefixRead.sizeBytes() > 0L ? prefixRead.sizeBytes() : size;
+            if (actualSize > maxBytes) {
+                throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+            }
+            byte[] suffix = (MagicBytes.isIsoBmffUndetermined(prefix) && actualSize > prefix.length)
+                    ? storageService.readSuffix(storageKey, actualSize, PRESIGN_SNIFF_SUFFIX_BYTES)
+                    : null;
+            String sniffed = MagicBytes.sniff(prefix, suffix);
+            if (sniffed == null) {
+                sniffed = sniffTextContent(declaredMime, prefix);
+            }
+            Integer videoDurationMs = null;
+            if (requireMp4VideoTrack) {
+                Mp4Inspection mp4 = inspectMp4Bounded(storageService, storageKey, actualSize, prefix);
+                if (!mp4.hasVideoTrack) {
+                    throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+                }
+                sniffed = "video/mp4";
+                videoDurationMs = mp4.durationMs;
+            } else if ("video/mp4".equals(sniffed) || "audio/mp4".equals(sniffed)) {
+                Mp4Inspection mp4 = inspectMp4Bounded(storageService, storageKey, actualSize, prefix);
+                videoDurationMs = mp4.durationMs;
+            }
+            if (sniffed == null || !allowedMimes.contains(sniffed)) {
+                throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+            }
+            return new VerifiedStoredUpload(actualSize, sniffed, videoDurationMs);
+        } catch (ApiException failure) {
+            if (failure.getCode() == ApiErrorCode.MIME_NOT_ALLOWED
+                    || failure.getCode() == ApiErrorCode.FILE_TOO_LARGE
+                    || failure.getCode() == ApiErrorCode.VALIDATION_FAILED) {
+                storageService.deleteIfExists(storageKey);
+            }
+            throw failure;
+        }
+    }
+
+    private record Mp4Inspection(boolean hasVideoTrack, Integer durationMs) {
+    }
+
+    private static Mp4Inspection inspectMp4Bounded(
+            StorageService storageService,
+            String storageKey,
+            long totalSize,
+            byte[] prefix) {
+        if (MagicBytes.hasMp4VideoTrack(prefix)) {
+            OptionalLong dur = MagicBytes.mp4VideoDurationMs(prefix);
+            return new Mp4Inspection(true, boxedDuration(dur));
+        }
+        long offset = 0L;
+        for (int hop = 0; hop < MAX_MP4_TOP_LEVEL_BOX_HOPS && offset + 8 <= totalSize; hop++) {
+            byte[] header;
+            if (offset + 16 <= prefix.length) {
+                header = java.util.Arrays.copyOfRange(prefix, (int) offset, (int) (offset + 16));
+            } else {
+                int toRead = (int) Math.min(16L, totalSize - offset);
+                try (StorageService.StreamHandle handle = storageService.openRange(storageKey, offset, toRead)) {
+                    header = handle.content().readNBytes(toRead);
+                } catch (IOException io) {
+                    return new Mp4Inspection(false, null);
+                }
+            }
+            MagicBytes.TopLevelBox box = MagicBytes.parseTopLevelBoxHeader(header, totalSize, offset);
+            if (box == null) {
+                return new Mp4Inspection(false, null);
+            }
+            if ("moov".equals(box.type())) {
+                long payloadLen = box.totalSize() - box.headerSize();
+                if (payloadLen <= 0 || payloadLen > MAX_MP4_MOOV_BYTES) {
+                    return new Mp4Inspection(false, null);
+                }
+                long payloadStart = offset + box.headerSize();
+                byte[] moovPayload;
+                if (payloadStart + payloadLen <= prefix.length) {
+                    moovPayload = java.util.Arrays.copyOfRange(
+                            prefix, (int) payloadStart, (int) (payloadStart + payloadLen));
+                } else {
+                    try (StorageService.StreamHandle handle = storageService.openRange(
+                            storageKey, payloadStart, payloadLen)) {
+                        moovPayload = handle.content().readNBytes((int) payloadLen);
+                    } catch (IOException io) {
+                        return new Mp4Inspection(false, null);
+                    }
+                }
+                boolean hasVideo = MagicBytes.hasMoovVideoTrack(moovPayload);
+                Integer duration = hasVideo
+                        ? boxedDuration(MagicBytes.mp4MoovVideoDurationMs(moovPayload))
+                        : null;
+                return new Mp4Inspection(hasVideo, duration);
+            }
+            offset += box.totalSize();
+        }
+        return new Mp4Inspection(false, null);
+    }
+
+    private static Integer boxedDuration(OptionalLong duration) {
+        if (duration.isEmpty()) {
+            return null;
+        }
+        long ms = duration.getAsLong();
+        return ms > 0 && ms <= Integer.MAX_VALUE ? (int) ms : null;
     }
 
     private static boolean looksLikeActiveMarkup(byte[] bytes) {

@@ -5,7 +5,9 @@ import static org.junit.Assert.assertArrayEquals;
 import static org.junit.Assert.assertNotSame;
 import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotNull;
+import static org.junit.Assert.assertNull;
 import static org.junit.Assert.assertTrue;
+import androidx.annotation.NonNull;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.ArgumentMatchers.nullable;
@@ -28,8 +30,17 @@ import com.nexachat.core.database.OutboxDao;
 import com.nexachat.core.media.EncryptedAttachmentStore;
 import com.nexachat.core.media.ImageCompressor;
 import com.nexachat.core.media.MediaCacheConfig;
+import com.nexachat.core.media.VideoCompressor;
 import com.nexachat.core.network.AttachmentApi;
+import com.nexachat.core.network.PresignDirectUploader;
 import com.nexachat.core.network.dto.AttachmentDto;
+import com.nexachat.core.network.dto.FinalizeUploadRequest;
+import com.nexachat.core.network.dto.PresignUploadRequest;
+import com.nexachat.core.network.dto.PresignUploadResponse;
+import okhttp3.OkHttpClient;
+import okhttp3.mockwebserver.MockResponse;
+import okhttp3.mockwebserver.MockWebServer;
+import okhttp3.mockwebserver.RecordedRequest;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.subscribers.TestSubscriber;
 import java.io.ByteArrayInputStream;
@@ -899,5 +910,90 @@ public final class AttachmentRepositoryTest {
         @Override public int width() { return width; }
         @Override public int height() { return height; }
         @Override public boolean hasAlpha() { return alpha; }
+    }
+
+    @Test
+    public void copyAttachmentForForwardCallsCopyEndpoint() throws Exception {
+        AttachmentDto copied = new AttachmentDto("att-copy", "clip.mp4", "video/mp4", 128L);
+        @SuppressWarnings("unchecked")
+        Call<AttachmentDto> call = mock(Call.class);
+        when(call.execute()).thenReturn(Response.success(201, copied));
+        when(attachmentApi.copyAttachment("att-src")).thenReturn(call);
+
+        Result<AttachmentDto> result = repository.copyAttachmentForForward("att-src").blockingGet();
+        assertTrue(result instanceof Result.Success<?>);
+        assertEquals("att-copy", ((Result.Success<AttachmentDto>) result).getValue().getId());
+    }
+
+    @Test
+    public void uploadVideoUsesVideoCompressorAndPresignedDirectPutWithProgress() throws Exception {
+        File cacheDir = Files.createTempDirectory("nexa-att-presign").toFile();
+        VideoCompressor videoCompressor = new VideoCompressor(new VideoCompressor.Backend() {
+            @Override
+            public VideoCompressor.VideoProbe probe(@NonNull Uri sourceUri) {
+                return new VideoCompressor.VideoProbe(720, 1280, 24L, "video/mp4", 3_000L);
+            }
+
+            @Override
+            public void transcode(
+                    @NonNull Uri sourceUri,
+                    @NonNull File destinationFile,
+                    @androidx.annotation.Nullable VideoCompressor.ProgressCallback onProgress) {
+            }
+
+            @Override
+            public void copyStream(
+                    @NonNull Uri sourceUri,
+                    @NonNull File destinationFile,
+                    long maxBytes,
+                    @androidx.annotation.Nullable VideoCompressor.ProgressCallback onProgress) throws IOException {
+                Files.write(destinationFile.toPath(), "video-stream-payload".getBytes(StandardCharsets.UTF_8));
+            }
+        }, cacheDir);
+
+        try (MockWebServer s3Mock = new MockWebServer()) {
+            s3Mock.enqueue(new MockResponse().setResponseCode(200));
+            s3Mock.start();
+
+            PresignDirectUploader uploader = new PresignDirectUploader(new OkHttpClient());
+            AttachmentRepository presignRepo = new AttachmentRepository(
+                    attachmentApi, context, compressor,
+                    EncryptedAttachmentStore.withSecretKey(storeKey),
+                    new SessionOperationTracker(), videoCompressor, uploader);
+
+            stubResolver("video-stream-payload".getBytes(StandardCharsets.UTF_8), "video/mp4", 24L);
+            when(uri.getLastPathSegment()).thenReturn("clip.mp4");
+
+            PresignUploadResponse presignResp = new PresignUploadResponse(
+                    true,
+                    "up-1",
+                    s3Mock.url("/bucket/attachments/clip.mp4").toString(),
+                    "PUT",
+                    java.util.Map.of("Content-Type", "video/mp4"),
+                    "tok-1",
+                    "2026-12-10T18:00:00Z");
+            @SuppressWarnings("unchecked")
+            Call<PresignUploadResponse> presignCall = mock(Call.class);
+            when(presignCall.execute()).thenReturn(Response.success(presignResp));
+            when(attachmentApi.presign(any(PresignUploadRequest.class))).thenReturn(presignCall);
+
+            AttachmentDto finalized = new AttachmentDto("att-vid-1", "clip.mp4", "video/mp4", 20L);
+            @SuppressWarnings("unchecked")
+            Call<AttachmentDto> finalizeCall = mock(Call.class);
+            when(finalizeCall.execute()).thenReturn(Response.success(finalized));
+            when(attachmentApi.finalizeUpload(eq("up-1"), any(FinalizeUploadRequest.class)))
+                    .thenReturn(finalizeCall);
+
+            TestSubscriber<AttachmentUploadEvent> subscriber = presignRepo.upload(uri).test();
+            List<AttachmentUploadEvent> events = await(subscriber);
+            RecordedRequest putReq = s3Mock.takeRequest(2, TimeUnit.SECONDS);
+            assertNotNull(putReq);
+            assertEquals("PUT", putReq.getMethod());
+            assertNull(putReq.getHeader("Authorization"));
+            assertTrue(events.stream().anyMatch(e -> e instanceof AttachmentUploadEvent.Uploaded u
+                    && "att-vid-1".equals(u.getAttachment().getId())));
+            assertTrue(events.stream().anyMatch(e -> e instanceof AttachmentUploadEvent.Progress p
+                    && p.getFraction() > 0f));
+        }
     }
 }

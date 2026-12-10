@@ -710,6 +710,15 @@ public final class ChatViewModel extends ViewModel {
                     .observeOn(AndroidSchedulers.mainThread())
                     .subscribe(serverStarting::setValue, this::surfaceStreamFailure));
         }
+        Flowable<MessageRepository.UploadProgress> uploadProgress = messageRepository.uploadProgressFlow();
+        if (uploadProgress != null) {
+            disposables.add(uploadProgress
+                    .subscribeOn(Schedulers.io())
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe(p -> updatePending(rows -> mapPending(rows, p.clientMessageId(),
+                                    row -> row.withProgress(p.progress()))),
+                            ignored -> { }));
+        }
         disposables.add(messageRepository.getRestReachability()
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
@@ -2086,11 +2095,45 @@ public final class ChatViewModel extends ViewModel {
             return;
         }
         String content = message.getContent() == null ? "" : message.getContent().trim();
-        if (content.isEmpty()) {
+        if (MessageDto.TYPE_TEXT.equalsIgnoreCase(message.getType())) {
+            if (content.isEmpty()) {
+                return;
+            }
+            disposables.add(messageRepository.send(
+                            targetConversationId, content, null, MessageDto.TYPE_TEXT, List.of())
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe(() -> actionEvents.emit(
+                                    new ChatActionEvent.MessageForwarded(targetConversationId)),
+                            this::surfaceStreamFailure));
             return;
         }
-        disposables.add(messageRepository.send(
-                        targetConversationId, content, null, MessageDto.TYPE_TEXT, List.of())
+        List<AttachmentDto> sourceAttachments = message.getAttachments();
+        if (sourceAttachments == null || sourceAttachments.isEmpty()) {
+            return;
+        }
+        List<Single<AttachmentDto>> copies = new ArrayList<>();
+        for (AttachmentDto att : sourceAttachments) {
+            if (att.getId() != null && !att.getId().isBlank()) {
+                copies.add(attachmentRepository.copyAttachmentForForward(att.getId())
+                        .flatMap(result -> {
+                            if (result instanceof Result.Success<?> success
+                                    && success.getValue() instanceof AttachmentDto copied) {
+                                return Single.just(copied);
+                            }
+                            return Single.error(new IllegalStateException("Forward attachment copy failed"));
+                        }));
+            }
+        }
+        if (copies.isEmpty()) {
+            return;
+        }
+        String caption = content.isEmpty() ? null : content;
+        String wireType = message.getType();
+        disposables.add(Flowable.fromIterable(copies)
+                .concatMapEager(Single::toFlowable)
+                .toList()
+                .flatMapCompletable(copied -> messageRepository.send(
+                        targetConversationId, caption, null, wireType, copied))
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(() -> actionEvents.emit(
                                 new ChatActionEvent.MessageForwarded(targetConversationId)),

@@ -63,6 +63,23 @@ public final class NetworkModule {
         return builder.build();
     }
 
+    /**
+     * Dedicated high-timeout HTTP client for direct presigned S3 PUT uploads.
+     * Deliberately excludes AuthInterceptor, AcceptLanguageInterceptor, and
+     * TokenAuthenticator so neither app credentials nor extra headers leak to S3.
+     */
+    @Provides
+    @Singleton
+    @UploadOkHttpClient
+    public static OkHttpClient provideUploadOkHttpClient() {
+        return new OkHttpClient.Builder()
+                .connectTimeout(20, TimeUnit.SECONDS)
+                .readTimeout(60, TimeUnit.SECONDS)
+                .writeTimeout(90, TimeUnit.SECONDS)
+                .addInterceptor(new MediaCacheRequestInterceptor())
+                .build();
+    }
+
     /** Foreground signal the reconnect loop uses to bound its parked re-arm. */
     @Provides
     @Singleton

@@ -11,6 +11,8 @@ import software.amazon.awssdk.retries.StandardRetryStrategy;
 import software.amazon.awssdk.http.urlconnection.UrlConnectionHttpClient;
 import software.amazon.awssdk.regions.Region;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
 
 /** Creates the private, path-style client only when S3 storage is selected. */
 @Configuration(proxyBeanMethods = false)
@@ -37,6 +39,17 @@ public class S3StorageConfiguration {
                         .apiCallAttemptTimeout(properties.apiCallAttemptTimeout())
                         .retryStrategy(StandardRetryStrategy.builder().maxAttempts(MAX_ATTEMPTS).build())
                         .build())
+                .build();
+    }
+
+    @Bean(destroyMethod = "close")
+    S3Presigner s3StoragePresigner(S3StorageProperties properties) {
+        return S3Presigner.builder()
+                .endpointOverride(properties.endpointUri())
+                .region(Region.of(properties.region()))
+                .credentialsProvider(StaticCredentialsProvider.create(AwsBasicCredentials.create(
+                        properties.accessKeyId(), properties.secretAccessKey())))
+                .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
                 .build();
     }
 }

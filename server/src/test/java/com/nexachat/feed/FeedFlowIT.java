@@ -876,7 +876,7 @@ class FeedFlowIT extends FeatureItSupport {
         assertThat(item.get("video").get("url").asText())
                 .isEqualTo("/api/v1/feed/videos/" + videoId);
 
-        // Authenticated playback: exact bytes, video MIME, no-store.
+        // Authenticated playback: exact bytes, video MIME, private immutable cache-control (P2).
         getAs(reader, "/api/social/v1/videos/" + videoId)
                 .andExpect(status().isOk())
                 .andExpect(result -> {
@@ -884,7 +884,8 @@ class FeedFlowIT extends FeatureItSupport {
                     assertThat(result.getResponse().getContentAsByteArray())
                             .isEqualTo(videoBytes());
                     assertThat(result.getResponse().getHeader("Cache-Control"))
-                            .contains("no-store");
+                            .contains("max-age=86400")
+                            .contains("private");
                     assertThat(result.getResponse().getHeader("X-Content-Type-Options"))
                             .isEqualTo("nosniff");
                     assertThat(result.getResponse().getHeader("Content-Length"))

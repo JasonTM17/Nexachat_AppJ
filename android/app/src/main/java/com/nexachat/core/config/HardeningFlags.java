@@ -12,6 +12,7 @@ public final class HardeningFlags {
     private static volatile boolean messagesChannelV2 = true;
     private static volatile boolean cacheFirstAttachmentDownload = true;
     private static volatile boolean bubblesEnabled = true;
+    private static volatile boolean presignedVideoUpload = true;
 
     private HardeningFlags() {
     }
@@ -30,6 +31,10 @@ public final class HardeningFlags {
 
     public static boolean bubblesEnabled() {
         return bubblesEnabled;
+    }
+
+    public static boolean presignedVideoUploadEnabled() {
+        return presignedVideoUpload;
     }
 
     @VisibleForTesting
@@ -53,10 +58,16 @@ public final class HardeningFlags {
     }
 
     @VisibleForTesting
+    public static void setPresignedVideoUploadForTest(boolean enabled) {
+        presignedVideoUpload = enabled;
+    }
+
+    @VisibleForTesting
     public static void resetForTest() {
         expeditedPush = true;
         messagesChannelV2 = true;
         cacheFirstAttachmentDownload = true;
         bubblesEnabled = true;
+        presignedVideoUpload = true;
     }
 }

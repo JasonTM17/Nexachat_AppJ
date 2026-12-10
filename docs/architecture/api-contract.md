@@ -581,6 +581,9 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 | `POST /users/me/email/verify` | Bearer | `{code}` — six-digit code | `200` `{email, verified:true}` | `INVALID_OR_EXPIRED_CODE` 400 · `EMAIL_ALREADY_IN_USE` 409 |
 | `DELETE /users/me/email` | Bearer | `{password?}` — required when a password hash exists; a phone must remain | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
 | `GET /users/search` | Bearer | Query `?phone=` (exact E.164 lookup), `?email=` (exact verified-email lookup, caller excluded), **or** `?q=` (displayName prefix, caller excluded) — exactly one required | `200` `UserResponse[]` — 0–1 for phone/email, ≤20 for `q` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `RATE_LIMITED` 429 (30/min per user) |
+| `GET /users/{userId}` | Bearer | — | `200` `UserResponse` (`phone` omitted unless matched user is already in caller contacts) | `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
+| `POST /api/v1/presence/active-conversation` | Bearer | `{conversationId?}` — marks active chat focus so FCM pushes suppress only same-chat notifications | `204` empty | `UNAUTHORIZED` 401 |
+| `DELETE /api/v1/presence/active-conversation` | Bearer | — | `204` empty | `UNAUTHORIZED` 401 |
 | `POST /users/me/avatar` | Bearer | `multipart/form-data` field `file`; image magic bytes only | `200` `{avatarUrl}` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `MIME_NOT_ALLOWED` 415 · `FILE_TOO_LARGE` 413 · `RATE_LIMITED` 429 (upload admission, shared with attachments and group avatars) |
 | `POST /users/device-token` | Bearer | `{token, platform?, deviceLabel?}` (alias: `/devices/token`) — token ≤512 chars, platform `ANDROID` or `IOS` (omitted or unrecognized defaults to `ANDROID`), label ≤100 chars; uniqueness is `(user, token)`, so one physical device may hold a row per account | `200` `DeviceTokenResponse` `{id, token, platform, deviceLabel, updatedAt}` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 |
 | `DELETE /users/device-token` | Bearer | Query `?token=` or body `{token}` (alias: `/devices/token`) | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 |
@@ -680,6 +683,8 @@ uses the server-authorized message DELETE.
 | `PUT /conversations/{conversationId}/unread` | Bearer member | — | `204` empty (idempotent; rewinds only the caller's `lastReadSeq` to `lastMessageSeq - 1` when fully read; peers are not notified) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `PUT /conversations/{conversationId}/pin` | Bearer member | — | `204` empty (idempotent; pinned conversations sort first in the caller's inbox; ≤5 pinned conversations per user) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `CONVERSATION_PIN_LIMIT` 409 |
 | `DELETE /conversations/{conversationId}/pin` | Bearer member | — | `204` empty (idempotent no-op when not pinned) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
+| `PUT /conversations/{conversationId}/wallpaper` | Bearer member | `{wallpaperKey}` or preset configuration (`WallpaperRequest`) | `204` empty (caller-only per-chat wallpaper) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
+| `DELETE /conversations/{conversationId}/wallpaper` | Bearer member | — | `204` empty (clears caller's wallpaper override) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `PUT /conversations/{conversationId}/ai-opt-out` | Bearer member | — | `200` `{conversationId, aiOptOut: true}` (idempotent; sets the caller's own opt-out for this conversation) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `DELETE /conversations/{conversationId}/ai-opt-out` | Bearer member | — | `200` `{conversationId, aiOptOut: false}` (idempotent) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `GET /conversations/{conversationId}/ai-opt-out` | Bearer member | — | `200` `{conversationId, aiOptOut: <bool>}` — the caller's own state only | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
@@ -1294,6 +1299,9 @@ rules.
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
 | `POST /attachments` | Bearer | `multipart/form-data`, field `file` plus optional `width`, `height`, `duration` and `blurHash` — upload-first: the attachment is bound to a message later via `SendMessageRequest.attachmentIds` | `201` `AttachmentResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 (upload admission saturated — `Retry-After` header plus `error.details.retryAfterSeconds`) |
+| `POST /attachments/presign` | Bearer | `{originalName?, mimeType, sizeBytes, width?, height?, duration?, blurHash?}` — returns `{directUploadSupported, uploadId?, uploadUrl?, method?, requiredHeaders?, uploadToken?, expiresAt?}` | `200` `PresignUploadResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 |
+| `POST /attachments/{id}/finalize` | Bearer | `{uploadToken}` — HEAD + bounded range magic-byte verification over presigned S3 object; binds unbound `message_attachments` row | `200` `AttachmentResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `FILE_NOT_FOUND` 404 · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 |
+| `POST /attachments/{id}/copy` | Bearer: attachment owner or bound conversation member | — (server-side object clone for media forwarding; rejects E2EE messages) | `201` `AttachmentResponse` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `ATTACHMENT_NOT_FOUND` 404 · `E2EE_MEDIA_UNSUPPORTED` 409 · `RATE_LIMITED` 429 |
 | `GET /attachments/{id}/content` | Bearer: the attachment owner, or a member of the bound conversation; a recalled message's attachment is gone | — | `200` raw bytes, server-sniffed `Content-Type`, inline `Content-Disposition`, `X-Content-Type-Options: nosniff` | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `ATTACHMENT_NOT_FOUND` 404 · `FILE_NOT_FOUND` 404 |
 
 `AttachmentResponse` = `{id, url, originalName, mimeType, sizeBytes, width?, height?, durationMs?, blurHash?}`. Internal owner/message/storage fields and creation time are not exposed in this DTO. `blurHash` is the optional BlurHash placeholder for image attachments; it is `null` (omitted on the wire) for non-image and legacy rows.
@@ -1855,6 +1863,8 @@ keyset-paginate newest first.
 | `POST /api/v1/feed/images` | Bearer | `multipart/form-data` single `file` part, `width?`, `height?` | `201` `FeedImageResponse` `{imageId, url, width, height, mimeType}` | `VALIDATION_FAILED` 400 (missing/duplicate `file` part, negative or >16384 dimensions) · `MIME_NOT_ALLOWED` 415 · `FILE_TOO_LARGE` 413 · `RATE_LIMITED` 429 (10/min, 100/day, ≤20 unbound) |
 | `GET /api/v1/feed/images/{imageId}` | Bearer | — | `200` image bytes (bound assets denied if post hidden/deleted) | `FILE_NOT_FOUND` 404 |
 | `POST /api/v1/feed/videos` | Bearer | `multipart/form-data` single `file` part | `201` `FeedVideoResponse` `{videoId, url, mimeType}` | `VALIDATION_FAILED` 400 (missing/duplicate `file` part) · `MIME_NOT_ALLOWED` 415 (box tree proves no MP4 video track) · `FILE_TOO_LARGE` 413 (over 4 MiB) · `RATE_LIMITED` 429 (shared with image uploads) |
+| `POST /api/v1/feed/media/presign` | Bearer | `{mimeType, sizeBytes, width?, height?}` | `200` `PresignUploadResponse` | `VALIDATION_FAILED` 400 · `SOCIAL_FEATURE_DISABLED` 403 (video disabled) · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 |
+| `POST /api/v1/feed/media/{mediaId}/finalize` | Bearer | `{uploadToken}` | `200` `FeedMediaFinalizeResponse` | `VALIDATION_FAILED` 400 · `SOCIAL_FEATURE_DISABLED` 403 · `FILE_NOT_FOUND` 404 · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 |
 | `GET /api/v1/feed/videos/{videoId}` | Bearer | optional `Range: bytes=…` | `200` `video/mp4` bytes (`Accept-Ranges: bytes`, `no-store` private) or `206` Partial Content with `Content-Range` | `FILE_NOT_FOUND` 404 (bound assets denied if post hidden/deleted) · `RANGE_NOT_SATISFIABLE` 416 |
 
 `PostResponse` = `{id, author:{id, displayName, avatarUrl}, body, image:{url, width, height, mimeType}?, video:{url, mimeType}?, createdAt, editedAt, commentCount, reactions:[{emoji, count, mine}], mine}` —
@@ -1929,6 +1939,8 @@ moderation (including the audited report-video preview) is unaffected.
 | `POST /api/social/v1/images` | Bearer | `201` `FeedImageResponse` | as `/api/v1/feed/images` |
 | `GET /api/social/v1/images/{imageId}` | Bearer | `200` image bytes | as `/api/v1/feed/images/{imageId}` |
 | `POST /api/social/v1/videos` | Bearer | `201` `FeedVideoResponse` | as `/api/v1/feed/videos` |
+| `POST /api/social/v1/media/presign` | Bearer | `200` `PresignUploadResponse` | as `/api/v1/feed/media/presign` |
+| `POST /api/social/v1/media/{mediaId}/finalize` | Bearer | `200` `FeedMediaFinalizeResponse` | as `/api/v1/feed/media/{mediaId}/finalize` |
 | `GET /api/social/v1/videos/{videoId}` | Bearer | `200`/`206` `video/mp4` bytes | as `/api/v1/feed/videos/{videoId}` |
 
 

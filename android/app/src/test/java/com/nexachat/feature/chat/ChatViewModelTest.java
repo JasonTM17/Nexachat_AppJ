@@ -1202,7 +1202,7 @@ public final class ChatViewModelTest {
     }
 
     @Test
-    public void forwardSkipsDeletedPendingAndNonTextMessages() {
+    public void forwardSkipsDeletedPendingAndEmptyMediaMessages() {
         messagesFlow.onNext(List.of(
                 changed(message("m-del", 1L, true), MessageDto.TYPE_TEXT, 1L),
                 message("cm-1", null, true, DeliveryStatus.SENDING, "cm-1"),
@@ -1218,6 +1218,68 @@ public final class ChatViewModelTest {
         viewModel.forwardMessage("m-file", TARGET_CONVERSATION_ID);
         viewModel.forwardMessage("m-not-loaded", TARGET_CONVERSATION_ID);
         verify(messageRepository, never()).send(anyString(), any(), any(), anyString(), any());
+        verify(attachmentRepository, never()).copyAttachmentForForward(anyString());
+    }
+
+    @Test
+    public void forwardClonesAndSendsMediaMessages() {
+        AttachmentDto sourceAtt = new AttachmentDto("att-src", "clip.mp4", "video/mp4", 2048L);
+        AttachmentDto clonedAtt = new AttachmentDto("att-copy", "clip.mp4", "video/mp4", 2048L);
+        ChatMessage videoMsg = new ChatMessage(
+                "m-vid", CONVERSATION_ID, 2L, "me-1", "Me",
+                MessageDto.TYPE_VIDEO, "watch this", null, null, null,
+                1_700_000_000_000L, null, DeliveryStatus.SENT, true,
+                List.of(sourceAtt), List.of(), null, null);
+        when(attachmentRepository.copyAttachmentForForward("att-src"))
+                .thenReturn(Single.just(new Result.Success<>(clonedAtt)));
+        messagesFlow.onNext(List.of(videoMsg));
+        AtomicReference<ChatSingleLiveEvent.Event<ChatActionEvent>> event = new AtomicReference<>();
+        androidx.lifecycle.Observer<ChatSingleLiveEvent.Event<ChatActionEvent>> observer = event::set;
+        viewModel.getActionEvents().observeForever(observer);
+
+        viewModel.forwardMessage("m-vid", TARGET_CONVERSATION_ID);
+
+        verify(attachmentRepository).copyAttachmentForForward("att-src");
+        verifySend(messageRepository, TARGET_CONVERSATION_ID, "watch this", null,
+                MessageDto.TYPE_VIDEO, List.of(clonedAtt), 1);
+        assertEquals(new ChatActionEvent.MessageForwarded(TARGET_CONVERSATION_ID),
+                event.get().consume());
+        viewModel.getActionEvents().removeObserver(observer);
+    }
+
+    @Test
+    public void forwardSkipsEncryptedMediaMessages() {
+        AttachmentDto sourceAtt = new AttachmentDto("att-enc", "secret.bin", "application/octet-stream", 512L);
+        ChatMessage encryptedMedia = new ChatMessage(
+                "m-e2ee", CONVERSATION_ID, 3L, "me-1", "Me",
+                MessageDto.TYPE_IMAGE, null, null, null, null,
+                1_700_000_000_000L, null, DeliveryStatus.SENT, true,
+                List.of(sourceAtt), List.of(), null, null,
+                List.of(), false, true, false, false);
+        messagesFlow.onNext(List.of(encryptedMedia));
+
+        viewModel.forwardMessage("m-e2ee", TARGET_CONVERSATION_ID);
+
+        verify(attachmentRepository, never()).copyAttachmentForForward(anyString());
+        verify(messageRepository, never()).send(anyString(), any(), any(), anyString(), any());
+    }
+
+    @Test
+    public void uploadProgressFlowUpdatesPendingAttachmentProgress() {
+        PublishProcessor<MessageRepository.UploadProgress> progressFlow = PublishProcessor.create();
+        when(messageRepository.uploadProgressFlow()).thenReturn(progressFlow);
+        CompletableSubject staged = CompletableSubject.create();
+        when(messageRepository.queueAttachment(anyString(), any(), nullable(Long.class),
+                nullable(String.class), any())).thenReturn(staged);
+
+        ChatViewModel vm = newViewModel(new SavedStateHandle(Map.of("conversationId", CONVERSATION_ID)));
+        vm.sendAttachments(List.of(uri));
+        String localId = vm.getUiState().getValue().getPendingAttachments().get(0).getLocalId();
+
+        progressFlow.onNext(new MessageRepository.UploadProgress(localId, 0.64f));
+
+        assertEquals(0.64f, vm.getUiState().getValue().getPendingAttachments().get(0).getProgress(), 0.001f);
+        staged.onComplete();
     }
 
     @Test

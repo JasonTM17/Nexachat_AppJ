@@ -353,6 +353,44 @@ public class LocalStorageService implements StorageService {
         return "/api/v1/files/" + storageKey;
     }
 
+    @Override
+    public ObjectMetadata headObject(String storageKey) {
+        Path target = resolveExactPath(storageKey);
+        try {
+            return new ObjectMetadata(Files.size(target), null);
+        } catch (NoSuchFileException ex) {
+            throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
+        } catch (IOException ex) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to inspect stored file");
+        }
+    }
+
+    @Override
+    public StoredFile copyStoredObject(String sourceStorageKey, String subdir, String expectedMimeType) {
+        Path source = resolveExactPath(sourceStorageKey);
+        String mime = expectedMimeType != null && com.nexachat.common.MagicBytes.ALLOWED_MIMES.contains(expectedMimeType)
+                ? expectedMimeType
+                : "application/octet-stream";
+        String destKey = StorageContentPolicy.newStorageKey(subdir, mime);
+        Path target = root.resolve(destKey).normalize();
+        if (!target.startsWith(root)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid storage path");
+        }
+        try {
+            long size = Files.size(source);
+            if (size > MAX_FILE_SIZE_BYTES) {
+                throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+            }
+            Files.createDirectories(target.getParent());
+            Files.copy(source, target);
+            return new StoredFile(destKey, size, mime);
+        } catch (NoSuchFileException ex) {
+            throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
+        } catch (IOException ex) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to copy stored file");
+        }
+    }
+
     private static void requirePositive(int value, String name) {
         if (value <= 0) {
             throw new IllegalArgumentException(name + " must be positive");

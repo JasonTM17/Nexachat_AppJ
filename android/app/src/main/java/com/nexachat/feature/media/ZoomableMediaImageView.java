@@ -101,11 +101,18 @@ public final class ZoomableMediaImageView extends AppCompatImageView {
         switch (event.getActionMasked()) {
             case MotionEvent.ACTION_DOWN -> {
                 downX = lastX = event.getX(); downY = lastY = event.getY(); multiplePointers = false;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(zoom > 1f);
             }
-            case MotionEvent.ACTION_POINTER_DOWN -> multiplePointers = true;
+            case MotionEvent.ACTION_POINTER_DOWN -> {
+                multiplePointers = true;
+                if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
+            }
             case MotionEvent.ACTION_MOVE -> {
                 if (zoom > 1f && !scaleDetector.isInProgress() && event.getPointerCount() == 1) {
+                    if (getParent() != null) getParent().requestDisallowInterceptTouchEvent(true);
                     panX += event.getX() - lastX; panY += event.getY() - lastY; updateTransform();
+                } else if (getParent() != null && zoom <= 1f && !scaleDetector.isInProgress()) {
+                    getParent().requestDisallowInterceptTouchEvent(false);
                 }
                 lastX = event.getX(); lastY = event.getY();
             }

@@ -204,6 +204,25 @@
                 android:textColor="?attr/colorOnSurfaceVariant"
                 android:visibility="gone" />
 
+            <com.google.android.material.progressindicator.LinearProgressIndicator
+                android:id="@+id/composeUploadProgress"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_md"
+                android:contentDescription="@string/loading_status"
+                android:max="100"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/composeUploadPercent"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_xs"
+                android:gravity="end"
+                android:textAppearance="?attr/textAppearanceLabelSmall"
+                android:textColor="?attr/colorOnSurfaceVariant"
+                android:visibility="gone" />
+
             <ProgressBar
                 android:id="@+id/composeProgress"
                 android:layout_width="wrap_content"

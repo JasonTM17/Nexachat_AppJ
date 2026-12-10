@@ -731,4 +731,56 @@ public final class MagicBytes {
         }
         return true;
     }
+
+    /** Metadata for one ISO-BMFF top-level box header parsed from a small byte window. */
+    public record TopLevelBox(String type, int headerSize, long totalSize) {
+    }
+
+    /**
+     * Parses a single ISO-BMFF box header at offset 0 of {@code headerBytes}
+     * against a file of known total length, without loading the box payload.
+     */
+    public static TopLevelBox parseTopLevelBoxHeader(byte[] headerBytes, long totalFileSize, long boxOffset) {
+        if (headerBytes == null || headerBytes.length < 8 || boxOffset < 0 || boxOffset + 8 > totalFileSize) {
+            return null;
+        }
+        long rawSize = readUnsignedInt(headerBytes, 0);
+        int headerSize = 8;
+        long size = rawSize;
+        if (rawSize == 1L) {
+            if (headerBytes.length < 16 || boxOffset + 16 > totalFileSize) {
+                return null;
+            }
+            headerSize = 16;
+            size = readUnsignedLong(headerBytes, 8);
+            if (size < 16L) {
+                return null;
+            }
+        } else if (rawSize == 0L) {
+            size = totalFileSize - boxOffset;
+        } else if (rawSize < 8L) {
+            return null;
+        }
+        if (size > totalFileSize - boxOffset) {
+            return null;
+        }
+        return new TopLevelBox(ascii(headerBytes, 4, 4), headerSize, size);
+    }
+
+    /** Verifies whether an extracted {@code moov} box body contains at least one video track. */
+    public static boolean hasMoovVideoTrack(byte[] moovPayload) {
+        if (moovPayload == null || moovPayload.length == 0) {
+            return false;
+        }
+        return scanMoov(moovPayload, 0, moovPayload.length) == TrackKind.VIDEO;
+    }
+
+    /** Extracts longest movie/video duration (ms) from a complete {@code moov} box payload. */
+    public static OptionalLong mp4MoovVideoDurationMs(byte[] moovPayload) {
+        if (moovPayload == null || moovPayload.length == 0
+                || scanMoov(moovPayload, 0, moovPayload.length) != TrackKind.VIDEO) {
+            return OptionalLong.empty();
+        }
+        return movieDurationMs(moovPayload, 0, moovPayload.length);
+    }
 }

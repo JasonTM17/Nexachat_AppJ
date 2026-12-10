@@ -145,8 +145,20 @@ public interface FeedRepository {
     /** Uploads one picked image; the result is unbound until a post references it. */
     Single<UploadedImage> uploadImage(@NonNull Uri uri);
 
-    /** Uploads one picked MP4 video (<= 4 MiB); the result is unbound until a post references it. */
-    Single<UploadedVideo> uploadVideo(@NonNull Uri uri);
+    default Single<UploadedImage> uploadImage(
+            @NonNull Uri uri, @Nullable java.util.function.Consumer<Float> onProgress) {
+        return uploadImage(uri);
+    }
+
+    default Single<UploadedVideo> uploadVideo(@NonNull Uri uri) {
+        return Single.error(new UnsupportedOperationException());
+    }
+
+    /** Uploads one picked MP4 video with determinate 0f..1f progress updates. */
+    default Single<UploadedVideo> uploadVideo(
+            @NonNull Uri uri, @Nullable java.util.function.Consumer<Float> onProgress) {
+        return uploadVideo(uri);
+    }
 
     Single<SocialConfig> getSocialConfig();
 }

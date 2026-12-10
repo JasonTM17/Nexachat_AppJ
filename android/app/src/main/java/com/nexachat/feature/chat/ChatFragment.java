@@ -80,10 +80,13 @@ import com.nexachat.data.DeliveryStatus;
 import com.nexachat.data.GroupMember;
 import com.nexachat.data.MessageJump;
 import com.nexachat.databinding.FragmentChatBinding;
+import com.nexachat.databinding.ItemPendingAttachmentBinding;
 import com.nexachat.feature.auth.ApiErrorText;
 import com.nexachat.feature.chat.sticker.StickerCatalog;
 import com.nexachat.feature.chat.ui.MessageActionListener;
 import com.nexachat.feature.chat.voice.VoiceRecorder;
+import com.nexachat.feature.media.MediaViewerItem;
+import com.bumptech.glide.Glide;
 import java.io.File;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
@@ -1945,47 +1948,56 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private void renderAttachments() {
         List<com.nexachat.feature.media.PendingAttachment> pending = state.getPendingAttachments();
         binding.pendingAttachments.removeAllViews();
-        if (pending.isEmpty()) { binding.pendingAttachments.setVisibility(View.GONE); return; }
+        if (pending.isEmpty()) {
+            binding.pendingAttachments.setVisibility(View.GONE);
+            return;
+        }
+        LayoutInflater inflater = LayoutInflater.from(requireContext());
         for (com.nexachat.feature.media.PendingAttachment item : pending) {
-            LinearLayout row = new LinearLayout(requireContext());
-            row.setOrientation(LinearLayout.HORIZONTAL);
-            row.setGravity(android.view.Gravity.CENTER_VERTICAL);
-            TextView label = new TextView(requireContext());
+            ItemPendingAttachmentBinding row = ItemPendingAttachmentBinding.inflate(
+                    inflater, binding.pendingAttachments, false);
             String attachmentLabel = item.getDisplayName() != null
                     ? item.getDisplayName()
                     : item.getType();
+            String mime = item.getMimeType();
+            boolean isVisual = com.nexachat.core.network.dto.MessageDto.TYPE_IMAGE.equals(item.getType())
+                    || com.nexachat.core.network.dto.MessageDto.TYPE_VIDEO.equals(item.getType())
+                    || (mime != null && (mime.startsWith("image/") || mime.startsWith("video/")));
+            if (isVisual) {
+                Glide.with(this).load(item.getUri()).centerCrop().into(row.pendingThumb);
+            } else {
+                int icon = com.nexachat.core.network.dto.MessageDto.TYPE_AUDIO.equals(item.getType())
+                        ? R.drawable.ic_mic : R.drawable.ic_description;
+                row.pendingThumb.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+                row.pendingThumb.setImageResource(icon);
+            }
             if (item.getState() == com.nexachat.feature.media.PendingAttachment.PendingState.FAILED) {
                 int reasonRes = item.getError() != null
                         ? ChatErrorIds.messageId(item.getError())
                         : R.string.error_generic;
-                label.setText(getString(R.string.a11y_attachment_pending_failed,
+                row.pendingName.setText(getString(R.string.a11y_attachment_pending_failed,
                         attachmentLabel, getString(reasonRes)));
+                row.pendingProgress.setVisibility(View.GONE);
+                row.pendingPercent.setVisibility(View.GONE);
             } else {
-                label.setText(getString(R.string.a11y_attachment_pending_preparing, attachmentLabel));
+                row.pendingName.setText(attachmentLabel);
+                int pct = Math.max(0, Math.min(100, Math.round(item.getProgress() * 100f)));
+                row.pendingProgress.setVisibility(View.VISIBLE);
+                if (pct > 0) {
+                    row.pendingProgress.setIndeterminate(false);
+                    row.pendingProgress.setProgressCompat(pct, true);
+                    row.pendingPercent.setText(getString(R.string.attachment_upload_progress_pct, pct));
+                    row.pendingPercent.setVisibility(View.VISIBLE);
+                } else {
+                    row.pendingProgress.setIndeterminate(true);
+                    row.pendingPercent.setVisibility(View.GONE);
+                }
             }
-            row.addView(label, new LinearLayout.LayoutParams(0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
-            if (ChatViewModel.canRetryPendingAttachment(item)) {
-                TextView retry = new TextView(requireContext());
-                retry.setText(R.string.ui_retry_symbol);
-                retry.setTextSize(24f);
-                retry.setGravity(android.view.Gravity.CENTER);
-                retry.setContentDescription(getString(R.string.action_retry));
-                retry.setMinWidth(getResources().getDimensionPixelSize(R.dimen.min_touch_target));
-                retry.setMinHeight(getResources().getDimensionPixelSize(R.dimen.min_touch_target));
-                retry.setOnClickListener(v -> viewModel.retryPendingAttachment(item.getLocalId()));
-                row.addView(retry, new LinearLayout.LayoutParams(
-                        ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            }
-            TextView remove = new TextView(requireContext());
-            remove.setText(R.string.ui_remove_symbol);
-            remove.setTextSize(24f);
-            remove.setGravity(android.view.Gravity.CENTER);
-            remove.setContentDescription(getString(R.string.action_cancel));
-            remove.setMinWidth(getResources().getDimensionPixelSize(R.dimen.min_touch_target));
-            remove.setMinHeight(getResources().getDimensionPixelSize(R.dimen.min_touch_target));
-            remove.setOnClickListener(v -> viewModel.removePendingAttachment(item.getLocalId()));
-            row.addView(remove, new LinearLayout.LayoutParams(ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT));
-            binding.pendingAttachments.addView(row);
+            boolean canRetry = ChatViewModel.canRetryPendingAttachment(item);
+            row.pendingRetry.setVisibility(canRetry ? View.VISIBLE : View.GONE);
+            row.pendingRetry.setOnClickListener(v -> viewModel.retryPendingAttachment(item.getLocalId()));
+            row.pendingRemove.setOnClickListener(v -> viewModel.removePendingAttachment(item.getLocalId()));
+            binding.pendingAttachments.addView(row.getRoot());
         }
         binding.pendingAttachments.setVisibility(View.VISIBLE);
     }
@@ -3547,13 +3559,46 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Override public void onReplyQuoteTap(@NonNull String replyToId) { viewModel.jumpToMessage(replyToId); }
     @Override public void onOpenMedia(@NonNull String messageId, @NonNull AttachmentDto attachment) {
         if (attachment.getId() == null) return;
-        Bundle args = new Bundle(); args.putString("attachmentId", attachment.getId()); args.putString("name", attachment.getOriginalName()); args.putString("mime", attachment.getMimeType());
+        ArrayList<MediaViewerItem> mediaItems = new ArrayList<>();
+        int initialIndex = 0;
+        String senderName = null;
+        long sentAtEpochMs = 0L;
         for (ChatMessage message : state.getMessages()) {
-            if (messageId.equals(message.getId())) {
-                args.putString("sender", message.getSenderDisplayName());
-                args.putLong("sentAt", message.getCreatedAtEpochMs());
-                break;
+            if (message.isDeleted() || message.isDecryptFailed()) {
+                continue;
             }
+            List<AttachmentDto> atts = message.getAttachments();
+            if (atts == null) {
+                continue;
+            }
+            for (AttachmentDto candidate : atts) {
+                if (candidate.getId() == null || (!candidate.isImage() && !candidate.isVideo())) {
+                    continue;
+                }
+                if (messageId.equals(message.getId()) && attachment.getId().equals(candidate.getId())) {
+                    initialIndex = mediaItems.size();
+                    senderName = message.getSenderDisplayName();
+                    sentAtEpochMs = message.getCreatedAtEpochMs();
+                }
+                mediaItems.add(new MediaViewerItem(
+                        candidate.getId(),
+                        candidate.getOriginalName(),
+                        candidate.getMimeType(),
+                        message.getSenderDisplayName(),
+                        message.getCreatedAtEpochMs()));
+            }
+        }
+        Bundle args = new Bundle();
+        args.putString("attachmentId", attachment.getId());
+        args.putString("name", attachment.getOriginalName());
+        args.putString("mime", attachment.getMimeType());
+        if (senderName != null) {
+            args.putString("sender", senderName);
+            args.putLong("sentAt", sentAtEpochMs);
+        }
+        if (!mediaItems.isEmpty()) {
+            args.putParcelableArrayList("mediaItems", mediaItems);
+            args.putInt("initialIndex", initialIndex);
         }
         try { NavHostFragment.findNavController(this).navigate(R.id.mediaViewerFragment, args); } catch (RuntimeException ignored) {
             if (binding != null) {

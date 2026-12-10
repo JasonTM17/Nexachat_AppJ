@@ -736,7 +736,10 @@
     <string name="media_zoom_out">Thu nhỏ</string>
     <string name="media_zoom_level">Thu phóng %1$d%%</string>
     <string name="media_saved">Đã lưu tệp</string>
+    <string name="media_saved_to_gallery">Đã lưu vào thư viện ảnh</string>
     <string name="media_save_failed">Không thể lưu tệp</string>
+    <string name="attachment_upload_progress_pct" translatable="false">%1$d%%</string>
+    <string name="cd_pending_attachment_preview">Xem trước tệp đính kèm</string>
 
     <plurals name="chat_unread_divider">
         <item quantity="other">%d tin nhắn chưa đọc</item>

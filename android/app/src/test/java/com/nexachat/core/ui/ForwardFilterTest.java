@@ -24,14 +24,15 @@ public class ForwardFilterTest {
     }
 
     @Test
-    public void attachmentsAndDeletedMessagesRemainNonForwardable() {
+    public void mediaAndTextForwardWhileDeletedAndUnknownRemainBlocked() {
         assertTrue(ForwardFilter.canForward("TEXT", false));
+        assertTrue(ForwardFilter.canForward("IMAGE", false));
+        assertTrue(ForwardFilter.canForward("FILE", false));
+        assertTrue(ForwardFilter.canForward("VIDEO", false));
+        assertTrue(ForwardFilter.canForward("AUDIO", false));
         assertFalse("Deleted message cannot be forwarded", ForwardFilter.canForward("TEXT", true));
-        assertFalse("Image cannot be forwarded", ForwardFilter.canForward("IMAGE", false));
-        assertFalse("File cannot be forwarded", ForwardFilter.canForward("FILE", false));
-        assertFalse("Video cannot be forwarded", ForwardFilter.canForward("VIDEO", false));
-        assertFalse("Audio cannot be forwarded", ForwardFilter.canForward("AUDIO", false));
-        assertFalse("Voice cannot be forwarded", ForwardFilter.canForward("VOICE", false));
+        assertFalse("Deleted image cannot be forwarded", ForwardFilter.canForward("IMAGE", true));
+        assertFalse("Unsupported legacy type cannot be forwarded", ForwardFilter.canForward("VOICE", false));
         assertFalse("Unknown types cannot be forwarded", ForwardFilter.canForward(null, false));
     }
 }

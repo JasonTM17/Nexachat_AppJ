@@ -99,6 +99,10 @@
 -keep class com.nexachat.feature.feed.FeedReactionsDto { *; }
 -keep class com.nexachat.feature.feed.FeedImageUploadDto { *; }
 -keep class com.nexachat.feature.feed.FeedVideoUploadDto { *; }
+-keep class com.nexachat.core.network.dto.PresignUploadRequest { *; }
+-keep class com.nexachat.core.network.dto.PresignUploadResponse { *; }
+-keep class com.nexachat.core.network.dto.FinalizeUploadRequest { *; }
+-keep class com.nexachat.core.network.dto.FeedMediaFinalizeDto { *; }
 -keep class com.nexachat.feature.feed.FeedSocialConfigDto { *; }
 -keep class com.nexachat.feature.feed.FeedSocialConfigDto$AppUpdateDto { *; }
 -keep class com.nexachat.feature.feed.FeedCreatePostRequest { *; }

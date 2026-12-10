@@ -1,5 +1,6 @@
 package com.nexachat.attachment;
 
+import com.nexachat.attachment.dto.PresignUploadDto;
 import com.nexachat.common.MagicBytes;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -21,6 +22,8 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.time.Duration;
+import java.util.Locale;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
@@ -74,6 +77,7 @@ public class AttachmentService {
     private final UploadAdmission uploadAdmission;
     private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
     private final int maxUnboundPerUser;
+    private final PresignTokenService presignTokenService;
 
     public AttachmentService(MessageAttachmentRepository attachmentRepository,
                              ConversationMemberRepository memberRepository,
@@ -82,7 +86,19 @@ public class AttachmentService {
                              UploadAdmission uploadAdmission,
                              ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this(attachmentRepository, memberRepository, storageService, userRepository,
-                uploadAdmission, transactionManagerProvider, DEFAULT_MAX_UNBOUND_PER_USER);
+                uploadAdmission, transactionManagerProvider, DEFAULT_MAX_UNBOUND_PER_USER,
+                (PresignTokenService) null);
+    }
+
+    public AttachmentService(MessageAttachmentRepository attachmentRepository,
+                             ConversationMemberRepository memberRepository,
+                             StorageService storageService,
+                             UserRepository userRepository,
+                             UploadAdmission uploadAdmission,
+                             ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
+                             @Value("${nexachat.attachments.max-unbound-per-user:20}") int maxUnboundPerUser) {
+        this(attachmentRepository, memberRepository, storageService, userRepository,
+                uploadAdmission, transactionManagerProvider, maxUnboundPerUser, (PresignTokenService) null);
     }
 
     @Autowired
@@ -92,7 +108,21 @@ public class AttachmentService {
                              UserRepository userRepository,
                              UploadAdmission uploadAdmission,
                              ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
-                             @Value("${nexachat.attachments.max-unbound-per-user:20}") int maxUnboundPerUser) {
+                             @Value("${nexachat.attachments.max-unbound-per-user:20}") int maxUnboundPerUser,
+                             ObjectProvider<PresignTokenService> presignTokenServiceProvider) {
+        this(attachmentRepository, memberRepository, storageService, userRepository,
+                uploadAdmission, transactionManagerProvider, maxUnboundPerUser,
+                presignTokenServiceProvider == null ? null : presignTokenServiceProvider.getIfAvailable());
+    }
+
+    AttachmentService(MessageAttachmentRepository attachmentRepository,
+                      ConversationMemberRepository memberRepository,
+                      StorageService storageService,
+                      UserRepository userRepository,
+                      UploadAdmission uploadAdmission,
+                      ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
+                      int maxUnboundPerUser,
+                      PresignTokenService presignTokenService) {
         this.attachmentRepository = attachmentRepository;
         this.memberRepository = memberRepository;
         this.storageService = storageService;
@@ -100,6 +130,7 @@ public class AttachmentService {
         this.uploadAdmission = uploadAdmission;
         this.transactionManagerProvider = transactionManagerProvider;
         this.maxUnboundPerUser = Math.max(1, maxUnboundPerUser);
+        this.presignTokenService = presignTokenService;
     }
 
     private TransactionTemplate bindTransaction() {
@@ -215,6 +246,182 @@ public class AttachmentService {
                 return toResponse(attachment);
             });
         }
+    }
+
+    /**
+     * Issues a short-lived S3 presigned PUT URL for a chat attachment after
+     * enforcing caller eligibility, quota, MIME whitelist, and size bounds.
+     */
+    public PresignUploadDto.PresignUploadResponse presignUpload(
+            UUID ownerId, PresignUploadDto.PresignAttachmentRequest request) {
+        if (request == null || request.mimeType() == null || request.mimeType().isBlank()) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "mimeType is required");
+        }
+        String normalizedMime = request.mimeType().trim().toLowerCase(Locale.ROOT);
+        if (!StorageContentPolicy.isPresignMimeAllowed(normalizedMime)) {
+            throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+        }
+        if (request.sizeBytes() <= 0L || request.sizeBytes() > MAX_FILE_SIZE_BYTES) {
+            throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+        }
+        validateDimension("width", request.width());
+        validateDimension("height", request.height());
+        validateDimension("duration", request.duration());
+        String validatedBlurHash = validateBlurHash(request.blurHash());
+        if (validatedBlurHash != null && !normalizedMime.startsWith("image/")) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "Only image attachments may carry a blurHash");
+        }
+        ensureActiveOwnerUnderUnboundCap(ownerId);
+        if (!storageService.supportsDirectPresignedPut() || presignTokenService == null) {
+            return PresignUploadDto.PresignUploadResponse.unsupported();
+        }
+        Duration ttl = Duration.ofMinutes(5);
+        StorageService.PresignedPutUrl putUrl = storageService.createPresignedPutUrl(
+                STORAGE_SUBDIR, normalizedMime, request.sizeBytes(), ttl);
+        UUID uploadId = UUID.randomUUID();
+        String safeName = sanitizeOriginalName(request.originalName());
+        PresignTokenService.UploadClaims claims = new PresignTokenService.UploadClaims(
+                uploadId,
+                ownerId,
+                PresignTokenService.SCOPE_ATTACHMENT,
+                putUrl.storageKey(),
+                normalizedMime,
+                request.sizeBytes(),
+                safeName,
+                request.width(),
+                request.height(),
+                request.duration(),
+                validatedBlurHash,
+                putUrl.expiresAt().getEpochSecond());
+        String uploadToken = presignTokenService.issue(claims);
+        return PresignUploadDto.PresignUploadResponse.direct(
+                uploadId, putUrl.uploadUrl(), putUrl.requiredHeaders(), uploadToken, putUrl.expiresAt());
+    }
+
+    /**
+     * Validates the uploaded S3 object via bounded range/head checks and persists
+     * the unbound {@code message_attachments} row cleanly without buffering whole files.
+     */
+    public AttachmentResponse finalizeUpload(
+            UUID ownerId, UUID uploadId, PresignUploadDto.FinalizeUploadRequest request) {
+        if (presignTokenService == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Direct upload is unavailable");
+        }
+        PresignTokenService.UploadClaims claims = presignTokenService.verify(
+                request == null ? null : request.uploadToken(),
+                ownerId,
+                uploadId,
+                PresignTokenService.SCOPE_ATTACHMENT);
+        Optional<AttachmentResponse> existing = findExistingByStorageKey(ownerId, claims.storageKey());
+        if (existing.isPresent()) {
+            return existing.get();
+        }
+        StorageContentPolicy.VerifiedStoredUpload verified = StorageContentPolicy.verifyPresignedUpload(
+                storageService,
+                claims.storageKey(),
+                claims.mimeType(),
+                MAX_FILE_SIZE_BYTES,
+                false,
+                MagicBytes.ALLOWED_MIMES);
+        if (claims.blurHash() != null && !verified.sniffedMimeType().startsWith("image/")) {
+            storageService.deleteIfExists(claims.storageKey());
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "Only image attachments may carry a blurHash");
+        }
+        Integer duration = claims.durationMs() != null ? claims.durationMs() : verified.videoDurationMs();
+        return StorageTransactionCleanup.bind(storageService, claims.storageKey(), bindTransaction(), () -> {
+            Optional<AttachmentResponse> replay = findExistingByStorageKey(ownerId, claims.storageKey());
+            if (replay.isPresent()) {
+                return replay.get();
+            }
+            User owner = requireActiveOwnerWithinQuotaForUpdate(ownerId);
+            MessageAttachment attachment = MessageAttachment.upload(
+                    owner,
+                    claims.storageKey(),
+                    sanitizeOriginalName(claims.originalName()),
+                    verified.sniffedMimeType(),
+                    verified.sizeBytes(),
+                    claims.width(),
+                    claims.height(),
+                    duration,
+                    claims.blurHash());
+            attachmentRepository.save(attachment);
+            return toResponse(attachment);
+        });
+    }
+
+    /**
+     * Creates a server-side clone of an attachment the caller may read so
+     * media/audio/file messages can be forwarded without client byte re-upload
+     * or shared-key retention hazards.
+     */
+    public AttachmentResponse copyForForward(UUID attachmentId, UUID requesterId) {
+        LoadedAttachment sourceMeta = loadAttachmentMetadata(attachmentId, requesterId);
+        MessageAttachment source = sourceMeta.attachment();
+        Message bound = source.getMessage();
+        if (bound != null && bound.getEncryption() != null && !bound.getEncryption().isBlank()) {
+            throw ApiException.of(ApiErrorCode.E2EE_MEDIA_UNSUPPORTED,
+                    "Encrypted attachments cannot be forwarded");
+        }
+        ensureActiveOwnerUnderUnboundCap(requesterId);
+        StorageService.StoredFile copied = storageService.copyStoredObject(
+                sourceMeta.storageKey(), STORAGE_SUBDIR, source.getMimeType());
+        return StorageTransactionCleanup.bind(storageService, copied.storageKey(), bindTransaction(), () -> {
+            User owner = requireActiveOwnerWithinQuotaForUpdate(requesterId);
+            MessageAttachment clone = MessageAttachment.upload(
+                    owner,
+                    copied.storageKey(),
+                    sanitizeOriginalName(source.getOriginalName()),
+                    source.getMimeType(),
+                    copied.sizeBytes(),
+                    source.getWidth(),
+                    source.getHeight(),
+                    source.getDurationMs(),
+                    source.getBlurHash());
+            attachmentRepository.save(clone);
+            return toResponse(clone);
+        });
+    }
+
+    private void ensureActiveOwnerUnderUnboundCap(UUID ownerId) {
+        TransactionTemplate precheckTx = bindTransaction();
+        precheckTx.setReadOnly(true);
+        precheckTx.executeWithoutResult(status -> {
+            User candidate = userRepository.findById(ownerId)
+                    .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+            if (candidate.getDeletedAt() != null) {
+                throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+            }
+            if (attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId) >= maxUnboundPerUser) {
+                throw ApiException.of(ApiErrorCode.RATE_LIMITED,
+                        "Too many pending uploads; send or delete existing attachments first");
+            }
+        });
+    }
+
+    private User requireActiveOwnerWithinQuotaForUpdate(UUID ownerId) {
+        User owner = userRepository.findByIdForUpdate(ownerId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (owner.getDeletedAt() != null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        if (attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId) >= maxUnboundPerUser) {
+            throw ApiException.of(ApiErrorCode.RATE_LIMITED,
+                    "Too many pending uploads; send or delete existing attachments first");
+        }
+        return owner;
+    }
+
+    private Optional<AttachmentResponse> findExistingByStorageKey(UUID ownerId, String storageKey) {
+        TransactionTemplate readTx = bindTransaction();
+        readTx.setReadOnly(true);
+        return readTx.execute(status -> attachmentRepository.findByStorageKey(storageKey).map(existing -> {
+            if (!ownerId.equals(existing.getOwner().getId())) {
+                throw ApiException.of(ApiErrorCode.FORBIDDEN, "Attachment is owned by another user");
+            }
+            return toResponse(existing);
+        }));
     }
 
     /**

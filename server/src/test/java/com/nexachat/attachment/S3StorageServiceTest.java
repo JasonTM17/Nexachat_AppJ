@@ -17,6 +17,14 @@ import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.S3Object;
+import software.amazon.awssdk.services.s3.S3Configuration;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
+import software.amazon.awssdk.services.s3.model.CopyObjectResponse;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.auth.credentials.AwsBasicCredentials;
+import software.amazon.awssdk.auth.credentials.StaticCredentialsProvider;
+import software.amazon.awssdk.regions.Region;
+import java.net.URI;
 
 import java.io.ByteArrayInputStream;
 import java.io.IOException;
@@ -305,6 +313,44 @@ class S3StorageServiceTest {
                         "key", "secret", Duration.ofSeconds(1), Duration.ofSeconds(2),
                         Duration.ofSeconds(1), Duration.ofSeconds(1))))
                 .isNotNull();
+    }
+
+    @Test
+    void presignedPutGeneratesSignedUrlAndValidatesHeadAndCopy() {
+        S3Client client = mock(S3Client.class);
+        try (S3Presigner presigner = S3Presigner.builder()
+                .endpointOverride(URI.create("http://localhost:9000"))
+                .region(Region.of("us-east-1"))
+                .credentialsProvider(StaticCredentialsProvider.create(
+                        AwsBasicCredentials.create("test-access", "test-secret")))
+                .serviceConfiguration(S3Configuration.builder().pathStyleAccessEnabled(true).build())
+                .build()) {
+            S3StorageService service = new S3StorageService(client, PROPERTIES, presigner);
+            assertThat(service.supportsDirectPresignedPut()).isTrue();
+
+            StorageService.PresignedPutUrl put = service.createPresignedPutUrl(
+                    "attachments", "video/mp4", 1024L, Duration.ofMinutes(5));
+            assertThat(put.storageKey()).startsWith("attachments/").endsWith(".mp4");
+            assertThat(put.method()).isEqualTo("PUT");
+            assertThat(put.requiredHeaders()).containsEntry("Content-Type", "video/mp4");
+            assertThat(put.uploadUrl()).contains(BUCKET + "/" + put.storageKey())
+                    .contains("X-Amz-Signature=");
+
+            when(client.headObject(any(HeadObjectRequest.class)))
+                    .thenReturn(HeadObjectResponse.builder().contentLength(1024L).contentType("video/mp4").build());
+            StorageService.ObjectMetadata meta = service.headObject(put.storageKey());
+            assertThat(meta.contentLength()).isEqualTo(1024L);
+            assertThat(meta.contentType()).isEqualTo("video/mp4");
+
+            when(client.copyObject(any(CopyObjectRequest.class)))
+                    .thenReturn(CopyObjectResponse.builder().build());
+            StorageService.StoredFile copied = service.copyStoredObject(
+                    put.storageKey(), "attachments", "video/mp4");
+            assertThat(copied.storageKey()).startsWith("attachments/").endsWith(".mp4")
+                    .isNotEqualTo(put.storageKey());
+            assertThat(copied.sizeBytes()).isEqualTo(1024L);
+            assertThat(copied.mimeType()).isEqualTo("video/mp4");
+        }
     }
 
     private static ResponseInputStream<GetObjectResponse> response(

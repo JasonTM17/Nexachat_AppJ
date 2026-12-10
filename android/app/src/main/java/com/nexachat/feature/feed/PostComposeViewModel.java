@@ -46,9 +46,10 @@ public final class PostComposeViewModel extends ViewModel {
         private final int length;
         private final boolean videoUploadsEnabled;
         private final boolean editMode;
+        private final int uploadProgressPercent;
 
         UiState(String body, @Nullable Uri image, boolean busy, boolean canSubmit, int length) {
-            this(body, image, null, busy, canSubmit, length, true, false);
+            this(body, image, null, busy, canSubmit, length, true, false, -1);
         }
 
         UiState(
@@ -60,6 +61,19 @@ public final class PostComposeViewModel extends ViewModel {
                 int length,
                 boolean videoUploadsEnabled,
                 boolean editMode) {
+            this(body, image, video, busy, canSubmit, length, videoUploadsEnabled, editMode, -1);
+        }
+
+        UiState(
+                String body,
+                @Nullable Uri image,
+                @Nullable Uri video,
+                boolean busy,
+                boolean canSubmit,
+                int length,
+                boolean videoUploadsEnabled,
+                boolean editMode,
+                int uploadProgressPercent) {
             this.body = body;
             this.image = image;
             this.video = video;
@@ -68,6 +82,7 @@ public final class PostComposeViewModel extends ViewModel {
             this.length = length;
             this.videoUploadsEnabled = videoUploadsEnabled;
             this.editMode = editMode;
+            this.uploadProgressPercent = uploadProgressPercent;
         }
 
         @NonNull public String getBody() { return body; }
@@ -86,6 +101,9 @@ public final class PostComposeViewModel extends ViewModel {
         public boolean isVideoUploadsEnabled() { return videoUploadsEnabled; }
 
         public boolean isEditMode() { return editMode; }
+
+        /** 0..100 while media upload/transcoding is running; -1 otherwise. */
+        public int getUploadProgressPercent() { return uploadProgressPercent; }
     }
 
     private final FeedRepository repository;
@@ -245,12 +263,15 @@ public final class PostComposeViewModel extends ViewModel {
                 return;
             }
             Uri targetUri = state.image;
-            disposables.add(repository.uploadImage(targetUri)
+            setUploadProgress(0);
+            disposables.add(repository.uploadImage(targetUri,
+                            fraction -> postUploadProgress(Math.round(fraction * 100f)))
                     .subscribeOn(Schedulers.io())
                     .observeOn(AndroidSchedulers.mainThread())
                     .subscribe(uploaded -> {
                         uploadedImageUri = targetUri;
                         uploadedImageId = uploaded.imageId();
+                        setUploadProgress(-1);
                         createPost(body, uploaded.imageId(), null);
                     }, error -> finish(Outcome.IMAGE_FAILED)));
             return;
@@ -266,12 +287,15 @@ public final class PostComposeViewModel extends ViewModel {
                 return;
             }
             Uri targetUri = state.video;
-            disposables.add(repository.uploadVideo(targetUri)
+            setUploadProgress(0);
+            disposables.add(repository.uploadVideo(targetUri,
+                            fraction -> postUploadProgress(Math.round(fraction * 100f)))
                     .subscribeOn(Schedulers.io())
                     .observeOn(AndroidSchedulers.mainThread())
                     .subscribe(uploaded -> {
                         uploadedVideoUri = targetUri;
                         uploadedVideoId = uploaded.videoId();
+                        setUploadProgress(-1);
                         createPost(body, null, uploaded.videoId());
                     }, error -> finish(mapVideoError(error))));
             return;
@@ -345,6 +369,41 @@ public final class PostComposeViewModel extends ViewModel {
         outcome.setValue(result);
     }
 
+    private void postUploadProgress(int percent) {
+        int clamped = Math.max(0, Math.min(100, percent));
+        UiState current = uiState.getValue();
+        if (current == null || !current.busy || current.uploadProgressPercent == clamped) {
+            return;
+        }
+        uiState.postValue(new UiState(
+                current.body,
+                current.image,
+                current.video,
+                current.busy,
+                current.canSubmit,
+                current.length,
+                current.videoUploadsEnabled,
+                current.editMode,
+                clamped));
+    }
+
+    private void setUploadProgress(int percent) {
+        UiState current = uiState.getValue();
+        if (current == null) {
+            return;
+        }
+        uiState.setValue(new UiState(
+                current.body,
+                current.image,
+                current.video,
+                current.busy,
+                current.canSubmit,
+                current.length,
+                current.videoUploadsEnabled,
+                current.editMode,
+                percent));
+    }
+
     private void setBusy(boolean busy) {
         UiState state = uiState.getValue();
         if (state == null) {
@@ -361,7 +420,8 @@ public final class PostComposeViewModel extends ViewModel {
                 !busy && canSubmit,
                 state.length,
                 state.videoUploadsEnabled,
-                state.editMode));
+                state.editMode,
+                busy ? state.uploadProgressPercent : -1));
     }
 
     @Override

@@ -2,31 +2,40 @@ package com.nexachat.attachment;
 
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.autoconfigure.condition.ConditionalOnProperty;
 import org.springframework.stereotype.Service;
 import software.amazon.awssdk.core.ResponseInputStream;
 import software.amazon.awssdk.core.exception.SdkException;
 import software.amazon.awssdk.core.sync.RequestBody;
 import software.amazon.awssdk.services.s3.S3Client;
+import software.amazon.awssdk.services.s3.model.CopyObjectRequest;
 import software.amazon.awssdk.services.s3.model.DeleteObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectRequest;
 import software.amazon.awssdk.services.s3.model.GetObjectResponse;
 import software.amazon.awssdk.services.s3.model.HeadObjectRequest;
+import software.amazon.awssdk.services.s3.model.HeadObjectResponse;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Request;
 import software.amazon.awssdk.services.s3.model.ListObjectsV2Response;
 import software.amazon.awssdk.services.s3.model.S3Exception;
 import software.amazon.awssdk.services.s3.model.PutObjectRequest;
 import software.amazon.awssdk.services.s3.model.S3Object;
+import software.amazon.awssdk.services.s3.presigner.S3Presigner;
+import software.amazon.awssdk.services.s3.presigner.model.PresignedPutObjectRequest;
+import software.amazon.awssdk.services.s3.presigner.model.PutObjectPresignRequest;
 
 import java.io.FilterInputStream;
 import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.file.Path;
+import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Comparator;
 import java.util.List;
+import java.util.Map;
 
 /** Private S3-compatible storage; all reads continue through the API controller. */
 @Service
@@ -35,10 +44,23 @@ public class S3StorageService implements StorageService {
 
     private final S3Client s3Client;
     private final S3StorageProperties properties;
+    private final S3Presigner s3Presigner;
 
-    public S3StorageService(S3Client s3Client, S3StorageProperties properties) {
+    S3StorageService(S3Client s3Client, S3StorageProperties properties) {
+        this(s3Client, properties, (S3Presigner) null);
+    }
+
+    S3StorageService(S3Client s3Client, S3StorageProperties properties, S3Presigner s3Presigner) {
         this.s3Client = s3Client;
         this.properties = properties;
+        this.s3Presigner = s3Presigner;
+    }
+
+    @Autowired
+    public S3StorageService(S3Client s3Client,
+                            S3StorageProperties properties,
+                            ObjectProvider<S3Presigner> presignerProvider) {
+        this(s3Client, properties, presignerProvider == null ? null : presignerProvider.getIfAvailable());
     }
 
     @Override
@@ -287,6 +309,95 @@ public class S3StorageService implements StorageService {
     @Override
     public String resolveUrl(String storageKey) {
         return "/api/v1/files/" + storageKey;
+    }
+
+    @Override
+    public boolean supportsDirectPresignedPut() {
+        return s3Presigner != null;
+    }
+
+    @Override
+    public PresignedPutUrl createPresignedPutUrl(String subdir, String mimeType, long contentLength, Duration ttl) {
+        if (s3Presigner == null) {
+            throw new UnsupportedOperationException("S3 presigner is unavailable");
+        }
+        if (!StorageContentPolicy.isPresignMimeAllowed(mimeType)) {
+            throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+        }
+        if (contentLength <= 0 || contentLength > MAX_FILE_SIZE_BYTES) {
+            throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+        }
+        Duration effectiveTtl = ttl == null || ttl.isNegative() || ttl.isZero()
+                ? Duration.ofMinutes(5)
+                : ttl;
+        String key = StorageContentPolicy.newStorageKey(subdir, mimeType);
+        try {
+            PutObjectRequest objectRequest = PutObjectRequest.builder()
+                    .bucket(properties.bucket())
+                    .key(key)
+                    .contentType(mimeType)
+                    .contentLength(contentLength)
+                    .build();
+            PresignedPutObjectRequest presigned = s3Presigner.presignPutObject(
+                    PutObjectPresignRequest.builder()
+                            .signatureDuration(effectiveTtl)
+                            .putObjectRequest(objectRequest)
+                            .build());
+            Instant expiresAt = presigned.expiration() != null
+                    ? presigned.expiration()
+                    : Instant.now().plus(effectiveTtl);
+            return new PresignedPutUrl(
+                    key,
+                    presigned.url().toString(),
+                    "PUT",
+                    Map.of("Content-Type", mimeType),
+                    expiresAt);
+        } catch (SdkException failure) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to generate presigned upload URL");
+        }
+    }
+
+    @Override
+    public ObjectMetadata headObject(String storageKey) {
+        String key = requireSafeKey(storageKey);
+        try {
+            HeadObjectResponse head = s3Client.headObject(HeadObjectRequest.builder()
+                    .bucket(properties.bucket())
+                    .key(key)
+                    .build());
+            long len = head.contentLength() == null ? 0L : head.contentLength();
+            return new ObjectMetadata(len, head.contentType());
+        } catch (S3Exception failure) {
+            throw readFailure(failure);
+        } catch (SdkException failure) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to check stored file");
+        }
+    }
+
+    @Override
+    public StoredFile copyStoredObject(String sourceStorageKey, String subdir, String expectedMimeType) {
+        String sourceKey = requireSafeKey(sourceStorageKey);
+        String mime = expectedMimeType != null && com.nexachat.common.MagicBytes.ALLOWED_MIMES.contains(expectedMimeType)
+                ? expectedMimeType
+                : "application/octet-stream";
+        String destKey = StorageContentPolicy.newStorageKey(subdir, mime);
+        try {
+            ObjectMetadata meta = headObject(sourceKey);
+            if (meta.contentLength() > MAX_FILE_SIZE_BYTES) {
+                throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+            }
+            s3Client.copyObject(CopyObjectRequest.builder()
+                    .sourceBucket(properties.bucket())
+                    .sourceKey(sourceKey)
+                    .destinationBucket(properties.bucket())
+                    .destinationKey(destKey)
+                    .build());
+            return new StoredFile(destKey, meta.contentLength(), mime);
+        } catch (S3Exception failure) {
+            throw readFailure(failure);
+        } catch (SdkException failure) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to copy stored file");
+        }
     }
 
     private static String requireSafeKey(String storageKey) {

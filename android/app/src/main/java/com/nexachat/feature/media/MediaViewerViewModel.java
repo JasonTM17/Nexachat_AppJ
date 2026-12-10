@@ -1,5 +1,6 @@
 package com.nexachat.feature.media;
 
+import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.lifecycle.LiveData;
 import androidx.lifecycle.MutableLiveData;
@@ -13,13 +14,18 @@ import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.io.File;
+import java.util.ArrayList;
+import java.util.HashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.function.UnaryOperator;
 import javax.inject.Inject;
 
 /**
- * Viewer state is derived from navigation arguments and the download: images
- * stream through Glide, while other media resolves to a cache file.
+ * Viewer state derived from navigation arguments ({@code mediaItems} + {@code initialIndex} or
+ * legacy single-attachment args) and authenticated cache downloads: images stream through Glide,
+ * while non-image media resolves into a cache file map preserved across swipes.
  */
 @HiltViewModel
 public final class MediaViewerViewModel extends ViewModel {
@@ -27,6 +33,11 @@ public final class MediaViewerViewModel extends ViewModel {
     private final AttachmentRepository attachmentRepository;
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<UiState> mutableUiState;
+    private final List<MediaViewerItem> pages;
+    private final MutableLiveData<List<MediaViewerItem>> pagesLiveData;
+    private final Map<String, Result<File>> fileCache = new HashMap<>();
+    private final Map<String, Boolean> inFlight = new HashMap<>();
+    private int currentIndex;
     private UiState currentState;
 
     @Inject
@@ -35,25 +46,71 @@ public final class MediaViewerViewModel extends ViewModel {
             AttachmentRepository attachmentRepository) {
         this.attachmentRepository =
                 Objects.requireNonNull(attachmentRepository, "attachmentRepository");
-        String displayName = nonBlank(savedStateHandle.get("name"));
-        String mimeType = nonBlank(savedStateHandle.get("mime"));
-        String attachmentId = Objects.requireNonNullElse(
-                savedStateHandle.<String>get("attachmentId"), "");
-        String senderName = nonBlank(savedStateHandle.get("sender"));
-        Long sentAt = savedStateHandle.get("sentAt");
-        boolean isImage = mimeType != null
-                && mimeType.startsWith(AttachmentDto.MIME_PREFIX_IMAGE);
+        ArrayList<MediaViewerItem> argItems = savedStateHandle.get("mediaItems");
+        if (argItems != null && !argItems.isEmpty()) {
+            this.pages = List.copyOf(argItems);
+            Integer requestedIndex = savedStateHandle.get("initialIndex");
+            int idx = requestedIndex == null ? 0 : requestedIndex;
+            this.currentIndex = Math.max(0, Math.min(this.pages.size() - 1, idx));
+        } else {
+            String displayName = nonBlank(savedStateHandle.get("name"));
+            String mimeType = nonBlank(savedStateHandle.get("mime"));
+            String attachmentId = Objects.requireNonNullElse(
+                    savedStateHandle.<String>get("attachmentId"), "");
+            String senderName = nonBlank(savedStateHandle.get("sender"));
+            Long sentAt = savedStateHandle.get("sentAt");
+            this.pages = List.of(new MediaViewerItem(
+                    attachmentId, displayName, mimeType, senderName,
+                    sentAt == null ? 0L : sentAt));
+            this.currentIndex = 0;
+        }
+        this.pagesLiveData = new MutableLiveData<>(this.pages);
+        MediaViewerItem active = this.pages.get(this.currentIndex);
+        boolean isImage = isImageMime(active.getMimeType());
         currentState = new UiState(
-                attachmentId, displayName, mimeType, isImage, !isImage, null, null,
-                senderName, sentAt == null ? 0L : sentAt);
+                active.getAttachmentId(), active.getDisplayName(), active.getMimeType(),
+                isImage, !isImage, null, null,
+                active.getSenderName(), active.getSentAtEpochMs());
         mutableUiState = new MutableLiveData<>(currentState);
         if (!isImage) {
-            download();
+            downloadItem(active, false);
         }
     }
 
     public LiveData<UiState> getUiState() {
         return mutableUiState;
+    }
+
+    @NonNull
+    public LiveData<List<MediaViewerItem>> getPages() {
+        return pagesLiveData;
+    }
+
+    public synchronized int getCurrentIndex() {
+        return currentIndex;
+    }
+
+    public void selectPage(int index) {
+        MediaViewerItem selected;
+        synchronized (this) {
+            if (index < 0 || index >= pages.size()) {
+                return;
+            }
+            if (index == currentIndex) {
+                return;
+            }
+            currentIndex = index;
+            selected = pages.get(index);
+            publishStateForItem(selected);
+        }
+        if (!isImageMime(selected.getMimeType())) {
+            downloadItem(selected, false);
+        }
+    }
+
+    @Nullable
+    public synchronized Result<File> cachedResultFor(@NonNull String attachmentId) {
+        return fileCache.get(attachmentId);
     }
 
     /** Retry hook for the error state — re-runs the same authorized download. */
@@ -62,27 +119,76 @@ public final class MediaViewerViewModel extends ViewModel {
         if (state.isImage() || state.isLoading()) {
             return;
         }
-        download();
+        MediaViewerItem active;
+        synchronized (this) {
+            active = pages.get(currentIndex);
+        }
+        downloadItem(active, true);
     }
 
-    private void download() {
-        UiState state = currentState();
-        updateState(current -> current.withLoading(true).withError(null));
-        disposables.add(attachmentRepository.downloadToCache(
-                        state.getAttachmentId(), state.getDisplayName())
+    private void downloadItem(@NonNull MediaViewerItem item, boolean force) {
+        String id = item.getAttachmentId();
+        synchronized (this) {
+            if (!force && fileCache.get(id) instanceof Result.Success<?>) {
+                if (id.equals(currentState.getAttachmentId())) {
+                    publishStateForItem(item);
+                }
+                return;
+            }
+            if (Boolean.TRUE.equals(inFlight.get(id))) {
+                return;
+            }
+            inFlight.put(id, Boolean.TRUE);
+            if (id.equals(currentState.getAttachmentId())) {
+                updateState(current -> current.withLoading(true).withError(null));
+            }
+        }
+        disposables.add(attachmentRepository.downloadToCache(id, item.getDisplayName())
                 .subscribeOn(Schedulers.io())
                 .subscribe(
-                        result -> updateState(current -> {
-                            if (result instanceof Result.Success<?> success) {
-                                return current.withLoading(false)
-                                        .withFile((File) success.getValue())
-                                        .withError(null);
-                            }
-                            return current.withLoading(false)
-                                    .withError(((Result.Failure<?>) result).getError());
-                        }),
-                        error -> updateState(current -> current.withLoading(false)
-                                .withError(new ApiError.Network(error.getMessage())))));
+                        result -> onItemDownloaded(item, result),
+                        error -> onItemDownloaded(
+                                item, Result.failure(new ApiError.Network(error.getMessage())))));
+    }
+
+    private synchronized void onItemDownloaded(
+            @NonNull MediaViewerItem item, @NonNull Result<File> result) {
+        String id = item.getAttachmentId();
+        inFlight.remove(id);
+        fileCache.put(id, result);
+        if (id.equals(currentState.getAttachmentId())) {
+            if (result instanceof Result.Success<?> success) {
+                updateState(current -> current.withLoading(false)
+                        .withFile((File) success.getValue())
+                        .withError(null));
+            } else {
+                updateState(current -> current.withLoading(false)
+                        .withError(((Result.Failure<?>) result).getError()));
+            }
+        }
+    }
+
+    private synchronized void publishStateForItem(@NonNull MediaViewerItem item) {
+        boolean isImage = isImageMime(item.getMimeType());
+        Result<File> cached = fileCache.get(item.getAttachmentId());
+        File file = cached instanceof Result.Success<?> ok ? (File) ok.getValue() : null;
+        ApiError err = cached instanceof Result.Failure<?> fail ? fail.getError() : null;
+        boolean loading = !isImage && file == null && err == null;
+        currentState = new UiState(
+                item.getAttachmentId(),
+                item.getDisplayName(),
+                item.getMimeType(),
+                isImage,
+                loading,
+                file,
+                err,
+                item.getSenderName(),
+                item.getSentAtEpochMs());
+        mutableUiState.postValue(currentState);
+    }
+
+    private static boolean isImageMime(@Nullable String mimeType) {
+        return mimeType != null && mimeType.startsWith(AttachmentDto.MIME_PREFIX_IMAGE);
     }
 
     private synchronized UiState currentState() {
@@ -113,7 +219,7 @@ public final class MediaViewerViewModel extends ViewModel {
         super.onCleared();
     }
 
-    /** Immutable render state for the media viewer. */
+    /** Immutable render state for the active page of the media viewer. */
     public static final class UiState {
 
         private final String attachmentId;

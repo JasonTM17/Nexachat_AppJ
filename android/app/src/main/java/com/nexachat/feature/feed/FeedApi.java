@@ -1,6 +1,10 @@
 package com.nexachat.feature.feed;
 
 import androidx.annotation.Nullable;
+import com.nexachat.core.network.dto.FeedMediaFinalizeDto;
+import com.nexachat.core.network.dto.FinalizeUploadRequest;
+import com.nexachat.core.network.dto.PresignUploadRequest;
+import com.nexachat.core.network.dto.PresignUploadResponse;
 import okhttp3.MultipartBody;
 import okhttp3.ResponseBody;
 import retrofit2.Call;
@@ -79,6 +83,14 @@ public interface FeedApi {
     @Multipart
     @POST("api/v1/feed/videos")
     Call<FeedVideoUploadDto> uploadVideo(@Part MultipartBody.Part file);
+
+    @POST("api/v1/feed/media/presign")
+    Call<PresignUploadResponse> presignMedia(@Body PresignUploadRequest body);
+
+    @POST("api/v1/feed/media/{id}/finalize")
+    Call<FeedMediaFinalizeDto> finalizeMedia(
+            @Path("id") String uploadId,
+            @Body FinalizeUploadRequest body);
 
     @GET("api/social/v1/config")
     Call<FeedSocialConfigDto> getSocialConfig();
