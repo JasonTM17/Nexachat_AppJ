@@ -69,7 +69,7 @@ public class AskHistoryService {
     }
 
     @Transactional
-    public List<Boolean> validate(UUID userId, UUID conversationId, List<String> tokens) {
+    public List<ValidationResult> validate(UUID userId, UUID conversationId, List<String> tokens) {
         var budget = validationLimit.tryConsume("ask-history-validate|user:" + userId,
                 VALIDATIONS_PER_MINUTE, VALIDATION_WINDOW);
         if (!budget.allowed()) {
@@ -91,18 +91,27 @@ public class AskHistoryService {
         Instant admittedFrom = members.findJoinedAt(conversationId, userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Conversation membership required"));
         if (!contextCurrent || consentSnapshot.epoch() < 0 || conversation.isE2eeEnabled()) {
-            return Collections.nCopies(tokens.size(), false);
+            return Collections.nCopies(tokens.size(), ValidationResult.revoked());
         }
         var scope = new AskHistoryReceiptCodec.Scope(userId, conversationId, admittedFrom, context, consentSnapshot);
-        List<Boolean> valid = new ArrayList<>(tokens.size());
+        List<ValidationResult> results = new ArrayList<>(tokens.size());
         for (String token : tokens) {
-            valid.add(codec.decode(token).filter(receipt -> eligible(scope, receipt)).isPresent());
+            results.add(validateToken(scope, token));
         }
         // A source can expire under the share lock. Discard determinations made before that boundary.
         if (!questionCache.contextUnchanged(conversationId, context)) {
-            return Collections.nCopies(tokens.size(), false);
+            return Collections.nCopies(tokens.size(), ValidationResult.revoked());
         }
-        return List.copyOf(valid);
+        return List.copyOf(results);
+    }
+
+    private ValidationResult validateToken(AskHistoryReceiptCodec.Scope scope, String token) {
+        return codec.decode(token)
+                .map(receipt -> {
+                    ValidationReason reason = reason(scope, receipt);
+                    return new ValidationResult(reason == ValidationReason.VALID, reason);
+                })
+                .orElseGet(ValidationResult::revoked);
     }
 
     VerifiedHistory verifyTurns(AskHistoryReceiptCodec.Scope scope, List<VerifiedAskPriorTurn> priorTurns) {
@@ -168,18 +177,59 @@ public class AskHistoryService {
     }
 
     private boolean eligible(AskHistoryReceiptCodec.Scope scope, AskHistoryReceiptCodec.Receipt receipt) {
+        return reason(scope, receipt) == ValidationReason.VALID;
+    }
+
+    /**
+     * Granular verdict for one receipt. {@link ValidationReason#REVOKED} means the
+     * grounding can no longer be trusted (identity/consent mismatch, undecodable
+     * token, or a cited speaker's messages changed) and the answer must stay
+     * hidden. {@link ValidationReason#STALE} means the receipt is authentic and
+     * its speakers are intact but the context epoch moved on or the receipt
+     * expired, so the answer may remain visible with a "source updated" notice.
+     */
+    private ValidationReason reason(AskHistoryReceiptCodec.Scope scope, AskHistoryReceiptCodec.Receipt receipt) {
         AskHistoryReceiptCodec.Scope receiptScope = receipt.scope();
-        boolean scopeMatch = p5Properties.isReceiptWatermark()
-                ? scope.userId().equals(receiptScope.userId())
+        if (p5Properties.isReceiptWatermark()) {
+            boolean identityMatch = scope.userId().equals(receiptScope.userId())
                     && scope.conversationId().equals(receiptScope.conversationId())
                     && scope.admittedFrom().equals(receiptScope.admittedFrom())
-                    && scope.consent().equals(receiptScope.consent())
-                    && scope.context().sameEpoch(receiptScope.context())
-                : scope.equals(receiptScope);
-        return scopeMatch
-                && clock.instant().isBefore(receipt.expiresAt())
-                && receipt.speakers().stream()
-                        .allMatch(speaker -> retrieval.speakerUnchanged(scope.conversationId(), speaker));
+                    && scope.consent().equals(receiptScope.consent());
+            if (!identityMatch || !speakersUnchanged(scope.conversationId(), receipt)) {
+                return ValidationReason.REVOKED;
+            }
+            if (!clock.instant().isBefore(receipt.expiresAt())
+                    || !scope.context().sameEpoch(receiptScope.context())) {
+                return ValidationReason.STALE;
+            }
+            return ValidationReason.VALID;
+        }
+        if (!scope.equals(receiptScope) || !speakersUnchanged(scope.conversationId(), receipt)) {
+            return ValidationReason.REVOKED;
+        }
+        if (!clock.instant().isBefore(receipt.expiresAt())) {
+            return ValidationReason.STALE;
+        }
+        return ValidationReason.VALID;
+    }
+
+    private boolean speakersUnchanged(UUID conversationId, AskHistoryReceiptCodec.Receipt receipt) {
+        return receipt.speakers().stream()
+                .allMatch(speaker -> retrieval.speakerUnchanged(conversationId, speaker));
+    }
+
+    /** Why a history receipt failed validation; {@code VALID} means it passed. */
+    public enum ValidationReason {
+        VALID,
+        STALE,
+        REVOKED
+    }
+
+    /** Per-receipt validation outcome: {@code valid} plus the machine-readable reason. */
+    public record ValidationResult(boolean valid, ValidationReason reason) {
+        static ValidationResult revoked() {
+            return new ValidationResult(false, ValidationReason.REVOKED);
+        }
     }
 
     record VerifiedHistory(List<AskPriorTurn> turns, List<AskHistoryReceiptCodec.Receipt> receipts, boolean valid) {

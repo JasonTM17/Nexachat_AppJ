@@ -84,7 +84,8 @@ class AskHistoryWatermarkTest {
         when(questionCache.lockContextForResponse(conversationId, appendedContext)).thenReturn(true);
         when(questionCache.contextUnchanged(conversationId, appendedContext)).thenReturn(true);
 
-        assertThat(history.validate(userId, conversationId, List.of(receipt))).containsExactly(true);
+        assertThat(history.validate(userId, conversationId, List.of(receipt))
+                .stream().map(AskHistoryService.ValidationResult::valid)).containsExactly(true);
 
         // Simulate recall/edit bumping ai_context_version (epoch 2 -> 3): receipt must fail closed.
         var mutatedContext = new RagQuestionCache.ContextSnapshot(16L, null, 3L);
@@ -96,7 +97,9 @@ class AskHistoryWatermarkTest {
         when(questionCache.contextSnapshot(conversationId)).thenReturn(mutatedContext);
         when(questionCache.lockContextForResponse(conversationId, mutatedContext)).thenReturn(true);
         when(questionCache.contextUnchanged(conversationId, mutatedContext)).thenReturn(true);
-        assertThat(history.validate(userId, conversationId, List.of(receipt))).containsExactly(false);
+        var mutated = history.validate(userId, conversationId, List.of(receipt));
+        assertThat(mutated.stream().map(AskHistoryService.ValidationResult::valid)).containsExactly(false);
+        assertThat(mutated.get(0).reason()).isEqualTo(AskHistoryService.ValidationReason.STALE);
     }
 
     @Test

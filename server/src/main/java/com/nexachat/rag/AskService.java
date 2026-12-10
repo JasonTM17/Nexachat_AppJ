@@ -733,7 +733,7 @@ public class AskService {
         }
         RagCitation citation = new RagCitation(message.id(), message.seq(),
                 snippet(message.content(), selection.result().extraction().startOffset()),
-                RagCitation.Role.PRIMARY);
+                RagCitation.Role.PRIMARY, message.senderName(), message.createdAt());
         AskProvenance provenance = AskProvenance.origin(mode, null, degradation, llmAttempted);
         return new RagQuestionCache.CachedAsk(
                 selection.result().answer(),
@@ -769,7 +769,8 @@ public class AskService {
             }
             citations.add(new RagCitation(citationId, message.seq(),
                     snippet(message.content(), question),
-                    citationRole(context, citationId)));
+                    citationRole(context, citationId),
+                    message.senderName(), message.createdAt()));
             citedIds.add(citationId);
             citedMessages.add(message);
         }

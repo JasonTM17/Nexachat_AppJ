@@ -74,8 +74,11 @@ public class AskController {
         if (principal == null) {
             throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
         }
+        var results = history.validate(principal.userId(), conversationId, request.receipts());
         return ResponseEntity.ok().cacheControl(CacheControl.noStore()).body(
-                new HistoryValidation(history.validate(principal.userId(), conversationId, request.receipts())));
+                new HistoryValidation(
+                        results.stream().map(AskHistoryService.ValidationResult::valid).toList(),
+                        results.stream().map(AskHistoryService.ValidationResult::reason).toList()));
     }
 
     public record HistoryRequest(
@@ -83,6 +86,8 @@ public class AskController {
             List<@NotBlank @Size(max = AskHistoryReceiptCodec.MAX_TOKEN_LENGTH) String> receipts) {
     }
 
-    public record HistoryValidation(List<Boolean> valid) {
+    public record HistoryValidation(
+            List<Boolean> valid,
+            List<AskHistoryService.ValidationReason> reasons) {
     }
 }
