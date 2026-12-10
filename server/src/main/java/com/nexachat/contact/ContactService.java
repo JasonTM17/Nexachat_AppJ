@@ -41,6 +41,8 @@ public class ContactService {
     static final int LIST_LIMIT = 500;
 
     private static final String LOOKUP_NOT_FOUND = "No user registered with that phone number";
+    private static final String EMAIL_LOOKUP_NOT_FOUND = "No user registered with that email address";
+    private static final String USER_ID_LOOKUP_NOT_FOUND = "User not found";
 
     private static final Logger log = LoggerFactory.getLogger(ContactService.class);
 
@@ -72,7 +74,7 @@ public class ContactService {
         final String email = EmailOtpService.normalizeEmail(rawEmail);
         User target = userRepository.findActiveByVerifiedEmail(email)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND,
-                        LOOKUP_NOT_FOUND));
+                        EMAIL_LOOKUP_NOT_FOUND));
         return persistNewContact(ownerId, target);
     }
 
@@ -85,7 +87,7 @@ public class ContactService {
     public ContactResponse addByUserId(UUID ownerId, UUID targetUserId) {
         User target = userRepository.findByIdAndDeletedAtIsNull(targetUserId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND,
-                        LOOKUP_NOT_FOUND));
+                        USER_ID_LOOKUP_NOT_FOUND));
         return persistNewContact(ownerId, target);
     }
 

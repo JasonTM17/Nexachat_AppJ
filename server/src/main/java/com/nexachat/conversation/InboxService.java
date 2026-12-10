@@ -47,7 +47,8 @@ public class InboxService {
 
     /** Preview length for {@code contentSnippet}. */
     static final int SNIPPET_LENGTH = 80;
-    static final int MAX_INBOX_PAGE_LIMIT = 100;
+    static final int DEFAULT_INBOX_PAGE_LIMIT = 50;
+    static final int MAX_INBOX_PAGE_LIMIT = 200;
 
     public record InboxPage(List<InboxEntry> items, String nextCursor) {
     }
@@ -110,7 +111,9 @@ public class InboxService {
     public List<InboxEntry> listInbox(UUID userId, Boolean archived) {
         List<InboxConversationRow> rows =
                 memberRepository.findInboxConversations(userId, archivedFilter(archived));
-        return toEntries(userId, rows);
+        List<InboxConversationRow> bounded = rows.size() > DEFAULT_INBOX_PAGE_LIMIT
+                ? rows.subList(0, DEFAULT_INBOX_PAGE_LIMIT) : rows;
+        return toEntries(userId, bounded);
     }
 
     @Transactional(readOnly = true)
@@ -120,16 +123,15 @@ public class InboxService {
         }
         List<InboxConversationRow> rows = memberRepository.findInboxConversationsByLabel(
                 userId, archivedFilter(archived), labelId);
-        return toEntries(userId, rows);
+        List<InboxConversationRow> bounded = rows.size() > DEFAULT_INBOX_PAGE_LIMIT
+                ? rows.subList(0, DEFAULT_INBOX_PAGE_LIMIT) : rows;
+        return toEntries(userId, bounded);
     }
 
     /**
-     * Optional keyset pagination. Omitting both parameters preserves the
-     * existing unbounded inbox; any other combination pages. A cursor without
-     * a limit is still bounded — it pages at {@link #MAX_INBOX_PAGE_LIMIT} and
-     * supplies a next cursor, like every other paged endpoint. The
-     * {@code archived} filter applies to every shape so a client paging the
-     * archived view cannot fall back to the default view mid-walk.
+     * Keyset pagination with safe default cap ({@link #DEFAULT_INBOX_PAGE_LIMIT} = 50)
+     * when {@code limit} is omitted so HTTP inbox queries remain bounded even for accounts
+     * with thousands of threads while preserving the legacy JSON array body.
      */
     @Transactional(readOnly = true)
     public InboxPage listInbox(UUID userId, Integer limit, String cursorToken, Boolean archived) {
@@ -140,11 +142,10 @@ public class InboxService {
     public InboxPage listInbox(UUID userId, Integer limit, String cursorToken,
                                Boolean archived, UUID labelId) {
         boolean includeArchived = archivedFilter(archived);
-        if (limit == null && cursorToken == null) {
-            return new InboxPage(listInbox(userId, includeArchived, labelId), null);
-        }
         Cursor cursor = cursorToken == null ? null : decodeCursor(cursorToken);
-        int pageSize = limit == null ? MAX_INBOX_PAGE_LIMIT : normalizeLimit(limit);
+        int pageSize = limit != null
+                ? normalizeLimit(limit)
+                : (cursor != null ? MAX_INBOX_PAGE_LIMIT : DEFAULT_INBOX_PAGE_LIMIT);
         List<InboxConversationRow> rows = labelId == null
                 ? memberRepository.findInboxConversationsPage(
                         userId, cursor == null ? null : cursor.pinned(),

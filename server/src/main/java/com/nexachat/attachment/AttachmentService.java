@@ -21,6 +21,7 @@ import org.springframework.transaction.annotation.Transactional;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.IOException;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.regex.Pattern;
 
@@ -223,13 +224,24 @@ public class AttachmentService {
      *                      {@code NOT_MEMBER} (403 — requester is neither the
      *                      owner nor a member of the bound conversation)
      */
-    @Transactional(readOnly = true)
     public AttachmentContent loadContent(UUID attachmentId, UUID requesterId) {
-        MessageAttachment attachment = attachmentRepository.findById(attachmentId)
-                .orElseThrow(() -> ApiException.of(
-                        ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found"));
-        assertReadable(attachment, requesterId);
-        return new AttachmentContent(attachment, storageService.open(attachment.getStorageKey()));
+        LoadedAttachment loaded = loadAttachmentMetadata(attachmentId, requesterId);
+        return new AttachmentContent(loaded.attachment(), storageService.open(loaded.storageKey()));
+    }
+
+    public LoadedAttachment loadAttachmentMetadata(UUID attachmentId, UUID requesterId) {
+        TransactionTemplate readTx = new TransactionTemplate(transactionManagerProvider.getObject());
+        readTx.setReadOnly(true);
+        return readTx.execute(status -> {
+            MessageAttachment attachment = attachmentRepository.findById(attachmentId)
+                    .orElseThrow(() -> ApiException.of(
+                            ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found"));
+            assertReadable(attachment, requesterId);
+            return new LoadedAttachment(attachment, attachment.getStorageKey());
+        });
+    }
+
+    public record LoadedAttachment(MessageAttachment attachment, String storageKey) {
     }
 
     /**
@@ -245,12 +257,13 @@ public class AttachmentService {
      *                      requester may not read
      */
     @Transactional(readOnly = true)
-    public void assertStorageKeyReadable(String storageKey, UUID requesterId) {
-        attachmentRepository.findByStorageKey(storageKey).ifPresent(attachment -> {
+    public Optional<MessageAttachment> assertStorageKeyReadable(String storageKey, UUID requesterId) {
+        return attachmentRepository.findByStorageKey(storageKey).map(attachment -> {
             if (!attachment.getStorageKey().equals(storageKey)) {
                 throw ApiException.of(ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found");
             }
             assertReadable(attachment, requesterId);
+            return attachment;
         });
     }
 

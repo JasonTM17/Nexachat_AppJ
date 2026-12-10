@@ -127,4 +127,33 @@ class DeviceTokenControllerTest {
                 .isInstanceOf(ApiException.class)
                 .extracting("code").isEqualTo(ApiErrorCode.VALIDATION_FAILED);
     }
+
+    @Test
+    void registerEleventhDistinctTokenEvictsOldestUpdatedToken() {
+        User user = mock(User.class);
+        when(userRepository.findById(userId)).thenReturn(Optional.of(user));
+        when(tokenRepository.findByUserIdAndToken(userId, "token-11")).thenReturn(Optional.empty());
+        when(tokenRepository.save(any(UserDeviceToken.class))).thenAnswer(inv -> inv.getArgument(0));
+
+        UserDeviceToken oldest = tokenWithUpdatedAt(user, "token-0", Instant.parse("2026-12-01T00:00:00Z"));
+        java.util.List<UserDeviceToken> existing = new java.util.ArrayList<>();
+        for (int i = 1; i < 10; i++) {
+            existing.add(tokenWithUpdatedAt(user, "token-" + i,
+                    Instant.parse("2026-12-02T00:00:00Z").plusSeconds(i * 60L)));
+        }
+        existing.add(oldest); // put oldest last in list to prove comparator picks earliest updatedAt
+        when(tokenRepository.findByUserId(userId)).thenReturn(existing);
+
+        controller.registerToken(principal, new DeviceTokenRequest("token-11", "ANDROID", "Pixel 10"));
+
+        verify(tokenRepository).delete(oldest);
+        verify(tokenRepository).flush();
+        verify(tokenRepository).save(any(UserDeviceToken.class));
+    }
+
+    private static UserDeviceToken tokenWithUpdatedAt(User user, String token, Instant updatedAt) {
+        UserDeviceToken entity = mock(UserDeviceToken.class);
+        when(entity.getUpdatedAt()).thenReturn(updatedAt);
+        return entity;
+    }
 }

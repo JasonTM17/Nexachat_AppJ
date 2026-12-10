@@ -68,6 +68,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     @Query("SELECT u.showSeen FROM User u WHERE u.id = :id")
     Optional<Boolean> findShowSeenById(@Param("id") UUID id);
 
+    @Query("SELECT u.id, u.showSeen FROM User u WHERE u.id IN :ids")
+    List<Object[]> findShowSeenByIdIn(@Param("ids") java.util.Collection<UUID> ids);
+
     /**
      * {@code SELECT ... FOR UPDATE} on the user row — serializes the
      * per-user conversation pin ceiling so concurrent NEW pins cannot both

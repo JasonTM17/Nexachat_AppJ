@@ -445,6 +445,13 @@ class FeedStore {
         return Boolean.TRUE.equals(found);
     }
 
+    int countReactionsByUser(UUID postId, UUID userId) {
+        Integer count = jdbc.queryForObject(
+                "SELECT count(*) FROM public_post_reactions WHERE post_id = ? AND user_id = ?",
+                Integer.class, postId, userId);
+        return count != null ? count : 0;
+    }
+
     int removeReaction(UUID postId, UUID userId, String emoji) {
         return jdbc.update("""
                 DELETE FROM public_post_reactions
@@ -487,6 +494,12 @@ class FeedStore {
                                bound_at
                         FROM public_images WHERE storage_key = ?
                         """, single(imageMapper()), storageKey));
+    }
+
+    /** Serializes unbound-image budget checks per owner to close upload TOCTOU races. */
+    void lockUnboundImageQuota(UUID ownerId) {
+        jdbc.query("SELECT pg_advisory_xact_lock(hashtext(?))",
+                rs -> null, "feed_unbound:" + ownerId);
     }
 
     /** How many uploaded images still wait to be bound to a post. */

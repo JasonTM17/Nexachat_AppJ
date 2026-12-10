@@ -3,6 +3,7 @@ package com.nexachat.conversation;
 import com.nexachat.conversation.dto.ConversationMemberView;
 import com.nexachat.conversation.dto.InboxConversationRow;
 import com.nexachat.conversation.dto.InboxMemberView;
+import com.nexachat.conversation.dto.MemberAdmissionRow;
 import com.nexachat.conversation.dto.MemberFlagsRow;
 import com.nexachat.conversation.dto.MemberResponse;
 import com.nexachat.conversation.dto.PushRecipientRow;
@@ -155,6 +156,17 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
             + " AND m.joinedAt <= :at")
     List<UUID> findAdmittedUserIds(@Param("conversationId") UUID conversationId,
                                    @Param("at") java.time.Instant at);
+
+    /** Alias for Phase 3 batched STOMP admission checks. */
+    @Query("SELECT m.user.id FROM ConversationMember m WHERE m.conversation.id = :conversationId"
+            + " AND m.joinedAt <= :at")
+    List<UUID> findAdmittedMemberIds(@Param("conversationId") UUID conversationId,
+                                     @Param("at") java.time.Instant at);
+
+    /** Batch projection of all member ids and admission timestamps for one conversation frame. */
+    @Query("SELECT new com.nexachat.conversation.dto.MemberAdmissionRow(m.user.id, m.joinedAt)"
+            + " FROM ConversationMember m WHERE m.conversation.id = :conversationId")
+    List<MemberAdmissionRow> findMemberAdmissionRows(@Param("conversationId") UUID conversationId);
 
     /** Member id list for broadcast fan-out (inbox pushes). */
     @Query("SELECT m.user.id FROM ConversationMember m WHERE m.conversation.id = :conversationId")

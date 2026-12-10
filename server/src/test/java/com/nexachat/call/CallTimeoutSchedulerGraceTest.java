@@ -119,7 +119,9 @@ class CallTimeoutSchedulerGraceTest {
         CallRestController controller = new CallRestController(callService);
         JwtPrincipal calleePrincipal = new JwtPrincipal(calleeId);
 
-        CallOfferResponse response = controller.offer(calleePrincipal, callId);
+        var entity = controller.offer(calleePrincipal, callId);
+        assertThat(entity.getHeaders().getCacheControl()).contains("no-store");
+        CallOfferResponse response = entity.getBody();
 
         assertThat(response).isNotNull();
         assertThat(response.callId()).isEqualTo(callId);

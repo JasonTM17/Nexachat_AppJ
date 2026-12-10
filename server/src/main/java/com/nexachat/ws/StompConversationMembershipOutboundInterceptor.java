@@ -2,9 +2,14 @@ package com.nexachat.ws;
 
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.auth.HardeningP3Properties;
 import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.message.MessageRepository;
 import com.nexachat.user.UserBlockRepository;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.lang.NonNull;
 import org.springframework.lang.Nullable;
 import org.springframework.messaging.Message;
@@ -29,6 +34,8 @@ import java.util.regex.Pattern;
 @Component
 public class StompConversationMembershipOutboundInterceptor implements ChannelInterceptor {
 
+    private static final Logger log = LoggerFactory.getLogger(StompConversationMembershipOutboundInterceptor.class);
+
     private static final String UUID_PATTERN =
             "[0-9a-fA-F]{8}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{4}-[0-9a-fA-F]{12}";
     private static final Pattern CONVERSATION_TOPIC =
@@ -40,16 +47,44 @@ public class StompConversationMembershipOutboundInterceptor implements ChannelIn
     private final MessageRepository messageRepository;
     private final UserBlockRepository blockRepository;
     private final StompSessionRegistry sessionRegistry;
+    private final StompFrameAuthContext frameAuthContext;
+    private final HardeningP3Properties p3Properties;
 
     public StompConversationMembershipOutboundInterceptor(
             ConversationMemberRepository memberRepository,
             MessageRepository messageRepository,
             UserBlockRepository blockRepository,
             StompSessionRegistry sessionRegistry) {
+        this(memberRepository, messageRepository, blockRepository, sessionRegistry,
+                (StompFrameAuthContext) null, (HardeningP3Properties) null);
+    }
+
+    @Autowired
+    public StompConversationMembershipOutboundInterceptor(
+            ConversationMemberRepository memberRepository,
+            MessageRepository messageRepository,
+            UserBlockRepository blockRepository,
+            StompSessionRegistry sessionRegistry,
+            ObjectProvider<StompFrameAuthContext> frameAuthContextProvider,
+            ObjectProvider<HardeningP3Properties> p3PropertiesProvider) {
+        this(memberRepository, messageRepository, blockRepository, sessionRegistry,
+                frameAuthContextProvider != null ? frameAuthContextProvider.getIfAvailable() : null,
+                p3PropertiesProvider != null ? p3PropertiesProvider.getIfAvailable(HardeningP3Properties::new) : null);
+    }
+
+    StompConversationMembershipOutboundInterceptor(
+            ConversationMemberRepository memberRepository,
+            MessageRepository messageRepository,
+            UserBlockRepository blockRepository,
+            StompSessionRegistry sessionRegistry,
+            @Nullable StompFrameAuthContext frameAuthContext,
+            @Nullable HardeningP3Properties p3Properties) {
         this.memberRepository = memberRepository;
         this.messageRepository = messageRepository;
         this.blockRepository = blockRepository;
         this.sessionRegistry = sessionRegistry;
+        this.frameAuthContext = frameAuthContext;
+        this.p3Properties = p3Properties != null ? p3Properties : new HardeningP3Properties();
     }
 
     @Override
@@ -77,11 +112,72 @@ public class StompConversationMembershipOutboundInterceptor implements ChannelIn
 
         UUID conversationId = UUID.fromString(topic.group(1));
         UUID userId = userIdForSession(sessionId);
-        if (userId == null || !memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+        if (userId == null) {
             return null;
         }
         if (!(message.getPayload() instanceof byte[] bytes)) {
+            if (!memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+                return null;
+            }
             return isAuthenticatedOrInternalMessage(sessionId) ? message : null;
+        }
+        HardeningP3Properties.Mode batchMode = p3Properties.getStompBatch().getMode();
+        if (frameAuthContext != null && batchMode == HardeningP3Properties.Mode.ENFORCE) {
+            return preSendBatched(conversationId, userId, sessionId, message, bytes);
+        }
+        if (frameAuthContext != null && batchMode == HardeningP3Properties.Mode.DRY_RUN) {
+            Message<?> legacy = preSendLegacy(conversationId, userId, sessionId, message, bytes);
+            Message<?> batched = preSendBatched(conversationId, userId, sessionId, message, bytes);
+            if (!equivalentOutcome(legacy, batched)) {
+                log.warn("STOMP batch dry-run mismatch for conversation {} user {}: legacyPresent={}, batchedPresent={}",
+                        conversationId, userId, legacy != null, batched != null);
+            }
+            return legacy;
+        }
+        return preSendLegacy(conversationId, userId, sessionId, message, bytes);
+    }
+
+    private static boolean equivalentOutcome(@Nullable Message<?> a, @Nullable Message<?> b) {
+        if ((a == null) != (b == null)) {
+            return false;
+        }
+        if (a == null) {
+            return true;
+        }
+        if (a.getPayload() instanceof byte[] bytesA && b.getPayload() instanceof byte[] bytesB) {
+            return java.util.Arrays.equals(bytesA, bytesB);
+        }
+        return java.util.Objects.equals(a.getPayload(), b.getPayload());
+    }
+
+    @Nullable
+    private Message<?> preSendBatched(UUID conversationId, UUID userId, @Nullable String sessionId,
+                                      Message<?> message, byte[] bytes) {
+        StompFrameAuthContext.FrameSnapshot snapshot = frameAuthContext.forFrame(conversationId, bytes);
+        if (!snapshot.isMember(userId)) {
+            return null;
+        }
+        final JsonNode root;
+        try {
+            root = snapshot.parsedRoot(bytes);
+        } catch (java.io.IOException e) {
+            return null;
+        }
+        if (!admittedToFrameBatched(snapshot, userId, root)) {
+            return null;
+        }
+        if (!visiblePastBlocksBatched(snapshot, userId, root)) {
+            return null;
+        }
+        Message<?> released = withoutUnadmittedQuoteBatched(snapshot, userId, message, root);
+        return isAuthenticatedOrInternalMessage(sessionId) ? released : null;
+    }
+
+    @Nullable
+    private Message<?> preSendLegacy(UUID conversationId, UUID userId, @Nullable String sessionId,
+                                     Message<?> message, byte[] bytes) {
+        if (!memberRepository.existsByConversation_IdAndUser_Id(conversationId, userId)) {
+            return null;
         }
         // One parse per delivered frame — admission, block and quote checks
         // each used to re-read the same bytes.
@@ -103,6 +199,78 @@ public class StompConversationMembershipOutboundInterceptor implements ChannelIn
         // The membership lookup can block while revocation unbinds and closes
         // the socket, so validate the session again before releasing the frame.
         return isAuthenticatedOrInternalMessage(sessionId) ? released : null;
+    }
+
+    @Nullable
+    private Message<?> withoutUnadmittedQuoteBatched(StompFrameAuthContext.FrameSnapshot snapshot,
+                                                     UUID userId,
+                                                     Message<?> message,
+                                                     JsonNode root) {
+        try {
+            String type = root.path("eventType").asText("");
+            if (!"MESSAGE_CREATED".equals(type) && !"MESSAGE_UPDATED".equals(type)) {
+                return message;
+            }
+            JsonNode payload = root.path("payload");
+            JsonNode replyTo = payload.path("replyTo");
+            if (!replyTo.isObject()) {
+                return message;
+            }
+            Instant quotedAt = parseInstant(replyTo.path("createdAt"));
+            UUID quotedId = parseUuid(replyTo.path("id"));
+            boolean admitted = quotedAt != null && snapshot.isAdmittedAt(userId, quotedAt);
+            boolean hidden = quotedId != null && snapshot.peerSuppressedSenderId(quotedId)
+                    .map(senderId -> !senderId.equals(userId))
+                    .orElse(false);
+            if (admitted && !hidden && quotedId != null) {
+                return message;
+            }
+            // Copy before mutating so shared cached JsonNode keeps replyTo for other admitted subscribers.
+            com.fasterxml.jackson.databind.node.ObjectNode clonedRoot =
+                    (com.fasterxml.jackson.databind.node.ObjectNode) root.deepCopy();
+            ((com.fasterxml.jackson.databind.node.ObjectNode) clonedRoot.path("payload")).remove("replyTo");
+            return org.springframework.messaging.support.MessageBuilder
+                    .createMessage(FRAME_READER.writeValueAsBytes(clonedRoot), message.getHeaders());
+        } catch (java.io.IOException | ClassCastException e) {
+            return null;
+        }
+    }
+
+    private boolean visiblePastBlocksBatched(StompFrameAuthContext.FrameSnapshot snapshot,
+                                             UUID recipientId,
+                                             JsonNode root) {
+        JsonNode payloadNode = root.path("payload");
+        return switch (root.path("eventType").asText("")) {
+            case "USER_TYPING", "MESSAGE_READ", "MESSAGE_DELIVERED", "LOCATION_LIVE_UPDATED" -> {
+                UUID actorId = parseUuid(payloadNode.path("userId"));
+                yield actorId == null || actorId.equals(recipientId)
+                        || !snapshot.hasBlockEdge(actorId, recipientId);
+            }
+            case "MESSAGE_CREATED", "MESSAGE_UPDATED" -> {
+                UUID messageId = parseUuid(payloadNode.path("id"));
+                yield messageId == null || snapshot.peerSuppressedSenderId(messageId)
+                        .map(senderId -> senderId.equals(recipientId))
+                        .orElse(true);
+            }
+            case "MESSAGE_DELETED", "PIN_UPDATED", "REACTION_UPDATED" -> {
+                UUID messageId = parseUuid(payloadNode.path("messageId"));
+                yield messageId == null || snapshot.peerSuppressedSenderId(messageId)
+                        .map(senderId -> senderId.equals(recipientId))
+                        .orElse(true);
+            }
+            default -> true;
+        };
+    }
+
+    private boolean admittedToFrameBatched(StompFrameAuthContext.FrameSnapshot snapshot,
+                                           UUID userId,
+                                           JsonNode root) {
+        JsonNode created = messageCreatedAtNode(root);
+        if (created == null) {
+            return true;
+        }
+        Instant createdAt = parseInstant(created);
+        return createdAt != null && snapshot.isAdmittedAt(userId, createdAt);
     }
 
     /**

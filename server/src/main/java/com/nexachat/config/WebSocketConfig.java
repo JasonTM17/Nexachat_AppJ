@@ -2,6 +2,8 @@ package com.nexachat.config;
 
 import com.nexachat.ws.StompAuthChannelInterceptor;
 import com.nexachat.ws.StompSessionWriteLockDecoratorFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.messaging.simp.config.ChannelRegistration;
 import org.springframework.messaging.simp.config.MessageBrokerRegistry;
@@ -43,13 +45,29 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
     private final StompAuthChannelInterceptor authChannelInterceptor;
     private final StompSessionWriteLockDecoratorFactory sessionWriteLockDecoratorFactory;
     private final SecurityProperties securityProperties;
+    private final int inboundCorePoolSize;
+    private final int inboundMaxPoolSize;
+    private final int inboundQueueCapacity;
 
     public WebSocketConfig(StompAuthChannelInterceptor authChannelInterceptor,
                            StompSessionWriteLockDecoratorFactory sessionWriteLockDecoratorFactory,
                            SecurityProperties securityProperties) {
+        this(authChannelInterceptor, sessionWriteLockDecoratorFactory, securityProperties, 4, 8, 500);
+    }
+
+    @Autowired
+    public WebSocketConfig(StompAuthChannelInterceptor authChannelInterceptor,
+                           StompSessionWriteLockDecoratorFactory sessionWriteLockDecoratorFactory,
+                           SecurityProperties securityProperties,
+                           @Value("${nexachat.ws.inbound-core-pool-size:4}") int inboundCorePoolSize,
+                           @Value("${nexachat.ws.inbound-max-pool-size:8}") int inboundMaxPoolSize,
+                           @Value("${nexachat.ws.inbound-queue-capacity:500}") int inboundQueueCapacity) {
         this.authChannelInterceptor = authChannelInterceptor;
         this.sessionWriteLockDecoratorFactory = sessionWriteLockDecoratorFactory;
         this.securityProperties = securityProperties;
+        this.inboundCorePoolSize = Math.max(1, inboundCorePoolSize);
+        this.inboundMaxPoolSize = Math.max(this.inboundCorePoolSize, inboundMaxPoolSize);
+        this.inboundQueueCapacity = Math.max(16, inboundQueueCapacity);
     }
 
     @Override
@@ -91,7 +109,10 @@ public class WebSocketConfig implements WebSocketMessageBrokerConfigurer {
         // ActiveProcessorCount=1 — serializes concurrent SEND/SUBSCRIBE work.
         // A small IO-sized pool overlaps those waits; a bounded queue keeps
         // backpressure real instead of queueing unboundedly.
-        registration.taskExecutor().corePoolSize(4).maxPoolSize(8).queueCapacity(500);
+        registration.taskExecutor()
+                .corePoolSize(inboundCorePoolSize)
+                .maxPoolSize(inboundMaxPoolSize)
+                .queueCapacity(inboundQueueCapacity);
         registration.interceptors(authChannelInterceptor);
     }
 

@@ -8,6 +8,7 @@ import com.nexachat.message.MessageAttachment;
 import com.nexachat.message.dto.AttachmentResponse;
 import org.springframework.core.io.InputStreamResource;
 import org.springframework.core.io.Resource;
+import org.springframework.http.CacheControl;
 import org.springframework.http.ContentDisposition;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpStatus;
@@ -17,6 +18,7 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
@@ -25,6 +27,7 @@ import org.springframework.web.multipart.MultipartFile;
 import java.nio.charset.StandardCharsets;
 import java.util.List;
 import java.util.UUID;
+import java.util.concurrent.TimeUnit;
 
 /**
  * Attachment REST endpoints (phase-09 multimedia, plan §10.2):
@@ -70,34 +73,51 @@ public class AttachmentController {
     @GetMapping("/{id}/content")
     public ResponseEntity<?> content(
             @AuthenticationPrincipal JwtPrincipal principal,
-            @PathVariable("id") UUID attachmentId) {
+            @PathVariable("id") UUID attachmentId,
+            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+        UUID userId = requireUserId(principal);
+        if (ifNoneMatch != null && !ifNoneMatch.isBlank()) {
+            AttachmentService.LoadedAttachment meta = attachmentService.loadAttachmentMetadata(attachmentId, userId);
+            MessageAttachment metaRow = meta.attachment();
+            if (metaRow.getId() != null && metaRow.getCreatedAt() != null) {
+                String etag = MediaResponseHelper.strongEtag(metaRow.getId(), metaRow.getCreatedAt());
+                if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
+                    return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                            .eTag(etag)
+                            .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS).cachePrivate().immutable())
+                            .build();
+                }
+            }
+        }
         AttachmentService.AttachmentContent content =
-                attachmentService.loadContent(attachmentId, requireUserId(principal));
-        MessageAttachment attachment = content.attachment();
-        // The persisted mime IS the upload-time sniff — never re-trust the
-        // client-declared type; the filename is re-sanitized before it enters
-        // the header even though upload already cleaned it once.
-        Resource resource = new InputStreamResource(content.content().content()) {
-            @Override
-            public long contentLength() {
-                return attachment.getSizeBytes();
-            }
+                attachmentService.loadContent(attachmentId, userId);
+        return MediaResponseHelper.respondSafely(content, c -> {
+            MessageAttachment attachment = c.attachment();
+            Resource resource = new InputStreamResource(c.content().content()) {
+                @Override
+                public long contentLength() {
+                    return attachment.getSizeBytes();
+                }
 
-            @Override
-            public String getFilename() {
-                return attachment.getOriginalName();
+                @Override
+                public String getFilename() {
+                    return attachment.getOriginalName();
+                }
+            };
+            ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
+                    .contentType(MediaType.parseMediaType(attachment.getMimeType()))
+                    .header("X-Content-Type-Options", "nosniff")
+                    .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
+                            .filename(AttachmentService.sanitizeOriginalName(
+                                    attachment.getOriginalName()), StandardCharsets.UTF_8)
+                            .build()
+                            .toString())
+                    .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS).cachePrivate().immutable());
+            if (attachment.getId() != null && attachment.getCreatedAt() != null) {
+                builder.eTag(MediaResponseHelper.strongEtag(attachment.getId(), attachment.getCreatedAt()));
             }
-        };
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(attachment.getMimeType()))
-                .header("X-Content-Type-Options", "nosniff")
-                .header(HttpHeaders.CONTENT_DISPOSITION, ContentDisposition.inline()
-                        .filename(AttachmentService.sanitizeOriginalName(
-                                attachment.getOriginalName()), StandardCharsets.UTF_8)
-                        .build()
-                        .toString())
-                .contentLength(attachment.getSizeBytes())
-                .body(resource);
+            return builder.contentLength(attachment.getSizeBytes()).body(resource);
+        });
     }
 
     private static UUID requireUserId(JwtPrincipal principal) {

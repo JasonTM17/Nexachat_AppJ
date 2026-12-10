@@ -14,7 +14,11 @@ import org.springframework.context.annotation.Configuration;
  * meter, which makes the number of admitted requests deterministic.
  */
 @Configuration
-@EnableConfigurationProperties(SignInBudgetProperties.class)
+@EnableConfigurationProperties({
+        SignInBudgetProperties.class,
+        HardeningP2Properties.class,
+        HardeningP3Properties.class
+})
 public class RateLimitConfiguration {
 
     @Bean

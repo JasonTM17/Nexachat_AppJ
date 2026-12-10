@@ -59,7 +59,8 @@ public class FeedService {
 
     static final int MAX_BODY = 1000;
     static final int MAX_COMMENT = 500;
-    static final int MAX_SEARCH_QUERY = 100;
+    static final int MAX_SEARCH_QUERY = 64;
+    static final int SEARCH_PER_MINUTE = 30;
     static final int DEFAULT_PAGE = 20;
     static final int MAX_PAGE = 50;
     static final int DEFAULT_COMMENT_PAGE = 30;
@@ -130,6 +131,10 @@ public class FeedService {
                                  UUID authorId, String rawQuery, boolean shortVideosOnly) {
         int pageSize = normalizeLimit(limit, DEFAULT_PAGE, MAX_PAGE);
         String query = normalizeSearchQuery(rawQuery);
+        if (query != null) {
+            consume("feed:search:minute:" + viewerId, SEARCH_PER_MINUTE, Duration.ofMinutes(1),
+                    "Too many feed searches");
+        }
         FeedCursor.Position cursor = cursorToken == null ? null : FeedCursor.decode(cursorToken);
         String likePattern = query == null ? null : "%" + escapeLike(query) + "%";
         List<FeedStore.PostRow> rows = shortVideosOnly
@@ -395,9 +400,16 @@ public class FeedService {
     public ReactionListResponse react(UUID userId, UUID postId, String rawEmoji, boolean add) {
         requireVisiblePost(userId, postId);
         String emoji = ReactionEmoji.normalize(rawEmoji);
-        // The write runs first so a cap rejection stays free of quota; when
-        // the consume below denies the request, the transaction rolls the
-        // write back.
+        // Check the distinct-reaction cap read-only before consuming quota so a 9th
+        // distinct emoji fails fast without burning quota; quota consumption runs
+        // strictly before Postgres INSERT/DELETE + advisory lock.
+        if (add && !store.hasReaction(postId, userId, emoji)
+                && store.countReactionsByUser(postId, userId) >= MAX_DISTINCT_REACTIONS_PER_USER) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "too many different reactions on this post");
+        }
+        consume("feed:reaction:minute:" + userId, REACTIONS_PER_MINUTE, Duration.ofMinutes(1),
+                "Too many reactions");
         if (add) {
             if (store.addReaction(postId, userId, emoji, MAX_DISTINCT_REACTIONS_PER_USER) == 0
                     && !store.hasReaction(postId, userId, emoji)) {
@@ -407,8 +419,6 @@ public class FeedService {
         } else {
             store.removeReaction(postId, userId, emoji);
         }
-        consume("feed:reaction:minute:" + userId, REACTIONS_PER_MINUTE, Duration.ofMinutes(1),
-                "Too many reactions");
         return new ReactionListResponse(store.reactionsFor(postId, userId).stream()
                 .map(row -> new ReactionSummary(row.emoji(), row.count(), row.mine()))
                 .toList());

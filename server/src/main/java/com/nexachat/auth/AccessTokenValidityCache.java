@@ -181,7 +181,11 @@ public class AccessTokenValidityCache {
         evict(event.userId());
     }
 
-    /** Visible for tests: how many users currently hold a cached entry. */
+    /** Visible for tests & STOMP lock-free validity checks. */
+    public Duration ttl() {
+        return ttl;
+    }
+
     int size() {
         synchronized (lock) {
             return entries.size();

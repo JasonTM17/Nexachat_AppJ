@@ -11,12 +11,16 @@ import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
+import java.time.Instant;
+import java.util.Comparator;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
 @Service
 public class DeviceTokenService {
 
+    static final int MAX_TOKENS_PER_USER = 10;
     private static final Logger log = LoggerFactory.getLogger(DeviceTokenService.class);
 
     private final UserDeviceTokenRepository tokenRepository;
@@ -47,7 +51,19 @@ public class DeviceTokenService {
         } else {
             // A token may be shared by several accounts on one physical
             // device; the row is scoped to (user_id, token), so registering it
-            // for this account never evicts another account's row.
+            // for this account never evicts another account's row. Cap one
+            // user's registered tokens at MAX_TOKENS_PER_USER by evicting oldest.
+            List<UserDeviceToken> existingTokens = tokenRepository.findByUserId(userId);
+            if (existingTokens.size() >= MAX_TOKENS_PER_USER) {
+                int evictCount = existingTokens.size() - MAX_TOKENS_PER_USER + 1;
+                existingTokens.stream()
+                        .sorted(Comparator.comparing(
+                                (UserDeviceToken t) -> t.getUpdatedAt() != null ? t.getUpdatedAt() : Instant.MIN)
+                                .thenComparing(t -> t.getCreatedAt() != null ? t.getCreatedAt() : Instant.MIN))
+                        .limit(evictCount)
+                        .forEach(tokenRepository::delete);
+                tokenRepository.flush();
+            }
             tokenEntity = UserDeviceToken.create(user, cleanToken, platform, deviceLabel);
             tokenEntity = tokenRepository.save(tokenEntity);
         }

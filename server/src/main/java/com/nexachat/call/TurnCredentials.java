@@ -3,6 +3,7 @@ package com.nexachat.call;
 import java.nio.charset.StandardCharsets;
 import java.security.InvalidKeyException;
 import java.security.NoSuchAlgorithmException;
+import java.time.Clock;
 import java.time.Instant;
 import java.util.Arrays;
 import java.util.Base64;
@@ -21,8 +22,10 @@ import org.springframework.lang.Nullable;
  *       through verbatim (managed relay accounts);</li>
  *   <li>ephemeral mode: {@code turn-shared-secret} produces
  *       {@code username = "<expiryEpochSeconds>:nexachat"} and
- *       {@code credential = base64(HMAC-SHA1(secret, username))} for a rolling
- *       24-hour window, so no long-lived password sits in environment vars.</li>
+ *       {@code credential = base64(HMAC-SHA1(secret, username))} scoped to
+ *       {@code ttlSeconds} against the caller's {@link Clock}, so no
+ *       long-lived password sits in environment vars and long-lived JVMs
+ *       never emit expired credentials.</li>
  * </ul>
  *
  * Returns {@code null} when no TURN URL is configured, leaving plain STUN
@@ -32,8 +35,8 @@ final class TurnCredentials {
 
     /** Coturn REST identity segment; the username before the colon. */
     private static final String IDENTITY = "nexachat";
-    /** Ephemeral credential lifetime; matches a day of typical app usage. */
-    private static final long EPHEMERAL_TTL_SECONDS = 24 * 60 * 60L;
+    /** Default ephemeral credential lifetime matching {@code CallIceConfig.ttlSeconds()} (1 hour). */
+    static final long DEFAULT_TTL_SECONDS = 3600L;
 
     private TurnCredentials() {
     }
@@ -44,6 +47,18 @@ final class TurnCredentials {
             @Nullable String turnUsername,
             @Nullable String turnCredential,
             @Nullable String turnSharedSecret) {
+        return turnServer(turnUrls, turnUsername, turnCredential, turnSharedSecret,
+                DEFAULT_TTL_SECONDS, Clock.systemUTC());
+    }
+
+    @Nullable
+    static CallIceConfig.IceServer turnServer(
+            @Nullable String turnUrls,
+            @Nullable String turnUsername,
+            @Nullable String turnCredential,
+            @Nullable String turnSharedSecret,
+            long ttlSeconds,
+            @Nullable Clock clock) {
         List<String> urls = splitUrls(turnUrls);
         if (urls.isEmpty()) {
             return null;
@@ -54,7 +69,9 @@ final class TurnCredentials {
         if (secret != null && (username == null || credential == null)) {
             // Ephemeral coturn credentials: username carries the expiry window.
             String identity = username != null ? username : IDENTITY;
-            username = (Instant.now().getEpochSecond() + EPHEMERAL_TTL_SECONDS) + ":" + identity;
+            long effectiveTtl = Math.max(1L, ttlSeconds);
+            Instant now = clock != null ? clock.instant() : Instant.now();
+            username = (now.getEpochSecond() + effectiveTtl) + ":" + identity;
             credential = ephemeralCredential(secret, username);
         }
         if (username == null || credential == null) {

@@ -42,15 +42,8 @@ public class ConversationInboxController {
             @RequestParam(required = false) UUID labelId) {
         UUID userId = requireUserId(principal);
         if (labelId == null) {
-            if (limit == null && cursor == null) {
-                return ResponseEntity.ok(inboxService.listInbox(userId, archived));
-            }
-            InboxService.InboxPage existingPage =
-                    inboxService.listInbox(userId, limit, cursor, archived);
-            return pagedResponse(existingPage);
-        }
-        if (limit == null && cursor == null) {
-            return ResponseEntity.ok(inboxService.listInbox(userId, archived, labelId));
+            InboxService.InboxPage page = inboxService.listInbox(userId, limit, cursor, archived);
+            return pagedResponse(page);
         }
         InboxService.InboxPage page = inboxService.listInbox(userId, limit, cursor, archived, labelId);
         return pagedResponse(page);

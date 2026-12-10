@@ -29,7 +29,7 @@ jobs:
           rc=0
           metrics=$(curl -sS -o /dev/null --max-time 20 \
             -w '%{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' \
-            https://api.nexachat.io.vn/actuator/health/readiness) || rc=$?
+            https://api.nexachat.io.vn/actuator/health/liveness) || rc=$?
           read -r code dns connect tls ttfb total <<< "$metrics"
           code=${code:-000}
           outcome=healthy

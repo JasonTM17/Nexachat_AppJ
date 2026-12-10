@@ -266,6 +266,23 @@ class FeedServiceTest {
                         .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
     }
 
+    @Test
+    void searchQueryEnforces64CharCapAndConsumesRateLimit() {
+        UUID userId = UUID.randomUUID();
+        assertThatThrownBy(() -> service.list(userId, 10, null, null, "a".repeat(65)))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                        .isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+        verify(rateLimits, never()).consume(anyString(), any(Long.class), any(), anyString());
+
+        when(store.listPosts(eq(userId), isNull(), eq("%hello%"), isNull(), eq(11)))
+                .thenReturn(List.of());
+        PostPageResponse page = service.list(userId, 10, null, null, "hello");
+        assertThat(page.items()).isEmpty();
+        verify(rateLimits).consume(eq("feed:search:minute:" + userId),
+                eq((long) FeedService.SEARCH_PER_MINUTE), any(), anyString());
+    }
+
     private static FeedStore.PostRow postRow(UUID id, UUID authorId, String body, Instant editedAt) {
         return new FeedStore.PostRow(id, authorId, "Author", null, body,
                 null, null, null, null, null, null, 0, NOW.minusSeconds(10), editedAt);

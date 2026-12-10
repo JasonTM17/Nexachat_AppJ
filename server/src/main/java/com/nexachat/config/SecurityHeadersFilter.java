@@ -45,6 +45,16 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         if (uri != null && (uri.startsWith(AUTH_PREFIX) || uri.startsWith(SOCIAL_SESSION_PREFIX))) {
             response.setHeader("Cache-Control", "no-store");
         }
+        if (uri != null && isUntrustedMediaContentUri(uri)) {
+            response.setHeader("Content-Security-Policy", "default-src 'none'; sandbox");
+        }
         filterChain.doFilter(request, response);
+    }
+
+    private static boolean isUntrustedMediaContentUri(String uri) {
+        return uri.startsWith("/api/v1/files/")
+                || uri.startsWith("/api/v1/feed/images/")
+                || uri.startsWith("/api/v1/feed/videos/")
+                || (uri.startsWith("/api/v1/attachments/") && uri.endsWith("/content"));
     }
 }

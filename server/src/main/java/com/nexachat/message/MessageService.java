@@ -940,11 +940,11 @@ public class MessageService {
         Instant reactionRetentionCutoff = requestTime
                 .minus(syncProperties.getReactionRetentionDays(), ChronoUnit.DAYS);
 
-        List<SyncRequest.ConversationWatermark> watermarks = request.watermarks();
-        if (watermarks.size() > 100) {
-            log.warn("Clamping watermarks list from {} to 100 items for user {}", watermarks.size(), userId);
-            watermarks = watermarks.subList(0, 100);
-        }
+        List<SyncRequest.ConversationWatermark> watermarks = prepareWatermarks(
+                request.watermarks(),
+                syncProperties.isDeduplicateWatermarks(),
+                syncProperties.getMaxWatermarks(),
+                userId);
 
         // The caller's own mute/archive flags, batched once for the whole request
         // (no N+1) so a preference changed on another device is reflected here.
@@ -1115,6 +1115,48 @@ public class MessageService {
         return requested != null
                 ? Math.max(1, Math.min(requested, max))
                 : SYNC_LIMIT_PER_CONV_DEFAULT;
+    }
+
+    private static List<SyncRequest.ConversationWatermark> prepareWatermarks(
+            List<SyncRequest.ConversationWatermark> input, boolean deduplicate, int maxItems, UUID userId) {
+        List<SyncRequest.ConversationWatermark> prepared;
+        if (deduplicate) {
+            Map<UUID, SyncRequest.ConversationWatermark> byConversation = new LinkedHashMap<>(input.size());
+            for (SyncRequest.ConversationWatermark wm : input) {
+                byConversation.merge(wm.conversationId(), wm,
+                        MessageService::higherWatermark);
+            }
+            prepared = List.copyOf(byConversation.values());
+        } else {
+            prepared = input;
+        }
+        int cap = Math.max(1, maxItems);
+        if (prepared.size() > cap) {
+            if (deduplicate) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                        "watermarks must not exceed " + cap + " distinct conversations");
+            }
+            log.warn("Clamping watermarks list from {} to {} items for user {}",
+                    prepared.size(), cap, userId);
+            return prepared.subList(0, cap);
+        }
+        return prepared;
+    }
+
+    private static SyncRequest.ConversationWatermark higherWatermark(
+            SyncRequest.ConversationWatermark a, SyncRequest.ConversationWatermark b) {
+        int cmp = Long.compare(a.lastSeq(), b.lastSeq());
+        if (cmp == 0) cmp = compareNullable(a.generation(), b.generation());
+        if (cmp == 0) cmp = compareNullable(a.reactionCursor(), b.reactionCursor());
+        if (cmp == 0) cmp = compareNullable(a.changeCursor(), b.changeCursor());
+        return cmp >= 0 ? a : b;
+    }
+
+    private static int compareNullable(Long a, Long b) {
+        if (a == null && b == null) return 0;
+        if (a == null) return -1;
+        if (b == null) return 1;
+        return Long.compare(a, b);
     }
 
     private static void validateSyncVersionFields(SyncRequest request) {

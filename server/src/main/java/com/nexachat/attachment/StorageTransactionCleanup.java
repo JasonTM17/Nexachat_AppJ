@@ -77,7 +77,7 @@ public final class StorageTransactionCleanup {
         });
     }
 
-    static void deleteAfterCommit(StorageService storageService, String storageKey) {
+    public static void deleteAfterCommit(StorageService storageService, String storageKey) {
         if (storageKey == null) {
             return;
         }

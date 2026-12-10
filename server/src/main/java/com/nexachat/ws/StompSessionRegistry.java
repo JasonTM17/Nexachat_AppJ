@@ -5,6 +5,8 @@ import com.nexachat.user.UserRepository;
 import jakarta.annotation.PreDestroy;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.event.EventListener;
 import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
 import org.springframework.stereotype.Component;
@@ -47,8 +49,12 @@ public class StompSessionRegistry implements WebSocketHandlerDecoratorFactory, W
 
     /** Inbound STOMP frame cap. Larger frames are closed by the WebSocket transport. */
     public static final int MAX_MESSAGE_BYTES = 64 * 1024;
-    /** Authenticated sockets one account may hold at once. */
-    public static final int MAX_SESSIONS_PER_USER = 32;
+    /** Default max total authenticated sockets across all users. */
+    public static final int DEFAULT_MAX_TOTAL_SESSIONS = 150;
+    /** Default authenticated sockets one account may hold at once. */
+    public static final int MAX_SESSIONS_PER_USER = 5;
+    /** Default outbound WebSocket send buffer cap (128 KB). */
+    public static final int DEFAULT_SEND_BUFFER_BYTES = 128 * 1024;
     /** How long a raw socket may sit before a successful STOMP CONNECT. */
     static final long HANDSHAKE_DEADLINE_SECONDS = 10;
     /** Fixed lock stripes serialize each user's CONNECT bind with revocation without retaining user locks forever. */
@@ -57,6 +63,9 @@ public class StompSessionRegistry implements WebSocketHandlerDecoratorFactory, W
     private static final int SESSION_TRANSPORT_LOCK_STRIPES = 64;
 
     private final UserRepository userRepository;
+    private final int maxTotalSessions;
+    private final int maxSessionsPerUser;
+    private final int sendBufferSizeBytes;
     private final Object[] userLifecycleLocks = createUserLifecycleLocks();
     private final Object[] sessionTransportLocks = createSessionTransportLocks();
     private final ConcurrentHashMap<String, WebSocketSession> socketsBySession = new ConcurrentHashMap<>();
@@ -74,13 +83,25 @@ public class StompSessionRegistry implements WebSocketHandlerDecoratorFactory, W
             });
 
     public StompSessionRegistry(UserRepository userRepository) {
+        this(userRepository, DEFAULT_MAX_TOTAL_SESSIONS, MAX_SESSIONS_PER_USER, DEFAULT_SEND_BUFFER_BYTES);
+    }
+
+    @Autowired
+    public StompSessionRegistry(
+            UserRepository userRepository,
+            @Value("${nexachat.ws.max-total-sessions:150}") int maxTotalSessions,
+            @Value("${nexachat.ws.max-sessions-per-user:5}") int maxSessionsPerUser,
+            @Value("${nexachat.ws.send-buffer-size-bytes:131072}") int sendBufferSizeBytes) {
         this.userRepository = userRepository;
+        this.maxTotalSessions = Math.max(1, maxTotalSessions);
+        this.maxSessionsPerUser = Math.max(1, maxSessionsPerUser);
+        this.sendBufferSizeBytes = Math.max(16 * 1024, sendBufferSizeBytes);
     }
 
     @Override
     public void configureWebSocketTransport(WebSocketTransportRegistration registration) {
         registration.setMessageSizeLimit(MAX_MESSAGE_BYTES);
-        registration.setSendBufferSizeLimit(512 * 1024);
+        registration.setSendBufferSizeLimit(sendBufferSizeBytes);
         registration.setSendTimeLimit(10_000);
         registration.addDecoratorFactory(this);
     }
@@ -209,11 +230,17 @@ public class StompSessionRegistry implements WebSocketHandlerDecoratorFactory, W
         expiryScheduler.shutdownNow();
     }
 
-    /** False once {@code userId} already holds {@link #MAX_SESSIONS_PER_USER} sockets. */
+    /** False once total sessions or {@code userId} session count reaches configured limit. */
     public boolean canOpenSession(UUID userId) {
+        if (userBySession.size() >= maxTotalSessions) {
+            return false;
+        }
         synchronized (userLifecycleLock(userId)) {
+            if (userBySession.size() >= maxTotalSessions) {
+                return false;
+            }
             Set<String> sessions = sessionsByUser.get(userId);
-            return sessions == null || sessions.size() < MAX_SESSIONS_PER_USER;
+            return sessions == null || sessions.size() < maxSessionsPerUser;
         }
     }
 

@@ -229,6 +229,10 @@ services:
 
       # ---- Retention (safe dry-run defaults) -------------------------------
       - key: NEXACHAT_RETENTION_ENABLED
-        value: "false"
+        value: "true"
       - key: NEXACHAT_RETENTION_DRY_RUN
+        value: "true"
+      - key: NEXACHAT_AVATAR_SWEEP_ENABLED
+        value: "true"
+      - key: NEXACHAT_AVATAR_SWEEP_DRY_RUN
         value: "true"

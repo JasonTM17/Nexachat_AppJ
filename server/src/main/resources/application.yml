@@ -219,14 +219,31 @@ nexachat:
   calls:
     ring-timeout-ms: ${NEXACHAT_CALLS_RING_TIMEOUT_MS:45000}
     disconnect-grace-ms: ${NEXACHAT_CALLS_DISCONNECT_GRACE_MS:15000}
+    ice-ttl-seconds: ${NEXACHAT_CALLS_ICE_TTL_SECONDS:3600}
     # TURN relay (optional): set TURN_URL to enable authenticated TURN for
     # 4G/5G CGNAT calls. Static credentials pass through verbatim; with only
     # TURN_SECRET set, coturn-style ephemeral HMAC credentials are generated
-    # per boot (TurnCredentials.java).
+    # per request (TurnCredentialsProvider.java).
     turn-urls: ${TURN_URL:}
     turn-username: ${TURN_USERNAME:}
     turn-credential: ${TURN_CREDENTIAL:}
     turn-shared-secret: ${TURN_SECRET:}
+  hardening:
+    p2:
+      quota-store:
+        mode: ${HARDEN_P2_QUOTA_STORE_MODE:off}
+        max-entries: 50000
+        flush-interval-ms: 5000
+        purge-interval-ms: 3600000
+    p3:
+      stomp-batch:
+        mode: ${HARDEN_P3_STOMP_BATCH_MODE:off}
+        cache-max-entries: 2048
+        cache-ttl-ms: 2000
+  ws:
+    max-total-sessions: ${NEXACHAT_WS_MAX_TOTAL_SESSIONS:150}
+    max-sessions-per-user: ${NEXACHAT_WS_MAX_SESSIONS_PER_USER:5}
+    send-buffer-size-bytes: ${NEXACHAT_WS_SEND_BUFFER_SIZE_BYTES:131072}
   storage:
     provider: ${NEXACHAT_STORAGE_PROVIDER:local}
     root: ${STORAGE_ROOT:./data/uploads}
@@ -262,6 +279,8 @@ nexachat:
     change-cursors-enabled: ${NEXACHAT_SYNC_CHANGE_CURSORS_ENABLED:true}
     # Delta clients that fall behind this window receive a full reaction refresh.
     reaction-retention-days: ${NEXACHAT_SYNC_REACTION_RETENTION_DAYS:30}
+    max-watermarks: ${NEXACHAT_SYNC_MAX_WATERMARKS:100}
+    deduplicate-watermarks: ${NEXACHAT_SYNC_DEDUPLICATE_WATERMARKS:false}
   disappearing:
     # Scheduled expiry sweep — enabled by default; the sweep is single-flight
     # across instances via a session advisory lock.

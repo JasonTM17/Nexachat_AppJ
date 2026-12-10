@@ -1,12 +1,17 @@
 package com.nexachat.ws;
 
+import com.nexachat.auth.AccessTokenValidityCache;
 import com.nexachat.user.UserRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.lang.Nullable;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.time.Instant;
 import java.util.UUID;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.concurrent.locks.Lock;
 import java.util.concurrent.locks.ReentrantLock;
 import java.util.concurrent.locks.ReadWriteLock;
@@ -26,14 +31,29 @@ public class StompRevocationFence {
     private static final int STRIPE_COUNT = 256;
 
     private final UserRepository userRepository;
+    @Nullable
+    private final AccessTokenValidityCache validityCache;
     private final ReadWriteLock[] stripes = new ReadWriteLock[STRIPE_COUNT];
     private final ReentrantLock[] sessionWriteStripes = new ReentrantLock[STRIPE_COUNT];
+    private final AtomicLong[] writeEpochs = new AtomicLong[STRIPE_COUNT];
 
     public StompRevocationFence(UserRepository userRepository) {
+        this(userRepository, (AccessTokenValidityCache) null);
+    }
+
+    @Autowired
+    public StompRevocationFence(UserRepository userRepository,
+                                ObjectProvider<AccessTokenValidityCache> validityCacheProvider) {
+        this(userRepository, validityCacheProvider != null ? validityCacheProvider.getIfAvailable() : null);
+    }
+
+    StompRevocationFence(UserRepository userRepository, @Nullable AccessTokenValidityCache validityCache) {
         this.userRepository = userRepository;
+        this.validityCache = validityCache;
         for (int index = 0; index < stripes.length; index++) {
             stripes[index] = new ReentrantReadWriteLock(true);
             sessionWriteStripes[index] = new ReentrantLock(true);
+            writeEpochs[index] = new AtomicLong();
         }
     }
 
@@ -65,19 +85,38 @@ public class StompRevocationFence {
         if (!TransactionSynchronizationManager.isSynchronizationActive()) {
             throw new IllegalStateException("STOMP revocation fence requires an active transaction");
         }
-        Lock lock = stripe(userId).writeLock();
+        int index = stripeIndex(userId);
+        Lock lock = stripes[index].writeLock();
         lock.lock();
+        writeEpochs[index].incrementAndGet();
         try {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCompletion(int status) {
-                    lock.unlock();
+                    try {
+                        if (validityCache != null && status == STATUS_COMMITTED) {
+                            validityCache.evict(userId);
+                        }
+                    } finally {
+                        writeEpochs[index].incrementAndGet();
+                        lock.unlock();
+                    }
                 }
             });
         } catch (RuntimeException failure) {
+            writeEpochs[index].incrementAndGet();
             lock.unlock();
             throw failure;
         }
+    }
+
+    /** Returns the per-stripe write-fence epoch for lock-free outside-lock probes. */
+    public long stripeEpoch(UUID userId) {
+        return writeEpochs[stripeIndex(userId)].get();
+    }
+
+    int readLockCount(UUID userId) {
+        return ((ReentrantReadWriteLock) stripe(userId)).getReadLockCount();
     }
 
     /** Reads authoritative session validity while the caller holds the user's read lease. */
@@ -91,11 +130,15 @@ public class StompRevocationFence {
                 .orElse(false);
     }
 
-    private ReadWriteLock stripe(UUID userId) {
+    private int stripeIndex(UUID userId) {
         if (userId == null) {
             throw new IllegalArgumentException("userId is required");
         }
-        return stripes[Math.floorMod(userId.hashCode(), stripes.length)];
+        return Math.floorMod(userId.hashCode(), stripes.length);
+    }
+
+    private ReadWriteLock stripe(UUID userId) {
+        return stripes[stripeIndex(userId)];
     }
 
     public static final class ReadLease implements AutoCloseable {

@@ -180,15 +180,22 @@ public class AlertRepository {
                 """, toAcknowledged, alertId);
     }
 
-    /** Bulk dismiss open/acknowledged alerts; returns the count actually closed. */
+    /** Bulk dismiss open/acknowledged alerts in deterministic id order; returns count actually closed. */
     public int bulkDismiss(List<UUID> ids, UUID actorId) {
         String idArray = ids.stream().map(UUID::toString)
                 .collect(Collectors.joining(",", "{", "}"));
         return jdbcTemplate.update("""
-                UPDATE message_alerts
+                WITH targets AS (
+                    SELECT id FROM message_alerts
+                    WHERE id = ANY (?::uuid[]) AND status IN ('OPEN', 'ACKNOWLEDGED')
+                    ORDER BY id
+                    FOR UPDATE
+                )
+                UPDATE message_alerts a
                 SET status = 'DISMISSED', resolved_by = ?, resolved_at = now(), updated_at = now()
-                WHERE id = ANY (?::uuid[]) AND status IN ('OPEN', 'ACKNOWLEDGED')
-                """, actorId, idArray);
+                FROM targets t
+                WHERE a.id = t.id
+                """, idArray, actorId);
     }
 
     /** Tombstones stored snippets when the source message is deleted. */
@@ -220,12 +227,17 @@ public class AlertRepository {
      */
     public int purgeClosed(Instant cutoff, int batchSize) {
         return jdbcTemplate.update("""
-                DELETE FROM message_alerts WHERE id IN (
+                WITH targets AS (
                     SELECT id FROM message_alerts
                     WHERE status IN ('RESOLVED', 'DISMISSED')
                       AND COALESCE(resolved_at, updated_at, created_at) <= ?
-                    ORDER BY COALESCE(resolved_at, updated_at, created_at) LIMIT ?
+                    ORDER BY COALESCE(resolved_at, updated_at, created_at), id
+                    LIMIT ?
+                    FOR UPDATE SKIP LOCKED
                 )
+                DELETE FROM message_alerts a
+                USING targets t
+                WHERE a.id = t.id
                 """, utc(cutoff), batchSize);
     }
 

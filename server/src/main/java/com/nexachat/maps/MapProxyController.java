@@ -104,7 +104,9 @@ public class MapProxyController {
             case INVALID -> ResponseEntity.badRequest().build();
             case NOT_FOUND, DISABLED -> ResponseEntity.notFound().build();
             case TIMEOUT -> ResponseEntity.status(HttpStatus.GATEWAY_TIMEOUT).build();
-            case RATE_LIMITED, UPSTREAM -> ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
+            case RATE_LIMITED -> ResponseEntity.status(HttpStatus.TOO_MANY_REQUESTS)
+                    .header("Retry-After", "1").build();
+            case UPSTREAM -> ResponseEntity.status(HttpStatus.BAD_GATEWAY).build();
         };
     }
 

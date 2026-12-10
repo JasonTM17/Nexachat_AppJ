@@ -56,6 +56,7 @@ public class AdminOverviewService {
     private final AlertScanQueue scanQueue;
     private final AdminProperties properties;
     private final Path uploadsRoot;
+    private final String storageProvider;
     private final AtomicReference<Cached> cache = new AtomicReference<>();
 
     public AdminOverviewService(JdbcTemplate jdbcTemplate,
@@ -64,12 +65,24 @@ public class AdminOverviewService {
                                 AlertScanQueue scanQueue,
                                 AdminProperties properties,
                                 @Value("${nexachat.storage.root:./data/uploads}") String storageRoot) {
+        this(jdbcTemplate, callRegistry, meterRegistry, scanQueue, properties, storageRoot, "local");
+    }
+
+    @org.springframework.beans.factory.annotation.Autowired
+    public AdminOverviewService(JdbcTemplate jdbcTemplate,
+                                CallRegistry callRegistry,
+                                MeterRegistry meterRegistry,
+                                AlertScanQueue scanQueue,
+                                AdminProperties properties,
+                                @Value("${nexachat.storage.root:./data/uploads}") String storageRoot,
+                                @Value("${nexachat.storage.provider:local}") String storageProvider) {
         this.jdbcTemplate = jdbcTemplate;
         this.callRegistry = callRegistry;
         this.meterRegistry = meterRegistry;
         this.scanQueue = scanQueue;
         this.properties = properties;
         this.uploadsRoot = Path.of(storageRoot);
+        this.storageProvider = storageProvider != null ? storageProvider : "local";
     }
 
     @Transactional(readOnly = true)
@@ -173,10 +186,24 @@ public class AdminOverviewService {
     }
 
     private long uploadsBytes() {
-        if (!Files.isDirectory(uploadsRoot)) {
-            return 0;
+        if ("s3".equalsIgnoreCase(storageProvider)) {
+            if (jdbcTemplate == null) {
+                return 0L;
+            }
+            try {
+                Long total = jdbcTemplate.queryForObject("""
+                        SELECT COALESCE((SELECT SUM(size_bytes) FROM message_attachments), 0)
+                             + COALESCE((SELECT SUM(size_bytes) FROM public_images), 0)
+                        """, Long.class);
+                return total != null ? total : 0L;
+            } catch (RuntimeException ex) {
+                return 0L;
+            }
         }
-        try (Stream<Path> paths = Files.walk(uploadsRoot)) {
+        if (!Files.isDirectory(uploadsRoot)) {
+            return 0L;
+        }
+        try (Stream<Path> paths = Files.walk(uploadsRoot, 16)) {
             return paths.filter(Files::isRegularFile)
                     .mapToLong(path -> {
                         try {
@@ -186,7 +213,7 @@ public class AdminOverviewService {
                         }
                     }).sum();
         } catch (IOException | SecurityException e) {
-            return 0;
+            return 0L;
         }
     }
 

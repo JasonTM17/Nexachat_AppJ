@@ -67,7 +67,9 @@ class RenderProfileConfigurationTest {
             "StreakReminderJob#scheduledRun",
             "Hourly cron; returns before any SQL unless the reminder hour has arrived and the job is enabled",
             "LiveLocationService#scheduledSweep",
-            "Expires in-memory live-location sessions and returns immediately when the feature is disabled, so it issues no SQL and cannot keep Neon awake");
+            "Expires in-memory live-location sessions and returns immediately when the feature is disabled, so it issues no SQL and cannot keep Neon awake",
+            "QuotaStore#flushPending",
+            "Flushes in-memory dirty quota deltas only — when no counter has pending deltas it issues zero SQL statements and cannot keep Neon awake");
 
     private static final String SCHEDULED_PREFIX = "@Scheduled";
 

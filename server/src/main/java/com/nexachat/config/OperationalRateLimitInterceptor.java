@@ -1,0 +1,92 @@
+package com.nexachat.config;
+
+import com.nexachat.auth.RateLimitService;
+import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
+import jakarta.servlet.http.HttpServletRequest;
+import jakarta.servlet.http.HttpServletResponse;
+import org.springframework.http.HttpMethod;
+import org.springframework.lang.NonNull;
+import org.springframework.security.core.Authentication;
+import org.springframework.security.core.context.SecurityContextHolder;
+import org.springframework.stereotype.Component;
+import org.springframework.web.servlet.HandlerInterceptor;
+
+import java.time.Duration;
+import java.util.Map;
+
+/**
+ * Per-user short-burst limits on write endpoints previously missing throttling:
+ * self avatar (10/min), group avatar (10/min), presence focus (60/min), and
+ * FCM device token register/unregister (20/min).
+ */
+@Component
+public class OperationalRateLimitInterceptor implements HandlerInterceptor {
+
+    static final long AVATAR_PER_MINUTE = 10;
+    static final long GROUP_AVATAR_PER_MINUTE = 10;
+    static final long PRESENCE_PER_MINUTE = 60;
+    static final long DEVICE_TOKEN_PER_MINUTE = 20;
+    private static final Duration ONE_MINUTE = Duration.ofMinutes(1);
+
+    private final RateLimitService rateLimitService;
+
+    public OperationalRateLimitInterceptor(RateLimitService rateLimitService) {
+        this.rateLimitService = rateLimitService;
+    }
+
+    @Override
+    public boolean preHandle(@NonNull HttpServletRequest request,
+                             @NonNull HttpServletResponse response,
+                             @NonNull Object handler) {
+        Rule rule = matchRule(request.getMethod(), request.getRequestURI());
+        if (rule == null) {
+            return true;
+        }
+        Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
+        if (authentication == null || !(authentication.getPrincipal() instanceof JwtPrincipal principal)) {
+            return true;
+        }
+        String key = rule.prefix() + "|user:" + principal.userId();
+        RateLimitService.Consumption consumption = rateLimitService.tryConsume(key, rule.capacity(), ONE_MINUTE);
+        if (!consumption.allowed()) {
+            throw ApiException.of(
+                    ApiErrorCode.RATE_LIMITED,
+                    "Rate limit exceeded, try again later",
+                    Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
+        }
+        return true;
+    }
+
+    static Rule matchRule(String method, String uri) {
+        if (method == null || uri == null) {
+            return null;
+        }
+        if (HttpMethod.POST.matches(method)) {
+            if ("/api/v1/users/me/avatar".equals(uri)) {
+                return new Rule("avatar-user", AVATAR_PER_MINUTE);
+            }
+            if (uri.startsWith("/api/v1/conversations/") && uri.endsWith("/avatar")) {
+                return new Rule("avatar-group", GROUP_AVATAR_PER_MINUTE);
+            }
+            if ("/api/v1/presence/active-conversation".equals(uri)) {
+                return new Rule("presence-active", PRESENCE_PER_MINUTE);
+            }
+            if ("/api/v1/users/device-token".equals(uri) || "/api/v1/devices/token".equals(uri)) {
+                return new Rule("device-token", DEVICE_TOKEN_PER_MINUTE);
+            }
+        } else if (HttpMethod.DELETE.matches(method)) {
+            if ("/api/v1/presence/active-conversation".equals(uri)) {
+                return new Rule("presence-active", PRESENCE_PER_MINUTE);
+            }
+            if ("/api/v1/users/device-token".equals(uri) || "/api/v1/devices/token".equals(uri)) {
+                return new Rule("device-token", DEVICE_TOKEN_PER_MINUTE);
+            }
+        }
+        return null;
+    }
+
+    record Rule(String prefix, long capacity) {
+    }
+}

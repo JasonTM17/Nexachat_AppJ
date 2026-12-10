@@ -1,0 +1,56 @@
+package com.nexachat.feed;
+
+import com.nexachat.attachment.StorageService;
+import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.social.SocialSettingsService;
+import org.junit.jupiter.api.Test;
+
+import java.io.ByteArrayInputStream;
+import java.io.IOException;
+import java.util.UUID;
+import java.util.concurrent.atomic.AtomicBoolean;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** B4-T2: Deterministic StreamHandle closure in FeedController.image() and video(). */
+class FeedStreamLeakTest {
+
+    @Test
+    void closesStreamHandlesOnFeedImageAndVideoHeaderFailure() {
+        UUID userId = UUID.randomUUID();
+        FeedImageService imageService = mock(FeedImageService.class);
+        FeedController feedController = new FeedController(
+                mock(FeedService.class), imageService, mock(SocialSettingsService.class));
+
+        UUID imageId = UUID.randomUUID();
+        AtomicBoolean feedImgClosed = new AtomicBoolean(false);
+        when(imageService.open(userId, imageId)).thenReturn(new FeedImageService.ImageContent(
+                new FeedStore.ImageRow(imageId, userId, "feed/i.png", "invalid//mime", 4L, null, null, null),
+                new StorageService.StreamHandle(trackingStream(feedImgClosed), 4L)));
+        assertThatThrownBy(() -> feedController.image(new JwtPrincipal(userId), imageId))
+                .isInstanceOf(RuntimeException.class);
+        assertThat(feedImgClosed.get()).isTrue();
+
+        UUID videoId = UUID.randomUUID();
+        AtomicBoolean feedVidClosed = new AtomicBoolean(false);
+        when(imageService.openVideo(userId, videoId)).thenReturn(new FeedImageService.ImageContent(
+                new FeedStore.ImageRow(videoId, userId, "feed/v.mp4", "invalid//mime", 4L, null, null, null),
+                new StorageService.StreamHandle(trackingStream(feedVidClosed), 4L)));
+        assertThatThrownBy(() -> feedController.video(new JwtPrincipal(userId), videoId, null))
+                .isInstanceOf(RuntimeException.class);
+        assertThat(feedVidClosed.get()).isTrue();
+    }
+
+    private static ByteArrayInputStream trackingStream(AtomicBoolean closedFlag) {
+        return new ByteArrayInputStream(new byte[] { 1, 2, 3, 4 }) {
+            @Override
+            public void close() throws IOException {
+                closedFlag.set(true);
+                super.close();
+            }
+        };
+    }
+}

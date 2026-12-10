@@ -1,5 +1,6 @@
 package com.nexachat.report;
 
+import com.nexachat.auth.QuotaStore;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -86,6 +87,7 @@ public class ReportService {
     private final ConversationRepository conversationRepository;
     private final ConversationMemberRepository memberRepository;
     private final RateLimitService rateLimitService;
+    private final QuotaStore quotaStore;
     private final Clock clock;
     private final FeedReportTargets feedTargets;
     private final NotesService notes;
@@ -99,10 +101,9 @@ public class ReportService {
                          RateLimitService rateLimitService,
                          Clock clock) {
         this(reportRepository, userRepository, messageRepository, conversationRepository,
-                memberRepository, rateLimitService, clock, null, null, null);
+                memberRepository, rateLimitService, null, clock, null, null, null);
     }
 
-    @Autowired
     public ReportService(ReportRepository reportRepository,
                          UserRepository userRepository,
                          MessageRepository messageRepository,
@@ -112,12 +113,28 @@ public class ReportService {
                          Clock clock,
                          FeedReportTargets feedTargets, NotesService notes,
                          ObjectProvider<PlatformTransactionManager> transactionManagers) {
+        this(reportRepository, userRepository, messageRepository, conversationRepository,
+                memberRepository, rateLimitService, null, clock, feedTargets, notes, transactionManagers);
+    }
+
+    @Autowired
+    public ReportService(ReportRepository reportRepository,
+                         UserRepository userRepository,
+                         MessageRepository messageRepository,
+                         ConversationRepository conversationRepository,
+                         ConversationMemberRepository memberRepository,
+                         RateLimitService rateLimitService,
+                         @Autowired(required = false) QuotaStore quotaStore,
+                         Clock clock,
+                         FeedReportTargets feedTargets, NotesService notes,
+                         ObjectProvider<PlatformTransactionManager> transactionManagers) {
         this.reportRepository = reportRepository;
         this.userRepository = userRepository;
         this.messageRepository = messageRepository;
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
         this.rateLimitService = rateLimitService;
+        this.quotaStore = quotaStore;
         this.clock = clock;
         this.feedTargets = feedTargets;
         this.notes = notes;
@@ -130,8 +147,9 @@ public class ReportService {
      * dedupe re-read on a concurrent duplicate.
      */
     public Result submit(UUID userId, CreateReportRequest request) {
-        RateLimitService.Consumption consumption = rateLimitService.tryConsume(
-                "report:submit:" + userId, SUBMIT_LIMIT, SUBMIT_WINDOW);
+        RateLimitService.Consumption consumption = quotaStore != null
+                ? quotaStore.tryConsume("report:submit:" + userId, SUBMIT_LIMIT, SUBMIT_WINDOW)
+                : rateLimitService.tryConsume("report:submit:" + userId, SUBMIT_LIMIT, SUBMIT_WINDOW);
         if (!consumption.allowed()) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Too many reports",
                     Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));

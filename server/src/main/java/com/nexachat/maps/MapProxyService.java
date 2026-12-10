@@ -134,14 +134,9 @@ public class MapProxyService {
     }
 
     private byte[] nominatim(String url) {
-        long waitMs = reserveNominatimSlot();
-        if (waitMs > 0) {
-            try {
-                TimeUnit.MILLISECONDS.sleep(waitMs);
-            } catch (InterruptedException ex) {
-                Thread.currentThread().interrupt();
-                throw new MapProxyException(MapProxyException.Kind.UPSTREAM, "interrupted");
-            }
+        if (!tryReserveNominatimSlot()) {
+            throw new MapProxyException(MapProxyException.Kind.RATE_LIMITED,
+                    "Nominatim rate limit reached; retry in 1 second");
         }
         Fetch response = call(url, MAX_GEO_BYTES);
         if (response.statusCode() < 200 || response.statusCode() >= 300) {
@@ -151,16 +146,17 @@ public class MapProxyService {
     }
 
     /**
-     * Hands out a strictly serialized call slot at least one second after the
-     * previously reserved one, under the monitor so concurrent requests cannot
-     * all compute the same wait and fire inside one second (Nominatim policy).
-     * Returns the milliseconds the caller must sleep before issuing.
+     * Non-blocking single-flight slot reservation for Nominatim's 1 req/sec policy:
+     * never sleeps Tomcat worker threads on contention; returns false so the controller
+     * fails fast with 429 Too Many Requests.
      */
-    private synchronized long reserveNominatimSlot() {
+    private synchronized boolean tryReserveNominatimSlot() {
         long now = clock.getAsLong();
-        long slot = Math.max(now, nextNominatimSlotMs);
-        nextNominatimSlotMs = slot + NOMINATIM_MIN_INTERVAL_MS;
-        return Math.max(0L, slot - now);
+        if (now < nextNominatimSlotMs) {
+            return false;
+        }
+        nextNominatimSlotMs = now + NOMINATIM_MIN_INTERVAL_MS;
+        return true;
     }
 
     private Fetch call(String url, int maxBytes) {

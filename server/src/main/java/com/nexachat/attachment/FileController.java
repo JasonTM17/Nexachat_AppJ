@@ -20,7 +20,7 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.HandlerMapping;
 
-import java.net.URLConnection;
+import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -125,17 +125,23 @@ public class FileController {
         }
         String storageKey = extractKey(request);
         // Member-check fires only for keys bound to a message attachment row.
-        attachmentService.assertStorageKeyReadable(storageKey, principal.userId());
+        // The production service returns the row it already loaded so serving does not
+        // pay a second identical findByStorageKey lookup. A plain Mockito mock returns
+        // null for this newly widened Optional contract in legacy controller tests; the
+        // repository fallback keeps that test seam without affecting production wiring.
+        Optional<MessageAttachment> authorized =
+                attachmentService.assertStorageKeyReadable(storageKey, principal.userId());
         // Feed images carry their own rule; other keys are unaffected.
         if (feedImageAccess != null) {
             feedImageAccess.assertStorageKeyReadable(storageKey, principal.userId());
         }
 
+        MessageAttachment attachment = authorized != null ? authorized.orElse(null) : findAttachment(storageKey);
         String rangeHeader = request.getHeader(HttpHeaders.RANGE);
         if (rangeHeader != null && !rangeHeader.isBlank()) {
-            return serveRange(storageKey, rangeHeader);
+            return serveRange(storageKey, attachment, rangeHeader);
         }
-        return serveWhole(storageKey, request.getHeader(HttpHeaders.IF_NONE_MATCH));
+        return serveWhole(storageKey, attachment, request.getHeader(HttpHeaders.IF_NONE_MATCH));
     }
 
     /**
@@ -145,16 +151,15 @@ public class FileController {
      * sniff prefix is ever read and the serving stream is handed to the
      * response unopened.
      */
-    private ResponseEntity<?> serveWhole(String storageKey, String ifNoneMatch) {
-        MessageAttachment attachment = findAttachment(storageKey);
+    private ResponseEntity<?> serveWhole(String storageKey, MessageAttachment attachment, String ifNoneMatch) {
         String etag = attachment == null ? null : etagOf(attachment);
-        if (etag != null && ifNoneMatchMatches(ifNoneMatch, etag)) {
+        if (etag != null && MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
             return notModified(etag);
         }
         StorageService.StreamHandle handle = storageService.open(storageKey);
-        try {
+        return MediaResponseHelper.respondSafely(handle, h -> {
             String contentType = storedContentType(attachment, storageKey);
-            long size = handle.sizeBytes();
+            long size = h.sizeBytes();
             ResponseEntity.BodyBuilder builder = ResponseEntity.ok()
                     .contentType(MediaType.parseMediaType(contentType))
                     .header("X-Content-Type-Options", "nosniff")
@@ -169,17 +174,8 @@ public class FileController {
                 builder.cacheControl(CacheControl.noStore().cachePrivate());
             }
             return builder.contentLength(size)
-                    .body(new SizedInputStreamResource(handle.content(), size));
-        } catch (RuntimeException exception) {
-            // The response never took ownership of the stream, so the handle
-            // must not leak when building the entity fails mid-flight.
-            try {
-                handle.close();
-            } catch (Exception suppressed) {
-                exception.addSuppressed(suppressed);
-            }
-            throw exception;
-        }
+                    .body(new SizedInputStreamResource(h.content(), size));
+        });
     }
 
     /**
@@ -210,61 +206,46 @@ public class FileController {
      * the representation for its whole lifetime.
      */
     private static String etagOf(MessageAttachment attachment) {
-        // Legacy rows without a creation timestamp still never change bytes,
-        // so the id alone identifies the representation.
-        if (attachment.getCreatedAt() == null) {
-            return "\"" + attachment.getId() + "\"";
-        }
-        return "\"" + attachment.getId() + "-" + attachment.getCreatedAt().toEpochMilli() + "\"";
+        return MediaResponseHelper.strongEtag(attachment.getId(), attachment.getCreatedAt());
     }
 
-    /**
-     * RFC 9110 {@code If-None-Match}: a comma-separated list, a {@code W/}
-     * weak prefix (compared as if strong, as GET allows), or {@code *} all
-     * count as a match for the current representation.
-     */
     private static boolean ifNoneMatchMatches(String ifNoneMatch, String etag) {
-        if (ifNoneMatch == null || ifNoneMatch.isBlank()) {
-            return false;
-        }
-        for (String candidate : ifNoneMatch.split(",")) {
-            String tag = candidate.trim();
-            if (tag.startsWith("W/")) {
-                tag = tag.substring(2).trim();
-            }
-            if ("*".equals(tag) || tag.equals(etag)) {
-                return true;
-            }
-        }
-        return false;
+        return MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag);
     }
 
     /** Persisted media type, then key extension, then octet-stream. */
     private static String storedContentType(MessageAttachment attachment, String storageKey) {
         String stored = attachment == null ? null : attachment.getMimeType();
-        if (stored != null && !stored.isBlank()) {
-            return stored;
-        }
-        String guessed = URLConnection.guessContentTypeFromName(storageKey);
-        return guessed == null ? MediaType.APPLICATION_OCTET_STREAM_VALUE : guessed;
+        return MediaResponseHelper.resolveMimeType(stored, storageKey);
     }
 
     /**
-     * Serves one byte range. The size and the sniff window come from a single
-     * bounded leading read, and the body is one exact backend range read, so
-     * the skipped bytes never cross the network.
+     * Serves one byte range. Uses persisted DB attachment size and MIME directly when
+     * present ({@code <= 1} storage range call, 0 prefix/suffix sniffs), falling back to a
+     * bounded leading sniff otherwise; wraps the returned {@link StorageService.StreamHandle}
+     * in {@link MediaResponseHelper#respondSafely} so header formatting errors never leak streams.
      */
-    private ResponseEntity<?> serveRange(String storageKey, String rangeHeader) {
-        StorageService.PrefixRead prefix = storageService.readPrefix(storageKey, SNIFF_PREFIX_LENGTH);
-        long size = prefix.sizeBytes();
+    private ResponseEntity<?> serveRange(String storageKey, MessageAttachment attachment, String rangeHeader) {
+        long size;
+        String contentType;
+        if (attachment != null
+                && attachment.getSizeBytes() > 0
+                && attachment.getMimeType() != null
+                && !attachment.getMimeType().isBlank()) {
+            size = attachment.getSizeBytes();
+            contentType = attachment.getMimeType();
+        } else {
+            StorageService.PrefixRead prefix = storageService.readPrefix(storageKey, SNIFF_PREFIX_LENGTH);
+            size = prefix.sizeBytes();
+            byte[] suffix = sniffSuffix(storageKey, size, prefix.bytes());
+            contentType = contentType(prefix.bytes(), suffix);
+        }
         ByteRanges.ByteRange range = ByteRanges.parse(rangeHeader, size);
-        byte[] suffix = sniffSuffix(storageKey, size, prefix.bytes());
-        String contentType = contentType(prefix.bytes(), suffix);
         long start = range.start();
         long end = range.end();
         long count = range.count();
         StorageService.StreamHandle handle = storageService.openRange(storageKey, start, count);
-        return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
+        return MediaResponseHelper.respondSafely(handle, h -> ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
                 .contentType(MediaType.parseMediaType(contentType))
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
@@ -274,7 +255,7 @@ public class FileController {
                 .contentLength(count)
                 // The resource carries exactly the requested bytes, so the
                 // converter writes the slice without buffering the file.
-                .body(new SizedInputStreamResource(handle.content(), count));
+                .body(new SizedInputStreamResource(h.content(), count)));
     }
 
     private byte[] sniffSuffix(String storageKey, long size, byte[] prefix) {

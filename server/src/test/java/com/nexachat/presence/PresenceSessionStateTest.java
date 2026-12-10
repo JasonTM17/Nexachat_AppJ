@@ -53,4 +53,22 @@ class PresenceSessionStateTest {
         assertFalse(state.isActiveIn(userId, null,
                 PresenceSessionState.ACTIVE_CONVERSATION_TTL_MS));
     }
+
+    @Test
+    void disconnectRemovesActiveConversationAndPruneCleansExpiredEntries() {
+        state.setOnline(userId, true);
+        state.markActiveConversation(userId, conversationId, 1_000L);
+        assertTrue(state.activeConversationCount() == 1);
+
+        state.setOnline(userId, false);
+        assertTrue(state.activeConversationCount() == 0);
+        assertFalse(state.isActiveIn(userId, conversationId,
+                PresenceSessionState.ACTIVE_CONVERSATION_TTL_MS, 2_000L));
+
+        UUID secondUser = UUID.randomUUID();
+        state.setOnline(secondUser, true);
+        state.markActiveConversation(secondUser, conversationId, 1_000L);
+        state.pruneExpiredActive(1_000L + PresenceSessionState.ACTIVE_CONVERSATION_TTL_MS + 1L);
+        assertTrue(state.activeConversationCount() == 0);
+    }
 }

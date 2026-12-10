@@ -10,6 +10,8 @@ import com.nexachat.message.CallSystemMessageWriter;
 import com.nexachat.user.User;
 import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Lazy;
@@ -20,6 +22,7 @@ import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.nio.charset.StandardCharsets;
+import java.time.Clock;
 import java.time.Duration;
 import java.util.ArrayList;
 import java.util.List;
@@ -49,10 +52,31 @@ public class CallService {
     private final UserRepository userRepository;
     private final UserBlockRepository blockRepository;
     private final ApplicationEventPublisher eventPublisher;
-    private final CallIceConfig iceConfig;
+    private final TurnCredentialsProvider turnCredentialsProvider;
     private final ReentrantReadWriteLock registryAccessLock = new ReentrantReadWriteLock(true);
     private final ThreadLocal<MutationScope> mutationScope = new ThreadLocal<>();
 
+    public CallService(CallRegistry registry,
+                       @Lazy CallRecordRepository recordRepository,
+                       ConversationRepository conversationRepository,
+                       ConversationMemberRepository memberRepository,
+                       RateLimitService rateLimitService,
+                       CallSystemMessageWriter systemMessageWriter,
+                       UserRepository userRepository,
+                       ApplicationEventPublisher eventPublisher,
+                       String iceServers,
+                       String turnUrls,
+                       String turnUsername,
+                       String turnCredential,
+                       String turnSharedSecret,
+                       UserBlockRepository blockRepository) {
+        this(registry, recordRepository, conversationRepository, memberRepository,
+                rateLimitService, systemMessageWriter, userRepository, eventPublisher,
+                iceServers, turnUrls, turnUsername, turnCredential, turnSharedSecret,
+                TurnCredentials.DEFAULT_TTL_SECONDS, Clock.systemUTC(), blockRepository);
+    }
+
+    @Autowired
     public CallService(CallRegistry registry,
                        @Lazy CallRecordRepository recordRepository,
                        ConversationRepository conversationRepository,
@@ -66,6 +90,31 @@ public class CallService {
                        @Value("${nexachat.calls.turn-username:}") String turnUsername,
                        @Value("${nexachat.calls.turn-credential:}") String turnCredential,
                        @Value("${nexachat.calls.turn-shared-secret:}") String turnSharedSecret,
+                       @Value("${nexachat.calls.ice-ttl-seconds:3600}") long iceTtlSeconds,
+                       ObjectProvider<Clock> clockProvider,
+                       UserBlockRepository blockRepository) {
+        this(registry, recordRepository, conversationRepository, memberRepository,
+                rateLimitService, systemMessageWriter, userRepository, eventPublisher,
+                iceServers, turnUrls, turnUsername, turnCredential, turnSharedSecret,
+                iceTtlSeconds, clockProvider != null ? clockProvider.getIfAvailable(Clock::systemUTC) : Clock.systemUTC(),
+                blockRepository);
+    }
+
+    public CallService(CallRegistry registry,
+                       CallRecordRepository recordRepository,
+                       ConversationRepository conversationRepository,
+                       ConversationMemberRepository memberRepository,
+                       RateLimitService rateLimitService,
+                       CallSystemMessageWriter systemMessageWriter,
+                       UserRepository userRepository,
+                       ApplicationEventPublisher eventPublisher,
+                       String iceServers,
+                       String turnUrls,
+                       String turnUsername,
+                       String turnCredential,
+                       String turnSharedSecret,
+                       long iceTtlSeconds,
+                       Clock clock,
                        UserBlockRepository blockRepository) {
         this.registry = registry;
         this.recordRepository = recordRepository;
@@ -76,19 +125,9 @@ public class CallService {
         this.userRepository = userRepository;
         this.eventPublisher = eventPublisher;
         this.blockRepository = blockRepository;
-        List<String> urls = List.of(iceServers.split(",")).stream()
-                .map(String::trim).filter(url -> !url.isEmpty()).toList();
-        if (urls.isEmpty()) {
-            throw new IllegalArgumentException("At least one ICE server URL is required");
-        }
-        List<CallIceConfig.IceServer> servers = new java.util.ArrayList<>();
-        servers.add(new CallIceConfig.IceServer(urls));
-        CallIceConfig.IceServer turnServer = TurnCredentials.turnServer(
-                turnUrls, turnUsername, turnCredential, turnSharedSecret);
-        if (turnServer != null) {
-            servers.add(turnServer);
-        }
-        this.iceConfig = new CallIceConfig(List.copyOf(servers), 3600);
+        this.turnCredentialsProvider = new TurnCredentialsProvider(
+                iceServers, turnUrls, turnUsername, turnCredential, turnSharedSecret,
+                iceTtlSeconds, clock);
     }
 
     @Transactional(noRollbackFor = CallException.class)
@@ -262,7 +301,7 @@ public class CallService {
     }
 
     public CallIceConfig iceConfig() {
-        return iceConfig;
+        return turnCredentialsProvider.currentIceConfig();
     }
 
     /**
@@ -323,7 +362,7 @@ public class CallService {
         }
         CallSignal.Sdp sdp = registry.findOffer(callId)
                 .orElseThrow(CallException::notFound);
-        return new CallOfferResponse(callId, sdp, iceConfig);
+        return new CallOfferResponse(callId, sdp, turnCredentialsProvider.currentIceConfig());
     }
 
     private CallHistoryCursor decodeCursor(String cursor) {

@@ -1,6 +1,7 @@
 package com.nexachat.feed;
 
 import com.nexachat.attachment.ByteRanges;
+import com.nexachat.attachment.MediaResponseHelper;
 import com.nexachat.attachment.SizedInputStreamResource;
 import com.nexachat.common.MultipartRequests;
 import com.nexachat.common.dto.JwtPrincipal;
@@ -190,14 +191,14 @@ public class FeedController {
     public ResponseEntity<Resource> image(@AuthenticationPrincipal JwtPrincipal principal,
                                           @PathVariable UUID imageId) {
         FeedImageService.ImageContent content = imageService.open(requireUserId(principal), imageId);
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(content.image().mimeType()))
+        return MediaResponseHelper.respondSafely(content, c -> ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(c.image().mimeType()))
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
                 .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePrivate())
-                .contentLength(content.content().sizeBytes())
+                .contentLength(c.content().sizeBytes())
                 .body(new SizedInputStreamResource(
-                        content.content().content(), content.content().sizeBytes()));
+                        c.content().content(), c.content().sizeBytes())));
     }
 
     @PostMapping("/videos")
@@ -219,25 +220,25 @@ public class FeedController {
         if (rangeHeader != null && !rangeHeader.isBlank()) {
             FeedImageService.VideoRangeContent slice =
                     imageService.openVideoRange(viewerId, videoId, rangeHeader);
-            return ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
-                    .contentType(MediaType.parseMediaType(slice.image().mimeType()))
+            return MediaResponseHelper.respondSafely(slice, s -> ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
+                    .contentType(MediaType.parseMediaType(s.image().mimeType()))
                     .header("X-Content-Type-Options", "nosniff")
                     .header(HttpHeaders.ACCEPT_RANGES, ByteRanges.BYTES_UNIT)
                     .header(HttpHeaders.CONTENT_RANGE,
-                            "bytes " + slice.start() + "-" + slice.end() + "/" + slice.totalSize())
+                            "bytes " + s.start() + "-" + s.end() + "/" + s.totalSize())
                     .cacheControl(CacheControl.noStore().cachePrivate())
-                    .contentLength(slice.count())
-                    .body(new SizedInputStreamResource(slice.content().content(), slice.count()));
+                    .contentLength(s.count())
+                    .body(new SizedInputStreamResource(s.content().content(), s.count())));
         }
         FeedImageService.ImageContent content = imageService.openVideo(viewerId, videoId);
-        return ResponseEntity.ok()
-                .contentType(MediaType.parseMediaType(content.image().mimeType()))
+        return MediaResponseHelper.respondSafely(content, c -> ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(c.image().mimeType()))
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.ACCEPT_RANGES, ByteRanges.BYTES_UNIT)
                 .cacheControl(CacheControl.noStore().cachePrivate())
-                .contentLength(content.content().sizeBytes())
+                .contentLength(c.content().sizeBytes())
                 .body(new SizedInputStreamResource(
-                        content.content().content(), content.content().sizeBytes()));
+                        c.content().content(), c.content().sizeBytes())));
     }
 
     /**

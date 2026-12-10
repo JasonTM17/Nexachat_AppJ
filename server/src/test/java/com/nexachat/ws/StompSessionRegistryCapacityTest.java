@@ -1,0 +1,79 @@
+package com.nexachat.ws;
+
+import com.nexachat.user.UserRepository;
+import org.junit.jupiter.api.Test;
+import org.springframework.messaging.Message;
+import org.springframework.messaging.simp.stomp.StompCommand;
+import org.springframework.messaging.simp.stomp.StompHeaderAccessor;
+import org.springframework.messaging.support.MessageBuilder;
+import org.springframework.web.socket.WebSocketHandler;
+import org.springframework.web.socket.WebSocketSession;
+import org.springframework.web.socket.config.annotation.WebSocketTransportRegistration;
+import org.springframework.web.socket.handler.WebSocketHandlerDecorator;
+import org.springframework.web.socket.messaging.SessionConnectedEvent;
+
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** B3-T3: WS global & per-user session caps + 128 KB outbound buffer limit. */
+class StompSessionRegistryCapacityTest {
+
+    @Test
+    void enforcesMaxSessionsPerUserAndMaxTotalSessionsAnd128KbBuffer() throws Exception {
+        UserRepository users = mock(UserRepository.class);
+        when(users.findAuthValidityById(any()))
+                .thenAnswer(inv -> Optional.of(new UserAuthValidityFixture(inv.getArgument(0)).validity()));
+        StompSessionRegistry registry = new StompSessionRegistry(users, 6, 5, 128 * 1024);
+
+        WebSocketTransportRegistration transport = new WebSocketTransportRegistration();
+        registry.configureWebSocketTransport(transport);
+
+        WebSocketHandlerDecorator decorator = (WebSocketHandlerDecorator)
+                registry.decorate(mock(WebSocketHandler.class));
+        UUID userA = UUID.randomUUID();
+        for (int i = 0; i < 5; i++) {
+            assertThat(registry.canOpenSession(userA)).isTrue();
+            bindSession(registry, decorator, userA, "a-" + i);
+        }
+        assertThat(registry.canOpenSession(userA)).isFalse();
+
+        UUID userB = UUID.randomUUID();
+        assertThat(registry.canOpenSession(userB)).isTrue();
+        bindSession(registry, decorator, userB, "b-0");
+
+        // Now 6 total sessions across users -> global cap 6 rejects new users cleanly.
+        UUID userC = UUID.randomUUID();
+        assertThat(registry.canOpenSession(userC)).isFalse();
+        registry.shutdown();
+    }
+
+    private static void bindSession(StompSessionRegistry registry,
+                                    WebSocketHandlerDecorator decorator,
+                                    UUID userId,
+                                    String sessionId) throws Exception {
+        WebSocketSession socket = mock(WebSocketSession.class);
+        when(socket.getId()).thenReturn(sessionId);
+        when(socket.isOpen()).thenReturn(true);
+        decorator.afterConnectionEstablished(socket);
+
+        StompUserPrincipal principal = new StompUserPrincipal(
+                userId, Instant.now().minusSeconds(10), Instant.now().plusSeconds(300));
+        StompHeaderAccessor accessor = StompHeaderAccessor.create(StompCommand.CONNECTED);
+        accessor.setSessionId(sessionId);
+        accessor.setUser(principal);
+        Message<byte[]> connected = MessageBuilder.createMessage(new byte[0], accessor.getMessageHeaders());
+        registry.onSessionConnected(new SessionConnectedEvent(StompSessionRegistryCapacityTest.class, connected, principal));
+    }
+
+    private record UserAuthValidityFixture(UUID id) {
+        com.nexachat.user.UserAuthValidity validity() {
+            return new com.nexachat.user.UserAuthValidity(id, null);
+        }
+    }
+}

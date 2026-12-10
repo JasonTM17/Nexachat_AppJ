@@ -1,0 +1,60 @@
+package com.nexachat.conversation;
+
+import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.conversation.dto.InboxConversationRow;
+import com.nexachat.conversation.dto.InboxEntry;
+import com.nexachat.message.MessageRepository;
+import com.nexachat.presence.PresenceService;
+import com.nexachat.user.UserBlockRepository;
+import org.junit.jupiter.api.Test;
+import org.springframework.data.domain.PageRequest;
+import org.springframework.http.ResponseEntity;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.ArrayList;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.when;
+
+/** Omitting limit defaults GET /api/v1/conversations to 50 with X-Next-Cursor while keeping array body. */
+class InboxServicePaginationTest {
+
+    @Test
+    void omittingLimitDefaultsToFiftyWithNextCursorHeader() {
+        ConversationMemberRepository members = mock(ConversationMemberRepository.class);
+        MessageRepository messages = mock(MessageRepository.class);
+        PresenceService presence = mock(PresenceService.class);
+        InboxService service = new InboxService(
+                members, messages, presence, Clock.fixed(Instant.parse("2026-12-09T00:00:00Z"), ZoneOffset.UTC));
+        ConversationInboxController controller = new ConversationInboxController(service);
+
+        UUID userId = UUID.randomUUID();
+        List<InboxConversationRow> fiftyOneRows = new ArrayList<>(51);
+        for (int i = 0; i < 51; i++) {
+            fiftyOneRows.add(new InboxConversationRow(
+                    UUID.randomUUID(), Conversation.Type.DIRECT, null, null, null,
+                    100L - i, Instant.parse("2026-12-01T00:00:00Z"), 0L,
+                    false, null, false, false, null));
+        }
+        when(members.findInboxConversationsPage(
+                eq(userId), any(), any(), any(), any(), eq(false), eq(PageRequest.of(0, 51))))
+                .thenReturn(fiftyOneRows);
+        when(members.findInboxMemberViews(any())).thenReturn(List.of());
+        when(members.countUnreadByConversation(eq(userId), any())).thenReturn(List.of());
+        when(presence.peerPresence(eq(userId), any())).thenReturn(Map.of());
+
+        ResponseEntity<List<InboxEntry>> response = controller.inbox(
+                new JwtPrincipal(userId), null, null, null, null);
+
+        assertThat(response.getBody()).hasSize(50);
+        assertThat(response.getHeaders().getFirst("X-Next-Cursor")).isNotBlank();
+    }
+}

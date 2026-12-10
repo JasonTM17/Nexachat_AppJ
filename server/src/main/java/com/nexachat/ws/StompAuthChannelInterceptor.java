@@ -295,9 +295,10 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
             if (command == StompCommand.SEND || command == StompCommand.SUBSCRIBE) {
                 if (accessor.getUser() instanceof StompUserPrincipal principal
                         && principal.issuedAt() != null) {
-                    lease = revocationFence.acquireRead(principal.userId());
-                    if (!isCurrentAndReleaseOnFailure(lease, principal.userId(), principal.issuedAt(),
-                            principal.expiresAt(), principal.accessTokenVersion())) {
+                    lease = acquireValidatedReadLease(
+                            principal.userId(), principal.issuedAt(),
+                            principal.expiresAt(), principal.accessTokenVersion(), false);
+                    if (lease == null) {
                         closeRevokedSession(accessor.getSessionId());
                         return null;
                     }
@@ -310,9 +311,10 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
             } else {
                 RevocationActor outboundActor = outboundActor(message);
                 if (outboundActor != null) {
-                    lease = revocationFence.acquireRead(outboundActor.userId());
-                    if (!isCurrentAndReleaseOnFailure(lease, outboundActor.userId(), outboundActor.issuedAt(),
-                            outboundActor.expiresAt(), outboundActor.accessTokenVersion())) {
+                    lease = acquireValidatedReadLease(
+                            outboundActor.userId(), outboundActor.issuedAt(),
+                            outboundActor.expiresAt(), outboundActor.accessTokenVersion(), true);
+                    if (lease == null) {
                         return null;
                     }
                 }
@@ -408,21 +410,71 @@ public class StompAuthChannelInterceptor implements ExecutorChannelInterceptor {
         }
     }
 
-    private boolean isCurrentAndReleaseOnFailure(StompRevocationFence.ReadLease lease,
-                                                 UUID userId,
-                                                 Instant issuedAt,
-                                                 Instant expiresAt,
-                                                 Long accessTokenVersion) {
-        try {
-            boolean current = revocationFence.isCurrent(userId, issuedAt, expiresAt, accessTokenVersion);
-            if (!current) {
-                lease.close();
-            }
-            return current;
-        } catch (RuntimeException failure) {
-            lease.close();
-            throw failure;
+    /**
+     * Validates session currency WITHOUT holding the revocation fence read-lock during
+     * database round-trips:
+     * <ul>
+     *   <li>Outbound frames read {@link AccessTokenValidityCache} first (reloading DB only on
+     *       miss, outside any fence lock).</li>
+     *   <li>Inbound SEND/SUBSCRIBE read authoritative validity outside the fence lock.</li>
+     *   <li>After acquiring the stripe read-lock, a pure in-memory check verifies expiry +
+     *       that the per-stripe write-fence epoch did not advance during the pre-lock check
+     *       (falling back to a re-read only if a concurrent revocation mutated the stripe).</li>
+     * </ul>
+     */
+    @Nullable
+    private StompRevocationFence.ReadLease acquireValidatedReadLease(
+            UUID userId,
+            Instant issuedAt,
+            Instant expiresAt,
+            Long accessTokenVersion,
+            boolean useCache) {
+        if (userId == null || issuedAt == null || expiresAt == null
+                || !Instant.now().isBefore(expiresAt)) {
+            return null;
         }
+        boolean cacheUsable = useCache && validityCache != null && !validityCache.ttl().isZero();
+        for (int attempt = 0; attempt < 2; attempt++) {
+            long epochBefore = revocationFence.stripeEpoch(userId);
+            boolean validBeforeLock = cacheUsable
+                    ? loadValidity(userId).acceptsAccessToken(issuedAt, accessTokenVersion)
+                    : revocationFence.isCurrent(userId, issuedAt, expiresAt, accessTokenVersion);
+            if (!validBeforeLock) {
+                return null;
+            }
+            StompRevocationFence.ReadLease lease = revocationFence.acquireRead(userId);
+            try {
+                if (!Instant.now().isBefore(expiresAt)) {
+                    lease.close();
+                    return null;
+                }
+                if (revocationFence.stripeEpoch(userId) == epochBefore) {
+                    if (!cacheUsable || validityCache.get(userId)
+                            .map(v -> v.acceptsAccessToken(issuedAt, accessTokenVersion))
+                            .orElse(false)) {
+                        return lease;
+                    }
+                }
+                // A concurrent revocation commit/eviction or TTL expiration landed between
+                // the outside-lock probe and acquireRead: evict and re-verify under lock
+                // on the final attempt so we stay linearizable without unbounded retries.
+                if (validityCache != null) {
+                    validityCache.evict(userId);
+                }
+                if (attempt == 1) {
+                    if (revocationFence.isCurrent(userId, issuedAt, expiresAt, accessTokenVersion)) {
+                        return lease;
+                    }
+                    lease.close();
+                    return null;
+                }
+                lease.close();
+            } catch (RuntimeException failure) {
+                lease.close();
+                throw failure;
+            }
+        }
+        return null;
     }
 
     // ------------------------------------------------------------ CONNECT authN

@@ -182,6 +182,23 @@ class RetentionFeedCleaner {
                 if (post.imageId() != null) {
                     handledImages.add(post.imageId());
                 }
+                // Canonical lock order matching AccountDeletionJdbcSupport.softDeleteFeedContent:
+                // lock/delete child public_comments (ORDER BY id FOR UPDATE) BEFORE locking/deleting
+                // parent public_posts, avoiding ON DELETE CASCADE lock-order reversals.
+                String deleteChildCommentsSql = """
+                        WITH target_comments AS (
+                            SELECT c.id
+                            FROM public_comments c
+                            JOIN public_posts p ON p.id = c.post_id
+                            WHERE c.post_id = ?
+                              AND (%s)
+                            ORDER BY c.id
+                            FOR UPDATE OF c
+                        )
+                        DELETE FROM public_comments c
+                        USING target_comments t
+                        WHERE c.id = t.id
+                        """.formatted(POST_PREDICATE);
                 String deletePostSql = """
                         WITH target AS (
                             SELECT p.ctid
@@ -197,9 +214,10 @@ class RetentionFeedCleaner {
                 Integer postRows = transactionTemplate != null
                         ? transactionTemplate.execute(status -> {
                             jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
+                            jdbcTemplate.update(deleteChildCommentsSql, post.id(), purgeCutoff, purgeCutoff);
                             return jdbcTemplate.update(deletePostSql, post.id(), purgeCutoff, purgeCutoff);
                         })
-                        : jdbcTemplate.update(deletePostSql, post.id(), purgeCutoff, purgeCutoff);
+                        : purgeCommentsAndPostDirect(deleteChildCommentsSql, deletePostSql, post.id(), purgeCutoff);
                 int deletedPostCount = postRows == null ? 0 : postRows;
                 rows += deletedPostCount;
                 if (deletedPostCount > 0 && post.imageId() != null) {
@@ -260,6 +278,12 @@ class RetentionFeedCleaner {
         }
 
         return new RetentionJobRunner.JobRunResult(rows, files, errors);
+    }
+
+    private int purgeCommentsAndPostDirect(String deleteChildCommentsSql, String deletePostSql,
+                                           UUID postId, OffsetDateTime purgeCutoff) {
+        jdbcTemplate.update(deleteChildCommentsSql, postId, purgeCutoff, purgeCutoff);
+        return jdbcTemplate.update(deletePostSql, postId, purgeCutoff, purgeCutoff);
     }
 
     private int[] sweepUnreferencedImageInTransaction(UUID imageId) {

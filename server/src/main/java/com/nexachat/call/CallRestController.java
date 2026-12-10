@@ -5,6 +5,8 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import jakarta.validation.constraints.Max;
 import jakarta.validation.constraints.Min;
+import org.springframework.http.CacheControl;
+import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.GetMapping;
@@ -27,15 +29,19 @@ public class CallRestController {
     }
 
     @GetMapping("/calls/ice-config")
-    public CallIceConfig iceConfig(@AuthenticationPrincipal JwtPrincipal principal) {
+    public ResponseEntity<CallIceConfig> iceConfig(@AuthenticationPrincipal JwtPrincipal principal) {
         requireUserId(principal);
-        return callService.iceConfig();
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .body(callService.iceConfig());
     }
 
     @GetMapping("/calls/{callId}/offer")
-    public CallOfferResponse offer(@AuthenticationPrincipal JwtPrincipal principal,
-                                   @PathVariable("callId") UUID callId) {
-        return callService.getOffer(requireUserId(principal), callId);
+    public ResponseEntity<CallOfferResponse> offer(@AuthenticationPrincipal JwtPrincipal principal,
+                                                   @PathVariable("callId") UUID callId) {
+        return ResponseEntity.ok()
+                .cacheControl(CacheControl.noStore().cachePrivate())
+                .body(callService.getOffer(requireUserId(principal), callId));
     }
 
     @GetMapping("/conversations/{id}/calls")

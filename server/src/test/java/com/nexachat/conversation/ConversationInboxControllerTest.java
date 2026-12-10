@@ -43,17 +43,17 @@ class ConversationInboxControllerTest {
     }
 
     @Test
-    void noPaginationParamsKeepExistingListBodyAndNoCursorHeader() {
+    void noPaginationParamsUseBoundedDefaultPageWithLegacyArrayBody() {
         List<InboxEntry> body = entries();
-        when(inboxService.listInbox(userId, null)).thenReturn(body);
+        when(inboxService.listInbox(userId, null, null, null))
+                .thenReturn(new InboxService.InboxPage(body, null));
 
         ResponseEntity<List<InboxEntry>> response = controller.inbox(
                 new JwtPrincipal(userId), null, null, null);
 
         assertThat(response.getBody()).isSameAs(body);
         assertThat(response.getHeaders().getFirst("X-Next-Cursor")).isNull();
-        verify(inboxService).listInbox(userId, null);
-        verify(inboxService, never()).listInbox(userId, null, null, null);
+        verify(inboxService).listInbox(userId, null, null, null);
     }
 
     @Test
@@ -73,13 +73,14 @@ class ConversationInboxControllerTest {
     @Test
     void archivedFilterIsForwardedWhenNoPagingParamsArePresent() {
         List<InboxEntry> body = entries();
-        when(inboxService.listInbox(userId, true)).thenReturn(body);
+        when(inboxService.listInbox(userId, null, null, true))
+                .thenReturn(new InboxService.InboxPage(body, null));
 
         ResponseEntity<List<InboxEntry>> response = controller.inbox(
                 new JwtPrincipal(userId), null, null, true);
 
         assertThat(response.getBody()).isSameAs(body);
-        verify(inboxService).listInbox(userId, true);
+        verify(inboxService).listInbox(userId, null, null, true);
     }
 
     @Test
@@ -100,14 +101,15 @@ class ConversationInboxControllerTest {
     void labelWithoutPaginationKeepsListShapeAndArchiveFilter() {
         UUID label = UUID.randomUUID();
         List<InboxEntry> body = entries();
-        when(inboxService.listInbox(userId, true, label)).thenReturn(body);
+        when(inboxService.listInbox(userId, null, null, true, label))
+                .thenReturn(new InboxService.InboxPage(body, null));
 
         ResponseEntity<List<InboxEntry>> response = controller.inbox(
                 new JwtPrincipal(userId), null, null, true, label);
 
         assertThat(response.getBody()).isSameAs(body);
         assertThat(response.getHeaders()).doesNotContainKey("X-Next-Cursor");
-        verify(inboxService).listInbox(userId, true, label);
+        verify(inboxService).listInbox(userId, null, null, true, label);
     }
 
     @Test

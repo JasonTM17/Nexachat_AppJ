@@ -67,6 +67,22 @@ nexachat:
   # after boot; two at a time keeps a burst under the 512 MB limit.
   uploads:
     max-concurrent: 2
+  # hardening-p3: WebSocket caps & executor bounds + maps cache bound for 512 MB Render Free
+  ws:
+    max-total-sessions: 150
+    max-sessions-per-user: 5
+    send-buffer-size-bytes: 131072
+    inbound-core-pool-size: 2
+    inbound-max-pool-size: 4
+    inbound-queue-capacity: 256
+    outbound-core-pool-size: 2
+    outbound-max-pool-size: 4
+    outbound-queue-capacity: 256
+  maps:
+    max-cache-bytes: 16777216
+  sync:
+    max-watermarks: ${NEXACHAT_SYNC_MAX_WATERMARKS:50}
+    deduplicate-watermarks: ${NEXACHAT_SYNC_DEDUPLICATE_WATERMARKS:true}
   swagger:
     enabled: false
 

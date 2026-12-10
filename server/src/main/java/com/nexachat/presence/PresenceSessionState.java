@@ -19,6 +19,7 @@ public class PresenceSessionState {
 
     /** Default freshness window for an active-conversation report. */
     public static final long ACTIVE_CONVERSATION_TTL_MS = 90_000;
+    static final int MAX_ACTIVE_CONVERSATIONS = 10_000;
 
     private final Set<UUID> onlineUsers = ConcurrentHashMap.newKeySet();
     private final Map<UUID, ActiveConversation> activeConversations =
@@ -29,20 +30,46 @@ public class PresenceSessionState {
     }
 
     void setOnline(UUID userId, boolean online) {
+        if (userId == null) {
+            return;
+        }
         if (online) {
             onlineUsers.add(userId);
         } else {
             onlineUsers.remove(userId);
+            activeConversations.remove(userId);
         }
     }
 
     /** Records (or refreshes) the conversation the member is currently viewing. */
     public void markActiveConversation(UUID userId, UUID conversationId) {
+        markActiveConversation(userId, conversationId, System.currentTimeMillis());
+    }
+
+    void markActiveConversation(UUID userId, UUID conversationId, long nowMillis) {
         if (userId == null || conversationId == null) {
             return;
         }
+        if (activeConversations.size() >= MAX_ACTIVE_CONVERSATIONS
+                && !activeConversations.containsKey(userId)) {
+            pruneExpiredActive(nowMillis);
+            if (activeConversations.size() >= MAX_ACTIVE_CONVERSATIONS) {
+                return;
+            }
+        }
         activeConversations.put(userId,
-                new ActiveConversation(conversationId, System.currentTimeMillis()));
+                new ActiveConversation(conversationId, nowMillis));
+    }
+
+    /** Drops stale entries whose TTL has passed or whose owner is offline. */
+    public void pruneExpiredActive(long nowMillis) {
+        activeConversations.entrySet().removeIf(entry ->
+                !onlineUsers.contains(entry.getKey())
+                        || nowMillis - entry.getValue().reportedAtMillis() > ACTIVE_CONVERSATION_TTL_MS);
+    }
+
+    int activeConversationCount() {
+        return activeConversations.size();
     }
 
     /** Clears the viewing record, e.g. when the member leaves the chat screen. */

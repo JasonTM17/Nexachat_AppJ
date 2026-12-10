@@ -148,6 +148,11 @@ services:
       NEXACHAT_STREAKS_ZONE: ${NEXACHAT_STREAKS_ZONE:-UTC}
       NEXACHAT_STREAKS_REMINDER_HOUR: ${NEXACHAT_STREAKS_REMINDER_HOUR:-20}
       NEXACHAT_STREAKS_REMINDER_MIN_COUNT: ${NEXACHAT_STREAKS_REMINDER_MIN_COUNT:-3}
+      # WebRTC TURN relay credentials (optional)
+      TURN_URL: ${TURN_URL:-}
+      TURN_USERNAME: ${TURN_USERNAME:-}
+      TURN_CREDENTIAL: ${TURN_CREDENTIAL:-}
+      TURN_SECRET: ${TURN_SECRET:-}
     extra_hosts:
       - "host.docker.internal:host-gateway"
     ports:

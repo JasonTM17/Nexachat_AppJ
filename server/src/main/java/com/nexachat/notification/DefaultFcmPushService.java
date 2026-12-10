@@ -3,8 +3,6 @@ package com.nexachat.notification;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.stereotype.Service;
-import org.springframework.transaction.annotation.Transactional;
-
 import java.nio.charset.StandardCharsets;
 import java.util.ArrayList;
 import java.util.HashMap;
@@ -58,7 +56,6 @@ public class DefaultFcmPushService implements FcmPushService {
     }
 
     @Override
-    @Transactional
     public void sendNewMessageNotification(UUID recipientId, UUID conversationId, UUID messageId,
                                           long seq, String senderName, boolean mentioned) {
         if (recipientId == null) {
@@ -73,7 +70,6 @@ public class DefaultFcmPushService implements FcmPushService {
     }
 
     @Override
-    @Transactional
     public void sendNewMessageNotification(List<UserDeviceToken> tokens, UUID conversationId,
                                           UUID messageId, long seq, String senderName,
                                           boolean mentioned) {
@@ -96,7 +92,6 @@ public class DefaultFcmPushService implements FcmPushService {
     }
 
     @Override
-    @Transactional
     public void sendNewMessageNotification(
             UUID recipientId,
             List<UserDeviceToken> tokens,
@@ -126,7 +121,6 @@ public class DefaultFcmPushService implements FcmPushService {
     }
 
     @Override
-    @Transactional
     public void sendCallInviteNotification(UUID recipientId, UUID callId, UUID conversationId,
                                           UUID callerId, String callerName, String callType, long timestamp) {
         List<UserDeviceToken> tokens = tokenRepository.findByUserId(recipientId);

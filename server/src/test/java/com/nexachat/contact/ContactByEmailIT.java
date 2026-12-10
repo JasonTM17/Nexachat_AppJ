@@ -200,7 +200,7 @@ class ContactByEmailIT {
 
     @Test
     @Order(4)
-    void unknownEmail_addContact_matchesUnknownPhoneEnvelope() throws Exception {
+    void unknownEmail_addContact_usesEmailSpecificNotFoundMessage() throws Exception {
         String unknownEmail = "ghost-" + UUID.randomUUID() + "@example.com";
         MvcResult byEmail = mockMvc.perform(post("/api/v1/contacts")
                         .header("Authorization", "Bearer " + alice.accessToken())
@@ -219,7 +219,12 @@ class ContactByEmailIT {
 
         JsonNode emailError = objectMapper.readTree(byEmail.getResponse().getContentAsString());
         JsonNode phoneError = objectMapper.readTree(byPhone.getResponse().getContentAsString());
-        assertThat(emailError).isEqualTo(phoneError);
+        assertThat(emailError.path("error").path("code").asText()).isEqualTo("USER_NOT_FOUND");
+        assertThat(emailError.path("error").path("message").asText())
+                .isEqualTo("No user registered with that email address");
+        assertThat(emailError.path("error").path("details")).isEqualTo(phoneError.path("error").path("details"));
+        assertThat(phoneError.path("error").path("message").asText())
+                .isEqualTo("No user registered with that phone number");
     }
 
     @Test

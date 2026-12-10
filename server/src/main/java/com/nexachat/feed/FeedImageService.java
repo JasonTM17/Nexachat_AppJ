@@ -207,6 +207,11 @@ public class FeedImageService {
             }
             return StorageTransactionCleanup.bind(storageService, stored.storageKey(),
                     bindTransaction(), () -> {
+                        store.lockUnboundImageQuota(ownerId);
+                        if (store.countUnboundImages(ownerId) >= MAX_UNBOUND_IMAGES) {
+                            throw ApiException.of(ApiErrorCode.RATE_LIMITED,
+                                    "Too many unattached feed images; bind or let them expire first");
+                        }
                         UUID imageId = UUID.randomUUID();
                         store.insertImage(imageId, ownerId, stored.storageKey(), stored.mimeType(),
                                 stored.sizeBytes(), width, height, videoDuration, clock.instant());

@@ -633,7 +633,13 @@ public class GroupService {
                 if (!storageService.exists(stored.storageKey())) {
                     throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
                 }
-                conversation.changeAvatarUrl(storageService.resolveUrl(stored.storageKey()));
+                String previousKey = AvatarUrlPolicy.storageKeyFromUrl(conversation.getAvatarUrl());
+                String nextKey = stored.storageKey();
+                conversation.changeAvatarUrl(storageService.resolveUrl(nextKey));
+                if (AvatarUrlPolicy.isServerGeneratedAvatarStorageKey(previousKey)
+                        && !previousKey.equals(nextKey)) {
+                    StorageTransactionCleanup.deleteAfterCommit(storageService, previousKey);
+                }
                 publishUpdate(conversation, "UPDATED", List.of());
                 log.info("Group {} avatar set by {}", conversationId, callerId);
                 return new AvatarResponse(conversation.getAvatarUrl());
