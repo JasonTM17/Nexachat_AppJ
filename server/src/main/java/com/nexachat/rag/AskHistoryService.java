@@ -7,6 +7,8 @@ import com.nexachat.conversation.Conversation;
 import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.summary.SummaryConsentRepository;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Isolation;
@@ -38,11 +40,21 @@ public class AskHistoryService {
     private final RagRetrievalService retrieval;
     private final RateLimitService validationLimit;
     private final Clock clock;
+    private final HardeningP5Properties p5Properties;
 
     public AskHistoryService(AskHistoryReceiptCodec codec, ConversationRepository conversations,
                              ConversationMemberRepository members, SummaryConsentRepository consent,
                              RagQuestionCache questionCache, RagRetrievalService retrieval,
                              RateLimitService validationLimit, Clock clock) {
+        this(codec, conversations, members, consent, questionCache, retrieval, validationLimit, clock, null);
+    }
+
+    @Autowired
+    public AskHistoryService(AskHistoryReceiptCodec codec, ConversationRepository conversations,
+                             ConversationMemberRepository members, SummaryConsentRepository consent,
+                             RagQuestionCache questionCache, RagRetrievalService retrieval,
+                             RateLimitService validationLimit, Clock clock,
+                             ObjectProvider<HardeningP5Properties> p5Properties) {
         this.codec = codec;
         this.conversations = conversations;
         this.members = members;
@@ -51,6 +63,9 @@ public class AskHistoryService {
         this.retrieval = retrieval;
         this.validationLimit = validationLimit;
         this.clock = clock;
+        this.p5Properties = p5Properties != null
+                ? p5Properties.getIfAvailable(HardeningP5Properties::new)
+                : new HardeningP5Properties();
     }
 
     @Transactional
@@ -153,7 +168,15 @@ public class AskHistoryService {
     }
 
     private boolean eligible(AskHistoryReceiptCodec.Scope scope, AskHistoryReceiptCodec.Receipt receipt) {
-        return scope.equals(receipt.scope())
+        AskHistoryReceiptCodec.Scope receiptScope = receipt.scope();
+        boolean scopeMatch = p5Properties.isReceiptWatermark()
+                ? scope.userId().equals(receiptScope.userId())
+                    && scope.conversationId().equals(receiptScope.conversationId())
+                    && scope.admittedFrom().equals(receiptScope.admittedFrom())
+                    && scope.consent().equals(receiptScope.consent())
+                    && scope.context().sameEpoch(receiptScope.context())
+                : scope.equals(receiptScope);
+        return scopeMatch
                 && clock.instant().isBefore(receipt.expiresAt())
                 && receipt.speakers().stream()
                         .allMatch(speaker -> retrieval.speakerUnchanged(scope.conversationId(), speaker));

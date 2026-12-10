@@ -1,8 +1,12 @@
 package com.nexachat.user;
 
+import com.nexachat.rag.VectorCache;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Component;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Collections;
 import java.util.List;
@@ -13,9 +17,18 @@ import java.util.UUID;
 class AccountDeletionJdbcSupport {
 
     private final ObjectProvider<JdbcTemplate> jdbcTemplateProvider;
+    private final ObjectProvider<VectorCache> vectorCacheProvider;
 
     AccountDeletionJdbcSupport(ObjectProvider<JdbcTemplate> jdbcTemplateProvider) {
+        this(jdbcTemplateProvider, null);
+    }
+
+    @Autowired
+    public AccountDeletionJdbcSupport(
+            ObjectProvider<JdbcTemplate> jdbcTemplateProvider,
+            ObjectProvider<VectorCache> vectorCacheProvider) {
         this.jdbcTemplateProvider = jdbcTemplateProvider;
+        this.vectorCacheProvider = vectorCacheProvider;
     }
 
     private JdbcTemplate jdbc() {
@@ -44,21 +57,49 @@ class AccountDeletionJdbcSupport {
         if (jdbcTemplate == null) {
             return;
         }
-        // The opt-out DELETE fires the V47 ai-context trigger per row, which
-        // locks each affected conversations row in scan order. Pre-locking
-        // the distinct set in id order keeps every transaction's parent-lock
-        // order conversations-first, so two concurrent deletions sharing
-        // opted-out conversations cannot invert each other.
-        jdbcTemplate.queryForList("""
+        // Pre-lock every conversation touched by opt-outs, memberships, or sent
+        // messages in canonical id order before deleting child rows or updating
+        // users.deleted_at, so concurrent deletions or message writes never invert
+        // lock order with leaveAllGroups() or user_deleted_ai_context_changed.
+        List<UUID> affectedConversationIds = jdbcTemplate.queryForList("""
                 SELECT conv.id FROM conversations conv
                 WHERE conv.id IN (
-                    SELECT DISTINCT conversation_id FROM conversation_ai_opt_outs WHERE user_id = ?
+                    SELECT conversation_id FROM conversation_ai_opt_outs WHERE user_id = ?
+                    UNION
+                    SELECT conversation_id FROM conversation_members WHERE user_id = ?
+                    UNION
+                    SELECT conversation_id FROM messages WHERE sender_id = ?
                 )
                 ORDER BY conv.id FOR UPDATE
-                """, UUID.class, userId);
+                """, UUID.class, userId, userId, userId);
         jdbcTemplate.update("DELETE FROM conversation_ai_opt_outs WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM summary_request_limits WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM rag_ask_request_limits WHERE user_id = ?", userId);
+        VectorCache vectorCache = vectorCacheProvider != null ? vectorCacheProvider.getIfAvailable() : null;
+        List<UUID> deletedMessageIds = vectorCache == null ? List.of() : jdbcTemplate.queryForList("""
+                SELECT DISTINCT m.id
+                FROM messages m
+                JOIN message_embeddings e ON e.message_id = m.id
+                WHERE m.sender_id = ?
+                """, UUID.class, userId);
+        jdbcTemplate.update("""
+                DELETE FROM message_embeddings
+                WHERE message_id IN (
+                    SELECT id FROM messages WHERE sender_id = ?
+                )
+                """, userId);
+        if (vectorCache != null && !deletedMessageIds.isEmpty()) {
+            List<UUID> copy = List.copyOf(deletedMessageIds);
+            vectorCache.removeMessageIds(copy);
+            if (TransactionSynchronizationManager.isSynchronizationActive()) {
+                TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                    @Override
+                    public void afterCommit() {
+                        vectorCache.removeMessageIds(copy);
+                    }
+                });
+            }
+        }
         jdbcTemplate.update("""
                 DELETE FROM message_summaries
                 WHERE conversation_id IN (
@@ -71,6 +112,14 @@ class AccountDeletionJdbcSupport {
                     SELECT conversation_id FROM conversation_members WHERE user_id = ?
                 )
                 """, userId);
+        if (!affectedConversationIds.isEmpty()) {
+            String placeholders = String.join(", ", Collections.nCopies(affectedConversationIds.size(), "?"));
+            jdbcTemplate.update("""
+                    UPDATE conversations
+                    SET ai_context_version = ai_context_version + 1,
+                        ai_context_seq = ai_context_seq + 1
+                    WHERE id IN (""" + placeholders + ")", affectedConversationIds.toArray());
+        }
     }
 
     void deleteGroupJoinRequests(UUID userId) {

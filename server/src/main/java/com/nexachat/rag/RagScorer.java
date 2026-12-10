@@ -93,7 +93,7 @@ public final class RagScorer {
         }
         List<ScoredMessage> positiveVector = new ArrayList<>(vector.size());
         for (ScoredMessage scored : vector) {
-            if (scored.score() > 0.0) {
+            if (scored.score() > 0.05) {
                 positiveVector.add(scored);
                 byId.putIfAbsent(scored.message().id(), scored);
             }

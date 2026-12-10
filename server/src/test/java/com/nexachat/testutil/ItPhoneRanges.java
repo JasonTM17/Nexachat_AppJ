@@ -69,6 +69,7 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.rag.RagCitationHashIT", "+84891"),
             Map.entry("com.nexachat.rag.RagContextRaceIT", "+84711"),
             Map.entry("com.nexachat.rag.RagSourceVisibilityIT", "+84719"),
+            Map.entry("com.nexachat.rag.RagHybridFtsIT", "+84722"),
             Map.entry("com.nexachat.summary.SummaryResponseBoundaryApiIT", "+84712"),
             Map.entry("com.nexachat.attachment.AvatarOrphanSweepIT", "+84865"),
             Map.entry("com.nexachat.retention.RetentionJobsIT", "+84866"),

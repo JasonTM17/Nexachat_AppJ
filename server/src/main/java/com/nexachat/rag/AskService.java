@@ -14,8 +14,10 @@ import com.nexachat.summary.engine.CueDetector;
 import com.nexachat.summary.engine.LanguageDetector;
 import com.nexachat.summary.engine.SummaryMessage;
 import com.nexachat.summary.engine.SummaryWindow;
+import com.nexachat.summary.llm.HardeningP6Properties;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -24,6 +26,7 @@ import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
 import java.util.List;
+import java.util.Locale;
 import java.util.Map;
 import java.util.Optional;
 import java.util.UUID;
@@ -64,6 +67,8 @@ public class AskService {
     private final ConversationAiOptOuts aiOptOuts;
     private final Clock clock;
     private final AskHistoryService historyService;
+    private final HardeningP5Properties p5Properties;
+    private final HardeningP6Properties p6Properties;
     /** One cold-cache computation per identical ask and visibility snapshot. */
     private final ConcurrentHashMap<AskKey, CompletableFuture<AskResponse>> inFlight =
             new ConcurrentHashMap<>();
@@ -99,7 +104,26 @@ public class AskService {
             ConversationAiOptOuts aiOptOuts,
             Clock clock) {
         this(rateLimiter, conversationRepository, memberRepository, consentRepository, embeddingService,
-                retrievalService, questionCache, llmAnswerService, properties, stats, aiOptOuts, clock, null);
+                retrievalService, questionCache, llmAnswerService, properties, stats, aiOptOuts, clock, null, null);
+    }
+
+    public AskService(
+            AskRateLimiter rateLimiter,
+            ConversationRepository conversationRepository,
+            ConversationMemberRepository memberRepository,
+            SummaryConsentRepository consentRepository,
+            RagEmbeddingService embeddingService,
+            RagRetrievalService retrievalService,
+            RagQuestionCache questionCache,
+            RagLlmAnswerService llmAnswerService,
+            RagProperties properties,
+            RagStats stats,
+            ConversationAiOptOuts aiOptOuts,
+            Clock clock,
+            AskHistoryService historyService) {
+        this(rateLimiter, conversationRepository, memberRepository, consentRepository, embeddingService,
+                retrievalService, questionCache, llmAnswerService, properties, stats, aiOptOuts, clock,
+                historyService, null);
     }
 
     @Autowired
@@ -116,7 +140,9 @@ public class AskService {
             RagStats stats,
             ConversationAiOptOuts aiOptOuts,
             Clock clock,
-            AskHistoryService historyService) {
+            AskHistoryService historyService,
+            ObjectProvider<HardeningP5Properties> p5Properties,
+            ObjectProvider<HardeningP6Properties> p6Properties) {
         this.rateLimiter = rateLimiter;
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
@@ -130,6 +156,32 @@ public class AskService {
         this.aiOptOuts = aiOptOuts;
         this.clock = clock;
         this.historyService = historyService;
+        this.p5Properties = p5Properties != null
+                ? p5Properties.getIfAvailable(HardeningP5Properties::new)
+                : new HardeningP5Properties();
+        this.p6Properties = p6Properties != null
+                ? p6Properties.getIfAvailable(HardeningP6Properties::new)
+                : new HardeningP6Properties();
+    }
+
+    public AskService(
+            AskRateLimiter rateLimiter,
+            ConversationRepository conversationRepository,
+            ConversationMemberRepository memberRepository,
+            SummaryConsentRepository consentRepository,
+            RagEmbeddingService embeddingService,
+            RagRetrievalService retrievalService,
+            RagQuestionCache questionCache,
+            RagLlmAnswerService llmAnswerService,
+            RagProperties properties,
+            RagStats stats,
+            ConversationAiOptOuts aiOptOuts,
+            Clock clock,
+            AskHistoryService historyService,
+            ObjectProvider<HardeningP5Properties> p5Properties) {
+        this(rateLimiter, conversationRepository, memberRepository, consentRepository, embeddingService,
+                retrievalService, questionCache, llmAnswerService, properties, stats, aiOptOuts, clock,
+                historyService, p5Properties, null);
     }
 
     public AskResponse ask(UUID conversationId, UUID userId, AskRequest request) {
@@ -152,6 +204,10 @@ public class AskService {
     }
 
     AskExecution askForResponse(UUID conversationId, UUID userId, AskRequest request) {
+        return askForResponse(conversationId, userId, request, null);
+    }
+
+    AskExecution askForResponse(UUID conversationId, UUID userId, AskRequest request, Locale localeHint) {
         AskDeadline deadline = AskDeadline.start(properties.getAsk().getDeadlineMs());
         stats.recordRequest();
         rateLimiter.consume(userId);
@@ -159,7 +215,9 @@ public class AskService {
             throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
         }
         Instant admittedFrom = memberRepository.findJoinedAt(conversationId, userId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Conversation membership required"));
+                .orElseThrow(() -> p6Properties.isNormalizeNotMemberOracle()
+                        ? ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found")
+                        : ApiException.of(ApiErrorCode.NOT_MEMBER, "Conversation membership required"));
         RagQuestionCache.ContextSnapshot context = questionCache.contextSnapshot(conversationId);
         boolean e2ee = conversationRepository.findById(conversationId)
                 .map(Conversation::isE2eeEnabled).orElse(false);
@@ -192,7 +250,7 @@ public class AskService {
                     conversationId, context);
         }
         SummaryLanguage language = request.language() == null || request.language() == SummaryLanguage.AUTO
-                ? detectQuestionLanguage(question)
+                ? detectQuestionLanguage(question, localeHint)
                 : request.language();
         AskExecution execution = computeForSnapshot(receivedQuestion, question, language, contextOmitted,
                 scope, history, deadline);
@@ -316,7 +374,8 @@ public class AskService {
             CompletableFuture<AskResponse> pending,
             boolean contextOmitted,
             AskDeadline deadline) {
-        long waitMs = properties.getAsk().getSingleFlightWaitMs();
+        long followerCapMs = Math.max(1L, p6Properties.getSingleFlightFollowerWaitMs());
+        long waitMs = Math.min(properties.getAsk().getSingleFlightWaitMs(), followerCapMs);
         if (deadline != null) {
             waitMs = Math.min(waitMs, Math.max(0, deadline.remainingMs()));
         }
@@ -391,8 +450,11 @@ public class AskService {
         // Profile renames are outside the message revision. Skip answer replay and storage for named lookups.
         boolean sharedCacheVisible = history.isEmpty() && speaker == null
                 && !retrievalService.hasContentBeforeAdmission(conversationId, admittedFrom);
+        String retrievalQuestion = p5Properties.isCoverageGate() && speaker == null && !history.isEmpty()
+                ? RagQueryRewriter.rewrite(question, history.turns(), language)
+                : question;
         RagEmbeddingService.EmbeddingOutcome questionEmbedding = speaker == null
-                ? embeddingService.embedQuestion(userId, question, consented, deadline) : null;
+                ? embeddingService.embedQuestion(userId, retrievalQuestion, consented, deadline) : null;
         RagEmbeddingService.EmbeddingOutcome cacheEmbedding = sharedCacheVisible ? questionEmbedding : null;
         boolean closedRelation = RagRelationLookup.parse(question, language) != null;
         boolean requiresAnswerEvidence = closedRelation || speaker != null || !isBroadAggregationQuestion(question);
@@ -427,7 +489,7 @@ public class AskService {
         boolean lookupLike = closedRelation || speaker != null || isLookupLike(question);
         check(deadline);
         RetrievalResult retrieval = speaker == null ? retrievalService.retrieve(
-                conversationId, userId, question, language, consented, admittedFrom,
+                conversationId, userId, retrievalQuestion, language, consented, admittedFrom,
                 requiresAnswerEvidence, deadline) : retrievalService.retrieveForSpeaker(
                 conversationId, userId, question, language, consented, speaker, deadline);
         boolean evidenceOmitted = contextOmitted && retrieval.optedOutEvidenceOverlap();
@@ -840,7 +902,11 @@ public class AskService {
                 "^(summarize|summary|recap|catch me up|tom tat|tong hop|tong quan)(\\s|$).*")
                 || withoutPoliteness.matches("^list (the )?(action items|tasks|decisions)(\\s|$).*")
                 || withoutPoliteness.matches("^(liet ke|cac quyet dinh|nhung quyet dinh)(\\s|$).*")
-                || withoutPoliteness.matches("^(what did we decide|what was decided)(\\s|$).*");
+                || withoutPoliteness.matches("^(what did we decide|what was decided)(\\s|$).*")
+                || (p5Properties.isCoverageGate() && (withoutPoliteness.matches(
+                        "^(when is this happening|who is involved|what is the next step|what are the next steps)(\\s|$).*")
+                        || withoutPoliteness.matches(
+                        "^(chung ta da quyet dinh gi|viec nay dien ra khi nao|ai dang tham gia|buoc tiep theo la gi|nhung buoc tiep theo la gi)(\\s|$).*")));
         if (explicitAggregation) {
             return true;
         }
@@ -864,9 +930,10 @@ public class AskService {
                 || RagQuestionTerms.hasVietnamesePlaceOrTimeCue(question);
     }
 
-    private SummaryLanguage detectQuestionLanguage(String question) {
+    private SummaryLanguage detectQuestionLanguage(String question, Locale localeHint) {
         com.nexachat.summary.engine.SummaryLanguage detected = LanguageDetector.detect(
-                new SummaryWindow(List.of(new SummaryMessage("question", 0, "user", "", question))));
+                new SummaryWindow(List.of(new SummaryMessage("question", 0, "user", "", question))),
+                localeHint);
         return SummaryLanguage.valueOf(detected.name());
     }
 

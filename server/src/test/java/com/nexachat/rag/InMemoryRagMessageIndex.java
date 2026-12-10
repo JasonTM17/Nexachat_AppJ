@@ -178,15 +178,28 @@ public class InMemoryRagMessageIndex implements RagMessageIndex {
 
     @Override
     public List<RagMessage> findUnindexed(String model, int limit) {
+        return findUnindexedNext(model, null, null, limit);
+    }
+
+    @Override
+    public List<RagMessage> findUnindexedNext(
+            String model, Instant cursorCreatedAt, UUID cursorId, int limit) {
         Map<UUID, float[]> modelVectors = vectors.getOrDefault(model, Map.of());
         List<RagMessage> missing = new ArrayList<>();
         for (RagMessage message : messages) {
             if (!modelVectors.containsKey(message.id())
                     && !optedOutMessages.contains(message.id())) {
+                if (cursorCreatedAt != null && cursorId != null) {
+                    int timeCmp = message.createdAt().compareTo(cursorCreatedAt);
+                    if (timeCmp > 0 || (timeCmp == 0 && message.id().compareTo(cursorId) >= 0)) {
+                        continue;
+                    }
+                }
                 missing.add(message);
             }
         }
-        missing.sort(Comparator.comparingLong(RagMessage::seq).reversed());
+        missing.sort(Comparator.comparing(RagMessage::createdAt, Comparator.reverseOrder())
+                .thenComparing(RagMessage::id, Comparator.reverseOrder()));
         return List.copyOf(missing.subList(0, Math.min(limit, missing.size())));
     }
 

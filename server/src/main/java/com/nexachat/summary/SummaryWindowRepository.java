@@ -28,6 +28,7 @@ public class SummaryWindowRepository {
             FROM messages m
             JOIN users u ON u.id = m.sender_id
             WHERE m.conversation_id = ?
+              AND u.deleted_at IS NULL
               AND m.type = 'TEXT'
               AND NOT m.peer_suppressed
               AND m.deleted_at IS NULL

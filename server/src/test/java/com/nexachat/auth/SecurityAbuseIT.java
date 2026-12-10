@@ -145,9 +145,11 @@ class SecurityAbuseIT extends SecurityITBase {
                         + "/pins/" + conversation.messageId())
                 .header("Authorization", "Bearer " + conversation.carol().accessToken())));
 
-        expectForbidden(postJson("/api/v1/conversations/" + conversation.id() + "/ask",
+        postJson("/api/v1/conversations/" + conversation.id() + "/ask",
                 Map.of("question", "what was said?", "language", "AUTO"),
-                conversation.carol().accessToken()));
+                conversation.carol().accessToken())
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CONVERSATION_NOT_FOUND"));
     }
 
     @Test

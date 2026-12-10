@@ -6,6 +6,9 @@ import com.nexachat.conversation.Conversation;
 import com.nexachat.conversation.ConversationMember;
 import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.summary.llm.HardeningP6Properties;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -25,6 +28,7 @@ public class SummaryWindowService {
     private final SummaryConsentRepository consentRepository;
     private final SummaryWindowRepository windowRepository;
     private final Clock clock;
+    private final HardeningP6Properties p6Properties;
 
     public SummaryWindowService(
             ConversationRepository conversationRepository,
@@ -32,11 +36,37 @@ public class SummaryWindowService {
             SummaryConsentRepository consentRepository,
             SummaryWindowRepository windowRepository,
             Clock clock) {
+        this(conversationRepository, memberRepository, consentRepository, windowRepository, clock,
+                new HardeningP6Properties());
+    }
+
+    @Autowired
+    public SummaryWindowService(
+            ConversationRepository conversationRepository,
+            ConversationMemberRepository memberRepository,
+            SummaryConsentRepository consentRepository,
+            SummaryWindowRepository windowRepository,
+            Clock clock,
+            ObjectProvider<HardeningP6Properties> p6PropertiesProvider) {
+        this(conversationRepository, memberRepository, consentRepository, windowRepository, clock,
+                p6PropertiesProvider != null
+                        ? p6PropertiesProvider.getIfAvailable(HardeningP6Properties::new)
+                        : new HardeningP6Properties());
+    }
+
+    public SummaryWindowService(
+            ConversationRepository conversationRepository,
+            ConversationMemberRepository memberRepository,
+            SummaryConsentRepository consentRepository,
+            SummaryWindowRepository windowRepository,
+            Clock clock,
+            HardeningP6Properties p6Properties) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
         this.consentRepository = consentRepository;
         this.windowRepository = windowRepository;
         this.clock = clock;
+        this.p6Properties = p6Properties == null ? new HardeningP6Properties() : p6Properties;
     }
 
     @Transactional(readOnly = true)
@@ -45,7 +75,9 @@ public class SummaryWindowService {
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND,
                         "Conversation not found"));
         ConversationMember member = memberRepository.findByConversation_IdAndUser_Id(conversationId, userId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.NOT_MEMBER, "Conversation membership required"));
+                .orElseThrow(() -> p6Properties.isNormalizeNotMemberOracle()
+                        ? ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found")
+                        : ApiException.of(ApiErrorCode.NOT_MEMBER, "Conversation membership required"));
         // Membership gates the e2ee flag so a non-member cannot probe it.
         if (conversation.isE2eeEnabled()) {
             throw ApiException.of(ApiErrorCode.E2EE_AI_UNAVAILABLE,

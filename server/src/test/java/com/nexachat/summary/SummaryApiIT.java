@@ -166,8 +166,8 @@ class SummaryApiIT {
                 .path("summaryId").asText()).isEqualTo(summaryId);
 
         postSummary(outsider, requestBody)
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CONVERSATION_NOT_FOUND"));
     }
 
     @Test

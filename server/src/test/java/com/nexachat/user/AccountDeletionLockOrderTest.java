@@ -9,6 +9,7 @@ import java.util.List;
 import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.mockingDetails;
 import static org.mockito.Mockito.when;
@@ -86,6 +87,37 @@ class AccountDeletionLockOrderTest {
         assertThat(firstSql.indexOf("UPDATE public_comments"))
                 .isLessThan(firstSql.indexOf("UPDATE public_posts p"));
         assertThat(updateSqls.get(1)).contains("DELETE FROM public_post_reactions");
+    }
+
+    @Test
+    void optOutLocksUserRowBeforeModifyingConversationAiOptOuts() {
+        JdbcTemplate jdbc = mock(JdbcTemplate.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<JdbcTemplate> provider = mock(ObjectProvider.class);
+        when(provider.getIfAvailable()).thenReturn(jdbc);
+        var repo = new com.nexachat.summary.JdbcConversationAiOptOutRepository(provider);
+        UUID conversationId = UUID.randomUUID();
+        UUID userId = UUID.randomUUID();
+
+        repo.optOut(conversationId, userId);
+        repo.clearOptOut(conversationId, userId);
+
+        List<String> sqls = mockingDetails(jdbc).getInvocations().stream()
+                .map(inv -> inv.getMethod().getName() + ":" + (inv.getArguments().length > 0 ? inv.getArguments()[0] : ""))
+                .toList();
+        int firstLock = -1;
+        int firstOptOutInsert = -1;
+        for (int i = 0; i < sqls.size(); i++) {
+            String s = sqls.get(i);
+            if (firstLock < 0 && s.contains("SELECT id FROM users WHERE id = ? FOR KEY SHARE")) {
+                firstLock = i;
+            }
+            if (firstOptOutInsert < 0 && s.contains("INSERT INTO conversation_ai_opt_outs")) {
+                firstOptOutInsert = i;
+            }
+        }
+        assertThat(firstLock).isGreaterThanOrEqualTo(0);
+        assertThat(firstOptOutInsert).isGreaterThan(firstLock);
     }
 
     private static int indexMatching(List<String> sqls, String fragment) {

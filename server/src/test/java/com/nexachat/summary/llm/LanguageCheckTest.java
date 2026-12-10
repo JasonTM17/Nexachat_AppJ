@@ -29,6 +29,18 @@ class LanguageCheckTest {
         assertTrue(LanguageCheck.matches("Nhóm sẽ chốt việc ngày mai", SummaryLanguage.VI));
         assertFalse(LanguageCheck.matches("The team will review the budget", SummaryLanguage.VI));
         assertTrue(LanguageCheck.matches("The team will review the budget", SummaryLanguage.EN));
+        assertTrue(LanguageCheck.matches("14:30", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("Room A302", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("Alice", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("v2.4.1", SummaryLanguage.EN));
+        assertFalse(LanguageCheck.matches("Tomorrow morning", SummaryLanguage.VI));
+        assertFalse(LanguageCheck.matches("Friday afternoon", SummaryLanguage.VI));
+        assertFalse(LanguageCheck.matches("Budget approved yesterday", SummaryLanguage.VI));
+        assertFalse(LanguageCheck.matches("Phong hop moi", SummaryLanguage.EN));
+        assertFalse(LanguageCheck.matches("Demain matin mardi", SummaryLanguage.EN));
+        assertFalse(LanguageCheck.matches("Morgen um neun Uhr treffen wir uns im Buero", SummaryLanguage.EN));
+        assertTrue(LanguageCheck.matches("Check [REDACTED_URL] now.", SummaryLanguage.EN));
+        assertFalse(LanguageCheck.matches("Check [REDACTED_URL] now.", SummaryLanguage.VI));
     }
 
     private static SummaryMessage message(String text) {

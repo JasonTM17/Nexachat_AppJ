@@ -1,9 +1,13 @@
 package com.nexachat.translate;
 
+import com.nexachat.common.error.ApiException;
 import com.nexachat.summary.SummaryFallbackReason;
 import com.nexachat.summary.SummaryProviderException;
 import com.nexachat.summary.llm.CircuitBreaker;
+import com.nexachat.summary.llm.LlmBulkhead;
 import com.nexachat.summary.llm.LlmClient;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
@@ -24,12 +28,30 @@ public class LlmTranslationProvider implements ValidatingTranslationProvider {
 
     private final LlmClient llmClient;
     private final CircuitBreaker circuitBreaker;
+    private final LlmBulkhead sharedBulkhead;
 
     public LlmTranslationProvider(
             LlmClient llmClient,
             @Qualifier("translateCircuitBreaker") CircuitBreaker circuitBreaker) {
+        this(llmClient, circuitBreaker, (LlmBulkhead) null);
+    }
+
+    public LlmTranslationProvider(
+            LlmClient llmClient,
+            @Qualifier("translateCircuitBreaker") CircuitBreaker circuitBreaker,
+            LlmBulkhead sharedBulkhead) {
         this.llmClient = llmClient;
         this.circuitBreaker = circuitBreaker;
+        this.sharedBulkhead = sharedBulkhead;
+    }
+
+    @Autowired
+    public LlmTranslationProvider(
+            LlmClient llmClient,
+            @Qualifier("translateCircuitBreaker") CircuitBreaker circuitBreaker,
+            ObjectProvider<LlmBulkhead> sharedBulkheadProvider) {
+        this(llmClient, circuitBreaker,
+                sharedBulkheadProvider != null ? sharedBulkheadProvider.getIfAvailable() : null);
     }
 
     @Override
@@ -58,7 +80,9 @@ public class LlmTranslationProvider implements ValidatingTranslationProvider {
 
         boolean primaryAttempted = false;
         boolean breakerRecorded = false;
-        try {
+        try (LlmBulkhead.Permit sharedPermit = sharedBulkhead != null
+                ? sharedBulkhead.acquireOrThrow()
+                : () -> {}) {
             LlmClient.LlmCallResult completion;
             boolean fallbackUsed = false;
             boolean primaryUsed = false;
@@ -101,7 +125,10 @@ public class LlmTranslationProvider implements ValidatingTranslationProvider {
                 circuitBreaker.recordFailure();
                 breakerRecorded = true;
             }
-            return new ProviderCompletion(completion.content(), completion.model(), provider);
+            return new ProviderCompletion(completion.content(), completion.model(), provider,
+                    completion.promptTokens(), completion.completionTokens());
+        } catch (ApiException exception) {
+            throw exception;
         } catch (TranslationUnavailableException exception) {
             // One breaker record per primary attempt: the guarded block above
             // already recorded success or failure for usable completions; a

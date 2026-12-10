@@ -240,6 +240,25 @@ nexachat:
         mode: ${HARDEN_P3_STOMP_BATCH_MODE:off}
         cache-max-entries: 2048
         cache-ttl-ms: 2000
+    p5:
+      coverage-gate: ${NEXACHAT_HARDENING_P5_COVERAGE_GATE:true}
+      receipt-watermark: ${NEXACHAT_HARDENING_P5_RECEIPT_WATERMARK:true}
+      coverage-threshold: ${NEXACHAT_HARDENING_P5_COVERAGE_THRESHOLD:0.6}
+    p6:
+      shared-bulkhead: ${NEXACHAT_HARDENING_P6_SHARED_BULKHEAD:true}
+      llm-permits: ${NEXACHAT_HARDENING_P6_LLM_PERMITS:2}
+      bulkhead-acquire-timeout-ms: ${NEXACHAT_HARDENING_P6_BULKHEAD_ACQUIRE_TIMEOUT_MS:1000}
+      translate-batch-deadline-ms: ${NEXACHAT_HARDENING_P6_TRANSLATE_BATCH_DEADLINE_MS:60000}
+      translate-batch-max-items: ${NEXACHAT_HARDENING_P6_TRANSLATE_BATCH_MAX_ITEMS:10}
+      single-flight-follower-wait-ms: ${NEXACHAT_HARDENING_P6_SINGLE_FLIGHT_FOLLOWER_WAIT_MS:15000}
+      daily-user-token-budget: ${NEXACHAT_HARDENING_P6_DAILY_USER_TOKEN_BUDGET:50000}
+      normalize-not-member-oracle: ${NEXACHAT_HARDENING_P6_NORMALIZE_NOT_MEMBER_ORACLE:true}
+    p8:
+      hybrid-fts:
+        enabled: ${NEXACHAT_HARDENING_P8_HYBRID_FTS_ENABLED:true}
+        candidate-limit: ${NEXACHAT_HARDENING_P8_HYBRID_FTS_LIMIT:100}
+        rrf-k: ${NEXACHAT_HARDENING_P8_RRF_K:60}
+      backfill-external-enabled: ${NEXACHAT_HARDENING_P8_BACKFILL_EXTERNAL_ENABLED:false}
   ws:
     max-total-sessions: ${NEXACHAT_WS_MAX_TOTAL_SESSIONS:150}
     max-sessions-per-user: ${NEXACHAT_WS_MAX_SESSIONS_PER_USER:5}

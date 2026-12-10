@@ -7,9 +7,11 @@ import java.text.Normalizer;
 import java.util.List;
 import java.util.Locale;
 import java.util.Set;
+import java.util.regex.Pattern;
 
 public final class LanguageCheck {
 
+    private static final Pattern REDACTED_PLACEHOLDER = Pattern.compile("\\[REDACTED_[A-Z_]+]");
     private static final Set<String> VIETNAMESE_HINTS = Set.of(
             "va", "la", "cua", "trong", "da", "se", "khong", "cho", "voi", "cac", "nhung", "mot",
             "ban", "toi", "nhom", "thi", "de", "can", "lam", "co", "ngay", "mai", "viec", "chua",
@@ -17,7 +19,14 @@ public final class LanguageCheck {
     private static final Set<String> ENGLISH_HINTS = Set.of(
             "the", "a", "an", "and", "or", "of", "to", "in", "is", "are", "was", "were", "with",
             "for", "on", "by", "we", "you", "they", "will", "can", "should", "need", "our", "that",
-            "this", "it", "from", "about", "has", "have", "not", "as", "at", "be", "their");
+            "this", "it", "from", "about", "has", "have", "not", "as", "at", "be", "their",
+            "check", "now", "please", "today", "tomorrow", "yesterday", "when", "where", "what",
+            "why", "how", "which", "who", "while", "until", "during", "before", "after", "between",
+            "without", "because", "still", "already", "also", "only", "here", "there", "both",
+            "each", "more", "most", "some", "would", "could", "might", "must", "been", "being",
+            "using", "updated", "scheduled", "confirmed", "approved", "deadline", "meeting", "budget",
+            "safe", "answer", "answered", "summary", "overview", "fallback", "local", "tier",
+            "primary", "secondary", "cloud", "late", "unused");
 
     private LanguageCheck() {
     }
@@ -32,17 +41,35 @@ public final class LanguageCheck {
     }
 
     public static boolean matches(String text, SummaryLanguage language) {
-        Signals signals = new Signals();
-        signals.add(text == null ? "" : text);
-        if (signals.letters == 0) {
+        if (text == null || text.isBlank()) {
             return false;
+        }
+        Signals signals = new Signals();
+        signals.add(text);
+        if (signals.letters == 0) {
+            return signals.digits > 0;
+        }
+        // Only genuinely language-neutral short tokens (containing digits/codes like "Room A302",
+        // "14:30 UTC", "v2.4.1", or proper names/acronyms like "Alice", "Nguyen Van A") bypass strict
+        // function-word checks; multi-word foreign lowercase prose ("Tomorrow morning", "Phong hop moi") must not.
+        boolean shortNeutral = signals.wordCount > 0 && signals.wordCount < 4
+                && (signals.digits > 0 || signals.allTokensCapitalizedOrAcronym);
+        if (shortNeutral) {
+            if (language == SummaryLanguage.VI) {
+                return signals.englishScore == 0 || signals.vietnameseScore >= signals.englishScore;
+            }
+            if (language == SummaryLanguage.EN) {
+                return signals.vietnameseMarks == 0
+                        && (signals.vietnameseScore == 0 || signals.englishScore >= signals.vietnameseScore);
+            }
         }
         if (language == SummaryLanguage.VI) {
             return signals.vietnameseScore > 0 && signals.vietnameseScore >= signals.englishScore;
         }
         return language == SummaryLanguage.EN
+                && signals.englishScore > 0
                 && signals.englishScore >= signals.vietnameseScore
-                && (signals.englishScore > 0 || signals.vietnameseMarks == 0);
+                && signals.vietnameseMarks == 0;
     }
 
     private static final class Signals {
@@ -50,8 +77,12 @@ public final class LanguageCheck {
         private int englishScore;
         private int vietnameseMarks;
         private int letters;
+        private int digits;
+        private int wordCount;
+        private boolean allTokensCapitalizedOrAcronym = true;
 
-        private void add(String text) {
+        private void add(String rawText) {
+            String text = REDACTED_PLACEHOLDER.matcher(rawText).replaceAll(" ");
             String normalized = Normalizer.normalize(text, Normalizer.Form.NFD);
             int addedMarks = (int) normalized.codePoints()
                     .filter(codePoint -> Character.getType(codePoint) == Character.NON_SPACING_MARK)
@@ -59,7 +90,17 @@ public final class LanguageCheck {
             addedMarks += (int) text.codePoints().filter(codePoint -> codePoint == 'đ' || codePoint == 'Đ').count();
             vietnameseMarks += addedMarks;
             letters += (int) text.codePoints().filter(Character::isLetter).count();
-            for (String token : text.toLowerCase(Locale.ROOT).split("[^\\p{L}]+")) {
+            digits += (int) text.codePoints().filter(Character::isDigit).count();
+            for (String rawToken : text.split("[^\\p{L}\\p{N}]+")) {
+                if (!rawToken.isBlank()) {
+                    wordCount++;
+                    int firstCp = rawToken.codePointAt(0);
+                    if (Character.isLetter(firstCp) && !Character.isUpperCase(firstCp)) {
+                        allTokensCapitalizedOrAcronym = false;
+                    }
+                }
+            }
+            for (String token : text.toLowerCase(Locale.ROOT).split("[^\\p{L}\\p{N}]+")) {
                 if (token.isBlank()) {
                     continue;
                 }

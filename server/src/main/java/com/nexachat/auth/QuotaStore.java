@@ -94,27 +94,93 @@ public class QuotaStore {
         return consumeDurable(bucketKey, capacity, period);
     }
 
+    /**
+     * Checks whether the durable per-window unit budget currently has remaining room
+     * without deducting units yet (used prior to an external LLM call whose exact token
+     * usage is reported on completion).
+     */
+    public RateLimitService.Consumption checkBudget(String bucketKey, long capacity, Duration period) {
+        if (capacity <= 0L) {
+            return new RateLimitService.Consumption(true, 0);
+        }
+        if (period.isNegative() || period.isZero()) {
+            throw new IllegalArgumentException("Budget period must be positive");
+        }
+        WindowSpec spec = windowSpec(period);
+        CounterKey key = new CounterKey(bucketKey, spec.windowStart);
+        CounterEntry entry = loadOrCreateEntry(key, spec.windowEnd, spec.now, spec.retryAfterSeconds);
+        if (entry == null) {
+            return new RateLimitService.Consumption(false, spec.retryAfterSeconds);
+        }
+        if (entry.hasRoom(capacity)) {
+            return new RateLimitService.Consumption(true, 0);
+        }
+        return new RateLimitService.Consumption(false, spec.retryAfterSeconds);
+    }
+
+    /**
+     * Atomically reserves {@code units} within {@code capacity} for the aligned UTC window.
+     */
+    public RateLimitService.Consumption tryConsumeUnits(String bucketKey, long units, long capacity, Duration period) {
+        if (capacity <= 0L) {
+            return new RateLimitService.Consumption(true, 0);
+        }
+        if (units < 0 || period.isNegative() || period.isZero()) {
+            throw new IllegalArgumentException("Quota units and period must be valid");
+        }
+        WindowSpec spec = windowSpec(period);
+        CounterKey key = new CounterKey(bucketKey, spec.windowStart);
+        CounterEntry entry = loadOrCreateEntry(key, spec.windowEnd, spec.now, spec.retryAfterSeconds);
+        if (entry == null) {
+            return new RateLimitService.Consumption(false, spec.retryAfterSeconds);
+        }
+        if (entry.tryReserveUnits(units, capacity)) {
+            return new RateLimitService.Consumption(true, 0);
+        }
+        return new RateLimitService.Consumption(false, spec.retryAfterSeconds);
+    }
+
+    /**
+     * Records observed consumption (such as provider-reported prompt + completion tokens)
+     * into the durable aligned window counter even if a response exceeded soft headroom.
+     */
+    public void recordUnits(String bucketKey, long units, Duration period) {
+        if (units <= 0L || period.isNegative() || period.isZero()) {
+            return;
+        }
+        WindowSpec spec = windowSpec(period);
+        CounterKey key = new CounterKey(bucketKey, spec.windowStart);
+        CounterEntry entry = loadOrCreateEntry(key, spec.windowEnd, spec.now, spec.retryAfterSeconds);
+        if (entry != null) {
+            entry.addUnits(units);
+        }
+    }
+
     RateLimitService.Consumption consumeDurable(String bucketKey, long capacity, Duration period) {
+        WindowSpec spec = windowSpec(period);
+        CounterKey key = new CounterKey(bucketKey, spec.windowStart);
+        CounterEntry entry = entries.get(key);
+        if (entry == null) {
+            entry = loadOrCreateEntry(key, spec.windowEnd, spec.now, spec.retryAfterSeconds);
+            if (entry == null) {
+                // Fail-closed under map saturation instead of evicting active unexpired quotas.
+                return new RateLimitService.Consumption(false, spec.retryAfterSeconds);
+            }
+        }
+        if (entry.tryReserve(capacity)) {
+            return new RateLimitService.Consumption(true, 0);
+        }
+        return new RateLimitService.Consumption(false, spec.retryAfterSeconds);
+    }
+
+    private WindowSpec windowSpec(Duration period) {
         Instant now = clock.instant();
         long windowSeconds = Math.max(1L, period.getSeconds());
         long alignedEpoch = Math.floorDiv(now.getEpochSecond(), windowSeconds) * windowSeconds;
         Instant windowStart = Instant.ofEpochSecond(alignedEpoch);
         Instant windowEnd = windowStart.plusSeconds(windowSeconds);
         long retryAfterSeconds = Math.max(1L, windowEnd.getEpochSecond() - now.getEpochSecond());
-
-        CounterKey key = new CounterKey(bucketKey, windowStart);
-        CounterEntry entry = entries.get(key);
-        if (entry == null) {
-            entry = loadOrCreateEntry(key, windowEnd, now, retryAfterSeconds);
-            if (entry == null) {
-                // Fail-closed under map saturation instead of evicting active unexpired quotas.
-                return new RateLimitService.Consumption(false, retryAfterSeconds);
-            }
-        }
-        if (entry.tryReserve(capacity)) {
-            return new RateLimitService.Consumption(true, 0);
-        }
-        return new RateLimitService.Consumption(false, retryAfterSeconds);
+        return new WindowSpec(now, windowStart, windowEnd, retryAfterSeconds);
     }
 
     private CounterEntry loadOrCreateEntry(CounterKey key, Instant windowEnd, Instant now, long retryAfterSeconds) {
@@ -221,6 +287,9 @@ public class QuotaStore {
         }
     }
 
+    private record WindowSpec(Instant now, Instant windowStart, Instant windowEnd, long retryAfterSeconds) {
+    }
+
     private record CounterKey(String bucketKey, Instant windowStart) {
     }
 
@@ -234,12 +303,27 @@ public class QuotaStore {
             this.persistedUsed = persistedUsed;
         }
 
+        synchronized boolean hasRoom(long capacity) {
+            return persistedUsed + pendingDelta < capacity;
+        }
+
         synchronized boolean tryReserve(long capacity) {
-            if (persistedUsed + pendingDelta >= capacity) {
+            return tryReserveUnits(1L, capacity);
+        }
+
+        synchronized boolean tryReserveUnits(long units, long capacity) {
+            if (persistedUsed + pendingDelta >= capacity
+                    || (units > 0 && persistedUsed + pendingDelta + units > capacity)) {
                 return false;
             }
-            pendingDelta++;
+            pendingDelta += units;
             return true;
+        }
+
+        synchronized void addUnits(long units) {
+            if (units > 0) {
+                pendingDelta += units;
+            }
         }
 
         synchronized long snapshotPendingDelta() {

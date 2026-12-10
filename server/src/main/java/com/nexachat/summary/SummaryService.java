@@ -3,6 +3,8 @@ package com.nexachat.summary;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.summary.llm.CircuitBreaker;
+import com.nexachat.summary.llm.HardeningP6Properties;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.context.annotation.Profile;
@@ -158,11 +160,21 @@ public class SummaryService {
             @Value("${nexachat.summary.llm.local-timeout-ms:60000}") long localLlmTimeoutMs,
             @Value("${nexachat.summary.llm-fallback.timeout-ms:30000}") long llmFallbackTimeoutMs,
             SummaryConsentRepository consentRepository,
-            SummaryConsentRecheck consentRecheck) {
-        // One generation can spend the primary, fallback and local-server budgets
-        // sequentially, so the wait bound is their sum, not one tier's timeout.
+            SummaryConsentRecheck consentRecheck,
+            ObjectProvider<HardeningP6Properties> p6PropertiesProvider) {
+        // Bound follower coalescing wait to the Phase 6 single-flight follower limit
+        // so Render servlet threads never stall for the combined 120s multi-tier budget.
         this(rateLimiter, windowService, providerSelector, cacheRepository, aiOptOuts, clock,
-                llmTimeoutMs + localLlmTimeoutMs + llmFallbackTimeoutMs, consentRepository, consentRecheck);
+                boundedFollowerWaitMs(llmTimeoutMs + localLlmTimeoutMs + llmFallbackTimeoutMs, p6PropertiesProvider),
+                consentRepository, consentRecheck);
+    }
+
+    private static long boundedFollowerWaitMs(
+            long combinedBudgetMs, ObjectProvider<HardeningP6Properties> p6PropertiesProvider) {
+        HardeningP6Properties p6 = p6PropertiesProvider != null
+                ? p6PropertiesProvider.getIfAvailable(HardeningP6Properties::new)
+                : new HardeningP6Properties();
+        return Math.min(combinedBudgetMs, Math.max(1L, p6.getSingleFlightFollowerWaitMs()));
     }
 
     public SummaryResponse summarize(UUID conversationId, UUID userId, SummaryRequest request) {

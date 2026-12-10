@@ -659,7 +659,7 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         ops.put("rest-159", new Op("rest-159", "GET",
                 "/api/v1/conversations/{conversationId}/streak", null, null, null,
                 NOT_MEMBER, NOT_MEMBER, NOT_MEMBER, null, null));
-        ops.put("rest-063", member("rest-063", "POST",
+        ops.put("rest-063", aiOracleMember("rest-063", "POST",
                 "/api/v1/conversations/{conversationId}/ask",
                 Map.of("question", "membership probe")));
         ops.put("rest-240", member("rest-240", "POST",
@@ -677,6 +677,10 @@ class MembershipGuardMatrixIT extends SecurityITBase {
         ops.put("rest-246", member("rest-246", "POST",
                 "/api/v1/conversations/{conversationId}/location-live/stop",
                 Map.of("sessionId", UUID.randomUUID().toString())));
+        ops.put("rest-250", member("rest-250", "PUT",
+                "/api/v1/conversations/{conversationId}/wallpaper"));
+        ops.put("rest-251", member("rest-251", "DELETE",
+                "/api/v1/conversations/{conversationId}/wallpaper"));
         ops.put("rest-065", member("rest-065", "POST",
                 "/api/v1/conversations/{conversationId}/delivered",
                 Map.of("upToSeq", 0)));
@@ -687,10 +691,10 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                 "/api/v1/conversations/{conversationId}/reminders",
                 Map.of("title", "membership probe",
                         "remindAt", Instant.now().plus(2, ChronoUnit.DAYS).toString())));
-        ops.put("rest-077", member("rest-077", "POST",
+        ops.put("rest-077", aiOracleMember("rest-077", "POST",
                 "/api/v1/conversations/{conversationId}/summary",
                 Map.of("scope", "LAST_N", "limit", 5)));
-        ops.put("rest-186", member("rest-186", "POST",
+        ops.put("rest-186", aiOracleMember("rest-186", "POST",
                 "/api/v1/conversations/{conversationId}/summary/local",
                 Map.of("scope", "LAST_N", "limit", 5)));
         ops.put("rest-085", member("rest-085", "PUT",
@@ -875,6 +879,11 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                              String queryName, String queryValue) {
         return new Op(probeId, method, path, body, queryName, queryValue,
                 CONVERSATION_NOT_FOUND, NOT_MEMBER, NOT_MEMBER, null, null);
+    }
+
+    private static Op aiOracleMember(String probeId, String method, String path, Object body) {
+        return new Op(probeId, method, path, body, null, null,
+                CONVERSATION_NOT_FOUND, CONVERSATION_NOT_FOUND, CONVERSATION_NOT_FOUND, null, null);
     }
 
     private static Op messageMember(String probeId, String method, String path) {

@@ -12,6 +12,7 @@ import com.nexachat.summary.SummaryConsentRepository;
 import com.nexachat.summary.SummaryComplexityAssessor;
 import com.nexachat.summary.ConversationAiOptOuts;
 import com.nexachat.summary.SummaryMessage;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.security.core.Authentication;
 import org.springframework.security.core.context.SecurityContextHolder;
@@ -37,6 +38,8 @@ public final class LlmSummaryProvider implements SummaryProvider {
     private final SummaryConsentRepository consentRepository;
     private final SummaryComplexityAssessor complexityAssessor;
     private final ConversationAiOptOuts aiOptOuts;
+    private final LlmBulkhead sharedBulkhead;
+    private final AiTokenBudgetTracker tokenBudget;
 
     public LlmSummaryProvider(
             LlmProperties properties,
@@ -70,9 +73,27 @@ public final class LlmSummaryProvider implements SummaryProvider {
             CircuitBreaker circuitBreaker,
             SummaryConsentRepository consentRepository,
             SummaryComplexityAssessor complexityAssessor,
+            ConversationAiOptOuts aiOptOuts,
+            ObjectProvider<LlmBulkhead> sharedBulkheadProvider,
+            ObjectProvider<AiTokenBudgetTracker> tokenBudgetProvider) {
+        this(properties, client, promptBuilder, outputValidator, circuitBreaker,
+                new CircuitBreaker(circuitBreaker.clock()), consentRepository, complexityAssessor, aiOptOuts,
+                sharedBulkheadProvider != null ? sharedBulkheadProvider.getIfAvailable() : null,
+                tokenBudgetProvider != null ? tokenBudgetProvider.getIfAvailable() : null);
+    }
+
+    public LlmSummaryProvider(
+            LlmProperties properties,
+            LlmClient client,
+            PromptBuilder promptBuilder,
+            LlmOutputValidator outputValidator,
+            CircuitBreaker circuitBreaker,
+            SummaryConsentRepository consentRepository,
+            SummaryComplexityAssessor complexityAssessor,
             ConversationAiOptOuts aiOptOuts) {
         this(properties, client, promptBuilder, outputValidator, circuitBreaker,
-                new CircuitBreaker(circuitBreaker.clock()), consentRepository, complexityAssessor, aiOptOuts);
+                new CircuitBreaker(circuitBreaker.clock()), consentRepository, complexityAssessor, aiOptOuts,
+                null, null);
     }
 
     LlmSummaryProvider(
@@ -85,6 +106,22 @@ public final class LlmSummaryProvider implements SummaryProvider {
             SummaryConsentRepository consentRepository,
             SummaryComplexityAssessor complexityAssessor,
             ConversationAiOptOuts aiOptOuts) {
+        this(properties, client, promptBuilder, outputValidator, cloudCircuitBreaker, localCircuitBreaker,
+                consentRepository, complexityAssessor, aiOptOuts, null, null);
+    }
+
+    LlmSummaryProvider(
+            LlmProperties properties,
+            LlmClient client,
+            PromptBuilder promptBuilder,
+            LlmOutputValidator outputValidator,
+            CircuitBreaker cloudCircuitBreaker,
+            CircuitBreaker localCircuitBreaker,
+            SummaryConsentRepository consentRepository,
+            SummaryComplexityAssessor complexityAssessor,
+            ConversationAiOptOuts aiOptOuts,
+            LlmBulkhead sharedBulkhead,
+            AiTokenBudgetTracker tokenBudget) {
         this.properties = properties;
         this.client = client;
         this.promptBuilder = promptBuilder;
@@ -94,6 +131,8 @@ public final class LlmSummaryProvider implements SummaryProvider {
         this.consentRepository = consentRepository;
         this.complexityAssessor = complexityAssessor;
         this.aiOptOuts = aiOptOuts;
+        this.sharedBulkhead = sharedBulkhead;
+        this.tokenBudget = tokenBudget;
     }
 
     @Override
@@ -118,12 +157,16 @@ public final class LlmSummaryProvider implements SummaryProvider {
         if (!properties.isUsable() && !properties.isLocalUsable()) {
             throw new SummaryProviderException(SummaryFallbackReason.LLM_DISABLED);
         }
-        if (!isConsentedCaller()) {
+        UUID callerId = currentUserId();
+        if (callerId == null || !consentRepository.isConsented(callerId)) {
             throw new SummaryProviderException(SummaryFallbackReason.NO_CONSENT);
         }
         SummaryWindow externalWindow = externalWindow(window, excludedSenders);
         if (externalWindow.messages().isEmpty()) {
             throw new SummaryProviderException(SummaryFallbackReason.NO_EXTERNAL_CONTEXT);
+        }
+        if (tokenBudget != null) {
+            tokenBudget.checkBudget(callerId);
         }
 
         boolean isComplex = complexityAssessor.isComplex(window, refresh);
@@ -180,7 +223,9 @@ public final class LlmSummaryProvider implements SummaryProvider {
         boolean primaryRecorded = false;
         CircuitBreaker activeSecondaryBreaker = null;
         boolean secondaryRecorded = false;
-        try {
+        try (LlmBulkhead.Permit sharedPermit = sharedBulkhead != null
+                ? sharedBulkhead.acquireOrThrow()
+                : () -> {}) {
             if (!isConsentedCaller()) {
                 throw new SummaryProviderException(SummaryFallbackReason.NO_CONSENT);
             }
@@ -201,6 +246,9 @@ public final class LlmSummaryProvider implements SummaryProvider {
                 primaryAttempted = primaryBreakerAllows;
                 completion = client.completeWithFallback(
                         prompt, primaryBreakerAllows ? primary : null, fallback, outboundAllowed);
+                if (tokenBudget != null) {
+                    tokenBudget.recordUsage(callerId, completion.promptTokens(), completion.completionTokens());
+                }
                 usedTarget = completion.fallbackUsed() ? fallback : primary;
                 primaryFailed = primaryBreakerAllows && completion.fallbackUsed();
             } catch (SummaryProviderException ex) {
@@ -210,6 +258,9 @@ public final class LlmSummaryProvider implements SummaryProvider {
                 primaryFailed = primaryBreakerAllows;
                 activeSecondaryBreaker = secondaryBreaker;
                 completion = client.completeWithTargetResult(prompt, secondary, outboundAllowed);
+                if (tokenBudget != null) {
+                    tokenBudget.recordUsage(callerId, completion.promptTokens(), completion.completionTokens());
+                }
                 usedTarget = secondary;
             } catch (ApiException ex) {
                 throw ex;
@@ -220,6 +271,9 @@ public final class LlmSummaryProvider implements SummaryProvider {
                 }
                 activeSecondaryBreaker = secondaryBreaker;
                 completion = client.completeWithTargetResult(prompt, secondary, outboundAllowed);
+                if (tokenBudget != null) {
+                    tokenBudget.recordUsage(callerId, completion.promptTokens(), completion.completionTokens());
+                }
                 usedTarget = secondary;
             }
 
@@ -296,12 +350,17 @@ public final class LlmSummaryProvider implements SummaryProvider {
         return new SummaryWindow(window.conversationId(), 0, 0, kept);
     }
 
-    private boolean isConsentedCaller() {
+    private UUID currentUserId() {
         Authentication authentication = SecurityContextHolder.getContext().getAuthentication();
         if (authentication == null || !authentication.isAuthenticated()
                 || !(authentication.getPrincipal() instanceof JwtPrincipal principal)) {
-            return false;
+            return null;
         }
-        return consentRepository.isConsented(principal.userId());
+        return principal.userId();
+    }
+
+    private boolean isConsentedCaller() {
+        UUID callerId = currentUserId();
+        return callerId != null && consentRepository.isConsented(callerId);
     }
 }

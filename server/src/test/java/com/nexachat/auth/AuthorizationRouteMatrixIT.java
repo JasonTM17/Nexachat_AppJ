@@ -472,9 +472,15 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
 
             switch (route.policy()) {
                 case "CONVERSATION_MEMBER" -> {
+                    boolean uniformNotFound = Set.of("rest-063", "rest-077", "rest-186").contains(route.probeId());
                     for (Registered denied : List.of(routeFixtures.outsider(), routeFixtures.former(),
                             routeFixtures.banned())) {
-                        assertRoleStatus(route, routeFixtures, denied, 403, ApiErrorCode.NOT_MEMBER.getCode());
+                        if (uniformNotFound) {
+                            assertRoleStatus(route, routeFixtures, denied, 404,
+                                    ApiErrorCode.CONVERSATION_NOT_FOUND.getCode());
+                        } else {
+                            assertRoleStatus(route, routeFixtures, denied, 403, ApiErrorCode.NOT_MEMBER.getCode());
+                        }
                     }
                     if (route.path().equals("/api/v1/conversations/{conversationId}/leave")) {
                         assertRoleStatus(route, routeFixtures, routeFixtures.member(), 204, null);

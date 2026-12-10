@@ -281,8 +281,8 @@ class SummaryOptOutIT {
                 .andExpect(jsonPath("$.generatedBy").value("LOCAL"))
                 .andExpect(jsonPath("$.cached").value(false));
         postSummary(outsider, "/local", true)
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CONVERSATION_NOT_FOUND"));
 
         assertThat(LLM.requestCount()).isEqualTo(requestsBefore + 1);
         assertThat(jdbcTemplate.queryForObject("SELECT ai_summary_consent FROM users WHERE id = ?",

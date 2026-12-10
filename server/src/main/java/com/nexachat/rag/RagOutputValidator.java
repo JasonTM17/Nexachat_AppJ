@@ -98,7 +98,7 @@ public final class RagOutputValidator {
             return Validation.invalid();
         }
         if (!speakerQuote && !LanguageCheck.matches(answer, prompt.language())) {
-            return Validation.invalid();
+            return Validation.rejectedLanguage();
         }
         return Validation.answer(new RagLlmAnswer(answer, List.copyOf(citationIds)), cleaned.sensitiveContentRedacted());
     }
@@ -119,9 +119,17 @@ public final class RagOutputValidator {
         INVALID
     }
 
-    public record Validation(Status status, RagLlmAnswer answer, boolean sensitiveContentRedacted) {
+    public record Validation(Status status, RagLlmAnswer answer, boolean sensitiveContentRedacted, boolean languageMismatch) {
+        public Validation(Status status, RagLlmAnswer answer, boolean sensitiveContentRedacted) {
+            this(status, answer, sensitiveContentRedacted, false);
+        }
+
         private static Validation answer(RagLlmAnswer answer, boolean sensitiveContentRedacted) {
-            return new Validation(Status.ANSWER, answer, sensitiveContentRedacted);
+            return new Validation(Status.ANSWER, answer, sensitiveContentRedacted, false);
+        }
+
+        private static Validation rejectedLanguage() {
+            return new Validation(Status.INVALID, null, false, true);
         }
 
         private static Validation abstain() {

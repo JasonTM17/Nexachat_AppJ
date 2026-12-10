@@ -1,5 +1,8 @@
 package com.nexachat.rag;
 
+import com.nexachat.summary.llm.LlmBulkhead;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Component;
 
 /**
@@ -15,6 +18,15 @@ public class RagEmbeddingProviders {
     private final OpenAiCompatibleEmbeddingProvider external;
 
     public RagEmbeddingProviders(RagProperties properties) {
+        this(properties, (LlmBulkhead) null);
+    }
+
+    @Autowired
+    public RagEmbeddingProviders(RagProperties properties, ObjectProvider<LlmBulkhead> sharedBulkheadProvider) {
+        this(properties, sharedBulkheadProvider != null ? sharedBulkheadProvider.getIfAvailable() : null);
+    }
+
+    public RagEmbeddingProviders(RagProperties properties, LlmBulkhead sharedBulkhead) {
         OpenAiCompatibleEmbeddingProvider built = null;
         RagProperties.Embedding config = properties.getEmbedding();
         if ("openai-compatible".equalsIgnoreCase(config.getProvider())) {
@@ -26,7 +38,8 @@ public class RagEmbeddingProviders {
                         config.getDim(),
                         config.getTimeoutMs(),
                         "gemini".equalsIgnoreCase(config.getMode()),
-                        config.getBatchSize());
+                        config.getBatchSize(),
+                        sharedBulkhead);
             } catch (RuntimeException exception) {
                 built = null;
             }

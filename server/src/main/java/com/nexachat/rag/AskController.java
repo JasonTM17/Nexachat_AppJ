@@ -15,11 +15,13 @@ import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.RequestBody;
+import org.springframework.web.bind.annotation.RequestHeader;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
 import java.io.IOException;
 import java.util.List;
+import java.util.Locale;
 import java.util.UUID;
 
 @RestController
@@ -42,12 +44,26 @@ public class AskController {
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable UUID conversationId,
             @Valid @RequestBody AskRequest request,
+            @RequestHeader(value = "Accept-Language", required = false) String acceptLanguage,
             HttpServletResponse response) throws IOException {
         if (principal == null) {
             throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
         }
-        AskExecution execution = askService.askForResponse(conversationId, principal.userId(), request);
+        AskExecution execution = askService.askForResponse(
+                conversationId, principal.userId(), request, resolveLocale(acceptLanguage));
         responseWriter.write(principal.userId(), execution, response);
+    }
+
+    private static Locale resolveLocale(String acceptLanguage) {
+        if (acceptLanguage == null || acceptLanguage.isBlank()) {
+            return null;
+        }
+        try {
+            List<Locale.LanguageRange> ranges = Locale.LanguageRange.parse(acceptLanguage);
+            return ranges.isEmpty() ? null : Locale.forLanguageTag(ranges.getFirst().getRange());
+        } catch (IllegalArgumentException ignored) {
+            return null;
+        }
     }
 
     @PostMapping("/{conversationId}/ask/history/validate")

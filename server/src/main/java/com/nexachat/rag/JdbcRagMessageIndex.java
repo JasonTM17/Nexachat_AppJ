@@ -32,6 +32,7 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
             FROM messages m
             JOIN users u ON u.id = m.sender_id
             WHERE m.conversation_id = ?
+              AND u.deleted_at IS NULL
               AND m.type = 'TEXT'
               AND NOT m.peer_suppressed
               AND m.deleted_at IS NULL
@@ -48,7 +49,9 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
 
     private static final String OPTED_OUT_MESSAGE_WHERE = """
             FROM messages m
+            JOIN users u ON u.id = m.sender_id
             WHERE m.conversation_id = ?
+              AND u.deleted_at IS NULL
               AND m.type = 'TEXT'
               AND NOT m.peer_suppressed
               AND m.deleted_at IS NULL
@@ -124,8 +127,14 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
             if (index > 0) {
                 sql.append(" OR ");
             }
-            sql.append("public.f_unaccent(m.content) ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)");
-            parameters.add(escapeLike(terms.get(index)));
+            String rawTerm = terms.get(index) == null ? "" : terms.get(index).strip();
+            if (!rawTerm.isEmpty() && rawTerm.length() <= 2) {
+                sql.append("public.f_unaccent(m.content) ~* ('\\y' || public.f_unaccent(?) || '\\y')");
+                parameters.add(escapeRegex(rawTerm));
+            } else {
+                sql.append("public.f_unaccent(m.content) ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)");
+                parameters.add(escapeLike(terms.get(index)));
+            }
         }
         sql.append(") ORDER BY m.seq DESC LIMIT ?");
         parameters.add(Math.max(1, limit));
@@ -208,8 +217,14 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
             if (index > 0) {
                 sql.append(" OR ");
             }
-            sql.append("public.f_unaccent(m.content) ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)");
-            parameters.add(escapeLike(terms.get(index)));
+            String rawTerm = terms.get(index) == null ? "" : terms.get(index).strip();
+            if (!rawTerm.isEmpty() && rawTerm.length() <= 2) {
+                sql.append("public.f_unaccent(m.content) ~* ('\\y' || public.f_unaccent(?) || '\\y')");
+                parameters.add(escapeRegex(rawTerm));
+            } else {
+                sql.append("public.f_unaccent(m.content) ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)");
+                parameters.add(escapeLike(terms.get(index)));
+            }
         }
         sql.append("))");
         Boolean exists = jdbcTemplate.queryForObject(sql.toString(), Boolean.class, parameters.toArray());
@@ -283,7 +298,9 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
                 SELECT m.id, m.conversation_id, ?, ?, ?, ?, now()
                 FROM messages m
                 JOIN conversations c ON c.id = m.conversation_id
+                JOIN users u ON u.id = m.sender_id
                 WHERE m.id = ?
+                  AND u.deleted_at IS NULL
                   AND m.deleted_at IS NULL
                   AND (m.expires_at IS NULL OR m.expires_at > now())
                   AND NOT m.peer_suppressed
@@ -320,9 +337,12 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
                        u.display_name AS sender_name, m.content,
                        m.created_at, m.edited_at, m.reply_to_id
                 FROM messages m
+                JOIN conversations c ON c.id = m.conversation_id
                 JOIN users u ON u.id = m.sender_id
                 LEFT JOIN message_embeddings e ON e.message_id = m.id AND e.model = ?
                 WHERE m.type = 'TEXT'
+                  AND u.deleted_at IS NULL
+                  AND NOT c.e2ee_enabled
                   AND NOT m.peer_suppressed
                   AND m.deleted_at IS NULL
                   AND (m.expires_at IS NULL OR m.expires_at > now())
@@ -335,10 +355,47 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
                       WHERE o.conversation_id = m.conversation_id
                         AND o.user_id = m.sender_id
                   )
-                ORDER BY m.seq DESC
+                ORDER BY m.created_at DESC, m.id DESC
                 LIMIT ?
                 """;
         return List.copyOf(jdbcTemplate.query(sql, MESSAGE_MAPPER, model, Math.max(1, limit)));
+    }
+
+    @Override
+    public List<RagMessage> findUnindexedNext(
+            String model, Instant cursorCreatedAt, UUID cursorId, int limit) {
+        if (cursorCreatedAt == null || cursorId == null) {
+            return findUnindexed(model, limit);
+        }
+        String sql = """
+                SELECT m.id, m.conversation_id, m.seq, m.sender_id,
+                       u.display_name AS sender_name, m.content,
+                       m.created_at, m.edited_at, m.reply_to_id
+                FROM messages m
+                JOIN conversations c ON c.id = m.conversation_id
+                JOIN users u ON u.id = m.sender_id
+                LEFT JOIN message_embeddings e ON e.message_id = m.id AND e.model = ?
+                WHERE m.type = 'TEXT'
+                  AND u.deleted_at IS NULL
+                  AND NOT c.e2ee_enabled
+                  AND NOT m.peer_suppressed
+                  AND m.deleted_at IS NULL
+                  AND (m.expires_at IS NULL OR m.expires_at > now())
+                  AND m.content IS NOT NULL
+                  AND btrim(m.content) <> ''
+                  AND m.encryption IS NULL
+                  AND e.message_id IS NULL
+                  AND (m.created_at, m.id) < (?, ?)
+                  AND NOT EXISTS (
+                      SELECT 1 FROM conversation_ai_opt_outs o
+                      WHERE o.conversation_id = m.conversation_id
+                        AND o.user_id = m.sender_id
+                  )
+                ORDER BY m.created_at DESC, m.id DESC
+                LIMIT ?
+                """;
+        return List.copyOf(jdbcTemplate.query(sql, MESSAGE_MAPPER, model,
+                OffsetDateTime.ofInstant(cursorCreatedAt, ZoneOffset.UTC), cursorId, Math.max(1, limit)));
     }
 
     @Override
@@ -348,7 +405,9 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
         }
         String sql = """
                 SELECT m.id, m.content, m.edited_at FROM messages m
-                WHERE m.deleted_at IS NULL AND m.content IS NOT NULL
+                JOIN users u ON u.id = m.sender_id
+                WHERE u.deleted_at IS NULL
+                  AND m.deleted_at IS NULL AND m.content IS NOT NULL
                   AND NOT m.peer_suppressed
                   AND (m.expires_at IS NULL OR m.expires_at > now())
                   AND m.encryption IS NULL AND m.id = ANY(?)
@@ -381,9 +440,11 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
         String sql = """
                 SELECT m.id FROM messages m
                 JOIN conversations c ON c.id = m.conversation_id
+                JOIN users u ON u.id = m.sender_id
                 WHERE m.id = ANY(?)
                   AND (
-                      m.peer_suppressed
+                      u.deleted_at IS NOT NULL
+                      OR m.peer_suppressed
                       OR m.deleted_at IS NOT NULL
                       OR (m.expires_at IS NOT NULL AND m.expires_at <= now())
                       OR m.encryption IS NOT NULL
@@ -437,5 +498,17 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
         return term.replace("\\", "\\\\")
                 .replace("%", "\\%")
                 .replace("_", "\\_");
+    }
+
+    private static String escapeRegex(String term) {
+        StringBuilder out = new StringBuilder(term.length() + 4);
+        for (int i = 0; i < term.length(); i++) {
+            char c = term.charAt(i);
+            if (".^$*+?()[]{}|\\".indexOf(c) >= 0) {
+                out.append('\\');
+            }
+            out.append(c);
+        }
+        return out.toString();
     }
 }

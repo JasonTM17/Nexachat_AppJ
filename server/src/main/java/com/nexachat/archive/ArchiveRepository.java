@@ -128,6 +128,7 @@ public interface ArchiveRepository extends Repository<Message, UUID> {
               AND m.encryption IS NULL
               AND m.type = 'TEXT'
               AND m.content IS NOT NULL
+              AND public.f_unaccent(m.content) ILIKE '%http%'
               AND m.content ~* 'https{0,1}://'
               AND (CAST(:senderId AS uuid) IS NULL OR m.sender_id = CAST(:senderId AS uuid))
               AND (CAST(:fromTs AS timestamptz) IS NULL

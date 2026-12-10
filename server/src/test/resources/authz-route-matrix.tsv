@@ -245,3 +245,8 @@ POST	/api/social/v1/session/google	PUBLIC_AUTH	public_auth	rest-236
 POST	/api/social/v1/session/refresh	PUBLIC_AUTH	public_auth	rest-237
 POST	/api/social/v1/session/restore	PUBLIC_AUTH	public_auth	rest-238
 POST	/api/social/v1/session/logout	AUTHENTICATED	authenticated_self	rest-239
+GET	/api/v1/users/{userId}	AUTHENTICATED	authenticated_self	rest-247
+POST	/api/v1/presence/active-conversation	AUTHENTICATED	authenticated_self	rest-248
+DELETE	/api/v1/presence/active-conversation	AUTHENTICATED	authenticated_self	rest-249
+PUT	/api/v1/conversations/{conversationId}/wallpaper	CONVERSATION_MEMBER	conversation_member	rest-250
+DELETE	/api/v1/conversations/{conversationId}/wallpaper	CONVERSATION_MEMBER	conversation_member	rest-251

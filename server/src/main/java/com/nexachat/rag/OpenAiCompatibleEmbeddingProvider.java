@@ -3,6 +3,7 @@ package com.nexachat.rag;
 import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.BoundedHttpResponse;
+import com.nexachat.summary.llm.LlmBulkhead;
 
 import java.io.IOException;
 import java.net.URI;
@@ -38,6 +39,7 @@ public final class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvide
     private final HttpClient httpClient;
     private final ObjectMapper objectMapper;
     private final int timeoutMs;
+    private final LlmBulkhead sharedBulkhead;
     private final AtomicBoolean batchShapeUnsupported = new AtomicBoolean();
 
     public OpenAiCompatibleEmbeddingProvider(
@@ -47,7 +49,7 @@ public final class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvide
             int dimension,
             int timeoutMs,
             boolean geminiMode) {
-        this(baseUrl, model, apiKey, dimension, timeoutMs, geminiMode, DEFAULT_BATCH_SIZE);
+        this(baseUrl, model, apiKey, dimension, timeoutMs, geminiMode, DEFAULT_BATCH_SIZE, null);
     }
 
     public OpenAiCompatibleEmbeddingProvider(
@@ -58,6 +60,18 @@ public final class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvide
             int timeoutMs,
             boolean geminiMode,
             int batchSize) {
+        this(baseUrl, model, apiKey, dimension, timeoutMs, geminiMode, batchSize, null);
+    }
+
+    public OpenAiCompatibleEmbeddingProvider(
+            String baseUrl,
+            String model,
+            String apiKey,
+            int dimension,
+            int timeoutMs,
+            boolean geminiMode,
+            int batchSize,
+            LlmBulkhead sharedBulkhead) {
         if (model == null || model.isBlank() || model.length() > 128) {
             throw new IllegalArgumentException("embedding model is invalid");
         }
@@ -69,6 +83,7 @@ public final class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvide
         this.dimension = dimension;
         this.geminiMode = geminiMode;
         this.timeoutMs = timeoutMs;
+        this.sharedBulkhead = sharedBulkhead;
         this.endpoint = validateEndpoint(baseUrl, geminiMode, this.model);
         this.batchEndpoint = batchEndpoint(this.endpoint, geminiMode);
         this.batchSize = Math.max(1, Math.min(MAX_BATCH_SIZE, batchSize));
@@ -191,7 +206,11 @@ public final class OpenAiCompatibleEmbeddingProvider implements EmbeddingProvide
         } else {
             request.header("Authorization", "Bearer " + (apiKey.isEmpty() ? "missing-key" : apiKey));
         }
-        try {
+        LlmBulkhead.Permit permit = sharedBulkhead != null ? sharedBulkhead.tryAcquire() : () -> {};
+        if (permit == null) {
+            throw new EmbeddingProviderException("embedding bulkhead saturated", 503);
+        }
+        try (permit) {
             var response = BoundedHttpResponse.send(
                     httpClient, request.build(), deadlineNanos, MAX_RESPONSE_BYTES);
             if (response.statusCode() < 200 || response.statusCode() >= 300) {

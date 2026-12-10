@@ -5,15 +5,19 @@ import com.nexachat.summary.engine.Mmr;
 import com.nexachat.summary.engine.SummaryCandidate;
 import com.nexachat.summary.engine.SummaryMessage;
 import com.nexachat.summary.engine.SummarySignals;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.HashSet;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Set;
 import java.util.UUID;
 
@@ -29,14 +33,47 @@ public class RagRetrievalService {
     private final RagMessageIndex index;
     private final RagEmbeddingService embeddings;
     private final RagProperties properties;
+    private final HardeningP5Properties p5Properties;
+    private final HybridRagRetriever hybridRetriever;
 
     public RagRetrievalService(
             RagMessageIndex index,
             RagEmbeddingService embeddings,
             RagProperties properties) {
+        this(index, embeddings, properties, (HardeningP5Properties) null, (HybridRagRetriever) null);
+    }
+
+    RagRetrievalService(
+            RagMessageIndex index,
+            RagEmbeddingService embeddings,
+            RagProperties properties,
+            HardeningP5Properties p5Properties) {
+        this(index, embeddings, properties, p5Properties, null);
+    }
+
+    RagRetrievalService(
+            RagMessageIndex index,
+            RagEmbeddingService embeddings,
+            RagProperties properties,
+            HardeningP5Properties p5Properties,
+            HybridRagRetriever hybridRetriever) {
         this.index = index;
         this.embeddings = embeddings;
         this.properties = properties;
+        this.p5Properties = p5Properties != null ? p5Properties : new HardeningP5Properties();
+        this.hybridRetriever = hybridRetriever;
+    }
+
+    @Autowired
+    public RagRetrievalService(
+            RagMessageIndex index,
+            RagEmbeddingService embeddings,
+            RagProperties properties,
+            ObjectProvider<HardeningP5Properties> p5Properties,
+            ObjectProvider<HybridRagRetriever> hybridRetrieverProvider) {
+        this(index, embeddings, properties,
+                p5Properties != null ? p5Properties.getIfAvailable(HardeningP5Properties::new) : null,
+                hybridRetrieverProvider != null ? hybridRetrieverProvider.getIfAvailable() : null);
     }
 
     public RetrievalResult retrieve(
@@ -114,12 +151,24 @@ public class RagRetrievalService {
         List<RagMessage> lexicalCandidates = senderId == null
                 ? index.lexicalCandidates(conversationId, terms, config.getLexicalCandidateLimit(), admittedFrom)
                 : index.lexicalCandidatesBySpeaker(conversationId, senderId, terms, config.getLexicalCandidateLimit(), admittedFrom);
+        List<ScoredMessage> ftsRanked = hybridRetriever != null && hybridRetriever.isEnabled()
+                ? hybridRetriever.retrieveFtsCandidates(conversationId, userId, terms, admittedFrom, senderId)
+                : List.of();
         boolean optedOutEvidenceOverlap = requireAnswerEvidence
                 ? index.hasOptedOutLexicalCandidates(conversationId, terms, admittedFrom)
                 : index.hasOptedOutMessages(conversationId, admittedFrom);
-        if (recent.isEmpty()) {
+        if (recent.isEmpty() && ftsRanked.isEmpty()) {
             return empty(optedOutEvidenceOverlap);
         }
+
+        Map<UUID, RagMessage> mergedLexicalMap = new LinkedHashMap<>();
+        for (RagMessage message : lexicalCandidates) {
+            mergedLexicalMap.put(message.id(), message);
+        }
+        for (ScoredMessage scored : ftsRanked) {
+            mergedLexicalMap.putIfAbsent(scored.message().id(), scored.message());
+        }
+        List<RagMessage> allTextCandidates = List.copyOf(mergedLexicalMap.values());
 
         Map<UUID, RagMessage> vectorCandidateMap = new LinkedHashMap<>();
         int recentWindow = Math.min(config.getVectorCandidateLimit(), recent.size());
@@ -127,7 +176,7 @@ public class RagRetrievalService {
             RagMessage message = recent.get(position);
             vectorCandidateMap.put(message.id(), message);
         }
-        for (RagMessage message : lexicalCandidates) {
+        for (RagMessage message : allTextCandidates) {
             vectorCandidateMap.put(message.id(), message);
         }
         List<RagMessage> vectorCandidates = List.copyOf(vectorCandidateMap.values());
@@ -142,12 +191,27 @@ public class RagRetrievalService {
         List<ScoredMessage> lexicalRanked = RagScorer.lexicalRank(lexicalCandidates, question, language);
         List<ScoredMessage> vectorRanked = RagScorer.vectorRank(
                 vectorCandidates, embedded.vectors(), embedded.questionVector());
-        List<ScoredMessage> fused = RagScorer.fuse(lexicalRanked, vectorRanked, config.getRrfK());
+        List<ScoredMessage> fused = hybridRetriever != null && hybridRetriever.isEnabled() && !ftsRanked.isEmpty()
+                ? hybridRetriever.fuseHybrid(ftsRanked, lexicalRanked, vectorRanked)
+                : RagScorer.fuse(lexicalRanked, vectorRanked, config.getRrfK());
         if (fused.isEmpty()) {
-            return empty(optedOutEvidenceOverlap);
+            if (p5Properties.isCoverageGate() && !requireAnswerEvidence && !recent.isEmpty()) {
+                double floorScore = Math.max(config.getNotFoundThreshold(), 0.25);
+                int limit = Math.min(config.getMmrLimit(), recent.size());
+                List<ScoredMessage> fallback = new ArrayList<>(limit);
+                for (int i = recent.size() - 1; i >= recent.size() - limit; i--) {
+                    fallback.add(new ScoredMessage(recent.get(i), floorScore));
+                }
+                fused = List.copyOf(fallback);
+            } else {
+                return empty(optedOutEvidenceOverlap);
+            }
         }
+        List<ScoredMessage> fusedPool = new ArrayList<>(fused);
         List<ScoredMessage> answerCandidates = requireAnswerEvidence ? findAnswerCandidates(
-                question, language, lexicalCandidates, fused, embedded, config, senderId != null, deadline) : List.of();
+                question, language, allTextCandidates, recent, fusedPool, embedded, config,
+                senderId != null, deadline) : List.of();
+        fused = List.copyOf(fusedPool);
         if (requireAnswerEvidence) {
             if (answerCandidates.isEmpty()) {
                 return empty(optedOutEvidenceOverlap);
@@ -229,6 +293,7 @@ public class RagRetrievalService {
             String question,
             SummaryLanguage language,
             List<RagMessage> lexicalCandidates,
+            List<RagMessage> recent,
             List<ScoredMessage> fused,
             RagEmbeddingService.RetrievalEmbeddings embedded,
             RagProperties.Retrieval config,
@@ -254,6 +319,7 @@ public class RagRetrievalService {
         double requiredCoverage = config.getLexicalAnswerMinCoverage();
         boolean openingLocation = RagQuestionTerms.asksWhereSomethingOpens(question, language);
         boolean seatingCapacity = RagQuestionTerms.asksSeatingCapacity(question, language);
+        boolean shortFuzzy = p5Properties.isCoverageGate();
         List<ScoredMessage> eligible = new ArrayList<>();
         for (ScoredMessage scored : fused) {
             check(deadline);
@@ -280,21 +346,206 @@ public class RagRetrievalService {
             boolean covered = statements.stream().filter(valueEvidence).anyMatch(text -> placeLookup != null
                     ? !placeLookup.places(text).isEmpty()
                     : dateLookup != null && dateLookup.inspect(text).directlyBound()
-                        || hasCoverage(text, language, questionTerms, requiredCoverage, openingLocation, seatingCapacity));
+                        || hasCoverage(text, language, questionTerms, requiredCoverage,
+                                openingLocation, seatingCapacity, shortFuzzy));
             if (covered) {
                 eligible.add(scored);
+            }
+        }
+        if (!eligible.isEmpty() || !p5Properties.isCoverageGate() || relation != null || placeLookup != null) {
+            return eligible;
+        }
+
+        // Build a conversation-wide term set to prevent matching cross-fact distractors when
+        // applying graded coverage or adjacent QA-window recovery.
+        Map<UUID, ScoredMessage> fusedById = new LinkedHashMap<>();
+        Map<UUID, RagMessage> poolById = new LinkedHashMap<>();
+        for (RagMessage message : recent) {
+            poolById.put(message.id(), message);
+        }
+        for (ScoredMessage scored : fused) {
+            fusedById.put(scored.message().id(), scored);
+            poolById.putIfAbsent(scored.message().id(), scored.message());
+        }
+        Map<UUID, Set<String>> messageTermMap = new LinkedHashMap<>();
+        for (RagMessage message : poolById.values()) {
+            messageTermMap.put(message.id(), new HashSet<>(RagQuestionTerms.contentTerms(message.content(), language)));
+        }
+
+        double gradedThreshold = p5Properties.getCoverageThreshold();
+        boolean closedSlotWord = com.nexachat.summary.engine.Tokenizer.foldForMatching(question)
+                .matches("(?s).*\\b(?:nao|dau|may|bao nhieu|which|where)\\b.*");
+        boolean closedFactoidLookup = namedSpeaker
+                || dated
+                || relation != null
+                || placeLookup != null
+                || openingLocation
+                || seatingCapacity
+                || closedSlotWord
+                || RagCapacityLookup.parse(question, language) != null
+                || !RagNumberedSubject.in(question, language).isEmpty()
+                || RagQuestionTerms.boundLocationSubject(question, language, namedSpeaker) != null
+                || RagQuestionTerms.hasVietnamesePlaceCue(question)
+                || !RagExtractiveAnswerer.requestedValueTypes(question).isEmpty();
+        if (!closedFactoidLookup && questionTerms.size() >= 4) {
+            for (ScoredMessage scored : fused) {
+                check(deadline);
+                RagMessage candidate = scored.message();
+                boolean hasRetrievalEvidence = lexicalCandidateIds.contains(candidate.id())
+                        || vectorCosine(candidate, embedded) >= config.getVectorAnswerThreshold();
+                if (!hasRetrievalEvidence) {
+                    continue;
+                }
+                List<String> statements = namedSpeaker || dated
+                        ? RagExtractiveAnswerer.attributedStatements(candidate.content(), dated, dateLookup)
+                        : RagExtractiveAnswerer.answerStatements(candidate.content(), needsSettledEvidence);
+                if (!namedSpeaker && !dated && !needsSettledEvidence && statements.size() > 1) {
+                    statements = List.of(String.join(" ", statements));
+                }
+                boolean gradedMatch = statements.stream().filter(valueEvidence).anyMatch(text ->
+                        hasGradedCoverage(text, candidate.id(), language, questionTerms, gradedThreshold,
+                                openingLocation, seatingCapacity, messageTermMap, poolById, shortFuzzy));
+                if (gradedMatch) {
+                    eligible.add(scored);
+                }
+            }
+            if (!eligible.isEmpty()) {
+                return eligible;
+            }
+        }
+
+        // Adjacent QA / reply window recovery: e.g. "Họp dự án Alpha thế nào?" followed by "Thứ 5 lúc 3h".
+        List<RagMessage> chronological = new ArrayList<>(poolById.values());
+        chronological.sort(Comparator.comparingLong(RagMessage::seq));
+        Set<UUID> addedIds = new HashSet<>();
+        for (int i = 0; i < chronological.size(); i++) {
+            check(deadline);
+            RagMessage anchor = chronological.get(i);
+            String anchorContent = anchor.content() == null ? "" : anchor.content();
+            for (int j = i + 1; j < chronological.size(); j++) {
+                RagMessage followUp = chronological.get(j);
+                long seqGap = followUp.seq() - anchor.seq();
+                boolean directReply = anchor.id().equals(followUp.replyToId());
+                if (!directReply && seqGap > 2) {
+                    break;
+                }
+                if (!isConversationalPair(anchor, followUp, directReply)) {
+                    continue;
+                }
+                String followUpContent = followUp.content() == null ? "" : followUp.content().strip();
+                if (followUpContent.isEmpty() || followUpContent.endsWith("?")
+                        || RagExtractiveAnswerer.answerStatements(followUpContent, needsSettledEvidence).isEmpty()) {
+                    continue;
+                }
+                boolean questionOrReplyAnchor = anchorContent.contains("?") || directReply;
+                if (!questionOrReplyAnchor && valueEvidence.test(anchorContent)) {
+                    continue;
+                }
+                String combined = anchorContent + " " + followUpContent;
+                if (!valueEvidence.test(combined)) {
+                    continue;
+                }
+                boolean windowMatched = hasCoverage(combined, language, questionTerms, requiredCoverage,
+                        openingLocation, seatingCapacity, shortFuzzy)
+                        || (!closedFactoidLookup && questionTerms.size() >= 4
+                        && hasGradedPairCoverage(combined, anchor.id(), followUp.id(),
+                        language, questionTerms, gradedThreshold, openingLocation, seatingCapacity,
+                        messageTermMap, poolById, shortFuzzy));
+                if (windowMatched) {
+                    double baseScore = Math.max(config.getNotFoundThreshold() + 0.05,
+                            Math.max(fusedScore(fusedById, anchor), fusedScore(fusedById, followUp)));
+                    if (addedIds.add(followUp.id())) {
+                        ScoredMessage followUpScored = fusedById.getOrDefault(
+                                followUp.id(), new ScoredMessage(followUp, baseScore));
+                        eligible.add(followUpScored);
+                        if (!fusedById.containsKey(followUp.id())) {
+                            fused.add(followUpScored);
+                            fusedById.put(followUp.id(), followUpScored);
+                        }
+                    }
+                    if (addedIds.add(anchor.id())) {
+                        ScoredMessage anchorScored = fusedById.getOrDefault(
+                                anchor.id(), new ScoredMessage(anchor, baseScore * 0.95));
+                        if (!fusedById.containsKey(anchor.id())) {
+                            fused.add(anchorScored);
+                            fusedById.put(anchor.id(), anchorScored);
+                        }
+                    }
+                }
             }
         }
         return eligible;
     }
 
+    private static double fusedScore(Map<UUID, ScoredMessage> fusedById, RagMessage message) {
+        ScoredMessage scored = fusedById.get(message.id());
+        return scored == null ? 0.0 : scored.score();
+    }
+
+    private static boolean isConversationalPair(RagMessage anchor, RagMessage followUp, boolean directReply) {
+        if (directReply) {
+            return true;
+        }
+        String anchorText = anchor.content() == null ? "" : anchor.content();
+        if (anchorText.contains("?")) {
+            return true;
+        }
+        return !Objects.equals(anchor.senderId(), followUp.senderId());
+    }
+
+    private static boolean hasGradedCoverage(
+            String text, UUID primaryMessageId, SummaryLanguage language, List<String> questionTerms,
+            double threshold, boolean openingLocation, boolean seatingCapacity,
+            Map<UUID, Set<String>> messageTermMap, Map<UUID, RagMessage> poolById, boolean shortFuzzy) {
+        return hasGradedPairCoverage(text, primaryMessageId, null, language, questionTerms, threshold,
+                openingLocation, seatingCapacity, messageTermMap, poolById, shortFuzzy);
+    }
+
+    private static boolean hasGradedPairCoverage(
+            String text, UUID messageA, UUID messageB, SummaryLanguage language, List<String> questionTerms,
+            double threshold, boolean openingLocation, boolean seatingCapacity,
+            Map<UUID, Set<String>> messageTermMap, Map<UUID, RagMessage> poolById, boolean shortFuzzy) {
+        Set<String> messageTerms = new HashSet<>(RagQuestionTerms.contentTerms(text, language));
+        int matched = 0;
+        int unmatchedElsewhere = 0;
+        int unmatchedAbsent = 0;
+        for (String term : questionTerms) {
+            if (containsMatchingTerm(messageTerms, term, shortFuzzy)
+                    || openingLocation && term.equals("open") && messageTerms.contains("opens")
+                    || seatingCapacity && term.equals("seat") && messageTerms.contains("seats")) {
+                matched++;
+            } else {
+                boolean presentInOtherMessage = false;
+                for (Map.Entry<UUID, Set<String>> entry : messageTermMap.entrySet()) {
+                    UUID otherId = entry.getKey();
+                    if (otherId.equals(messageA) || otherId.equals(messageB)) {
+                        continue;
+                    }
+                    if (containsMatchingTerm(entry.getValue(), term, shortFuzzy)) {
+                        presentInOtherMessage = true;
+                        break;
+                    }
+                }
+                if (presentInOtherMessage) {
+                    unmatchedElsewhere++;
+                } else {
+                    unmatchedAbsent++;
+                }
+            }
+        }
+        return matched >= Math.min(2, questionTerms.size())
+                && (double) matched / questionTerms.size() + 1.0e-7 >= threshold
+                && unmatchedElsewhere == 0
+                && unmatchedAbsent <= 1;
+    }
+
     private static boolean hasCoverage(
             String text, SummaryLanguage language, List<String> questionTerms, double requiredCoverage,
-                                       boolean openingLocation, boolean seatingCapacity) {
+            boolean openingLocation, boolean seatingCapacity, boolean shortFuzzy) {
         Set<String> messageTerms = new HashSet<>(RagQuestionTerms.contentTerms(text, language));
         int matched = 0;
         for (String term : questionTerms) {
-            if (containsMatchingTerm(messageTerms, term)
+            if (containsMatchingTerm(messageTerms, term, shortFuzzy)
                     || openingLocation && term.equals("open") && messageTerms.contains("opens")
                     || seatingCapacity && term.equals("seat") && messageTerms.contains("seats")) {
                 matched++;
@@ -312,11 +563,22 @@ public class RagRetrievalService {
         return vector == null ? 0.0 : VectorCodec.cosine(embedded.questionVector(), vector);
     }
 
-    private static boolean containsMatchingTerm(Set<String> messageTerms, String questionTerm) {
+    private static boolean containsMatchingTerm(
+            Set<String> messageTerms, String questionTerm, boolean shortFuzzy) {
         if (messageTerms.contains(questionTerm)) {
             return true;
         }
         if (questionTerm.length() < 5) {
+            if (!shortFuzzy || questionTerm.length() < 3) {
+                return false;
+            }
+            for (String messageTerm : messageTerms) {
+                if (messageTerm.length() >= 3 && messageTerm.length() <= 5
+                        && (isAdjacentTransposition(questionTerm, messageTerm)
+                            || isCollapsedRepeatedChar(questionTerm, messageTerm))) {
+                    return true;
+                }
+            }
             return false;
         }
         for (String messageTerm : messageTerms) {
@@ -334,6 +596,56 @@ public class RagRetrievalService {
             }
         }
         return false;
+    }
+
+    private static boolean isAdjacentTransposition(String first, String second) {
+        if (first.length() != second.length() || first.length() < 3) {
+            return false;
+        }
+        int diffs = 0;
+        int firstDiff = -1;
+        int secondDiff = -1;
+        for (int i = 0; i < first.length(); i++) {
+            if (first.charAt(i) != second.charAt(i)) {
+                diffs++;
+                if (diffs == 1) {
+                    firstDiff = i;
+                } else if (diffs == 2) {
+                    secondDiff = i;
+                } else {
+                    return false;
+                }
+            }
+        }
+        return diffs == 2
+                && secondDiff == firstDiff + 1
+                && first.charAt(firstDiff) == second.charAt(secondDiff)
+                && first.charAt(secondDiff) == second.charAt(firstDiff);
+    }
+
+    private static boolean isCollapsedRepeatedChar(String first, String second) {
+        String longer = first.length() >= second.length() ? first : second;
+        String shorter = first.length() >= second.length() ? second : first;
+        if (longer.length() - shorter.length() != 1 || shorter.length() < 3) {
+            return false;
+        }
+        int i = 0;
+        int j = 0;
+        boolean skippedDuplicate = false;
+        while (i < longer.length() && j < shorter.length()) {
+            if (longer.charAt(i) == shorter.charAt(j)) {
+                i++;
+                j++;
+            } else if (!skippedDuplicate && i > 0 && longer.charAt(i) == longer.charAt(i - 1)) {
+                skippedDuplicate = true;
+                i++;
+            } else {
+                return false;
+            }
+        }
+        return j == shorter.length()
+                && (i == longer.length()
+                    || (!skippedDuplicate && i == longer.length() - 1 && longer.charAt(i) == longer.charAt(i - 1)));
     }
 
     private static boolean editDistanceAtMost(String first, String second, int maximumDistance) {

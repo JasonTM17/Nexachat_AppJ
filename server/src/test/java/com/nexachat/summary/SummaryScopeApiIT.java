@@ -310,8 +310,8 @@ class SummaryScopeApiIT {
         jdbcTemplate.update("DELETE FROM conversation_members WHERE conversation_id = ? AND user_id = ?",
                 conversationId, caller.getId());
         postSummary(caller, body("TODAY", null, "Asia/Ho_Chi_Minh"))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CONVERSATION_NOT_FOUND"));
         // The remaining member still gets their own result.
         postSummary(peer, body("TODAY", null, "Asia/Ho_Chi_Minh")).andExpect(status().isOk());
     }

@@ -30,7 +30,8 @@ final class AskHistoryReceiptCodec {
     static final int MAX_TOKEN_LENGTH = 2048;
     static final int MAX_SPEAKERS = 3;
 
-    private static final int VERSION = 1;
+    private static final int VERSION = 2;
+    private static final int LEGACY_VERSION = 1;
     private static final int MAC_BYTES = 32;
     private static final int MAX_SPEAKER_NAME_LENGTH = 120;
     private static final String HMAC_ALGORITHM = "HmacSHA256";
@@ -61,6 +62,7 @@ final class AskHistoryReceiptCodec {
             writeUuid(out, scope.conversationId());
             writeInstant(out, scope.admittedFrom());
             out.writeLong(scope.context().revision());
+            out.writeLong(scope.context().epoch());
             Instant contextExpiry = scope.context().expiresAt();
             out.writeBoolean(contextExpiry != null);
             if (contextExpiry != null) {
@@ -109,17 +111,19 @@ final class AskHistoryReceiptCodec {
 
     private static Receipt readReceipt(byte[] payload) throws IOException {
         try (var in = new DataInputStream(new ByteArrayInputStream(payload))) {
-            if (in.readUnsignedByte() != VERSION) {
+            int version = in.readUnsignedByte();
+            if (version != VERSION && version != LEGACY_VERSION) {
                 throw new IllegalArgumentException("Unsupported Ask history receipt version");
             }
             UUID userId = readUuid(in);
             UUID conversationId = readUuid(in);
             Instant admittedFrom = readInstant(in);
             long revision = in.readLong();
+            long epoch = version == VERSION ? in.readLong() : revision;
             Instant contextExpiry = readBoolean(in) ? readInstant(in) : null;
             var consent = new SummaryConsentRepository.ConsentSnapshot(readBoolean(in), in.readLong());
             var scope = new Scope(userId, conversationId, admittedFrom,
-                    new RagQuestionCache.ContextSnapshot(revision, contextExpiry), consent);
+                    new RagQuestionCache.ContextSnapshot(revision, contextExpiry, epoch), consent);
             Instant expiresAt = readInstant(in);
             int speakerCount = in.readUnsignedByte();
             if (speakerCount > MAX_SPEAKERS) {

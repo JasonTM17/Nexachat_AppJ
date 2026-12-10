@@ -68,18 +68,27 @@ public final class RagContextBuilder {
         Set<UUID> contextIds = new LinkedHashSet<>();
         Set<UUID> rankedIds = new LinkedHashSet<>();
         int radius = Math.max(0, config.getNeighborRadius());
+        int budget = Math.max(1, config.getMaxContextChars());
+        int estimatedChars = 0;
+
+        // Gather candidates per rank cluster first so lower-ranked older messages cannot
+        // push the highest-ranked hit out when total context exceeds maxContextChars.
+        List<List<UUID>> rankedClusters = new ArrayList<>(ranked.size());
         for (ScoredMessage scored : ranked) {
             RagMessage message = scored.message();
             if (message == null || message.id() == null) {
                 continue;
             }
             rankedIds.add(message.id());
+            byId.putIfAbsent(message.id(), message);
+            LinkedHashSet<UUID> cluster = new LinkedHashSet<>();
+            cluster.add(message.id());
             Integer messagePosition = position.get(message.id());
             if (messagePosition != null) {
                 int from = Math.max(0, messagePosition - radius);
                 int to = Math.min(recent.size() - 1, messagePosition + radius);
                 for (int neighbor = from; neighbor <= to; neighbor++) {
-                    contextIds.add(recent.get(neighbor).id());
+                    cluster.add(recent.get(neighbor).id());
                 }
             } else {
                 List<RagMessage> neighborhood = index == null
@@ -87,28 +96,52 @@ public final class RagContextBuilder {
                         : index.messagesAroundSeq(message.conversationId(), message.seq(), radius, admittedFrom);
                 for (RagMessage neighbor : neighborhood) {
                     byId.putIfAbsent(neighbor.id(), neighbor);
-                    contextIds.add(neighbor.id());
-                }
-                if (!contextIds.contains(message.id()) && admitted(message, admittedFrom)) {
-                    // The ranked row was itself eligible when retrieval selected it. Keep it as
-                    // a first-class unit even when a test double or a very sparse sequence
-                    // neighborhood cannot supply surrounding rows.
-                    byId.putIfAbsent(message.id(), message);
-                    contextIds.add(message.id());
+                    cluster.add(neighbor.id());
                 }
             }
-
-            // Reply-parent recovery must test membership in the selected context, not in
-            // the pre-populated recent-window map. Otherwise parents inside the window but
-            // outside the neighbor radius can never be recovered.
-            if (message.replyToId() != null && !contextIds.contains(message.replyToId())) {
+            if (message.replyToId() != null) {
                 RagMessage parent = byId.get(message.replyToId());
                 if (parent == null && index != null) {
                     parent = index.findMessage(message.conversationId(), message.replyToId());
                 }
                 if (parent != null && admitted(parent, admittedFrom)) {
-                    byId.put(parent.id(), parent);
-                    contextIds.add(parent.id());
+                    byId.putIfAbsent(parent.id(), parent);
+                    cluster.add(parent.id());
+                }
+            }
+            rankedClusters.add(List.copyOf(cluster));
+        }
+
+        // First reserve primary hits in rank order; then fill remaining budget with
+        // surrounding context neighbors/parents in rank order before chronological sort.
+        for (ScoredMessage scored : ranked) {
+            RagMessage primary = scored.message();
+            if (primary == null || primary.id() == null || contextIds.contains(primary.id())) {
+                continue;
+            }
+            int chars = codePoints(primary.content() == null ? "" : primary.content().trim());
+            int sep = contextIds.isEmpty() ? 0 : 1;
+            if (contextIds.isEmpty() || estimatedChars + sep + chars <= budget) {
+                contextIds.add(primary.id());
+                estimatedChars += sep + chars;
+            }
+        }
+        for (int clusterIndex = 0; clusterIndex < rankedClusters.size(); clusterIndex++) {
+            for (UUID memberId : rankedClusters.get(clusterIndex)) {
+                if (contextIds.contains(memberId)) {
+                    continue;
+                }
+                RagMessage member = byId.get(memberId);
+                if (member == null || !admitted(member, admittedFrom)) {
+                    continue;
+                }
+                int chars = codePoints(member.content() == null ? "" : member.content().trim());
+                int sep = contextIds.isEmpty() ? 0 : 1;
+                // Keep partial tail fill on single-cluster lookups while preventing low-rank
+                // expansion from blowing past the budget of multi-hit results.
+                if (rankedClusters.size() == 1 || estimatedChars + sep + chars <= budget) {
+                    contextIds.add(memberId);
+                    estimatedChars += sep + chars;
                 }
             }
         }
@@ -123,7 +156,6 @@ public final class RagContextBuilder {
                 : groupConsecutive(ordered);
         Map<UUID, String> senderLabels = new LinkedHashMap<>();
         List<RagContextItem> items = new ArrayList<>();
-        int budget = Math.max(1, config.getMaxContextChars());
         int used = 0;
         int itemIndex = 0;
         Set<UUID> serializedIds = new LinkedHashSet<>();

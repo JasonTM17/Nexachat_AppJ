@@ -1,11 +1,15 @@
 package com.nexachat.rag;
 
+import com.nexachat.common.error.ApiException;
 import com.nexachat.summary.ConversationAiOptOuts;
 import com.nexachat.summary.SummaryConsentRepository;
 import com.nexachat.summary.SummaryLanguage;
 import com.nexachat.summary.SummaryProviderException;
+import com.nexachat.summary.llm.AiTokenBudgetTracker;
 import com.nexachat.summary.llm.CircuitBreaker;
+import com.nexachat.summary.llm.LlmBulkhead;
 import com.nexachat.summary.llm.LlmClient;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
@@ -43,6 +47,8 @@ public class RagLlmAnswerService {
     private final ConversationAiOptOuts aiOptOuts;
     private final Semaphore llmBulkhead;
     private final long bulkheadWaitMs;
+    private final LlmBulkhead sharedBulkhead;
+    private final AiTokenBudgetTracker tokenBudget;
 
     public RagLlmAnswerService(
             LlmClient llmClient,
@@ -76,7 +82,39 @@ public class RagLlmAnswerService {
             SummaryConsentRepository consentRepository,
             RagStats stats,
             ConversationAiOptOuts aiOptOuts,
+            RagProperties properties,
+            ObjectProvider<LlmBulkhead> sharedBulkheadProvider,
+            ObjectProvider<AiTokenBudgetTracker> tokenBudgetProvider) {
+        this(llmClient, promptBuilder, outputValidator, circuitBreaker, consentRepository, stats,
+                aiOptOuts, properties,
+                sharedBulkheadProvider != null ? sharedBulkheadProvider.getIfAvailable() : null,
+                tokenBudgetProvider != null ? tokenBudgetProvider.getIfAvailable() : null);
+    }
+
+    public RagLlmAnswerService(
+            LlmClient llmClient,
+            RagPromptBuilder promptBuilder,
+            RagOutputValidator outputValidator,
+            @Qualifier("ragCircuitBreaker") CircuitBreaker circuitBreaker,
+            SummaryConsentRepository consentRepository,
+            RagStats stats,
+            ConversationAiOptOuts aiOptOuts,
             RagProperties properties) {
+        this(llmClient, promptBuilder, outputValidator, circuitBreaker, consentRepository, stats,
+                aiOptOuts, properties, (LlmBulkhead) null, (AiTokenBudgetTracker) null);
+    }
+
+    public RagLlmAnswerService(
+            LlmClient llmClient,
+            RagPromptBuilder promptBuilder,
+            RagOutputValidator outputValidator,
+            @Qualifier("ragCircuitBreaker") CircuitBreaker circuitBreaker,
+            SummaryConsentRepository consentRepository,
+            RagStats stats,
+            ConversationAiOptOuts aiOptOuts,
+            RagProperties properties,
+            LlmBulkhead sharedBulkhead,
+            AiTokenBudgetTracker tokenBudget) {
         this.llmClient = llmClient;
         this.promptBuilder = promptBuilder;
         this.outputValidator = outputValidator;
@@ -88,6 +126,8 @@ public class RagLlmAnswerService {
         this.llmBulkhead = new Semaphore(
                 Math.max(1, effectiveProperties.getLlm().getMaxConcurrent()), true);
         this.bulkheadWaitMs = Math.max(0, effectiveProperties.getLlm().getBulkheadWaitMs());
+        this.sharedBulkhead = sharedBulkhead;
+        this.tokenBudget = tokenBudget;
     }
 
     /** Compatibility API: only a validated answer is returned, exactly as before. */
@@ -184,6 +224,10 @@ public class RagLlmAnswerService {
             return RagLlmOutcome.providerError(false);
         }
 
+        if (tokenBudget != null) {
+            tokenBudget.checkBudget(userId);
+        }
+
         boolean bulkheadAcquired = false;
         boolean breakerRecorded = false;
         OutboundAttempts attempts = new OutboundAttempts();
@@ -206,17 +250,23 @@ public class RagLlmAnswerService {
                 }
                 return true;
             };
-            try {
+            try (LlmBulkhead.Permit sharedPermit = sharedBulkhead != null
+                    ? sharedBulkhead.acquireOrThrow()
+                    : () -> {}) {
                 TieredCompletion tiered = completeTiers(
-                        prompt, primary, fallback, secondary, breakerAllows, deadline, outboundAllowed, attempts);
+                        userId, prompt, primary, fallback, secondary, breakerAllows, deadline, outboundAllowed, attempts);
                 LlmClient.LlmCallResult completion = tiered.completion();
                 RagOutputValidator.Validation validation = outputValidator.validateDetailed(completion.content(), prompt);
                 // Validate before recording: a primary that answers 200 with an
                 // unusable body is a failing primary, not a healthy one. A protocol-valid
                 // abstention is successful provider behavior and must not poison the breaker.
+                // Similarly, a language-check mismatch on valid JSON/citations is not an outage.
                 if (validation.status() == RagOutputValidator.Status.INVALID) {
-                    if (tiered.primaryUsed() || tiered.primaryFailed()) {
+                    if (tiered.primaryFailed() || (!validation.languageMismatch() && tiered.primaryUsed())) {
                         circuitBreaker.recordFailure();
+                        breakerRecorded = true;
+                    } else if (validation.languageMismatch() && tiered.primaryUsed()) {
+                        circuitBreaker.recordSuccess();
                         breakerRecorded = true;
                     }
                     if (attempts.dispatched) {
@@ -239,6 +289,8 @@ public class RagLlmAnswerService {
                 return RagLlmOutcome.answer(
                         new RagLlmAnswer(answer.answer(), answer.citationIds(), provider),
                         validation.sensitiveContentRedacted());
+            } catch (ApiException apiException) {
+                throw apiException;
             } catch (AskDeadlineExceededException deadlineExceeded) {
                 return RagLlmOutcome.providerError(attempts.dispatched, false, false, true);
             } catch (OutboundPermissionChanged changed) {
@@ -288,6 +340,7 @@ public class RagLlmAnswerService {
      * without giving every tier a new full timeout that could outlive the client.
      */
     private TieredCompletion completeTiers(
+            UUID userId,
             RagPrompt prompt,
             LlmClient.TargetConfig primary,
             LlmClient.TargetConfig fallback,
@@ -302,7 +355,7 @@ public class RagLlmAnswerService {
         boolean primaryUsed = false;
         if (primary != null && breakerAllows) {
             try {
-                completion = invoke(prompt, primary, deadline, outboundAllowed, attempts::markPrimaryDispatched);
+                completion = invoke(userId, prompt, primary, deadline, outboundAllowed, attempts::markPrimaryDispatched);
                 primaryUsed = true;
             } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
                 throw stop;
@@ -312,7 +365,7 @@ public class RagLlmAnswerService {
                         && providerFailure.isRetryable()
                         && fallback != null) {
                     try {
-                        completion = invoke(prompt, fallback, deadline, outboundAllowed, attempts::markDispatched);
+                        completion = invoke(userId, prompt, fallback, deadline, outboundAllowed, attempts::markDispatched);
                         fallbackUsed = true;
                         failure = null;
                     } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
@@ -325,7 +378,7 @@ public class RagLlmAnswerService {
             }
         } else if (primary != null && fallback != null) {
             try {
-                completion = invoke(prompt, fallback, deadline, outboundAllowed, attempts::markDispatched);
+                completion = invoke(userId, prompt, fallback, deadline, outboundAllowed, attempts::markDispatched);
                 fallbackUsed = true;
             } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
                 throw stop;
@@ -337,7 +390,7 @@ public class RagLlmAnswerService {
 
         if (completion == null && secondary != null) {
             try {
-                completion = invoke(prompt, secondary, deadline, outboundAllowed, attempts::markDispatched);
+                completion = invoke(userId, prompt, secondary, deadline, outboundAllowed, attempts::markDispatched);
                 failure = null;
             } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
                 throw stop;
@@ -355,6 +408,7 @@ public class RagLlmAnswerService {
     }
 
     private LlmClient.LlmCallResult invoke(
+            UUID userId,
             RagPrompt prompt,
             LlmClient.TargetConfig target,
             AskDeadline deadline,
@@ -363,6 +417,9 @@ public class RagLlmAnswerService {
         LlmClient.TargetConfig effective = targetWithinDeadline(target, deadline);
         LlmClient.LlmCallResult result = llmClient.completeTextWithTargetResult(
                 prompt.systemMessage(), prompt.userMessage(), effective, outboundAllowed, beforeSend);
+        if (tokenBudget != null) {
+            tokenBudget.recordUsage(userId, result.promptTokens(), result.completionTokens());
+        }
         if (deadline != null) {
             deadline.check();
         }

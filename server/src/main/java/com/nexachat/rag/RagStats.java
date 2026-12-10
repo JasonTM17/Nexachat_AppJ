@@ -23,6 +23,8 @@ public class RagStats {
     private final LongAdder embeddingCalls = new LongAdder();
     private final LongAdder embeddingFailures = new LongAdder();
     private final LongAdder indexedMessages = new LongAdder();
+    private final LongAdder promptTokens = new LongAdder();
+    private final LongAdder completionTokens = new LongAdder();
 
     public void recordRequest() {
         requests.increment();
@@ -72,9 +74,20 @@ public class RagStats {
         indexedMessages.add(Math.max(0, count));
     }
 
+    public void recordTokenUsage(Integer prompt, Integer completion) {
+        if (prompt != null && prompt > 0) {
+            promptTokens.add(prompt);
+        }
+        if (completion != null && completion > 0) {
+            completionTokens.add(completion);
+        }
+    }
+
     public Snapshot snapshot() {
         long calls = llmCalls.sum();
         double meanInputChars = calls == 0 ? 0.0 : (double) inputChars.sum() / calls;
+        long prompt = promptTokens.sum();
+        long completion = completionTokens.sum();
         return new Snapshot(
                 requests.sum(),
                 cacheHits.sum(),
@@ -88,7 +101,10 @@ public class RagStats {
                 meanInputChars,
                 embeddingCalls.sum(),
                 embeddingFailures.sum(),
-                indexedMessages.sum());
+                indexedMessages.sum(),
+                prompt,
+                completion,
+                prompt + completion);
     }
 
     public void reset() {
@@ -104,6 +120,8 @@ public class RagStats {
         embeddingCalls.reset();
         embeddingFailures.reset();
         indexedMessages.reset();
+        promptTokens.reset();
+        completionTokens.reset();
     }
 
     public record Snapshot(
@@ -119,6 +137,28 @@ public class RagStats {
             double meanInputChars,
             long embeddingCalls,
             long embeddingFailures,
-            long indexedMessages) {
+            long indexedMessages,
+            long promptTokens,
+            long completionTokens,
+            long totalTokens) {
+
+        public Snapshot(
+                long requests,
+                long cacheHits,
+                long notFound,
+                long extractive,
+                long llmCalls,
+                long llmFallbackCalls,
+                long llmFailures,
+                long llmBulkheadRejections,
+                long inputChars,
+                double meanInputChars,
+                long embeddingCalls,
+                long embeddingFailures,
+                long indexedMessages) {
+            this(requests, cacheHits, notFound, extractive, llmCalls, llmFallbackCalls,
+                    llmFailures, llmBulkheadRejections, inputChars, meanInputChars,
+                    embeddingCalls, embeddingFailures, indexedMessages, 0L, 0L, 0L);
+        }
     }
 }

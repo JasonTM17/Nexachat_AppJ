@@ -23,6 +23,15 @@ public interface TranslationProvider {
      * The completion text plus provenance. {@code provider} is the stable
      * cache/API label: {@code "primary"}, {@code "fallback"} or {@code "local"}.
      */
-    record ProviderCompletion(String content, String model, String provider) {
+    record ProviderCompletion(
+            String content,
+            String model,
+            String provider,
+            Integer promptTokens,
+            Integer completionTokens) {
+
+        public ProviderCompletion(String content, String model, String provider) {
+            this(content, model, provider, null, null);
+        }
     }
 }

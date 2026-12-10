@@ -58,7 +58,9 @@ public class GlobalExceptionHandler {
      * other errors never do.
      */
     private static Long retryAfterSeconds(ApiException ex) {
-        if (ex.getCode() != ApiErrorCode.RATE_LIMITED && ex.getCode() != ApiErrorCode.SIGN_IN_LOCKED) {
+        if (ex.getCode() != ApiErrorCode.RATE_LIMITED
+                && ex.getCode() != ApiErrorCode.SIGN_IN_LOCKED
+                && ex.getCode() != ApiErrorCode.AI_BUSY) {
             return null;
         }
         Object value = ex.getDetails().get("retryAfterSeconds");

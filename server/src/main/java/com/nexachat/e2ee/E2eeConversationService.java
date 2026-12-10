@@ -9,14 +9,19 @@ import com.nexachat.conversation.ConversationUpdatedEvent;
 import com.nexachat.conversation.dto.ConversationUpdatePayload;
 import com.nexachat.e2ee.dto.ConversationE2eeStateResponse;
 import com.nexachat.message.MessageService;
+import com.nexachat.rag.VectorCache;
 import com.nexachat.user.User;
 import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.context.annotation.Profile;
+import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.UUID;
@@ -39,6 +44,8 @@ public class E2eeConversationService {
     private final MessageService messageService;
     private final ApplicationEventPublisher eventPublisher;
     private final E2eeProperties e2eeProperties;
+    private final JdbcTemplate jdbcTemplate;
+    private final VectorCache vectorCache;
 
     public E2eeConversationService(ConversationRepository conversationRepository,
                                    ConversationMemberRepository memberRepository,
@@ -48,7 +55,19 @@ public class E2eeConversationService {
                                    ApplicationEventPublisher eventPublisher,
                                    E2eeProperties e2eeProperties) {
         this(conversationRepository, memberRepository, userRepository, null,
-                deviceService, messageService, eventPublisher, e2eeProperties);
+                deviceService, messageService, eventPublisher, e2eeProperties, (JdbcTemplate) null, (VectorCache) null);
+    }
+
+    public E2eeConversationService(ConversationRepository conversationRepository,
+                                   ConversationMemberRepository memberRepository,
+                                   UserRepository userRepository,
+                                   UserBlockRepository blockRepository,
+                                   E2eeDeviceService deviceService,
+                                   MessageService messageService,
+                                   ApplicationEventPublisher eventPublisher,
+                                   E2eeProperties e2eeProperties) {
+        this(conversationRepository, memberRepository, userRepository, blockRepository,
+                deviceService, messageService, eventPublisher, e2eeProperties, (JdbcTemplate) null, (VectorCache) null);
     }
 
     @Autowired
@@ -59,7 +78,25 @@ public class E2eeConversationService {
                                    E2eeDeviceService deviceService,
                                    MessageService messageService,
                                    ApplicationEventPublisher eventPublisher,
-                                   E2eeProperties e2eeProperties) {
+                                   E2eeProperties e2eeProperties,
+                                   ObjectProvider<JdbcTemplate> jdbcTemplateProvider,
+                                   ObjectProvider<VectorCache> vectorCacheProvider) {
+        this(conversationRepository, memberRepository, userRepository, blockRepository,
+                deviceService, messageService, eventPublisher, e2eeProperties,
+                jdbcTemplateProvider != null ? jdbcTemplateProvider.getIfAvailable() : null,
+                vectorCacheProvider != null ? vectorCacheProvider.getIfAvailable() : null);
+    }
+
+    public E2eeConversationService(ConversationRepository conversationRepository,
+                                   ConversationMemberRepository memberRepository,
+                                   UserRepository userRepository,
+                                   UserBlockRepository blockRepository,
+                                   E2eeDeviceService deviceService,
+                                   MessageService messageService,
+                                   ApplicationEventPublisher eventPublisher,
+                                   E2eeProperties e2eeProperties,
+                                   JdbcTemplate jdbcTemplate,
+                                   VectorCache vectorCache) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
         this.userRepository = userRepository;
@@ -68,12 +105,50 @@ public class E2eeConversationService {
         this.messageService = messageService;
         this.eventPublisher = eventPublisher;
         this.e2eeProperties = e2eeProperties;
+        this.jdbcTemplate = jdbcTemplate;
+        this.vectorCache = vectorCache;
     }
 
     @Transactional(readOnly = true)
     public ConversationE2eeStateResponse getState(UUID userId, UUID conversationId) {
         Conversation conversation = requireDirectForMember(conversationId, userId);
         return state(conversation, userId);
+    }
+
+    private void purgeDerivedAiData(UUID conversationId) {
+        List<UUID> messageIds = List.of();
+        if (jdbcTemplate != null) {
+            messageIds = jdbcTemplate.queryForList(
+                    "SELECT id FROM messages WHERE conversation_id = ? ORDER BY id",
+                    UUID.class, conversationId);
+            jdbcTemplate.update("""
+                    DELETE FROM message_embeddings
+                    WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)
+                    """, conversationId);
+            jdbcTemplate.update("""
+                    DELETE FROM message_translations
+                    WHERE message_id IN (SELECT id FROM messages WHERE conversation_id = ?)
+                    """, conversationId);
+            jdbcTemplate.update("DELETE FROM message_summaries WHERE conversation_id = ?", conversationId);
+            jdbcTemplate.update("DELETE FROM rag_ask_cache WHERE conversation_id = ?", conversationId);
+        }
+        evictVectors(messageIds);
+    }
+
+    private void evictVectors(List<UUID> messageIds) {
+        if (vectorCache == null || messageIds == null || messageIds.isEmpty()) {
+            return;
+        }
+        List<UUID> copy = List.copyOf(messageIds);
+        vectorCache.removeMessageIds(copy);
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    vectorCache.removeMessageIds(copy);
+                }
+            });
+        }
     }
 
     @Transactional
@@ -105,6 +180,9 @@ public class E2eeConversationService {
         }
         conversation.setE2eeEnabled(enabled);
         conversationRepository.save(conversation);
+        if (enabled) {
+            purgeDerivedAiData(conversationId);
+        }
 
         User actor = userRepository.findById(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));

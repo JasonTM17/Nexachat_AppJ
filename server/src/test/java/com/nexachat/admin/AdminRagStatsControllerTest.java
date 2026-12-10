@@ -54,6 +54,7 @@ class AdminRagStatsControllerTest {
         stats.recordEmbeddingCall(3);
         stats.recordEmbeddingFailure();
         stats.recordIndexedMessages(7);
+        stats.recordTokenUsage(42, 18);
 
         mockMvc.perform(get(STATS_PATH))
                 .andExpect(status().isOk())
@@ -69,7 +70,10 @@ class AdminRagStatsControllerTest {
                 .andExpect(jsonPath("$.meanInputChars").value(200.0))
                 .andExpect(jsonPath("$.embeddingCalls").value(3))
                 .andExpect(jsonPath("$.embeddingFailures").value(1))
-                .andExpect(jsonPath("$.indexedMessages").value(7));
+                .andExpect(jsonPath("$.indexedMessages").value(7))
+                .andExpect(jsonPath("$.promptTokens").value(42))
+                .andExpect(jsonPath("$.completionTokens").value(18))
+                .andExpect(jsonPath("$.totalTokens").value(60));
     }
 
     @Test

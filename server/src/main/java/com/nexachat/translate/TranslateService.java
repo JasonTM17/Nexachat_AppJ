@@ -10,13 +10,18 @@ import com.nexachat.message.MessageRepository;
 import com.nexachat.observability.ObservabilityMetrics;
 import com.nexachat.summary.ConversationAiOptOuts;
 import com.nexachat.summary.SummaryConsentRepository;
+import com.nexachat.summary.llm.AiTokenBudgetTracker;
+import com.nexachat.summary.llm.HardeningP6Properties;
 import com.nexachat.translate.TranslationContextRepository.TargetRow;
 import com.nexachat.translate.TranslationGlossaryRepository.GlossaryTerm;
 import com.nexachat.translate.dto.GlossaryTermDto;
 import com.nexachat.translate.dto.TranslateBatchItem;
+import com.nexachat.translate.dto.TranslateBatchResult;
 import com.nexachat.translate.dto.TranslatePrefsResponse;
 import com.nexachat.translate.dto.TranslateResponse;
 import com.nexachat.translate.dto.TranslationGlossaryResponse;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -88,6 +93,8 @@ public class TranslateService {
     private final ObservabilityMetrics metrics;
     private final TranslateProperties properties;
     private final Clock clock;
+    private final HardeningP6Properties p6Properties;
+    private final AiTokenBudgetTracker tokenBudget;
 
     public TranslateService(
             ConversationRepository conversationRepository,
@@ -106,6 +113,58 @@ public class TranslateService {
             ObservabilityMetrics metrics,
             TranslateProperties properties,
             Clock clock) {
+        this(conversationRepository, memberRepository, messageRepository, contextRepository,
+                glossaryRepository, cacheRepository, prefsRepository, aiOptOuts, consentRepository,
+                rateLimiter, promptBuilder, outputValidator, provider, metrics, properties, clock,
+                new HardeningP6Properties(), null);
+    }
+
+    @Autowired
+    public TranslateService(
+            ConversationRepository conversationRepository,
+            ConversationMemberRepository memberRepository,
+            MessageRepository messageRepository,
+            TranslationContextRepository contextRepository,
+            TranslationGlossaryRepository glossaryRepository,
+            TranslationCacheRepository cacheRepository,
+            ConversationTranslatePrefsRepository prefsRepository,
+            ConversationAiOptOuts aiOptOuts,
+            SummaryConsentRepository consentRepository,
+            TranslateRateLimiter rateLimiter,
+            TranslationPromptBuilder promptBuilder,
+            TranslationOutputValidator outputValidator,
+            TranslationProvider provider,
+            ObservabilityMetrics metrics,
+            TranslateProperties properties,
+            Clock clock,
+            ObjectProvider<HardeningP6Properties> p6PropertiesProvider,
+            ObjectProvider<AiTokenBudgetTracker> tokenBudgetProvider) {
+        this(conversationRepository, memberRepository, messageRepository, contextRepository,
+                glossaryRepository, cacheRepository, prefsRepository, aiOptOuts, consentRepository,
+                rateLimiter, promptBuilder, outputValidator, provider, metrics, properties, clock,
+                p6PropertiesProvider != null ? p6PropertiesProvider.getIfAvailable(HardeningP6Properties::new) : new HardeningP6Properties(),
+                tokenBudgetProvider != null ? tokenBudgetProvider.getIfAvailable() : null);
+    }
+
+    public TranslateService(
+            ConversationRepository conversationRepository,
+            ConversationMemberRepository memberRepository,
+            MessageRepository messageRepository,
+            TranslationContextRepository contextRepository,
+            TranslationGlossaryRepository glossaryRepository,
+            TranslationCacheRepository cacheRepository,
+            ConversationTranslatePrefsRepository prefsRepository,
+            ConversationAiOptOuts aiOptOuts,
+            SummaryConsentRepository consentRepository,
+            TranslateRateLimiter rateLimiter,
+            TranslationPromptBuilder promptBuilder,
+            TranslationOutputValidator outputValidator,
+            TranslationProvider provider,
+            ObservabilityMetrics metrics,
+            TranslateProperties properties,
+            Clock clock,
+            HardeningP6Properties p6Properties,
+            AiTokenBudgetTracker tokenBudget) {
         this.conversationRepository = conversationRepository;
         this.memberRepository = memberRepository;
         this.messageRepository = messageRepository;
@@ -122,6 +181,8 @@ public class TranslateService {
         this.metrics = metrics;
         this.properties = properties;
         this.clock = clock;
+        this.p6Properties = p6Properties == null ? new HardeningP6Properties() : p6Properties;
+        this.tokenBudget = tokenBudget;
     }
 
     // ------------------------------------------------------------------
@@ -186,6 +247,9 @@ public class TranslateService {
             throw ApiException.of(ApiErrorCode.AI_CONSENT_REQUIRED,
                     "External AI consent is required to translate messages");
         }
+        if (tokenBudget != null) {
+            tokenBudget.checkBudget(userId);
+        }
         TranslateRateLimiter.Charge charge = rateLimiter.consumeOne(userId);
         Generation generation = runProvider(scope, prompt, charge);
         String text = target.code().equals(generation.output().sourceLang())
@@ -230,6 +294,17 @@ public class TranslateService {
     // atomic in its own transaction on TranslationCacheRepository.save.
     public List<TranslateBatchItem> translateBatch(
             UUID userId, UUID conversationId, List<UUID> messageIds, String targetLangCode) {
+        return translateBatchResult(userId, conversationId, messageIds, targetLangCode).results();
+    }
+
+    public TranslateBatchResult translateBatchResult(
+            UUID userId, UUID conversationId, List<UUID> messageIds, String targetLangCode) {
+        return translateBatchResult(userId, conversationId, messageIds, targetLangCode,
+                p6Properties.getTranslateBatchDeadlineMs());
+    }
+
+    TranslateBatchResult translateBatchResult(
+            UUID userId, UUID conversationId, List<UUID> messageIds, String targetLangCode, long deadlineMs) {
         TranslationLanguage target = requireTargetLanguage(targetLangCode);
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND,
@@ -239,9 +314,10 @@ public class TranslateService {
 
         // Distinct ids, request order preserved; callers may repeat ids.
         List<UUID> ids = new ArrayList<>(new LinkedHashSet<>(messageIds));
-        if (ids.size() > properties.getBatchMaxMessages()) {
+        int maxItems = Math.min(properties.getBatchMaxMessages(), Math.max(1, p6Properties.getTranslateBatchMaxItems()));
+        if (ids.size() > maxItems) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "At most " + properties.getBatchMaxMessages() + " messages per batch");
+                    "At most " + maxItems + " messages per batch");
         }
         Map<UUID, TargetRow> rows = new LinkedHashMap<>();
         for (TargetRow row : contextRepository.findTargets(conversationId, ids)) {
@@ -249,10 +325,17 @@ public class TranslateService {
         }
         Set<UUID> optedOut = aiOptOuts.optedOutUserIds(conversationId);
         boolean rateLimited = false;
+        boolean partial = false;
+        long startedNanos = System.nanoTime();
+        long deadlineBudgetNanos = java.util.concurrent.TimeUnit.MILLISECONDS.toNanos(Math.max(1L, deadlineMs));
 
         List<TranslateBatchItem> items = new ArrayList<>(ids.size());
         Map<UUID, BatchSuccess> successes = new LinkedHashMap<>();
         for (UUID id : ids) {
+            if (System.nanoTime() - startedNanos >= deadlineBudgetNanos) {
+                partial = true;
+                break;
+            }
             TargetRow row = rows.get(id);
             ApiErrorCode refusal = refusalFor(row, member, optedOut, userId);
             if (refusal != null) {
@@ -287,6 +370,15 @@ public class TranslateService {
                 items.add(TranslateBatchItem.failed(id, target.code(),
                         ApiErrorCode.AI_CONSENT_REQUIRED.getCode()));
                 continue;
+            }
+            if (tokenBudget != null) {
+                try {
+                    tokenBudget.checkBudget(userId);
+                } catch (ApiException budgetExceeded) {
+                    items.add(TranslateBatchItem.failed(id, target.code(),
+                            budgetExceeded.getCode().getCode()));
+                    continue;
+                }
             }
             if (rateLimited) {
                 items.add(TranslateBatchItem.failed(id, target.code(),
@@ -354,7 +446,7 @@ public class TranslateService {
                 metrics.recordTranslateRequest(item.cached() ? "CACHE" : "SHORT_CIRCUIT", "none");
             }
         }
-        return items;
+        return new TranslateBatchResult(items, partial);
     }
 
     // ------------------------------------------------------------------
@@ -487,6 +579,9 @@ public class TranslateService {
                             outputValidator.validate(raw, prompt, scope.message().content(), scope.target()) != null);
                 } else {
                     completion = provider.translate(prompt, permission);
+                }
+                if (tokenBudget != null) {
+                    tokenBudget.recordUsage(scope.viewerId(), completion.promptTokens(), completion.completionTokens());
                 }
             } catch (TranslationUnavailableException exception) {
                 throw translationFailure(permission.denied == null

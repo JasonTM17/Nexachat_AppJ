@@ -171,10 +171,10 @@ public final class RagQuestionTerms {
                         ? com.nexachat.summary.engine.SummaryLanguage.AUTO
                         : com.nexachat.summary.engine.SummaryLanguage.valueOf(language.name());
         return Tokenizer.tokenData(text).stream()
+                .filter(token -> token.folded().length() > 1)
+                .filter(token -> !token.folded().codePoints().allMatch(Character::isDigit))
+                .filter(token -> !StopWords.contains(token.original(), token.folded(), engineLanguage))
                 .map(Tokenizer.Token::folded)
-                .filter(token -> token.length() > 1)
-                .filter(token -> !token.codePoints().allMatch(Character::isDigit))
-                .filter(token -> !StopWords.contains(token, engineLanguage))
                 .toList();
     }
 }

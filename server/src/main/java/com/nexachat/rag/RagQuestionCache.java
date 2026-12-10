@@ -57,10 +57,11 @@ public class RagQuestionCache {
         List<CachedAsk> entries = jdbcTemplate.query(
                 """
                 SELECT a.payload_json::text AS payload_json, a.cited_message_ids, a.cited_content_hash,
-                       a.language, a.created_at, a.expires_at, a.context_version
+                       a.language, a.created_at, a.expires_at, a.context_version, a.context_seq
                 FROM rag_ask_cache a JOIN conversations c ON c.id = a.conversation_id
                 WHERE a.conversation_id = ? AND a.model = ? AND a.question_hash = ? AND a.expires_at > ?
                   AND a.context_version = c.ai_context_version
+                  AND a.context_seq = c.ai_context_seq
                 """,
                 statement -> {
                     statement.setObject(1, conversationId);
@@ -76,10 +77,12 @@ public class RagQuestionCache {
         return jdbcTemplate.query(
                 """
                 SELECT a.payload_json::text AS payload_json, a.cited_message_ids, a.cited_content_hash,
-                       a.language, a.question_vector, a.question_hash, a.created_at, a.expires_at, a.context_version
+                       a.language, a.question_vector, a.question_hash, a.created_at, a.expires_at,
+                       a.context_version, a.context_seq
                 FROM rag_ask_cache a JOIN conversations c ON c.id = a.conversation_id
                 WHERE a.conversation_id = ? AND a.model = ? AND a.expires_at > ?
                   AND a.context_version = c.ai_context_version
+                  AND a.context_seq = c.ai_context_seq
                 ORDER BY a.created_at DESC
                 LIMIT ?
                 """,
@@ -101,12 +104,14 @@ public class RagQuestionCache {
         return contextSnapshot(conversationId).revision();
     }
 
-    /** One SQL snapshot binds mutations and time-based expiry before any provider work. */
+    /** One SQL snapshot binds mutation epoch, append sequence, and time-based expiry before any provider work. */
     public ContextSnapshot contextSnapshot(UUID conversationId) {
         List<ContextSnapshot> snapshots = jdbcTemplate.query("""
-                SELECT c.ai_context_version, (
+                SELECT c.ai_context_version, c.ai_context_seq, (
                     SELECT MIN(m.expires_at) FROM messages m
+                    JOIN users u ON u.id = m.sender_id
                     WHERE m.conversation_id = c.id AND m.type = 'TEXT'
+                      AND u.deleted_at IS NULL
                       AND NOT m.peer_suppressed
                       AND m.deleted_at IS NULL AND m.encryption IS NULL
                       AND m.content IS NOT NULL AND btrim(m.content) <> ''
@@ -117,10 +122,12 @@ public class RagQuestionCache {
                 FROM conversations c WHERE c.id = ?
                 """, (rs, rowNum) -> {
             Timestamp expiry = rs.getTimestamp("context_expiry");
-            return new ContextSnapshot(rs.getLong("ai_context_version"),
-                    expiry == null ? null : expiry.toInstant());
+            return new ContextSnapshot(
+                    rs.getLong("ai_context_seq"),
+                    expiry == null ? null : expiry.toInstant(),
+                    rs.getLong("ai_context_version"));
         }, conversationId);
-        return snapshots.stream().findFirst().orElse(new ContextSnapshot(-1, null));
+        return snapshots.stream().findFirst().orElse(new ContextSnapshot(-1, null, -1));
     }
 
     public boolean contextUnchanged(UUID conversationId, ContextSnapshot expected) {
@@ -129,12 +136,23 @@ public class RagQuestionCache {
                 && expected.equals(contextSnapshot(conversationId));
     }
 
+    public boolean epochUnchanged(UUID conversationId, ContextSnapshot expected) {
+        if (expected == null || expected.epoch() < 0
+                || (expected.expiresAt() != null && !clock.instant().isBefore(expected.expiresAt()))) {
+            return false;
+        }
+        return expected.sameEpoch(contextSnapshot(conversationId));
+    }
+
     /** The caller holds a transaction; source mutations conflict with this parent lock. */
     public boolean lockContextForResponse(UUID conversationId, ContextSnapshot expected) {
-        List<Long> versions = jdbcTemplate.query(
-                "SELECT ai_context_version FROM conversations WHERE id = ? FOR SHARE",
-                (rs, rowNum) -> rs.getLong(1), conversationId);
-        return expected != null && !versions.isEmpty() && versions.getFirst() == expected.revision()
+        List<long[]> versions = jdbcTemplate.query(
+                "SELECT ai_context_version, ai_context_seq FROM conversations WHERE id = ? FOR SHARE",
+                (rs, rowNum) -> new long[]{rs.getLong("ai_context_version"), rs.getLong("ai_context_seq")},
+                conversationId);
+        return expected != null && !versions.isEmpty()
+                && versions.getFirst()[0] == expected.epoch()
+                && versions.getFirst()[1] == expected.revision()
                 && contextUnchanged(conversationId, expected);
     }
 
@@ -165,15 +183,21 @@ public class RagQuestionCache {
         }
         // Source transactions hold the parent row before their cache-invalidation advisory lock.
         // Take the locks in that same order so a cache fill cannot deadlock with an edit.
-        List<Long> versions = jdbcTemplate.query(
-                "SELECT ai_context_version FROM conversations WHERE id = ? FOR SHARE",
-                (rs, rowNum) -> rs.getLong(1), conversationId);
-        if (versions.isEmpty() || versions.getFirst() != ask.expectedContentVersion()) {
+        List<long[]> versions = jdbcTemplate.query(
+                "SELECT ai_context_version, ai_context_seq FROM conversations WHERE id = ? FOR SHARE",
+                (rs, rowNum) -> new long[]{rs.getLong("ai_context_version"), rs.getLong("ai_context_seq")},
+                conversationId);
+        if (versions.isEmpty()) {
+            return false;
+        }
+        long lockedEpoch = versions.getFirst()[0];
+        long lockedSeq = versions.getFirst()[1];
+        if (lockedSeq != ask.expectedContentVersion()) {
             return false;
         }
         lockConversation(conversationId);
         if (!contextUnchanged(conversationId,
-                new ContextSnapshot(ask.expectedContentVersion(), ask.expectedContextExpiry()))
+                new ContextSnapshot(ask.expectedContentVersion(), ask.expectedContextExpiry(), lockedEpoch))
                 || !citationsValid(ask.citedIds(), ask.citedHash())) {
             return false;
         }
@@ -197,8 +221,9 @@ public class RagQuestionCache {
                 """
                 INSERT INTO rag_ask_cache
                     (conversation_id, model, question_hash, question_vector, language,
-                     payload_json, cited_message_ids, cited_content_hash, created_at, expires_at, context_version)
-                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?)
+                     payload_json, cited_message_ids, cited_content_hash, created_at, expires_at,
+                     context_version, context_seq)
+                VALUES (?, ?, ?, ?, ?, ?::jsonb, ?, ?, ?, ?, ?, ?)
                 ON CONFLICT (conversation_id, model, question_hash) DO UPDATE SET
                     question_vector = EXCLUDED.question_vector,
                     language = EXCLUDED.language,
@@ -207,7 +232,8 @@ public class RagQuestionCache {
                     cited_content_hash = EXCLUDED.cited_content_hash,
                     created_at = EXCLUDED.created_at,
                     expires_at = EXCLUDED.expires_at,
-                    context_version = EXCLUDED.context_version
+                    context_version = EXCLUDED.context_version,
+                    context_seq = EXCLUDED.context_seq
                 """,
                 statement -> {
                     statement.setObject(1, conversationId);
@@ -221,7 +247,8 @@ public class RagQuestionCache {
                     statement.setString(8, ask.citedHash());
                     statement.setObject(9, OffsetDateTime.ofInstant(createdAt, ZoneOffset.UTC));
                     statement.setObject(10, OffsetDateTime.ofInstant(cacheExpiry, ZoneOffset.UTC));
-                    statement.setLong(11, ask.expectedContentVersion());
+                    statement.setLong(11, lockedEpoch);
+                    statement.setLong(12, ask.expectedContentVersion());
                 });
         return true;
     }
@@ -286,7 +313,7 @@ public class RagQuestionCache {
                 List.of(citedIds),
                 rs.getString("cited_content_hash"),
                 SummaryLanguage.valueOf(rs.getString("language")),
-                rs.getLong("context_version"),
+                rs.getLong("context_seq"),
                 null,
                 payload.provenance(),
                 payload.sensitiveContentRedacted() != null && payload.sensitiveContentRedacted(),
@@ -342,7 +369,14 @@ public class RagQuestionCache {
     public record CachedQuestion(CachedAsk ask, float[] vector, String questionHash) {
     }
 
-    public record ContextSnapshot(long revision, Instant expiresAt) {
+    public record ContextSnapshot(long revision, Instant expiresAt, long epoch) {
+        public ContextSnapshot(long revision, Instant expiresAt) {
+            this(revision, expiresAt, revision);
+        }
+
+        public boolean sameEpoch(ContextSnapshot other) {
+            return other != null && this.epoch >= 0 && this.epoch == other.epoch;
+        }
     }
 
     public record CachedAskPayload(

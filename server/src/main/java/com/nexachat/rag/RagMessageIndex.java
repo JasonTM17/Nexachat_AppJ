@@ -31,6 +31,15 @@ public interface RagMessageIndex {
     /** Messages that have no vector for the given model yet, newest first. */
     List<RagMessage> findUnindexed(String model, int limit);
 
+    /**
+     * Keyset-paginated continuation after {@code (cursorCreatedAt, cursorId)} so unindexable
+     * or failing batches never starve older eligible messages in subsequent backfill batches.
+     */
+    default List<RagMessage> findUnindexedNext(
+            String model, Instant cursorCreatedAt, UUID cursorId, int limit) {
+        return List.of();
+    }
+
     /** Current message content hash for cache validation; absent when deleted or opted out. */
     Map<UUID, String> loadMessageContentHashes(Collection<UUID> messageIds);
 

@@ -771,21 +771,21 @@ class E2eeFlowIT {
         Pair pair = newEncryptedPair("ai-nonmember");
         TestUser outsider = registerUser("outsider");
         UUID conversationId = pair.conversationId();
-        // Membership must win over the e2ee check so outsiders cannot probe
-        // whether a conversation is encrypted.
+        // Membership must win over the e2ee check and normalize to 404 so
+        // outsiders cannot probe whether a conversation exists or is encrypted.
         mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/summary")
                         .header("Authorization", "Bearer " + outsider.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(
                                 Map.of("scope", "LAST_N", "limit", 50))))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CONVERSATION_NOT_FOUND"));
         mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/ask")
                         .header("Authorization", "Bearer " + outsider.accessToken())
                         .contentType(MediaType.APPLICATION_JSON)
                         .content(objectMapper.writeValueAsString(Map.of("question", "hi?"))))
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CONVERSATION_NOT_FOUND"));
     }
 
     @Test

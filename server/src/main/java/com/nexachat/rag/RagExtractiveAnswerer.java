@@ -810,7 +810,7 @@ final class RagExtractiveAnswerer {
         return found;
     }
 
-    private static Set<ValueType> requestedValueTypes(String question) {
+    static Set<ValueType> requestedValueTypes(String question) {
         String folded = Tokenizer.foldForMatching(question);
         if (RagQuestionTerms.hasVietnamesePlaceOrTimeCue(question)
                 || containsAnyWord(folded, "where", "when", "who", "why")) {

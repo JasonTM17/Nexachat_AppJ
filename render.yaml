@@ -218,6 +218,8 @@ services:
         value: "false"
       - key: NEXACHAT_SUMMARY_LLM_FALLBACK_BASE_URL
         value: https://api.deepseek.com
+      # Phase 6 ops check: verify exact DeepSeek API model ID (e.g. deepseek-chat vs deepseek-flash)
+      # against the target DeepSeek account model catalog before flipping FALLBACK_ENABLED=true.
       - key: NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL
         value: deepseek-flash
       - key: NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY

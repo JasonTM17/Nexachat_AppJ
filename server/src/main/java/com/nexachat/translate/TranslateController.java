@@ -3,8 +3,8 @@ package com.nexachat.translate;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
-import com.nexachat.translate.dto.TranslateBatchItem;
 import com.nexachat.translate.dto.TranslateBatchRequest;
+import com.nexachat.translate.dto.TranslateBatchResult;
 import com.nexachat.translate.dto.TranslatePrefsResponse;
 import com.nexachat.translate.dto.TranslateRequest;
 import com.nexachat.translate.dto.TranslateResponse;
@@ -22,8 +22,6 @@ import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.RestController;
 
-import java.util.List;
-import java.util.Map;
 import java.util.UUID;
 
 /**
@@ -52,13 +50,12 @@ public class TranslateController {
     }
 
     @PostMapping("/conversations/{conversationId}/translate-batch")
-    public Map<String, List<TranslateBatchItem>> translateBatch(
+    public TranslateBatchResult translateBatch(
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable UUID conversationId,
             @Valid @RequestBody TranslateBatchRequest request) {
-        List<TranslateBatchItem> results = service.translateBatch(
+        return service.translateBatchResult(
                 requireUserId(principal), conversationId, request.messageIds(), request.targetLang());
-        return Map.of("results", results);
     }
 
     @GetMapping("/conversations/{conversationId}/translation-glossary")

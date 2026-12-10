@@ -70,6 +70,7 @@ public class TranslationContextRepository {
                 FROM messages m
                 JOIN users u ON u.id = m.sender_id
                 WHERE m.conversation_id = ?
+                  AND u.deleted_at IS NULL
                   AND m.seq < ?
                   AND m.type = 'TEXT'
                   AND m.deleted_at IS NULL
@@ -120,7 +121,7 @@ public class TranslationContextRepository {
                         + " m.content, m.change_version, m.created_at,"
                         + " m.type, m.deleted_at, m.encryption, m.peer_suppressed"
                         + " FROM messages m JOIN users u ON u.id = m.sender_id"
-                        + " WHERE m.conversation_id = ? AND m.id IN (" + placeholders + ")"
+                        + " WHERE m.conversation_id = ? AND u.deleted_at IS NULL AND m.id IN (" + placeholders + ")"
                         + " AND (m.expires_at IS NULL OR m.expires_at > now())",
                 TARGET_MAPPER,
                 args);

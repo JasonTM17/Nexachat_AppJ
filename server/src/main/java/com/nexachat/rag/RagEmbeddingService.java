@@ -3,12 +3,14 @@ package com.nexachat.rag;
 import com.nexachat.summary.SummaryConsentRepository;
 import com.nexachat.summary.llm.CircuitBreaker;
 import com.nexachat.summary.llm.Redactor;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Qualifier;
 import org.springframework.context.annotation.Profile;
 import org.springframework.stereotype.Service;
 
 import java.time.Clock;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.HashMap;
 import java.util.LinkedHashMap;
@@ -36,6 +38,7 @@ public class RagEmbeddingService {
     private final Redactor redactor;
     private final CircuitBreaker circuitBreaker;
     private final SummaryConsentRepository consentRepository;
+    private final HardeningP8Properties p8Properties;
 
     public RagEmbeddingService(
             RagEmbeddingProviders providers,
@@ -45,7 +48,7 @@ public class RagEmbeddingService {
             RagStats stats,
             Redactor redactor) {
         this(providers, index, cache, properties, stats, redactor,
-                new CircuitBreaker(Clock.systemUTC()), null);
+                new CircuitBreaker(Clock.systemUTC()), null, new HardeningP8Properties());
     }
 
     public RagEmbeddingService(
@@ -56,7 +59,42 @@ public class RagEmbeddingService {
             RagStats stats,
             Redactor redactor,
             @Qualifier("ragEmbeddingCircuitBreaker") CircuitBreaker circuitBreaker) {
-        this(providers, index, cache, properties, stats, redactor, circuitBreaker, null);
+        this(providers, index, cache, properties, stats, redactor, circuitBreaker, null,
+                new HardeningP8Properties());
+    }
+
+    public RagEmbeddingService(
+            RagEmbeddingProviders providers,
+            RagMessageIndex index,
+            VectorCache cache,
+            RagProperties properties,
+            RagStats stats,
+            Redactor redactor,
+            @Qualifier("ragEmbeddingCircuitBreaker") CircuitBreaker circuitBreaker,
+            SummaryConsentRepository consentRepository) {
+        this(providers, index, cache, properties, stats, redactor, circuitBreaker,
+                consentRepository, new HardeningP8Properties());
+    }
+
+    public RagEmbeddingService(
+            RagEmbeddingProviders providers,
+            RagMessageIndex index,
+            VectorCache cache,
+            RagProperties properties,
+            RagStats stats,
+            Redactor redactor,
+            @Qualifier("ragEmbeddingCircuitBreaker") CircuitBreaker circuitBreaker,
+            SummaryConsentRepository consentRepository,
+            HardeningP8Properties p8Properties) {
+        this.providers = providers;
+        this.index = index;
+        this.cache = cache;
+        this.properties = properties;
+        this.stats = stats;
+        this.redactor = redactor;
+        this.circuitBreaker = circuitBreaker;
+        this.consentRepository = consentRepository;
+        this.p8Properties = p8Properties == null ? new HardeningP8Properties() : p8Properties;
     }
 
     @Autowired
@@ -68,15 +106,12 @@ public class RagEmbeddingService {
             RagStats stats,
             Redactor redactor,
             @Qualifier("ragEmbeddingCircuitBreaker") CircuitBreaker circuitBreaker,
-            @Autowired(required = false) SummaryConsentRepository consentRepository) {
-        this.providers = providers;
-        this.index = index;
-        this.cache = cache;
-        this.properties = properties;
-        this.stats = stats;
-        this.redactor = redactor;
-        this.circuitBreaker = circuitBreaker;
-        this.consentRepository = consentRepository;
+            @Autowired(required = false) SummaryConsentRepository consentRepository,
+            ObjectProvider<HardeningP8Properties> p8PropertiesProvider) {
+        this(providers, index, cache, properties, stats, redactor, circuitBreaker, consentRepository,
+                p8PropertiesProvider != null
+                        ? p8PropertiesProvider.getIfAvailable(HardeningP8Properties::new)
+                        : new HardeningP8Properties());
     }
 
     public EmbeddingOutcome embedQuestion(String question, boolean consented) {
@@ -158,22 +193,45 @@ public class RagEmbeddingService {
         int budget = Math.max(1, properties.getIndex().getBackfillRatePerMinute());
         int batchSize = Math.max(1, Math.min(properties.getEmbedding().getBatchSize(), budget));
         int indexed = 0;
-        while (indexed < budget) {
-            List<RagMessage> batch = index.findUnindexed(model, Math.min(batchSize, budget - indexed));
+        int iterations = 0;
+        int maxIterations = Math.max(4, budget * 2);
+        Instant cursorCreatedAt = null;
+        UUID cursorId = null;
+        while (indexed < budget && iterations < maxIterations) {
+            iterations++;
+            int limit = Math.min(batchSize, budget - indexed);
+            List<RagMessage> batch = cursorCreatedAt == null
+                    ? index.findUnindexed(model, limit)
+                    : index.findUnindexedNext(model, cursorCreatedAt, cursorId, limit);
             if (batch.isEmpty()) {
                 break;
             }
+            RagMessage last = batch.getLast();
+            boolean sameCursor = cursorCreatedAt != null
+                    && cursorCreatedAt.equals(last.createdAt())
+                    && cursorId.equals(last.id());
+            if (sameCursor) {
+                break;
+            }
+            cursorCreatedAt = last.createdAt();
+            cursorId = last.id();
             try {
-                ensureVectorsWith(null, provider, batch, batch.size(), true);
-                indexed += batch.size();
+                VectorOutcome outcome = ensureVectorsWith(null, provider, batch, batch.size(), true);
+                indexed += outcome.vectors().size();
             } catch (EmbeddingProviderException exception) {
+                break;
+            }
+            if (batch.size() < limit) {
                 break;
             }
         }
         return indexed;
     }
 
-    private EmbeddingProvider backfillProvider() {
+    EmbeddingProvider backfillProvider() {
+        if (p8Properties.isBackfillExternalEnabled() && providers.externalUsable()) {
+            return providers.external();
+        }
         if (providers.externalUsable()) {
             return providers.local();
         }

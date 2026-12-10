@@ -150,10 +150,10 @@ class AskApiIT {
     }
 
     @Test
-    void nonMemberIsRejected() throws Exception {
+    void nonMemberIsRejectedWithUniformNotFound() throws Exception {
         postAsk(outsider, "{\"question\":\"What did we decide?\"}")
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+                .andExpect(status().isNotFound())
+                .andExpect(jsonPath("$.error.code").value("CONVERSATION_NOT_FOUND"));
     }
 
     @Test

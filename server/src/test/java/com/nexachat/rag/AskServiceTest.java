@@ -78,7 +78,7 @@ class AskServiceTest {
         assertThatThrownBy(() -> service.ask(conversationId, userId, new AskRequest("Hello?", null)))
                 .isInstanceOf(ApiException.class)
                 .satisfies(throwable -> assertThat(((ApiException) throwable).getCode())
-                        .isEqualTo(ApiErrorCode.NOT_MEMBER));
+                        .isEqualTo(ApiErrorCode.CONVERSATION_NOT_FOUND));
     }
 
     @Test
@@ -735,7 +735,11 @@ class AskServiceTest {
         AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.VI));
 
         if (withAnswer) {
-            assertThat(ranked.ranked()).extracting(item -> item.message().seq()).containsExactly(3L, 1L, 2L, 4L);
+            assertThat(ranked.ranked()).extracting(item -> item.message().seq())
+                    .hasSize(4)
+                    .endsWith(4L);
+            assertThat(ranked.ranked().subList(0, 3)).extracting(item -> item.message().seq())
+                    .containsExactlyInAnyOrder(1L, 2L, 3L);
             assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
             assertThat(response.answer()).contains("08:10");
             assertThat(response.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());

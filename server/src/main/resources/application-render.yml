@@ -53,6 +53,10 @@ nexachat:
       # RTDB rules enforce lease expiry; this sweep only garbage-collects.
       lease-sweep-interval-ms: 1800000
   rag:
+    ask:
+      deadline-ms: 45000
+    llm:
+      max-concurrent: 2
     index:
       backfill-interval-ms: 1800000
   auth:
@@ -83,6 +87,16 @@ nexachat:
   sync:
     max-watermarks: ${NEXACHAT_SYNC_MAX_WATERMARKS:50}
     deduplicate-watermarks: ${NEXACHAT_SYNC_DEDUPLICATE_WATERMARKS:true}
+  hardening:
+    p6:
+      shared-bulkhead: true
+      llm-permits: 2
+      bulkhead-acquire-timeout-ms: 1000
+      translate-batch-deadline-ms: 60000
+      translate-batch-max-items: 10
+      single-flight-follower-wait-ms: 15000
+      daily-user-token-budget: 50000
+      normalize-not-member-oracle: true
   swagger:
     enabled: false
 

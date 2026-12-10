@@ -105,6 +105,12 @@ public class JdbcConversationAiOptOutRepository implements ConversationAiOptOuts
     @Transactional
     public Set<UUID> optOut(UUID conversationId, UUID userId) {
         JdbcTemplate jdbcTemplate = requireJdbcTemplate();
+        // Acquire user row lock before conversation_ai_opt_outs inserts trigger FK/context
+        // locks on conversations, preserving canonical users -> conversations lock order
+        // against AccountDeletionService.
+        jdbcTemplate.queryForList(
+                "SELECT id FROM users WHERE id = ? FOR KEY SHARE",
+                UUID.class, userId);
         Set<UUID> messageIds = Set.copyOf(jdbcTemplate.queryForList("""
                 SELECT m.id FROM messages m
                 WHERE m.conversation_id = ? AND m.sender_id = ?
@@ -147,7 +153,11 @@ public class JdbcConversationAiOptOutRepository implements ConversationAiOptOuts
 
     @Transactional
     public void clearOptOut(UUID conversationId, UUID userId) {
-        requireJdbcTemplate().update("""
+        JdbcTemplate jdbcTemplate = requireJdbcTemplate();
+        jdbcTemplate.queryForList(
+                "SELECT id FROM users WHERE id = ? FOR KEY SHARE",
+                UUID.class, userId);
+        jdbcTemplate.update("""
                 DELETE FROM conversation_ai_opt_outs
                 WHERE conversation_id = ? AND user_id = ?
                 """, conversationId, userId);

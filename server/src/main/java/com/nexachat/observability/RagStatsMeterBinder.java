@@ -48,5 +48,14 @@ public class RagStatsMeterBinder {
         FunctionCounter.builder(PREFIX + "indexed_messages", stats, value -> value.snapshot().indexedMessages())
                 .description("Messages indexed for RAG")
                 .register(registry);
+        FunctionCounter.builder(PREFIX + "prompt_tokens", stats, value -> value.snapshot().promptTokens())
+                .description("LLM prompt tokens used across AI lanes")
+                .register(registry);
+        FunctionCounter.builder(PREFIX + "completion_tokens", stats, value -> value.snapshot().completionTokens())
+                .description("LLM completion tokens used across AI lanes")
+                .register(registry);
+        FunctionCounter.builder(PREFIX + "total_tokens", stats, value -> value.snapshot().totalTokens())
+                .description("Total LLM tokens used across AI lanes")
+                .register(registry);
     }
 }
