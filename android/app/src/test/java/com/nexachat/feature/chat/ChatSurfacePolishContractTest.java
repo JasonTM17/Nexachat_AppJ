@@ -248,6 +248,31 @@ public final class ChatSurfacePolishContractTest {
         }
     }
 
+    @Test
+    public void mediaMetaSitsBelowPreviewAndVideoShowsDurationBadge() throws Exception {
+        for (String layout : new String[]{
+                "item_message_image_incoming", "item_message_image_outgoing",
+                "item_message_video_incoming", "item_message_video_outgoing"}) {
+            Document doc = parse("src/main/res/layout/" + layout + ".xml");
+            Element bubble = findById(doc, "bubbleContainer");
+            Element meta = findById(doc, "bubbleMeta");
+            assertEquals(layout + " bubbleMeta must sit as footer inside bubbleContainer, not over media",
+                    bubble, meta.getParentNode());
+        }
+        for (String layout : new String[]{
+                "item_message_video_incoming", "item_message_video_outgoing"}) {
+            Document doc = parse("src/main/res/layout/" + layout + ".xml");
+            Element badge = findById(doc, "videoDurationBadge");
+            Element label = findById(doc, "videoDurationText");
+            assertEquals("@drawable/bg_message_image_meta",
+                    badge.getAttributeNS(ANDROID, "background"));
+            assertEquals("@color/nexa_on_media_meta",
+                    label.getAttributeNS(ANDROID, "textColor"));
+            assertEquals("wrap_content",
+                    label.getAttributeNS(ANDROID, "layout_height"));
+        }
+    }
+
     private static Document parse(String path) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);

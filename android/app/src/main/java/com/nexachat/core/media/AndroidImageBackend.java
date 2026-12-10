@@ -6,6 +6,7 @@ import android.graphics.Bitmap;
 import android.graphics.BitmapFactory;
 import android.graphics.Matrix;
 import android.media.ExifInterface;
+import android.net.Uri;
 import android.os.Build;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -16,11 +17,12 @@ import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
 import java.io.IOException;
+import java.io.InputStream;
 import java.util.Objects;
 
 /** Android Bitmap/Exif implementation kept behind {@link ImageCompressor.Backend}. */
 @SuppressLint("ExifInterface")
-final class AndroidImageBackend implements ImageCompressor.Backend {
+public final class AndroidImageBackend implements ImageCompressor.Backend {
 
     private static final String[] GPS_TAGS = {
         "GPSVersionID",
@@ -55,16 +57,46 @@ final class AndroidImageBackend implements ImageCompressor.Backend {
     @Override
     public int readOrientation(@NonNull byte[] source, @NonNull String mimeType) {
         try {
-            ExifInterface exif = new ExifInterface(new ByteArrayInputStream(source));
-            int orientation = exif.getAttributeInt(ExifInterface.TAG_ORIENTATION,
-                    ExifInterface.ORIENTATION_NORMAL);
-            return orientation >= ExifInterface.ORIENTATION_NORMAL
-                    && orientation <= ExifInterface.ORIENTATION_ROTATE_270
-                    ? orientation
-                    : ExifInterface.ORIENTATION_NORMAL;
+            return readOrientation(new ByteArrayInputStream(source));
         } catch (IOException | RuntimeException exception) {
             return ExifMetadataScrubber.readOrientation(source, mimeType);
         }
+    }
+
+    /** Reads the EXIF orientation tag from a content URI, defaulting to normal on failure. */
+    public static int readOrientation(@NonNull Context context, @NonNull Uri uri) {
+        try (InputStream stream = context.getContentResolver().openInputStream(uri)) {
+            if (stream == null) {
+                return ExifInterface.ORIENTATION_NORMAL;
+            }
+            return readOrientation(stream);
+        } catch (IOException | RuntimeException exception) {
+            return ExifInterface.ORIENTATION_NORMAL;
+        }
+    }
+
+    private static int readOrientation(@NonNull InputStream stream) throws IOException {
+        ExifInterface exif = new ExifInterface(stream);
+        int orientation = exif.getAttributeInt(
+                ExifInterface.TAG_ORIENTATION, ExifInterface.ORIENTATION_NORMAL);
+        return orientation >= ExifInterface.ORIENTATION_NORMAL
+                && orientation <= ExifInterface.ORIENTATION_ROTATE_270
+                ? orientation
+                : ExifInterface.ORIENTATION_NORMAL;
+    }
+
+    /**
+     * Returns an upright bitmap matching {@code orientation}, or {@code source} itself when no
+     * transform is needed. Callers must only recycle the original when a different instance returns.
+     */
+    @NonNull
+    public static Bitmap applyOrientation(@NonNull Bitmap source, int orientation) {
+        Matrix matrix = orientationMatrix(orientation);
+        if (matrix == null) {
+            return source;
+        }
+        return Bitmap.createBitmap(
+                source, 0, 0, source.getWidth(), source.getHeight(), matrix, true);
     }
 
     @Nullable
@@ -85,12 +117,7 @@ final class AndroidImageBackend implements ImageCompressor.Backend {
             int orientation,
             int maximumLongEdge) {
         Bitmap original = bitmap(source);
-        Matrix matrix = orientationMatrix(orientation);
-        Bitmap oriented = original;
-        if (matrix != null) {
-            oriented = Bitmap.createBitmap(
-                    original, 0, 0, original.getWidth(), original.getHeight(), matrix, true);
-        }
+        Bitmap oriented = applyOrientation(original, orientation);
 
         try {
             int longEdge = Math.max(oriented.getWidth(), oriented.getHeight());

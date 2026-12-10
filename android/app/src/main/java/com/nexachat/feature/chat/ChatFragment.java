@@ -443,6 +443,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         adapter = new MessageListAdapter(
                 timeFormat, this::resolveOriginal, this, getViewLifecycleOwner(), this);
         adapter.setLinkPreviewRepository(linkPreviewRepository);
+        adapter.setWallpaperActive(isWallpaperRendered(viewModel.getWallpaperState().getValue()));
         // A fresh adapter starts empty; the render memo must not claim the
         // current rows are already submitted.
         rowRenderInputs.invalidate();
@@ -2866,9 +2867,22 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         viewModel.loadAiOptOut();
     }
 
+    private static boolean isWallpaperRendered(@Nullable ChatViewModel.WallpaperState wp) {
+        if (wp == null || wp.isDefault()) {
+            return false;
+        }
+        if (wp.hasLocalPhoto() && wp.getLocalPhotoPath() != null) {
+            return true;
+        }
+        return WallpaperCatalog.byKey(wp.getPresetKey()) != null;
+    }
+
     private void renderChatWallpaper(@Nullable ChatViewModel.WallpaperState wp) {
         if (binding == null) {
             return;
+        }
+        if (adapter != null) {
+            adapter.setWallpaperActive(isWallpaperRendered(wp));
         }
         if (wp == null || wp.isDefault()) {
             com.bumptech.glide.Glide.with(this).clear(binding.chatWallpaperImage);

@@ -110,6 +110,7 @@ public final class MessageBubbleBinder {
     @Nullable private String peerSeenName;
     @Nullable private String peerSeenAvatarUrl;
     private boolean groupChat;
+    private boolean wallpaperActive;
     @Nullable
     private final Function<String, ChatMessage> resolveOriginal;
     @Nullable
@@ -146,6 +147,9 @@ public final class MessageBubbleBinder {
 
     /** Applies the user-selected outgoing bubble colour on the next bind. */
     public void setChatColor(@NonNull ChatColor color) { chatColor = color; }
+
+    /** Tracks whether the chat currently displays a custom or preset wallpaper behind borderless rows. */
+    public void setWallpaperActive(boolean active) { wallpaperActive = active; }
 
     /** Sets the failure reason shown on FAILED rows while sends are paused, or 0. */
     public void setPausedFailReason(@StringRes int reasonRes) {
@@ -426,10 +430,11 @@ public final class MessageBubbleBinder {
                 body.setContentDescription(root.getContext().getString(R.string.short_video_open_from_chat));
             }
         }
+        boolean mediaOnly = isMediaOnlyFrame(root, message, mentionedMe);
         bindMetaRow(root, message, item.isSeenReceipt(), item.isDeliveredReceipt(), item.isPulsing(),
-                item.isStarred());
+                item.isStarred(), mediaOnly);
         bindReactions(root, message);
-        applyMediaOnlyFrame(root, bubble, message, mentionedMe);
+        applyMediaOnlyFrame(bubble, mediaOnly);
         if (!systemMessage) {
             // System notices are plain labels, never focus targets; every other
             // row is a clickable container whose merged announcement TalkBack
@@ -543,21 +548,24 @@ public final class MessageBubbleBinder {
      * rounded media itself: the coloured bubble frame and its padding would
      * only leave a plum border around the picture.
      */
-    private void applyMediaOnlyFrame(
-            View root, View bubble, ChatMessage message, boolean mentionedMe) {
+    private boolean isMediaOnlyFrame(View root, ChatMessage message, boolean mentionedMe) {
         if (mentionedMe) {
-            return; // keep the highlighted frame so the mention stays visible
+            return false; // keep the highlighted frame so the mention stays visible
         }
         if (MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs())
                 || message.getAttachments().isEmpty()) {
-            return;
+            return false;
         }
         MessageContentKind kind = MessageViewTypeMapper.resolveContentKind(message);
         if (kind != MessageContentKind.IMAGE && kind != MessageContentKind.VIDEO) {
-            return;
+            return false;
         }
-        if (isShown(root, R.id.replyQuote) || isShown(root, R.id.senderName)
-                || isShown(root, R.id.messageBody)) {
+        return !isShown(root, R.id.replyQuote) && !isShown(root, R.id.senderName)
+                && !isShown(root, R.id.messageBody);
+    }
+
+    private static void applyMediaOnlyFrame(View bubble, boolean mediaOnly) {
+        if (!mediaOnly) {
             return;
         }
         bubble.setBackground(null);
@@ -904,13 +912,14 @@ public final class MessageBubbleBinder {
         }
         View contactCard = root.findViewById(R.id.sharedContactCard);
         View stickerView = root.findViewById(R.id.stickerImage);
+        View videoDurationBadge = root.findViewById(R.id.videoDurationBadge);
         if (stickerView instanceof ImageView stickerImage) {
             Glide.with(stickerImage).clear(stickerImage);
             stickerImage.setTag(null);
             stickerImage.setImageDrawable(null);
         }
         hideAll(body, image, albumGrid, linkPreviewCard, play, fileName, systemLabel,
-                locationCard, contactCard, stickerView);
+                locationCard, contactCard, stickerView, videoDurationBadge);
         if (VoiceBubbleBinder.bindIfVoice(
                 root, message, voiceLifecycleOwner, voiceStoreOwner)) return;
 
@@ -1005,6 +1014,14 @@ public final class MessageBubbleBinder {
                 if (absolute != null) {
                     image.setTag(absolute);
                     VideoThumbnailLoader.load(image, absolute);
+                }
+                TextView durationText = root.findViewById(R.id.videoDurationText);
+                String durationLabel = attachment == null
+                        ? null
+                        : MessageBubbleMetaRules.formatVideoDuration(attachment.getDurationMs());
+                if (videoDurationBadge != null && durationText != null && durationLabel != null) {
+                    durationText.setText(durationLabel);
+                    videoDurationBadge.setVisibility(View.VISIBLE);
                 }
             }
             return;
@@ -1462,7 +1479,8 @@ public final class MessageBubbleBinder {
             boolean seen,
             boolean delivered,
             boolean pulsing,
-            boolean starred
+            boolean starred,
+            boolean mediaOnly
     ) {
         View metaInclude = root.findViewById(R.id.bubbleMeta);
         if (metaInclude == null) {
@@ -1474,15 +1492,19 @@ public final class MessageBubbleBinder {
         }
         metaInclude.setVisibility(View.VISIBLE);
         boolean systemMessage = MessageViewTypeMapper.isSystemMessage(message);
-        MessageContentKind contentKind = MessageViewTypeMapper.resolveContentKind(message);
-        boolean mediaMeta = contentKind == MessageContentKind.IMAGE
-                || contentKind == MessageContentKind.VIDEO;
         if (systemMessage) {
             metaInclude.setVisibility(View.GONE);
             return;
         }
+        // Known stickers and media-only photo/video rows are borderless, so bubbleMeta sits
+        // below the media without a bubble fill; adopt the translucent pill over wallpapers
+        // and fall back to surface variant ink on the default theme.
+        boolean stickerMessage = SharedContent.parse(message.getContent()) instanceof SharedContent.Sticker sticker
+                && StickerCatalog.isKnown(sticker.getPackId(), sticker.getStickerId());
+        boolean borderlessRow = MessageBubbleMetaRules.isBorderlessRow(stickerMessage, mediaOnly);
+        boolean pillMeta = MessageBubbleMetaRules.useMediaMetaPill(borderlessRow, wallpaperActive);
         float density = root.getResources().getDisplayMetrics().density;
-        if (mediaMeta) {
+        if (pillMeta) {
             metaInclude.setBackgroundResource(R.drawable.bg_message_image_meta);
             int horizontalPadding = Math.round(8f * density);
             int verticalPadding = Math.round(4f * density);
@@ -1501,15 +1523,10 @@ public final class MessageBubbleBinder {
         ImageView star = metaInclude.findViewById(R.id.starIcon);
 
         boolean isMine = message.getMine();
-        // Known sticker rows are borderless, so the meta row sits on the chat
-        // background — never on a bubble fill — while unknown stickers render inside
-        // the bubble container and use normal bubble ink contrast.
-        boolean stickerMessage = SharedContent.parse(message.getContent()) instanceof SharedContent.Sticker sticker
-                && StickerCatalog.isKnown(sticker.getPackId(), sticker.getStickerId());
         int metaColor;
-        if (mediaMeta) {
+        if (pillMeta) {
             metaColor = ContextCompat.getColor(root.getContext(), R.color.nexa_on_media_meta);
-        } else if (stickerMessage) {
+        } else if (borderlessRow) {
             metaColor = resolveThemeColor(root.getContext(),
                     com.google.android.material.R.attr.colorOnSurfaceVariant);
         } else if (pulsing) {
@@ -1526,8 +1543,7 @@ public final class MessageBubbleBinder {
 
         boolean tombstone = MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs());
         boolean quietOutgoingMeta = isMine
-                && !mediaMeta
-                && !stickerMessage
+                && !borderlessRow
                 && message.getStatus() != DeliveryStatus.FAILED
                 && !tombstone;
         float metaLabelAlpha = quietOutgoingMeta ? 0.75f : 1.0f;

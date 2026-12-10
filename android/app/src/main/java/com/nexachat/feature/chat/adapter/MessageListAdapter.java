@@ -35,6 +35,7 @@ public final class MessageListAdapter extends ListAdapter<MessageListItem, Recyc
     @Nullable private String peerSeenName;
     @Nullable private String peerSeenAvatarUrl;
     private boolean groupChat;
+    private boolean wallpaperActive;
 
     public MessageListAdapter(
             @NonNull DateFormat timeFormat,
@@ -76,6 +77,14 @@ public final class MessageListAdapter extends ListAdapter<MessageListItem, Recyc
         if (chatColor == color) return;
         chatColor = color;
         binder.setChatColor(color);
+        notifyItemRangeChanged(0, getItemCount(), PAYLOAD_REPAINT);
+    }
+
+    /** Repaints borderless sticker metadata pills when the conversation wallpaper changes. */
+    public void setWallpaperActive(boolean active) {
+        if (wallpaperActive == active) return;
+        wallpaperActive = active;
+        binder.setWallpaperActive(active);
         notifyItemRangeChanged(0, getItemCount(), PAYLOAD_REPAINT);
     }
 

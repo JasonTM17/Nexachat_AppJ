@@ -13,6 +13,7 @@ import com.bumptech.glide.Glide;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.common.Unit;
+import com.nexachat.core.media.AndroidImageBackend;
 import com.nexachat.core.media.BlurHashCache;
 import com.nexachat.core.media.VideoThumbnailLoader;
 import com.nexachat.core.network.ApiResult;
@@ -412,6 +413,7 @@ public final class SettingsRepository implements AutoCloseable {
         }
         BitmapFactory.Options decode = new BitmapFactory.Options();
         decode.inSampleSize = sample;
+        int orientation = AndroidImageBackend.readOrientation(appContext, uri);
         Bitmap raw;
         try (InputStream stream = appContext.getContentResolver().openInputStream(uri)) {
             if (stream == null) {
@@ -422,20 +424,31 @@ public final class SettingsRepository implements AutoCloseable {
         if (raw == null) {
             return null;
         }
-        int width = raw.getWidth();
-        int height = raw.getHeight();
-        int longest = Math.max(width, height);
-        if (longest <= LOCAL_WALLPAPER_MAX_EDGE) {
-            return raw;
-        }
-        float ratio = (float) LOCAL_WALLPAPER_MAX_EDGE / (float) longest;
-        int targetW = Math.max(1, Math.round(width * ratio));
-        int targetH = Math.max(1, Math.round(height * ratio));
-        Bitmap scaled = Bitmap.createScaledBitmap(raw, targetW, targetH, true);
-        if (scaled != raw) {
+        Bitmap oriented = AndroidImageBackend.applyOrientation(raw, orientation);
+        if (oriented != raw) {
             raw.recycle();
         }
-        return scaled;
+        try {
+            int width = oriented.getWidth();
+            int height = oriented.getHeight();
+            int longest = Math.max(width, height);
+            if (longest <= LOCAL_WALLPAPER_MAX_EDGE) {
+                return oriented;
+            }
+            float ratio = (float) LOCAL_WALLPAPER_MAX_EDGE / (float) longest;
+            int targetW = Math.max(1, Math.round(width * ratio));
+            int targetH = Math.max(1, Math.round(height * ratio));
+            Bitmap scaled = Bitmap.createScaledBitmap(oriented, targetW, targetH, true);
+            if (scaled != oriented) {
+                oriented.recycle();
+            }
+            return scaled;
+        } catch (RuntimeException | OutOfMemoryError failure) {
+            if (!oriented.isRecycled()) {
+                oriented.recycle();
+            }
+            throw failure;
+        }
     }
 
     /** Records a prompt so the cooldown clock starts even when the user denies. */

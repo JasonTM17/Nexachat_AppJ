@@ -296,7 +296,8 @@ public final class AttachmentRepository {
                             replaceMp4Extension(metadata.getDisplayName()),
                             "video/mp4",
                             compressed.sizeBytes(),
-                            com.nexachat.core.network.dto.MessageDto.TYPE_VIDEO);
+                            com.nexachat.core.network.dto.MessageDto.TYPE_VIDEO,
+                            compressed.durationMs());
                 } else if (metadata.getSizeBytes() > MAX_UPLOAD_BYTES) {
                     throw new EncryptedAttachmentStore.OversizeException();
                 }

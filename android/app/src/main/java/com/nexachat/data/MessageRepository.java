@@ -1219,8 +1219,10 @@ public final class MessageRepository {
                                         String name = metadata.getDisplayName() == null
                                                 ? "attachment" : metadata.getDisplayName();
                                         String mime = attachmentRepository.resolveMime(metadata.getMimeType(), null);
+                                        Long resolvedDuration = durationMs != null ? durationMs : metadata.getDurationMs();
                                         String payload = anyAdapter.toJson(Map.of(
-                                                "mime", mime, "durationMs", durationMs == null ? -1 : durationMs));
+                                                "mime", mime,
+                                                "durationMs", resolvedDuration == null ? -1 : resolvedDuration));
                                         OutboxEntity row = new OutboxEntity(id, conversationId,
                                                 metadata.getType(), name, replyToId, OutboxState.WAITING_UPLOAD,
                                                 createdAt, payload, "[]", false, owner);
