@@ -729,7 +729,7 @@ public final class ConversationRepository implements AutoCloseable {
             return clearWallpaper(conversationId);
         }
         int clampedDim = Math.max(0, Math.min(100, wallpaperDim));
-        return operationTracker.track(call(settingsApi.setWallpaper(
+        return operationTracker.track(callVoid(settingsApi.setWallpaper(
                         conversationId, new WallpaperRequest(normalizedKey, clampedDim)))
                 .flatMap(result -> {
                     if (result instanceof Result.Failure<?>) {
@@ -744,7 +744,7 @@ public final class ConversationRepository implements AutoCloseable {
     /** Resets the caller's per-conversation synced wallpaper to the default theme. */
     @NonNull
     public Single<Result<Unit>> clearWallpaper(@NonNull String conversationId) {
-        return operationTracker.track(call(settingsApi.clearWallpaper(conversationId))
+        return operationTracker.track(callVoid(settingsApi.clearWallpaper(conversationId))
                 .flatMap(result -> {
                     if (result instanceof Result.Failure<?>) {
                         return Single.<Result<Unit>>just(Result.cast(result));

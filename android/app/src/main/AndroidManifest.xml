@@ -81,6 +81,24 @@
                     android:host="join"
                     android:pathPrefix="/" />
             </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="nexachat"
+                    android:host="user"
+                    android:pathPrefix="/" />
+            </intent-filter>
+            <intent-filter>
+                <action android:name="android.intent.action.VIEW" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="android.intent.category.BROWSABLE" />
+                <data
+                    android:scheme="https"
+                    android:host="nexachat.io.vn"
+                    android:pathPrefix="/user" />
+            </intent-filter>
             <!-- Verified HTTPS App Links filter is generated for release builds only:
                  the generateReleaseInviteManifest Gradle task writes it and
                  release.manifest.srcFile points at the generated file. -->

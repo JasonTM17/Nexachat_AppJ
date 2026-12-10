@@ -90,6 +90,8 @@
             android:defaultValue="@null"
             app:argType="string"
             app:nullable="true" />
+        <deepLink app:uri="nexachat://user/{qrUserId}" />
+        <deepLink app:uri="https://nexachat.io.vn/user/{qrUserId}" />
     </fragment>
 
     <fragment

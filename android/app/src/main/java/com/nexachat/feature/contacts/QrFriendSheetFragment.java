@@ -126,7 +126,7 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
 
     @NonNull
     public static QrFriendSheetFragment forScannedUser(@NonNull String scannedUserId) {
-        return newInstance(null, null, true, scannedUserId);
+        return newInstance(null, null, false, scannedUserId);
     }
 
     @NonNull

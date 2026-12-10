@@ -223,13 +223,14 @@ class ConversationMuteArchiveFlowIT {
     void memberMutesUnmutesArchivesAndUnarchivesAndNonMemberIsRejected() throws Exception {
         UUID conversationId = conversationWithMessage(alice, bob, "mute me");
 
+        String mutedUntil = futureMuteUntil();
         putJson("/api/v1/conversations/" + conversationId + "/mute", bob.accessToken(),
-                Map.of("mutedUntil", "2026-12-09T10:00:00Z"))
+                Map.of("mutedUntil", mutedUntil))
                 .andExpect(status().isNoContent());
         JsonNode bobInbox = entry(inbox(bob.accessToken(), ""), conversationId);
         assertThat(bobInbox).isNotNull();
         assertThat(bobInbox.get("muted").asBoolean()).isTrue();
-        assertThat(bobInbox.get("mutedUntil").asText()).isEqualTo("2026-12-09T10:00:00Z");
+        assertThat(bobInbox.get("mutedUntil").asText()).isEqualTo(mutedUntil);
         assertThat(bobInbox.get("archived").asBoolean()).isFalse();
 
         // Per-member: alice sees neither flag.
@@ -538,8 +539,9 @@ class ConversationMuteArchiveFlowIT {
                 .andExpect(jsonPath("$.deltas[0].mutedUntil").doesNotExist())
                 .andExpect(jsonPath("$.deltas[0].archived").value(false));
 
+        String mutedUntil = futureMuteUntil();
         putJson("/api/v1/conversations/" + conversationId + "/mute", erin.accessToken(),
-                Map.of("mutedUntil", "2026-12-09T10:00:00Z"))
+                Map.of("mutedUntil", mutedUntil))
                 .andExpect(status().isNoContent());
         putJson("/api/v1/conversations/" + conversationId + "/archive", erin.accessToken(), Map.of())
                 .andExpect(status().isNoContent());
@@ -549,7 +551,7 @@ class ConversationMuteArchiveFlowIT {
                         Map.of("conversationId", conversationId.toString(), "lastSeq", 0))))
                 .andExpect(status().isOk())
                 .andExpect(jsonPath("$.deltas[0].muted").value(true))
-                .andExpect(jsonPath("$.deltas[0].mutedUntil").value("2026-12-09T10:00:00Z"))
+                .andExpect(jsonPath("$.deltas[0].mutedUntil").value(mutedUntil))
                 .andExpect(jsonPath("$.deltas[0].archived").value(true));
 
         // The other member's delta is unaffected.
@@ -728,4 +730,8 @@ class ConversationMuteArchiveFlowIT {
                 .map(MockFcmGateway.SentPush::token)
                 .toList();
     }
+    private static String futureMuteUntil() {
+        return Instant.now().plusSeconds(3600).truncatedTo(ChronoUnit.SECONDS).toString();
+    }
+
 }
