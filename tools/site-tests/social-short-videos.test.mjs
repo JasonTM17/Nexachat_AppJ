@@ -784,3 +784,55 @@ test('continues pagination across zero-eligible pages while nextCursor exists in
   assert.equal(h.control('caption').textContent, 'Clip on page 2');
   assert.equal(h.player.hidden, false);
 });
+
+test('custom Reels controls toggle mute, pause/play on stage tap, scrub progress, and expand caption', async () => {
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => second],
+      [`/videos/${secondMedia}`, () => mp4()],
+    ]),
+  });
+  let paused = false;
+  h.player.duration = 10;
+  h.player.currentTime = 2;
+  Object.defineProperty(h.player, 'paused', { get: () => paused, configurable: true });
+  h.player.pause = () => { paused = true; h.player.dispatchEvent(new Event('pause')); };
+  h.player.play = async () => { paused = false; h.player.dispatchEvent(new Event('play')); };
+  await flush();
+
+  assert.equal(h.control('avatar').textContent, 'Q');
+  assert.equal(h.control('counter').textContent, '1 / 2');
+  assert.equal(h.control('counter').hidden, false);
+  assert.equal(h.control('mute').getAttribute('data-muted'), 'true');
+  assert.equal(h.control('mute').disabled, false);
+
+  h.control('mute').dispatchEvent(new Event('click'));
+  assert.equal(h.player.muted, false);
+  assert.equal(h.control('mute').getAttribute('data-muted'), 'false');
+
+  h.control('stage').dispatchEvent(new Event('click'));
+  assert.equal(paused, true);
+  assert.equal(h.control('stage').getAttribute('data-paused'), 'true');
+  assert.equal(h.control('play-indicator').hidden, false);
+
+  h.control('stage').dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(paused, false);
+  assert.equal(h.control('play-indicator').hidden, true);
+
+  h.player.dispatchEvent(new Event('timeupdate'));
+  assert.equal(h.control('progress-bar').hidden, false);
+  assert.equal(h.control('progress-bar').getAttribute('aria-valuenow'), '20');
+  assert.equal(h.control('time').textContent, '0:02 / 0:10');
+
+  h.control('progress-bar').getBoundingClientRect = () => ({ left: 100, width: 200 });
+  h.control('progress-bar').dispatchEvent(Object.assign(new Event('click'), { clientX: 250 }));
+  assert.equal(h.player.currentTime, 7.5);
+  assert.equal(h.control('progress-bar').getAttribute('aria-valuenow'), '75');
+
+  h.control('caption').dispatchEvent(new Event('click'));
+  assert.equal(h.control('details').getAttribute('data-expanded'), 'true');
+  h.control('caption').dispatchEvent(new Event('click'));
+  assert.equal(h.control('details').getAttribute('data-expanded'), 'false');
+});

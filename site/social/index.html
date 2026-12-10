@@ -623,24 +623,47 @@
   <dialog class="shorts-dialog" id="shorts-dialog" aria-labelledby="shorts-title">
     <section class="shorts-viewer">
       <header class="shorts-toolbar">
-        <h2 id="shorts-title">Video ngắn</h2>
+        <div class="shorts-brand">
+          <h2 id="shorts-title">Video ngắn</h2>
+          <span class="shorts-counter" id="shorts-counter" hidden></span>
+        </div>
         <div class="shorts-toolbar-actions">
           <div class="shorts-navigation">
-            <button class="button button-secondary shorts-step" id="shorts-previous" type="button" aria-label="Video trước" disabled><span aria-hidden="true">↑</span></button>
-            <button class="button button-secondary shorts-step" id="shorts-next" type="button" aria-label="Video tiếp theo" disabled><span aria-hidden="true">↓</span></button>
+            <button class="button button-secondary shorts-step" id="shorts-previous" type="button" aria-label="Video trước" disabled>
+              <svg class="shorts-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M18 15l-6-6-6 6"/></svg>
+            </button>
+            <button class="button button-secondary shorts-step" id="shorts-next" type="button" aria-label="Video tiếp theo" disabled>
+              <svg class="shorts-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg>
+            </button>
           </div>
-          <button class="button button-secondary" id="shorts-close" type="button">Đóng</button>
+          <button class="button button-secondary shorts-close-btn" id="shorts-close" type="button" aria-label="Đóng">
+            <svg class="shorts-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M18 6L6 18M6 6l12 12"/></svg>
+            <span class="shorts-btn-label">Đóng</span>
+          </button>
         </div>
       </header>
-      <div class="shorts-stage" id="shorts-stage">
-        <video id="shorts-player" controls muted playsinline loop preload="none" hidden></video>
+      <div class="shorts-stage" id="shorts-stage" data-paused="false">
+        <video id="shorts-player" muted playsinline loop preload="none" hidden></video>
+        <div class="shorts-play-indicator" id="shorts-play-indicator" aria-hidden="true" hidden>
+          <svg viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="currentColor" d="M8 5.14v13.72a1 1 0 0 0 1.52.85l10.6-6.86a1 1 0 0 0 0-1.7L9.52 4.29A1 1 0 0 0 8 5.14Z"/></svg>
+        </div>
+        <div class="shorts-loading-ring" id="shorts-loading-ring" aria-hidden="true" hidden></div>
+        <div class="shorts-progress-bar" id="shorts-progress-bar" role="progressbar" aria-label="Tiến độ phát video" aria-valuemin="0" aria-valuemax="100" aria-valuenow="0" hidden>
+          <div class="shorts-progress-fill" id="shorts-progress-fill"></div>
+        </div>
       </div>
       <div class="shorts-side">
         <div class="shorts-meta">
           <p class="shorts-swipe-hint" id="shorts-swipe-hint" aria-hidden="true" hidden></p>
-          <div class="shorts-details" id="shorts-details" role="group" aria-label="Thông tin video" tabindex="0" hidden>
-            <strong id="shorts-author"></strong>
-            <p id="shorts-caption"></p>
+          <div class="shorts-details" id="shorts-details" role="group" aria-label="Thông tin video" tabindex="0" data-expanded="false" hidden>
+            <div class="shorts-author-row">
+              <span class="shorts-avatar" id="shorts-avatar" aria-hidden="true"></span>
+              <div class="shorts-author-meta">
+                <strong id="shorts-author"></strong>
+                <span class="shorts-time" id="shorts-time" hidden></span>
+              </div>
+            </div>
+            <p id="shorts-caption" class="shorts-caption"></p>
           </div>
           <div class="shorts-feedback">
             <p id="shorts-status" class="status-message" role="status"></p>
@@ -650,8 +673,25 @@
         </div>
         <div class="shorts-actions">
           <div class="shorts-post-actions">
-            <button class="button button-secondary" id="shorts-share" type="button" disabled>Chia sẻ</button>
-            <button class="button button-secondary" id="shorts-original" type="button" disabled>Bài đăng gốc</button>
+            <button class="button button-secondary shorts-rail-btn" id="shorts-mute" type="button" aria-label="Bật âm thanh" data-muted="true" disabled>
+              <span class="shorts-rail-circle" aria-hidden="true">
+                <svg class="shorts-icon shorts-icon-muted" viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/></svg>
+                <svg class="shorts-icon shorts-icon-unmuted" viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM15.54 8.46a5 5 0 0 1 0 7.07M19.07 4.93a10 10 0 0 1 0 14.14"/></svg>
+              </span>
+              <span class="shorts-btn-label">Âm thanh</span>
+            </button>
+            <button class="button button-secondary shorts-rail-btn" id="shorts-share" type="button" disabled>
+              <span class="shorts-rail-circle" aria-hidden="true">
+                <svg class="shorts-icon" viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M22 2L11 13M22 2l-7 20-4-9-9-4 20-7z"/></svg>
+              </span>
+              <span class="shorts-btn-label">Chia sẻ</span>
+            </button>
+            <button class="button button-secondary shorts-rail-btn" id="shorts-original" type="button" disabled>
+              <span class="shorts-rail-circle" aria-hidden="true">
+                <svg class="shorts-icon" viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M18 13v6a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V8a2 2 0 0 1 2-2h6M15 3h6v6M10 14L21 3"/></svg>
+              </span>
+              <span class="shorts-btn-label">Bài đăng gốc</span>
+            </button>
           </div>
         </div>
       </div>

@@ -66,6 +66,10 @@ test('Shorts overlay the portrait toolbar only when there is room at the current
   assert.match(portrait, /\.shorts-toolbar\s*\{[^}]*grid-area:\s*stage;/);
   assert.match(SOCIAL_CSS, /--viewer-safe-bottom:\s*env\(safe-area-inset-bottom, 0px\)/);
   assert.match(portrait, /\.shorts-actions\s*\{[^}]*var\(--viewer-safe-bottom\)/);
+  const socialHtml = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
+  assert.doesNotMatch(socialHtml, /<video[^>]*\bid="shorts-player"[^>]*\bcontrols\b/);
+  assert.match(socialHtml, /id="shorts-mute"/);
+  assert.match(socialHtml, /id="shorts-progress-bar"/);
 });
 
 test('Vietnamese font faces take precedence over overlapping Latin Extended ranges', () => {

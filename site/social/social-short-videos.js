@@ -17,6 +17,8 @@ const labels = {
     pageFailed: 'Chưa tải được danh sách video.',
     checkFailed: 'Chưa kiểm tra được video này.', end: 'Bạn đã xem đến cuối danh sách.',
     copied: 'Đã sao chép liên kết.', link: 'Liên kết video', playback: 'Trình phát video ngắn', details: 'Thông tin video',
+    muteAction: 'Tắt tiếng', unmuteAction: 'Bật tiếng', soundOn: 'Đang bật', soundOff: 'Tắt tiếng',
+    playAction: 'Phát video', pauseAction: 'Tạm dừng',
   },
   en: {
     title: 'Short videos', close: 'Close', next: 'Next video', previous: 'Previous video', retry: 'Try again',
@@ -28,8 +30,30 @@ const labels = {
     pageFailed: 'Could not load the video list.',
     checkFailed: 'Could not check this video.', end: 'You have reached the end of the list.',
     copied: 'Link copied.', link: 'Video link', playback: 'Short-video player', details: 'Video details',
+    muteAction: 'Mute audio', unmuteAction: 'Unmute audio', soundOn: 'Sound', soundOff: 'Muted',
+    playAction: 'Play video', pauseAction: 'Pause video',
   },
 };
+
+function setButtonLabel(button, text) {
+  if (!button) return;
+  const label = button.querySelector?.('.shorts-btn-label');
+  if (label) label.textContent = text;
+  else button.textContent = text;
+}
+
+function authorInitial(name) {
+  const trimmed = typeof name === 'string' ? name.trim() : '';
+  return trimmed ? trimmed.charAt(0).toUpperCase() : 'N';
+}
+
+function formatDuration(seconds) {
+  if (!Number.isFinite(seconds) || seconds < 0) return '0:00';
+  const whole = Math.floor(seconds);
+  const mins = Math.floor(whole / 60);
+  const secs = whole % 60;
+  return `${mins}:${secs < 10 ? '0' : ''}${secs}`;
+}
 
 export function clipIdFromPath(pathname) {
   return typeof pathname === 'string' ? clipPath.exec(pathname)?.[1].toLowerCase() ?? null : null;
@@ -57,11 +81,20 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   const stage = byId('shorts-stage');
   const previous = byId('shorts-previous');
   const next = byId('shorts-next');
+  const muteButton = byId('shorts-mute');
   const share = byId('shorts-share');
   const original = byId('shorts-original');
   const retry = byId('shorts-retry');
   const link = byId('shorts-link');
   const details = byId('shorts-details');
+  const avatar = byId('shorts-avatar');
+  const counter = byId('shorts-counter');
+  const playIndicator = byId('shorts-play-indicator');
+  const loadingRing = byId('shorts-loading-ring');
+  const progressBar = byId('shorts-progress-bar');
+  const progressFill = byId('shorts-progress-fill');
+  const timeBadge = byId('shorts-time');
+  const captionNode = byId('shorts-caption');
   const closeButton = byId('shorts-close');
   const hint = byId('shorts-swipe-hint');
   let language = 'vi';
@@ -86,18 +119,61 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   let latestShareAttempt = null;
   let touchStart = null;
 
+  let captionExpanded = false;
+
+  function syncPlaybackUi() {
+    const hasMedia = Boolean(visibleClip && objectUrl && !player.hidden);
+    const paused = hasMedia && Boolean(player.paused);
+    stage.setAttribute('data-paused', paused ? 'true' : 'false');
+    playIndicator.hidden = !paused;
+    loadingRing.hidden = !pending;
+    if (!hasMedia) {
+      progressBar.hidden = true;
+      if (progressFill?.style) progressFill.style.width = '0%';
+      progressBar.setAttribute('aria-valuenow', '0');
+      timeBadge.textContent = '';
+      timeBadge.hidden = true;
+      return;
+    }
+    const duration = Number(player.duration);
+    const current = Number(player.currentTime);
+    if (Number.isFinite(duration) && duration > 0 && Number.isFinite(current)) {
+      const pct = Math.max(0, Math.min(100, (current / duration) * 100));
+      progressBar.hidden = false;
+      progressBar.setAttribute('aria-valuenow', String(Math.round(pct)));
+      if (progressFill?.style) progressFill.style.width = `${pct.toFixed(2)}%`;
+      timeBadge.textContent = `${formatDuration(current)} / ${formatDuration(duration)}`;
+      timeBadge.hidden = false;
+    } else {
+      progressBar.hidden = false;
+      timeBadge.hidden = true;
+    }
+  }
+
   function render() {
     const words = labels[language];
     entry.textContent = words.title;
     entry.hidden = !enabled;
     byId('shorts-title').textContent = words.title;
-    byId('shorts-author').textContent = visibleClip?.name ?? '';
-    byId('shorts-caption').textContent = visibleClip?.caption ?? '';
+    const clipName = visibleClip?.name ?? '';
+    byId('shorts-author').textContent = clipName;
+    avatar.textContent = authorInitial(clipName);
+    captionNode.textContent = visibleClip?.caption ?? '';
+    details.setAttribute('data-expanded', captionExpanded ? 'true' : 'false');
     details.hidden = !visibleClip || (!visibleClip.name && !visibleClip.caption);
     details.setAttribute('aria-label', words.details);
+    const totalCount = clipIds.length;
+    if (visibleClip && index >= 0 && totalCount > 0) {
+      counter.textContent = `${index + 1} / ${totalCount}`;
+      counter.hidden = false;
+    } else {
+      counter.textContent = '';
+      counter.hidden = true;
+    }
     const status = byId('shorts-status');
     status.textContent = words[message] || '';
     status.setAttribute('data-tone', ['loading', 'empty', 'end', 'copied'].includes(message) ? 'info' : 'error');
+    status.setAttribute('data-kind', message || 'idle');
     stage.setAttribute('aria-busy', String(Boolean(pending)));
     player.setAttribute('aria-label', words.playback);
     const hasPrevious = index > 0;
@@ -111,14 +187,24 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     hint.hidden = !visibleClip || (!hasPrevious && !hasNext);
     hint.textContent = hasNext && hasPrevious ? words.swipeBoth
       : hasNext ? words.swipeNext : words.swipePrevious;
-    share.textContent = words.share;
-    original.textContent = words.original;
+    muteButton.setAttribute('data-muted', userMuted ? 'true' : 'false');
+    muteButton.setAttribute('aria-label', userMuted ? words.unmuteAction : words.muteAction);
+    muteButton.setAttribute('aria-pressed', String(!userMuted));
+    setButtonLabel(muteButton, userMuted ? words.soundOff : words.soundOn);
+    muteButton.disabled = !visibleClip || Boolean(pending);
+    setButtonLabel(share, words.share);
+    setButtonLabel(original, words.original);
+    share.setAttribute('aria-label', words.share);
+    original.setAttribute('aria-label', words.original);
     share.disabled = !visibleClip || Boolean(pending);
     original.disabled = !visibleClip || Boolean(pending);
-    closeButton.textContent = words.close;
+    setButtonLabel(closeButton, words.close);
+    closeButton.setAttribute('aria-label', words.close);
+    closeButton.title = words.close;
     retry.textContent = words.retry;
     retry.hidden = !retryAction || Boolean(pending);
     link.setAttribute('aria-label', words.link);
+    syncPlaybackUi();
   }
 
   function releaseVideo() {
@@ -131,11 +217,13 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       player.load();
       window.URL.revokeObjectURL(previousUrl);
     }
+    syncPlaybackUi();
   }
 
   function clearClip() {
     releaseVideo();
     visibleClip = null;
+    captionExpanded = false;
     details.scrollTop = 0;
     clearShare();
   }
@@ -254,12 +342,14 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       const previousUrl = objectUrl;
       objectUrl = window.URL.createObjectURL(blob);
       visibleClip = clip;
+      captionExpanded = false;
       details.scrollTop = 0;
       player.muted = userMuted;
       player.src = objectUrl;
       player.hidden = false;
       if (previousUrl) window.URL.revokeObjectURL(previousUrl);
-      void player.play().catch(() => {}); // Native controls remain usable if autoplay is blocked.
+      void player.play().catch(() => { syncPlaybackUi(); });
+      syncPlaybackUi();
     }, 'failed', reload);
   }
 
@@ -388,13 +478,63 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     else if (direction > 0 && canLoadMore) loadPage(direction);
   }
 
+  function togglePlay() {
+    if (!active || !objectUrl || pending || player.hidden) return;
+    if (player.paused) {
+      void player.play().catch(() => {});
+    } else {
+      player.pause();
+    }
+    syncPlaybackUi();
+  }
+
+  function toggleMute() {
+    if (!active || !objectUrl || pending) return;
+    userMuted = !userMuted;
+    player.muted = userMuted;
+    render();
+  }
+
   entry.addEventListener('click', () => open());
   navEntry?.addEventListener('click', () => open(null, navEntry));
   closeButton.addEventListener('click', () => clear(true));
   previous.addEventListener('click', () => step(-1));
   next.addEventListener('click', () => step(1));
+  muteButton.addEventListener('click', () => toggleMute());
+  captionNode.addEventListener('click', () => {
+    if (!visibleClip?.caption) return;
+    captionExpanded = !captionExpanded;
+    details.setAttribute('data-expanded', captionExpanded ? 'true' : 'false');
+  });
+  stage.addEventListener('click', (event) => {
+    if (event.target?.closest?.('button, a, input, #shorts-progress-bar')) return;
+    togglePlay();
+  });
+  progressBar.addEventListener('click', (event) => {
+    event.stopPropagation?.();
+    const duration = Number(player.duration);
+    if (!Number.isFinite(duration) || duration <= 0) return;
+    const rect = progressBar.getBoundingClientRect?.();
+    if (!rect || rect.width <= 0) return;
+    const ratio = Math.max(0, Math.min(1, (event.clientX - rect.left) / rect.width));
+    player.currentTime = ratio * duration;
+    syncPlaybackUi();
+  });
   dialog.addEventListener('cancel', (event) => { event.preventDefault(); clear(true); });
   dialog.addEventListener('keydown', (event) => {
+    if (event.key === 'm' || event.key === 'M') {
+      if (event.target !== link) {
+        event.preventDefault();
+        toggleMute();
+      }
+      return;
+    }
+    if ((event.key === ' ' || event.key === 'k' || event.key === 'K')
+        && !event.target?.closest?.('button, input, a')) {
+      event.preventDefault();
+      togglePlay();
+      return;
+    }
     if (event.target === player || event.target === link || event.target === details
         || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
@@ -422,8 +562,14 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   player.addEventListener('volumechange', () => {
     if (active && objectUrl) {
       userMuted = player.muted;
+      render();
     }
   });
+  player.addEventListener('play', syncPlaybackUi);
+  player.addEventListener('playing', syncPlaybackUi);
+  player.addEventListener('pause', syncPlaybackUi);
+  player.addEventListener('loadedmetadata', syncPlaybackUi);
+  player.addEventListener('timeupdate', syncPlaybackUi);
   player.addEventListener('error', () => {
     if (!active || !objectUrl) return;
     releaseVideo();
