@@ -5,4 +5,5 @@
          cacheDir/attachments-open and are wiped on app start. -->
     <cache-path name="attachments" path="attachments/" />
     <cache-path name="attachments-open" path="attachments-open/" />
+    <files-path name="updates" path="updates/" />
 </paths>

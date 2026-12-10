@@ -90,6 +90,16 @@ management:
 nexachat:
   social:
     protected-cookie-issuance: ${NEXACHAT_SOCIAL_PROTECTED_COOKIE_ISSUANCE:false}
+    app-update:
+      enabled: ${NEXACHAT_APP_UPDATE_ENABLED:false}
+      latest-version-code: ${NEXACHAT_APP_UPDATE_LATEST_VERSION_CODE:0}
+      latest-version-name: ${NEXACHAT_APP_UPDATE_LATEST_VERSION_NAME:}
+      min-supported-version-code: ${NEXACHAT_APP_UPDATE_MIN_SUPPORTED_VERSION_CODE:0}
+      released-at: ${NEXACHAT_APP_UPDATE_RELEASED_AT:}
+      grace-period-days: ${NEXACHAT_APP_UPDATE_GRACE_PERIOD_DAYS:15}
+      apk-url: ${NEXACHAT_APP_UPDATE_APK_URL:}
+      sha256: ${NEXACHAT_APP_UPDATE_SHA256:}
+      release-notes: ${NEXACHAT_APP_UPDATE_RELEASE_NOTES:}
   observability:
     slow-query-threshold-ms: ${NEXACHAT_SLOW_QUERY_THRESHOLD_MS:500}
   jwt:

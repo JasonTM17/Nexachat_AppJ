@@ -59,8 +59,10 @@ public final class InviteLinkConfigurationTest {
                 StandardCharsets.UTF_8);
         assertTrue(nav.contains("nexachat://join/{token}"));
         assertTrue(nav.contains("@string/invite_https_deep_link_pattern"));
+        // Only the owned QR profile route uses a fixed HTTPS deepLink URI; invite deep links remain Gradle-supplied.
+        String navWithoutOwnedQr = nav.replace("https://nexachat.io.vn/user/{qrUserId}", "");
         assertFalse("HTTPS deep links are supplied only by a configured Gradle value",
-                nav.contains("https://"));
+                navWithoutOwnedQr.contains("https://"));
 
         String gradle = new String(Files.readAllBytes(
                 new File(appRoot, "build.gradle").toPath()), StandardCharsets.UTF_8);
@@ -92,15 +94,20 @@ public final class InviteLinkConfigurationTest {
 
     @Test
     public void mergedManifestAddsOnlyTheConfiguredHttpsInviteFilter() throws IOException {
-        File mergedManifest = new File(appRoot(),
-                "build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml");
+        File mergedManifest = existingFile(
+                new File(appRoot(), "build/intermediates/merged_manifest/directDebug/processDirectDebugMainManifest/AndroidManifest.xml"),
+                new File(appRoot(), "build/intermediates/merged_manifest/playDebug/processPlayDebugMainManifest/AndroidManifest.xml"),
+                new File(appRoot(), "build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml"));
         assertTrue("debug merged manifest must exist before unit tests", mergedManifest.isFile());
         String manifest = new String(Files.readAllBytes(mergedManifest.toPath()),
                 StandardCharsets.UTF_8);
         String host = BuildConfig.INVITE_LINK_HTTPS_HOST;
 
         if (host.isEmpty()) {
-            assertFalse(manifest.contains("android:scheme=\"https\""));
+            assertFalse("debug manifest must not enable HTTPS autoVerify links",
+                    manifest.contains("android:autoVerify=\"true\""));
+            assertFalse("debug manifest must not register HTTPS /join/ links",
+                    manifest.contains("android:pathPrefix=\"/join/\""));
         } else {
             assertTrue(manifest.contains("android:autoVerify=\"true\""));
             assertTrue(manifest.contains("android:scheme=\"https\""));
@@ -108,8 +115,10 @@ public final class InviteLinkConfigurationTest {
             assertTrue(manifest.contains("android:pathPrefix=\"/join/\""));
         }
 
-        File generatedValues = new File(appRoot(),
-                "build/generated/res/resValues/debug/values/gradleResValues.xml");
+        File generatedValues = existingFile(
+                new File(appRoot(), "build/generated/res/resValues/direct/debug/values/gradleResValues.xml"),
+                new File(appRoot(), "build/generated/res/resValues/play/debug/values/gradleResValues.xml"),
+                new File(appRoot(), "build/generated/res/resValues/debug/values/gradleResValues.xml"));
         assertTrue("generated invite navigation pattern must exist", generatedValues.isFile());
         String valuesXml = new String(Files.readAllBytes(generatedValues.toPath()),
                 StandardCharsets.UTF_8);
@@ -127,16 +136,19 @@ public final class InviteLinkConfigurationTest {
     @Test
     public void deepLinkUrisResolveNonEmptyForDebugLocalSmokeAndRelease() throws Exception {
         Map<String, String> expected = new LinkedHashMap<>();
-        expected.put("debug", "nexachat://join/{token}");
-        expected.put("localSmoke", "nexachat://join/{token}");
-        expected.put("release", "https://" + OWNED_RELEASE_HOST + "/join/{token}");
+        expected.put("direct/debug", "nexachat://join/{token}");
+        expected.put("play/debug", "nexachat://join/{token}");
+        expected.put("direct/localSmoke", "nexachat://join/{token}");
+        expected.put("play/localSmoke", "nexachat://join/{token}");
+        expected.put("direct/release", "https://" + OWNED_RELEASE_HOST + "/join/{token}");
+        expected.put("play/release", "https://" + OWNED_RELEASE_HOST + "/join/{token}");
 
         for (Map.Entry<String, String> variant : expected.entrySet()) {
             String generated = generatedInvitePattern(variant.getKey());
             assertFalse(variant.getKey() + " deep link pattern must not be empty",
                     generated.isEmpty());
             assertEquals(variant.getKey() + " deep link pattern", variant.getValue(), generated);
-            if (!"release".equals(variant.getKey())) {
+            if (!variant.getKey().endsWith("/release")) {
                 assertFalse(variant.getKey() + " must not register an https invite pattern",
                         generated.startsWith("https:"));
             }
@@ -159,81 +171,97 @@ public final class InviteLinkConfigurationTest {
 
     @Test
     public void mergedReleaseManifestContainsVerifiedHttpsInviteFilterAndDebugHasNone() throws Exception {
-        File releaseMergedFile = new File(appRoot(),
-                "build/intermediates/merged_manifest/release/processReleaseMainManifest/AndroidManifest.xml");
-        assertTrue("release merged manifest must exist", releaseMergedFile.isFile());
-        Document releaseDoc = parseXml(releaseMergedFile);
+        for (String flavor : List.of("direct", "play")) {
+            String cap = Character.toUpperCase(flavor.charAt(0)) + flavor.substring(1);
+            File releaseMergedFile = new File(appRoot(),
+                    "build/intermediates/merged_manifest/" + flavor + "Release/process" + cap + "ReleaseMainManifest/AndroidManifest.xml");
+            assertTrue(flavor + " release merged manifest must exist", releaseMergedFile.isFile());
+            Document releaseDoc = parseXml(releaseMergedFile);
 
-        Element releaseMainActivity = findMainActivity(releaseDoc);
-        assertNotNull("MainActivity must be present in release manifest", releaseMainActivity);
-        assertEquals("MainActivity must have exported=true", "true",
-                releaseMainActivity.getAttributeNS(ANDROID_NS, "exported"));
+            Element releaseMainActivity = findMainActivity(releaseDoc);
+            assertNotNull("MainActivity must be present in release manifest", releaseMainActivity);
+            assertEquals("MainActivity must have exported=true", "true",
+                    releaseMainActivity.getAttributeNS(ANDROID_NS, "exported"));
 
-        List<Element> releaseIntentFilters = childElementsByTag(releaseMainActivity, "intent-filter");
-        assertEquals("MainActivity in release must have exactly 4 intent filters", 4, releaseIntentFilters.size());
+            List<Element> releaseIntentFilters = childElementsByTag(releaseMainActivity, "intent-filter");
+            assertEquals("MainActivity in release must have 6 intent filters", 6, releaseIntentFilters.size());
 
-        List<Element> httpsFilters = releaseIntentFilters.stream()
-                .filter(filter -> "true".equals(filter.getAttributeNS(ANDROID_NS, "autoVerify")))
-                .toList();
-        assertEquals("release MainActivity must have invite and clip App Links", 2, httpsFilters.size());
-        var paths = new java.util.HashSet<String>();
-        for (Element httpsFilter : httpsFilters) {
-            List<Element> httpsData = childElementsByTag(httpsFilter, "data");
-            assertEquals("each HTTPS filter must have exactly one data element", 1, httpsData.size());
-            Element data = httpsData.get(0);
-            assertEquals("https", data.getAttributeNS(ANDROID_NS, "scheme"));
-            String path = data.getAttributeNS(ANDROID_NS, "pathPrefix");
-            assertEquals("/join/".equals(path) ? OWNED_RELEASE_HOST : "nexachat.io.vn",
-                    data.getAttributeNS(ANDROID_NS, "host"));
-            paths.add(path);
-        }
-        assertEquals(java.util.Set.of("/join/", "/social/clip/"), paths);
+            List<Element> httpsFilters = releaseIntentFilters.stream()
+                    .filter(filter -> "true".equals(filter.getAttributeNS(ANDROID_NS, "autoVerify")))
+                    .toList();
+            assertEquals("release MainActivity must have invite and clip App Links", 2, httpsFilters.size());
+            var paths = new java.util.HashSet<String>();
+            for (Element httpsFilter : httpsFilters) {
+                List<Element> httpsData = childElementsByTag(httpsFilter, "data");
+                assertEquals("each HTTPS filter must have exactly one data element", 1, httpsData.size());
+                Element data = httpsData.get(0);
+                assertEquals("https", data.getAttributeNS(ANDROID_NS, "scheme"));
+                String path = data.getAttributeNS(ANDROID_NS, "pathPrefix");
+                assertEquals("/join/".equals(path) ? OWNED_RELEASE_HOST : "nexachat.io.vn",
+                        data.getAttributeNS(ANDROID_NS, "host"));
+                paths.add(path);
+            }
+            assertEquals(java.util.Set.of("/join/", "/social/clip/"), paths);
 
-        // No other activity or undeclared path can accept HTTPS in this APK.
-        NodeList allReleaseData = releaseDoc.getElementsByTagName("data");
-        int totalHttpsDataCount = 0;
-        for (int i = 0; i < allReleaseData.getLength(); i++) {
-            Element d = (Element) allReleaseData.item(i);
-            if ("https".equals(d.getAttributeNS(ANDROID_NS, "scheme"))) {
-                totalHttpsDataCount++;
-                assertTrue(paths.contains(d.getAttributeNS(ANDROID_NS, "pathPrefix")));
+            // No other activity or undeclared path can accept HTTPS in this APK (only /join/, /social/clip/, and QR /user).
+            NodeList allReleaseData = releaseDoc.getElementsByTagName("data");
+            int totalHttpsDataCount = 0;
+            for (int i = 0; i < allReleaseData.getLength(); i++) {
+                Element d = (Element) allReleaseData.item(i);
+                if ("https".equals(d.getAttributeNS(ANDROID_NS, "scheme"))) {
+                    totalHttpsDataCount++;
+                    String prefix = d.getAttributeNS(ANDROID_NS, "pathPrefix");
+                    assertTrue("unexpected https pathPrefix " + prefix,
+                            paths.contains(prefix) || "/user".equals(prefix));
+                }
+            }
+            assertEquals("release manifest must have exactly three https data elements", 3, totalHttpsDataCount);
+
+            File releaseValues = existingFile(
+                    new File(appRoot(), "build/generated/res/resValues/" + flavor + "/release/values/gradleResValues.xml"),
+                    new File(appRoot(), "build/generated/res/resValues/" + flavor + "Release/values/gradleResValues.xml"));
+            assertTrue("release gradleResValues.xml must exist", releaseValues.isFile());
+            String releaseValuesXml = new String(Files.readAllBytes(releaseValues.toPath()),
+                    StandardCharsets.UTF_8);
+            assertTrue(releaseValuesXml.contains(
+                    "<string name=\"invite_https_deep_link_pattern\" translatable=\"false\">https://"
+                            + OWNED_RELEASE_HOST + "/join/{token}</string>"));
+
+            // Now verify debug merged manifest has NO https autoVerify or /join/ https filter
+            File debugMergedFile = new File(appRoot(),
+                    "build/intermediates/merged_manifest/" + flavor + "Debug/process" + cap + "DebugMainManifest/AndroidManifest.xml");
+            assertTrue(flavor + " debug merged manifest must exist", debugMergedFile.isFile());
+            Document debugDoc = parseXml(debugMergedFile);
+
+            Element debugMainActivity = findMainActivity(debugDoc);
+            assertNotNull("MainActivity must be present in debug manifest", debugMainActivity);
+            assertEquals("MainActivity must have exported=true", "true",
+                    debugMainActivity.getAttributeNS(ANDROID_NS, "exported"));
+
+            List<Element> debugIntentFilters = childElementsByTag(debugMainActivity, "intent-filter");
+            for (Element filter : debugIntentFilters) {
+                assertFalse("debug intent filters must not have autoVerify",
+                        "true".equals(filter.getAttributeNS(ANDROID_NS, "autoVerify")));
+            }
+
+            NodeList allDebugData = debugDoc.getElementsByTagName("data");
+            for (int i = 0; i < allDebugData.getLength(); i++) {
+                Element d = (Element) allDebugData.item(i);
+                if ("https".equals(d.getAttributeNS(ANDROID_NS, "scheme"))) {
+                    assertEquals("debug manifest may only declare static owned QR /user route",
+                            "/user", d.getAttributeNS(ANDROID_NS, "pathPrefix"));
+                }
             }
         }
-        assertEquals("release manifest must have exactly two https data elements", 2, totalHttpsDataCount);
+    }
 
-        // Verify release generated deep link resValue
-        File releaseValues = new File(appRoot(),
-                "build/generated/res/resValues/release/values/gradleResValues.xml");
-        assertTrue("release gradleResValues.xml must exist", releaseValues.isFile());
-        String releaseValuesXml = new String(Files.readAllBytes(releaseValues.toPath()),
-                StandardCharsets.UTF_8);
-        assertTrue(releaseValuesXml.contains(
-                "<string name=\"invite_https_deep_link_pattern\" translatable=\"false\">https://"
-                        + OWNED_RELEASE_HOST + "/join/{token}</string>"));
-
-        // Now verify debug merged manifest has NO https filter
-        File debugMergedFile = new File(appRoot(),
-                "build/intermediates/merged_manifest/debug/processDebugMainManifest/AndroidManifest.xml");
-        assertTrue("debug merged manifest must exist", debugMergedFile.isFile());
-        Document debugDoc = parseXml(debugMergedFile);
-
-        Element debugMainActivity = findMainActivity(debugDoc);
-        assertNotNull("MainActivity must be present in debug manifest", debugMainActivity);
-        assertEquals("MainActivity must have exported=true", "true",
-                debugMainActivity.getAttributeNS(ANDROID_NS, "exported"));
-
-        List<Element> debugIntentFilters = childElementsByTag(debugMainActivity, "intent-filter");
-        for (Element filter : debugIntentFilters) {
-            assertFalse("debug intent filters must not have autoVerify",
-                    "true".equals(filter.getAttributeNS(ANDROID_NS, "autoVerify")));
+    private static File existingFile(File... candidates) {
+        for (File candidate : candidates) {
+            if (candidate.isFile()) {
+                return candidate;
+            }
         }
-
-        NodeList allDebugData = debugDoc.getElementsByTagName("data");
-        for (int i = 0; i < allDebugData.getLength(); i++) {
-            Element d = (Element) allDebugData.item(i);
-            assertFalse("debug manifest must have no https scheme",
-                    "https".equals(d.getAttributeNS(ANDROID_NS, "scheme")));
-        }
+        return candidates[0];
     }
 
     private static void assertGeneratedInvitePatternNonEmpty(Path path) {

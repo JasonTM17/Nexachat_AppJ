@@ -201,7 +201,7 @@ jobs:
           else
             echo '::warning::RELEASE_GOOGLE_WEB_CLIENT_ID is not set: this APK hides every Google entry point.'
           fi
-          ./gradlew :app:assembleRelease :app:bundleRelease \
+          ./gradlew :app:assembleDirectRelease :app:assemblePlayRelease :app:bundlePlayRelease \
             --no-daemon --no-build-cache --no-configuration-cache --no-parallel --max-workers=2 \
             "-PapiBaseUrl=$RELEASE_API_BASE_URL" \
             "-PreleaseVersionName=${{ steps.release_version.outputs.version_name }}" \
@@ -210,7 +210,9 @@ jobs:
 
       - name: Check R8 mapping
         shell: bash
-        run: python tools/checks/check-release-r8-mapping.py
+        run: |
+          python tools/checks/check-release-r8-mapping.py --flavor direct
+          python tools/checks/check-release-r8-mapping.py --flavor play
 
       - name: Verify signature and create checksum
         id: release_assets
@@ -221,9 +223,9 @@ jobs:
         shell: bash
         run: |
           set -euo pipefail
-          apk='android/app/build/outputs/apk/release/app-release.apk'
+          apk='android/app/build/outputs/apk/direct/release/app-direct-release.apk'
           if [[ ! -f "$apk" ]]; then
-            echo '::error::The signed release APK was not produced.'
+            echo '::error::The signed direct release APK was not produced.'
             exit 1
           fi
           sdk_root="${ANDROID_HOME:-${ANDROID_SDK_ROOT:-}}"
@@ -261,9 +263,12 @@ jobs:
           cp "$apk" "$asset_dir/$stable_asset_name"
           (cd "$asset_dir" && sha256sum "$stable_asset_name" > "$stable_asset_name.sha256")
           # The Play upload bundle must carry the same signer as the APK.
-          aab='android/app/build/outputs/bundle/release/app-release.aab'
+          aab='android/app/build/outputs/bundle/playRelease/app-play-release.aab'
+          if [[ ! -f "$aab" && -f 'android/app/build/outputs/bundle/play/release/app-play-release.aab' ]]; then
+            aab='android/app/build/outputs/bundle/play/release/app-play-release.aab'
+          fi
           if [[ ! -f "$aab" ]]; then
-            echo '::error::The signed release AAB was not produced.'
+            echo '::error::The signed Play release AAB was not produced.'
             exit 1
           fi
           if ! jarsigner -verify "$aab" >/dev/null; then

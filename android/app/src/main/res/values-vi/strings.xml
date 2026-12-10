@@ -980,4 +980,25 @@
     <string name="inbox_new_group">Tạo nhóm</string>
     <string name="banner_offline">Bạn đang ngoại tuyến</string>
     <string name="banner_reconnecting">Đang kết nối lại…</string>
+    <!-- Self-hosted APK update & 15-day grace cutoff (1746 P5) -->
+    <plurals name="app_update_days_remaining">
+        <item quantity="other">Còn %d ngày để cập nhật NexaChat</item>
+    </plurals>
+    <string name="app_update_banner_action">Cập nhật</string>
+    <string name="app_update_banner_later">Để sau</string>
+    <string name="app_update_required_title">Yêu cầu cập nhật</string>
+    <string name="app_update_grace_title">Đã có phiên bản mới</string>
+    <string name="app_update_required_body">Phiên bản này không còn được hỗ trợ. Vui lòng cập nhật lên v%1$s để tiếp tục nhắn tin.</string>
+    <string name="app_update_min_supported_body">Cập nhật lên NexaChat v%1$s để tiếp tục sử dụng các tính năng mới.</string>
+    <string name="app_update_version_label">Phiên bản %1$s</string>
+    <string name="app_update_downloading">Đang tải bản cập nhật… %1$d%%</string>
+    <string name="app_update_downloading_indeterminate">Đang tải bản cập nhật…</string>
+    <string name="app_update_verifying">Đang kiểm tra chữ ký &amp; mã SHA-256…</string>
+    <string name="app_update_install_now">Tải &amp; cài đặt</string>
+    <string name="app_update_open_store">Cập nhật trên Google Play</string>
+    <string name="app_update_retry">Thử tải lại</string>
+    <string name="app_update_permission_required">Hãy cho phép NexaChat cài đặt ứng dụng trong Cài đặt, sau đó quay lại và chạm Cài đặt.</string>
+    <string name="app_update_download_failed">Tải về hoặc kiểm tra SHA-256 thất bại. Vui lòng thử lại.</string>
+    <string name="app_update_notes_heading">Có gì mới</string>
+    <string name="cd_app_update_icon">Biểu tượng cập nhật ứng dụng</string>
 </resources>

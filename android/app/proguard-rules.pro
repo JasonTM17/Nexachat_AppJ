@@ -41,6 +41,7 @@
 -keep class com.nexachat.feature.ask.AskResponse { *; }
 -keep class com.nexachat.feature.ask.AskCitation { *; }
 -keep class com.nexachat.feature.ask.AskUsage { *; }
+-keep class com.nexachat.feature.ask.AskProvenance { *; }
 # Feature wire beans are not in core.network.dto. R8 full mode otherwise
 # deletes response types and the fields Moshi binds by name.
 -keep class com.nexachat.feature.reminder.ReminderDto { *; }
@@ -99,6 +100,7 @@
 -keep class com.nexachat.feature.feed.FeedImageUploadDto { *; }
 -keep class com.nexachat.feature.feed.FeedVideoUploadDto { *; }
 -keep class com.nexachat.feature.feed.FeedSocialConfigDto { *; }
+-keep class com.nexachat.feature.feed.FeedSocialConfigDto$AppUpdateDto { *; }
 -keep class com.nexachat.feature.feed.FeedCreatePostRequest { *; }
 -keep class com.nexachat.feature.feed.FeedEditPostRequest { *; }
 -keep class com.nexachat.feature.feed.FeedCreateCommentRequest { *; }

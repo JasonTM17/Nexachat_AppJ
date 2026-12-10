@@ -11,6 +11,7 @@ import com.nexachat.core.media.MediaCacheCleaner;
 import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
+import com.nexachat.core.telemetry.CrashReporter;
 import com.nexachat.feature.streak.StreakCheckInCoordinator;
 import dagger.hilt.android.HiltAndroidApp;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -51,6 +52,7 @@ public final class NexaChatApp extends Application {
     @Override
     public void onCreate() {
         super.onCreate();
+        CrashReporter.install(this, BuildConfig.CRASH_REPORTING_DSN);
         configureMapTiles();
         Schedulers.io().scheduleDirect(() -> {
             try {

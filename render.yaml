@@ -236,5 +236,25 @@ services:
         value: "true"
       - key: NEXACHAT_AVATAR_SWEEP_ENABLED
         value: "true"
+
+      # ---- Android self-hosted APK update & 15-day grace gate (disabled until release) --
+      - key: NEXACHAT_APP_UPDATE_ENABLED
+        value: "false"
+      - key: NEXACHAT_APP_UPDATE_LATEST_VERSION_CODE
+        sync: false
+      - key: NEXACHAT_APP_UPDATE_LATEST_VERSION_NAME
+        sync: false
+      - key: NEXACHAT_APP_UPDATE_MIN_SUPPORTED_VERSION_CODE
+        sync: false
+      - key: NEXACHAT_APP_UPDATE_RELEASED_AT
+        sync: false
+      - key: NEXACHAT_APP_UPDATE_GRACE_PERIOD_DAYS
+        value: "15"
+      - key: NEXACHAT_APP_UPDATE_APK_URL
+        sync: false
+      - key: NEXACHAT_APP_UPDATE_SHA256
+        sync: false
+      - key: NEXACHAT_APP_UPDATE_RELEASE_NOTES
+        sync: false
       - key: NEXACHAT_AVATAR_SWEEP_DRY_RUN
         value: "true"

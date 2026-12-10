@@ -99,6 +99,10 @@ if (!googleWebClientId.isEmpty()
     throw new GradleException(
         'googleWebClientId must be the OAuth Web application client ID ending in .apps.googleusercontent.com.')
 }
+def crashReportingDsn = providers.gradleProperty('crashReportingDsn')
+    .orElse(providers.gradleProperty('sentryDsn'))
+    .orElse(localProps.getProperty('CRASH_REPORTING_DSN') ?: (localProps.getProperty('SENTRY_DSN') ?: ''))
+    .get().trim()
 // Host for verified App Links (Phase 1 owned domain).
 // Configured for the release build type only. Debug and localSmoke keep the host
 // empty so local developers are not tied to the owned domain.
@@ -208,6 +212,7 @@ android {
         buildConfigField 'boolean', 'FIREBASE_REALTIME_ENABLED', "${firebaseRealtimeEnabled}"
         buildConfigField 'boolean', 'FIREBASE_CALL_STATUS_ENABLED', "${firebaseCallStatusEnabled}"
         buildConfigField 'String', 'GOOGLE_WEB_CLIENT_ID', "\"${googleWebClientId}\""
+        buildConfigField 'String', 'CRASH_REPORTING_DSN', "\"${crashReportingDsn}\""
         // Experimental E2EE v1 activation is off for every variant by default.
         buildConfigField 'boolean', 'E2EE_V1_ACTIVATION_ALLOWED', 'false'
         buildConfigField 'boolean', 'E2EE_SETTINGS_UI_ENABLED', 'false'
@@ -265,6 +270,20 @@ android {
         }
     }
 
+    flavorDimensions += ['distribution']
+    productFlavors {
+        direct {
+            dimension 'distribution'
+            buildConfigField 'String', 'DISTRIBUTION_CHANNEL', '"direct"'
+            buildConfigField 'boolean', 'SELF_UPDATE_INSTALL_ENABLED', 'true'
+        }
+        play {
+            dimension 'distribution'
+            buildConfigField 'String', 'DISTRIBUTION_CHANNEL', '"play"'
+            buildConfigField 'boolean', 'SELF_UPDATE_INSTALL_ENABLED', 'false'
+        }
+    }
+
     compileOptions {
         coreLibraryDesugaringEnabled true
         sourceCompatibility JavaVersion.VERSION_21
@@ -300,8 +319,8 @@ tasks.register('checkReleaseExcludesDebugPushHook') {
     def mainSources = file('src/main')
     def releaseSources = file('src/release')
     def manifestDirs = [
-            layout.buildDirectory.dir('intermediates/merged_manifest/release'),
-            layout.buildDirectory.dir('intermediates/merged_manifests/release'),
+            layout.buildDirectory.dir('intermediates/merged_manifest'),
+            layout.buildDirectory.dir('intermediates/merged_manifests'),
     ]
     doLast {
         def markers = ['DebugPushInjectionReceiver', 'com.nexachat.debug.INJECT_PUSH']
@@ -336,7 +355,9 @@ tasks.register('checkReleaseExcludesDebugPushHook') {
                 return
             }
             root.eachFileRecurse { candidate ->
-                if (candidate.isFile() && candidate.name == 'AndroidManifest.xml') {
+                def rel = root.toPath().relativize(candidate.toPath()).toString().replace('\\', '/')
+                if (candidate.isFile() && candidate.name == 'AndroidManifest.xml'
+                        && (rel.startsWith('release/') || rel.contains('Release/'))) {
                     manifests.add(candidate)
                 }
             }
@@ -368,8 +389,8 @@ tasks.register('checkDebugManifestContainsPushHook') {
     group = 'verification'
     description = 'Fails when the merged debug manifest does not register the shell-only push injection receiver.'
     def manifestDirs = [
-            layout.buildDirectory.dir('intermediates/merged_manifest/debug'),
-            layout.buildDirectory.dir('intermediates/merged_manifests/debug'),
+            layout.buildDirectory.dir('intermediates/merged_manifest'),
+            layout.buildDirectory.dir('intermediates/merged_manifests'),
     ]
     doLast {
         def manifests = []
@@ -379,7 +400,9 @@ tasks.register('checkDebugManifestContainsPushHook') {
                 return
             }
             root.eachFileRecurse { candidate ->
-                if (candidate.isFile() && candidate.name == 'AndroidManifest.xml') {
+                def rel = root.toPath().relativize(candidate.toPath()).toString().replace('\\', '/')
+                if (candidate.isFile() && candidate.name == 'AndroidManifest.xml'
+                        && (rel.startsWith('debug/') || rel.contains('Debug/'))) {
                     manifests.add(candidate)
                 }
             }
@@ -412,37 +435,80 @@ tasks.register('checkDebugManifestContainsPushHook') {
     }
 }
 
+tasks.register('checkPlayFlavorOmitsInstallPackages') {
+    group = 'verification'
+    description = 'Fails if REQUEST_INSTALL_PACKAGES appears in any merged play flavor manifest.'
+    def manifestDirs = [
+            layout.buildDirectory.dir('intermediates/merged_manifest'),
+            layout.buildDirectory.dir('intermediates/merged_manifests'),
+    ]
+    doLast {
+        def manifests = []
+        manifestDirs.each { dir ->
+            def root = dir.get().asFile
+            if (!root.isDirectory()) {
+                return
+            }
+            root.eachFileRecurse { candidate ->
+                def rel = root.toPath().relativize(candidate.toPath()).toString().replace('\\', '/')
+                if (candidate.isFile() && candidate.name == 'AndroidManifest.xml'
+                        && rel.startsWith('play')) {
+                    manifests.add(candidate)
+                }
+            }
+        }
+        if (manifests.isEmpty()) {
+            throw new GradleException(
+                    'checkPlayFlavorOmitsInstallPackages: no merged play AndroidManifest.xml was produced')
+        }
+        manifests.each { manifest ->
+            if (manifest.getText('UTF-8').contains('REQUEST_INSTALL_PACKAGES')) {
+                throw new GradleException(
+                        "Play flavor merged manifest must not declare REQUEST_INSTALL_PACKAGES: ${manifest}")
+            }
+        }
+        logger.lifecycle("checkPlayFlavorOmitsInstallPackages: verified ${manifests.size()} play manifest(s) omit REQUEST_INSTALL_PACKAGES")
+    }
+}
+
 tasks.named('checkReleaseExcludesDebugPushHook').configure {
-    dependsOn('processReleaseManifest')
+    dependsOn(tasks.matching { it.name ==~ /process(Direct|Play)?ReleaseManifest/ })
 }
 
 tasks.named('checkDebugManifestContainsPushHook').configure {
-    dependsOn('processDebugManifest')
+    dependsOn(tasks.matching { it.name ==~ /process(Direct|Play)?DebugManifest/ })
 }
 
-tasks.matching { it.name == 'testDebugUnitTest' }.configureEach {
+tasks.named('checkPlayFlavorOmitsInstallPackages').configure {
+    dependsOn(tasks.matching { it.name ==~ /processPlay(Debug|Release)Manifest/ })
+}
+
+tasks.matching { it.name in ['testDebugUnitTest', 'testDirectDebugUnitTest', 'testPlayDebugUnitTest'] }.configureEach {
+    dependsOn(tasks.matching {
+        it.name ==~ /(process.*(Debug|Release)Manifest|generate.*ResValues)/
+    })
     dependsOn(
-            'processReleaseManifest',
             'checkReleaseExcludesDebugPushHook',
             'checkDebugManifestContainsPushHook',
-            'generateDebugResValues',
-            'generateDebugAndroidTestResValues',
-            'generateLocalSmokeResValues',
-            'generateReleaseResValues')
+            'checkPlayFlavorOmitsInstallPackages')
 }
 
-tasks.matching { it.name == 'assembleDebug' }.configureEach {
+tasks.matching { it.name in ['assembleDebug', 'assembleDirectDebug', 'assemblePlayDebug'] }.configureEach {
     dependsOn('checkDebugManifestContainsPushHook')
 }
 
-tasks.matching { it.name == 'assembleRelease' }.configureEach {
+tasks.matching { it.name in ['assemblePlayDebug', 'assemblePlayRelease', 'bundlePlayRelease'] }.configureEach {
+    dependsOn('checkPlayFlavorOmitsInstallPackages')
+}
+
+tasks.matching { it.name in ['assembleRelease', 'assembleDirectRelease', 'assemblePlayRelease', 'bundlePlayRelease'] }.configureEach {
     dependsOn('checkReleaseExcludesDebugPushHook')
 }
 
 gradle.taskGraph.whenReady { graph ->
     def releasePackagingRequested = graph.allTasks.any { task ->
-        task.path in [':app:assembleRelease', ':app:packageRelease', ':app:bundleRelease', ':app:validateSigningRelease'] ||
-            task.name in ['assembleRelease', 'packageRelease', 'bundleRelease', 'validateSigningRelease']
+        task.name ==~ /(assemble|package|bundle|validateSigning)(Direct|Play|DirectRelease|PlayRelease)?(Release)?/ &&
+            task.name.endsWith('Release')
     }
     if (releasePackagingRequested && !skipSigning) {
         if (!hasReleaseSigning) {
@@ -462,7 +528,7 @@ gradle.taskGraph.whenReady { graph ->
 
 // Reports the Firebase configuration state per variant. Prints package names and
 // booleans only — never API keys, app ids, or other values from google-services.json.
-def generatedValuesByVariant = ['debug', 'release'].collectEntries { variant ->
+def generatedValuesByVariant = ['directDebug', 'playDebug', 'directRelease', 'playRelease'].collectEntries { variant ->
     def capitalized = variant.capitalize()
     [variant, [
         file("build/generated/res/process${capitalized}GoogleServices/values/values.xml"),
@@ -473,7 +539,7 @@ def generatedValuesByVariant = ['debug', 'release'].collectEntries { variant ->
 tasks.register('checkFirebaseConfig') {
     group = 'verification'
     description = 'Reports whether google-services.json produced Firebase resources for each variant.'
-    dependsOn tasks.matching { it.name ==~ /process(Debug|Release)GoogleServices/ }
+    dependsOn tasks.matching { it.name ==~ /process.*GoogleServices/ }
     doLast {
         if (!googleServicesJsonPresent) {
             logger.lifecycle('Firebase configured: no')
@@ -484,8 +550,8 @@ tasks.register('checkFirebaseConfig') {
             .collect { it.client_info?.android_client_info?.package_name }
             .findAll { it != null }
         def appIds = [:]
-        ['debug', 'release'].each { variant ->
-            def expectedPackage = variant == 'debug' ? 'com.nexachat.debug' : 'com.nexachat'
+        ['directDebug', 'playDebug', 'directRelease', 'playRelease'].each { variant ->
+            def expectedPackage = variant.endsWith('Debug') ? 'com.nexachat.debug' : 'com.nexachat'
             def packageResolved = clientPackages.contains(expectedPackage)
             def generated = generatedValuesByVariant[variant].find { it.isFile() }
             def hasAppId = false
@@ -503,8 +569,8 @@ tasks.register('checkFirebaseConfig') {
                 "(variant=${variant}, client=${expectedPackage}, resolved=${packageResolved}, " +
                 "google_app_id=${hasAppId}, default_web_client_id=${hasWebClientId})")
         }
-        if (appIds.debug != null && appIds.release != null) {
-            logger.lifecycle("Firebase debug and release app ids differ: ${appIds.debug != appIds.release}")
+        if (appIds.directDebug != null && appIds.directRelease != null) {
+            logger.lifecycle("Firebase debug and release app ids differ: ${appIds.directDebug != appIds.directRelease}")
         }
     }
 }

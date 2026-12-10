@@ -1,0 +1,122 @@
+package com.nexachat.feature.update;
+
+import android.content.Context;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import com.nexachat.BuildConfig;
+import com.nexachat.feature.feed.FeedApi;
+import com.nexachat.feature.feed.FeedSocialConfigDto;
+import dagger.hilt.android.qualifiers.ApplicationContext;
+import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.io.File;
+import java.time.Instant;
+import javax.inject.Inject;
+import javax.inject.Singleton;
+import okhttp3.OkHttpClient;
+import retrofit2.Response;
+
+/**
+ * Coordinates periodic remote version checks against {@code GET /api/social/v1/config},
+ * deriving reference time from HTTP {@code Date} headers and managing verified APK downloads.
+ */
+@Singleton
+public final class AppUpdateCoordinator {
+
+    private static final String PREFS_NAME = "nexachat_app_update";
+
+    private final Context appContext;
+    private final FeedApi feedApi;
+    private final AppUpdateManager manager;
+    private final ApkDownloader downloader;
+
+    @Inject
+    public AppUpdateCoordinator(
+            @NonNull @ApplicationContext Context context,
+            @NonNull FeedApi feedApi,
+            @NonNull OkHttpClient okHttpClient) {
+        this.appContext = context.getApplicationContext();
+        this.feedApi = feedApi;
+        this.manager = new AppUpdateManager(
+                this.appContext.getSharedPreferences(PREFS_NAME, Context.MODE_PRIVATE));
+        this.downloader = new ApkDownloader(okHttpClient);
+    }
+
+    public @Nullable AppUpdateManager.Decision cachedDecision() {
+        return manager.evaluateCached(BuildConfig.VERSION_CODE, System.currentTimeMillis());
+    }
+
+    public boolean shouldPollRemote() {
+        return manager.shouldPollRemote(System.currentTimeMillis(), BuildConfig.VERSION_CODE);
+    }
+
+    public boolean shouldShowGraceBanner(@NonNull AppUpdateManager.Decision decision) {
+        return manager.shouldShowGraceBanner(decision, System.currentTimeMillis());
+    }
+
+    public void snoozeGraceBanner(@NonNull AppUpdateManager.Metadata metadata) {
+        manager.snoozeGraceBanner(metadata.latestVersionCode(), System.currentTimeMillis());
+    }
+
+    public @NonNull Single<AppUpdateManager.Decision> checkForUpdate() {
+        return Single.fromCallable(() -> {
+            long localNow = System.currentTimeMillis();
+            Response<FeedSocialConfigDto> response = feedApi.getSocialConfig().execute();
+            if (!response.isSuccessful() || response.body() == null) {
+                AppUpdateManager.Decision cached = manager.evaluateCached(
+                        BuildConfig.VERSION_CODE, localNow);
+                if (cached != null) {
+                    return cached;
+                }
+                return new AppUpdateManager.Decision(
+                        AppUpdateManager.Status.UP_TO_DATE,
+                        BuildConfig.VERSION_CODE,
+                        null,
+                        0,
+                        localNow,
+                        AppUpdateManager.BlockReason.NONE);
+            }
+            Instant headerDate = response.headers().getInstant("Date");
+            long serverNow = headerDate != null ? headerDate.toEpochMilli() : localNow;
+            AppUpdateManager.Metadata metadata = toMetadata(response.body().getAppUpdate());
+            manager.saveRemoteResult(metadata, serverNow, localNow);
+            return AppUpdateManager.evaluate(BuildConfig.VERSION_CODE, metadata, serverNow);
+        }).subscribeOn(Schedulers.io());
+    }
+
+    public @NonNull Single<File> downloadVerifiedApk(
+            @NonNull AppUpdateManager.Metadata metadata,
+            @Nullable ApkDownloader.ProgressCallback progressCallback) {
+        return Single.fromCallable(() -> {
+            File updatesDir = new File(appContext.getFilesDir(), "updates");
+            return downloader.downloadAndVerify(
+                    updatesDir,
+                    metadata.apkUrl(),
+                    metadata.latestVersionCode(),
+                    metadata.sha256(),
+                    progressCallback);
+        }).subscribeOn(Schedulers.io());
+    }
+
+    private static @Nullable AppUpdateManager.Metadata toMetadata(
+            @Nullable FeedSocialConfigDto.AppUpdateDto dto) {
+        if (dto == null || dto.getLatestVersionCode() == null || dto.getLatestVersionCode() <= 0) {
+            return null;
+        }
+        return new AppUpdateManager.Metadata(
+                dto.getLatestVersionCode(),
+                nonNull(dto.getLatestVersionName()),
+                dto.getMinSupportedVersionCode() == null ? 0 : dto.getMinSupportedVersionCode(),
+                dto.getReleasedAt(),
+                dto.getGracePeriodDays() == null
+                        ? AppUpdateManager.DEFAULT_GRACE_PERIOD_DAYS
+                        : dto.getGracePeriodDays(),
+                nonNull(dto.getApkUrl()),
+                nonNull(dto.getSha256()),
+                nonNull(dto.getReleaseNotes()));
+    }
+
+    private static String nonNull(@Nullable String value) {
+        return value == null ? "" : value;
+    }
+}

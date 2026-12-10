@@ -14,6 +14,8 @@ import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.TextView;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
@@ -37,6 +39,8 @@ import com.nexachat.data.SettingsRepository;
 import com.nexachat.data.ThemeMode;
 import com.nexachat.feature.feed.ShortVideoLayoutPolicy;
 import com.nexachat.feature.profile.AppSettingsViewModel;
+import com.nexachat.feature.update.AppUpdateCoordinator;
+import com.nexachat.feature.update.AppUpdateDialogHost;
 import dagger.hilt.android.AndroidEntryPoint;
 import dagger.hilt.android.EntryPointAccessors;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -52,9 +56,19 @@ public class NexaHostActivity extends AppCompatActivity {
     private static final long RECONNECT_BANNER_DELAY_MS = 1500L;
 
     @Inject RealtimeSession realtimeSession;
+    @Inject AppUpdateCoordinator appUpdateCoordinator;
 
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final Handler mainHandler = new Handler(Looper.getMainLooper());
+    @Nullable private AppUpdateDialogHost appUpdateDialogHost;
+    private final ActivityResultLauncher<android.content.Intent> unknownSourcesLauncher =
+            registerForActivityResult(
+                    new ActivityResultContracts.StartActivityForResult(),
+                    ignored -> {
+                        if (appUpdateDialogHost != null) {
+                            appUpdateDialogHost.onUnknownSourcesResult();
+                        }
+                    });
     private boolean pendingLogoutNavigation;
     private boolean shortVideoBars;
     private boolean shortVideoEdgeToEdge;
@@ -98,6 +112,16 @@ public class NexaHostActivity extends AppCompatActivity {
         setContentView(R.layout.activity_nexa_host);
         updateSystemBarAppearance();
 
+        if (appUpdateCoordinator != null) {
+            appUpdateDialogHost = new AppUpdateDialogHost(
+                    this, appUpdateCoordinator, unknownSourcesLauncher);
+            appUpdateDialogHost.bindBanner(
+                    findViewById(R.id.updateBanner),
+                    findViewById(R.id.updateBannerText),
+                    findViewById(R.id.updateBannerAction),
+                    findViewById(R.id.updateBannerLater));
+        }
+
         View hostContainer = findViewById(R.id.hostRoot);
         View insetTarget = hostContainer != null ? hostContainer : findViewById(R.id.nav_host);
         connectivityBanner = findViewById(R.id.connectivityBanner);
@@ -117,6 +141,9 @@ public class NexaHostActivity extends AppCompatActivity {
                     currentDestinationId = destination.getId();
                     updateShortVideoBars(insetTarget, currentDestinationId == R.id.shortVideoFragment);
                     renderConnectivityBanner();
+                    if (appUpdateDialogHost != null) {
+                        appUpdateDialogHost.onDestinationChanged(currentDestinationId);
+                    }
                 });
             }
         }
@@ -178,11 +205,17 @@ public class NexaHostActivity extends AppCompatActivity {
         }
         refreshNetworkSnapshot();
         renderConnectivityBanner();
+        if (appUpdateDialogHost != null) {
+            appUpdateDialogHost.checkAndRender(currentDestinationId);
+        }
     }
 
     @Override
     protected void onDestroy() {
         mainHandler.removeCallbacks(showReconnectRunnable);
+        if (appUpdateDialogHost != null) {
+            appUpdateDialogHost.destroy();
+        }
         disposables.clear();
         super.onDestroy();
     }

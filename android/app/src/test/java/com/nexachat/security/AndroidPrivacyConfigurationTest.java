@@ -171,16 +171,25 @@ public final class AndroidPrivacyConfigurationTest {
             assertTrue(hasBrowsable);
 
             NodeList dataNodes = filter.getElementsByTagName("data");
-            assertEquals("invite filter has one constrained data entry", 1, dataNodes.getLength());
+            assertEquals("deep link filter has one constrained data entry", 1, dataNodes.getLength());
             Element data = (Element) dataNodes.item(0);
-            assertEquals("nexachat", data.getAttributeNS(ANDROID_NS, "scheme"));
-            assertEquals("join", data.getAttributeNS(ANDROID_NS, "host"));
-            assertEquals("/", data.getAttributeNS(ANDROID_NS, "pathPrefix"));
-            assertFalse("HTTPS App Links are disabled by default",
+            String scheme = data.getAttributeNS(ANDROID_NS, "scheme");
+            String host = data.getAttributeNS(ANDROID_NS, "host");
+            String pathPrefix = data.getAttributeNS(ANDROID_NS, "pathPrefix");
+            boolean isInviteRoute = "nexachat".equals(scheme)
+                    && "join".equals(host) && "/".equals(pathPrefix);
+            boolean isCustomQrUserRoute = "nexachat".equals(scheme)
+                    && "user".equals(host) && "/".equals(pathPrefix);
+            boolean isOwnedHttpsQrUserRoute = "https".equals(scheme)
+                    && "nexachat.io.vn".equals(host) && "/user".equals(pathPrefix);
+            assertTrue("unexpected VIEW deep link data entry: "
+                            + scheme + "://" + host + pathPrefix,
+                    isInviteRoute || isCustomQrUserRoute || isOwnedHttpsQrUserRoute);
+            assertFalse("HTTPS App Links autoVerify stays disabled in base manifest",
                     "true".equals(filter.getAttributeNS(ANDROID_NS, "autoVerify")));
         }
-        assertEquals("only one supported invite VIEW filter is declared", 1, viewFilterCount);
-        assertEquals("no other URL data entries are declared", 1,
+        assertEquals("only invite and QR user VIEW filters are declared", 3, viewFilterCount);
+        assertEquals("no other URL data entries are declared", 3,
                 application.getElementsByTagName("data").getLength());
 
         NodeList actions = application.getElementsByTagName("action");
@@ -207,7 +216,7 @@ public final class AndroidPrivacyConfigurationTest {
                                     ((Element) category.getParentNode().getParentNode())
                                             .getAttributeNS(ANDROID_NS, "name")));
         }
-        assertEquals("only one BROWSABLE entry point is declared", 1, browsableCount);
+        assertEquals("only invite and QR user BROWSABLE entry points are declared", 3, browsableCount);
     }
 
     private static void assertEveryPrivateDomainExcluded(Element ruleSet) {

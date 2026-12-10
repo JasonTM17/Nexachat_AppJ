@@ -988,4 +988,26 @@
     <string name="inbox_new_group">New group</string>
     <string name="banner_offline">You\'re offline</string>
     <string name="banner_reconnecting">Reconnecting…</string>
+    <!-- Self-hosted APK update & 15-day grace cutoff (1746 P5) -->
+    <plurals name="app_update_days_remaining">
+        <item quantity="one">%d day left to update NexaChat</item>
+        <item quantity="other">%d days left to update NexaChat</item>
+    </plurals>
+    <string name="app_update_banner_action">Update</string>
+    <string name="app_update_banner_later">Later</string>
+    <string name="app_update_required_title">Update required</string>
+    <string name="app_update_grace_title">New version available</string>
+    <string name="app_update_required_body">This version is no longer supported. Update to v%1$s to keep chatting.</string>
+    <string name="app_update_min_supported_body">Update to NexaChat v%1$s to continue using new features.</string>
+    <string name="app_update_version_label">Version %1$s</string>
+    <string name="app_update_downloading">Downloading update… %1$d%%</string>
+    <string name="app_update_downloading_indeterminate">Downloading update…</string>
+    <string name="app_update_verifying">Verifying signature &amp; checksum…</string>
+    <string name="app_update_install_now">Download &amp; install</string>
+    <string name="app_update_open_store">Update on Google Play</string>
+    <string name="app_update_retry">Retry download</string>
+    <string name="app_update_permission_required">Allow NexaChat to install updates in Settings, then return and tap Install.</string>
+    <string name="app_update_download_failed">Download or checksum verification failed. Please try again.</string>
+    <string name="app_update_notes_heading">What\'s new</string>
+    <string name="cd_app_update_icon">App update icon</string>
 </resources>

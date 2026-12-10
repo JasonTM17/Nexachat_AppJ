@@ -42,17 +42,35 @@ public class SocialSettingsService {
     public record Announcement(String titleVi, String bodyVi, String titleEn, String bodyEn) {
     }
 
+    /** Self-hosted Android APK upgrade metadata and 15-day grace window policy. */
+    public record AppUpdateInfo(
+            int latestVersionCode,
+            String latestVersionName,
+            int minSupportedVersionCode,
+            String releasedAt,
+            int gracePeriodDays,
+            String apkUrl,
+            String sha256,
+            String releaseNotes) {
+    }
+
     /** The anonymous bootstrap projection: no revisions, drafts, or identities. */
     public record PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
-                               Announcement announcement, String googleWebClientId, boolean mapsEnabled) {
+                               Announcement announcement, String googleWebClientId, boolean mapsEnabled,
+                               AppUpdateInfo appUpdate) {
         public PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
                             Announcement announcement) {
-            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, null, false);
+            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, null, false, null);
         }
 
         public PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
                             Announcement announcement, String googleWebClientId) {
-            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, googleWebClientId, false);
+            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, googleWebClientId, false, null);
+        }
+
+        public PublicConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean shortVideosVisible,
+                            Announcement announcement, String googleWebClientId, boolean mapsEnabled) {
+            this(webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, googleWebClientId, mapsEnabled, null);
         }
     }
 

@@ -4,8 +4,11 @@ import com.nexachat.auth.google.GoogleSignInProperties;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
+import org.springframework.lang.Nullable;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
+
+import java.time.Clock;
 
 /**
  * Anonymous bootstrap for the web Social page: the effective feature switches,
@@ -23,21 +26,40 @@ public class SocialConfigController {
     private final SocialSettingsService settings;
     private final GoogleSignInProperties googleSignIn;
     private final com.nexachat.maps.MapProxyProperties maps;
+    private final AppUpdateProperties appUpdate;
+    private final Clock clock;
 
     public SocialConfigController(SocialSettingsService settings) {
-        this(settings, null, null);
+        this(settings, null, null, null, Clock.systemUTC());
     }
 
     public SocialConfigController(SocialSettingsService settings, GoogleSignInProperties googleSignIn) {
-        this(settings, googleSignIn, null);
+        this(settings, googleSignIn, null, null, Clock.systemUTC());
+    }
+
+    public SocialConfigController(SocialSettingsService settings, GoogleSignInProperties googleSignIn,
+                                  com.nexachat.maps.MapProxyProperties maps) {
+        this(settings, googleSignIn, maps, null, Clock.systemUTC());
     }
 
     @Autowired
-    public SocialConfigController(SocialSettingsService settings, GoogleSignInProperties googleSignIn,
-                                  com.nexachat.maps.MapProxyProperties maps) {
+    public SocialConfigController(SocialSettingsService settings,
+                                  @Nullable GoogleSignInProperties googleSignIn,
+                                  @Nullable com.nexachat.maps.MapProxyProperties maps,
+                                  @Nullable AppUpdateProperties appUpdate) {
+        this(settings, googleSignIn, maps, appUpdate, Clock.systemUTC());
+    }
+
+    SocialConfigController(SocialSettingsService settings,
+                           @Nullable GoogleSignInProperties googleSignIn,
+                           @Nullable com.nexachat.maps.MapProxyProperties maps,
+                           @Nullable AppUpdateProperties appUpdate,
+                           Clock clock) {
         this.settings = settings;
         this.googleSignIn = googleSignIn;
         this.maps = maps;
+        this.appUpdate = appUpdate;
+        this.clock = clock == null ? Clock.systemUTC() : clock;
     }
 
     @GetMapping("/api/social/v1/config")
@@ -52,14 +74,17 @@ public class SocialConfigController {
                 ? googleSignIn.webClientId().trim()
                 : null;
         boolean mapsEnabled = base.webEnabled() && maps != null && maps.enabled();
+        SocialSettingsService.AppUpdateInfo updateInfo = appUpdate == null ? null : appUpdate.toPublicInfo();
         return ResponseEntity.ok()
                 .cacheControl(CacheControl.noStore())
+                .headers(headers -> headers.setDate(clock.millis()))
                 .body(new SocialSettingsService.PublicConfig(
                         base.webEnabled(),
                         base.videoUploadsEnabled(),
                         base.shortVideosVisible(),
                         base.announcement(),
                         googleWebClientId,
-                        mapsEnabled));
+                        mapsEnabled,
+                        updateInfo));
     }
 }

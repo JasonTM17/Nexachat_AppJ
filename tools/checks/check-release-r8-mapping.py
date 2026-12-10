@@ -12,34 +12,27 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
 APP_SOURCE = ROOT / "android" / "app" / "src" / "main" / "java"
+APP_BUILD = ROOT / "android" / "app" / "build"
+DEFAULT_MAPPING = APP_BUILD / "outputs" / "mapping" / "release" / "mapping.txt"
 COMPILED = (
-    ROOT
-    / "android"
-    / "app"
-    / "build"
+    APP_BUILD
     / "intermediates"
     / "javac"
     / "release"
     / "compileReleaseJavaWithJavac"
     / "classes"
 )
-MAPPING = ROOT / "android" / "app" / "build" / "outputs" / "mapping" / "release" / "mapping.txt"
-USAGE = ROOT / "android" / "app" / "build" / "outputs" / "mapping" / "release" / "usage.txt"
+MAPPING = DEFAULT_MAPPING
+USAGE = APP_BUILD / "outputs" / "mapping" / "release" / "usage.txt"
 RULES = ROOT / "android" / "app" / "proguard-rules.pro"
 MERGED_MANIFEST_CANDIDATES = (
-    ROOT
-    / "android"
-    / "app"
-    / "build"
+    APP_BUILD
     / "intermediates"
     / "merged_manifests"
     / "release"
     / "processReleaseManifest"
     / "AndroidManifest.xml",
-    ROOT
-    / "android"
-    / "app"
-    / "build"
+    APP_BUILD
     / "intermediates"
     / "merged_manifest"
     / "release"
@@ -47,10 +40,7 @@ MERGED_MANIFEST_CANDIDATES = (
     / "AndroidManifest.xml",
 )
 RELEASE_BUILD_CONFIG = (
-    ROOT
-    / "android"
-    / "app"
-    / "build"
+    APP_BUILD
     / "generated"
     / "source"
     / "buildConfig"
@@ -59,19 +49,47 @@ RELEASE_BUILD_CONFIG = (
     / "nexachat"
     / "BuildConfig.java"
 )
-RELEASE_APK_DIR = ROOT / "android" / "app" / "build" / "outputs" / "apk" / "release"
+RELEASE_APK_DIR = APP_BUILD / "outputs" / "apk" / "release"
 RES_DIR = ROOT / "android" / "app" / "src" / "main" / "res"
 AAPT_RULES = (
-    ROOT
-    / "android"
-    / "app"
-    / "build"
+    APP_BUILD
     / "intermediates"
     / "aapt_proguard_file"
     / "release"
     / "processReleaseResources"
     / "aapt_rules.txt"
 )
+
+
+def _apply_variant_paths(flavor: str | None) -> None:
+    global COMPILED, MAPPING, USAGE, MERGED_MANIFEST_CANDIDATES
+    global RELEASE_BUILD_CONFIG, RELEASE_APK_DIR, AAPT_RULES
+    if flavor is None and MAPPING != DEFAULT_MAPPING:
+        return
+    if flavor is None:
+        if DEFAULT_MAPPING.is_file():
+            return
+        for candidate in ("direct", "play"):
+            cap = candidate[0].upper() + candidate[1:]
+            if (APP_BUILD / "outputs" / "mapping" / f"{candidate}Release" / "mapping.txt").is_file():
+                flavor = candidate
+                break
+        else:
+            return
+    variant = f"{flavor}Release"
+    cap = variant[0].upper() + variant[1:]
+    COMPILED = APP_BUILD / "intermediates" / "javac" / variant / f"compile{cap}JavaWithJavac" / "classes"
+    MAPPING = APP_BUILD / "outputs" / "mapping" / variant / "mapping.txt"
+    USAGE = APP_BUILD / "outputs" / "mapping" / variant / "usage.txt"
+    MERGED_MANIFEST_CANDIDATES = (
+        APP_BUILD / "intermediates" / "merged_manifests" / variant / f"process{cap}Manifest" / "AndroidManifest.xml",
+        APP_BUILD / "intermediates" / "merged_manifest" / variant / f"process{cap}MainManifest" / "AndroidManifest.xml",
+    )
+    RELEASE_BUILD_CONFIG = APP_BUILD / "generated" / "source" / "buildConfig" / flavor / "release" / "com" / "nexachat" / "BuildConfig.java"
+    if not RELEASE_BUILD_CONFIG.is_file():
+        RELEASE_BUILD_CONFIG = APP_BUILD / "generated" / "source" / "buildConfig" / variant / "com" / "nexachat" / "BuildConfig.java"
+    RELEASE_APK_DIR = APP_BUILD / "outputs" / "apk" / flavor / "release"
+    AAPT_RULES = APP_BUILD / "intermediates" / "aapt_proguard_file" / variant / f"process{cap}Resources" / "aapt_rules.txt"
 ANDROID_NS = "{http://schemas.android.com/apk/res/android}"
 RES_AUTO_NS = "{http://schemas.android.com/apk/res-auto}"
 BEHAVIOR_BASE = "androidx.coordinatorlayout.widget.CoordinatorLayout$Behavior"
@@ -102,6 +120,8 @@ WIRE_MODELS = (
     "com.nexachat.feature.poll.VoteRequest",
     "com.nexachat.feature.reminder.ReminderDto",
     "com.nexachat.feature.reminder.ReminderRequest",
+    "com.nexachat.feature.feed.FeedSocialConfigDto",
+    "com.nexachat.feature.feed.FeedSocialConfigDto$AppUpdateDto",
 )
 # Firebase RTDB ephemeral state (presence v2, typing) and the optional call
 # status adapter exchange these Moshi beans with the REST/STOMP bridge. Moshi
@@ -346,7 +366,18 @@ def release_apk_dex_has_google_id_type() -> bool | None:
         return any(GOOGLE_ID_TOKEN_TYPE in archive.read(name) for name in dex_names)
 
 
-def main() -> int:
+def main(argv: list[str] | None = None) -> int:
+    flavor: str | None = None
+    if argv is None and __name__ == "__main__":
+        argv = sys.argv[1:]
+    if argv:
+        import argparse
+
+        parser = argparse.ArgumentParser()
+        parser.add_argument("--flavor", choices=("direct", "play"), default=None)
+        parsed = parser.parse_args(argv)
+        flavor = parsed.flavor
+    _apply_variant_paths(flavor)
     if not COMPILED.is_dir() or not MAPPING.is_file():
         return fail("build the release variant first; compiled classes or mapping.txt are missing")
 
