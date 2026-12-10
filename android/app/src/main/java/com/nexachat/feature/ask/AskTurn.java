@@ -22,6 +22,7 @@ public final class AskTurn {
     @Nullable private final Long retryAfterSeconds;
     private final long retryAvailableAtMillis;
     private final boolean contextOmitted;
+    private final boolean citationStale;
 
     private AskTurn(
             String question,
@@ -31,6 +32,19 @@ public final class AskTurn {
             @Nullable Long retryAfterSeconds,
             long retryAvailableAtMillis,
             boolean contextOmitted) {
+        this(question, status, response, error, retryAfterSeconds, retryAvailableAtMillis,
+                contextOmitted, false);
+    }
+
+    private AskTurn(
+            String question,
+            Status status,
+            @Nullable AskResponse response,
+            @Nullable AskError error,
+            @Nullable Long retryAfterSeconds,
+            long retryAvailableAtMillis,
+            boolean contextOmitted,
+            boolean citationStale) {
         this.question = Objects.requireNonNull(question, "question");
         this.status = Objects.requireNonNull(status, "status");
         this.response = response;
@@ -38,6 +52,7 @@ public final class AskTurn {
         this.retryAfterSeconds = retryAfterSeconds;
         this.retryAvailableAtMillis = retryAvailableAtMillis;
         this.contextOmitted = contextOmitted;
+        this.citationStale = citationStale;
     }
 
     public static AskTurn answer(@NonNull String question, @NonNull AskResponse response) {
@@ -112,5 +127,18 @@ public final class AskTurn {
 
     public boolean isContextOmitted() {
         return contextOmitted;
+    }
+
+    public boolean isCitationStale() {
+        return citationStale;
+    }
+
+    @NonNull
+    AskTurn withCitationStale(boolean stale) {
+        if (this.citationStale == stale) {
+            return this;
+        }
+        return new AskTurn(question, status, response, error, retryAfterSeconds,
+                retryAvailableAtMillis, contextOmitted, stale);
     }
 }

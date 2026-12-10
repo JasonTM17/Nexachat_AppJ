@@ -19,9 +19,15 @@ public final class AskHistoryValidation {
     static final int MAX_RECEIPT_LENGTH = 2048;
 
     @Nullable final List<Boolean> valid;
+    @Nullable final List<String> reasons;
 
     AskHistoryValidation(@Nullable List<Boolean> valid) {
+        this(valid, null);
+    }
+
+    AskHistoryValidation(@Nullable List<Boolean> valid, @Nullable List<String> reasons) {
         this.valid = valid;
+        this.reasons = reasons;
     }
 
     @Nullable
@@ -33,6 +39,21 @@ public final class AskHistoryValidation {
             if (result == null) return null;
         }
         return List.copyOf(valid);
+    }
+
+    /**
+     * Positional verdict reasons ({@code VALID}/{@code STALE}/{@code REVOKED}) aligned with
+     * {@link #validatedResults}; null when omitted by older backends.
+     */
+    @Nullable
+    List<String> validatedReasons(int expectedCount) {
+        if (reasons == null || reasons.size() != expectedCount) {
+            return null;
+        }
+        for (String reason : reasons) {
+            if (reason == null) return null;
+        }
+        return List.copyOf(reasons);
     }
 
     public static final class Request {
@@ -55,27 +76,42 @@ final class AskHistoryValidationJsonAdapter extends JsonAdapter<AskHistoryValida
     @Override
     public AskHistoryValidation fromJson(JsonReader reader) throws IOException {
         List<Boolean> valid = null;
+        List<String> reasons = null;
         reader.beginObject();
         while (reader.hasNext()) {
-            if (!"valid".equals(reader.nextName())) {
-                reader.skipValue();
-                continue;
-            }
-            if (valid != null) {
-                throw new JsonDataException("Duplicate history validation results at " + reader.getPath());
-            }
-            valid = new ArrayList<>(AskHistoryValidation.MAX_RECEIPTS);
-            reader.beginArray();
-            while (reader.hasNext()) {
-                if (valid.size() == AskHistoryValidation.MAX_RECEIPTS) {
-                    throw new JsonDataException("Too many history validation results at " + reader.getPath());
+            String field = reader.nextName();
+            if ("valid".equals(field)) {
+                if (valid != null) {
+                    throw new JsonDataException("Duplicate history validation results at " + reader.getPath());
                 }
-                valid.add(reader.nextBoolean());
+                valid = new ArrayList<>(AskHistoryValidation.MAX_RECEIPTS);
+                reader.beginArray();
+                while (reader.hasNext()) {
+                    if (valid.size() == AskHistoryValidation.MAX_RECEIPTS) {
+                        throw new JsonDataException("Too many history validation results at " + reader.getPath());
+                    }
+                    valid.add(reader.nextBoolean());
+                }
+                reader.endArray();
+            } else if ("reasons".equals(field)) {
+                if (reasons != null) {
+                    throw new JsonDataException("Duplicate history validation reasons at " + reader.getPath());
+                }
+                reasons = new ArrayList<>(AskHistoryValidation.MAX_RECEIPTS);
+                reader.beginArray();
+                while (reader.hasNext()) {
+                    if (reasons.size() == AskHistoryValidation.MAX_RECEIPTS) {
+                        throw new JsonDataException("Too many history validation reasons at " + reader.getPath());
+                    }
+                    reasons.add(reader.nextString());
+                }
+                reader.endArray();
+            } else {
+                reader.skipValue();
             }
-            reader.endArray();
         }
         reader.endObject();
-        return new AskHistoryValidation(valid);
+        return new AskHistoryValidation(valid, reasons);
     }
 
     @Override
@@ -85,6 +121,13 @@ final class AskHistoryValidationJsonAdapter extends JsonAdapter<AskHistoryValida
             writer.name("valid").beginArray();
             for (Boolean result : value.valid) {
                 writer.value(result);
+            }
+            writer.endArray();
+        }
+        if (value.reasons != null) {
+            writer.name("reasons").beginArray();
+            for (String reason : value.reasons) {
+                writer.value(reason);
             }
             writer.endArray();
         }

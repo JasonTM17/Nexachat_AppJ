@@ -520,6 +520,7 @@
     <string name="ask_degraded_notice">Câu trả lời này có thể chưa đầy đủ.</string>
     <string name="ask_evidence_omitted_notice">Một số tin nhắn liên quan đã không được đưa vào.</string>
     <string name="ask_redacted_notice">Một số thông tin nhạy cảm đã được gỡ khỏi câu trả lời.</string>
+    <string name="ask_source_updated_notice">Tin nhắn nguồn đã cập nhật hoặc không còn khả dụng. Hãy hỏi lại để làm mới liên kết.</string>
     <string name="ask_copy_answer">Sao chép</string>
     <string name="ask_share_answer">Chia sẻ</string>
     <string name="ask_new_thread">Phiên mới</string>

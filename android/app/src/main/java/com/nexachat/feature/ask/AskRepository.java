@@ -93,7 +93,7 @@ public final class AskRepository {
                     if (validity == null) {
                         callback.onError(new AskErrorMapping(AskError.UNKNOWN, null));
                     } else {
-                        callback.onSuccess(validity);
+                        callback.onSuccess(validity, response.validatedReasons(batch.size()));
                     }
                 }, callback::onError);
     }
@@ -187,7 +187,7 @@ public final class AskRepository {
     }
 
     public interface HistoryCallback {
-        void onSuccess(@NonNull List<Boolean> valid);
+        void onSuccess(@NonNull List<Boolean> valid, @Nullable List<String> reasons);
         void onError(@NonNull AskErrorMapping error);
     }
 

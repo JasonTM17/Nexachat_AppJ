@@ -1,16 +1,20 @@
 package com.nexachat.feature.ask;
 
+import android.content.Context;
 import android.view.LayoutInflater;
 import android.view.ViewGroup;
 import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
+import com.nexachat.core.ui.components.ChatTimeRules;
 import com.nexachat.databinding.ItemAskCitationBinding;
+import java.time.Instant;
 import java.util.Objects;
 
-/** Displays citation snippets without sender names or message timestamps. */
+/** Displays citation sender names, send times, and snippets when the backend provides them. */
 public final class AskCitationAdapter
         extends ListAdapter<AskCitation, AskCitationAdapter.CitationHolder> {
     public interface Listener {
@@ -54,13 +58,19 @@ public final class AskCitationAdapter
     @Override
     public void onBindViewHolder(@NonNull CitationHolder holder, int position) {
         AskCitation citation = getItem(position);
+        Context context = holder.itemView.getContext();
         String snippet = citation.getSnippet() == null ? "" : citation.getSnippet();
         AskCitationJump target = AskCitationJump.from(citation);
         String sourceNumber = Integer.toString(position + 1);
-        holder.binding.citationButton.setText(holder.itemView.getContext().getString(
-                R.string.ask_citation_label, sourceNumber, snippet));
+        String sender = citation.getSenderName() == null ? "" : citation.getSenderName().trim();
+        String sentAt = formatSentAt(context, citation.getSentAt());
+        String detail = sender.isEmpty() ? sentAt
+                : sentAt.isEmpty() ? sender : sender + " · " + sentAt;
+        String body = detail.isEmpty() ? snippet : detail + " — " + snippet;
+        holder.binding.citationButton.setText(context.getString(
+                R.string.ask_citation_label, sourceNumber, body));
         holder.binding.citationButton.setContentDescription(
-                holder.itemView.getContext().getString(
+                context.getString(
                         R.string.ask_citation_accessibility, sourceNumber, snippet));
         holder.binding.citationButton.setEnabled(target != null);
         holder.binding.citationButton.setOnClickListener(view -> {
@@ -68,6 +78,21 @@ public final class AskCitationAdapter
                 listener.onCitationClick(target);
             }
         });
+    }
+
+    @Nullable
+    private static String formatSentAt(@NonNull Context context, @Nullable String sentAt) {
+        if (sentAt == null || sentAt.isBlank()) {
+            return "";
+        }
+        try {
+            long epochMs = Instant.parse(sentAt.trim()).toEpochMilli();
+            return ChatTimeRules.resolveRelativeTimeLabel(epochMs, System.currentTimeMillis(),
+                    context.getString(R.string.time_just_now),
+                    context.getString(R.string.time_yesterday));
+        } catch (RuntimeException ignored) {
+            return "";
+        }
     }
 
     static final class CitationHolder extends RecyclerView.ViewHolder {

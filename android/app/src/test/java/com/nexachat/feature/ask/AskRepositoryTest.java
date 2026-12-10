@@ -277,7 +277,7 @@ public final class AskRepositoryTest {
             AtomicReference<List<Boolean>> result,
             AtomicReference<AskErrorMapping> error) {
         return new AskRepository.HistoryCallback() {
-            @Override public void onSuccess(List<Boolean> value) { result.set(value); }
+            @Override public void onSuccess(List<Boolean> value, List<String> reasons) { result.set(value); }
             @Override public void onError(AskErrorMapping value) { error.set(value); }
         };
     }

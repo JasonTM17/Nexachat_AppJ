@@ -534,7 +534,7 @@ public final class AskViewModel extends ViewModel {
         for (int index = turns.size() - 1; index >= 0 && prior.size() < MAX_PRIOR_TURNS; index--) {
             AskTurn turn = turns.get(index);
             String token = receipt(turn);
-            if (token == null || turn.getResponse() == null) {
+            if (token == null || turn.getResponse() == null || turn.isCitationStale()) {
                 continue;
             }
             String answer = turn.getResponse().getAnswer();
@@ -599,7 +599,7 @@ public final class AskViewModel extends ViewModel {
         AskRepository.Cancellable request = repository.validateHistory(conversationId, receipts, sessionBoundary,
                 new AskRepository.HistoryCallback() {
                     @Override
-                    public void onSuccess(@NonNull List<Boolean> valid) {
+                    public void onSuccess(@NonNull List<Boolean> valid, @Nullable List<String> reasons) {
                         mainExecutor.execute(() -> {
                             if (!isHistoryCurrent(token, conversationId)) return;
                             finishHistoryRequest();
@@ -608,7 +608,21 @@ public final class AskViewModel extends ViewModel {
                             for (int i = 0; i < candidates.size(); i++) {
                                 AskTurn turn = candidates.get(i);
                                 hiddenAnswers.remove(turn);
-                                if (!Boolean.TRUE.equals(valid.get(i))) {
+                                if (Boolean.TRUE.equals(valid.get(i))) {
+                                    int idx = remaining.indexOf(turn);
+                                    if (idx >= 0 && turn.isCitationStale()) {
+                                        remaining.set(idx, turn.withCitationStale(false));
+                                    }
+                                    continue;
+                                }
+                                String reason = reasons != null && i < reasons.size()
+                                        ? reasons.get(i) : null;
+                                if ("STALE".equals(reason)) {
+                                    int idx = remaining.indexOf(turn);
+                                    if (idx >= 0) {
+                                        remaining.set(idx, turn.withCitationStale(true));
+                                    }
+                                } else {
                                     invalidated |= remaining.remove(turn);
                                 }
                             }

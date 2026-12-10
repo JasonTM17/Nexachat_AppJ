@@ -40,12 +40,17 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
     private static final DiffUtil.ItemCallback<Row> DIFF = new DiffUtil.ItemCallback<Row>() {
         @Override
         public boolean areItemsTheSame(@NonNull Row oldItem, @NonNull Row newItem) {
-            return oldItem.turn() == newItem.turn();
+            AskTurn a = oldItem.turn();
+            AskTurn b = newItem.turn();
+            return a == b || (Objects.equals(a.getQuestion(), b.getQuestion())
+                    && a.getStatus() == b.getStatus()
+                    && a.getResponse() == b.getResponse());
         }
 
         @Override
         public boolean areContentsTheSame(@NonNull Row oldItem, @NonNull Row newItem) {
             return Objects.equals(oldItem.turn(), newItem.turn())
+                    && oldItem.turn().isCitationStale() == newItem.turn().isCitationStale()
                     && oldItem.isLast() == newItem.isLast();
         }
     };
@@ -84,8 +89,12 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
     }
 
     @Nullable
-    private static CharSequence answerNotice(@NonNull Context context, @NonNull AskResponse response) {
+    private static CharSequence answerNotice(
+            @NonNull Context context, @NonNull AskResponse response, boolean citationStale) {
         List<String> parts = new ArrayList<>();
+        if (citationStale) {
+            parts.add(context.getString(R.string.ask_source_updated_notice));
+        }
         if (response.getDegradationReason() != null) {
             parts.add(context.getString(R.string.ask_degraded_notice));
         }
@@ -147,7 +156,7 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
                 } else if (cached) {
                     binding.askModeBadge.setText(R.string.ask_mode_cache);
                 }
-                CharSequence notice = answerNotice(context, response);
+                CharSequence notice = answerNotice(context, response, turn.isCitationStale());
                 binding.askTurnNotice.setVisibility(notice == null ? View.GONE : View.VISIBLE);
                 if (notice != null) {
                     binding.askTurnNotice.setText(notice);

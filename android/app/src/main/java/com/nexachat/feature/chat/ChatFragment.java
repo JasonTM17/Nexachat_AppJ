@@ -2475,13 +2475,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             labels.add(getString(R.string.ask_action));
             actions.add(MENU_ASK);
         }
-        if (ChatToolbarPolicy.searchAvailable()) {
-            labels.add(getString(R.string.cd_search_in_chat));
-            actions.add(MENU_SEARCH);
-        }
         if (!flags.e2ee && ChatToolbarPolicy.summaryAvailable()) {
             labels.add(getString(R.string.summary_overflow_action));
             actions.add(MENU_SUMMARY);
+        }
+        if (ChatToolbarPolicy.searchAvailable()) {
+            labels.add(getString(R.string.cd_search_in_chat));
+            actions.add(MENU_SEARCH);
         }
         if (!flags.group && BuildConfig.E2EE_SETTINGS_UI_ENABLED) {
             labels.add(getString(R.string.e2ee_menu_title));

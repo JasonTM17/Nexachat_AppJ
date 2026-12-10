@@ -524,6 +524,7 @@
     <string name="ask_degraded_notice">This answer may be incomplete.</string>
     <string name="ask_evidence_omitted_notice">Some relevant messages were not included.</string>
     <string name="ask_redacted_notice">Sensitive details were removed from this answer.</string>
+    <string name="ask_source_updated_notice">Source updated or unavailable. Ask again for refreshed links.</string>
     <string name="ask_copy_answer">Copy</string>
     <string name="ask_share_answer">Share</string>
     <string name="ask_new_thread">New thread</string>
