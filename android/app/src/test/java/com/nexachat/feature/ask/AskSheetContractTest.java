@@ -60,7 +60,7 @@ public final class AskSheetContractTest {
         String source = read(SHEET_SOURCE);
         assertTrue(source.contains("viewModel.getHistoryState().observe(getViewLifecycleOwner(), this::renderHistory)"));
         assertTrue(source.contains("binding.askHistoryRetry.setOnClickListener(ignored -> viewModel.retryHistory())"));
-        assertTrue(source.contains("target -> handleCitationClick(turn, target)"));
+        assertTrue(source.contains("handleCitationClick(turn, target)"));
 
         String startAndStop = source.substring(source.indexOf("public void onStart()"), source.indexOf("public void onDismiss("));
         assertTrue(startAndStop.contains("viewModel.onHistoryVisible()"));

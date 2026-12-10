@@ -62,6 +62,38 @@ public final class AskModelsTest {
     }
 
     @Test
+    public void parsesProvenanceDegradationAndRedactionFlags() throws Exception {
+        JsonAdapter<AskResponse> adapter = new Moshi.Builder().build().adapter(AskResponse.class);
+        AskResponse response = adapter.fromJson(
+                "{\"answer\":\"ok\",\"citations\":[],\"mode\":\"CACHE\",\"contextOmitted\":false,"
+                        + "\"degradationReason\":\"PROVIDER_ERROR\",\"retryable\":false,"
+                        + "\"provenance\":{\"originMode\":\"LLM\",\"generationProvider\":\"deepseek\","
+                        + "\"cacheType\":\"exact\",\"degradationReason\":\"PROVIDER_ERROR\",\"llmAttempted\":true},"
+                        + "\"evidenceOmitted\":true,\"retrievalAffected\":true,"
+                        + "\"sensitiveContentRedacted\":true}");
+
+        assertNotNull(response);
+        assertEquals("PROVIDER_ERROR", response.getDegradationReason());
+        assertTrue(response.isEvidenceOmitted());
+        assertTrue(response.isRetrievalAffected());
+        assertTrue(response.isSensitiveContentRedacted());
+        AskProvenance provenance = response.getProvenance();
+        assertNotNull(provenance);
+        assertEquals("LLM", provenance.getOriginMode());
+        assertEquals("deepseek", provenance.getGenerationProvider());
+        assertEquals("exact", provenance.getCacheType());
+        assertTrue(provenance.isLlmAttempted());
+
+        AskResponse legacy = adapter.fromJson("{\"answer\":\"ok\"}");
+        assertNotNull(legacy);
+        assertNull(legacy.getDegradationReason());
+        assertFalse(legacy.isEvidenceOmitted());
+        assertFalse(legacy.isRetrievalAffected());
+        assertFalse(legacy.isSensitiveContentRedacted());
+        assertNull(legacy.getProvenance());
+    }
+
+    @Test
     public void historyReceiptCanBeAbsentAndContextChangeIsExplicit() throws Exception {
         JsonAdapter<AskResponse> adapter = new Moshi.Builder().build().adapter(AskResponse.class);
         AskResponse legacy = adapter.fromJson("{\"answer\":\"Friday\"}");

@@ -13,6 +13,7 @@ import java.util.ArrayList;
 import java.util.Collections;
 import java.util.IdentityHashMap;
 import java.util.List;
+import java.util.Locale;
 import java.util.Objects;
 import java.util.Set;
 import java.util.concurrent.Executor;
@@ -203,6 +204,22 @@ public final class AskViewModel extends ViewModel {
         render(false);
     }
 
+    /** Starts a fresh ask thread while keeping the draft and session intact. */
+    public void clearThread() {
+        if (!isSessionCurrent()) {
+            return;
+        }
+        requestGeneration++;
+        cancelActiveRequest();
+        cancelHistoryRequest();
+        pendingConsentQuestion = null;
+        consentRetryUsed = false;
+        thread = List.of();
+        hiddenAnswers.clear();
+        render(false);
+        historyState.setValue(HistoryState.NONE);
+    }
+
     public boolean isConsentSavePending() {
         return consentSavePending;
     }
@@ -343,7 +360,7 @@ public final class AskViewModel extends ViewModel {
 
         AskRepository.Cancellable request = repository.ask(
                 conversationId,
-                AskRequest.withVerifiedPriorTurns(question, "AUTO",
+                AskRequest.withVerifiedPriorTurns(question, Locale.getDefault().toLanguageTag(),
                         priorTurns(withoutAnswerTo(visibleTurns(), question))),
                 sessionBoundary,
                 new AskRepository.ResultCallback() {

@@ -516,6 +516,14 @@
     <string name="ask_history_retry">Thử xác minh lại</string>
     <string name="ask_source_load_failed">Không mở được tin nhắn nguồn. Hãy thử lại.</string>
     <string name="ask_context_omitted">Một số tin nhắn trong trò chuyện này đã không được đưa vào.</string>
+    <string name="ask_mode_cache">Câu trả lời lưu sẵn</string>
+    <string name="ask_degraded_notice">Câu trả lời này có thể chưa đầy đủ.</string>
+    <string name="ask_evidence_omitted_notice">Một số tin nhắn liên quan đã không được đưa vào.</string>
+    <string name="ask_redacted_notice">Một số thông tin nhạy cảm đã được gỡ khỏi câu trả lời.</string>
+    <string name="ask_copy_answer">Sao chép</string>
+    <string name="ask_share_answer">Chia sẻ</string>
+    <string name="ask_new_thread">Phiên mới</string>
+    <string name="ask_copied">Đã sao chép câu trả lời</string>
     <string name="mention_all_picker">@all · Mọi người</string>
     <string name="mention_person_picker">Nhắc %1$s</string>
     <string name="mention_limit_exceeded">Chỉ nhắc tối đa 20 người mỗi tin nhắn. Nội dung đã được xóa.</string>

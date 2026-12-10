@@ -1,5 +1,7 @@
 package com.nexachat.feature.ask;
 
+import android.animation.Animator;
+import android.animation.ValueAnimator;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
@@ -23,7 +25,6 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nexachat.R;
 import com.nexachat.databinding.BottomSheetAskChatBinding;
-import com.nexachat.databinding.ItemAskTurnBinding;
 import com.nexachat.summary.AiConsentRepository;
 import com.nexachat.summary.SummaryError;
 import dagger.hilt.android.AndroidEntryPoint;
@@ -55,8 +56,8 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
     private boolean renderingLoading;
     private boolean historyVisible;
     @Nullable private AskCitationJump selectedSource;
-    /** References of the turns currently inflated in the thread; compared by identity. */
-    private final List<AskTurn> renderedTurnRefs = new ArrayList<>();
+    @Nullable private AskTurnAdapter turnAdapter;
+    private final List<Animator> skeletonAnimators = new ArrayList<>();
     private final Runnable updateRetryWait = this::renderCurrentState;
     private boolean showingRetryWait;
 
@@ -97,6 +98,12 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
         binding.askCancel.setOnClickListener(ignored -> viewModel.cancel());
         viewModel.state().observe(getViewLifecycleOwner(), this::render);
         viewModel.getHistoryState().observe(getViewLifecycleOwner(), this::renderHistory);
+        turnAdapter = new AskTurnAdapter((turn, target) -> handleCitationClick(turn, target));
+        turnAdapter.setStatusTextProvider((turn, isLastTurn) ->
+                isLastTurn && hasInlineStatus(turn) ? null : turnStatusMessage(turn));
+        binding.askThread.setLayoutManager(new LinearLayoutManager(requireContext()));
+        binding.askThread.setAdapter(turnAdapter);
+        binding.askNewThread.setOnClickListener(ignored -> viewModel.clearThread());
         consentRepository.updateError().observe(getViewLifecycleOwner(),
                 ignored -> onConsentError(consentRepository.visibleUpdateError(consentSession)));
     }
@@ -188,6 +195,8 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
                 && state.getDraft().trim().length() <= 500);
         binding.askSkeleton.setVisibility(loading ? View.VISIBLE : View.GONE);
         binding.askCancel.setVisibility(loading ? View.VISIBLE : View.GONE);
+        binding.askNewThread.setVisibility(state.getTurns().isEmpty() ? View.GONE : View.VISIBLE);
+        updateSkeletonAnimation(loading);
 
         int previousTurnCount = renderedTurnCount;
         renderTurns(state.getTurns());
@@ -222,53 +231,57 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
     }
 
     private void renderTurns(@NonNull List<AskTurn> turns) {
-        // Draft-only emissions (every keystroke) reuse the same immutable turn instances,
-        // so an element-wise identity match means the inflated thread is already correct.
-        if (sameTurnElements(renderedTurnRefs, turns)) {
+        if (turnAdapter != null) {
+            turnAdapter.submitTurns(turns);
+        }
+    }
+
+    private void updateSkeletonAnimation(boolean loading) {
+        for (Animator animator : skeletonAnimators) {
+            animator.cancel();
+        }
+        skeletonAnimators.clear();
+        if (binding == null) {
             return;
         }
-        renderedTurnRefs.clear();
-        renderedTurnRefs.addAll(turns);
-        binding.askThread.removeAllViews();
-        LayoutInflater inflater = LayoutInflater.from(requireContext());
-        for (int index = 0; index < turns.size(); index++) {
-            AskTurn turn = turns.get(index);
-            ItemAskTurnBinding item = ItemAskTurnBinding.inflate(inflater, binding.askThread, false);
-            item.askTurnQuestion.setText(turn.getQuestion());
-            boolean answerVisible = turn.getStatus() == AskTurn.Status.ANSWER
-                    && turn.getResponse() != null;
-            item.askTurnAnswerCard.setVisibility(answerVisible ? View.VISIBLE : View.GONE);
-            if (answerVisible) {
-                AskResponse response = turn.getResponse();
-                item.askAnswer.setText(response.getAnswer());
-                boolean extractive = "EXTRACTIVE".equals(response.getMode());
-                item.askModeBadge.setVisibility(extractive ? View.VISIBLE : View.GONE);
-                boolean hasCitations = !response.getCitations().isEmpty();
-                item.askCitationsLabel.setVisibility(hasCitations ? View.VISIBLE : View.GONE);
-                item.askTurnCitations.setVisibility(hasCitations ? View.VISIBLE : View.GONE);
-                if (hasCitations) {
-                    AskCitationAdapter adapter = new AskCitationAdapter(
-                            target -> handleCitationClick(turn, target));
-                    item.askTurnCitations.setLayoutManager(new LinearLayoutManager(requireContext()));
-                    item.askTurnCitations.setNestedScrollingEnabled(false);
-                    item.askTurnCitations.setAdapter(adapter);
-                    adapter.submitList(response.getCitations());
-                }
-                item.askTurnStatus.setVisibility(View.GONE);
-            } else {
-                item.askModeBadge.setVisibility(View.GONE);
-                item.askCitationsLabel.setVisibility(View.GONE);
-                item.askTurnCitations.setVisibility(View.GONE);
-                // The current status appears once, in the live region above Retry.
-                CharSequence status = index == turns.size() - 1 && hasInlineStatus(turn)
-                        ? null : turnStatusMessage(turn);
-                item.askTurnStatus.setVisibility(status == null ? View.GONE : View.VISIBLE);
-                if (status != null) {
-                    item.askTurnStatus.setText(status);
-                }
-            }
-            binding.askThread.addView(item.getRoot());
+        if (!loading) {
+            setSkeletonAlpha(1f);
+            return;
         }
+        setSkeletonAlpha(0.35f);
+        View[] lines = {
+                binding.askSkeletonLine1, binding.askSkeletonLine2, binding.askSkeletonLine3};
+        long[] delays = {0L, 120L, 240L};
+        for (int index = 0; index < lines.length; index++) {
+            ValueAnimator animator = ValueAnimator.ofFloat(0.35f, 1f);
+            animator.setDuration(700L);
+            animator.setStartDelay(delays[index]);
+            animator.setRepeatMode(ValueAnimator.REVERSE);
+            animator.setRepeatCount(ValueAnimator.INFINITE);
+            View line = lines[index];
+            animator.addUpdateListener(animation -> line.setAlpha((Float) animation.getAnimatedValue()));
+            animator.start();
+            skeletonAnimators.add(animator);
+        }
+    }
+
+    private void cancelSkeletonAnimation() {
+        for (Animator animator : skeletonAnimators) {
+            animator.cancel();
+        }
+        skeletonAnimators.clear();
+        if (binding != null) {
+            setSkeletonAlpha(1f);
+        }
+    }
+
+    private void setSkeletonAlpha(float alpha) {
+        if (binding == null) {
+            return;
+        }
+        binding.askSkeletonLine1.setAlpha(alpha);
+        binding.askSkeletonLine2.setAlpha(alpha);
+        binding.askSkeletonLine3.setAlpha(alpha);
     }
 
     private void renderHistory(@NonNull AskViewModel.HistoryState state) {
@@ -293,19 +306,6 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
     private void renderCurrentState() {
         AskUiState current = viewModel == null ? null : viewModel.state().getValue();
         if (current != null) render(current);
-    }
-
-    private static boolean sameTurnElements(
-            @NonNull List<AskTurn> rendered, @NonNull List<AskTurn> next) {
-        if (rendered.size() != next.size()) {
-            return false;
-        }
-        for (int index = 0; index < rendered.size(); index++) {
-            if (rendered.get(index) != next.get(index)) {
-                return false;
-            }
-        }
-        return true;
     }
 
     @Nullable
@@ -483,6 +483,7 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
             renderTurns(List.of());
             renderedTurnCount = 0;
         }
+        cancelSkeletonAnimation();
         super.onStop();
     }
 
@@ -519,7 +520,8 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
         renderingLoading = false;
         renderedTurnCount = 0;
         selectedSource = null;
-        renderedTurnRefs.clear();
+        cancelSkeletonAnimation();
+        turnAdapter = null;
         binding = null;
         super.onDestroyView();
     }

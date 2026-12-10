@@ -16,6 +16,11 @@ public final class AskResponse {
     private final boolean retryable;
     @Nullable private final Long retryAfterSeconds;
     @Nullable private final String historyReceipt;
+    @Nullable private final String degradationReason;
+    private final boolean evidenceOmitted;
+    private final boolean retrievalAffected;
+    private final boolean sensitiveContentRedacted;
+    @Nullable private final AskProvenance provenance;
 
     AskResponse() {
         this(null, Collections.emptyList(), null, null);
@@ -58,6 +63,24 @@ public final class AskResponse {
             @Nullable String notFoundReason,
             boolean retryable,
             @Nullable String historyReceipt) {
+        this(answer, citations, mode, usage, contextOmitted, notFoundReason, retryable,
+                historyReceipt, null, false, false, false, null);
+    }
+
+    AskResponse(
+            @Nullable String answer,
+            @Nullable List<AskCitation> citations,
+            @Nullable String mode,
+            @Nullable AskUsage usage,
+            boolean contextOmitted,
+            @Nullable String notFoundReason,
+            boolean retryable,
+            @Nullable String historyReceipt,
+            @Nullable String degradationReason,
+            boolean evidenceOmitted,
+            boolean retrievalAffected,
+            boolean sensitiveContentRedacted,
+            @Nullable AskProvenance provenance) {
         this.answer = answer;
         this.citations = citations == null
                 ? Collections.emptyList()
@@ -69,6 +92,11 @@ public final class AskResponse {
         this.retryable = retryable;
         this.retryAfterSeconds = null;
         this.historyReceipt = historyReceipt;
+        this.degradationReason = degradationReason;
+        this.evidenceOmitted = evidenceOmitted;
+        this.retrievalAffected = retrievalAffected;
+        this.sensitiveContentRedacted = sensitiveContentRedacted;
+        this.provenance = provenance;
     }
 
     @Nullable
@@ -119,6 +147,33 @@ public final class AskResponse {
      */
     public boolean isContextOmitted() {
         return contextOmitted;
+    }
+
+    /** Machine-readable degradation reason (e.g. {@code PROVIDER_ERROR}); null when none. */
+    @Nullable
+    public String getDegradationReason() {
+        return degradationReason;
+    }
+
+    /** True when some eligible evidence was omitted from the retrieval context. */
+    public boolean isEvidenceOmitted() {
+        return evidenceOmitted;
+    }
+
+    /** True when retrieval was affected for this answer (subset of {@link #isEvidenceOmitted()}). */
+    public boolean isRetrievalAffected() {
+        return retrievalAffected;
+    }
+
+    /** True when the server stripped sensitive content (including URLs) from the answer. */
+    public boolean isSensitiveContentRedacted() {
+        return sensitiveContentRedacted;
+    }
+
+    /** Additive answer lineage; null on older backends. */
+    @Nullable
+    public AskProvenance getProvenance() {
+        return provenance;
     }
 
     boolean reportsMissingEvidence() {

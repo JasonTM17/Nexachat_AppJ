@@ -520,6 +520,14 @@
     <string name="ask_history_retry">Retry verification</string>
     <string name="ask_source_load_failed">Could not open the source message. Try again.</string>
     <string name="ask_context_omitted">Some messages in this chat were not included.</string>
+    <string name="ask_mode_cache">Cached answer</string>
+    <string name="ask_degraded_notice">This answer may be incomplete.</string>
+    <string name="ask_evidence_omitted_notice">Some relevant messages were not included.</string>
+    <string name="ask_redacted_notice">Sensitive details were removed from this answer.</string>
+    <string name="ask_copy_answer">Copy</string>
+    <string name="ask_share_answer">Share</string>
+    <string name="ask_new_thread">New thread</string>
+    <string name="ask_copied">Answer copied</string>
     <string name="mention_all_picker">@all · Everyone</string>
     <string name="mention_person_picker">Mention %1$s</string>
     <string name="mention_limit_exceeded">Mention up to 20 people per message. Message text was cleared.</string>
