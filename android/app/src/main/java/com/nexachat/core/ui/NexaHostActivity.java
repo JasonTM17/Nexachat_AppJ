@@ -1,6 +1,7 @@
 package com.nexachat.core.ui;
 
 import android.content.Context;
+import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
 import android.net.ConnectivityManager;
@@ -10,6 +11,7 @@ import android.os.Build;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
+import android.view.MenuItem;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
@@ -28,6 +30,7 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
+import com.google.android.material.bottomnavigation.BottomNavigationView;
 import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
 import com.nexachat.core.common.AppLocaleManager;
@@ -80,6 +83,8 @@ public class NexaHostActivity extends AppCompatActivity {
     private boolean amoledBlackApplied;
     @Nullable private ThemeMode amoledDecisionMode;
     @Nullable private TextView connectivityBanner;
+    @Nullable private BottomNavigationView bottomNav;
+    private boolean syncingBottomNavSelection;
     @Nullable private ConnectivityManager connectivityManager;
     @Nullable private ConnectivityManager.NetworkCallback networkCallback;
     private boolean networkAvailable = true;
@@ -125,11 +130,19 @@ public class NexaHostActivity extends AppCompatActivity {
         View hostContainer = findViewById(R.id.hostRoot);
         View insetTarget = hostContainer != null ? hostContainer : findViewById(R.id.nav_host);
         connectivityBanner = findViewById(R.id.connectivityBanner);
+        bottomNav = findViewById(R.id.bottomNav);
         if (insetTarget != null) {
             ViewCompat.setOnApplyWindowInsetsListener(insetTarget, (view, windowInsets) -> {
                 if (shortVideoEdgeToEdge) {
                     view.setPadding(0, 0, 0, 0);
+                    if (bottomNav != null) {
+                        Insets navInsets = windowInsets.getInsets(WindowInsetsCompat.Type.navigationBars());
+                        bottomNav.setPadding(0, 0, 0, navInsets.bottom);
+                    }
                     return windowInsets;
+                }
+                if (bottomNav != null) {
+                    bottomNav.setPadding(0, 0, 0, 0);
                 }
                 Insets insets = windowInsets.getInsets(
                         WindowInsetsCompat.Type.systemBars() | WindowInsetsCompat.Type.ime());
@@ -137,8 +150,12 @@ public class NexaHostActivity extends AppCompatActivity {
                 return WindowInsetsCompat.CONSUMED;
             });
             if (getSupportFragmentManager().findFragmentById(R.id.nav_host) instanceof NavHostFragment host) {
-                host.getNavController().addOnDestinationChangedListener((controller, destination, args) -> {
+                NavController navController = host.getNavController();
+                wireBottomNavigation(navController);
+                navController.addOnDestinationChangedListener((controller, destination, args) -> {
                     currentDestinationId = destination.getId();
+                    boolean topLevel = BottomNavPolicy.isTopLevelDestination(currentDestinationId);
+                    updateBottomNavDestination(currentDestinationId, topLevel);
                     updateShortVideoBars(insetTarget, currentDestinationId == R.id.shortVideoFragment);
                     renderConnectivityBanner();
                     if (appUpdateDialogHost != null) {
@@ -372,6 +389,58 @@ public class NexaHostActivity extends AppCompatActivity {
         }
         updateSystemBarAppearance();
         ViewCompat.requestApplyInsets(host);
+    }
+
+    private void wireBottomNavigation(@NonNull NavController navController) {
+        if (bottomNav == null) {
+            return;
+        }
+        bottomNav.setOnItemSelectedListener(item -> {
+            if (syncingBottomNavSelection) {
+                return true;
+            }
+            int itemId = item.getItemId();
+            if (navController.getCurrentDestination() != null
+                    && navController.getCurrentDestination().getId() == itemId) {
+                return true;
+            }
+            try {
+                navController.navigate(itemId, null, BottomNavPolicy.buildTabSwitchNavOptions());
+                return true;
+            } catch (IllegalArgumentException ignored) {
+                return false;
+            }
+        });
+    }
+
+    private void updateBottomNavDestination(int destinationId, boolean visible) {
+        if (bottomNav == null) {
+            return;
+        }
+        bottomNav.setVisibility(visible ? View.VISIBLE : View.GONE);
+        if (!visible) {
+            return;
+        }
+        boolean darkSurface = destinationId == R.id.shortVideoFragment;
+        if (darkSurface) {
+            bottomNav.setBackgroundColor(getColor(R.color.nexa_short_video_surface));
+            ColorStateList onDark = ColorStateList.valueOf(getColor(R.color.nexa_on_media_meta));
+            bottomNav.setItemIconTintList(onDark);
+            bottomNav.setItemTextColor(onDark);
+        } else {
+            bottomNav.setBackgroundColor(MaterialColors.getColor(
+                    bottomNav, com.google.android.material.R.attr.colorSurfaceContainer));
+            ColorStateList navTint = ColorStateList.valueOf(MaterialColors.getColor(
+                    bottomNav, com.google.android.material.R.attr.colorOnSurfaceVariant));
+            bottomNav.setItemIconTintList(navTint);
+            bottomNav.setItemTextColor(navTint);
+        }
+        MenuItem item = bottomNav.getMenu().findItem(destinationId);
+        if (item != null && !item.isChecked()) {
+            syncingBottomNavSelection = true;
+            item.setChecked(true);
+            syncingBottomNavSelection = false;
+        }
     }
 
     @SuppressWarnings("deprecation") // The overlay draws its own contrast behind the system bars.

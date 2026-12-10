@@ -72,26 +72,6 @@
                     android:layout_gravity="end"
                     android:orientation="horizontal">
 
-                    <ImageButton
-                        android:id="@+id/inboxPublicButton"
-                        android:layout_width="@dimen/min_touch_target"
-                        android:layout_height="@dimen/min_touch_target"
-                        android:background="?attr/selectableItemBackground"
-                        android:contentDescription="@string/feed_entry_cd"
-                        android:nextFocusDown="@id/inboxSearchPill"
-                        android:src="@drawable/ic_public"
-                        app:tint="?attr/colorOnSurfaceVariant" />
-
-                    <ImageButton
-                        android:id="@+id/inboxContactsButton"
-                        android:layout_width="@dimen/min_touch_target"
-                        android:layout_height="@dimen/min_touch_target"
-                        android:background="?attr/selectableItemBackground"
-                        android:contentDescription="@string/contacts_title"
-                        android:nextFocusDown="@id/inboxSearchPill"
-                        android:src="@drawable/ic_people"
-                        app:tint="?attr/colorOnSurfaceVariant" />
-
                     <com.nexachat.core.ui.components.AvatarView
                         android:id="@+id/inboxUserAvatar"
                         android:layout_width="@dimen/min_touch_target"

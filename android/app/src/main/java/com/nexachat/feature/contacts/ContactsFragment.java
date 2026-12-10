@@ -114,7 +114,13 @@ public final class ContactsFragment extends Fragment {
                 handler.postDelayed(hideBubble, BUBBLE_HIDE_MS);
             }
         });
-        binding.toolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
+        if (!com.nexachat.core.ui.BottomNavPolicy.shouldShowToolbarUpNavigation(
+                R.id.contactsFragment, false)) {
+            binding.toolbar.setNavigationIcon(null);
+            binding.toolbar.setNavigationContentDescription(null);
+        } else {
+            binding.toolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
+        }
         binding.searchPill.setOnClickListener(
                 v -> com.nexachat.core.common.SafeNavigation.navigateIfAt(
                         this, R.id.contactsFragment, R.id.searchFragment));

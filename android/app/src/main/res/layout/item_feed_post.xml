@@ -103,16 +103,32 @@
             android:textAppearance="?attr/textAppearanceBodyLarge"
             android:textColor="?attr/colorOnSurface" />
 
-        <ImageView
-            android:id="@+id/postImage"
+        <FrameLayout
+            android:id="@+id/postImageFrame"
             android:layout_width="match_parent"
             android:layout_height="@dimen/feed_image_height"
             android:layout_marginTop="@dimen/space_sm"
-            android:background="@drawable/bg_message_image"
-            android:clipToOutline="true"
-            android:contentDescription="@string/feed_post_image_cd"
-            android:scaleType="centerCrop"
-            android:visibility="gone" />
+            android:visibility="gone">
+
+            <ImageView
+                android:id="@+id/postImage"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:background="@drawable/bg_message_image"
+                android:clipToOutline="true"
+                android:contentDescription="@string/feed_post_image_cd"
+                android:scaleType="centerCrop" />
+
+            <ImageView
+                android:id="@+id/postImageHeart"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:layout_gravity="center"
+                android:alpha="0"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_star"
+                app:tint="@color/nexa_on_media_meta" />
+        </FrameLayout>
 
         <FrameLayout
             android:id="@+id/postVideoContainer"
@@ -159,6 +175,16 @@
                 android:background="@drawable/bg_media_play_button"
                 android:contentDescription="@string/feed_video_mute"
                 android:src="@drawable/ic_volume_up"
+                app:tint="@color/nexa_on_media_meta" />
+
+            <ImageView
+                android:id="@+id/postVideoHeart"
+                android:layout_width="64dp"
+                android:layout_height="64dp"
+                android:layout_gravity="center"
+                android:alpha="0"
+                android:importantForAccessibility="no"
+                android:src="@drawable/ic_star"
                 app:tint="@color/nexa_on_media_meta" />
 
             <LinearLayout
@@ -238,11 +264,21 @@
                 app:icon="@drawable/ic_chat_bubble_outline"
                 app:iconSize="18dp" />
 
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/postShare"
+                style="@style/Widget.NexaChat.Button.Text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/min_touch_target"
+                android:text="@string/feed_share_to_chat"
+                app:icon="@drawable/ic_send"
+                app:iconSize="18dp" />
+
             <androidx.constraintlayout.helper.widget.Flow
                 android:layout_width="0dp"
                 android:layout_height="wrap_content"
                 android:importantForAccessibility="no"
-                app:constraint_referenced_ids="postReact,postComments"
+                app:constraint_referenced_ids="postReact,postComments,postShare"
                 app:flow_horizontalBias="0"
                 app:flow_horizontalGap="@dimen/space_xs"
                 app:flow_horizontalStyle="packed"

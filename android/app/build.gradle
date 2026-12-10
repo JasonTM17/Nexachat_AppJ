@@ -632,6 +632,11 @@ dependencies {
     // Media playback — voice/video messages
     implementation(libs.bundles.media3)
 
+    // CameraX 1.4+ photo/video capture with GLSL SurfaceProcessor filters
+    implementation(libs.bundles.camerax)
+    implementation(libs.androidx.viewpager2)
+    implementation(libs.guava)
+
     // In-app audio calls
     implementation(libs.stream.webrtc)
 

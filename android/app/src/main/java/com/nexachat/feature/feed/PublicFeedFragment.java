@@ -25,9 +25,12 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.ui.components.A11yContainerRules;
 import com.nexachat.data.ContactsRepository;
+import com.nexachat.data.ConversationRepository;
+import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.FragmentPublicFeedBinding;
 import com.nexachat.feature.safety.ReportSheetFragment;
 import dagger.hilt.android.AndroidEntryPoint;
@@ -69,6 +72,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     private boolean scrollToTopOnRefresh;
     @Inject FeedNoticeStore noticeStore;
     @Inject ContactsRepository contactsRepository;
+    @Inject ConversationRepository conversationRepository;
     @Inject NotesRepository notesRepository;
     @Inject OkHttpClient okHttpClient;
 
@@ -84,12 +88,16 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         binding.feedLoading.setSkeletonEnabled(true);
         videoController = new FeedVideoController(requireContext(), okHttpClient);
 
-        binding.feedToolbar.setNavigationOnClickListener(
-                ignored -> NavHostFragment.findNavController(this).navigateUp());
+        if (!com.nexachat.core.ui.BottomNavPolicy.shouldShowToolbarUpNavigation(
+                R.id.publicFeedFragment, false)) {
+            binding.feedToolbar.setNavigationIcon(null);
+            binding.feedToolbar.setNavigationContentDescription(null);
+        } else {
+            binding.feedToolbar.setNavigationOnClickListener(
+                    ignored -> NavHostFragment.findNavController(this).navigateUp());
+        }
         binding.feedCompose.setOnClickListener(ignored ->
                 NavHostFragment.findNavController(this).navigate(R.id.postComposeFragment));
-        binding.feedShortVideos.setOnClickListener(ignored ->
-                NavHostFragment.findNavController(this).navigate(R.id.shortVideoFragment));
 
         setupSearchAndFilter();
 
@@ -116,11 +124,22 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                     @NonNull FeedRepository.Author author, boolean isMine) {
                 openAuthorSheet(author, isMine);
             }
+
+            @Override public void onShareToChat(@NonNull FeedRepository.Post post) {
+                sharePostToChat(post);
+            }
         }, videoController);
         binding.feedList.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.feedList.setAdapter(adapter);
         A11yContainerRules.suppressFocusTarget(binding.feedList);
         binding.feedList.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
+                if (newState == RecyclerView.SCROLL_STATE_IDLE) {
+                    autoplayMostVisibleVideo();
+                }
+            }
+
             @Override
             public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
                 if (binding == null || adapter == null) {
@@ -498,11 +517,98 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     }
 
     @Override
+    public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (hidden && videoController != null) {
+            videoController.pause();
+        }
+    }
+
+    @Override
     public void onPause() {
         if (videoController != null) {
             videoController.pause();
         }
         super.onPause();
+    }
+
+    private void autoplayMostVisibleVideo() {
+        if (binding == null || videoController == null || adapter == null || !isResumed()) {
+            return;
+        }
+        if (!(binding.feedList.getLayoutManager() instanceof LinearLayoutManager lm)) {
+            return;
+        }
+        int first = lm.findFirstVisibleItemPosition();
+        int last = lm.findLastVisibleItemPosition();
+        android.graphics.Rect rect = new android.graphics.Rect();
+        for (int pos = first; pos <= last && pos != RecyclerView.NO_POSITION; pos++) {
+            if (pos >= adapter.getCurrentList().size()) break;
+            FeedRepository.Post post = adapter.getCurrentList().get(pos);
+            if (post.video() == null) continue;
+            RecyclerView.ViewHolder raw = binding.feedList.findViewHolderForAdapterPosition(pos);
+            if (!(raw instanceof PostAdapter.Holder holder)) continue;
+            if (holder.videoContainer.getVisibility() != View.VISIBLE
+                    || holder.videoContainer.getHeight() <= 0
+                    || !holder.videoContainer.getGlobalVisibleRect(rect)) {
+                continue;
+            }
+            if (rect.height() * 2 > holder.videoContainer.getHeight()) {
+                String url = AppConfig.absoluteMediaUrl(post.video().url());
+                if (url != null) {
+                    videoController.autoplayIfNeeded(
+                            holder, post.id(), url, holder.videoPlayer,
+                            holder.videoPlayPause, holder.videoMute,
+                            holder.videoBuffering, holder.videoError);
+                }
+                return;
+            }
+        }
+    }
+
+    private void sharePostToChat(@NonNull FeedRepository.Post post) {
+        if (binding == null || !isAdded() || getChildFragmentManager().isStateSaved()
+                || getChildFragmentManager().findFragmentByTag(ShareToChatBottomSheet.TAG) != null) {
+            return;
+        }
+        String link = ShortVideoLinks.shareUrl(post.id());
+        String shareText = link != null
+                ? link
+                : (post.body() != null && !post.body().isBlank() ? post.body() : post.id());
+        chatOpens.add(conversationRepository.inboxFlow()
+                .first(java.util.List.of())
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(
+                        chats -> showPostShareSheet(shareText, chats),
+                        ignored -> showPostShareSheet(shareText, java.util.List.of())));
+    }
+
+    private void showPostShareSheet(
+            @NonNull String shareText, @NonNull java.util.List<ConversationSummary> chats) {
+        if (!isAdded() || binding == null || getChildFragmentManager().isStateSaved()
+                || getChildFragmentManager().findFragmentByTag(ShareToChatBottomSheet.TAG) != null) {
+            return;
+        }
+        ShareToChatBottomSheet.newInstance(shareText, chats, new ShareToChatBottomSheet.Listener() {
+            @Override
+            public void onConversationChosen(@NonNull String conversationId, @NonNull String text) {
+                Bundle args = new Bundle();
+                args.putString("conversationId", conversationId);
+                args.putString(ShortVideoLinks.ARG_SHARE_LINK, text);
+                NavHostFragment.findNavController(PublicFeedFragment.this)
+                        .navigate(R.id.chatFragment, args);
+            }
+
+            @Override
+            public void onCopyShareText(@NonNull String text) {
+                ClipboardManager clipboard = requireContext().getSystemService(ClipboardManager.class);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText(getString(R.string.feed_title), text));
+                    snackbar(R.string.short_video_link_copied);
+                }
+            }
+        }).show(getChildFragmentManager(), ShareToChatBottomSheet.TAG);
     }
 
     @Override

@@ -4,8 +4,10 @@ import android.content.Context;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.InsetDrawable;
 import android.text.format.DateUtils;
+import android.view.GestureDetector;
 import android.view.Gravity;
 import android.view.LayoutInflater;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
@@ -51,6 +53,8 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         void onPostMenu(@NonNull FeedRepository.Post post, @NonNull View anchor);
 
         void onReactionTap(@NonNull FeedRepository.Post post, @NonNull String emoji);
+
+        default void onShareToChat(@NonNull FeedRepository.Post post) { }
 
         default void onOpenAuthor(@NonNull FeedRepository.Author author, boolean isMine) { }
     }
@@ -114,8 +118,9 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             holder.body.setText(body);
         }
 
-        bindImage(holder.image, post.image(), post.id());
+        bindImage(holder.imageFrame, holder.image, post.image(), post.id());
         bindVideo(videoController, holder, post);
+        wireMediaDoubleTap(holder, post);
         bindReactions(holder, post);
 
         holder.comments.setText(post.commentCount() == 0
@@ -123,6 +128,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
                 : context.getResources().getQuantityString(R.plurals.feed_comment_count,
                         post.commentCount(), post.commentCount()));
         holder.comments.setOnClickListener(ignored -> listener.onOpenPost(post));
+        holder.share.setOnClickListener(ignored -> listener.onShareToChat(post));
         holder.itemView.setOnClickListener(ignored -> listener.onOpenPost(post));
         holder.authorHeader.setOnClickListener(
                 ignored -> listener.onOpenAuthor(post.author(), post.mine()));
@@ -154,7 +160,55 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         super.onViewRecycled(holder);
     }
 
+    private void wireMediaDoubleTap(@NonNull Holder holder, @NonNull FeedRepository.Post post) {
+        if (holder.imageFrame.getVisibility() == View.VISIBLE) {
+            attachDoubleTapLike(holder.image, holder.imageHeart, post);
+        } else {
+            holder.image.setOnTouchListener(null);
+        }
+        if (holder.videoContainer.getVisibility() == View.VISIBLE) {
+            attachDoubleTapLike(holder.videoContainer, holder.videoHeart, post);
+        } else {
+            holder.videoContainer.setOnTouchListener(null);
+        }
+    }
+
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
+    private void attachDoubleTapLike(
+            @NonNull View target,
+            @NonNull ImageView heart,
+            @NonNull FeedRepository.Post post) {
+        GestureDetector detector = new GestureDetector(
+                target.getContext(),
+                new GestureDetector.SimpleOnGestureListener() {
+                    @Override
+                    public boolean onDoubleTap(@NonNull MotionEvent e) {
+                        heart.animate().cancel();
+                        heart.setScaleX(0.4f);
+                        heart.setScaleY(0.4f);
+                        heart.setAlpha(0f);
+                        heart.animate().alpha(0.95f).scaleX(1.15f).scaleY(1.15f).setDuration(180L)
+                                .withEndAction(() -> heart.animate().alpha(0f).scaleX(1.35f)
+                                        .scaleY(1.35f).setStartDelay(220L).setDuration(220L).start())
+                                .start();
+                        boolean alreadyLiked = false;
+                        for (FeedRepository.Reaction r : post.reactions()) {
+                            if ("❤️".equals(r.emoji()) && r.mine()) {
+                                alreadyLiked = true;
+                                break;
+                            }
+                        }
+                        if (!alreadyLiked) {
+                            listener.onReactionTap(post, "❤️");
+                        }
+                        return true;
+                    }
+                });
+        target.setOnTouchListener((v, event) -> detector.onTouchEvent(event));
+    }
+
     private static void bindImage(
+            @NonNull View imageFrame,
             @NonNull ImageView image,
             @Nullable FeedRepository.Image model,
             @NonNull String postId) {
@@ -162,11 +216,11 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         if (absolute == null) {
             // No url, or an absolute URL off the API origin: nothing to load.
             Glide.with(image).clear(image);
-            image.setVisibility(View.GONE);
+            imageFrame.setVisibility(View.GONE);
             return;
         }
         image.setClipToOutline(true);
-        image.setVisibility(View.VISIBLE);
+        imageFrame.setVisibility(View.VISIBLE);
         Glide.with(image)
                 .load(absolute)
                 .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
@@ -183,7 +237,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
                             boolean isFirstResource) {
                         // A failed fetch would otherwise leave a blank coloured block
                         // the height of the image area; collapse the row instead.
-                        image.setVisibility(View.GONE);
+                        imageFrame.setVisibility(View.GONE);
                         return false;
                     }
 
@@ -301,8 +355,11 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         final TextView time;
         final TextView edited;
         final TextView body;
+        final View imageFrame;
         final ImageView image;
+        final ImageView imageHeart;
         final FrameLayout videoContainer;
+        final ImageView videoHeart;
         final PlayerView videoPlayer;
         final ProgressBar videoBuffering;
         final ImageButton videoPlayPause;
@@ -313,6 +370,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         final LinearLayout reactions;
         final MaterialButton react;
         final MaterialButton comments;
+        final MaterialButton share;
         final ImageButton menu;
 
         Holder(@NonNull View itemView) {
@@ -323,8 +381,11 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             time = itemView.findViewById(R.id.postTime);
             edited = itemView.findViewById(R.id.postEdited);
             body = itemView.findViewById(R.id.postBody);
+            imageFrame = itemView.findViewById(R.id.postImageFrame);
             image = itemView.findViewById(R.id.postImage);
+            imageHeart = itemView.findViewById(R.id.postImageHeart);
             videoContainer = itemView.findViewById(R.id.postVideoContainer);
+            videoHeart = itemView.findViewById(R.id.postVideoHeart);
             videoPlayer = itemView.findViewById(R.id.postVideoPlayer);
             videoBuffering = itemView.findViewById(R.id.postVideoBuffering);
             videoPlayPause = itemView.findViewById(R.id.postVideoPlayPause);
@@ -335,6 +396,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             reactions = itemView.findViewById(R.id.postReactions);
             react = itemView.findViewById(R.id.postReact);
             comments = itemView.findViewById(R.id.postComments);
+            share = itemView.findViewById(R.id.postShare);
             menu = itemView.findViewById(R.id.postMenu);
         }
     }

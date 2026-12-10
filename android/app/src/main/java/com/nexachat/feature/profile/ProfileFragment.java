@@ -120,7 +120,13 @@ public final class ProfileFragment extends Fragment {
         streakViewModel = new ViewModelProvider(this).get(StreakViewModel.class);
         streakSettingsViewModel = new ViewModelProvider(this).get(StreakSettingsViewModel.class);
         binding.profileToolbar.setTitle(R.string.profile_title);
-        binding.profileToolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
+        if (!com.nexachat.core.ui.BottomNavPolicy.shouldShowToolbarUpNavigation(
+                R.id.profileFragment, false)) {
+            binding.profileToolbar.setNavigationIcon(null);
+            binding.profileToolbar.setNavigationContentDescription(null);
+        } else {
+            binding.profileToolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
+        }
         // The settings column is a label-free scroll surface: its rows are the
         // focus targets, so the NestedScrollView's constructor-set focusability
         // only surfaces an unlabeled node to the a11y sweep's flat dump (#254).

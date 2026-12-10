@@ -9,18 +9,21 @@ import android.content.ClipboardManager;
 import android.content.res.Configuration;
 import android.content.res.ColorStateList;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
+import android.widget.SeekBar;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.OptIn;
 import androidx.annotation.StringRes;
-import androidx.appcompat.app.AlertDialog;
 import androidx.appcompat.widget.TooltipCompat;
+import androidx.core.content.ContextCompat;
 import androidx.core.graphics.Insets;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
@@ -33,12 +36,15 @@ import androidx.media3.common.util.UnstableApi;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
-import com.google.android.material.dialog.MaterialAlertDialogBuilder;
+import androidx.viewpager2.widget.ViewPager2;
 import com.google.android.material.button.MaterialButton;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
+import com.nexachat.core.common.Result;
 import com.nexachat.core.storage.TokenStore;
+import com.nexachat.core.ui.BottomNavPolicy;
+import com.nexachat.data.ContactsRepository;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.FragmentShortVideoBinding;
@@ -65,19 +71,43 @@ public final class ShortVideoFragment extends Fragment {
     @Inject TokenStore tokenStore;
     @Inject OkHttpClient client;
     @Inject ConversationRepository conversationRepository;
+    @Inject ContactsRepository contactsRepository;
 
     private final CompositeDisposable requests = new CompositeDisposable();
     private final SerialDisposable selectionRequest = new SerialDisposable();
+    private final Handler scrubberHandler = new Handler(Looper.getMainLooper());
     private ClipHistory history;
     private FragmentShortVideoBinding binding;
     private FeedVideoController player;
-    private AlertDialog sharePicker;
+    private ShortVideoPagerAdapter pagerAdapter;
+    private final List<FeedRepository.Post> loadedPosts = new ArrayList<>();
+    @Nullable private ShareToChatBottomSheet shareSheet;
     private boolean loadingShareChats;
+    private boolean scrubbing;
+    private boolean openedViaDeepLink;
     private String selected;
     private FeedRepository.Post waitingForMedia;
     private FeedRepository.Post visible;
     private int index = -1;
     private boolean loading;
+    private final Runnable scrubberTick = new Runnable() {
+        @Override
+        public void run() {
+            if (binding == null || player == null || !isResumed()) {
+                return;
+            }
+            if (!scrubbing) {
+                long duration = player.getDurationMs();
+                long pos = player.getCurrentPositionMs();
+                if (duration > 0L) {
+                    int max = binding.clipScrubber.getMax();
+                    int progress = (int) Math.min(max, Math.round((pos * (double) max) / duration));
+                    binding.clipScrubber.setProgress(progress);
+                }
+            }
+            scrubberHandler.postDelayed(this, 250L);
+        }
+    };
     private boolean validatingSelection;
     private long selectionGeneration;
     private boolean signedIn;
@@ -93,12 +123,19 @@ public final class ShortVideoFragment extends Fragment {
         binding = FragmentShortVideoBinding.bind(view);
         player = new FeedVideoController(requireContext(), client);
         player.setMuted(true);
-        player.setTapToPauseSurface(binding.clipStage);
+        player.setLooping(true);
         player.setMediaAccessListener(new FeedVideoController.MediaAccessListener() {
             @Override public void onMediaReady(@NonNull String postId) {
                 if (waitingForMedia != null && postId.equals(waitingForMedia.id())) {
                     revealClip(waitingForMedia);
                     waitingForMedia = null;
+                } else {
+                    for (FeedRepository.Post candidate : loadedPosts) {
+                        if (candidate.id().equals(postId)) {
+                            revealClip(candidate);
+                            break;
+                        }
+                    }
                 }
             }
 
@@ -117,6 +154,7 @@ public final class ShortVideoFragment extends Fragment {
         history = models.get(ClipHistory.class);
         String initial = state == null ? selected : state.getString(ARG_POST_ID);
         if (initial == null && getArguments() != null) initial = getArguments().getString(ARG_POST_ID);
+        openedViaDeepLink = initial != null && !initial.isBlank();
         selected = ShortVideoLinks.normalizePostId(initial);
         if (initial != null && selected == null) {
             history.rejectInvalidLink();
@@ -126,19 +164,151 @@ public final class ShortVideoFragment extends Fragment {
             index = history.ids.indexOf(selected);
         }
         arrangeBody();
-        binding.clipStage.setNavigation(binding.clipMotionContent, this::move);
-        binding.clipToolbar.setNavigationOnClickListener(ignored -> {
-            if (!nav().navigateUp()) nav().navigate(R.id.inboxFragment);
-        });
+        setupReelsPager();
+        setupRightRailAndScrubber();
+        if (!BottomNavPolicy.shouldShowToolbarUpNavigation(R.id.shortVideoFragment, openedViaDeepLink)) {
+            binding.clipToolbar.setNavigationIcon(null);
+            binding.clipToolbar.setNavigationContentDescription(null);
+        } else {
+            binding.clipToolbar.setNavigationOnClickListener(ignored -> {
+                if (!nav().navigateUp()) nav().navigate(R.id.inboxFragment);
+            });
+        }
         binding.clipShare.setOnClickListener(ignored -> share());
         binding.clipOriginal.setOnClickListener(ignored -> {
             FeedRepository.Post post = visible;
             if (post == null) return;
-            Bundle args = new Bundle();
-            args.putString("postId", post.id());
-            nav().navigate(R.id.postDetailFragment, args);
+            openPostDetail(post.id());
         });
         clearClip(R.string.short_video_loading);
+    }
+
+    private void setupReelsPager() {
+        pagerAdapter = new ShortVideoPagerAdapter(player, binding.clipMute, this::toggleReelHeart);
+        binding.clipPager.setOrientation(ViewPager2.ORIENTATION_VERTICAL);
+        binding.clipPager.setOffscreenPageLimit(1);
+        binding.clipPager.setAdapter(pagerAdapter);
+        binding.clipPager.registerOnPageChangeCallback(new ViewPager2.OnPageChangeCallback() {
+            @Override
+            public void onPageSelected(int position) {
+                if (position < 0 || position >= loadedPosts.size()) {
+                    return;
+                }
+                index = position;
+                FeedRepository.Post post = loadedPosts.get(position);
+                selected = post.id();
+                pagerAdapter.setActivePostId(selected);
+                pagerAdapter.notifyItemChanged(position);
+                revealClip(post);
+                prefetchAdjacentReels(position);
+                if (position >= loadedPosts.size() - 2 && history.canLoadMore && !loading) {
+                    loadPage();
+                }
+            }
+        });
+    }
+
+    private void setupRightRailAndScrubber() {
+        binding.clipLikeButton.setOnClickListener(ignored -> {
+            if (visible != null) {
+                toggleReelHeart(visible);
+            }
+        });
+        binding.clipCommentButton.setOnClickListener(ignored -> {
+            if (visible != null) {
+                openPostDetail(visible.id());
+            }
+        });
+        binding.clipAuthorAvatar.setOnClickListener(ignored -> {
+            if (visible != null && visible.author() != null
+                    && visible.author().id() != null && !visible.author().id().isBlank()
+                    && getChildFragmentManager().findFragmentByTag(AuthorProfileSheetFragment.TAG) == null
+                    && !getChildFragmentManager().isStateSaved()) {
+                FeedRepository.Author author = visible.author();
+                AuthorProfileSheetFragment.newInstance(
+                                author.id(),
+                                author.displayName(),
+                                author.avatarUrl(),
+                                visible.mine(),
+                                false)
+                        .show(getChildFragmentManager(), AuthorProfileSheetFragment.TAG);
+            }
+        });
+        binding.clipScrubber.setMax(1000);
+        binding.clipScrubber.setOnSeekBarChangeListener(new SeekBar.OnSeekBarChangeListener() {
+            @Override
+            public void onProgressChanged(SeekBar seekBar, int progress, boolean fromUser) {
+                if (fromUser && player != null) {
+                    long duration = player.getDurationMs();
+                    if (duration > 0L) {
+                        player.seekToPositionMs((duration * progress) / seekBar.getMax());
+                    }
+                }
+            }
+
+            @Override public void onStartTrackingTouch(SeekBar seekBar) { scrubbing = true; }
+            @Override public void onStopTrackingTouch(SeekBar seekBar) { scrubbing = false; }
+        });
+    }
+
+    private void openPostDetail(@NonNull String postId) {
+        Bundle args = new Bundle();
+        args.putString("postId", postId);
+        nav().navigate(R.id.postDetailFragment, args);
+    }
+
+    private void prefetchAdjacentReels(int position) {
+        if (getContext() == null) return;
+        for (int delta : new int[] {1, -1}) {
+            int neighbor = position + delta;
+            if (neighbor >= 0 && neighbor < loadedPosts.size()) {
+                FeedRepository.Video v = loadedPosts.get(neighbor).video();
+                if (v != null) {
+                    FeedMediaCache.prefetchPrefixAsync(
+                            requireContext(), client, AppConfig.absoluteMediaUrl(v.url()));
+                }
+            }
+        }
+    }
+
+    private void toggleReelHeart(@NonNull FeedRepository.Post post) {
+        final String emoji = "❤️";
+        boolean alreadyLiked = false;
+        for (FeedRepository.Reaction reaction : post.reactions()) {
+            if (emoji.equals(reaction.emoji()) && reaction.mine()) {
+                alreadyLiked = true;
+                break;
+            }
+        }
+        boolean targetAdd = !alreadyLiked;
+        requests.add(repository.setReaction(post.id(), emoji, targetAdd)
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(updatedReactions -> {
+                    int idx = findLoadedPostIndex(post.id());
+                    if (idx >= 0) {
+                        FeedRepository.Post refreshed = new FeedRepository.Post(
+                                post.id(), post.author(), post.body(), post.image(), post.video(),
+                                post.createdAt(), post.editedAt(), post.commentCount(),
+                                updatedReactions, post.mine());
+                        loadedPosts.set(idx, refreshed);
+                        if (pagerAdapter != null) {
+                            pagerAdapter.submitList(new ArrayList<>(loadedPosts));
+                        }
+                        if (visible != null && visible.id().equals(post.id())) {
+                            revealClip(refreshed);
+                        }
+                    }
+                }, ignored -> { }));
+    }
+
+    private int findLoadedPostIndex(@NonNull String postId) {
+        for (int i = 0; i < loadedPosts.size(); i++) {
+            if (loadedPosts.get(i).id().equals(postId)) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private void arrangeBody() {
@@ -338,19 +508,37 @@ public final class ShortVideoFragment extends Fragment {
         return visible != null ? visible.id() : selected;
     }
 
+    @Override public void onHiddenChanged(boolean hidden) {
+        super.onHiddenChanged(hidden);
+        if (hidden && player != null) {
+            player.pause();
+            scrubberHandler.removeCallbacks(scrubberTick);
+        }
+    }
+
     @Override public void onPause() {
+        scrubberHandler.removeCallbacks(scrubberTick);
         cancelSelectionValidation();
         requests.clear();
         loading = false;
         loadingShareChats = false;
         signedIn = false;
-        if (sharePicker != null) sharePicker.dismiss();
+        if (shareSheet != null) {
+            shareSheet.dismissAllowingStateLoss();
+            shareSheet = null;
+        }
         clearClip(R.string.short_video_loading);
         super.onPause();
     }
 
     @Override public void onDestroyView() {
+        scrubberHandler.removeCallbacks(scrubberTick);
         cancelSelectionValidation();
+        if (binding != null && binding.clipPager != null) {
+            binding.clipPager.setAdapter(null);
+        }
+        pagerAdapter = null;
+        loadedPosts.clear();
         player.release();
         player = null;
         binding = null;
@@ -417,15 +605,23 @@ public final class ShortVideoFragment extends Fragment {
                 .subscribe(page -> {
                     loading = false;
                     history.recordPage(cursor, page.nextCursor());
-                    int firstNew = history.ids.size();
+                    int firstNew = loadedPosts.size();
                     for (FeedRepository.Post post : page.items()) {
                         String id = ShortVideoLinks.normalizePostId(post.id());
-                        if (ShortVideoLinks.eligible(post) && !history.ids.contains(id)) history.ids.add(id);
+                        if (ShortVideoLinks.eligible(post) && !history.ids.contains(id)) {
+                            history.ids.add(id);
+                            loadedPosts.add(post);
+                        } else if (ShortVideoLinks.eligible(post) && findLoadedPostIndex(post.id()) < 0) {
+                            loadedPosts.add(post);
+                        }
                     }
-                    if (firstNew < history.ids.size()) {
+                    if (!loadedPosts.isEmpty() && pagerAdapter != null) {
+                        pagerAdapter.submitList(new ArrayList<>(loadedPosts));
+                    }
+                    if (firstNew < loadedPosts.size() && index < 0) {
                         index = firstNew;
-                        selected = history.ids.get(index);
-                        validateSelected();
+                        selected = loadedPosts.get(index).id();
+                        showClip(loadedPosts.get(index));
                     } else if (!history.canLoadMore && selected != null) {
                         if (visible != null) confirmLastClip();
                         else if (binding.clipStage.getVisibility() != View.VISIBLE) validateSelected();
@@ -565,17 +761,28 @@ public final class ShortVideoFragment extends Fragment {
             showUnavailableSelection();
             return;
         }
+        int existingIdx = findLoadedPostIndex(post.id());
+        if (existingIdx < 0) {
+            loadedPosts.add(post);
+            existingIdx = loadedPosts.size() - 1;
+        } else {
+            loadedPosts.set(existingIdx, post);
+        }
         if (binding.clipStage.getVisibility() != View.VISIBLE) setEmptyStageMode(false);
         waitingForMedia = post;
-        player.bind(binding.clipStage, post.id(), absolute, binding.clipStage,
-                binding.clipPlayer, binding.clipPlayPause, binding.clipMute, binding.clipBuffering,
-                binding.clipPlaybackError, binding.clipPlaybackRetry);
-        binding.clipPlaybackRetry.setOnClickListener(ignored -> validateSelected());
-        binding.clipStage.setOnClickListener(ignored -> {
-            if (binding.clipPlaybackError.getVisibility() != View.VISIBLE
-                    && binding.clipBuffering.getVisibility() != View.VISIBLE) binding.clipPlayPause.performClick();
-        });
-        binding.clipPlayPause.performClick();
+        if (pagerAdapter != null) {
+            final int targetIdx = existingIdx;
+            pagerAdapter.setActivePostId(post.id());
+            pagerAdapter.submitList(new ArrayList<>(loadedPosts), () -> {
+                if (binding == null || pagerAdapter == null) return;
+                binding.clipPager.setCurrentItem(targetIdx, false);
+                pagerAdapter.notifyItemChanged(targetIdx);
+            });
+        }
+        revealClip(post);
+        prefetchAdjacentReels(existingIdx);
+        scrubberHandler.removeCallbacks(scrubberTick);
+        scrubberHandler.post(scrubberTick);
         renderPaging();
     }
 
@@ -589,6 +796,27 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipCaption.setVisibility(post.body() == null || post.body().isBlank() ? View.GONE : View.VISIBLE);
         binding.clipStatusContainer.setVisibility(View.GONE);
         binding.clipMute.setVisibility(View.VISIBLE);
+        binding.clipRightRail.setVisibility(View.VISIBLE);
+        binding.clipScrubber.setVisibility(View.VISIBLE);
+        binding.clipAuthorAvatar.setName(author == null ? "" : author);
+        binding.clipAuthorAvatar.setAvatarUrl(post.author().avatarUrl());
+        binding.clipAuthorAvatar.setOnlineStatus(null);
+        int likes = 0;
+        boolean likedByMe = false;
+        for (FeedRepository.Reaction r : post.reactions()) {
+            if ("❤️".equals(r.emoji())) {
+                likes = r.count();
+                likedByMe = r.mine();
+                break;
+            }
+        }
+        binding.clipLikeButton.setImageResource(likedByMe ? R.drawable.ic_star : R.drawable.ic_star_outline);
+        binding.clipLikeButton.setImageTintList(ColorStateList.valueOf(ContextCompat.getColor(
+                requireContext(), likedByMe ? R.color.colorError : R.color.nexa_on_media_meta)));
+        binding.clipLikeButton.setContentDescription(getString(
+                likedByMe ? R.string.short_video_liked_cd : R.string.short_video_like_cd));
+        binding.clipLikeCount.setText(Integer.toString(likes));
+        binding.clipCommentCount.setText(Integer.toString(post.commentCount()));
         binding.clipTransitionCover.setVisibility(View.GONE);
         binding.clipActions.setVisibility(View.VISIBLE);
         binding.clipShare.setEnabled(true);
@@ -616,6 +844,8 @@ public final class ShortVideoFragment extends Fragment {
         showStatus(message);
         binding.clipPlayPause.setVisibility(View.GONE);
         binding.clipMute.setVisibility(View.GONE);
+        binding.clipRightRail.setVisibility(View.GONE);
+        binding.clipScrubber.setVisibility(View.GONE);
         binding.clipBuffering.setVisibility(View.GONE);
         binding.clipPlaybackError.setVisibility(View.GONE);
         binding.clipPlayer.setResizeMode(AspectRatioFrameLayout.RESIZE_MODE_FIT);
@@ -747,7 +977,7 @@ public final class ShortVideoFragment extends Fragment {
 
     private void share() {
         String link = visible == null ? null : ShortVideoLinks.shareUrl(visible.id());
-        if (link == null || sharePicker != null || loadingShareChats) return;
+        if (link == null || shareSheet != null || loadingShareChats) return;
         loadingShareChats = true;
         requests.add(conversationRepository.inboxFlow()
                 .first(List.of())
@@ -756,35 +986,43 @@ public final class ShortVideoFragment extends Fragment {
                 .subscribe(
                         chats -> {
                             loadingShareChats = false;
-                            if (!isAdded() || binding == null || sharePicker != null) return;
+                            if (!isAdded() || binding == null || shareSheet != null) return;
                             showSharePicker(link, chats);
                         },
                         ignored -> {
                             loadingShareChats = false;
-                            if (!isAdded() || binding == null || sharePicker != null) return;
+                            if (!isAdded() || binding == null || shareSheet != null) return;
                             showSharePicker(link, List.of());
                         }));
     }
 
     private void showSharePicker(@NonNull String link, @NonNull List<ConversationSummary> chats) {
-        MaterialAlertDialogBuilder dialog = new MaterialAlertDialogBuilder(requireContext())
-                .setTitle(R.string.short_video_select_chat)
-                .setNeutralButton(R.string.short_video_copy_link, (prompt, choice) -> copy(link))
-                .setNegativeButton(R.string.action_cancel, null);
-        if (chats.isEmpty()) {
-            dialog.setMessage(R.string.short_video_no_chats);
-        } else {
-            CharSequence[] names = chats.stream().map(ConversationSummary::getDisplayName)
-                    .toArray(CharSequence[]::new);
-            dialog.setItems(names, (prompt, choice) -> {
-                Bundle args = new Bundle();
-                args.putString("conversationId", chats.get(choice).getId());
-                args.putString(ARG_SHARE_LINK, link);
-                nav().navigate(R.id.chatFragment, args);
-            });
+        if (getChildFragmentManager().isStateSaved()
+                || getChildFragmentManager().findFragmentByTag(ShareToChatBottomSheet.TAG) != null) {
+            return;
         }
-        sharePicker = dialog.show();
-        sharePicker.setOnDismissListener(ignored -> sharePicker = null);
+        ShareToChatBottomSheet sheet = ShareToChatBottomSheet.newInstance(
+                link,
+                chats,
+                new ShareToChatBottomSheet.Listener() {
+                    @Override
+                    public void onConversationChosen(
+                            @NonNull String conversationId, @NonNull String shareText) {
+                        shareSheet = null;
+                        Bundle args = new Bundle();
+                        args.putString("conversationId", conversationId);
+                        args.putString(ARG_SHARE_LINK, shareText);
+                        nav().navigate(R.id.chatFragment, args);
+                    }
+
+                    @Override
+                    public void onCopyShareText(@NonNull String shareText) {
+                        shareSheet = null;
+                        copy(shareText);
+                    }
+                });
+        shareSheet = sheet;
+        sheet.show(getChildFragmentManager(), ShareToChatBottomSheet.TAG);
     }
 
     private void copy(String link) {

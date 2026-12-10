@@ -71,6 +71,17 @@ public final class StickerPickerView extends LinearLayout {
             }
         });
         stickerGrid.setAdapter(stickerAdapter);
+        stickerGrid.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrollStateChanged(@NonNull RecyclerView recyclerView, int newState) {
+                com.bumptech.glide.RequestManager requests = Glide.with(recyclerView);
+                if (newState == RecyclerView.SCROLL_STATE_SETTLING) {
+                    requests.pauseRequests();
+                } else {
+                    requests.resumeRequests();
+                }
+            }
+        });
     }
 
     public void setPacks(@NonNull List<StickerPack> next) {

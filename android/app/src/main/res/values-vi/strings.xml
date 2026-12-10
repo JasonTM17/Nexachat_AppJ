@@ -1014,4 +1014,39 @@
     <string name="notification_snippet_voice">Đã gửi tin nhắn thoại</string>
     <string name="notification_snippet_file">Đã gửi tệp đính kèm</string>
     <string name="notification_snippet_encrypted">Tin nhắn được mã hóa</string>
+    <!-- Unified social/chat bottom nav, CameraX GLSL, Reels & Feed interactions (1746 P8) -->
+    <string name="nav_tab_chats">Trò chuyện</string>
+    <string name="nav_tab_feed">Bảng tin</string>
+    <string name="nav_tab_reels">Video ngắn</string>
+    <string name="cd_camera_capture">Mở máy ảnh</string>
+    <string name="media_pick_camera">Máy ảnh</string>
+    <string name="camera_capture_title">Máy ảnh</string>
+    <string name="camera_mode_photo">Chụp ảnh</string>
+    <string name="camera_mode_video">Ghi hình</string>
+    <string name="camera_shutter_photo_cd">Chụp ảnh</string>
+    <string name="camera_shutter_video_start_cd">Bắt đầu quay video</string>
+    <string name="camera_shutter_video_stop_cd">Dừng quay video</string>
+    <string name="camera_switch_lens_cd">Đổi camera trước hoặc sau</string>
+    <string name="camera_filter_toggle_cd">Bật tắt bộ lọc màu</string>
+    <string name="camera_permission_needed">Cần quyền máy ảnh để chụp ảnh hoặc quay video.</string>
+    <string name="camera_capture_failed">Không thể ghi hình. Vui lòng thử lại.</string>
+    <string name="camera_recording_duration" translatable="false">%02d:%02d</string>
+    <string name="filter_preset_original">Gốc</string>
+    <string name="filter_preset_warm">Ấm</string>
+    <string name="filter_preset_cool">Mát</string>
+    <string name="filter_preset_vivid">Rực rỡ</string>
+    <string name="filter_preset_bw">Đen trắng</string>
+    <string name="filter_preset_vintage">Cổ điển</string>
+    <string name="feed_compose_camera">Máy ảnh</string>
+    <string name="feed_share_to_chat">Gửi qua chat</string>
+    <string name="feed_double_tap_liked_cd">Chạm hai lần vào ảnh hoặc video để thích</string>
+    <string name="short_video_like_cd">Thích video ngắn</string>
+    <string name="short_video_liked_cd">Bỏ thích video ngắn</string>
+    <string name="short_video_comments_cd">Mở bình luận</string>
+    <string name="short_video_author_cd">Mở trang cá nhân tác giả</string>
+    <string name="short_video_scrubber_cd">Tua vị trí phát video</string>
+    <string name="share_chat_sheet_title">Gửi vào đoạn chat</string>
+    <string name="share_chat_search_hint">Tìm cuộc trò chuyện</string>
+    <string name="share_chat_no_matches">Không tìm thấy cuộc trò chuyện phù hợp</string>
+    <string name="cd_bubble_seen_by">Đã xem</string>
 </resources>

@@ -32,6 +32,9 @@ public final class MessageListAdapter extends ListAdapter<MessageListItem, Recyc
     @Nullable private String currentUserId;
     private int pausedFailReasonRes;
     @NonNull private ChatColor chatColor = ChatColor.PLUM;
+    @Nullable private String peerSeenName;
+    @Nullable private String peerSeenAvatarUrl;
+    private boolean groupChat;
 
     public MessageListAdapter(
             @NonNull DateFormat timeFormat,
@@ -73,6 +76,21 @@ public final class MessageListAdapter extends ListAdapter<MessageListItem, Recyc
         if (chatColor == color) return;
         chatColor = color;
         binder.setChatColor(color);
+        notifyItemRangeChanged(0, getItemCount(), PAYLOAD_REPAINT);
+    }
+
+    /** Supplies peer avatar metadata so direct-chat Seen receipts show a compact mini peer avatar. */
+    public void setPeerSeenProfile(
+            @Nullable String peerName, @Nullable String peerAvatarUrl, boolean isGroup) {
+        if (java.util.Objects.equals(peerSeenName, peerName)
+                && java.util.Objects.equals(peerSeenAvatarUrl, peerAvatarUrl)
+                && groupChat == isGroup) {
+            return;
+        }
+        peerSeenName = peerName;
+        peerSeenAvatarUrl = peerAvatarUrl;
+        groupChat = isGroup;
+        binder.setPeerSeenProfile(peerName, peerAvatarUrl, isGroup);
         notifyItemRangeChanged(0, getItemCount(), PAYLOAD_REPAINT);
     }
 

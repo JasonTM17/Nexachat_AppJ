@@ -65,6 +65,14 @@
         android:visibility="gone"
         app:tint="?attr/colorOnSurfaceVariant" />
 
+    <com.nexachat.core.ui.components.AvatarView
+        android:id="@+id/seenAvatar1"
+        android:layout_width="14dp"
+        android:layout_height="14dp"
+        android:layout_marginStart="@dimen/space_xs"
+        android:importantForAccessibility="no"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/deliveryStatusText"
         android:layout_width="wrap_content"

@@ -1023,4 +1023,39 @@
     <string name="notification_snippet_voice">Sent a voice message</string>
     <string name="notification_snippet_file">Sent an attachment</string>
     <string name="notification_snippet_encrypted">Encrypted message</string>
+    <!-- Unified social/chat bottom nav, CameraX GLSL, Reels & Feed interactions (1746 P8) -->
+    <string name="nav_tab_chats">Chats</string>
+    <string name="nav_tab_feed">Feed</string>
+    <string name="nav_tab_reels">Reels</string>
+    <string name="cd_camera_capture">Open camera</string>
+    <string name="media_pick_camera">Camera</string>
+    <string name="camera_capture_title">Camera</string>
+    <string name="camera_mode_photo">Photo</string>
+    <string name="camera_mode_video">Video</string>
+    <string name="camera_shutter_photo_cd">Take photo</string>
+    <string name="camera_shutter_video_start_cd">Start recording video</string>
+    <string name="camera_shutter_video_stop_cd">Stop recording video</string>
+    <string name="camera_switch_lens_cd">Switch front or rear camera</string>
+    <string name="camera_filter_toggle_cd">Toggle camera filters</string>
+    <string name="camera_permission_needed">Camera permission is needed to take photos or videos.</string>
+    <string name="camera_capture_failed">Couldn\'t capture media. Please try again.</string>
+    <string name="camera_recording_duration" translatable="false">%02d:%02d</string>
+    <string name="filter_preset_original">Original</string>
+    <string name="filter_preset_warm">Warm</string>
+    <string name="filter_preset_cool">Cool</string>
+    <string name="filter_preset_vivid">Vivid</string>
+    <string name="filter_preset_bw">B&amp;W</string>
+    <string name="filter_preset_vintage">Vintage</string>
+    <string name="feed_compose_camera">Camera</string>
+    <string name="feed_share_to_chat">Send to chat</string>
+    <string name="feed_double_tap_liked_cd">Double-tap photo or video to like</string>
+    <string name="short_video_like_cd">Like short video</string>
+    <string name="short_video_liked_cd">Unlike short video</string>
+    <string name="short_video_comments_cd">Open comments</string>
+    <string name="short_video_author_cd">Open creator profile</string>
+    <string name="short_video_scrubber_cd">Seek video position</string>
+    <string name="share_chat_sheet_title">Send to chat</string>
+    <string name="share_chat_search_hint">Search conversations</string>
+    <string name="share_chat_no_matches">No matching conversations</string>
+    <string name="cd_bubble_seen_by">Seen</string>
 </resources>

@@ -591,6 +591,17 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                         .show(getChildFragmentManager(), AttachmentPickerSheet.TAG);
             }
         });
+        binding.composerBar.cameraButton.setOnClickListener(v -> onPickCamera());
+        getParentFragmentManager().setFragmentResultListener(
+                "chat_camera_result",
+                getViewLifecycleOwner(),
+                (key, result) -> {
+                    String uriStr = result.getString(
+                            com.nexachat.feature.camera.CameraCaptureFragment.EXTRA_MEDIA_URI);
+                    if (uriStr != null && viewModel != null) {
+                        viewModel.sendAttachments(List.of(Uri.parse(uriStr)));
+                    }
+                });
         binding.composerBar.getRoot().addOnLayoutChangeListener(
                 (v, l, t, r, b, ol, ot, or, ob) -> excludeAttachFromBackGesture());
         excludeAttachFromBackGesture();
@@ -1413,6 +1424,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void showVoiceRecordingOverlay() {
         binding.composerBar.attachButton.setVisibility(View.GONE);
+        binding.composerBar.cameraButton.setVisibility(View.GONE);
         binding.composerBar.messageInput.setVisibility(View.GONE);
         binding.composerBar.recordingOverlay.setVisibility(View.VISIBLE);
         binding.composerBar.recordingDuration.setText(R.string.voice_recording_duration_zero);
@@ -1497,7 +1509,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private void restoreComposerAfterRecording() {
         if (binding == null) return;
         binding.composerBar.recordingOverlay.setVisibility(View.GONE);
-        binding.composerBar.attachButton.setVisibility(viewModel.isEditing() ? View.GONE : View.VISIBLE);
+        int mediaVis = viewModel.isEditing() ? View.GONE : View.VISIBLE;
+        binding.composerBar.attachButton.setVisibility(mediaVis);
+        binding.composerBar.cameraButton.setVisibility(mediaVis);
         binding.composerBar.messageInput.setVisibility(View.VISIBLE);
         binding.composerBar.recordingDot.setAlpha(1f);
     }
@@ -1653,6 +1667,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         String peerTitle = state.getPeerName() == null ? getString(R.string.chat_title) : state.getPeerName();
         if (!TextUtils.equals(binding.chatToolbar.getTitle(), peerTitle)) binding.chatToolbar.setTitle(peerTitle);
         applyChatTitleWrapping();
+        if (adapter != null) {
+            adapter.setPeerSeenProfile(peerTitle, state.getPeerAvatar(), state.isGroup());
+        }
         if (binding.chatHeaderAvatar != null) {
             if (!TextUtils.equals(binding.chatHeaderAvatar.getContentDescription(), peerTitle)) {
                 binding.chatHeaderAvatar.setName(peerTitle);
@@ -1711,8 +1728,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         boolean voiceBusy = voiceStartPending
                 || viewModel.isVoiceRecordingActive()
                 || accessibleVoiceRecordingActive;
-        binding.composerBar.attachButton.setVisibility(
-                editing == null && !voiceBusy ? View.VISIBLE : View.GONE);
+        boolean mediaVis = editing == null && !voiceBusy;
+        binding.composerBar.attachButton.setVisibility(mediaVis ? View.VISIBLE : View.GONE);
+        binding.composerBar.cameraButton.setVisibility(mediaVis ? View.VISIBLE : View.GONE);
         applyE2eeChrome();
         applyDisappearingChrome();
         boolean hasText = input != null && !input.isBlank();
@@ -1733,6 +1751,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         float alpha = e2ee ? 0.38f : 1f;
         // Attachment picker remains active in E2EE for text-path location and contact sharing.
         binding.composerBar.attachButton.setAlpha(1f);
+        binding.composerBar.cameraButton.setAlpha(alpha);
         binding.composerBar.micButton.setAlpha(alpha);
     }
 
@@ -3663,6 +3682,17 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         } catch (android.content.ActivityNotFoundException ignored) {
             showComposerSnackbar(R.string.error_attachment_open);
         }
+    }
+    @Override public void onPickCamera() {
+        if (state != null && state.isE2eeEnabled()) {
+            showComposerSnackbar(R.string.e2ee_composer_unsupported);
+            return;
+        }
+        Bundle args = new Bundle();
+        args.putString(com.nexachat.feature.camera.CameraCaptureFragment.ARG_RESULT_KEY,
+                "chat_camera_result");
+        args.putBoolean(com.nexachat.feature.camera.CameraCaptureFragment.ARG_ALLOW_VIDEO, true);
+        NavHostFragment.findNavController(this).navigate(R.id.cameraCaptureFragment, args);
     }
     @Override public void onPickDocument() {
         try {

@@ -132,6 +132,9 @@ public final class PostAdapterTest {
         @Override public void seekTo(long positionMs) { }
         @Override public boolean isPlaying() { return playing; }
         @Override public int getPlaybackState() { return Player.STATE_READY; }
+        @Override public long getCurrentPositionMs() { return 0L; }
+        @Override public long getDurationMs() { return 0L; }
+        @Override public void setLooping(boolean looping) { }
         @Override public void release() { }
     }
 }

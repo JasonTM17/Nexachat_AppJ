@@ -1,0 +1,155 @@
+<?xml version="1.0" encoding="utf-8"?>
+<androidx.constraintlayout.widget.ConstraintLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/nexa_short_video_surface">
+
+    <androidx.camera.view.PreviewView
+        android:id="@+id/cameraPreview"
+        android:layout_width="0dp"
+        android:layout_height="0dp"
+        app:implementationMode="compatible"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent"
+        app:scaleType="fillCenter" />
+
+    <LinearLayout
+        android:id="@+id/cameraTopBar"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="@color/nexa_short_video_overlay"
+        android:gravity="center_vertical"
+        android:orientation="horizontal"
+        android:padding="@dimen/space_sm"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toTopOf="parent">
+
+        <ImageButton
+            android:id="@+id/cameraClose"
+            android:layout_width="@dimen/min_touch_target"
+            android:layout_height="@dimen/min_touch_target"
+            android:background="@drawable/bg_media_play_button"
+            android:contentDescription="@string/cd_back"
+            android:src="@drawable/ic_close"
+            app:tint="@color/nexa_on_media_meta" />
+
+        <TextView
+            android:id="@+id/cameraRecordingTimer"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_marginHorizontal="@dimen/space_sm"
+            android:layout_weight="1"
+            android:gravity="center"
+            android:text="@string/camera_recording_duration"
+            android:textAppearance="?attr/textAppearanceTitleSmall"
+            android:textColor="@color/nexa_on_media_meta"
+            android:visibility="invisible" />
+
+        <ImageButton
+            android:id="@+id/cameraFilterToggle"
+            android:layout_width="@dimen/min_touch_target"
+            android:layout_height="@dimen/min_touch_target"
+            android:layout_marginEnd="@dimen/space_xs"
+            android:background="@drawable/bg_media_play_button"
+            android:contentDescription="@string/camera_filter_toggle_cd"
+            android:src="@drawable/ic_tune_filter"
+            app:tint="@color/nexa_on_media_meta" />
+
+        <ImageButton
+            android:id="@+id/cameraSwitchLens"
+            android:layout_width="@dimen/min_touch_target"
+            android:layout_height="@dimen/min_touch_target"
+            android:background="@drawable/bg_media_play_button"
+            android:contentDescription="@string/camera_switch_lens_cd"
+            android:src="@drawable/ic_switch_camera"
+            app:tint="@color/nexa_on_media_meta" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/cameraPermissionPrompt"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:layout_margin="@dimen/space_lg"
+        android:background="@drawable/bg_short_video_stage"
+        android:gravity="center"
+        android:padding="@dimen/space_md"
+        android:text="@string/camera_permission_needed"
+        android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:textColor="@color/nexa_on_media_meta"
+        android:visibility="gone"
+        app:layout_constraintBottom_toTopOf="@id/cameraControls"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent"
+        app:layout_constraintTop_toBottomOf="@id/cameraTopBar" />
+
+    <LinearLayout
+        android:id="@+id/cameraControls"
+        android:layout_width="0dp"
+        android:layout_height="wrap_content"
+        android:background="@color/nexa_short_video_overlay"
+        android:orientation="vertical"
+        android:paddingTop="@dimen/space_sm"
+        android:paddingBottom="@dimen/space_md"
+        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintStart_toStartOf="parent">
+
+        <HorizontalScrollView
+            android:id="@+id/cameraFilterScroll"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:clipToPadding="false"
+            android:paddingHorizontal="@dimen/space_md"
+            android:scrollbars="none">
+
+            <com.google.android.material.chip.ChipGroup
+                android:id="@+id/cameraFilterChips"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                app:selectionRequired="true"
+                app:singleLine="true"
+                app:singleSelection="true" />
+        </HorizontalScrollView>
+
+        <LinearLayout
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_sm"
+            android:gravity="center"
+            android:orientation="horizontal"
+            android:paddingHorizontal="@dimen/space_md">
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/cameraModePhoto"
+                style="@style/Widget.NexaChat.ShortVideo.Action"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="@dimen/min_touch_target"
+                android:minHeight="@dimen/min_touch_target"
+                android:text="@string/camera_mode_photo" />
+
+            <ImageButton
+                android:id="@+id/cameraShutter"
+                android:layout_width="68dp"
+                android:layout_height="68dp"
+                android:layout_marginHorizontal="@dimen/space_lg"
+                android:background="@drawable/bg_media_play_button"
+                android:contentDescription="@string/camera_shutter_photo_cd"
+                android:src="@drawable/ic_camera_alt"
+                app:tint="@color/nexa_on_media_meta" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/cameraModeVideo"
+                style="@style/Widget.NexaChat.ShortVideo.Action"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minWidth="@dimen/min_touch_target"
+                android:minHeight="@dimen/min_touch_target"
+                android:text="@string/camera_mode_video" />
+        </LinearLayout>
+    </LinearLayout>
+</androidx.constraintlayout.widget.ConstraintLayout>

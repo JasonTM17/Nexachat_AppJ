@@ -1,0 +1,76 @@
+<?xml version="1.0" encoding="utf-8"?>
+<FrameLayout xmlns:android="http://schemas.android.com/apk/res/android"
+    xmlns:app="http://schemas.android.com/apk/res-auto"
+    android:layout_width="match_parent"
+    android:layout_height="match_parent"
+    android:background="@color/nexa_short_video_surface">
+
+    <androidx.media3.ui.PlayerView
+        android:id="@+id/reelPagePlayer"
+        android:layout_width="match_parent"
+        android:layout_height="match_parent"
+        app:keep_content_on_player_reset="false"
+        app:resize_mode="fit"
+        app:shutter_background_color="@color/nexa_short_video_surface"
+        app:surface_type="texture_view"
+        app:use_controller="false" />
+
+    <ImageButton
+        android:id="@+id/reelPagePlayPause"
+        android:layout_width="@dimen/min_touch_target"
+        android:layout_height="@dimen/min_touch_target"
+        android:layout_gravity="center"
+        android:background="@drawable/bg_media_play_button"
+        android:contentDescription="@string/cd_play_video"
+        android:src="@drawable/ic_play_arrow"
+        app:tint="@color/nexa_on_media_meta" />
+
+    <ProgressBar
+        android:id="@+id/reelPageBuffering"
+        android:layout_width="wrap_content"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:contentDescription="@string/loading_status"
+        android:indeterminateTint="@color/nexa_on_media_meta"
+        android:visibility="gone" />
+
+    <ImageView
+        android:id="@+id/reelPageHeartBurst"
+        android:layout_width="76dp"
+        android:layout_height="76dp"
+        android:layout_gravity="center"
+        android:alpha="0"
+        android:importantForAccessibility="no"
+        android:src="@drawable/ic_star"
+        app:tint="@color/nexa_on_media_meta" />
+
+    <LinearLayout
+        android:id="@+id/reelPageError"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_gravity="center"
+        android:layout_marginHorizontal="@dimen/space_md"
+        android:background="@drawable/bg_short_video_stage"
+        android:gravity="center"
+        android:orientation="vertical"
+        android:padding="@dimen/space_sm"
+        android:visibility="gone">
+
+        <TextView
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content"
+            android:gravity="center"
+            android:text="@string/short_video_load_failed"
+            android:textAppearance="?attr/textAppearanceBodyMedium"
+            android:textColor="@color/nexa_on_media_meta" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/reelPageRetry"
+            style="@style/Widget.NexaChat.Button.Tonal"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginTop="@dimen/space_xs"
+            android:minHeight="@dimen/min_touch_target"
+            android:text="@string/action_retry" />
+    </LinearLayout>
+</FrameLayout>

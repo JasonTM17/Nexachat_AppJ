@@ -80,6 +80,32 @@ public final class PostComposeFragment extends Fragment {
                 imagePicker, ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE));
         binding.composeAddVideo.setOnClickListener(ignored -> launchVisualPicker(
                 videoPicker, ActivityResultContracts.PickVisualMedia.VideoOnly.INSTANCE));
+        binding.composeAddCamera.setOnClickListener(ignored -> {
+            PostComposeViewModel.UiState current = viewModel.getUiState().getValue();
+            Bundle cameraArgs = new Bundle();
+            cameraArgs.putString(com.nexachat.feature.camera.CameraCaptureFragment.ARG_RESULT_KEY,
+                    "feed_camera_result");
+            cameraArgs.putBoolean(com.nexachat.feature.camera.CameraCaptureFragment.ARG_ALLOW_VIDEO,
+                    current == null || current.isVideoUploadsEnabled());
+            NavHostFragment.findNavController(this).navigate(R.id.cameraCaptureFragment, cameraArgs);
+        });
+        getParentFragmentManager().setFragmentResultListener(
+                "feed_camera_result",
+                getViewLifecycleOwner(),
+                (key, result) -> {
+                    String uriStr = result.getString(
+                            com.nexachat.feature.camera.CameraCaptureFragment.EXTRA_MEDIA_URI);
+                    boolean isVideo = result.getBoolean(
+                            com.nexachat.feature.camera.CameraCaptureFragment.EXTRA_IS_VIDEO);
+                    if (uriStr != null && viewModel != null) {
+                        Uri captured = Uri.parse(uriStr);
+                        if (isVideo) {
+                            viewModel.setVideo(captured);
+                        } else {
+                            viewModel.setImage(captured);
+                        }
+                    }
+                });
         binding.composeImageRemove.setOnClickListener(ignored -> viewModel.setImage(null));
         binding.composeVideoRemove.setOnClickListener(ignored -> viewModel.setVideo(null));
         binding.composeInput.addTextChangedListener(new TextWatcher() {
@@ -132,6 +158,7 @@ public final class PostComposeFragment extends Fragment {
         binding.composeMediaActions.setVisibility(View.VISIBLE);
         binding.composeAddImage.setEnabled(!state.isBusy());
         binding.composeAddVideo.setEnabled(!state.isBusy() && state.isVideoUploadsEnabled());
+        binding.composeAddCamera.setEnabled(!state.isBusy());
         binding.composeVideoDisabledNote.setVisibility(
                 state.isVideoUploadsEnabled() ? View.GONE : View.VISIBLE);
 

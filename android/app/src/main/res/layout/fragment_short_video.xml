@@ -65,10 +65,17 @@
                 android:layout_width="match_parent"
                 android:layout_height="match_parent">
 
+                <androidx.viewpager2.widget.ViewPager2
+                    android:id="@+id/clipPager"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:orientation="vertical" />
+
                 <androidx.media3.ui.PlayerView
                     android:id="@+id/clipPlayer"
                     android:layout_width="match_parent"
                     android:layout_height="match_parent"
+                    android:visibility="gone"
                     app:keep_content_on_player_reset="false"
                     app:resize_mode="fit"
                     app:shutter_background_color="@color/nexa_short_video_surface"
@@ -81,6 +88,71 @@
                     android:layout_height="match_parent"
                     android:background="@color/nexa_short_video_surface"
                     android:importantForAccessibility="no"
+                    android:visibility="gone" />
+
+                <LinearLayout
+                    android:id="@+id/clipRightRail"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom|end"
+                    android:layout_marginEnd="@dimen/space_sm"
+                    android:layout_marginBottom="72dp"
+                    android:gravity="center_horizontal"
+                    android:orientation="vertical"
+                    android:visibility="gone">
+
+                    <com.nexachat.core.ui.components.AvatarView
+                        android:id="@+id/clipAuthorAvatar"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:clickable="true"
+                        android:contentDescription="@string/short_video_author_cd"
+                        android:focusable="true" />
+
+                    <ImageButton
+                        android:id="@+id/clipLikeButton"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:layout_marginTop="@dimen/space_sm"
+                        android:background="@drawable/bg_media_play_button"
+                        android:contentDescription="@string/short_video_like_cd"
+                        android:src="@drawable/ic_star_outline"
+                        app:tint="@color/nexa_on_media_meta" />
+
+                    <TextView
+                        android:id="@+id/clipLikeCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="@color/nexa_on_media_meta" />
+
+                    <ImageButton
+                        android:id="@+id/clipCommentButton"
+                        android:layout_width="@dimen/min_touch_target"
+                        android:layout_height="@dimen/min_touch_target"
+                        android:layout_marginTop="@dimen/space_xs"
+                        android:background="@drawable/bg_media_play_button"
+                        android:contentDescription="@string/short_video_comments_cd"
+                        android:src="@drawable/ic_chat_bubble_outline"
+                        app:tint="@color/nexa_on_media_meta" />
+
+                    <TextView
+                        android:id="@+id/clipCommentCount"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:textAppearance="?attr/textAppearanceLabelSmall"
+                        android:textColor="@color/nexa_on_media_meta" />
+                </LinearLayout>
+
+                <SeekBar
+                    android:id="@+id/clipScrubber"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_gravity="bottom"
+                    android:layout_marginHorizontal="@dimen/space_sm"
+                    android:layout_marginBottom="@dimen/space_xs"
+                    android:contentDescription="@string/short_video_scrubber_cd"
+                    android:minHeight="@dimen/min_touch_target"
                     android:visibility="gone" />
 
                 <ImageButton

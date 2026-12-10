@@ -24,18 +24,7 @@
             app:navigationIcon="@drawable/ic_arrow_back"
             app:title="@string/feed_title"
             app:titleTextAppearance="?attr/textAppearanceTitleLarge"
-            app:titleTextColor="?attr/colorOnSurface">
-
-            <com.google.android.material.button.MaterialButton
-                android:id="@+id/feedShortVideos"
-                style="@style/Widget.NexaChat.Button.Tonal"
-                android:layout_width="wrap_content"
-                android:layout_height="wrap_content"
-                android:layout_gravity="end"
-                android:layout_marginEnd="@dimen/space_sm"
-                android:text="@string/short_video_title"
-                app:icon="@drawable/ic_play_arrow" />
-        </com.google.android.material.appbar.MaterialToolbar>
+            app:titleTextColor="?attr/colorOnSurface" />
 
         <com.google.android.material.card.MaterialCardView
             android:id="@+id/feedSearchCard"

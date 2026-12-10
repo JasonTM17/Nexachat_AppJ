@@ -54,7 +54,7 @@
         android:id="@+id/pendingRetry"
         android:layout_width="@dimen/min_touch_target"
         android:layout_height="@dimen/min_touch_target"
-        android:background="?attr/selectableItemBackgroundBorderless"
+        android:background="?attr/selectableItemBackground"
         android:contentDescription="@string/action_retry"
         android:src="@drawable/ic_refresh"
         android:visibility="gone"
@@ -64,7 +64,7 @@
         android:id="@+id/pendingRemove"
         android:layout_width="@dimen/min_touch_target"
         android:layout_height="@dimen/min_touch_target"
-        android:background="?attr/selectableItemBackgroundBorderless"
+        android:background="?attr/selectableItemBackground"
         android:contentDescription="@string/action_cancel"
         android:src="@drawable/ic_close"
         app:tint="?attr/colorOnSurfaceVariant" />

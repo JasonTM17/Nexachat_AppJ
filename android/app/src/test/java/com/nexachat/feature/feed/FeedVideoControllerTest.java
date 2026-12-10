@@ -270,6 +270,17 @@ public final class FeedVideoControllerTest {
         verify(slot.playPause).setVisibility(View.VISIBLE);
     }
 
+    @Test
+    public void setLoopingForwardsLoopModeToGateway() {
+        controller.setLooping(true);
+        SlotViews slot = new SlotViews();
+        bindSlot(slot, "reel", "post-1");
+        slot.playClick.get().onClick(slot.playPause);
+        assertTrue(fakePlayer.looping);
+        controller.setLooping(false);
+        assertFalse(fakePlayer.looping);
+    }
+
     private void bindSlot(SlotViews views, Object holderKey, String postId) {
         controller.bind(
                 holderKey,
@@ -303,6 +314,10 @@ public final class FeedVideoControllerTest {
         String mediaUrl;
         boolean playing;
         boolean muted;
+        boolean looping;
+        long currentPositionMs;
+        long durationMs;
+        long seekToPositionMs;
         int playbackState = Player.STATE_IDLE;
         int pauseCount;
         int stopCount;
@@ -321,9 +336,12 @@ public final class FeedVideoControllerTest {
         @Override public void pause() { playing = false; pauseCount++; }
         @Override public void stop() { playing = false; stopCount++; }
         @Override public void clearMediaItems() { clearMediaItemsCount++; }
-        @Override public void seekTo(long positionMs) { }
+        @Override public void seekTo(long positionMs) { this.seekToPositionMs = positionMs; this.currentPositionMs = positionMs; }
         @Override public boolean isPlaying() { return playing; }
         @Override public int getPlaybackState() { return playbackState; }
+        @Override public long getCurrentPositionMs() { return currentPositionMs; }
+        @Override public long getDurationMs() { return durationMs; }
+        @Override public void setLooping(boolean looping) { this.looping = looping; }
         @Override public void release() { releaseCount++; }
     }
 }

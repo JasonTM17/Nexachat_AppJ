@@ -12,6 +12,8 @@ import android.text.style.ForegroundColorSpan;
 import android.text.style.StyleSpan;
 import android.text.style.UnderlineSpan;
 import android.text.TextUtils;
+import android.view.GestureDetector;
+import android.view.MotionEvent;
 import android.view.View;
 import android.view.ViewGroup;
 import android.view.ViewStub;
@@ -42,6 +44,7 @@ import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarColors;
+import com.nexachat.core.ui.components.AvatarView;
 import com.nexachat.feature.chat.SharedContent;
 import com.nexachat.feature.chat.SharedContentUi;
 import com.nexachat.feature.chat.sticker.StickerCatalog;
@@ -96,6 +99,9 @@ public final class MessageBubbleBinder {
      *  pause itself failed show this short reason instead of the retry label
      *  and taps do not retry; ordinary FAILED rows keep their own copy. */
     @StringRes private int pausedFailReasonRes;
+    @Nullable private String peerSeenName;
+    @Nullable private String peerSeenAvatarUrl;
+    private boolean groupChat;
     @Nullable
     private final Function<String, ChatMessage> resolveOriginal;
     @Nullable
@@ -136,6 +142,13 @@ public final class MessageBubbleBinder {
     /** Sets the failure reason shown on FAILED rows while sends are paused, or 0. */
     public void setPausedFailReason(@StringRes int reasonRes) {
         pausedFailReasonRes = reasonRes;
+    }
+
+    public void setPeerSeenProfile(
+            @Nullable String peerName, @Nullable String peerAvatarUrl, boolean isGroup) {
+        this.peerSeenName = peerName;
+        this.peerSeenAvatarUrl = peerAvatarUrl;
+        this.groupChat = isGroup;
     }
 
     /** Replaces the per-message translation states bound on the next pass. */
@@ -432,6 +445,7 @@ public final class MessageBubbleBinder {
         addVisibleDescription(parts, metaChild(root, R.id.timerIcon));
         addVisibleDescription(parts, metaChild(root, R.id.sendingProgress));
         addVisibleDescription(parts, metaChild(root, R.id.deliveryIcon));
+        addVisibleDescription(parts, metaChild(root, R.id.seenAvatar1));
         addVisibleText(parts, metaChild(root, R.id.deliveryStatusText));
         addReactionDescriptions(parts, root);
         return String.join(", ", parts);
@@ -560,11 +574,13 @@ public final class MessageBubbleBinder {
         }
     }
 
+    @android.annotation.SuppressLint("ClickableViewAccessibility")
     private void wireGestures(View root, ChatMessage message) {
         ViewCompat.removeAccessibilityAction(root, AccessibilityActionCompat.ACTION_LONG_CLICK.getId());
         if (MessageViewTypeMapper.isSystemMessage(message)) {
             root.setOnLongClickListener(null);
             root.setOnClickListener(null);
+            root.setOnTouchListener(null);
             root.setLongClickable(false);
             root.setClickable(false);
             return;
@@ -583,6 +599,20 @@ public final class MessageBubbleBinder {
             ViewCompat.replaceAccessibilityAction(root, AccessibilityActionCompat.ACTION_LONG_CLICK,
                     root.getResources().getString(R.string.action_unsent_attachment_options),
                     (view, arguments) -> view.performLongClick());
+        }
+        if (!tombstone && !retry && actionListener != null) {
+            GestureDetector detector = new GestureDetector(
+                    root.getContext(),
+                    new GestureDetector.SimpleOnGestureListener() {
+                        @Override
+                        public boolean onDoubleTap(@NonNull MotionEvent e) {
+                            actionListener.onReactionTap(message.getId(), "❤️");
+                            return true;
+                        }
+                    });
+            root.setOnTouchListener((v, event) -> detector.onTouchEvent(event));
+        } else {
+            root.setOnTouchListener(null);
         }
         root.setOnClickListener(v -> {
             if (actionListener == null) {
@@ -1449,6 +1479,7 @@ public final class MessageBubbleBinder {
         TextView time = metaInclude.findViewById(R.id.timeLabel);
         CircularProgressIndicator sending = metaInclude.findViewById(R.id.sendingProgress);
         ImageView deliveredIcon = metaInclude.findViewById(R.id.deliveryIcon);
+        AvatarView seenAvatar = metaInclude.findViewById(R.id.seenAvatar1);
         TextView deliveryText = metaInclude.findViewById(R.id.deliveryStatusText);
         ImageView timer = metaInclude.findViewById(R.id.timerIcon);
         ImageView star = metaInclude.findViewById(R.id.starIcon);
@@ -1532,6 +1563,10 @@ public final class MessageBubbleBinder {
             deliveredIcon.setImageTintList(ColorStateList.valueOf(metaColor));
             deliveredIcon.setAlpha(1.0f);
         }
+        if (seenAvatar != null) {
+            seenAvatar.setVisibility(View.GONE);
+            seenAvatar.setContentDescription(null);
+        }
         if (deliveryText != null) {
             deliveryText.setVisibility(View.GONE);
             deliveryText.setAlpha(1.0f);
@@ -1557,7 +1592,20 @@ public final class MessageBubbleBinder {
             if (deliveredIcon != null) deliveredIcon.setVisibility(View.GONE);
         } else if (message.getStatus() == DeliveryStatus.READ || seen) {
             if (deliveryText != null) deliveryText.setVisibility(View.GONE);
-            if (deliveredIcon != null) {
+            boolean showMiniPeerAvatar = !groupChat
+                    && seenAvatar != null
+                    && peerSeenName != null
+                    && !peerSeenName.isBlank();
+            if (showMiniPeerAvatar) {
+                if (deliveredIcon != null) {
+                    deliveredIcon.setVisibility(View.GONE);
+                }
+                seenAvatar.setVisibility(View.VISIBLE);
+                seenAvatar.setName(peerSeenName);
+                seenAvatar.setAvatarUrl(peerSeenAvatarUrl);
+                seenAvatar.setOnlineStatus(null);
+                seenAvatar.setContentDescription(root.getContext().getString(R.string.cd_bubble_seen_by));
+            } else if (deliveredIcon != null) {
                 deliveredIcon.setVisibility(View.VISIBLE);
                 deliveredIcon.setImageResource(R.drawable.ic_visibility);
                 deliveredIcon.setImageTintList(ColorStateList.valueOf(

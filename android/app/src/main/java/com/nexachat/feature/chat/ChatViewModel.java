@@ -312,7 +312,9 @@ public final class ChatViewModel extends ViewModel {
         observeRepositoryState();
         initializeConversation();
         String clipId = ShortVideoLinks.postId(savedStateHandle.get(ShortVideoLinks.ARG_SHARE_LINK));
-        restoreComposerDraftIfNeeded(input, ShortVideoLinks.shareUrl(clipId));
+        String clipUrl = ShortVideoLinks.shareUrl(clipId);
+        String sharedText = clipUrl != null ? clipUrl : savedStateHandle.get("shareText");
+        restoreComposerDraftIfNeeded(input, sharedText);
     }
 
     /** True when the initial-history error screen may offer retry. */

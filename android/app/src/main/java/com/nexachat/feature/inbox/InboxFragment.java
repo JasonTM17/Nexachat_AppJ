@@ -166,10 +166,6 @@ public final class InboxFragment extends Fragment {
                 v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.profileFragment));
         profileViewModel.getUiState().observe(getViewLifecycleOwner(), this::renderInboxIdentity);
         ensureSessionIdentity();
-        binding.inboxContactsButton.setOnClickListener(
-                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.contactsFragment));
-        binding.inboxPublicButton.setOnClickListener(
-                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.publicFeedFragment));
         streakViewModel = new ViewModelProvider(this).get(StreakViewModel.class);
         StreakMilestoneSheet.bind(this, streakViewModel);
         streakCheckIn.onAppForeground();

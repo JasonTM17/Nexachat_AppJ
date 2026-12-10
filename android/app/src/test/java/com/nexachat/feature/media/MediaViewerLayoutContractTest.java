@@ -29,7 +29,8 @@ public final class MediaViewerLayoutContractTest {
 
     @Test
     public void fullScreenPhotoUsesZoomContentDescription() throws Exception {
-        Element image = view("layout/fragment_media_viewer.xml", "mediaImage");
+        view("layout/fragment_media_viewer.xml", "mediaPager");
+        Element image = view("layout/item_media_viewer_page.xml", "mediaImage");
         assertEquals("@string/cd_media_photo_zoom",
                 image.getAttributeNS(ANDROID, "contentDescription"));
     }
@@ -37,7 +38,7 @@ public final class MediaViewerLayoutContractTest {
     @Test
     public void loadingAndErrorHostsUseReadableSurfacesBelowToolbar() throws Exception {
         for (String id : new String[] {"mediaLoadingHost", "mediaErrorHost"}) {
-            Element host = view("layout/fragment_media_viewer.xml", id);
+            Element host = view("layout/item_media_viewer_page.xml", id);
             assertEquals("?attr/colorSurface", host.getAttributeNS(ANDROID, "background"));
             assertEquals("?attr/actionBarSize",
                     host.getAttributeNS(ANDROID, "layout_marginTop"));

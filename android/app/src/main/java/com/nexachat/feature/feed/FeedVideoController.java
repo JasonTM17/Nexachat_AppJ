@@ -71,6 +71,9 @@ public final class FeedVideoController {
         void seekTo(long positionMs);
         boolean isPlaying();
         int getPlaybackState();
+        long getCurrentPositionMs();
+        long getDurationMs();
+        void setLooping(boolean looping);
         void release();
     }
 
@@ -92,6 +95,7 @@ public final class FeedVideoController {
     @Nullable private MediaAccessListener mediaAccessListener;
     @Nullable private View tapToPauseSurface;
     private boolean muted;
+    private boolean looping;
     private boolean hasError;
     private long playbackGeneration;
     private boolean renderedFirstFrame;
@@ -110,8 +114,8 @@ public final class FeedVideoController {
     private static PlayerFactory createExoPlayerFactory(
             @NonNull Context appContext, @NonNull OkHttpClient okHttpClient) {
         return listener -> {
-            OkHttpMediaDataSource.Factory dataSourceFactory =
-                    new OkHttpMediaDataSource.Factory(okHttpClient);
+            androidx.media3.datasource.DataSource.Factory dataSourceFactory =
+                    FeedMediaCache.createDataSourceFactory(appContext, okHttpClient);
             AudioAttributes audioAttributes = new AudioAttributes.Builder()
                     .setUsage(C.USAGE_MEDIA)
                     .setContentType(C.AUDIO_CONTENT_TYPE_MOVIE)
@@ -168,6 +172,14 @@ public final class FeedVideoController {
         @Override public void seekTo(long positionMs) { exoPlayer.seekTo(positionMs); }
         @Override public boolean isPlaying() { return exoPlayer.isPlaying(); }
         @Override public int getPlaybackState() { return exoPlayer.getPlaybackState(); }
+        @Override public long getCurrentPositionMs() { return Math.max(0L, exoPlayer.getCurrentPosition()); }
+        @Override public long getDurationMs() {
+            long dur = exoPlayer.getDuration();
+            return dur == C.TIME_UNSET || dur < 0L ? 0L : dur;
+        }
+        @Override public void setLooping(boolean looping) {
+            exoPlayer.setRepeatMode(looping ? Player.REPEAT_MODE_ONE : Player.REPEAT_MODE_OFF);
+        }
         @Override public void release() { exoPlayer.release(); }
     }
 
@@ -258,6 +270,61 @@ public final class FeedVideoController {
         player.clearMediaItems();
     }
 
+    /** Autoplays muted video in the feed if not already playing another holder or errored. */
+    public void autoplayIfNeeded(
+            @NonNull Object holderKey,
+            @NonNull String postId,
+            @NonNull String absoluteUrl,
+            @NonNull PlayerView playerView,
+            @NonNull ImageButton playPause,
+            @NonNull ImageButton mute,
+            @NonNull ProgressBar buffering,
+            @NonNull View errorOverlay) {
+        if (postId.equals(activePostId)) {
+            return;
+        }
+        setMuted(true);
+        startPlayback(holderKey, postId, absoluteUrl, playerView, playPause, mute, buffering, errorOverlay);
+    }
+
+    /** Autoplays an active reel while preserving the user's current mute preference across swipes. */
+    public void autoplayPreservingAudio(
+            @NonNull Object holderKey,
+            @NonNull String postId,
+            @NonNull String absoluteUrl,
+            @NonNull PlayerView playerView,
+            @NonNull ImageButton playPause,
+            @NonNull ImageButton mute,
+            @NonNull ProgressBar buffering,
+            @NonNull View errorOverlay) {
+        if (postId.equals(activePostId)) {
+            return;
+        }
+        startPlayback(holderKey, postId, absoluteUrl, playerView, playPause, mute, buffering, errorOverlay);
+    }
+
+    /** Repeats the active short clip seamlessly via {@link Player#REPEAT_MODE_ONE}. */
+    public void setLooping(boolean enabled) {
+        this.looping = enabled;
+        if (player != null) {
+            player.setLooping(enabled);
+        }
+    }
+
+    public long getCurrentPositionMs() {
+        return player == null ? 0L : player.getCurrentPositionMs();
+    }
+
+    public long getDurationMs() {
+        return player == null ? 0L : player.getDurationMs();
+    }
+
+    public void seekToPositionMs(long positionMs) {
+        if (player != null) {
+            player.seekTo(Math.max(0L, positionMs));
+        }
+    }
+
     public void pause() {
         if (player != null) {
             player.pause();
@@ -325,6 +392,7 @@ public final class FeedVideoController {
         hasError = false;
         activeSlot = new ActiveSlot(holderKey, playerView, playPause, mute, buffering, errorOverlay);
         playerView.setPlayer(exo.asMedia3Player());
+        exo.setLooping(looping);
         exo.setMuted(muted);
         exo.setMediaUrl(absoluteUrl, mediaId);
         exo.setPlayWhenReady(true);
