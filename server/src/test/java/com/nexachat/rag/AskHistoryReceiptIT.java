@@ -270,8 +270,19 @@ class AskHistoryReceiptIT extends FeatureItSupport {
         JsonNode result = json(validate(actor, targetConversation, receipts)
                 .andExpect(status().isOk())
                 .andExpect(header().string(HttpHeaders.CACHE_CONTROL, containsString("no-store"))));
-        assertThat(result.size()).isEqualTo(1);
+        assertThat(result.size()).isEqualTo(2);
         assertThat(result.get("valid")).isEqualTo(objectMapper.valueToTree(expected));
+        JsonNode reasons = result.get("reasons");
+        assertThat(reasons.isArray()).isTrue();
+        assertThat(reasons.size()).isEqualTo(expected.size());
+        for (int i = 0; i < expected.size(); i++) {
+            String reason = reasons.get(i).asText();
+            if (expected.get(i)) {
+                assertThat(reason).isEqualTo("VALID");
+            } else {
+                assertThat(reason).isIn("STALE", "REVOKED");
+            }
+        }
     }
 
     private JsonNode providerPrompt(int index) throws IOException {
