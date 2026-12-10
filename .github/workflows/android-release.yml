@@ -166,7 +166,10 @@ jobs:
           path = sys.argv[1]
           with open(path, encoding='utf-8') as handle:
               doc = json.load(handle)
-          if not isinstance(doc, dict) or not doc.get('project_id'):
+          project_id = (doc.get('project_info') or {}).get('project_id') if isinstance(doc, dict) else None
+          if not project_id and isinstance(doc, dict):
+              project_id = doc.get('project_id')
+          if not isinstance(doc, dict) or not project_id:
               print('::error::google-services.json is missing the project_id field.')
               sys.exit(1)
           packages = [
