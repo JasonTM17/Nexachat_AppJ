@@ -261,9 +261,10 @@ class LocalStorageServiceTest {
         Files.createDirectories(file.getParent());
         Files.write(file, new byte[] {1, 2, 3});
 
-        assertThat(newService().deleteIfExists(key)).isTrue();
+        newService().deleteIfExists(key);
         assertThat(file).doesNotExist();
-        assertThat(newService().deleteIfExists(key)).isFalse();
+        newService().deleteIfExists(key);
+        assertThat(file).doesNotExist();
     }
 
     @Test

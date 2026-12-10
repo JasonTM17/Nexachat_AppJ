@@ -57,19 +57,21 @@ class FeedControllerTest {
         byte[] bytes = "0123456789".getBytes(StandardCharsets.US_ASCII);
         FeedStore.ImageRow row = new FeedStore.ImageRow(
                 videoId, viewerId, "feed/v.mp4", "video/mp4", bytes.length, null, null, null);
-        when(imageService.openVideo(viewerId, videoId)).thenReturn(new FeedImageService.ImageContent(
+        when(imageService.loadVideoMetadata(viewerId, videoId)).thenReturn(row);
+        when(imageService.openAuthorized(row)).thenReturn(new FeedImageService.ImageContent(
                 row, new StorageService.StreamHandle(new ByteArrayInputStream(bytes), bytes.length)));
 
-        ResponseEntity<Resource> response = controller.video(new JwtPrincipal(viewerId), videoId, null);
+        ResponseEntity<Resource> response = controller.video(new JwtPrincipal(viewerId), videoId, null, null);
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         MockHttpServletResponse drained = drain(response);
         assertThat(drained.getHeader("Accept-Ranges")).isEqualTo("bytes");
         assertThat(drained.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
-        assertThat(drained.getHeader("Cache-Control")).contains("no-store");
+        assertThat(drained.getHeader("Cache-Control")).contains("max-age=86400");
+        assertThat(drained.getHeader("ETag")).isEqualTo("\"" + videoId + "\"");
         assertThat(drained.getContentLength()).isEqualTo(bytes.length);
         assertThat(drained.getContentAsByteArray()).containsExactly(bytes);
-        verify(imageService, never()).openVideoRange(any(), any(), anyString());
+        verify(imageService, never()).openAuthorizedVideoRange(any(), anyString());
     }
 
     @Test
@@ -78,14 +80,15 @@ class FeedControllerTest {
         byte[] slice = "2345".getBytes(StandardCharsets.US_ASCII);
         FeedStore.ImageRow row = new FeedStore.ImageRow(
                 videoId, viewerId, "feed/v.mp4", "video/mp4", 10L, null, null, null);
-        when(imageService.openVideoRange(viewerId, videoId, "bytes=2-5"))
+        when(imageService.loadVideoMetadata(viewerId, videoId)).thenReturn(row);
+        when(imageService.openAuthorizedVideoRange(row, "bytes=2-5"))
                 .thenReturn(new FeedImageService.VideoRangeContent(
                         row,
                         new StorageService.StreamHandle(new ByteArrayInputStream(slice), 10L),
                         2L, 5L, 4L, 10L));
 
         ResponseEntity<Resource> response = controller.video(
-                new JwtPrincipal(viewerId), videoId, "bytes=2-5");
+                new JwtPrincipal(viewerId), videoId, "bytes=2-5", null);
 
         assertThat(response.getStatusCode().value()).isEqualTo(206);
         MockHttpServletResponse drained = drain(response);
@@ -95,21 +98,24 @@ class FeedControllerTest {
         assertThat(drained.getHeader("Cache-Control")).contains("no-store");
         assertThat(drained.getContentLength()).isEqualTo(4);
         assertThat(drained.getContentAsByteArray()).containsExactly(slice);
-        verify(imageService, never()).openVideo(any(), any());
+        verify(imageService, never()).openAuthorized(any());
     }
 
     @Test
     void videoWithInvalidRangePropagates416() {
         UUID videoId = UUID.randomUUID();
-        when(imageService.openVideoRange(viewerId, videoId, "bytes=99-100"))
+        FeedStore.ImageRow row = new FeedStore.ImageRow(
+                videoId, viewerId, "feed/v.mp4", "video/mp4", 10L, null, null, null);
+        when(imageService.loadVideoMetadata(viewerId, videoId)).thenReturn(row);
+        when(imageService.openAuthorizedVideoRange(row, "bytes=99-100"))
                 .thenThrow(new RangeNotSatisfiableException(10L, "Requested range not satisfiable"));
 
         RangeNotSatisfiableException ex = catchThrowableOfType(RangeNotSatisfiableException.class,
-                () -> controller.video(new JwtPrincipal(viewerId), videoId, "bytes=99-100"));
+                () -> controller.video(new JwtPrincipal(viewerId), videoId, "bytes=99-100", null));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.RANGE_NOT_SATISFIABLE);
         assertThat(ex.getSizeBytes()).isEqualTo(10L);
-        verify(imageService, never()).openVideo(any(), any());
+        verify(imageService, never()).openAuthorized(any());
     }
 
     @Test
@@ -141,10 +147,11 @@ class FeedControllerTest {
         byte[] bytes = new byte[] {(byte) 0x89, 0x50, 0x4E, 0x47, 0x0D, 0x0A, 0x1A, 0x0A};
         FeedStore.ImageRow row = new FeedStore.ImageRow(
                 imageId, viewerId, "feed/i.png", "image/png", bytes.length, 16, 16, null);
-        when(imageService.open(viewerId, imageId)).thenReturn(new FeedImageService.ImageContent(
+        when(imageService.loadImageMetadata(viewerId, imageId)).thenReturn(row);
+        when(imageService.openAuthorized(row)).thenReturn(new FeedImageService.ImageContent(
                 row, new StorageService.StreamHandle(new ByteArrayInputStream(bytes), bytes.length)));
 
-        ResponseEntity<Resource> response = controller.image(new JwtPrincipal(viewerId), imageId);
+        ResponseEntity<Resource> response = controller.image(new JwtPrincipal(viewerId), imageId, null);
 
         assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getBody()).isInstanceOf(SizedInputStreamResource.class);
@@ -154,4 +161,38 @@ class FeedControllerTest {
         assertThat(drained.getContentLength()).isEqualTo(bytes.length);
         assertThat(drained.getContentAsByteArray()).containsExactly(bytes);
     }
+
+    @Test
+    void imageAndVideoIfNoneMatchReturn304WithoutOpeningStorageStreams() {
+        UUID imageId = UUID.randomUUID();
+        FeedStore.ImageRow imageRow = new FeedStore.ImageRow(
+                imageId, viewerId, "feed/i.png", "image/png", 8L, 16, 16, null);
+        when(imageService.loadImageMetadata(viewerId, imageId)).thenReturn(imageRow);
+        String imageEtag = "\"" + imageId + "\"";
+
+        ResponseEntity<Resource> imageResponse = controller.image(
+                new JwtPrincipal(viewerId), imageId, imageEtag);
+
+        assertThat(imageResponse.getStatusCode().value()).isEqualTo(304);
+        assertThat(imageResponse.getHeaders().getETag()).isEqualTo(imageEtag);
+        assertThat(imageResponse.getHeaders().getCacheControl()).contains("max-age=86400");
+        assertThat(imageResponse.getBody()).isNull();
+
+        UUID videoId = UUID.randomUUID();
+        FeedStore.ImageRow videoRow = new FeedStore.ImageRow(
+                videoId, viewerId, "feed/v.mp4", "video/mp4", 10L, null, null, null);
+        when(imageService.loadVideoMetadata(viewerId, videoId)).thenReturn(videoRow);
+        String videoEtag = "\"" + videoId + "\"";
+
+        ResponseEntity<Resource> videoResponse = controller.video(
+                new JwtPrincipal(viewerId), videoId, null, videoEtag);
+
+        assertThat(videoResponse.getStatusCode().value()).isEqualTo(304);
+        assertThat(videoResponse.getHeaders().getETag()).isEqualTo(videoEtag);
+        assertThat(videoResponse.getHeaders().getCacheControl()).contains("max-age=86400");
+        assertThat(videoResponse.getBody()).isNull();
+        verify(imageService, never()).openAuthorized(any());
+        verify(imageService, never()).openAuthorizedVideoRange(any(), anyString());
+    }
+
 }

@@ -77,8 +77,8 @@ class S3StorageServiceIT {
                 .extracting(StorageService.StoredFileInfo::storageKey)
                 .containsExactly(stored.storageKey());
 
-        assertThat(storage.deleteIfExists(stored.storageKey())).isTrue();
-        assertThat(storage.deleteIfExists(stored.storageKey())).isFalse();
+        storage.deleteIfExists(stored.storageKey());
+        storage.deleteIfExists(stored.storageKey());
         assertThat(storage.exists(stored.storageKey())).isFalse();
     }
 

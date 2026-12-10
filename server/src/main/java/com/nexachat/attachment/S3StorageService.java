@@ -228,27 +228,13 @@ public class S3StorageService implements StorageService {
     }
 
     @Override
-    public boolean deleteIfExists(String storageKey) {
+    public void deleteIfExists(String storageKey) {
         String key = requireSafeKey(storageKey);
-        try {
-            s3Client.headObject(HeadObjectRequest.builder()
-                    .bucket(properties.bucket())
-                    .key(key)
-                    .build());
-        } catch (S3Exception failure) {
-            if (isNotFound(failure)) {
-                return false;
-            }
-            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to delete stored file");
-        } catch (SdkException failure) {
-            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to delete stored file");
-        }
         try {
             s3Client.deleteObject(DeleteObjectRequest.builder()
                     .bucket(properties.bucket())
                     .key(key)
                     .build());
-            return true;
         } catch (SdkException failure) {
             throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to delete stored file");
         }

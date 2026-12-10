@@ -189,13 +189,21 @@ public class FeedController {
 
     @GetMapping("/images/{imageId}")
     public ResponseEntity<Resource> image(@AuthenticationPrincipal JwtPrincipal principal,
-                                          @PathVariable UUID imageId) {
-        FeedImageService.ImageContent content = imageService.open(requireUserId(principal), imageId);
+                                          @PathVariable UUID imageId,
+                                          @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
+        UUID viewerId = requireUserId(principal);
+        FeedStore.ImageRow metadata = imageService.loadImageMetadata(viewerId, imageId);
+        String etag = MediaResponseHelper.strongEtag(metadata.id(), null);
+        if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
+            return mediaNotModified(etag);
+        }
+        FeedImageService.ImageContent content = imageService.openAuthorized(metadata);
         return MediaResponseHelper.respondSafely(content, c -> ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(c.image().mimeType()))
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
-                .cacheControl(CacheControl.maxAge(Duration.ofHours(1)).cachePrivate())
+                .eTag(etag)
+                .cacheControl(mediaCacheControl())
                 .contentLength(c.content().sizeBytes())
                 .body(new SizedInputStreamResource(
                         c.content().content(), c.content().sizeBytes())));
@@ -215,30 +223,49 @@ public class FeedController {
     public ResponseEntity<Resource> video(
             @AuthenticationPrincipal JwtPrincipal principal,
             @PathVariable UUID videoId,
-            @RequestHeader(name = HttpHeaders.RANGE, required = false) String rangeHeader) {
+            @RequestHeader(name = HttpHeaders.RANGE, required = false) String rangeHeader,
+            @RequestHeader(value = HttpHeaders.IF_NONE_MATCH, required = false) String ifNoneMatch) {
         UUID viewerId = requireUserId(principal);
+        FeedStore.ImageRow metadata = imageService.loadVideoMetadata(viewerId, videoId);
+        String etag = MediaResponseHelper.strongEtag(metadata.id(), null);
         if (rangeHeader != null && !rangeHeader.isBlank()) {
             FeedImageService.VideoRangeContent slice =
-                    imageService.openVideoRange(viewerId, videoId, rangeHeader);
+                    imageService.openAuthorizedVideoRange(metadata, rangeHeader);
             return MediaResponseHelper.respondSafely(slice, s -> ResponseEntity.status(HttpStatus.PARTIAL_CONTENT)
                     .contentType(MediaType.parseMediaType(s.image().mimeType()))
                     .header("X-Content-Type-Options", "nosniff")
                     .header(HttpHeaders.ACCEPT_RANGES, ByteRanges.BYTES_UNIT)
                     .header(HttpHeaders.CONTENT_RANGE,
                             "bytes " + s.start() + "-" + s.end() + "/" + s.totalSize())
+                    .eTag(etag)
                     .cacheControl(CacheControl.noStore().cachePrivate())
                     .contentLength(s.count())
                     .body(new SizedInputStreamResource(s.content().content(), s.count())));
         }
-        FeedImageService.ImageContent content = imageService.openVideo(viewerId, videoId);
+        if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
+            return mediaNotModified(etag);
+        }
+        FeedImageService.ImageContent content = imageService.openAuthorized(metadata);
         return MediaResponseHelper.respondSafely(content, c -> ResponseEntity.ok()
                 .contentType(MediaType.parseMediaType(c.image().mimeType()))
                 .header("X-Content-Type-Options", "nosniff")
                 .header(HttpHeaders.ACCEPT_RANGES, ByteRanges.BYTES_UNIT)
-                .cacheControl(CacheControl.noStore().cachePrivate())
+                .eTag(etag)
+                .cacheControl(mediaCacheControl())
                 .contentLength(c.content().sizeBytes())
                 .body(new SizedInputStreamResource(
                         c.content().content(), c.content().sizeBytes())));
+    }
+
+    private static CacheControl mediaCacheControl() {
+        return CacheControl.maxAge(Duration.ofDays(1)).cachePrivate().immutable();
+    }
+
+    private static ResponseEntity<Resource> mediaNotModified(String etag) {
+        return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
+                .eTag(etag)
+                .cacheControl(mediaCacheControl())
+                .body(null);
     }
 
     /**

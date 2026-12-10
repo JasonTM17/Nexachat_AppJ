@@ -184,7 +184,8 @@ class RetentionAttachmentCleaner {
         }
         // The row delete commits only after the object delete succeeds; a lost
         // guard race must never find the object already gone.
-        return storageService.deleteIfExists(lockedKeys.get(0));
+        storageService.deleteIfExists(lockedKeys.get(0));
+        return true;
     }
 
     private record FileRow(UUID id, String storageKey) {

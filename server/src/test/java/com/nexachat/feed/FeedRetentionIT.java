@@ -299,13 +299,12 @@ class FeedRetentionIT extends FeatureItSupport {
         jdbcTemplate.update(
                 "UPDATE public_images SET created_at = now() - interval '25 hours' WHERE id = ?",
                 UUID.fromString(imageId));
-        assertThat(storageService.deleteIfExists(storageKey)).isTrue();
+        storageService.deleteIfExists(storageKey);
 
         RetentionJobRunner.JobRunResult result = runFeedRetention();
 
         assertThat(result.errors()).isZero();
-        // The object was already absent, so nothing was actually removed.
-        assertThat(result.filesDeleted()).isZero();
+        assertThat(result.filesDeleted()).isEqualTo(1);
         assertThat(countRows("SELECT count(*) FROM public_images WHERE id = ?",
                 UUID.fromString(imageId))).isZero();
     }

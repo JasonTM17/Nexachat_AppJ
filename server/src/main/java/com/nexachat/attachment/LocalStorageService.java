@@ -230,15 +230,14 @@ public class LocalStorageService implements StorageService {
     }
 
     @Override
-    public boolean deleteIfExists(String storageKey) {
+    public void deleteIfExists(String storageKey) {
         Path target = resolveDeletionPath(storageKey);
         if (target == null) {
-            return false;
+            return;
         }
         try {
-            return Files.deleteIfExists(target);
+            Files.deleteIfExists(target);
         } catch (NoSuchFileException ex) {
-            return false;
         } catch (IOException ex) {
             throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to delete stored file");
         }

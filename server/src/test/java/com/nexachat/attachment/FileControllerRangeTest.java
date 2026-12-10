@@ -32,11 +32,12 @@ class FileControllerRangeTest {
         StorageService storage = mock(StorageService.class);
         AttachmentService attachmentService = mock(AttachmentService.class);
         MessageAttachmentRepository repo = mock(MessageAttachmentRepository.class);
-        FileController controller = new FileController(storage, attachmentService, repo);
+        FileController controller = new FileController(storage, attachmentService);
 
         MessageAttachment meta = MessageAttachment.upload(
                 null, "attachments/clip.mp4", "clip.mp4", "video/mp4", 100L, null, null, null, null);
-        when(repo.findByStorageKey("attachments/clip.mp4")).thenReturn(Optional.of(meta));
+        when(attachmentService.assertStorageKeyReadable("attachments/clip.mp4", userId))
+                .thenReturn(Optional.of(meta));
         when(storage.openRange("attachments/clip.mp4", 10L, 10L))
                 .thenReturn(new StorageService.StreamHandle(new ByteArrayInputStream(new byte[10]), 100L));
 
@@ -60,7 +61,7 @@ class FileControllerRangeTest {
         StorageService storage = mock(StorageService.class);
         AttachmentService attachmentService = mock(AttachmentService.class);
         MessageAttachmentRepository repo = mock(MessageAttachmentRepository.class);
-        FileController fileController = new FileController(storage, attachmentService, repo);
+        FileController fileController = new FileController(storage, attachmentService);
 
         when(storage.open("avatars/me.webp"))
                 .thenReturn(new StorageService.StreamHandle(new ByteArrayInputStream(new byte[] { 1, 2 }), 2L));
@@ -84,4 +85,31 @@ class FileControllerRangeTest {
         assertThat(cachedResp.getStatusCode().value()).isEqualTo(304);
         verify(attachmentService, never()).loadContent(attId, userId);
     }
+
+    @Test
+    void authorizedAttachmentRowIsReusedWithoutASecondStorageKeyLookup() {
+        UUID userId = UUID.randomUUID();
+        StorageService storage = mock(StorageService.class);
+        AttachmentService attachmentService = mock(AttachmentService.class);
+        MessageAttachmentRepository repo = mock(MessageAttachmentRepository.class);
+        FileController controller = new FileController(storage, attachmentService);
+
+        MessageAttachment meta = MessageAttachment.upload(
+                null, "attachments/clip.mp4", "clip.mp4", "video/mp4", 100L, null, null, null, null);
+        when(attachmentService.assertStorageKeyReadable("attachments/clip.mp4", userId))
+                .thenReturn(Optional.of(meta));
+        when(storage.openRange("attachments/clip.mp4", 10L, 10L))
+                .thenReturn(new StorageService.StreamHandle(new ByteArrayInputStream(new byte[10]), 100L));
+
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE, "/api/v1/files/attachments/clip.mp4");
+        req.addHeader("Range", "bytes=10-19");
+
+        ResponseEntity<?> response = controller.serve(req, new JwtPrincipal(userId));
+
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
+        verify(repo, never()).findByStorageKey(anyString());
+        verify(storage).openRange("attachments/clip.mp4", 10L, 10L);
+    }
+
 }

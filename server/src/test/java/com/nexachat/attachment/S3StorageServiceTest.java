@@ -78,34 +78,19 @@ class S3StorageServiceTest {
     }
 
     @Test
-    void deleteIfExistsPurgesAnExistingObject() {
+    void deleteIfExistsUsesOneIdempotentDeleteWithoutAHeadObjectProbe() {
         S3Client client = mock(S3Client.class);
-        when(client.headObject(any(HeadObjectRequest.class)))
-                .thenReturn(HeadObjectResponse.builder().contentLength(4L).build());
         when(client.deleteObject(any(DeleteObjectRequest.class)))
                 .thenReturn(DeleteObjectResponse.builder().build());
 
-        boolean deleted = new S3StorageService(client, PROPERTIES)
-                .deleteIfExists("avatars/removed.png");
+        new S3StorageService(client, PROPERTIES).deleteIfExists("avatars/removed.png");
+        new S3StorageService(client, PROPERTIES).deleteIfExists("avatars/removed.png");
 
-        assertThat(deleted).isTrue();
         ArgumentCaptor<DeleteObjectRequest> request = ArgumentCaptor.forClass(DeleteObjectRequest.class);
-        verify(client).deleteObject(request.capture());
+        verify(client, times(2)).deleteObject(request.capture());
         assertThat(request.getValue().bucket()).isEqualTo(BUCKET);
         assertThat(request.getValue().key()).isEqualTo("avatars/removed.png");
-    }
-
-    @Test
-    void deleteIfExistsDoesNotIssueDeleteForAnAbsentObject() {
-        S3Client client = mock(S3Client.class);
-        when(client.headObject(any(HeadObjectRequest.class))).thenThrow(
-                S3Exception.builder().statusCode(404).build());
-
-        boolean deleted = new S3StorageService(client, PROPERTIES)
-                .deleteIfExists("avatars/already-removed.png");
-
-        assertThat(deleted).isFalse();
-        verify(client, never()).deleteObject(any(DeleteObjectRequest.class));
+        verify(client, never()).headObject(any(HeadObjectRequest.class));
     }
 
     // ------------------------------------------------- bounded range reads

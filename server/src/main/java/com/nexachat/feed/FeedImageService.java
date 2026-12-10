@@ -353,7 +353,11 @@ public class FeedImageService {
      *                      not readable by the caller, or not a still image
      */
     public ImageContent open(UUID viewerId, UUID imageId) {
-        return openAsset(viewerId, imageId, false);
+        return openAuthorized(loadImageMetadata(viewerId, imageId));
+    }
+
+    FeedStore.ImageRow loadImageMetadata(UUID viewerId, UUID imageId) {
+        return requireReadableAssetInReadOnlyTx(viewerId, imageId, false);
     }
 
     /**
@@ -363,7 +367,11 @@ public class FeedImageService {
      *                      not readable by the caller, or not an MP4 video
      */
     public ImageContent openVideo(UUID viewerId, UUID videoId) {
-        return openAsset(viewerId, videoId, true);
+        return openAuthorized(loadVideoMetadata(viewerId, videoId));
+    }
+
+    FeedStore.ImageRow loadVideoMetadata(UUID viewerId, UUID videoId) {
+        return requireReadableAssetInReadOnlyTx(viewerId, videoId, true);
     }
 
     /**
@@ -375,7 +383,10 @@ public class FeedImageService {
      *                      malformed or unsatisfiable
      */
     public VideoRangeContent openVideoRange(UUID viewerId, UUID videoId, String rangeHeader) {
-        FeedStore.ImageRow image = requireReadableAssetInReadOnlyTx(viewerId, videoId, true);
+        return openAuthorizedVideoRange(loadVideoMetadata(viewerId, videoId), rangeHeader);
+    }
+
+    VideoRangeContent openAuthorizedVideoRange(FeedStore.ImageRow image, String rangeHeader) {
         long size = image.sizeBytes();
         ByteRanges.ByteRange range = ByteRanges.parse(rangeHeader, size);
         long count = range.count();
@@ -405,8 +416,7 @@ public class FeedImageService {
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.FILE_NOT_FOUND));
     }
 
-    private ImageContent openAsset(UUID viewerId, UUID imageId, boolean video) {
-        FeedStore.ImageRow image = requireReadableAssetInReadOnlyTx(viewerId, imageId, video);
+    ImageContent openAuthorized(FeedStore.ImageRow image) {
         return new ImageContent(image, storageService.open(image.storageKey()));
     }
 

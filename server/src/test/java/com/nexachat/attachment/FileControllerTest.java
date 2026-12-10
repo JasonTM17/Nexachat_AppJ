@@ -76,7 +76,9 @@ class FileControllerTest {
 
     @BeforeEach
     void setUp() {
-        fileController = new FileController(storageService, attachmentService, attachmentRepository);
+        fileController = new FileController(storageService, attachmentService);
+        org.mockito.Mockito.lenient().when(attachmentService.assertStorageKeyReadable(anyString(), any()))
+                .thenAnswer(invocation -> attachmentRepository.findByStorageKey((String) invocation.getArgument(0)));
     }
 
     private static MockHttpServletRequest mappedTo(String pathWithinMapping) {

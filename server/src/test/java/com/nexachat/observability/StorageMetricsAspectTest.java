@@ -62,7 +62,7 @@ class StorageMetricsAspectTest {
         assertThat(streamDurationCount(StorageMetricsAspect.OPEN, "COMPLETE")).isEqualTo(1);
         assertThat(streamBytes(StorageMetricsAspect.OPEN, "COMPLETE")).isEqualTo(PNG.length);
 
-        assertThat(storage.deleteIfExists(stored.storageKey())).isTrue();
+        storage.deleteIfExists(stored.storageKey());
         assertThat(operationCount(StorageMetricsAspect.DELETE, "SUCCESS")).isEqualTo(1);
     }
 
@@ -85,7 +85,7 @@ class StorageMetricsAspectTest {
         try (StorageService.StreamHandle handle = storage.open(stored.storageKey())) {
             handle.content().readAllBytes();
         }
-        assertThat(storage.deleteIfExists(stored.storageKey())).isTrue();
+        storage.deleteIfExists(stored.storageKey());
 
         assertThat(operationCount(StorageMetricsAspect.OPEN, "FAILURE")).isEqualTo(1);
         assertThat(operationCount(StorageMetricsAspect.OPEN, "SUCCESS")).isEqualTo(1);

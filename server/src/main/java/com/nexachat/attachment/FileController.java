@@ -6,7 +6,6 @@ import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.feed.FeedImageAccess;
 import com.nexachat.message.MessageAttachment;
-import com.nexachat.message.MessageAttachmentRepository;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.core.io.Resource;
@@ -20,7 +19,6 @@ import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.RestController;
 import org.springframework.web.servlet.HandlerMapping;
 
-import java.util.Optional;
 import java.util.concurrent.TimeUnit;
 
 /**
@@ -87,25 +85,12 @@ public class FileController {
 
     private final StorageService storageService;
     private final AttachmentService attachmentService;
-    private final MessageAttachmentRepository attachmentRepository;
     private FeedImageAccess feedImageAccess;
 
     @Autowired
-    public FileController(StorageService storageService, AttachmentService attachmentService,
-                          MessageAttachmentRepository attachmentRepository) {
+    public FileController(StorageService storageService, AttachmentService attachmentService) {
         this.storageService = storageService;
         this.attachmentService = attachmentService;
-        this.attachmentRepository = attachmentRepository;
-    }
-
-    /**
-     * Legacy two-argument constructor kept for existing tests that exercise
-     * the controller without attachment metadata; it never receives a
-     * repository, so whole-object GETs fall back to filename-extension MIME
-     * resolution. Production wiring uses the three-argument constructor.
-     */
-    public FileController(StorageService storageService, AttachmentService attachmentService) {
-        this(storageService, attachmentService, null);
     }
 
     /**
@@ -125,18 +110,14 @@ public class FileController {
         }
         String storageKey = extractKey(request);
         // Member-check fires only for keys bound to a message attachment row.
-        // The production service returns the row it already loaded so serving does not
-        // pay a second identical findByStorageKey lookup. A plain Mockito mock returns
-        // null for this newly widened Optional contract in legacy controller tests; the
-        // repository fallback keeps that test seam without affecting production wiring.
-        Optional<MessageAttachment> authorized =
-                attachmentService.assertStorageKeyReadable(storageKey, principal.userId());
+        MessageAttachment attachment = attachmentService
+                .assertStorageKeyReadable(storageKey, principal.userId())
+                .orElse(null);
         // Feed images carry their own rule; other keys are unaffected.
         if (feedImageAccess != null) {
             feedImageAccess.assertStorageKeyReadable(storageKey, principal.userId());
         }
 
-        MessageAttachment attachment = authorized != null ? authorized.orElse(null) : findAttachment(storageKey);
         String rangeHeader = request.getHeader(HttpHeaders.RANGE);
         if (rangeHeader != null && !rangeHeader.isBlank()) {
             return serveRange(storageKey, attachment, rangeHeader);
@@ -192,13 +173,6 @@ public class FileController {
                 .build();
     }
 
-    /** Attachment metadata for the key, or {@code null} when there is no row. */
-    private MessageAttachment findAttachment(String storageKey) {
-        if (attachmentRepository == null) {
-            return null;
-        }
-        return attachmentRepository.findByStorageKey(storageKey).orElse(null);
-    }
 
     /**
      * Strong entity tag from the immutable attachment identity. Stored bytes

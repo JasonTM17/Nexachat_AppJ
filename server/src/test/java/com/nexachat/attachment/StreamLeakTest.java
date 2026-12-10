@@ -28,14 +28,15 @@ class StreamLeakTest {
         StorageService storage = mock(StorageService.class);
         AttachmentService attachmentService = mock(AttachmentService.class);
         MessageAttachmentRepository repo = mock(MessageAttachmentRepository.class);
-        FileController fileController = new FileController(storage, attachmentService, repo);
+        FileController fileController = new FileController(storage, attachmentService);
 
         // 1. FileController.serveRange invalid DB mimeType throws InvalidMediaTypeException -> must close handle.
         AtomicBoolean rangeClosed = new AtomicBoolean(false);
         MessageAttachment badRangeMeta = mock(MessageAttachment.class);
         when(badRangeMeta.getSizeBytes()).thenReturn(10L);
         when(badRangeMeta.getMimeType()).thenReturn("not/a/valid/mime/type");
-        when(repo.findByStorageKey("attachments/bad.mp4")).thenReturn(Optional.of(badRangeMeta));
+        when(attachmentService.assertStorageKeyReadable("attachments/bad.mp4", userId))
+                .thenReturn(Optional.of(badRangeMeta));
         when(storage.openRange("attachments/bad.mp4", 0L, 4L)).thenReturn(
                 new StorageService.StreamHandle(trackingStream(rangeClosed), 10L));
 

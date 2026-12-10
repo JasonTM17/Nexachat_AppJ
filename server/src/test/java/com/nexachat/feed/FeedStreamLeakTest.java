@@ -27,19 +27,23 @@ class FeedStreamLeakTest {
 
         UUID imageId = UUID.randomUUID();
         AtomicBoolean feedImgClosed = new AtomicBoolean(false);
-        when(imageService.open(userId, imageId)).thenReturn(new FeedImageService.ImageContent(
-                new FeedStore.ImageRow(imageId, userId, "feed/i.png", "invalid//mime", 4L, null, null, null),
-                new StorageService.StreamHandle(trackingStream(feedImgClosed), 4L)));
-        assertThatThrownBy(() -> feedController.image(new JwtPrincipal(userId), imageId))
+        FeedStore.ImageRow imageRow = new FeedStore.ImageRow(
+                imageId, userId, "feed/i.png", "invalid//mime", 4L, null, null, null);
+        when(imageService.loadImageMetadata(userId, imageId)).thenReturn(imageRow);
+        when(imageService.openAuthorized(imageRow)).thenReturn(new FeedImageService.ImageContent(
+                imageRow, new StorageService.StreamHandle(trackingStream(feedImgClosed), 4L)));
+        assertThatThrownBy(() -> feedController.image(new JwtPrincipal(userId), imageId, null))
                 .isInstanceOf(RuntimeException.class);
         assertThat(feedImgClosed.get()).isTrue();
 
         UUID videoId = UUID.randomUUID();
         AtomicBoolean feedVidClosed = new AtomicBoolean(false);
-        when(imageService.openVideo(userId, videoId)).thenReturn(new FeedImageService.ImageContent(
-                new FeedStore.ImageRow(videoId, userId, "feed/v.mp4", "invalid//mime", 4L, null, null, null),
-                new StorageService.StreamHandle(trackingStream(feedVidClosed), 4L)));
-        assertThatThrownBy(() -> feedController.video(new JwtPrincipal(userId), videoId, null))
+        FeedStore.ImageRow videoRow = new FeedStore.ImageRow(
+                videoId, userId, "feed/v.mp4", "invalid//mime", 4L, null, null, null);
+        when(imageService.loadVideoMetadata(userId, videoId)).thenReturn(videoRow);
+        when(imageService.openAuthorized(videoRow)).thenReturn(new FeedImageService.ImageContent(
+                videoRow, new StorageService.StreamHandle(trackingStream(feedVidClosed), 4L)));
+        assertThatThrownBy(() -> feedController.video(new JwtPrincipal(userId), videoId, null, null))
                 .isInstanceOf(RuntimeException.class);
         assertThat(feedVidClosed.get()).isTrue();
     }

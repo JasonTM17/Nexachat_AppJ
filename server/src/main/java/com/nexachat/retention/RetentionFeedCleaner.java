@@ -297,27 +297,21 @@ class RetentionFeedCleaner {
         if (keys.isEmpty()) {
             return new int[] {0, 0, 0};
         }
-        Boolean removed = deleteObject(keys.get(0));
-        if (removed == null) {
+        if (!deleteObject(keys.get(0))) {
             return new int[] {0, 0, 1};
         }
         int deleted = jdbcTemplate.update(DELETE_IMAGE_IF_UNREFERENCED, imageId);
-        return new int[] {deleted, Boolean.TRUE.equals(removed) ? 1 : 0, 0};
+        return new int[] {deleted, deleted, 0};
     }
 
-    /**
-     * Deletes the stored object and reports what happened: {@code true} when
-     * an object was actually removed, {@code false} when it was already
-     * absent (a retry can then finish the row), and {@code null} on failure
-     * (the row must stay so the next run retries).
-     */
-    private Boolean deleteObject(String storageKey) {
+    private boolean deleteObject(String storageKey) {
         try {
-            return storageService.deleteIfExists(storageKey);
+            storageService.deleteIfExists(storageKey);
+            return true;
         } catch (RuntimeException failure) {
             log.warn("Retention feed cleanup could not delete one object ({})",
                     failure.getClass().getSimpleName());
-            return null;
+            return false;
         }
     }
 

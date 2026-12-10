@@ -161,10 +161,8 @@ public interface StorageService {
      * file was removed but its attachment row was not committed.</p>
      *
      * @param storageKey server-generated key returned by {@link #store}
-     * @return {@code true} when a file was removed, or {@code false} when it
-     *         was already absent
      */
-    boolean deleteIfExists(String storageKey);
+    void deleteIfExists(String storageKey);
 
     /**
      * Lists the stored files directly inside {@code subdir}.
