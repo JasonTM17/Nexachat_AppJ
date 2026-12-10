@@ -14,6 +14,7 @@ import android.os.Looper;
 import android.view.Gravity;
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewParent;
 import android.widget.FrameLayout;
 import android.widget.LinearLayout;
 import android.widget.ScrollView;
@@ -381,12 +382,29 @@ public final class ShortVideoFragment extends Fragment {
         row.addView(binding.clipChrome, new LinearLayout.LayoutParams(
                 0, ViewGroup.LayoutParams.WRAP_CONTENT, 1f));
 
+        // Stack engagement buttons above Share/Original in one vertical rail so compact viewports never overlap.
+        LinearLayout rightColumn = new LinearLayout(requireContext());
+        rightColumn.setOrientation(LinearLayout.VERTICAL);
+        rightColumn.setGravity(Gravity.CENTER_HORIZONTAL);
+        LinearLayout.LayoutParams railColumn = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        railColumn.setMarginEnd(edge);
+        railColumn.bottomMargin = gap;
+        row.addView(rightColumn, railColumn);
+
+        ViewParent railParent = binding.clipRightRail.getParent();
+        if (railParent instanceof ViewGroup parentGroup) {
+            parentGroup.removeView(binding.clipRightRail);
+        }
+        LinearLayout.LayoutParams engagementLp = new LinearLayout.LayoutParams(
+                ViewGroup.LayoutParams.WRAP_CONTENT, ViewGroup.LayoutParams.WRAP_CONTENT);
+        engagementLp.bottomMargin = gap;
+        rightColumn.addView(binding.clipRightRail, engagementLp);
+
         binding.clipActions.setOrientation(LinearLayout.VERTICAL);
-        LinearLayout.LayoutParams rail = new LinearLayout.LayoutParams(
+        LinearLayout.LayoutParams actionRail = new LinearLayout.LayoutParams(
                 target, ViewGroup.LayoutParams.WRAP_CONTENT);
-        rail.setMarginEnd(edge);
-        rail.bottomMargin = gap;
-        row.addView(binding.clipActions, rail);
+        rightColumn.addView(binding.clipActions, actionRail);
         styleOverlayAction(binding.clipShare, target, gap, R.drawable.ic_send, R.color.nexa_short_video_share);
         styleOverlayAction(binding.clipOriginal, target, 0, R.drawable.ic_description, R.color.nexa_short_video_overlay);
     }
