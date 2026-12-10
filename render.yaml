@@ -218,10 +218,14 @@ services:
         value: "false"
       - key: NEXACHAT_SUMMARY_LLM_FALLBACK_BASE_URL
         value: https://api.deepseek.com
-      # Phase 6 ops check: verify exact DeepSeek API model ID (e.g. deepseek-chat vs deepseek-flash)
-      # against the target DeepSeek account model catalog before flipping FALLBACK_ENABLED=true.
+      # Verified 2026-12-10 against the live DeepSeek API: deepseek-flash is a reasoning-mode
+      # alias whose reasoning tokens consume the entire max_tokens budget before any content is
+      # produced (finish_reason=length, empty content), so the fallback can never succeed with it.
+      # deepseek-chat is served by the same backend model with reasoning disabled and returns
+      # valid content within budget. Do not switch this back to deepseek-flash without a larger
+      # completion budget and reasoning_content handling.
       - key: NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL
-        value: deepseek-flash
+        value: deepseek-chat
       - key: NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY
         sync: false
       - key: NEXACHAT_RAG_ENABLED

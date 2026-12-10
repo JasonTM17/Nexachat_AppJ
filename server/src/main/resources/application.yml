@@ -403,7 +403,7 @@ nexachat:
     llm-fallback:
       enabled: ${NEXACHAT_SUMMARY_LLM_FALLBACK_ENABLED:false}
       base-url: ${NEXACHAT_SUMMARY_LLM_FALLBACK_BASE_URL:https://api.deepseek.com}
-      model: ${NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL:deepseek-flash}
+      model: ${NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL:deepseek-chat}
       api-key: ${NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY:}
       timeout-ms: ${NEXACHAT_SUMMARY_LLM_FALLBACK_TIMEOUT_MS:30000}
   translate:
