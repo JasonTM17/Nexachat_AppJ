@@ -382,7 +382,14 @@ public final class LlmClient {
         body.put("max_tokens", maxTokens);
         body.put("temperature", 0);
         ObjectNode format = body.putObject("response_format");
-        format.put("type", "json_object");
+        if (prompt.structuredOutput()) {
+            format.put("type", "json_schema");
+            ObjectNode jsonSchema = format.putObject("json_schema");
+            jsonSchema.put("name", "summary");
+            jsonSchema.set("schema", summarySchema());
+        } else {
+            format.put("type", "json_object");
+        }
         ArrayNode messages = body.putArray("messages");
         ObjectNode system = messages.addObject();
         system.put("role", "system");
@@ -391,6 +398,55 @@ public final class LlmClient {
         user.put("role", "user");
         user.put("content", prompt.userMessage());
         return objectMapper.writeValueAsBytes(body);
+    }
+
+    private ObjectNode summarySchema() {
+        ObjectNode schema = objectMapper.createObjectNode();
+        schema.put("type", "object");
+        ObjectNode properties = schema.putObject("properties");
+        properties.putObject("overview").put("type", "string");
+        properties.set("keyPoints", citedItemArray(objectMapper));
+        properties.set("decisions", citedItemArray(objectMapper));
+        ObjectNode actionItem = objectMapper.createObjectNode();
+        actionItem.put("type", "object");
+        ObjectNode actionProps = actionItem.putObject("properties");
+        actionProps.putObject("text").put("type", "string");
+        actionProps.putObject("owner").putArray("type").add("string").add("null");
+        actionProps.putObject("dueHint").putArray("type").add("string").add("null");
+        actionProps.set("citations", citationsArray(objectMapper));
+        actionItem.putArray("required").add("text").add("citations");
+        ObjectNode actionItems = objectMapper.createObjectNode();
+        actionItems.put("type", "array");
+        actionItems.set("items", actionItem);
+        properties.set("actionItems", actionItems);
+        properties.set("questions", citedItemArray(objectMapper));
+        ObjectNode topics = objectMapper.createObjectNode();
+        topics.put("type", "array");
+        topics.putObject("items").put("type", "string");
+        properties.set("topics", topics);
+        ArrayNode required = schema.putArray("required");
+        required.add("overview").add("keyPoints").add("decisions").add("actionItems").add("questions").add("topics");
+        return schema;
+    }
+
+    private static ObjectNode citedItemArray(ObjectMapper objectMapper) {
+        ObjectNode item = objectMapper.createObjectNode();
+        item.put("type", "object");
+        ObjectNode itemProps = item.putObject("properties");
+        itemProps.putObject("text").put("type", "string");
+        itemProps.set("citations", citationsArray(objectMapper));
+        item.putArray("required").add("text").add("citations");
+        ObjectNode array = objectMapper.createObjectNode();
+        array.put("type", "array");
+        array.set("items", item);
+        return array;
+    }
+
+    private static ObjectNode citationsArray(ObjectMapper objectMapper) {
+        ObjectNode citations = objectMapper.createObjectNode();
+        citations.put("type", "array");
+        citations.putObject("items").put("type", "integer");
+        return citations;
     }
 
     private LlmCompletion parseCompletion(byte[] responseBody, ProviderTier tier) {

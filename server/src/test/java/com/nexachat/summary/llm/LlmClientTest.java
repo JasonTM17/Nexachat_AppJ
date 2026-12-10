@@ -64,7 +64,7 @@ class LlmClientTest {
         assertThat(content).doesNotContain("must-not-be-returned");
         assertThat(authHeader.get()).isEqualTo("Bearer test-only-key");
         assertThat(requestBody.get()).contains("\"model\":\"test-model\"", "\"max_tokens\":4000",
-                "\"response_format\":{\"type\":\"json_object\"}", "\"role\":\"system\"");
+                "\"response_format\":{\"type\":\"json_schema\"", "\"json_schema\"", "\"role\":\"system\"");
         assertThat(requestBody.get()).doesNotContain("test-only-key");
     }
 
@@ -433,7 +433,7 @@ class LlmClientTest {
         UUID id = UUID.randomUUID();
         UUID sender = UUID.randomUUID();
         return new Prompt("system prompt", "user prompt", java.util.Map.of(1, id), java.util.Map.of("U1", sender),
-                List.of(new com.nexachat.summary.SummaryParticipant(sender, "Name", 1)), SummaryLanguage.EN);
+                List.of(new com.nexachat.summary.SummaryParticipant(sender, "Name", 1)), SummaryLanguage.EN, true);
     }
 
     private static String response(String content) {

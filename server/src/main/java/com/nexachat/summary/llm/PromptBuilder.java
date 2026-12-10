@@ -107,7 +107,7 @@ public final class PromptBuilder {
                         %s
                         %s
                         """.formatted(UNTRUSTED_PREFIX, json, UNTRUSTED_SUFFIX).trim(),
-                sourceIds, labelToSender, participants, language);
+                sourceIds, labelToSender, participants, language, true);
     }
 
     private static String systemMessage(SummaryLanguage language) {
