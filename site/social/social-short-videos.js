@@ -19,6 +19,7 @@ const labels = {
     copied: 'Đã sao chép liên kết.', link: 'Liên kết video', playback: 'Trình phát video ngắn', details: 'Thông tin video',
     muteAction: 'Tắt tiếng', unmuteAction: 'Bật tiếng', soundOn: 'Đang bật', soundOff: 'Tắt tiếng',
     playAction: 'Phát video', pauseAction: 'Tạm dừng',
+    heartAction: 'Thả tim video', unheartAction: 'Bỏ thích video',
   },
   en: {
     title: 'Short videos', close: 'Close', next: 'Next video', previous: 'Previous video', retry: 'Try again',
@@ -32,6 +33,7 @@ const labels = {
     copied: 'Link copied.', link: 'Video link', playback: 'Short-video player', details: 'Video details',
     muteAction: 'Mute audio', unmuteAction: 'Unmute audio', soundOn: 'Sound', soundOff: 'Muted',
     playAction: 'Play video', pauseAction: 'Pause video',
+    heartAction: 'Like video', unheartAction: 'Unlike video',
   },
 };
 
@@ -71,7 +73,7 @@ export function shortVideo(post) {
     && media ? { id: post.id.toLowerCase(), media, name: post.author?.displayName || '', caption: post.body || '' } : null;
 }
 
-export function initShortVideos({ document, window, client, openOriginal, onError, beforeOpen }) {
+export function initShortVideos({ document, window, client, openOriginal, onError, beforeOpen, onReactionsChanged }) {
   const byId = (id) => document.getElementById(id);
   const entry = byId('shorts-button');
   const navEntry = byId('nav-tab-shorts');
@@ -81,6 +83,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   const stage = byId('shorts-stage');
   const previous = byId('shorts-previous');
   const next = byId('shorts-next');
+  const heartButton = byId('shorts-heart');
   const muteButton = byId('shorts-mute');
   const share = byId('shorts-share');
   const original = byId('shorts-original');
@@ -111,6 +114,8 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   let clipIds = [];
   const mediaHints = new Map();
   let visibleClip = null;
+  let visibleReactions = [];
+  let heartPending = false;
   let cursor = null;
   let canLoadMore = true;
   let index = -1;
@@ -192,6 +197,20 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     muteButton.setAttribute('aria-pressed', String(!userMuted));
     setButtonLabel(muteButton, userMuted ? words.soundOff : words.soundOn);
     muteButton.disabled = !visibleClip || Boolean(pending);
+    if (heartButton) {
+      const heart = visibleReactions.find((r) => r && r.emoji === '❤️');
+      const liked = Boolean(heart && heart.mine);
+      const count = Number(heart?.count || 0);
+      heartButton.disabled = !visibleClip || Boolean(pending) || heartPending;
+      heartButton.classList?.toggle('is-liked', liked);
+      heartButton.setAttribute('aria-pressed', String(liked));
+      heartButton.setAttribute('aria-label', liked ? words.unheartAction : words.heartAction);
+      setButtonLabel(heartButton, String(count));
+    }
+    const viewerSection = dialog.querySelector?.('.shorts-viewer');
+    if (viewerSection) {
+      viewerSection.setAttribute('data-empty', String(!visibleClip && !pending && message === 'empty'));
+    }
     setButtonLabel(share, words.share);
     setButtonLabel(original, words.original);
     share.setAttribute('aria-label', words.share);
@@ -223,6 +242,8 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   function clearClip() {
     releaseVideo();
     visibleClip = null;
+    visibleReactions = [];
+    heartPending = false;
     captionExpanded = false;
     details.scrollTop = 0;
     clearShare();
@@ -308,14 +329,16 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       void hintedMedia.catch(() => {});
     }
     try {
-      const clip = shortVideo(await post);
+      const rawPost = await post;
+      const clip = shortVideo(rawPost);
       if (signal.aborted || clip?.id !== id) return null;
-      if (clip.media === hint) return { clip, blob: await hintedMedia };
+      const reactions = Array.isArray(rawPost?.reactions) ? rawPost.reactions : [];
+      if (clip.media === hint) return { clip, reactions, blob: await hintedMedia };
 
       mediaHints.delete(id);
       abortHint();
       const blob = await client.request(clip.media, { signal, asBlob: true });
-      return { clip, blob };
+      return { clip, reactions, blob };
     } finally {
       signal.removeEventListener('abort', abortHint);
       abortHint();
@@ -333,7 +356,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
         message = 'unavailable';
         return;
       }
-      const { clip, blob } = result;
+      const { clip, reactions, blob } = result;
       if (blob.type !== 'video/mp4' || blob.size < 1 || blob.size > 4 * 1024 * 1024) {
         message = 'failed';
         retryAction = reload;
@@ -342,6 +365,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       const previousUrl = objectUrl;
       objectUrl = window.URL.createObjectURL(blob);
       visibleClip = clip;
+      visibleReactions = Array.isArray(reactions) ? reactions : [];
       captionExpanded = false;
       details.scrollTop = 0;
       player.muted = userMuted;
@@ -501,6 +525,28 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   previous.addEventListener('click', () => step(-1));
   next.addEventListener('click', () => step(1));
   muteButton.addEventListener('click', () => toggleMute());
+  heartButton?.addEventListener('click', async () => {
+    const clip = visibleClip;
+    if (!clip || pending || heartPending || !active) return;
+    const existing = visibleReactions.find((r) => r && r.emoji === '❤️');
+    const liked = Boolean(existing && existing.mine);
+    heartPending = true;
+    render();
+    try {
+      const res = await client.request(`/posts/${encodeURIComponent(clip.id)}/reactions/${encodeURIComponent('❤️')}`, {
+        method: liked ? 'DELETE' : 'PUT',
+      });
+      if (active && visibleClip?.id === clip.id && res && Array.isArray(res.reactions)) {
+        visibleReactions = res.reactions;
+        onReactionsChanged?.(clip.id, res.reactions);
+      }
+    } catch (error) {
+      if (active) onError(error);
+    } finally {
+      heartPending = false;
+      render();
+    }
+  });
   captionNode.addEventListener('click', () => {
     if (!visibleClip?.caption) return;
     captionExpanded = !captionExpanded;

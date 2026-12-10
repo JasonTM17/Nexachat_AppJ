@@ -2180,3 +2180,145 @@ test('WD-8/WD-10: confirmAction closes on logout & guards uiEpoch; reaction pick
     assert.equal(deleteCalls, 0);
   }
 });
+
+test('Social UX overhaul supports media filters, post overflow menu, author bio, lightbox, and activity notifications', async () => {
+  const authorId = '11111111-1111-1111-1111-111111111111';
+  const otherId = '22222222-2222-2222-2222-222222222222';
+  const postMineText = {
+    id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    author: { id: authorId, displayName: 'An Nguyen', avatarUrl: null },
+    body: 'Text update only',
+    image: null,
+    video: null,
+    createdAt: '2026-12-10T10:00:00Z',
+    commentCount: 0,
+    reactions: [],
+    mine: true,
+  };
+  const postOtherImg = {
+    id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    author: { id: otherId, displayName: 'Binh Tran', avatarUrl: null },
+    body: 'Photo post',
+    image: { url: '/api/v1/feed/images/55555555-5555-5555-5555-555555555555', width: 600, height: 400, mimeType: 'image/png' },
+    video: null,
+    createdAt: '2026-12-10T09:00:00Z',
+    commentCount: 0,
+    reactions: [],
+    mine: false,
+  };
+  const postOtherVid = {
+    id: 'cccccccc-cccc-cccc-cccc-cccccccccccc',
+    author: { id: otherId, displayName: 'Binh Tran', avatarUrl: null },
+    body: 'Video clip',
+    image: null,
+    video: { url: '/api/social/v1/videos/66666666-6666-6666-6666-666666666666', mimeType: 'video/mp4', durationMs: 8000 },
+    createdAt: '2026-12-10T08:00:00Z',
+    commentCount: 0,
+    reactions: [],
+    mine: false,
+  };
+  let markedAllRead = 0;
+
+  const h = makeHarness({
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/config') {
+        return jsonRes(200, { webEnabled: true, videoUploadsEnabled: true, announcement: null });
+      }
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          accessToken: 'tok',
+          refreshToken: 'ref',
+          accessTokenExpiresIn: 3600,
+          user: { id: authorId, displayName: 'An Nguyen' },
+        });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: [postMineText, postOtherImg, postOtherVid], nextCursor: null });
+      }
+      if (url === `/api/social/v1/authors/${otherId}`) {
+        return jsonRes(200, {
+          userId: otherId,
+          displayName: 'Binh Tran',
+          avatarUrl: null,
+          bio: 'Photographer & runner',
+          postCount: 2,
+        });
+      }
+      if (url === '/api/social/v1/activity/unread-count') {
+        return jsonRes(200, { count: 2 });
+      }
+      if (url.startsWith('/api/social/v1/activity?')) {
+        return jsonRes(200, {
+          items: [{
+            id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+            kind: 'POST_COMMENT',
+            actorId: otherId,
+            actorName: 'Binh Tran',
+            targetId: postMineText.id,
+            snippet: 'Looks sharp!',
+            read: false,
+            createdAt: '2026-12-10T10:05:00Z',
+          }],
+          nextCursor: null,
+          unreadCount: 2,
+        });
+      }
+      if (url === '/api/social/v1/activity/read' && init.method === 'POST') {
+        markedAllRead += 1;
+        return jsonRes(200, { count: 0 });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = 'one@example.com';
+  h.doc.getElementById('login-password').value = 'pass-one';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  // Activity bell shows unread badge & marks read cleanly
+  const activityDisclosure = h.doc.getElementById('activity-disclosure');
+  assert.equal(activityDisclosure.hidden, false);
+  assert.equal(h.doc.getElementById('activity-unread-badge').textContent, '2');
+  activityDisclosure.open = true;
+  activityDisclosure.dispatchEvent({ type: 'toggle' });
+  await flush();
+  assert.equal(h.doc.getElementById('activity-list').children.length, 1);
+  h.doc.getElementById('activity-mark-read').click();
+  await flush();
+  assert.equal(markedAllRead, 1);
+  assert.equal(h.doc.getElementById('activity-unread-badge').hidden, true);
+
+  // Feed media filter pills work without wiping loaded posts
+  const feedList = h.doc.getElementById('feed-list');
+  assert.equal(feedList.children.length, 3);
+  h.doc.getElementById('feed-filter-photos').click();
+  assert.equal(feedList.children.length, 1);
+  assert.equal(feedList.children[0].dataset.postId, postOtherImg.id);
+  h.doc.getElementById('feed-filter-videos').click();
+  assert.equal(feedList.children.length, 1);
+  assert.equal(feedList.children[0].dataset.postId, postOtherVid.id);
+  assert.equal(feedList.children[0].querySelector('.video-poster-badge').textContent, 'Video · MP4');
+  h.doc.getElementById('feed-filter-mine').click();
+  assert.equal(feedList.children.length, 1);
+  assert.equal(feedList.children[0].dataset.postId, postMineText.id);
+  h.doc.getElementById('feed-filter-all').click();
+  assert.equal(feedList.children.length, 3);
+
+  // Overflow menu toggles on trigger click & closes on Escape
+  const mineCard = h.doc.getElementById(`post-${postMineText.id}`);
+  const moreBtn = mineCard.querySelector('.post-more-trigger');
+  const moreDropdown = mineCard.querySelector('.post-more-dropdown');
+  assert.equal(moreDropdown.hidden, true);
+  moreBtn.click();
+  assert.equal(moreDropdown.hidden, false);
+  moreDropdown.dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {} });
+  assert.equal(moreDropdown.hidden, true);
+
+  // Author bio populates in author dialog
+  const otherCard = h.doc.getElementById(`post-${postOtherImg.id}`);
+  otherCard.querySelector('.author-trigger').click();
+  await flush();
+  assert.equal(h.doc.getElementById('author-dialog-bio').textContent, 'Photographer & runner');
+  assert.equal(h.doc.getElementById('author-dialog-bio').hidden, false);
+});

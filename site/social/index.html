@@ -58,15 +58,44 @@
       </a>
 
       <nav class="header-nav-tabs" id="header-nav-tabs" aria-label="Điều hướng chính / Main navigation" hidden>
-        <button class="header-nav-tab is-active" id="nav-tab-feed" type="button" aria-pressed="true" data-i18n="navFeed">Bảng tin</button>
+        <button class="header-nav-tab is-active" id="nav-tab-feed" type="button" aria-pressed="true">
+          <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M12 3.2 3.5 10.1a1 1 0 0 0 .6 1.8H6v8.1a1 1 0 0 0 1 1h3.5v-5.5a1.5 1.5 0 0 1 3 0V21H17a1 1 0 0 0 1-1v-8.1h1.9a1 1 0 0 0 .6-1.8L12 3.2z"/>
+          </svg>
+          <span class="header-nav-label" data-i18n="navFeed">Bảng tin</span>
+        </button>
         <button class="header-nav-tab" id="nav-tab-chat" type="button" aria-pressed="false">
-          <span data-i18n="navMessages">Tin nhắn</span>
+          <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M12 2.5C6.48 2.5 2 6.66 2 11.79c0 2.9 1.44 5.49 3.7 7.21V22l3.35-1.84c.93.26 1.92.41 2.95.41 5.52 0 10-4.16 10-9.29S17.52 2.5 12 2.5zm1.03 12.48-2.55-2.72-4.98 2.72 5.47-5.81 2.61 2.72 4.92-2.72-5.47 5.81z"/>
+          </svg>
+          <span class="header-nav-label" data-i18n="navMessages">Tin nhắn</span>
           <span class="nav-unread-badge" id="chat-unread-badge" hidden>0</span>
         </button>
-        <button class="header-nav-tab" id="nav-tab-shorts" type="button" aria-haspopup="dialog" data-i18n="navShorts">Video ngắn</button>
+        <button class="header-nav-tab" id="nav-tab-shorts" type="button" aria-haspopup="dialog">
+          <svg class="header-nav-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M16.5 3H7.5A4.5 4.5 0 0 0 3 7.5v9A4.5 4.5 0 0 0 7.5 21h9a4.5 4.5 0 0 0 4.5-4.5v-9A4.5 4.5 0 0 0 16.5 3zM10 15.6V8.4a.8.8 0 0 1 1.24-.67l5.4 3.6a.8.8 0 0 1 0 1.34l-5.4 3.6A.8.8 0 0 1 10 15.6z"/>
+          </svg>
+          <span class="header-nav-label" data-i18n="navShorts">Video ngắn</span>
+        </button>
       </nav>
 
       <nav class="header-actions" aria-label="Cài đặt / Settings">
+        <details class="activity-disclosure" id="activity-disclosure" hidden>
+          <summary class="activity-trigger" id="activity-trigger" aria-label="Thông báo">
+            <svg class="activity-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M12 22a2.2 2.2 0 0 0 2.15-1.75h-4.3A2.2 2.2 0 0 0 12 22zm6.5-6v-5a6.5 6.5 0 0 0-5-6.32V4a1.5 1.5 0 0 0-3 0v.68A6.5 6.5 0 0 0 5.5 11v5l-1.7 1.7a.5.5 0 0 0 .35.85h15.7a.5.5 0 0 0 .35-.85L18.5 16z"/>
+            </svg>
+            <span class="activity-unread-badge" id="activity-unread-badge" hidden>0</span>
+          </summary>
+          <div class="activity-panel" id="activity-panel" role="region" aria-labelledby="activity-heading">
+            <div class="activity-panel-head">
+              <p class="activity-panel-title" id="activity-heading" data-i18n="activityTitle">Thông báo</p>
+              <button class="inline-text-link activity-mark-read-btn" id="activity-mark-read" type="button" data-i18n="activityMarkAllRead" hidden>Đánh dấu đã đọc</button>
+            </div>
+            <p class="status-message info" id="activity-status" role="status"></p>
+            <div class="activity-list" id="activity-list"></div>
+          </div>
+        </details>
         <details class="settings-disclosure" id="settings-disclosure">
           <summary class="settings-trigger" id="settings-trigger" aria-label="Cài đặt">
             <svg class="settings-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
@@ -120,7 +149,12 @@
             <path fill="currentColor" d="M7 10l5 5 5-5z"/>
           </svg>
         </button>
-        <button class="icon-text-button header-signout" id="logout-button" type="button" data-i18n="signout">Đăng xuất</button>
+        <button class="icon-text-button header-signout" id="logout-button" type="button" aria-label="Đăng xuất">
+          <svg class="header-signout-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+            <path fill="currentColor" d="M16 17v-3H9v-4h7V7l5 5-5 5M14 2a2 2 0 0 1 2 2v2h-2V4H5v16h9v-2h2v2a2 2 0 0 1-2 2H5a2 2 0 0 1-2-2V4a2 2 0 0 1 2-2h9z"/>
+          </svg>
+          <span class="header-signout-label" data-i18n="signout">Đăng xuất</span>
+        </button>
       </div>
     </div>
   </header>
@@ -340,8 +374,20 @@
           <h1 id="feed-title" data-i18n="feedTitle" tabindex="-1">Bảng tin</h1>
           <div class="feed-heading-actions">
             <button class="button button-secondary shorts-entry" id="shorts-button" type="button" aria-haspopup="dialog" hidden>Video ngắn</button>
-            <button class="icon-text-button" id="refresh-button" type="button" data-i18n="refresh" hidden>Làm mới</button>
+            <button class="icon-text-button refresh-btn" id="refresh-button" type="button" hidden>
+              <svg class="refresh-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+                <path fill="currentColor" d="M17.65 6.35A7.958 7.958 0 0 0 12 4c-4.42 0-7.99 3.58-7.99 8s3.57 8 7.99 8c3.73 0 6.84-2.55 7.73-6h-2.08A5.99 5.99 0 0 1 12 18c-3.31 0-6-2.69-6-6s2.69-6 6-6c1.66 0 3.14.69 4.22 1.78L13 11h7V4l-2.35 2.35z"/>
+              </svg>
+              <span class="refresh-label" data-i18n="refresh">Làm mới</span>
+            </button>
           </div>
+        </div>
+
+        <div class="feed-filter-pills" id="feed-media-filters" role="group" aria-label="Lọc bài viết">
+          <button class="feed-filter-pill is-active" id="feed-filter-all" type="button" data-filter="all" aria-pressed="true" data-i18n="filterAll">Tất cả</button>
+          <button class="feed-filter-pill" id="feed-filter-photos" type="button" data-filter="photos" aria-pressed="false" data-i18n="filterPhotos">Ảnh</button>
+          <button class="feed-filter-pill" id="feed-filter-videos" type="button" data-filter="videos" aria-pressed="false" data-i18n="filterVideos">Video</button>
+          <button class="feed-filter-pill" id="feed-filter-mine" type="button" data-filter="mine" aria-pressed="false" data-i18n="filterMine">Của tôi</button>
         </div>
 
         <div class="feed-toolbar" id="feed-toolbar">
@@ -397,6 +443,20 @@
           </div>
         </details>
         <p class="status-message" id="composer-status" role="status" aria-live="polite"></p>
+        <div class="composer-quick-actions" id="composer-quick-actions">
+          <button class="composer-quick-btn" id="composer-quick-photo" type="button">
+            <svg class="composer-quick-icon is-photo" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2zM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5z"/>
+            </svg>
+            <span data-i18n="quickPhoto">Ảnh</span>
+          </button>
+          <button class="composer-quick-btn" id="composer-quick-video" type="button">
+            <svg class="composer-quick-icon is-video" viewBox="0 0 24 24" aria-hidden="true" focusable="false">
+              <path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4z"/>
+            </svg>
+            <span data-i18n="quickVideo">Video ngắn</span>
+          </button>
+        </div>
       </section>
 
       <aside class="context-panel" id="context-panel" aria-labelledby="notes-heading">
@@ -536,6 +596,19 @@
       </div>
 
       <div class="account-dialog-body" id="account-dialog-body" hidden>
+        <h3 class="account-section-title" data-account-i18n="profileSection">Hồ sơ công khai</h3>
+        <form class="identity-row account-profile-form" id="account-profile-form" method="post" novalidate>
+          <label class="field-label" for="account-profile-name" data-account-i18n="profileNameLabel">Tên hiển thị</label>
+          <input class="text-input" id="account-profile-name" type="text" maxlength="60" autocomplete="name" required>
+          <label class="field-label" for="account-profile-bio" data-account-i18n="profileBioLabel">Tiểu sử</label>
+          <textarea class="text-input account-bio-input" id="account-profile-bio" rows="2" maxlength="280" data-account-placeholder="profileBioPlaceholder"></textarea>
+          <div class="identity-form-actions">
+            <span class="muted post-counter" id="account-bio-counter">0/280</span>
+            <button class="button button-primary" id="account-profile-save" type="submit" data-account-i18n="profileSaveBtn">Lưu hồ sơ</button>
+          </div>
+          <p class="status-message" id="account-profile-status" role="status"></p>
+        </form>
+
         <h3 class="account-section-title" data-account-i18n="identitySection">Phương thức đăng nhập &amp; liên kết</h3>
 
         <div class="identity-list">
@@ -673,6 +746,12 @@
         </div>
         <div class="shorts-actions">
           <div class="shorts-post-actions">
+            <button class="button button-secondary shorts-rail-btn" id="shorts-heart" type="button" aria-label="Thả tim" aria-pressed="false" disabled>
+              <span class="shorts-rail-circle" aria-hidden="true">
+                <svg class="shorts-icon" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M12 21.35l-1.45-1.32C5.4 15.36 2 12.28 2 8.5 2 5.42 4.42 3 7.5 3c1.74 0 3.41.81 4.5 2.09C13.09 3.81 14.76 3 16.5 3 19.58 3 22 5.42 22 8.5c0 3.78-3.4 6.86-8.55 11.54L12 21.35z"/></svg>
+              </span>
+              <span class="shorts-btn-label" id="shorts-heart-label">0</span>
+            </button>
             <button class="button button-secondary shorts-rail-btn" id="shorts-mute" type="button" aria-label="Bật âm thanh" data-muted="true" disabled>
               <span class="shorts-rail-circle" aria-hidden="true">
                 <svg class="shorts-icon shorts-icon-muted" viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/></svg>
@@ -757,6 +836,7 @@
         <div class="author-profile-meta">
           <h2 id="author-dialog-title"></h2>
           <p class="muted" id="author-dialog-count"></p>
+          <p class="author-dialog-bio" id="author-dialog-bio" hidden></p>
         </div>
       </div>
       <p class="status-message" id="author-dialog-status" role="alert"></p>
@@ -775,6 +855,17 @@
         <button class="button button-primary" id="confirm-dialog-ok" type="button" data-i18n="delete">Xóa</button>
       </div>
     </section>
+  </dialog>
+  <dialog class="media-lightbox" id="media-lightbox" aria-label="Xem ảnh đầy đủ">
+    <div class="media-lightbox-shell">
+      <header class="media-lightbox-toolbar">
+        <span class="media-lightbox-caption" id="media-lightbox-caption"></span>
+        <button class="button button-secondary media-lightbox-close" id="media-lightbox-close" type="button" aria-label="Đóng">×</button>
+      </header>
+      <div class="media-lightbox-stage">
+        <img class="media-lightbox-img" id="media-lightbox-img" alt="">
+      </div>
+    </div>
   </dialog>
 </body>
 </html>

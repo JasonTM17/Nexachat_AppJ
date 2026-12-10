@@ -28,7 +28,17 @@ const ACCOUNT_TEXT = {
     dialogSubtitle: 'Thông tin định danh dùng chung giữa NexaChat Social và ứng dụng Android.',
     loadingProfile: 'Đang tải thông tin tài khoản…',
     retryProfile: 'Thử lại',
+    dialogRetryBtn: 'Thử lại',
     profileLoadError: 'Không tải được hồ sơ tài khoản.',
+    profileSection: 'Hồ sơ công khai',
+    profileNameLabel: 'Tên hiển thị',
+    profileBioLabel: 'Tiểu sử',
+    profileBioPlaceholder: 'Giới thiệu ngắn về bạn (tối đa 280 ký tự)…',
+    profileSaveBtn: 'Lưu hồ sơ',
+    profileSaving: 'Đang lưu…',
+    profileSavedSuccess: 'Đã cập nhật hồ sơ.',
+    errProfileNameRequired: 'Tên hiển thị không được để trống.',
+    errProfileSaveFailed: 'Không lưu được hồ sơ. Thử lại sau.',
     identitySection: 'Phương thức đăng nhập & liên kết',
     emailLabel: 'Email đăng nhập',
     phoneLabel: 'Số điện thoại',
@@ -101,6 +111,15 @@ const ACCOUNT_TEXT = {
     loadingProfile: 'Loading account profile…',
     retryProfile: 'Retry',
     profileLoadError: 'Could not load your account profile.',
+    profileSection: 'Public profile',
+    profileNameLabel: 'Display name',
+    profileBioLabel: 'Bio',
+    profileBioPlaceholder: 'A short intro about you (max 280 chars)…',
+    profileSaveBtn: 'Save profile',
+    profileSaving: 'Saving…',
+    profileSavedSuccess: 'Profile updated.',
+    errProfileNameRequired: 'Display name cannot be blank.',
+    errProfileSaveFailed: 'Could not save your profile. Try again later.',
     identitySection: 'Sign-in & linking methods',
     emailLabel: 'Sign-in email',
     phoneLabel: 'Phone number',
@@ -188,6 +207,7 @@ export function initSocialAccount({
   let sessionEpoch = 0;
   let phoneSaving = false;
   let googleSaving = false;
+  let profileSaving = false;
 
   const els = {
     sessionUserPill: $('session-user-pill'),
@@ -209,6 +229,13 @@ export function initSocialAccount({
     dialogErrorBox: $('account-dialog-error-box'),
     dialogRetryBtn: $('account-dialog-retry'),
     dialogBody: $('account-dialog-body'),
+
+    profileForm: $('account-profile-form'),
+    profileNameInput: $('account-profile-name'),
+    profileBioInput: $('account-profile-bio'),
+    profileBioCounter: $('account-bio-counter'),
+    profileSaveBtn: $('account-profile-save'),
+    profileStatus: $('account-profile-status'),
 
     emailValue: $('account-email-value'),
     emailBadge: $('account-email-badge'),
@@ -290,6 +317,20 @@ export function initSocialAccount({
     if (els.dialogBody) els.dialogBody.hidden = loadingProfile || profileError || !profile;
 
     if (!profile) return;
+
+    if (els.profileNameInput && doc.activeElement !== els.profileNameInput) {
+      els.profileNameInput.value = profile.displayName || '';
+    }
+    if (els.profileBioInput && doc.activeElement !== els.profileBioInput) {
+      els.profileBioInput.value = profile.bio || '';
+    }
+    if (els.profileBioCounter && els.profileBioInput) {
+      els.profileBioCounter.textContent = `${els.profileBioInput.value.length}/280`;
+    }
+    if (els.profileSaveBtn) {
+      els.profileSaveBtn.disabled = profileSaving;
+      els.profileSaveBtn.textContent = profileSaving ? t('profileSaving') : t('profileSaveBtn');
+    }
 
     // Email row
     const hasEmail = Boolean(profile.email);
@@ -410,6 +451,7 @@ export function initSocialAccount({
     setMsg(els.emailStatus, '');
     setMsg(els.phoneStatus, '');
     setMsg(els.googleStatus, '');
+    setMsg(els.profileStatus, '');
     if (typeof els.dialog.showModal === 'function') {
       if (!els.dialog.open) els.dialog.showModal();
     } else {
@@ -840,6 +882,52 @@ export function initSocialAccount({
     renderProfile();
     els.googleToggleBtn?.focus();
   });
+  const handleSaveProfile = async (event) => {
+    event.preventDefault();
+    if (profileSaving || !profile || typeof client.updateMyProfile !== 'function') return;
+    const seq = sessionEpoch;
+    const nextName = (els.profileNameInput?.value || '').trim();
+    const nextBio = (els.profileBioInput?.value || '').trim();
+    if (!nextName) {
+      setMsg(els.profileStatus, 'errProfileNameRequired');
+      els.profileNameInput?.focus();
+      return;
+    }
+    profileSaving = true;
+    setMsg(els.profileStatus, '');
+    renderProfile();
+    try {
+      const updated = await client.updateMyProfile({ displayName: nextName, bio: nextBio });
+      if (seq !== sessionEpoch) return;
+      profile = { ...profile, ...(updated || {}), displayName: updated?.displayName ?? nextName, bio: updated?.bio ?? (nextBio || null) };
+      accountUser = { ...accountUser, displayName: profile.displayName };
+      setMsg(els.profileStatus, 'profileSavedSuccess', {}, 'success');
+      if (typeof onProfileUpdated === 'function') {
+        onProfileUpdated(profile);
+      }
+    } catch (error) {
+      if (seq !== sessionEpoch) return;
+      if (error instanceof SocialSessionError) {
+        closeDialog();
+        onSessionExpired?.();
+        return;
+      }
+      setMsg(els.profileStatus, 'errProfileSaveFailed');
+    } finally {
+      profileSaving = false;
+      if (seq === sessionEpoch) {
+        renderProfile();
+      }
+    }
+  };
+
+  els.profileBioInput?.addEventListener('input', () => {
+    if (els.profileBioCounter) {
+      els.profileBioCounter.textContent = `${els.profileBioInput.value.length}/280`;
+    }
+  });
+  els.profileForm?.addEventListener('submit', (e) => void handleSaveProfile(e));
+
   els.googleForm?.addEventListener('submit', (e) => void handleGoogleSubmit(e));
 
   return {

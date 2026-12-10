@@ -130,6 +130,14 @@
       "destination": "https://api.nexachat.io.vn/api/social/v1/notes/:path*"
     },
     {
+      "source": "/api/social/v1/activity",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/activity"
+    },
+    {
+      "source": "/api/social/v1/activity/:path*",
+      "destination": "https://api.nexachat.io.vn/api/social/v1/activity/:path*"
+    },
+    {
       "source": "/api/social/v1/chat/conversations",
       "destination": "https://api.nexachat.io.vn/api/v1/conversations"
     },

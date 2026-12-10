@@ -336,6 +336,32 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request('/account/me', { method: 'GET' });
   }
 
+  async function updateMyProfile({ displayName, bio } = {}) {
+    const body = {};
+    if (displayName !== undefined) body.displayName = displayName;
+    if (bio !== undefined) body.bio = bio;
+    return request('/account/me', { method: 'PATCH', body });
+  }
+
+  async function listActivity({ limit, cursor } = {}) {
+    const params = new URLSearchParams();
+    if (limit !== undefined && limit !== null) params.set('limit', String(limit));
+    if (cursor) params.set('cursor', String(cursor));
+    const qs = params.toString();
+    return request(`/activity${qs ? `?${qs}` : ''}`, { method: 'GET' });
+  }
+
+  async function getActivityUnreadCount() {
+    return request('/activity/unread-count', { method: 'GET' });
+  }
+
+  async function markActivityRead(ids = null) {
+    return request('/activity/read', {
+      method: 'POST',
+      body: ids ? { ids } : {},
+    });
+  }
+
   async function linkPhone(phone, password) {
     const body = password ? { phone, password } : { phone };
     return request('/account/phone', { method: 'PUT', body });
@@ -739,6 +765,10 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     requestGoogleSignInNonce,
     signInWithGoogle,
     getMyProfile,
+    updateMyProfile,
+    listActivity,
+    getActivityUnreadCount,
+    markActivityRead,
     linkPhone,
     requestEmailLink,
     verifyEmailLink,

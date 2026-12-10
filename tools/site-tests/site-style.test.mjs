@@ -129,3 +129,11 @@ test('public pages use Tonal Plum tokens, restrained corners, shared typography,
   assert.match(SITE_CSS, /^\.prose a:not\(\.btn\):hover\s*\{[^}]*color:\s*var\(--primary-hover\);/m);
   assert.match(SITE_CSS, /^\.prose a:not\(\.btn\):focus-visible\s*\{/m);
 });
+
+test('Social header nav stays single-line, isolates blur, and docks bottom bar on mobile', () => {
+  assert.match(SOCIAL_CSS, /\.header-nav-tab\s*\{[^}]*white-space:\s*nowrap;/);
+  assert.match(SOCIAL_CSS, /\.brand__name\s*\{[^}]*white-space:\s*nowrap;/);
+  assert.doesNotMatch(SOCIAL_CSS, /\.social-header\s*\{[^}]*backdrop-filter:/);
+  assert.match(SOCIAL_CSS, /\.social-header::before\s*\{[^}]*backdrop-filter:/);
+  assert.match(SOCIAL_CSS, /@media \(max-width:\s*860px\)[\s\S]*\.header-nav-tabs\s*\{[^}]*position:\s*fixed;[^}]*inset-block-end:\s*0;/);
+});
