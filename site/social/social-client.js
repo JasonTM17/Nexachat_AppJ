@@ -532,6 +532,33 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request(`/chat/users/search?${params.toString()}`, { method: 'GET' });
   }
 
+  async function setActiveConversationPresence(conversationId) {
+    if (!conversationId) return null;
+    return request('/presence/active-conversation', {
+      method: 'POST',
+      body: { conversationId },
+    });
+  }
+
+  async function clearActiveConversationPresence({ keepalive = false } = {}) {
+    if (keepalive && session?.accessToken) {
+      try {
+        await fetchImpl(`${API}/presence/active-conversation`, {
+          method: 'DELETE',
+          headers: { Authorization: `Bearer ${session.accessToken}` },
+          credentials: 'omit',
+          cache: 'no-store',
+          redirect: 'error',
+          keepalive: true,
+        });
+      } catch {
+        // Best-effort unload/blur presence clear.
+      }
+      return null;
+    }
+    return request('/presence/active-conversation', { method: 'DELETE' });
+  }
+
   async function listChatContacts() {
     return request('/chat/contacts', { method: 'GET' });
   }
@@ -737,5 +764,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     reverseGeocode,
     searchChatUsers,
     listChatContacts,
+    setActiveConversationPresence,
+    clearActiveConversationPresence,
   };
 }

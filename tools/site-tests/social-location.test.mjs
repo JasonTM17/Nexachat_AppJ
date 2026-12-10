@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import {
   parseShared, encodeLocation, encodeContact, encodeSticker, previewText, copyText,
-  formatCoordinate, isE164, LOCATION_PREFIX,
+  formatCoordinate, isE164, isStructuredWireToken, LOCATION_PREFIX,
 } from '../../site/social/social-location.js';
 
 const CHAT = readFileSync(new URL('../../site/social/social-chat.js', import.meta.url), 'utf8');
@@ -187,5 +187,14 @@ test('sticker rejects malformed shapes', () => {
 test('sticker never leaks the wire token through preview or copy', () => {
   const wire = 'nexachat:sticker:v1 gc-tho-ngoc/love';
   assert.equal(previewText(parseShared(wire)), '[Sticker]');
+  assert.equal(previewText(parseShared(wire), { stickerLabel: '[Nhãn dán]' }), '[Nhãn dán]');
   assert.equal(copyText(wire), '[Sticker]');
+});
+
+test('isStructuredWireToken identifies sticker, location, and contact wire tokens', () => {
+  assert.equal(isStructuredWireToken('nexachat:sticker:v1 gc-tho-ngoc/love'), true);
+  assert.equal(isStructuredWireToken('nexachat:loc:v1 21.0278,105.8342 Home'), true);
+  assert.equal(isStructuredWireToken('nexachat:contact:v1\nAn\n+84901234567'), true);
+  assert.equal(isStructuredWireToken('plain text message'), false);
+  assert.equal(isStructuredWireToken(null), false);
 });

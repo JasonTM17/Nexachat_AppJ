@@ -1,6 +1,6 @@
 import { SocialApiError, SocialSessionError } from './social-client.js';
 import { createStompClient, resolveDefaultStompUrl } from './social-stomp.js';
-import { parseShared, encodeLocation, previewText, coordinates, formatCoordinate } from './social-location.js';
+import { parseShared, encodeLocation, previewText, coordinates, formatCoordinate, isStructuredWireToken } from './social-location.js';
 import { tileFor } from './social-map.js';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
@@ -9,7 +9,23 @@ const SYNC_BATCH_LIMIT = 100;
 const TYPING_THROTTLE_MS = 2000;
 const TYPING_EXPIRE_MS = 4500;
 const PAGE_LIMIT = 40;
-const MAX_CHAT_ATTACHMENT_BYTES = 25 * 1024 * 1024;
+const MAX_CHAT_ATTACHMENT_BYTES = 4 * 1024 * 1024;
+const PRESENCE_DEBOUNCE_MS = 500;
+const PRESENCE_HEARTBEAT_MS = 60000;
+const LOCATION_TILE_CACHE_LIMIT = 40;
+
+export function parseCallSystemMessage(raw) {
+  if (typeof raw !== 'string' || !raw.startsWith('CALL|')) return null;
+  const [, endReason = '', durationRaw = '0', callerUserId = '', mediaFlag = ''] = raw.split('|');
+  const parsedDuration = Number(durationRaw);
+  const durationSec = Number.isFinite(parsedDuration) && parsedDuration >= 0 ? parsedDuration : 0;
+  return {
+    endReason: String(endReason || '').toUpperCase(),
+    durationSec,
+    callerUserId: String(callerUserId || ''),
+    isVideo: String(mediaFlag || '').toUpperCase() === 'VIDEO',
+  };
+}
 
 const UUID_RE = /^[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}$/i;
 const IMAGE_MIME_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'image/gif']);
@@ -81,9 +97,15 @@ const LABELS = {
     recalledMessage: 'Tin nhắn đã được thu hồi',
     callAudio: 'Cuộc gọi thoại',
     callVideo: 'Cuộc gọi video',
-    callMissed: 'Cuộc gọi nhỡ ({kind})',
-    callDeclined: 'Cuộc gọi bị từ chối ({kind})',
-    callCancelled: 'Cuộc gọi đã hủy ({kind})',
+    callMissedAudio: 'Cuộc gọi thoại nhỡ',
+    callMissedVideo: 'Cuộc gọi video nhỡ',
+    callDeclinedAudio: 'Cuộc gọi thoại bị từ chối',
+    callDeclinedVideo: 'Cuộc gọi video bị từ chối',
+    callCancelledAudio: 'Cuộc gọi thoại đã hủy',
+    callCancelledVideo: 'Cuộc gọi video đã hủy',
+    stickerPlaceholder: '[Nhãn dán]',
+    contactPrefix: 'Liên hệ: ',
+    liveLocationActive: 'Đang chia sẻ vị trí trực tiếp',
     editedTag: 'đã sửa',
     readTag: 'Đã xem',
     deliveredTag: 'Đã nhận',
@@ -99,7 +121,7 @@ const LABELS = {
     e2eeNotice: 'Cuộc trò chuyện này bật mã hóa đầu cuối (E2EE). Để bảo vệ khóa riêng tư, bạn chỉ có thể đọc thông tin đồng bộ cơ bản trên web và nhắn tin đầy đủ trên ứng dụng Android.',
     e2eeSnippet: 'Tin nhắn được mã hóa đầu cuối',
     emptyDraftError: 'Hãy nhập tin nhắn hoặc chọn tệp để gửi.',
-    fileTooLarge: 'Giới hạn mỗi tệp là 25 MB. Hãy chọn tệp nhỏ hơn.',
+    fileTooLarge: 'Giới hạn mỗi tệp trên web là 4 MB. Hãy chọn tệp nhỏ hơn.',
     uploadTooLarge: 'Tệp quá lớn để gửi. Hãy chọn tệp nhỏ hơn hoặc gỡ tệp.',
     uploadTypeNotSupported: 'Định dạng tệp này chưa được hỗ trợ. Hãy chọn tệp khác hoặc gỡ tệp.',
     sendFailed: 'Chưa gửi được tin nhắn. Hãy thử lại.',
@@ -192,9 +214,15 @@ const LABELS = {
     recalledMessage: 'Message recalled',
     callAudio: 'Voice call',
     callVideo: 'Video call',
-    callMissed: 'Missed {kind}',
-    callDeclined: 'Declined {kind}',
-    callCancelled: 'Cancelled {kind}',
+    callMissedAudio: 'Missed voice call',
+    callMissedVideo: 'Missed video call',
+    callDeclinedAudio: 'Declined voice call',
+    callDeclinedVideo: 'Declined video call',
+    callCancelledAudio: 'Cancelled voice call',
+    callCancelledVideo: 'Cancelled video call',
+    stickerPlaceholder: '[Sticker]',
+    contactPrefix: 'Contact: ',
+    liveLocationActive: 'Sharing live location',
     editedTag: 'edited',
     readTag: 'Seen',
     deliveredTag: 'Delivered',
@@ -210,7 +238,7 @@ const LABELS = {
     e2eeNotice: 'This conversation uses end-to-end encryption (E2EE). Web Messenger stays read-only to protect your device keys; send encrypted messages from the Android app.',
     e2eeSnippet: 'End-to-end encrypted message',
     emptyDraftError: 'Enter a message or attach a file before sending.',
-    fileTooLarge: 'The limit is 25 MB per file. Choose a smaller file.',
+    fileTooLarge: 'The web upload limit is 4 MB per file. Choose a smaller file.',
     uploadTooLarge: 'This file is too large to send. Choose a smaller file or remove it.',
     uploadTypeNotSupported: 'This file type is not supported. Choose a different file or remove it.',
     sendFailed: 'Could not send message. Please try again.',
@@ -351,6 +379,7 @@ export function initSocialChat({
   WebSocketImpl = (win && win.WebSocket) || globalThis.WebSocket,
   setTimer = (fn, ms) => setTimeout(fn, ms),
   clearTimer = (id) => clearTimeout(id),
+  maxAttachmentBytes = MAX_CHAT_ATTACHMENT_BYTES,
 } = {}) {
   let lang = 'vi';
   let account = null;
@@ -404,6 +433,13 @@ export function initSocialChat({
 
   const attachmentUrls = new Map(); // attachmentPath -> { promise, objectUrl }
   const objectUrls = new Set();
+  const locationTileBlobs = new Map(); // "z/x/y" -> Promise<Blob>
+  const locationObjectUrls = new Set();
+  let locationRenderSeq = 0;
+  const liveLocationByConv = new Map(); // convId -> { sessionId, userId, lat, lon, expiresAt, status }
+  let presenceDebounceTimer = null;
+  let presenceHeartbeatTimer = null;
+  let activePresenceConvId = null;
 
   const $ = (id) => (doc ? doc.getElementById(id) : null);
 
@@ -529,23 +565,22 @@ export function initSocialChat({
   }
 
   function formatCallSystemText(raw) {
-    if (typeof raw !== 'string' || !raw.startsWith('CALL|')) return raw;
-    const [, mediaRaw, outcomeRaw, durRaw] = raw.split('|');
-    const kind = tr(String(mediaRaw || '').toUpperCase() === 'VIDEO' ? 'callVideo' : 'callAudio');
-    const outcome = String(outcomeRaw || '').toUpperCase();
-    if (outcome === 'MISSED' || outcome === 'NO_ANSWER') {
-      return tr('callMissed', { kind: kind.toLowerCase() });
+    const parsed = parseCallSystemMessage(raw);
+    if (!parsed) return raw;
+    const suffix = parsed.isVideo ? 'Video' : 'Audio';
+    if (parsed.endReason === 'MISSED' || parsed.endReason === 'NO_ANSWER') {
+      return tr(`callMissed${suffix}`);
     }
-    if (outcome === 'DECLINED' || outcome === 'REJECTED' || outcome === 'BUSY') {
-      return tr('callDeclined', { kind: kind.toLowerCase() });
+    if (parsed.endReason === 'DECLINED' || parsed.endReason === 'REJECTED' || parsed.endReason === 'BUSY') {
+      return tr(`callDeclined${suffix}`);
     }
-    if (outcome === 'CANCELLED' || outcome === 'CANCELED') {
-      return tr('callCancelled', { kind: kind.toLowerCase() });
+    if (parsed.endReason === 'CANCELLED' || parsed.endReason === 'CANCELED') {
+      return tr(`callCancelled${suffix}`);
     }
-    const sec = Number(durRaw);
-    if (Number.isFinite(sec) && sec > 0) {
-      const m = Math.floor(sec / 60);
-      const s = Math.floor(sec % 60);
+    const kind = tr(parsed.isVideo ? 'callVideo' : 'callAudio');
+    if (parsed.durationSec > 0) {
+      const m = Math.floor(parsed.durationSec / 60);
+      const s = Math.floor(parsed.durationSec % 60);
       return `${kind} · ${m}:${String(s).padStart(2, '0')}`;
     }
     return kind;
@@ -599,7 +634,20 @@ export function initSocialChat({
     return false;
   }
 
+  function revokeLocationUrls() {
+    for (const url of locationObjectUrls) {
+      try {
+        URLImpl?.revokeObjectURL?.(url);
+      } catch {
+        // Ignore mock URL errors.
+      }
+    }
+    locationObjectUrls.clear();
+  }
+
   function revokeAttachmentUrls() {
+    revokeLocationUrls();
+    locationTileBlobs.clear();
     for (const url of objectUrls) {
       try {
         URLImpl?.revokeObjectURL?.(url);
@@ -609,6 +657,61 @@ export function initSocialChat({
     }
     objectUrls.clear();
     attachmentUrls.clear();
+  }
+
+  function clearPresenceTimers() {
+    if (presenceDebounceTimer !== null) {
+      clearTimer(presenceDebounceTimer);
+      presenceDebounceTimer = null;
+    }
+    if (presenceHeartbeatTimer !== null) {
+      clearTimer(presenceHeartbeatTimer);
+      presenceHeartbeatTimer = null;
+    }
+  }
+
+  function clearActivePresence({ keepalive = false } = {}) {
+    clearPresenceTimers();
+    const prev = activePresenceConvId;
+    activePresenceConvId = null;
+    if (prev && typeof client?.clearActiveConversationPresence === 'function') {
+      void Promise.resolve(client.clearActiveConversationPresence({ keepalive })).catch(() => {});
+    }
+  }
+
+  function schedulePresenceHeartbeat(convId, epoch) {
+    if (presenceHeartbeatTimer !== null) {
+      clearTimer(presenceHeartbeatTimer);
+      presenceHeartbeatTimer = null;
+    }
+    if (!enabled || !account || epoch !== sessionEpoch || !convId || activePresenceConvId !== convId) return;
+    if (!pageForeground || doc?.hidden === true || activeView !== 'chat' || mobileView !== 'thread') return;
+    presenceHeartbeatTimer = setTimer(() => {
+      presenceHeartbeatTimer = null;
+      if (!enabled || !account || epoch !== sessionEpoch || activeConversationId !== convId) return;
+      if (!pageForeground || doc?.hidden === true || activeView !== 'chat' || mobileView !== 'thread') return;
+      void Promise.resolve(client?.setActiveConversationPresence?.(convId)).catch(() => {});
+      schedulePresenceHeartbeat(convId, epoch);
+    }, PRESENCE_HEARTBEAT_MS);
+  }
+
+  function reportActivePresence(convId) {
+    if (typeof client?.setActiveConversationPresence !== 'function') return;
+    if (!enabled || !account || !convId || !pageForeground || doc?.hidden === true
+        || activeView !== 'chat' || mobileView !== 'thread') {
+      clearActivePresence();
+      return;
+    }
+    clearPresenceTimers();
+    const epoch = sessionEpoch;
+    presenceDebounceTimer = setTimer(() => {
+      presenceDebounceTimer = null;
+      if (!enabled || !account || epoch !== sessionEpoch || activeConversationId !== convId) return;
+      if (!pageForeground || doc?.hidden === true || activeView !== 'chat' || mobileView !== 'thread') return;
+      activePresenceConvId = convId;
+      void Promise.resolve(client.setActiveConversationPresence(convId)).catch(() => {});
+      schedulePresenceHeartbeat(convId, epoch);
+    }, PRESENCE_DEBOUNCE_MS);
   }
 
   function updateSyncBadge() {
@@ -816,6 +919,24 @@ export function initSocialChat({
       case 'CONVERSATION_UPDATED':
         void refreshInbox();
         break;
+      case 'LOCATION_LIVE_UPDATED':
+        if (convId) {
+          const status = String(payload.status || 'ACTIVE').toUpperCase();
+          if (status === 'ACTIVE') {
+            liveLocationByConv.set(convId, {
+              sessionId: payload.sessionId || null,
+              userId: payload.userId || null,
+              lat: payload.lat,
+              lon: payload.lon,
+              expiresAt: payload.expiresAt || null,
+              status,
+            });
+          } else {
+            liveLocationByConv.delete(convId);
+          }
+          if (convId === activeConversationId) renderThreadHeader();
+        }
+        break;
       default:
         break;
     }
@@ -926,10 +1047,29 @@ export function initSocialChat({
     return { resolvedSeq: Number.isFinite(targetSeq) };
   }
 
+  function maybeNotifyDesktop(convId, message) {
+    const NotificationImpl = win?.Notification;
+    if (!NotificationImpl || NotificationImpl.permission !== 'granted') return;
+    const conv = conversations.find((c) => c.id === convId);
+    if (conv?.muted) return;
+    const hidden = doc?.hidden === true || !pageForeground || activeView !== 'chat' || convId !== activeConversationId;
+    if (!hidden) return;
+    try {
+      const title = conversationTitle(conv);
+      const rawBody = isEncryptedMessage(message)
+        ? tr('e2eeSnippet')
+        : (message?.content ? humanizeSharedText(message.content) : tr('newMessage'));
+      new NotificationImpl(title, { body: rawBody, tag: `nexachat-${convId}` });
+    } catch {
+      // Ignore Notification constructor failures in constrained environments.
+    }
+  }
+
   function announceNewMessage(convId, message) {
-    if (!els.newMessageStatus || convId !== activeConversationId) return;
     const senderId = message?.senderId ?? message?.sender?.id;
     if (senderId && senderId === account?.id) return;
+    maybeNotifyDesktop(convId, message);
+    if (!els.newMessageStatus || convId !== activeConversationId) return;
     els.newMessageStatus.textContent = '';
     const scheduleFrame = typeof win?.requestAnimationFrame === 'function'
       ? (fn) => win.requestAnimationFrame(fn)
@@ -966,8 +1106,8 @@ export function initSocialChat({
         renderInbox();
       }
     } catch (error) {
-      if (epoch === sessionEpoch && !handleChatError(error)) {
-        showStatus(els.composerStatus, tr('downloadFailed'));
+      if (epoch === sessionEpoch) {
+        handleChatError(error);
       }
     }
   }
@@ -1209,6 +1349,7 @@ export function initSocialChat({
     if (win?.location && win.location.hash !== targetHash) {
       win.location.hash = targetHash;
     }
+    reportActivePresence(convId);
     if (loaded && els.messageInput && !els.messageInput.disabled) {
       els.messageInput.focus?.();
     }
@@ -1411,8 +1552,17 @@ export function initSocialChat({
     }
     if (els.threadStatus) {
       const typing = typingByConv.get(conv.id);
+      const liveLoc = liveLocationByConv.get(conv.id);
+      const liveExpired = liveLoc?.expiresAt && Number.isFinite(Date.parse(liveLoc.expiresAt))
+        && Date.parse(liveLoc.expiresAt) <= Date.now();
+      if (liveExpired) {
+        liveLocationByConv.delete(conv.id);
+      }
       if (typing) {
         els.threadStatus.textContent = tr('typing', { name: typing.name });
+        els.threadStatus.dataset.online = '1';
+      } else if (liveLoc && !liveExpired && liveLoc.status === 'ACTIVE') {
+        els.threadStatus.textContent = tr('liveLocationActive');
         els.threadStatus.dataset.online = '1';
       } else if (conv.type === 'DIRECT') {
         const online = Boolean(conv.peerPresence?.online);
@@ -1556,8 +1706,11 @@ export function initSocialChat({
     const lat = formatCoordinate(shared.latitude);
     const lon = formatCoordinate(shared.longitude);
     const url = `https://www.openstreetmap.org/?mlat=${lat}&mlon=${lon}#map=16/${lat}/${lon}`;
-    if (typeof window !== 'undefined' && typeof window.open === 'function') {
-      window.open(url, '_blank', 'noopener');
+    const opener = typeof win?.open === 'function'
+      ? win.open.bind(win)
+      : (typeof window !== 'undefined' && typeof window.open === 'function' ? window.open.bind(window) : null);
+    if (opener) {
+      opener(url, '_blank', 'noopener');
     }
   }
 
@@ -1577,23 +1730,58 @@ export function initSocialChat({
     return wrap;
   }
 
+  function fetchCachedTileBlob(z, x, y) {
+    const key = `${z}/${x}/${y}`;
+    const existing = locationTileBlobs.get(key);
+    if (existing) {
+      // Refresh LRU position.
+      locationTileBlobs.delete(key);
+      locationTileBlobs.set(key, existing);
+      return existing;
+    }
+    const promise = Promise.resolve()
+      .then(() => client.fetchMapTileBlob(z, x, y))
+      .catch((err) => {
+        if (locationTileBlobs.get(key) === promise) {
+          locationTileBlobs.delete(key);
+        }
+        throw err;
+      });
+    locationTileBlobs.set(key, promise);
+    if (locationTileBlobs.size > LOCATION_TILE_CACHE_LIMIT) {
+      const oldestKey = locationTileBlobs.keys().next().value;
+      if (oldestKey !== undefined) locationTileBlobs.delete(oldestKey);
+    }
+    return promise;
+  }
+
   // Renders a static tile thumbnail with a pin at the point, fetched through the
   // authenticated proxy (a raw <img> cannot carry the bearer token). On failure
   // or a disabled proxy (404) the thumbnail is removed and the card stays.
-  function populateLocationThumb(card, shared) {
+  function populateLocationThumb(card, shared, renderEpoch = locationRenderSeq) {
     if (!client || typeof client.fetchMapTileBlob !== 'function') return;
+    const epoch = sessionEpoch;
     const z = 16;
     const t = tileFor(shared.latitude, shared.longitude, z);
     const thumb = el('div', 'chat-msg-location-thumb');
     thumb.setAttribute('aria-hidden', 'true');
-    card.insertBefore(thumb, card.firstChild);
+    if (typeof card.insertBefore === 'function') {
+      card.insertBefore(thumb, card.firstChild);
+    } else if (typeof card.prepend === 'function') {
+      card.prepend(thumb);
+    } else {
+      card.append(thumb);
+    }
     let cancelled = false;
-    Promise.resolve()
-      .then(() => client.fetchMapTileBlob(z, t.xtile, t.ytile))
+    const isStale = () => cancelled || epoch !== sessionEpoch || renderEpoch !== locationRenderSeq || !card.isConnected;
+    fetchCachedTileBlob(z, t.xtile, t.ytile)
       .then((blob) => {
-        if (cancelled || !blob) return;
+        if (isStale() || !blob) {
+          cancelled = true;
+          return;
+        }
         const url = URLImpl.createObjectURL(blob);
-        objectUrls.add(url);
+        locationObjectUrls.add(url);
         const img = el('img', 'chat-msg-location-tile');
         img.alt = '';
         img.src = url;
@@ -1603,15 +1791,18 @@ export function initSocialChat({
         thumb.append(img, pin);
       })
       .catch(() => {
-        if (!cancelled) thumb.remove();
+        if (!isStale()) thumb.remove();
       });
   }
 
   function humanizeSharedText(raw) {
     const shared = parseShared(raw);
     if (!shared) return raw;
-    if (shared.kind === 'location') return shared.label || tr('locationTitle');
-    return previewText(shared);
+    return previewText(shared, {
+      locationFallback: tr('locationTitle'),
+      stickerLabel: tr('stickerPlaceholder'),
+      contactPrefix: tr('contactPrefix'),
+    });
   }
 
   function renderMessages({ preserveScroll = false } = {}) {
@@ -1631,6 +1822,9 @@ export function initSocialChat({
     const firstPaint = !renderedThreads.has(activeConversationId);
     renderedThreads.add(activeConversationId);
 
+    locationRenderSeq += 1;
+    const renderEpoch = locationRenderSeq;
+    revokeLocationUrls();
     els.messagesList.replaceChildren();
     if (failedHistory.has(activeConversationId)) {
       const convId = activeConversationId;
@@ -1694,6 +1888,17 @@ export function initSocialChat({
           const shared = parseShared(msg.content);
           if (shared && shared.kind === 'location') {
             bubble.append(buildLocationView(shared));
+          } else if (shared && shared.kind === 'sticker') {
+            const stickerBadge = el('p', 'chat-msg-text chat-msg-sticker', tr('stickerPlaceholder'));
+            stickerBadge.dataset.stickerPack = shared.packId;
+            stickerBadge.dataset.stickerId = shared.stickerId;
+            stickerBadge.setAttribute('aria-label', `${tr('stickerPlaceholder')} (${shared.packId}/${shared.stickerId})`);
+            bubble.append(stickerBadge);
+          } else if (shared && shared.kind === 'contact') {
+            const contactCard = el('div', 'chat-msg-contact');
+            contactCard.append(el('p', 'chat-msg-text', `${tr('contactPrefix')}${shared.displayName}`));
+            contactCard.append(el('span', 'chat-msg-contact-phone', shared.phone));
+            bubble.append(contactCard);
           } else if (shared) {
             bubble.append(el('p', 'chat-msg-text', humanizeSharedText(msg.content)));
           } else {
@@ -1764,7 +1969,7 @@ export function initSocialChat({
         });
         actions.append(reactBtn);
 
-        if (own && msg.type === 'TEXT' && !isEncryptedMessage(msg)) {
+        if (own && msg.type === 'TEXT' && !isEncryptedMessage(msg) && !isStructuredWireToken(msg.content)) {
           const editBtn = el('button', 'chat-msg-action', tr('editAction'));
           editBtn.type = 'button';
           editBtn.setAttribute('data-compose-action', '');
@@ -1833,7 +2038,7 @@ export function initSocialChat({
   }
 
   function startEdit(msg) {
-    if (submitting.has(activeConversationId)) return;
+    if (submitting.has(activeConversationId) || !msg || isStructuredWireToken(msg.content)) return;
     const prevDraft = contextMode?.kind === 'edit'
       ? (contextMode.previousDraft ?? '')
       : (els.messageInput?.value || '');
@@ -2331,7 +2536,10 @@ export function initSocialChat({
   function setActiveView(view, { initialConversationId = null } = {}) {
     const previousView = activeView;
     activeView = view === 'chat' ? 'chat' : 'feed';
-    if (activeView !== 'chat') threadSelection += 1;
+    if (activeView !== 'chat') {
+      threadSelection += 1;
+      clearActivePresence();
+    }
     if (els.workspaceSection) {
       els.workspaceSection.hidden = !(enabled && Boolean(account) && activeView === 'chat');
     }
@@ -2424,6 +2632,12 @@ export function initSocialChat({
   }
 
   function clear() {
+    locationRenderSeq += 1;
+    clearActivePresence();
+    liveLocationByConv.clear();
+    if (win?.removeEventListener && pageHideHandler) {
+      win.removeEventListener('pagehide', pageHideHandler);
+    }
     sessionEpoch += 1;
     account = null;
     conversations = [];
@@ -2518,11 +2732,13 @@ export function initSocialChat({
     if (!enabled || !account) return;
     if (!pageForeground) {
       stopSyncPoll();
+      clearActivePresence();
       return;
     }
     if (activeView === 'chat') {
       ensureStompConnected();
       if (mobileView === 'thread' && activeConversationId && doc.hidden !== true) {
+        reportActivePresence(activeConversationId);
         const idx = conversations.findIndex((c) => c.id === activeConversationId);
         if (idx !== -1 && Number(conversations[idx].unreadCount || 0) > 0) {
           const msgs = messagesByConv.get(activeConversationId) || [];
@@ -2572,6 +2788,7 @@ export function initSocialChat({
   els.backBtn?.addEventListener('click', () => {
     threadSelection += 1;
     setActiveMobileView('inbox');
+    clearActivePresence();
     if (win?.location?.hash !== '#chat') {
       win?.history?.replaceState?.(win.history.state, '', '#chat');
     }
@@ -2594,7 +2811,7 @@ export function initSocialChat({
       clearPendingAttachment();
       return;
     }
-    if (Number(file.size || 0) > MAX_CHAT_ATTACHMENT_BYTES) {
+    if (Number(file.size || 0) > maxAttachmentBytes) {
       clearPendingAttachment();
       setComposerStatus('fileTooLarge');
       return;
@@ -2656,6 +2873,23 @@ export function initSocialChat({
     return [...paths];
   }
 
+  const pageHideHandler = () => {
+    clearActivePresence({ keepalive: true });
+  };
+  win?.addEventListener?.('pagehide', pageHideHandler);
+
+  async function requestNotificationPermission() {
+    const NotificationImpl = win?.Notification;
+    if (!NotificationImpl || typeof NotificationImpl.requestPermission !== 'function') {
+      return 'denied';
+    }
+    try {
+      return await NotificationImpl.requestPermission();
+    } catch {
+      return 'denied';
+    }
+  }
+
   return {
     setSignedIn,
     setEnabled,
@@ -2669,6 +2903,7 @@ export function initSocialChat({
     openDirectWithUser,
     refreshInbox,
     runDeltaSync,
+    requestNotificationPermission,
     clear,
   };
 }

@@ -111,10 +111,21 @@ export function encodeContact(displayName, phone) {
   return `${CONTACT_PREFIX}\n${sanitizeText(displayName)}\n${sanitizePhone(phone)}`;
 }
 
-export function previewText(shared) {
-  if (shared.kind === 'location') return shared.label || 'Location';
-  if (shared.kind === 'sticker') return '[Sticker]';
-  return `Contact: ${shared.displayName}`;
+export function isStructuredWireToken(text) {
+  if (typeof text !== 'string') return false;
+  return parseShared(text) !== null
+    || text.startsWith(LOCATION_PREFIX)
+    || text.startsWith(CONTACT_PREFIX)
+    || text.startsWith(STICKER_PREFIX);
+}
+
+export function previewText(shared, options = {}) {
+  const locationFallback = options.locationFallback || 'Location';
+  const stickerLabel = options.stickerLabel || '[Sticker]';
+  const contactPrefix = options.contactPrefix || 'Contact: ';
+  if (shared.kind === 'location') return shared.label || locationFallback;
+  if (shared.kind === 'sticker') return stickerLabel;
+  return `${contactPrefix}${shared.displayName}`;
 }
 
 // Human clipboard text; never the wire token.

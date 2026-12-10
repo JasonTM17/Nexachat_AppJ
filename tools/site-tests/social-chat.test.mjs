@@ -1,7 +1,7 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
-import { initSocialChat } from '../../site/social/social-chat.js';
+import { initSocialChat, parseCallSystemMessage } from '../../site/social/social-chat.js';
 import { SocialApiError } from '../../site/social/social-client.js';
 
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
@@ -142,6 +142,15 @@ class DomNode {
     if (child.parentElement) child.remove();
     child.parentElement = this;
     this._children.push(child);
+    return child;
+  }
+  insertBefore(child, ref) {
+    if (!ref) return this.appendChild(child);
+    if (child.parentElement) child.remove();
+    const idx = this._children.indexOf(ref);
+    if (idx < 0) return this.appendChild(child);
+    child.parentElement = this;
+    this._children.splice(idx, 0, child);
     return child;
   }
   append(...nodes) {
@@ -1804,4 +1813,198 @@ test('WD-6/WD-7/WD-15/WD-16: optimistic sort, recall clears context, download fa
   const ids = [...env.doc.getElementById('chat-messages-list').children].map((r) => r.dataset.messageId);
   assert.ok(ids.indexOf('m-opt-acked') !== -1 && ids.indexOf('m-opt-acked') < ids.indexOf('m-norm'));
   env.chat.clear();
+});
+
+test('D7-T1..T6: CALL| format, sticker/contact Edit guard, silent acknowledgeRead error, location revokeObjectURL, 4 MiB upload cap, active-conversation presence, and Notifications', async () => {
+  const parsed = parseCallSystemMessage('CALL|MISSED|0|11111111-1111-1111-1111-111111111111|VIDEO');
+  assert.deepEqual(parsed, {
+    endReason: 'MISSED',
+    durationSec: 0,
+    callerUserId: '11111111-1111-1111-1111-111111111111',
+    isVideo: true,
+  });
+
+  const presenceCalls = [];
+  const notificationsShown = [];
+  const openedUrls = [];
+  let blobCreateCount = 0;
+  let blobRevokeCount = 0;
+  const tileFetches = [];
+  const doc = parseDocument(HTML);
+  let timerIdSeq = 0;
+  const scheduledTimers = new Map();
+
+  const stickerMsg = {
+    id: 'm-sticker', conversationId: 'alice', seq: 1, senderId: 'u-me', senderDisplayName: 'Me',
+    type: 'TEXT', content: 'nexachat:sticker:v1 cat/01', createdAt: '2026-12-01T11:55:00Z',
+  };
+  const locMsg = {
+    id: 'm-loc', conversationId: 'alice', seq: 2, senderId: 'u-me', senderDisplayName: 'Me',
+    type: 'TEXT', content: 'nexachat:loc:v1 21.0278,105.8342 Cafe', createdAt: '2026-12-01T11:56:00Z',
+  };
+  const callMissedVideo = {
+    id: 'm-call-missed', conversationId: 'alice', seq: 3, senderId: 'u-alice', senderDisplayName: 'Alice',
+    type: 'SYSTEM', content: 'CALL|MISSED|0|22222222-2222-2222-2222-222222222222|VIDEO',
+    createdAt: '2026-12-01T11:57:00Z',
+  };
+  const callCompletedAudio = {
+    id: 'm-call-ok', conversationId: 'alice', seq: 4, senderId: 'u-me', senderDisplayName: 'Me',
+    type: 'SYSTEM', content: 'CALL|COMPLETED|125|11111111-1111-1111-1111-111111111111',
+    createdAt: '2026-12-01T11:58:00Z',
+  };
+  const aliceConv = {
+    id: 'alice', type: 'DIRECT', e2eeEnabled: false, unreadCount: 1,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-alice', displayName: 'Alice' }],
+    lastMessage: {
+      id: 'm-call-missed', seq: 3, senderId: 'u-alice', type: 'SYSTEM',
+      contentSnippet: 'CALL|MISSED|0|22222222-2222-2222-2222-222222222222|VIDEO',
+      createdAt: '2026-12-01T11:57:00Z',
+    },
+  };
+
+  class FakeNotification {
+    static permission = 'granted';
+    constructor(title, opts) {
+      notificationsShown.push({ title, opts });
+    }
+  }
+  const fakeWin = {
+    location: { hostname: 'nexachat.io.vn', hash: '' },
+    history: { state: null, replaceState(_s, _t, h) { fakeWin.location.hash = h; } },
+    open: (url, target, rel) => openedUrls.push({ url, target, rel }),
+    Notification: FakeNotification,
+    addEventListener: () => {},
+    removeEventListener: () => {},
+  };
+
+  const client = {
+    listConversations: async () => [aliceConv],
+    openDirectConversation: async () => aliceConv,
+    listMessages: async () => ({ items: [stickerMsg, locMsg, callMissedVideo, callCompletedAudio], nextBeforeSeq: null, hasMore: false }),
+    sendMessage: async () => ({}),
+    editMessage: async () => ({}),
+    deleteMessage: async () => {},
+    markConversationRead: async () => { throw new Error('network hiccup'); },
+    setMessageReaction: async () => {},
+    syncChatDelta: async () => ({ deltas: [], serverTime: '2026-12-01T12:00:00Z' }),
+    uploadChatAttachment: async () => ({}),
+    fetchChatAttachmentBlob: async () => new Blob(['x']),
+    fetchMapTileBlob: async (z, x, y) => {
+      tileFetches.push(`${z}/${x}/${y}`);
+      return new Blob(['tile'], { type: 'image/png' });
+    },
+    setActiveConversationPresence: async (cid) => { presenceCalls.push({ kind: 'SET', cid }); },
+    clearActiveConversationPresence: async (opts) => { presenceCalls.push({ kind: 'CLEAR', opts }); },
+  };
+
+  let stompHooks = null;
+  const chat = initSocialChat({
+    document: doc,
+    window: fakeWin,
+    client,
+    stompFactory: (hooks) => {
+      stompHooks = hooks;
+      return {
+        connect: () => { hooks.onConnected?.(); return true; },
+        disconnect: () => {},
+        subscribeConversation: () => {},
+        unsubscribeConversation: () => {},
+        sendTyping: () => {},
+        sendRead: () => {},
+        sendDelivered: () => {},
+        isConnected: () => true,
+      };
+    },
+    URLImpl: {
+      createObjectURL: () => { blobCreateCount += 1; return `blob:tile-${blobCreateCount}`; },
+      revokeObjectURL: () => { blobRevokeCount += 1; },
+    },
+    setTimer: (fn, ms) => {
+      const id = ++timerIdSeq;
+      scheduledTimers.set(id, { fn, ms });
+      return id;
+    },
+    clearTimer: (id) => {
+      scheduledTimers.delete(id);
+    },
+  });
+
+  // Check VI localization for missed video call & sticker
+  chat.setLanguage('vi');
+  chat.setEnabled(true);
+  chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  chat.setActiveView('chat');
+  await flush();
+  assert.ok(doc.getElementById('chat-inbox-list').textContent.includes('Cuộc gọi video nhỡ'));
+
+  chat.setLanguage('en');
+  await chat.openConversation('alice');
+  await flush();
+
+  // D7-T3: markConversationRead threw Error('network hiccup') -> no bogus downloadFailed status shown
+  assert.equal(doc.getElementById('chat-composer-status').textContent, '');
+
+  // D7-T1: EN call system texts
+  const sysTexts = [...doc.getElementById('chat-messages-list').querySelectorAll('.chat-msg-system')]
+    .map((n) => n.textContent);
+  assert.deepEqual(sysTexts, ['Missed video call', 'Voice call · 2:05']);
+
+  // D7-T2: sticker/location never expose Edit button
+  const stickerRow = [...doc.getElementById('chat-messages-list').children].find((r) => r.dataset.messageId === 'm-sticker');
+  const stickerButtons = stickerRow.querySelectorAll('button').map((b) => b.textContent);
+  assert.equal(stickerButtons.includes('Edit'), false);
+  assert.ok(stickerRow.textContent.includes('[Sticker]'));
+
+  // openSharedMap uses injected win.open
+  const mapBtn = doc.getElementById('chat-messages-list').querySelector('.chat-location-open');
+  mapBtn.click();
+  assert.equal(openedUrls.length, 1);
+  assert.ok(openedUrls[0].url.includes('openstreetmap.org'));
+
+  // LOCATION_LIVE_UPDATED updates thread status
+  stompHooks.onTopicEvent({
+    eventType: 'LOCATION_LIVE_UPDATED',
+    conversationId: 'alice',
+    payload: {
+      sessionId: 'sess-1', userId: 'u-alice', lat: 21.02, lon: 105.83,
+      expiresAt: '2099-01-01T00:00:00Z', status: 'ACTIVE',
+    },
+  });
+  assert.equal(doc.getElementById('chat-thread-status').textContent, 'Sharing live location');
+
+  // R-D6: 4 MiB upload limit rejects >4 MiB file cleanly
+  const fileInput = doc.getElementById('chat-file-input');
+  fileInput.files = [{ name: 'big.mp4', size: 5 * 1024 * 1024, type: 'video/mp4' }];
+  fileInput.dispatchEvent({ type: 'change' });
+  assert.ok(doc.getElementById('chat-composer-status').textContent.includes('4 MB'));
+
+  // D7-T5: debounced presence fires on timer, Notification fires when backgrounded
+  const presenceDebounce = [...scheduledTimers.values()].find((t) => t.ms === 500);
+  assert.ok(presenceDebounce, 'debounced active-conversation presence timer should be scheduled');
+  presenceDebounce.fn();
+  await flush();
+  assert.equal(presenceCalls.some((c) => c.kind === 'SET' && c.cid === 'alice'), true);
+
+  chat.setForeground(false);
+  assert.equal(presenceCalls.some((c) => c.kind === 'CLEAR'), true);
+  stompHooks.onInboxEvent({
+    eventType: 'MESSAGE_CREATED',
+    conversationId: 'alice',
+    payload: { id: 'm-bg', seq: 5, senderId: 'u-alice', type: 'TEXT', content: 'nexachat:sticker:v1 cat/hi' },
+  });
+  assert.equal(notificationsShown.length, 1);
+  assert.equal(notificationsShown[0].opts.body, '[Sticker]');
+
+  // D7-T4: re-render location 10 times + clear() -> blob fetched once & create/revoke balanced
+  for (let i = 0; i < 10; i += 1) {
+    stompHooks.onTopicEvent({
+      eventType: 'MESSAGE_UPDATED',
+      conversationId: 'alice',
+      payload: { ...locMsg, content: `nexachat:loc:v1 21.0278,105.8342 Cafe ${i}` },
+    });
+    await flush();
+  }
+  assert.equal(tileFetches.length, 1, 'cached tile blob should prevent duplicate fetches');
+  chat.clear();
+  assert.equal(blobCreateCount - blobRevokeCount, 0, 'every location blob URL must be revoked');
 });
