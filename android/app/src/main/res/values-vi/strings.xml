@@ -1049,4 +1049,32 @@
     <string name="share_chat_search_hint">Tìm cuộc trò chuyện</string>
     <string name="share_chat_no_matches">Không tìm thấy cuộc trò chuyện phù hợp</string>
     <string name="cd_bubble_seen_by">Đã xem</string>
+    <!-- Phase 9: Activity Center, Social FCM, Carousels, Notes Stories, Link Previews -->
+    <string name="activity_title">Hoạt động</string>
+    <string name="activity_cd_bell">Thông báo hoạt động</string>
+    <string name="activity_empty">Chưa có hoạt động mạng xã hội nào</string>
+    <string name="activity_mark_all_read">Đánh dấu đã đọc hết</string>
+    <string name="activity_post_reaction">%1$s đã thả cảm xúc %2$s vào bài viết của bạn</string>
+    <string name="activity_post_reaction_default">%1$s đã bày tỏ cảm xúc với bài viết của bạn</string>
+    <string name="activity_post_comment">%1$s đã bình luận: %2$s</string>
+    <string name="activity_post_comment_default">%1$s đã bình luận về bài viết của bạn</string>
+    <string name="activity_note_reply">%1$s đã trả lời ghi chú của bạn: %2$s</string>
+    <string name="activity_note_reply_default">%1$s đã trả lời ghi chú của bạn</string>
+    <string name="activity_contact_added">%1$s đã thêm bạn vào danh bạ</string>
+    <string name="activity_notification_channel">Hoạt động mạng xã hội</string>
+    <string name="activity_push_title">Hoạt động trên NexaChat</string>
+    <string name="activity_push_body_generic">%1$s vừa tương tác với bạn</string>
+    <string name="social_notifications_title">Thông báo tương tác mạng xã hội</string>
+    <string name="cd_social_notifications">Bật tắt thông báo đẩy cho hoạt động mạng xã hội</string>
+    <string name="feed_compose_pick_photos">Chọn ảnh (tối đa 10)</string>
+    <string name="feed_carousel_counter" translatable="false">%1$d / %2$d</string>
+    <string name="feed_album_more" translatable="false">+%1$d</string>
+    <string name="notes_audience_close_friends">Bạn thân</string>
+    <string name="notes_close_friends_hint">Chỉ những liên hệ trong danh sách bạn thân mới xem được ghi chú này.</string>
+    <string name="notes_manage_close_friends">Chọn bạn thân</string>
+    <string name="notes_close_friends_empty">Hãy kết bạn hai chiều trước khi chọn danh sách bạn thân.</string>
+    <string name="notes_add_photo">Thêm ảnh nền</string>
+    <string name="notes_remove_photo">Xóa ảnh</string>
+    <string name="notes_photo_cd">Ảnh nền của ghi chú</string>
+    <string name="link_preview_cd">Mở xem trước liên kết</string>
 </resources>

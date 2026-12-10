@@ -133,8 +133,22 @@ public final class RetrofitFeedRepository implements FeedRepository {
             @Nullable String imageId,
             @Nullable String videoId,
             @NonNull String clientPostId) {
+        return createPost(body, imageId, null, videoId, clientPostId);
+    }
+
+    @Override
+    public Single<Post> createPost(
+            @Nullable String body,
+            @Nullable String imageId,
+            @Nullable List<String> imageIds,
+            @Nullable String videoId,
+            @NonNull String clientPostId) {
+        String singleImage = imageId != null ? imageId
+                : (imageIds != null && imageIds.size() == 1 ? imageIds.get(0) : null);
+        List<String> multiImages = imageIds != null && imageIds.size() > 1 ? imageIds : null;
         return operationTracker.track(requiredBody(
-                        api.createPost(new FeedCreatePostRequest(body, imageId, videoId, clientPostId)))
+                        api.createPost(new FeedCreatePostRequest(
+                                body, singleImage, multiImages, videoId, clientPostId)))
                 .map(RetrofitFeedRepository::toPost));
     }
 
@@ -450,11 +464,30 @@ public final class RetrofitFeedRepository implements FeedRepository {
     }
 
     private static Post toPost(FeedPostDto dto) {
+        Image primary = toImage(dto.getImage());
+        List<FeedImageRefDto> rawImages = dto.getImages();
+        List<Image> carousel;
+        if (!rawImages.isEmpty()) {
+            List<Image> mapped = new ArrayList<>(rawImages.size());
+            for (FeedImageRefDto ref : rawImages) {
+                Image img = toImage(ref);
+                if (img != null) {
+                    mapped.add(img);
+                }
+            }
+            carousel = List.copyOf(mapped);
+            if (primary == null && !carousel.isEmpty()) {
+                primary = carousel.get(0);
+            }
+        } else {
+            carousel = primary == null ? List.of() : List.of(primary);
+        }
         return new Post(
                 dto.getId() == null ? "" : dto.getId(),
                 toAuthor(dto.getAuthor()),
                 dto.getBody(),
-                toImage(dto.getImage()),
+                primary,
+                carousel,
                 toVideo(dto.getVideo()),
                 dto.getCreatedAt(),
                 dto.getEditedAt(),

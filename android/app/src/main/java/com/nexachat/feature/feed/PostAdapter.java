@@ -24,6 +24,7 @@ import androidx.media3.ui.PlayerView;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
+import androidx.viewpager2.widget.ViewPager2;
 import com.bumptech.glide.Glide;
 import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
@@ -57,6 +58,10 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         default void onShareToChat(@NonNull FeedRepository.Post post) { }
 
         default void onOpenAuthor(@NonNull FeedRepository.Author author, boolean isMine) { }
+
+        default void onOpenPhoto(@NonNull FeedRepository.Post post, int index) {
+            onOpenPost(post);
+        }
     }
 
     private static final DiffUtil.ItemCallback<FeedRepository.Post> DIFF =
@@ -118,7 +123,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             holder.body.setText(body);
         }
 
-        bindImage(holder.imageFrame, holder.image, post.image(), post.id());
+        bindImages(holder, post);
         bindVideo(videoController, holder, post);
         wireMediaDoubleTap(holder, post);
         bindReactions(holder, post);
@@ -152,6 +157,11 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         // bind does not replace, and it dropped the memory-cached bitmap so a scroll
         // back re-decoded the same image. bindImage() rebinds or hides the target on
         // every bind, so a stale row image cannot survive.
+        if (holder.pageChangeCallback != null) {
+            holder.imagePager.unregisterOnPageChangeCallback(holder.pageChangeCallback);
+            holder.pageChangeCallback = null;
+        }
+        holder.imagePager.setAdapter(null);
         if (videoController != null) {
             videoController.onRecycled(holder, holder.videoPlayer);
         } else {
@@ -161,13 +171,13 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
     }
 
     private void wireMediaDoubleTap(@NonNull Holder holder, @NonNull FeedRepository.Post post) {
-        if (holder.imageFrame.getVisibility() == View.VISIBLE) {
-            attachDoubleTapLike(holder.image, holder.imageHeart, post);
+        if (holder.imageFrame.getVisibility() == View.VISIBLE && holder.image.getVisibility() == View.VISIBLE) {
+            attachDoubleTapLike(holder.image, holder.imageHeart, post, () -> listener.onOpenPhoto(post, 0));
         } else {
             holder.image.setOnTouchListener(null);
         }
         if (holder.videoContainer.getVisibility() == View.VISIBLE) {
-            attachDoubleTapLike(holder.videoContainer, holder.videoHeart, post);
+            attachDoubleTapLike(holder.videoContainer, holder.videoHeart, post, null);
         } else {
             holder.videoContainer.setOnTouchListener(null);
         }
@@ -177,34 +187,104 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
     private void attachDoubleTapLike(
             @NonNull View target,
             @NonNull ImageView heart,
-            @NonNull FeedRepository.Post post) {
+            @NonNull FeedRepository.Post post,
+            @Nullable Runnable onSingleTap) {
         GestureDetector detector = new GestureDetector(
                 target.getContext(),
                 new GestureDetector.SimpleOnGestureListener() {
                     @Override
+                    public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
+                        if (onSingleTap != null) {
+                            onSingleTap.run();
+                            return true;
+                        }
+                        return false;
+                    }
+
+                    @Override
                     public boolean onDoubleTap(@NonNull MotionEvent e) {
-                        heart.animate().cancel();
-                        heart.setScaleX(0.4f);
-                        heart.setScaleY(0.4f);
-                        heart.setAlpha(0f);
-                        heart.animate().alpha(0.95f).scaleX(1.15f).scaleY(1.15f).setDuration(180L)
-                                .withEndAction(() -> heart.animate().alpha(0f).scaleX(1.35f)
-                                        .scaleY(1.35f).setStartDelay(220L).setDuration(220L).start())
-                                .start();
-                        boolean alreadyLiked = false;
-                        for (FeedRepository.Reaction r : post.reactions()) {
-                            if ("❤️".equals(r.emoji()) && r.mine()) {
-                                alreadyLiked = true;
-                                break;
-                            }
-                        }
-                        if (!alreadyLiked) {
-                            listener.onReactionTap(post, "❤️");
-                        }
+                        triggerHeartReaction(heart, post);
                         return true;
                     }
                 });
         target.setOnTouchListener((v, event) -> detector.onTouchEvent(event));
+    }
+
+    private void triggerHeartReaction(@NonNull ImageView heart, @NonNull FeedRepository.Post post) {
+        heart.animate().cancel();
+        heart.setScaleX(0.4f);
+        heart.setScaleY(0.4f);
+        heart.setAlpha(0f);
+        heart.animate().alpha(0.95f).scaleX(1.15f).scaleY(1.15f).setDuration(180L)
+                .withEndAction(() -> heart.animate().alpha(0f).scaleX(1.35f)
+                        .scaleY(1.35f).setStartDelay(220L).setDuration(220L).start())
+                .start();
+        boolean alreadyLiked = false;
+        for (FeedRepository.Reaction r : post.reactions()) {
+            if ("❤️".equals(r.emoji()) && r.mine()) {
+                alreadyLiked = true;
+                break;
+            }
+        }
+        if (!alreadyLiked) {
+            listener.onReactionTap(post, "❤️");
+        }
+    }
+
+    private void bindImages(@NonNull Holder holder, @NonNull FeedRepository.Post post) {
+        List<FeedRepository.Image> resolved = post.resolvedImages();
+        if (holder.pageChangeCallback != null) {
+            holder.imagePager.unregisterOnPageChangeCallback(holder.pageChangeCallback);
+            holder.pageChangeCallback = null;
+        }
+        if (resolved.isEmpty()) {
+            Glide.with(holder.image).clear(holder.image);
+            holder.imagePager.setAdapter(null);
+            holder.imagePager.setVisibility(View.GONE);
+            holder.imageCountBadge.setVisibility(View.GONE);
+            holder.image.setVisibility(View.GONE);
+            holder.imageFrame.setVisibility(View.GONE);
+            return;
+        }
+        if (resolved.size() == 1) {
+            holder.imagePager.setAdapter(null);
+            holder.imagePager.setVisibility(View.GONE);
+            holder.imageCountBadge.setVisibility(View.GONE);
+            holder.image.setVisibility(View.VISIBLE);
+            bindImage(holder.imageFrame, holder.image, resolved.get(0), post.id());
+            return;
+        }
+        Glide.with(holder.image).clear(holder.image);
+        holder.image.setVisibility(View.GONE);
+        holder.imageFrame.setVisibility(View.VISIBLE);
+        holder.imagePager.setVisibility(View.VISIBLE);
+        PostMediaPagerAdapter pagerAdapter = new PostMediaPagerAdapter();
+        pagerAdapter.submitImages(resolved, new PostMediaPagerAdapter.InteractionListener() {
+            @Override
+            public void onPhotoTap(int position) {
+                listener.onOpenPhoto(post, Math.max(0, position));
+            }
+
+            @Override
+            public void onPhotoDoubleTap() {
+                triggerHeartReaction(holder.imageHeart, post);
+            }
+        });
+        holder.imagePager.setAdapter(pagerAdapter);
+        holder.imagePager.setClipToOutline(true);
+        holder.imageCountBadge.setVisibility(View.VISIBLE);
+        holder.imageCountBadge.setText(holder.itemView.getContext()
+                .getString(R.string.feed_carousel_counter, 1, resolved.size()));
+        holder.pageChangeCallback = new ViewPager2.OnPageChangeCallback() {
+            @Override
+            public void onPageSelected(int position) {
+                if (holder.imageCountBadge != null) {
+                    holder.imageCountBadge.setText(holder.itemView.getContext().getString(
+                            R.string.feed_carousel_counter, position + 1, resolved.size()));
+                }
+            }
+        };
+        holder.imagePager.registerOnPageChangeCallback(holder.pageChangeCallback);
     }
 
     private static void bindImage(
@@ -357,6 +437,9 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         final TextView body;
         final View imageFrame;
         final ImageView image;
+        final ViewPager2 imagePager;
+        final TextView imageCountBadge;
+        @Nullable ViewPager2.OnPageChangeCallback pageChangeCallback;
         final ImageView imageHeart;
         final FrameLayout videoContainer;
         final ImageView videoHeart;
@@ -383,6 +466,8 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             body = itemView.findViewById(R.id.postBody);
             imageFrame = itemView.findViewById(R.id.postImageFrame);
             image = itemView.findViewById(R.id.postImage);
+            imagePager = itemView.findViewById(R.id.postImagePager);
+            imageCountBadge = itemView.findViewById(R.id.postImageCountBadge);
             imageHeart = itemView.findViewById(R.id.postImageHeart);
             videoContainer = itemView.findViewById(R.id.postVideoContainer);
             videoHeart = itemView.findViewById(R.id.postVideoHeart);

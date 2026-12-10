@@ -1,0 +1,119 @@
+package com.nexachat.feature.activity;
+
+import android.text.format.DateUtils;
+import android.view.LayoutInflater;
+import android.view.View;
+import android.view.ViewGroup;
+import android.widget.TextView;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.recyclerview.widget.DiffUtil;
+import androidx.recyclerview.widget.ListAdapter;
+import androidx.recyclerview.widget.RecyclerView;
+import com.nexachat.R;
+import com.nexachat.core.ui.components.AvatarView;
+import java.time.Instant;
+import java.util.Objects;
+
+final class ActivityAdapter extends ListAdapter<ActivityDto.ActivityItem, ActivityAdapter.Holder> {
+
+    interface OnItemClickListener {
+        void onActivityClick(@NonNull ActivityDto.ActivityItem item);
+    }
+
+    private static final DiffUtil.ItemCallback<ActivityDto.ActivityItem> DIFF =
+            new DiffUtil.ItemCallback<>() {
+                @Override
+                public boolean areItemsTheSame(
+                        @NonNull ActivityDto.ActivityItem a,
+                        @NonNull ActivityDto.ActivityItem b) {
+                    return Objects.equals(a.id, b.id);
+                }
+
+                @Override
+                public boolean areContentsTheSame(
+                        @NonNull ActivityDto.ActivityItem a,
+                        @NonNull ActivityDto.ActivityItem b) {
+                    return Objects.equals(a.kind, b.kind)
+                            && Objects.equals(a.snippet, b.snippet)
+                            && a.read == b.read;
+                }
+            };
+
+    private final OnItemClickListener listener;
+
+    ActivityAdapter(@NonNull OnItemClickListener listener) {
+        super(DIFF);
+        this.listener = listener;
+    }
+
+    @NonNull
+    @Override
+    public Holder onCreateViewHolder(@NonNull ViewGroup parent, int viewType) {
+        View view = LayoutInflater.from(parent.getContext())
+                .inflate(R.layout.item_activity_notification, parent, false);
+        return new Holder(view);
+    }
+
+    @Override
+    public void onBindViewHolder(@NonNull Holder holder, int position) {
+        ActivityDto.ActivityItem item = getItem(position);
+        String actor = (item.actorName == null || item.actorName.isBlank()) ? "NexaChat" : item.actorName;
+        holder.avatar.setName(actor);
+        holder.avatar.setAvatarUrl(item.actorAvatarUrl);
+        holder.avatar.setOnlineStatus(null);
+        holder.text.setText(formatBody(holder.itemView, item, actor));
+        holder.time.setText(formatRelativeTime(item.createdAt));
+        holder.unreadDot.setVisibility(item.read ? View.GONE : View.VISIBLE);
+        holder.itemView.setOnClickListener(ignored -> listener.onActivityClick(item));
+    }
+
+    private static String formatBody(
+            @NonNull View root,
+            @NonNull ActivityDto.ActivityItem item,
+            @NonNull String actor) {
+        String kind = item.kind == null ? "" : item.kind;
+        String snippet = item.snippet;
+        boolean hasSnippet = snippet != null && !snippet.isBlank();
+        return switch (kind) {
+            case "POST_REACTION" -> hasSnippet
+                    ? root.getContext().getString(R.string.activity_post_reaction, actor, snippet)
+                    : root.getContext().getString(R.string.activity_post_reaction_default, actor);
+            case "POST_COMMENT" -> hasSnippet
+                    ? root.getContext().getString(R.string.activity_post_comment, actor, snippet)
+                    : root.getContext().getString(R.string.activity_post_comment_default, actor);
+            case "NOTE_REPLY" -> hasSnippet
+                    ? root.getContext().getString(R.string.activity_note_reply, actor, snippet)
+                    : root.getContext().getString(R.string.activity_note_reply_default, actor);
+            case "CONTACT_ADDED" -> root.getContext().getString(R.string.activity_contact_added, actor);
+            default -> root.getContext().getString(R.string.activity_push_body_generic, actor);
+        };
+    }
+
+    @NonNull
+    private static CharSequence formatRelativeTime(@Nullable String iso) {
+        if (iso == null || iso.isBlank()) return "";
+        try {
+            long millis = Instant.parse(iso).toEpochMilli();
+            return DateUtils.getRelativeTimeSpanString(
+                    millis, System.currentTimeMillis(), DateUtils.MINUTE_IN_MILLIS);
+        } catch (Exception ignored) {
+            return "";
+        }
+    }
+
+    static final class Holder extends RecyclerView.ViewHolder {
+        final AvatarView avatar;
+        final TextView text;
+        final TextView time;
+        final View unreadDot;
+
+        Holder(@NonNull View itemView) {
+            super(itemView);
+            avatar = itemView.findViewById(R.id.activityActorAvatar);
+            text = itemView.findViewById(R.id.activityText);
+            time = itemView.findViewById(R.id.activityTime);
+            unreadDot = itemView.findViewById(R.id.activityUnreadDot);
+        }
+    }
+}

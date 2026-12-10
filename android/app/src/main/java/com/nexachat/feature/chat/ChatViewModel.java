@@ -28,6 +28,8 @@ import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.data.DeliveryStatus;
 import com.nexachat.data.AttachmentSendTicket;
+import com.nexachat.data.AttachmentUploadEvent;
+import com.nexachat.data.LocalAttachment;
 import com.nexachat.data.MessageJump;
 import com.nexachat.data.MessageRepository;
 import com.nexachat.data.GroupDetail;
@@ -183,6 +185,7 @@ public final class ChatViewModel extends ViewModel {
     private final Map<String, CompositeDisposable> uploadDisposables = new LinkedHashMap<>();
     /** Reply id captured when an upload batch starts, keyed by that batch's local ids. */
     private final Map<String, AttachmentSelection> attachmentSelections = new HashMap<>();
+    private final Map<String, AlbumSelection> albumSelections = new HashMap<>();
     private final AtomicLong searchGeneration = new AtomicLong();
 
     private final Map<String, Disposable> typingTtlDisposables = new LinkedHashMap<>();
@@ -2302,13 +2305,119 @@ public final class ChatViewModel extends ViewModel {
     }
 
     public void sendAttachments(List<Uri> uris, @Nullable Long durationMs) {
+        if (uris == null || uris.isEmpty()) {
+            return;
+        }
         ReplyTarget batchReply = currentUiState().getReplyTarget();
         String batchReplyId = batchReply == null ? null : batchReply.getMessageId();
-        for (int index = 0; index < uris.size(); index++) {
-            Uri uri = uris.get(index);
-            Long attachmentDurationMs = index == 0 ? durationMs : null;
-            startUpload(uri, uri.getLastPathSegment(), attachmentDurationMs, batchReplyId);
+        if (durationMs != null || uris.size() == 1) {
+            for (int index = 0; index < uris.size(); index++) {
+                Uri uri = uris.get(index);
+                Long attachmentDurationMs = index == 0 ? durationMs : null;
+                startUpload(uri, uri.getLastPathSegment(), attachmentDurationMs, batchReplyId);
+            }
+            return;
         }
+        List<Uri> snapshot = new ArrayList<>(uris);
+        disposables.add(Flowable.fromIterable(snapshot)
+                .concatMapSingle(uri -> attachmentRepository.describe(uri))
+                .toList()
+                .onErrorReturn(ignored -> java.util.Collections.emptyList())
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(described -> {
+                    boolean allImages = described != null && described.size() == snapshot.size();
+                    if (allImages) {
+                        for (LocalAttachment item : described) {
+                            if (!MessageDto.TYPE_IMAGE.equals(item.getType())) {
+                                allImages = false;
+                                break;
+                            }
+                        }
+                    }
+                    if (!allImages) {
+                        for (Uri uri : snapshot) {
+                            startUpload(uri, uri.getLastPathSegment(), null, batchReplyId);
+                        }
+                        return;
+                    }
+                    for (int offset = 0; offset < snapshot.size(); offset += 10) {
+                        int end = Math.min(snapshot.size(), offset + 10);
+                        List<Uri> chunk = snapshot.subList(offset, end);
+                        if (chunk.size() == 1) {
+                            startUpload(chunk.get(0), chunk.get(0).getLastPathSegment(), null, batchReplyId);
+                        } else {
+                            startAlbumUpload(chunk, batchReplyId);
+                        }
+                    }
+                }, ignored -> {
+                    for (Uri uri : snapshot) {
+                        startUpload(uri, uri.getLastPathSegment(), null, batchReplyId);
+                    }
+                }));
+    }
+
+    private void startAlbumUpload(List<Uri> uris, @Nullable String replyToId) {
+        List<Uri> batch = new ArrayList<>(uris);
+        if (batch.isEmpty()) {
+            return;
+        }
+        String localId = "album-" + UUID.randomUUID();
+        albumSelections.put(localId, new AlbumSelection(batch, replyToId));
+        CompositeDisposable uploadTask = new CompositeDisposable();
+        uploadDisposables.put(localId, uploadTask);
+        disposables.add(uploadTask);
+        updatePending(rows -> {
+            List<PendingAttachment> next = new ArrayList<>(rows);
+            next.add(new PendingAttachment(
+                    localId,
+                    batch.get(0),
+                    batch.get(0).getLastPathSegment(),
+                    "image/*",
+                    MessageDto.TYPE_IMAGE,
+                    0f,
+                    PendingAttachment.PendingState.UPLOADING));
+            return next;
+        });
+        final int total = batch.size();
+        uploadTask.add(Flowable.range(0, total)
+                .concatMapSingle(index -> attachmentRepository.upload(batch.get(index))
+                        .doOnNext(event -> {
+                            if (event instanceof AttachmentUploadEvent.Progress progress) {
+                                float fraction = Math.max(0f, Math.min(1f,
+                                        (index + progress.getFraction()) / (float) total));
+                                AndroidSchedulers.mainThread().scheduleDirect(() -> {
+                                    if (!uploadTask.isDisposed()) {
+                                        updatePending(rows -> mapPending(rows, localId,
+                                                row -> row.withProgress(fraction)));
+                                    }
+                                });
+                            }
+                        })
+                        .filter(event -> !(event instanceof AttachmentUploadEvent.Progress))
+                        .firstOrError()
+                        .flatMap(event -> {
+                            if (event instanceof AttachmentUploadEvent.Failed failed) {
+                                return Single.error(new AlbumUploadFailedException(failed.getError()));
+                            }
+                            return Single.just(((AttachmentUploadEvent.Uploaded) event).getAttachment());
+                        }))
+                .toList()
+                .flatMapCompletable(attachments -> messageRepository.send(
+                        conversationId, null, replyToId, MessageDto.TYPE_IMAGE, attachments))
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(() -> {
+                    albumSelections.remove(localId);
+                    updatePending(rows -> filterPending(rows, localId));
+                    uploadDisposables.remove(localId);
+                    consumeReplyTarget(replyToId);
+                }, error -> {
+                    ApiError apiError = error instanceof AlbumUploadFailedException failed
+                            ? failed.apiError
+                            : toApiError(error);
+                    markUploadFailed(localId, apiError);
+                }));
     }
 
     private void startUpload(
@@ -2382,6 +2491,7 @@ public final class ChatViewModel extends ViewModel {
 
     private void dismissPendingAttachment(String localId) {
         attachmentSelections.remove(localId);
+        albumSelections.remove(localId);
         CompositeDisposable task = uploadDisposables.remove(localId);
         if (task != null) {
             task.dispose();
@@ -2401,6 +2511,12 @@ public final class ChatViewModel extends ViewModel {
         if (row == null || !canRetryPendingAttachment(row)) {
             return;
         }
+        AlbumSelection album = albumSelections.remove(localId);
+        if (album != null) {
+            updatePending(rows -> filterPending(rows, localId));
+            startAlbumUpload(album.uris(), album.replyToId());
+            return;
+        }
         AttachmentSelection selection = attachmentSelections.remove(localId);
         updatePending(rows -> filterPending(rows, localId));
         startUpload(row.getUri(), row.getDisplayName(), selection == null ? null : selection.durationMs(),
@@ -2416,6 +2532,16 @@ public final class ChatViewModel extends ViewModel {
 
     private record AttachmentSelection(AttachmentSendTicket ticket, @Nullable Long durationMs,
                                        @Nullable String replyToId) {}
+
+    private record AlbumSelection(List<Uri> uris, @Nullable String replyToId) {}
+
+    private static final class AlbumUploadFailedException extends RuntimeException {
+        final ApiError apiError;
+
+        AlbumUploadFailedException(ApiError apiError) {
+            this.apiError = apiError;
+        }
+    }
 
     private static List<PendingAttachment> filterPending(
             List<PendingAttachment> rows, String localId) {

@@ -46,6 +46,13 @@
                 android:contentDescription="@string/cd_open_attachment"
                 android:scaleType="centerCrop"
                 android:visibility="visible" />
+            <ViewStub
+                android:id="@+id/albumGridStub"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:inflatedId="@+id/albumGrid"
+                android:layout="@layout/include_message_album_grid"
+                android:visibility="gone" />
             <ImageButton
                 android:id="@+id/playButton"
                 android:layout_width="@dimen/min_touch_target"

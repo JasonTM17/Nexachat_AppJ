@@ -178,4 +178,10 @@ public final class NetworkModule {
     public static E2eeApi provideE2eeApi(Retrofit retrofit) {
         return retrofit.create(E2eeApi.class);
     }
+
+    @Provides
+    @Singleton
+    public static LinkPreviewApi provideLinkPreviewApi(Retrofit retrofit) {
+        return retrofit.create(LinkPreviewApi.class);
+    }
 }

@@ -1,6 +1,7 @@
 package com.nexachat.feature.notes;
 
 import android.icu.text.BreakIterator;
+import android.net.Uri;
 import android.os.Bundle;
 import android.os.Handler;
 import android.os.Looper;
@@ -12,17 +13,22 @@ import android.text.TextWatcher;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
+import android.widget.ImageView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
 import androidx.appcompat.app.AlertDialog;
+import androidx.core.content.ContextCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.DefaultLifecycleObserver;
 import androidx.lifecycle.LifecycleOwner;
 import androidx.navigation.fragment.NavHostFragment;
+import com.bumptech.glide.Glide;
+import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.core.network.SessionBoundRequest;
 import com.nexachat.core.ui.components.A11yContainerRules;
@@ -33,6 +39,7 @@ import com.nexachat.feature.safety.ReportSheetFragment;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.SerialDisposable;
+import java.util.List;
 import java.util.Locale;
 import java.util.Objects;
 import java.util.UUID;
@@ -65,6 +72,14 @@ public final class NotesRail implements DefaultLifecycleObserver {
     @Nullable private String previewNoteId;
     @Nullable private String selfDisplayName;
     @Nullable private String selfAvatarUrl;
+    @Nullable private Runnable photoPickerLauncher;
+    @Nullable private DialogNoteFormBinding composerForm;
+    @Nullable private NotesApi.Note composerNote;
+    @Nullable private Uri pendingPhotoUri;
+    private boolean pendingRemovePhoto;
+    @Nullable private String pendingDraftText;
+    @Nullable private String pendingDraftAudience;
+    private boolean pendingComposerReopen;
 
     public NotesRail(Fragment host, ViewGroup container, NotesRepository repository, int hostDestination) {
         this.host = host;
@@ -179,10 +194,36 @@ public final class NotesRail implements DefaultLifecycleObserver {
             handler.postDelayed(expire, Math.max(1, next - now));
         }
         view.notesScroll.post(() -> view.notesScroll.scrollTo(scrollX, 0));
+        if (pendingComposerReopen && dialog == null) {
+            pendingComposerReopen = false;
+            edit(own);
+        }
     }
 
     private long deadline(@Nullable NotesApi.Note note) {
         return note == null || feed == null ? 0 : NoteExpiry.deadline(feed.serverNow, note.expiresAt, requestStart);
+    }
+
+    /** Hooks a fragment-owned photo picker for selecting Note story background photos. */
+    public void setPhotoPickerLauncher(@Nullable Runnable launcher) {
+        this.photoPickerLauncher = launcher;
+    }
+
+    /** Delivers the result of the host fragment's {@code PickVisualMedia} launcher. */
+    public void onPhotoPickerResult(@Nullable Uri uri) {
+        if (uri != null) {
+            pendingPhotoUri = uri;
+            pendingRemovePhoto = false;
+            if (composerForm != null && dialog != null && dialog.isShowing()) {
+                bindEditorPhotoPreview(composerForm, composerNote);
+            }
+        }
+        if (pendingComposerReopen && started && feed != null && dialog == null) {
+            pendingComposerReopen = false;
+            long now = SystemClock.elapsedRealtime();
+            NotesApi.Note own = deadline(feed.own) > now ? feed.own : null;
+            edit(own);
+        }
     }
 
     /** Updates the signed-in user's name and avatar shown on the empty "Your note" card. */
@@ -208,10 +249,29 @@ public final class NotesRail implements DefaultLifecycleObserver {
             card.noteCardAvatar.setName(fallbackName);
             card.noteCardAvatar.setAvatarUrl(selfAvatarUrl);
             card.noteCardAddBadge.setVisibility(View.VISIBLE);
+            card.noteCardPhoto.setVisibility(View.GONE);
+            card.noteCardPhotoScrim.setVisibility(View.GONE);
+            card.noteCardText.setTextColor(MaterialColors.getColor(
+                    card.noteCardText, com.google.android.material.R.attr.colorOnSurface));
         } else {
             card.noteCardAvatar.setName(note.displayName);
             card.noteCardAvatar.setAvatarUrl(note.avatarUrl);
             card.noteCardAddBadge.setVisibility(View.GONE);
+            String photoUrl = AppConfig.absoluteMediaUrl(note.imageUrl);
+            if (photoUrl != null) {
+                card.noteCardPhoto.setVisibility(View.VISIBLE);
+                card.noteCardPhotoScrim.setVisibility(View.VISIBLE);
+                card.noteCardText.setTextColor(ContextCompat.getColor(
+                        host.requireContext(), android.R.color.white));
+                Glide.with(card.noteCardPhoto).load(photoUrl).centerCrop().into(card.noteCardPhoto);
+            } else {
+                Glide.with(card.noteCardPhoto).clear(card.noteCardPhoto);
+                card.noteCardPhoto.setImageDrawable(null);
+                card.noteCardPhoto.setVisibility(View.GONE);
+                card.noteCardPhotoScrim.setVisibility(View.GONE);
+                card.noteCardText.setTextColor(MaterialColors.getColor(
+                        card.noteCardText, com.google.android.material.R.attr.colorOnSurface));
+            }
         }
         card.getRoot().setContentDescription(note == null ? text
                 : host.getString(R.string.notes_card_description, title, text));
@@ -232,12 +292,29 @@ public final class NotesRail implements DefaultLifecycleObserver {
             return;
         }
         DialogNoteFormBinding form = newForm(R.string.notes_input_hint, true);
-        form.noteInput.setText(note == null ? "" : note.text);
+        String initialText = pendingDraftText != null
+                ? pendingDraftText : (note == null ? "" : note.text);
+        String initialAudience = pendingDraftAudience != null
+                ? pendingDraftAudience : (note == null ? "FRIENDS" : note.audience);
+        pendingDraftText = null;
+        pendingDraftAudience = null;
+        composerForm = form;
+        composerNote = note;
+
+        form.noteInput.setText(initialText);
         form.noteInput.setSelection(form.noteInput.length());
-        if (note == null || "FRIENDS".equals(note.audience)) {
-            form.noteAudienceOptions.check(R.id.noteAudienceFriends);
-        } else if ("EVERYONE".equals(note.audience)) {
+        if ("CLOSE_FRIENDS".equals(initialAudience)) {
+            form.noteAudienceOptions.check(R.id.noteAudienceCloseFriends);
+        } else if ("EVERYONE".equals(initialAudience)) {
             form.noteAudienceOptions.check(R.id.noteAudienceEveryone);
+        } else {
+            form.noteAudienceOptions.check(R.id.noteAudienceFriends);
+        }
+        if (photoPickerLauncher != null) {
+            form.notePhotoRow.setVisibility(View.VISIBLE);
+            bindEditorPhotoPreview(form, note);
+        } else {
+            form.notePhotoRow.setVisibility(View.GONE);
         }
         updateCount(form);
         form.noteInput.addTextChangedListener(new TextWatcher() {
@@ -248,14 +325,30 @@ public final class NotesRail implements DefaultLifecycleObserver {
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(host.requireContext())
                 .setTitle(note == null ? R.string.notes_write : R.string.notes_edit)
                 .setView(form.getRoot())
-                .setNegativeButton(R.string.notes_cancel, null)
+                .setNegativeButton(R.string.notes_cancel, (ignored, which) -> clearPendingDraftState())
                 .setPositiveButton(R.string.notes_save, null);
         if (note != null) {
             builder.setNeutralButton(R.string.notes_remove, null);
         }
         AlertDialog editor = track(builder.show());
+        editor.setOnCancelListener(ignored -> clearPendingDraftState());
         updateAudienceHint(form, editor);
         form.noteAudienceOptions.setOnCheckedChangeListener((group, checkedId) -> updateAudienceHint(form, editor));
+        form.noteManageCloseFriends.setOnClickListener(ignored -> openCloseFriendsPicker());
+        form.noteAddPhotoButton.setOnClickListener(ignored -> {
+            if (photoPickerLauncher == null) {
+                return;
+            }
+            pendingDraftText = textOf(form);
+            pendingDraftAudience = selectedAudience(form);
+            pendingComposerReopen = true;
+            photoPickerLauncher.run();
+        });
+        form.noteRemovePhotoButton.setOnClickListener(ignored -> {
+            pendingPhotoUri = null;
+            pendingRemovePhoto = note != null && note.imageUrl != null;
+            bindEditorPhotoPreview(form, note);
+        });
         editor.getButton(AlertDialog.BUTTON_POSITIVE).setOnClickListener(ignored -> {
             String text = textOf(form);
             if (text.isEmpty() || graphemes(text) > NOTE_LIMIT || text.codePoints().anyMatch(
@@ -263,19 +356,181 @@ public final class NotesRail implements DefaultLifecycleObserver {
                 setError(form, R.string.notes_invalid_text);
                 return;
             }
-            int checked = form.noteAudienceOptions.getCheckedRadioButtonId();
-            if (checked == View.NO_ID) {
+            String audience = selectedAudience(form);
+            if (audience == null) {
                 return;
             }
-            String audience = checked == R.id.noteAudienceEveryone ? "EVERYONE" : "FRIENDS";
             NotesApi.Save body = new NotesApi.Save(note == null ? null : note.id, text, audience,
                     note == null ? null : note.revision);
-            changeEditor(editor, form, session -> repository.api.save(body, session));
+            saveEditorWithMedia(editor, form, body);
         });
         if (note != null) {
             editor.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(ignored ->
                     changeEditor(editor, form, session -> repository.api.delete(note.id, session)));
         }
+    }
+
+    @Nullable
+    private static String selectedAudience(DialogNoteFormBinding form) {
+        int checked = form.noteAudienceOptions.getCheckedRadioButtonId();
+        if (checked == R.id.noteAudienceEveryone) return "EVERYONE";
+        if (checked == R.id.noteAudienceCloseFriends) return "CLOSE_FRIENDS";
+        if (checked == R.id.noteAudienceFriends) return "FRIENDS";
+        return null;
+    }
+
+    private void bindEditorPhotoPreview(DialogNoteFormBinding form, @Nullable NotesApi.Note note) {
+        String existingUrl = (!pendingRemovePhoto && note != null)
+                ? AppConfig.absoluteMediaUrl(note.imageUrl)
+                : null;
+        if (pendingPhotoUri != null) {
+            form.notePhotoPreview.setVisibility(View.VISIBLE);
+            form.noteRemovePhotoButton.setVisibility(View.VISIBLE);
+            Glide.with(form.notePhotoPreview).load(pendingPhotoUri).centerCrop().into(form.notePhotoPreview);
+        } else if (existingUrl != null) {
+            form.notePhotoPreview.setVisibility(View.VISIBLE);
+            form.noteRemovePhotoButton.setVisibility(View.VISIBLE);
+            Glide.with(form.notePhotoPreview).load(existingUrl).centerCrop().into(form.notePhotoPreview);
+        } else {
+            Glide.with(form.notePhotoPreview).clear(form.notePhotoPreview);
+            form.notePhotoPreview.setImageDrawable(null);
+            form.notePhotoPreview.setVisibility(View.GONE);
+            form.noteRemovePhotoButton.setVisibility(View.GONE);
+        }
+    }
+
+    private void clearPendingDraftState() {
+        pendingPhotoUri = null;
+        pendingRemovePhoto = false;
+        pendingDraftText = null;
+        pendingDraftAudience = null;
+        pendingComposerReopen = false;
+    }
+
+    private void setEditorControlsEnabled(DialogNoteFormBinding form, AlertDialog editor, boolean enabled) {
+        form.noteAudienceEveryone.setEnabled(enabled);
+        form.noteAudienceFriends.setEnabled(enabled);
+        form.noteAudienceCloseFriends.setEnabled(enabled);
+        form.noteManageCloseFriends.setEnabled(enabled);
+        form.noteAddPhotoButton.setEnabled(enabled);
+        form.noteRemovePhotoButton.setEnabled(enabled);
+        editor.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(enabled
+                && form.noteAudienceOptions.getCheckedRadioButtonId() != View.NO_ID);
+        if (editor.getButton(AlertDialog.BUTTON_NEUTRAL) != null) {
+            editor.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(enabled);
+        }
+    }
+
+    private void saveEditorWithMedia(
+            AlertDialog editor,
+            DialogNoteFormBinding form,
+            NotesApi.Save body) {
+        final Uri photoToUpload = pendingPhotoUri;
+        final boolean removePhoto = pendingRemovePhoto && photoToUpload == null;
+        if (photoToUpload == null && !removePhoto) {
+            changeEditor(editor, form, session -> repository.api.save(body, session));
+            return;
+        }
+        long requestedEpoch = epoch;
+        if (!started || requestedEpoch < 0) {
+            return;
+        }
+        setEditorControlsEnabled(form, editor, false);
+        form.noteInputLayout.setError(null);
+        actions.add(repository.request(requestedEpoch, session -> repository.api.save(body, session))
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(saveResult -> {
+                    if (!started || requestedEpoch != epoch) {
+                        return;
+                    }
+                    if (!(saveResult instanceof ApiResult.Success<?>)) {
+                        int errMsg = saveResult instanceof ApiResult.HttpError<?> http && http.getStatus() == 401
+                                ? R.string.notes_network_error
+                                : errorMessage(saveResult);
+                        if (saveResult instanceof ApiResult.HttpError<?> http && http.getStatus() == 401) {
+                            hideNotes();
+                            return;
+                        }
+                        boolean canRetry = errMsg != R.string.notes_conflict;
+                        setEditorControlsEnabled(form, editor, canRetry);
+                        setError(form, errMsg);
+                        if (!canRetry) {
+                            refresh();
+                        }
+                        return;
+                    }
+                    if (photoToUpload != null) {
+                        actions.add(repository.uploadImage(requestedEpoch, photoToUpload)
+                                .observeOn(AndroidSchedulers.mainThread())
+                                .subscribe(uploadResult -> {
+                                    if (!started || requestedEpoch != epoch) {
+                                        return;
+                                    }
+                                    clearPendingDraftState();
+                                    if (uploadResult instanceof ApiResult.Success<?>) {
+                                        editor.dismiss();
+                                        refresh();
+                                    } else {
+                                        editor.dismiss();
+                                        refresh();
+                                        Snackbar.make(view.getRoot(), R.string.notes_network_error,
+                                                Snackbar.LENGTH_SHORT).show();
+                                    }
+                                }, err -> {
+                                    clearPendingDraftState();
+                                    editor.dismiss();
+                                    refresh();
+                                }));
+                    } else {
+                        actions.add(repository.request(requestedEpoch, repository.api::clearImage)
+                                .observeOn(AndroidSchedulers.mainThread())
+                                .subscribe(clearResult -> {
+                                    clearPendingDraftState();
+                                    editor.dismiss();
+                                    refresh();
+                                }, err -> {
+                                    clearPendingDraftState();
+                                    editor.dismiss();
+                                    refresh();
+                                }));
+                    }
+                }, err -> {
+                    setEditorControlsEnabled(form, editor, true);
+                    setError(form, R.string.notes_network_error);
+                }));
+    }
+
+    private void openCloseFriendsPicker() {
+        request(repository.api::closeFriends, candidates -> {
+            if (candidates == null || candidates.isEmpty()) {
+                new MaterialAlertDialogBuilder(host.requireContext())
+                        .setTitle(R.string.notes_manage_close_friends)
+                        .setMessage(R.string.notes_close_friends_empty)
+                        .setPositiveButton(R.string.notes_close, null)
+                        .show();
+                return;
+            }
+            CharSequence[] names = new CharSequence[candidates.size()];
+            boolean[] checked = new boolean[candidates.size()];
+            for (int i = 0; i < candidates.size(); i++) {
+                NotesApi.CloseFriend candidate = candidates.get(i);
+                names[i] = candidate.displayName == null ? "" : candidate.displayName;
+                checked[i] = candidate.selected;
+            }
+            new MaterialAlertDialogBuilder(host.requireContext())
+                    .setTitle(R.string.notes_manage_close_friends)
+                    .setMultiChoiceItems(names, checked, (dlg, which, isChecked) -> {
+                        NotesApi.CloseFriend target = candidates.get(which);
+                        if (target.userId == null) return;
+                        request(session -> isChecked
+                                ? repository.api.addCloseFriend(target.userId, session)
+                                : repository.api.removeCloseFriend(target.userId, session),
+                                ok -> target.selected = isChecked,
+                                err -> Snackbar.make(view.getRoot(), err, Snackbar.LENGTH_SHORT).show());
+                    })
+                    .setPositiveButton(R.string.notes_close, null)
+                    .show();
+        }, message -> Snackbar.make(view.getRoot(), message, Snackbar.LENGTH_SHORT).show());
     }
 
     private void showHiddenNote(NotesApi.Note note) {
@@ -301,39 +556,34 @@ public final class NotesRail implements DefaultLifecycleObserver {
     private void updateAudienceHint(DialogNoteFormBinding form, AlertDialog editor) {
         int selected = form.noteAudienceOptions.getCheckedRadioButtonId();
         editor.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(selected != View.NO_ID);
+        form.noteManageCloseFriends.setVisibility(
+                selected == R.id.noteAudienceCloseFriends ? View.VISIBLE : View.GONE);
         if (selected == R.id.noteAudienceFriends) {
             form.noteAudienceHint.setVisibility(View.GONE);
             return;
         }
-        form.noteAudienceHint.setText(selected == R.id.noteAudienceEveryone
-                ? R.string.notes_everyone_hint : R.string.notes_legacy_audience);
+        if (selected == R.id.noteAudienceCloseFriends) {
+            form.noteAudienceHint.setText(R.string.notes_close_friends_hint);
+        } else {
+            form.noteAudienceHint.setText(selected == R.id.noteAudienceEveryone
+                    ? R.string.notes_everyone_hint : R.string.notes_legacy_audience);
+        }
         form.noteAudienceHint.setVisibility(View.VISIBLE);
     }
 
     private <T> void changeEditor(AlertDialog editor, DialogNoteFormBinding form,
                                   Function<SessionBoundRequest, Call<T>> action) {
-        editor.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
-        if (editor.getButton(AlertDialog.BUTTON_NEUTRAL) != null) {
-            editor.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(false);
-        }
+        setEditorControlsEnabled(form, editor, false);
         form.noteInputLayout.setError(null);
-        form.noteAudienceEveryone.setEnabled(false);
-        form.noteAudienceFriends.setEnabled(false);
         request(action, ignored -> {
+            clearPendingDraftState();
             editor.dismiss();
             refresh();
         }, message -> {
             boolean canRetry = message != R.string.notes_conflict;
-            form.noteAudienceEveryone.setEnabled(canRetry);
-            form.noteAudienceFriends.setEnabled(canRetry);
-            editor.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(canRetry
-                    && form.noteAudienceOptions.getCheckedRadioButtonId() != View.NO_ID);
-            if (editor.getButton(AlertDialog.BUTTON_NEUTRAL) != null) {
-                editor.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(true);
-            }
+            setEditorControlsEnabled(form, editor, canRetry);
             setError(form, message);
             if (message == R.string.notes_conflict) {
-                editor.getButton(AlertDialog.BUTTON_POSITIVE).setEnabled(false);
                 refresh();
             }
         });
@@ -346,12 +596,25 @@ public final class NotesRail implements DefaultLifecycleObserver {
         }
         if (!note.canReply) {
             previewNoteId = note.id;
-            AlertDialog preview = track(new MaterialAlertDialogBuilder(host.requireContext())
+            MaterialAlertDialogBuilder previewBuilder = new MaterialAlertDialogBuilder(host.requireContext())
                     .setTitle(note.displayName)
                     .setMessage(previewText(note))
                     .setPositiveButton(R.string.notes_close, null)
-                    .setNeutralButton(R.string.notes_report, null)
-                    .show());
+                    .setNeutralButton(R.string.notes_report, null);
+            String photoUrl = AppConfig.absoluteMediaUrl(note.imageUrl);
+            if (photoUrl != null) {
+                int pad = host.getResources().getDimensionPixelSize(R.dimen.space_md);
+                int photoHeight = (int) (160 * host.getResources().getDisplayMetrics().density);
+                ImageView photo = new ImageView(host.requireContext());
+                photo.setLayoutParams(new ViewGroup.LayoutParams(
+                        ViewGroup.LayoutParams.MATCH_PARENT, photoHeight));
+                photo.setPadding(pad, pad, pad, 0);
+                photo.setScaleType(ImageView.ScaleType.CENTER_CROP);
+                photo.setContentDescription(host.getString(R.string.notes_photo_cd));
+                Glide.with(photo).load(photoUrl).centerCrop().into(photo);
+                previewBuilder.setView(photo);
+            }
+            AlertDialog preview = track(previewBuilder.show());
             preview.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(ignored -> reportNote(note));
             preview.getButton(AlertDialog.BUTTON_NEUTRAL).setVisibility(note.reportVersion == null ? View.GONE : View.VISIBLE);
             return;
@@ -365,6 +628,13 @@ public final class NotesRail implements DefaultLifecycleObserver {
 
     private void reply(NotesApi.Note note) {
         DialogNoteFormBinding form = newForm(R.string.notes_reply_hint, false);
+        String photoUrl = AppConfig.absoluteMediaUrl(note.imageUrl);
+        if (photoUrl != null) {
+            form.noteContextPhoto.setVisibility(View.VISIBLE);
+            Glide.with(form.noteContextPhoto).load(photoUrl).centerCrop().into(form.noteContextPhoto);
+        } else {
+            form.noteContextPhoto.setVisibility(View.GONE);
+        }
         form.noteContext.setVisibility(View.VISIBLE);
         form.noteContext.setText(note.text);
         AlertDialog composer = track(new MaterialAlertDialogBuilder(host.requireContext())
@@ -475,6 +745,8 @@ public final class NotesRail implements DefaultLifecycleObserver {
         opened.setOnDismissListener(ignored -> {
             if (dialog == opened) {
                 dialog = null;
+                composerForm = null;
+                composerNote = null;
                 replyForm = null;
                 replyNoteId = null;
                 previewNoteId = null;

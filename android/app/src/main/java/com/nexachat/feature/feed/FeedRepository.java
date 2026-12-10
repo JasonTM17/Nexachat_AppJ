@@ -40,6 +40,7 @@ public interface FeedRepository {
             @NonNull Author author,
             @Nullable String body,
             @Nullable Image image,
+            @NonNull List<Image> images,
             @Nullable Video video,
             @Nullable String createdAt,
             @Nullable String editedAt,
@@ -56,7 +57,31 @@ public interface FeedRepository {
                 int commentCount,
                 @NonNull List<Reaction> reactions,
                 boolean mine) {
-            this(id, author, body, image, null, createdAt, null, commentCount, reactions, mine);
+            this(id, author, body, image, image == null ? List.of() : List.of(image),
+                    null, createdAt, null, commentCount, reactions, mine);
+        }
+
+        public Post(
+                @NonNull String id,
+                @NonNull Author author,
+                @Nullable String body,
+                @Nullable Image image,
+                @Nullable Video video,
+                @Nullable String createdAt,
+                @Nullable String editedAt,
+                int commentCount,
+                @NonNull List<Reaction> reactions,
+                boolean mine) {
+            this(id, author, body, image, image == null ? List.of() : List.of(image),
+                    video, createdAt, editedAt, commentCount, reactions, mine);
+        }
+
+        @NonNull
+        public List<Image> resolvedImages() {
+            if (!images.isEmpty()) {
+                return images;
+            }
+            return image == null ? List.of() : List.of(image);
         }
     }
 
@@ -125,6 +150,19 @@ public interface FeedRepository {
             @Nullable String imageId,
             @Nullable String videoId,
             @NonNull String clientPostId);
+
+    default Single<Post> createPost(
+            @Nullable String body,
+            @Nullable String imageId,
+            @Nullable List<String> imageIds,
+            @Nullable String videoId,
+            @NonNull String clientPostId) {
+        if (imageIds != null && imageIds.size() > 1) {
+            return Single.error(new UnsupportedOperationException("Multi-image upload unsupported"));
+        }
+        String singleId = imageId != null ? imageId : (imageIds != null && !imageIds.isEmpty() ? imageIds.get(0) : null);
+        return createPost(body, singleId, videoId, clientPostId);
+    }
 
     Single<Post> editPost(@NonNull String postId, @NonNull String body);
 

@@ -1058,4 +1058,32 @@
     <string name="share_chat_search_hint">Search conversations</string>
     <string name="share_chat_no_matches">No matching conversations</string>
     <string name="cd_bubble_seen_by">Seen</string>
+    <!-- Phase 9: Activity Center, Social FCM, Carousels, Notes Stories, Link Previews -->
+    <string name="activity_title">Activity</string>
+    <string name="activity_cd_bell">Activity notifications</string>
+    <string name="activity_empty">No recent social activity yet</string>
+    <string name="activity_mark_all_read">Mark all read</string>
+    <string name="activity_post_reaction">%1$s reacted %2$s to your post</string>
+    <string name="activity_post_reaction_default">%1$s reacted to your post</string>
+    <string name="activity_post_comment">%1$s commented: %2$s</string>
+    <string name="activity_post_comment_default">%1$s commented on your post</string>
+    <string name="activity_note_reply">%1$s replied to your note: %2$s</string>
+    <string name="activity_note_reply_default">%1$s replied to your note</string>
+    <string name="activity_contact_added">%1$s added you to contacts</string>
+    <string name="activity_notification_channel">Social activity</string>
+    <string name="activity_push_title">NexaChat Activity</string>
+    <string name="activity_push_body_generic">%1$s interacted with you</string>
+    <string name="social_notifications_title">Social activity notifications</string>
+    <string name="cd_social_notifications">Toggle social activity push notifications</string>
+    <string name="feed_compose_pick_photos">Photos (up to 10)</string>
+    <string name="feed_carousel_counter" translatable="false">%1$d / %2$d</string>
+    <string name="feed_album_more" translatable="false">+%1$d</string>
+    <string name="notes_audience_close_friends">Close friends</string>
+    <string name="notes_close_friends_hint">Only mutual contacts on your close friends list see this note.</string>
+    <string name="notes_manage_close_friends">Choose close friends</string>
+    <string name="notes_close_friends_empty">Add mutual contacts first to pick close friends.</string>
+    <string name="notes_add_photo">Add photo</string>
+    <string name="notes_remove_photo">Remove photo</string>
+    <string name="notes_photo_cd">Note story background photo</string>
+    <string name="link_preview_cd">Open link preview</string>
 </resources>

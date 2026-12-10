@@ -9,6 +9,7 @@ public final class FeedPostDto {
     @Nullable private final FeedAuthorDto author;
     @Nullable private final String body;
     @Nullable private final FeedImageRefDto image;
+    @Nullable private final List<FeedImageRefDto> images;
     @Nullable private final FeedVideoRefDto video;
     @Nullable private final String createdAt;
     @Nullable private final String editedAt;
@@ -17,7 +18,7 @@ public final class FeedPostDto {
     @Nullable private final Boolean mine;
 
     public FeedPostDto() {
-        this(null, null, null, null, null, null, null, null, null, null);
+        this(null, null, null, null, null, null, null, null, null, null, null);
     }
 
     public FeedPostDto(
@@ -29,7 +30,7 @@ public final class FeedPostDto {
             @Nullable Integer commentCount,
             @Nullable List<FeedReactionDto> reactions,
             @Nullable Boolean mine) {
-        this(id, author, body, image, null, createdAt, null, commentCount, reactions, mine);
+        this(id, author, body, image, null, null, createdAt, null, commentCount, reactions, mine);
     }
 
     public FeedPostDto(
@@ -43,10 +44,26 @@ public final class FeedPostDto {
             @Nullable Integer commentCount,
             @Nullable List<FeedReactionDto> reactions,
             @Nullable Boolean mine) {
+        this(id, author, body, image, null, video, createdAt, editedAt, commentCount, reactions, mine);
+    }
+
+    public FeedPostDto(
+            @Nullable String id,
+            @Nullable FeedAuthorDto author,
+            @Nullable String body,
+            @Nullable FeedImageRefDto image,
+            @Nullable List<FeedImageRefDto> images,
+            @Nullable FeedVideoRefDto video,
+            @Nullable String createdAt,
+            @Nullable String editedAt,
+            @Nullable Integer commentCount,
+            @Nullable List<FeedReactionDto> reactions,
+            @Nullable Boolean mine) {
         this.id = id;
         this.author = author;
         this.body = body;
         this.image = image;
+        this.images = images;
         this.video = video;
         this.createdAt = createdAt;
         this.editedAt = editedAt;
@@ -62,6 +79,10 @@ public final class FeedPostDto {
     @Nullable public String getBody() { return body; }
 
     @Nullable public FeedImageRefDto getImage() { return image; }
+
+    public List<FeedImageRefDto> getImages() {
+        return images == null ? List.of() : images;
+    }
 
     @Nullable public FeedVideoRefDto getVideo() { return video; }
 

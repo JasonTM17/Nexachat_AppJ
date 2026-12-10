@@ -64,6 +64,12 @@
             android:layout_width="match_parent"
             android:layout_height="wrap_content"
             android:layout_marginTop="@dimen/space_sm" />
+        <ViewStub
+            android:id="@+id/linkPreviewStub"
+            android:inflatedId="@+id/linkPreviewCard"
+            android:layout="@layout/include_link_preview_card"
+            android:layout_width="match_parent"
+            android:layout_height="wrap_content" />
         <include android:id="@+id/bubbleMeta" layout="@layout/include_message_bubble_meta"/>
     </LinearLayout>
     <include

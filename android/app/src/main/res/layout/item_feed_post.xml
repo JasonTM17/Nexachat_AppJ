@@ -119,6 +119,25 @@
                 android:contentDescription="@string/feed_post_image_cd"
                 android:scaleType="centerCrop" />
 
+            <androidx.viewpager2.widget.ViewPager2
+                android:id="@+id/postImagePager"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
+
+            <TextView
+                android:id="@+id/postImageCountBadge"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_gravity="top|end"
+                android:layout_margin="@dimen/space_sm"
+                android:background="@drawable/bg_message_image_meta"
+                android:paddingHorizontal="@dimen/space_sm"
+                android:paddingVertical="3dp"
+                android:textAppearance="?attr/textAppearanceLabelSmall"
+                android:textColor="@color/nexa_on_media_meta"
+                android:visibility="gone" />
+
             <ImageView
                 android:id="@+id/postImageHeart"
                 android:layout_width="64dp"

@@ -27,6 +27,24 @@ interface NotesApi {
     @POST("api/v1/notes/{id}/reply")
     Call<Reply> reply(@Path("id") String id, @Body Draft body, @Tag SessionBoundRequest session);
 
+    @GET("api/v1/notes/close-friends")
+    Call<java.util.List<CloseFriend>> closeFriends(@Tag SessionBoundRequest session);
+
+    @PUT("api/v1/notes/close-friends/{userId}")
+    Call<Void> addCloseFriend(@Path("userId") String userId, @Tag SessionBoundRequest session);
+
+    @DELETE("api/v1/notes/close-friends/{userId}")
+    Call<Void> removeCloseFriend(@Path("userId") String userId, @Tag SessionBoundRequest session);
+
+    @retrofit2.http.Multipart
+    @POST("api/v1/notes/me/image")
+    Call<Note> attachImage(
+            @retrofit2.http.Part okhttp3.MultipartBody.Part file,
+            @Tag SessionBoundRequest session);
+
+    @DELETE("api/v1/notes/me/image")
+    Call<Note> clearImage(@Tag SessionBoundRequest session);
+
     @POST("api/v1/reports")
     Call<ReportDto> report(@Body Report body, @Tag SessionBoundRequest session);
 
@@ -46,9 +64,17 @@ interface NotesApi {
         @Nullable String audience;
         @Nullable Integer revision;
         @Nullable String avatarUrl;
+        @Nullable String imageUrl;
         @Nullable String reportVersion;
         boolean canReply;
         boolean moderationHidden;
+    }
+
+    @Keep
+    final class CloseFriend {
+        String userId;
+        String displayName;
+        boolean selected;
     }
 
     @Keep

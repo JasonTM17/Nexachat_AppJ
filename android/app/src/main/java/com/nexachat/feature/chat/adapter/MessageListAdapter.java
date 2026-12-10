@@ -119,6 +119,12 @@ public final class MessageListAdapter extends ListAdapter<MessageListItem, Recyc
         binder.setTranslationRetry(onRetry);
     }
 
+    /** Provides the shared OpenGraph repository so plaintext bubbles can render link preview cards. */
+    public void setLinkPreviewRepository(
+            @Nullable com.nexachat.feature.chat.link.LinkPreviewRepository repository) {
+        binder.setLinkPreviewRepository(repository);
+    }
+
     @NonNull private java.util.Map<String, com.nexachat.feature.chat.TranslationUiState>
             translations = java.util.Map.of();
 

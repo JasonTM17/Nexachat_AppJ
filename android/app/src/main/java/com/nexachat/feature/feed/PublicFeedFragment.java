@@ -13,6 +13,9 @@ import android.text.TextWatcher;
 import android.view.Menu;
 import android.view.View;
 import android.view.inputmethod.EditorInfo;
+import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
+import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.widget.PopupMenu;
@@ -22,16 +25,23 @@ import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import com.google.android.material.badge.BadgeDrawable;
+import com.google.android.material.badge.BadgeUtils;
+import com.google.android.material.badge.ExperimentalBadgeUtils;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.network.ApiResult;
 import com.nexachat.core.ui.components.A11yContainerRules;
 import com.nexachat.data.ContactsRepository;
 import com.nexachat.data.ConversationRepository;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.FragmentPublicFeedBinding;
+import com.nexachat.feature.activity.ActivityApi;
+import com.nexachat.feature.activity.ActivityDto;
+import com.nexachat.feature.media.MediaViewerItem;
 import com.nexachat.feature.safety.ReportSheetFragment;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -72,9 +82,20 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     private boolean scrollToTopOnRefresh;
     @Inject FeedNoticeStore noticeStore;
     @Inject ContactsRepository contactsRepository;
+    @Inject ActivityApi activityApi;
+    @Nullable private BadgeDrawable activityBadge;
     @Inject ConversationRepository conversationRepository;
     @Inject NotesRepository notesRepository;
     @Inject OkHttpClient okHttpClient;
+    @Nullable private NotesRail notesRail;
+    private final ActivityResultLauncher<PickVisualMediaRequest> notePhotoPicker =
+            registerForActivityResult(
+                    new ActivityResultContracts.PickVisualMedia(),
+                    uri -> {
+                        if (notesRail != null) {
+                            notesRail.onPhotoPickerResult(uri);
+                        }
+                    });
 
     public PublicFeedFragment() {
         super(R.layout.fragment_public_feed);
@@ -96,6 +117,13 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             binding.feedToolbar.setNavigationOnClickListener(
                     ignored -> NavHostFragment.findNavController(this).navigateUp());
         }
+        binding.feedToolbar.setOnMenuItemClickListener(item -> {
+            if (item.getItemId() == R.id.action_activity) {
+                NavHostFragment.findNavController(this).navigate(R.id.activityFragment);
+                return true;
+            }
+            return false;
+        });
         binding.feedCompose.setOnClickListener(ignored ->
                 NavHostFragment.findNavController(this).navigate(R.id.postComposeFragment));
 
@@ -128,6 +156,10 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             @Override public void onShareToChat(@NonNull FeedRepository.Post post) {
                 sharePostToChat(post);
             }
+
+            @Override public void onOpenPhoto(@NonNull FeedRepository.Post post, int index) {
+                openPostPhotos(post, index);
+            }
         }, videoController);
         binding.feedList.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.feedList.setAdapter(adapter);
@@ -154,6 +186,11 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             }
         });
         NotesRail notes = new NotesRail(this, binding.feedNotes, notesRepository, R.id.publicFeedFragment);
+        notes.setPhotoPickerLauncher(() -> notePhotoPicker.launch(
+                new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                        .build()));
+        notesRail = notes;
         com.nexachat.feature.profile.ProfileViewModel profileViewModel =
                 new ViewModelProvider(requireActivity()).get(
                         com.nexachat.feature.profile.ProfileViewModel.class);
@@ -525,6 +562,12 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     }
 
     @Override
+    public void onResume() {
+        super.onResume();
+        refreshActivityUnreadBadge();
+    }
+
+    @Override
     public void onPause() {
         if (videoController != null) {
             videoController.pause();
@@ -611,6 +654,65 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         }).show(getChildFragmentManager(), ShareToChatBottomSheet.TAG);
     }
 
+    @androidx.annotation.OptIn(markerClass = ExperimentalBadgeUtils.class)
+    private void refreshActivityUnreadBadge() {
+        if (binding == null || activityApi == null || getContext() == null) return;
+        chatOpens.add(ApiResult.safeApiCall(activityApi.unreadCount())
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(result -> {
+                    if (binding == null || getContext() == null) return;
+                    long count = (result instanceof ApiResult.Success<ActivityDto.UnreadCount> ok
+                            && ok.getBody() != null) ? ok.getBody().count : 0L;
+                    if (activityBadge == null) {
+                        activityBadge = BadgeDrawable.create(requireContext());
+                        BadgeUtils.attachBadgeDrawable(activityBadge, binding.feedToolbar, R.id.action_activity);
+                    }
+                    if (count > 0L) {
+                        activityBadge.setVisible(true);
+                        activityBadge.setNumber((int) Math.min(99L, count));
+                    } else {
+                        activityBadge.setVisible(false);
+                        activityBadge.clearNumber();
+                    }
+                }, ignored -> { }));
+    }
+
+    private void openPostPhotos(@NonNull FeedRepository.Post post, int index) {
+        java.util.List<FeedRepository.Image> resolved = post.resolvedImages();
+        if (resolved.isEmpty()) {
+            openPost(post);
+            return;
+        }
+        java.util.ArrayList<MediaViewerItem> items = new java.util.ArrayList<>(resolved.size());
+        for (int i = 0; i < resolved.size(); i++) {
+            FeedRepository.Image img = resolved.get(i);
+            if (img.url() == null) continue;
+            items.add(new MediaViewerItem(
+                    img.url(),
+                    "photo-" + (i + 1) + ".jpg",
+                    img.mimeType() != null ? img.mimeType() : "image/jpeg",
+                    post.author().displayName(),
+                    0L));
+        }
+        if (items.isEmpty()) {
+            openPost(post);
+            return;
+        }
+        int clampedIndex = Math.max(0, Math.min(index, items.size() - 1));
+        Bundle args = new Bundle();
+        args.putString("attachmentId", items.get(clampedIndex).getAttachmentId());
+        args.putString("name", items.get(clampedIndex).getDisplayName());
+        args.putString("mime", items.get(clampedIndex).getMimeType());
+        args.putParcelableArrayList("mediaItems", items);
+        args.putInt("initialIndex", clampedIndex);
+        try {
+            NavHostFragment.findNavController(this).navigate(R.id.mediaViewerFragment, args);
+        } catch (RuntimeException ignored) {
+            openPost(post);
+        }
+    }
+
     @Override
     public void onDestroyView() {
         cancelPendingSearch();
@@ -625,6 +727,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             binding = null;
         }
         adapter = null;
+        notesRail = null;
         super.onDestroyView();
     }
 }

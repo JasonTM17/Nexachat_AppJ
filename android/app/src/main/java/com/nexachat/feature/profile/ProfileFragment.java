@@ -74,6 +74,7 @@ public final class ProfileFragment extends Fragment {
     private StreakSettingsViewModel streakSettingsViewModel;
     /** True while the reminder switch shows a stored value, so it is not saved back. */
     private boolean syncingStreakReminders;
+    private boolean syncingSocialNotifications;
     private ActivityResultLauncher<String> avatarPicker;
     private ActivityResultLauncher<String> notificationPermissionRequest;
 
@@ -350,6 +351,16 @@ public final class ProfileFragment extends Fragment {
             syncingStreakReminders = true;
             binding.streakReminders.setChecked(Boolean.TRUE.equals(value));
             syncingStreakReminders = false;
+        });
+        binding.socialNotifications.setSaveEnabled(false);
+        binding.socialNotificationsRow.setOnClickListener(v -> binding.socialNotifications.toggle());
+        binding.socialNotifications.setOnCheckedChangeListener((button, checked) -> {
+            if (!syncingSocialNotifications) streakSettingsViewModel.setSocialNotifications(checked);
+        });
+        streakSettingsViewModel.getSocialNotifications().observe(getViewLifecycleOwner(), value -> {
+            syncingSocialNotifications = true;
+            binding.socialNotifications.setChecked(Boolean.TRUE.equals(value));
+            syncingSocialNotifications = false;
         });
         streakSettingsViewModel.getUpdateFailed().observe(getViewLifecycleOwner(), failed -> {
             if (Boolean.TRUE.equals(failed)) {

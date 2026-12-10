@@ -1,6 +1,9 @@
 package com.nexachat.feature.chat.adapter;
 
+import android.content.ActivityNotFoundException;
+import android.content.Intent;
 import android.content.res.ColorStateList;
+import android.net.Uri;
 import android.graphics.drawable.Drawable;
 import android.graphics.drawable.GradientDrawable;
 import android.graphics.drawable.LayerDrawable;
@@ -56,7 +59,12 @@ import com.nexachat.core.media.BlurHashCache;
 import com.nexachat.core.media.ImageAttachmentBinding;
 import com.nexachat.core.media.VideoThumbnailLoader;
 import com.nexachat.core.network.dto.AttachmentDto;
+import com.nexachat.core.network.dto.LinkPreviewDto;
 import com.nexachat.core.network.dto.MessageMention;
+import com.nexachat.feature.chat.link.LinkPreviewRepository;
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.disposables.Disposable;
+import okhttp3.HttpUrl;
 import com.nexachat.core.ui.MessageUiRules;
 import com.nexachat.core.ui.components.MessageGroupPosition;
 import com.nexachat.data.ChatColor;
@@ -163,10 +171,16 @@ public final class MessageBubbleBinder {
         translationRetry = onRetry;
     }
 
+    /** Supplies the shared OpenGraph repository so plaintext bubbles can render link previews. */
+    public void setLinkPreviewRepository(@Nullable LinkPreviewRepository repository) {
+        this.linkPreviewRepository = repository;
+    }
+
     @NonNull private java.util.Map<String, com.nexachat.feature.chat.TranslationUiState>
             translations = java.util.Map.of();
     private final java.util.Set<String> announcedTranslationIds = new java.util.HashSet<>();
     @Nullable private Function<String, Boolean> translationRetry;
+    @Nullable private LinkPreviewRepository linkPreviewRepository;
 
     /**
      * Renders the translation block under the message body. LOADING shows the
@@ -400,6 +414,7 @@ public final class MessageBubbleBinder {
         bindReplyQuote(root, message);
         bindPrimaryContent(root, message);
         bindTranslation(root, message);
+        bindLinkPreview(root, message);
         applyMessageTextColors(root, message, item.isPulsing());
         applyMentionHighlights(root, message, mentionedMe);
         if (ShortVideoLinks.messagePostId(message) != null) {
@@ -468,8 +483,8 @@ public final class MessageBubbleBinder {
         for (@IdRes int id : new int[] {
                 R.id.messageBody, R.id.fileName, R.id.systemLabel,
                 R.id.sharedLocationTitle, R.id.sharedContactName,
-                R.id.stickerImage,
-                R.id.messageImage, R.id.playButton, R.id.voicePlayButton}) {
+                R.id.stickerImage, R.id.linkPreviewTitle,
+                R.id.albumGrid, R.id.messageImage, R.id.playButton, R.id.voicePlayButton}) {
             View view = root.findViewById(id);
             if (view == null || view.getVisibility() != View.VISIBLE) {
                 continue;
@@ -875,6 +890,9 @@ public final class MessageBubbleBinder {
             image.setTag(null);
             image.setImageDrawable(null);
         }
+        View albumGrid = root.findViewById(R.id.albumGrid);
+        clearAlbumGrid(albumGrid);
+        View linkPreviewCard = root.findViewById(R.id.linkPreviewCard);
         View locationCard = root.findViewById(R.id.sharedLocationCard);
         if (locationCard != null) {
             ImageView locationThumb = locationCard.findViewById(R.id.sharedLocationThumb);
@@ -891,7 +909,8 @@ public final class MessageBubbleBinder {
             stickerImage.setTag(null);
             stickerImage.setImageDrawable(null);
         }
-        hideAll(body, image, play, fileName, systemLabel, locationCard, contactCard, stickerView);
+        hideAll(body, image, albumGrid, linkPreviewCard, play, fileName, systemLabel,
+                locationCard, contactCard, stickerView);
         if (VoiceBubbleBinder.bindIfVoice(
                 root, message, voiceLifecycleOwner, voiceStoreOwner)) return;
 
@@ -944,28 +963,25 @@ public final class MessageBubbleBinder {
             return;
         }
 
-        if (kind == MessageContentKind.IMAGE && image != null && !message.getAttachments().isEmpty()) {
-            image.setVisibility(View.VISIBLE);
-            AttachmentDto attachment = message.getAttachments().get(0);
-            String url = attachment.contentUrl();
-            String hash = attachment.getBlurHash() != null
-                    ? attachment.getBlurHash()
-                    : AttachmentBlurHashRegistry.get(attachment.getId());
-            // Cache hit only: the placeholder drawable must exist now for the
-            // Glide request; a miss decodes off-thread via BlurHashCache below.
-            Drawable placeholder = BlurHashCache.peek(hash);
-            // absoluteMediaUrl rejects absolute URLs off the API origin and
-            // non-http(s) schemes; a null result leaves the placeholder in place.
-            String remoteUrl = AppConfig.absoluteMediaUrl(url);
-            String cacheKey = (attachment.getId() != null ? attachment.getId() : String.valueOf(remoteUrl))
-                    + "|" + (attachment.getSizeBytes() != null ? attachment.getSizeBytes() : 0L);
-            long blurToken = bindImage(image, remoteUrl, placeholder, cacheKey);
-            if (placeholder == null && hash != null) {
-                // Keyed tag ensures a late BlurHash decode never overwrites a finished full-res photo.
-                BlurHashCache.loadWithKeyedToken(image, hash, blurToken);
+        if (kind == MessageContentKind.IMAGE && !message.getAttachments().isEmpty()) {
+            List<AttachmentDto> attachments = message.getAttachments();
+            if (attachments.size() >= 2) {
+                View grid = albumGrid != null ? albumGrid : inflateStub(root, R.id.albumGridStub);
+                if (grid != null) {
+                    if (image != null) {
+                        image.setVisibility(View.GONE);
+                    }
+                    bindAlbumGrid(grid, message, attachments);
+                    return;
+                }
             }
-            image.setOnClickListener(v -> openAttachment(message, attachment, true));
-            return;
+            if (image != null) {
+                image.setVisibility(View.VISIBLE);
+                AttachmentDto attachment = attachments.get(0);
+                bindAttachmentThumbnail(image, attachment);
+                image.setOnClickListener(v -> openAttachment(message, attachment, true));
+                return;
+            }
         }
 
         if ((kind == MessageContentKind.VIDEO || kind == MessageContentKind.AUDIO) && play != null) {
@@ -1697,6 +1713,256 @@ public final class MessageBubbleBinder {
     private static View inflateStub(@NonNull View root, @IdRes int id) {
         ViewStub stub = root.findViewById(id);
         return stub == null ? null : stub.inflate();
+    }
+
+    private void bindAttachmentThumbnail(@NonNull ImageView target, @NonNull AttachmentDto attachment) {
+        String url = attachment.contentUrl();
+        String hash = attachment.getBlurHash() != null
+                ? attachment.getBlurHash()
+                : AttachmentBlurHashRegistry.get(attachment.getId());
+        Drawable placeholder = BlurHashCache.peek(hash);
+        String remoteUrl = AppConfig.absoluteMediaUrl(url);
+        String cacheKey = (attachment.getId() != null ? attachment.getId() : String.valueOf(remoteUrl))
+                + "|" + (attachment.getSizeBytes() != null ? attachment.getSizeBytes() : 0L);
+        long blurToken = bindImage(target, remoteUrl, placeholder, cacheKey);
+        if (placeholder == null && hash != null) {
+            BlurHashCache.loadWithKeyedToken(target, hash, blurToken);
+        }
+    }
+
+    private void bindAlbumGrid(
+            @NonNull View grid,
+            @NonNull ChatMessage message,
+            @NonNull List<AttachmentDto> attachments) {
+        grid.setVisibility(View.VISIBLE);
+        int total = attachments.size();
+        grid.setContentDescription(grid.getResources().getString(R.string.cd_open_attachment));
+        ImageView cell0 = grid.findViewById(R.id.albumImage0);
+        ImageView cell1 = grid.findViewById(R.id.albumImage1);
+        View bottomRow = grid.findViewById(R.id.albumBottomRow);
+        ImageView cell2 = grid.findViewById(R.id.albumImage2);
+        View cell3Container = grid.findViewById(R.id.albumCell3Container);
+        ImageView cell3 = grid.findViewById(R.id.albumImage3);
+        TextView moreOverlay = grid.findViewById(R.id.albumMoreOverlay);
+
+        bindAlbumCell(cell0, message, attachments.get(0));
+        bindAlbumCell(cell1, message, attachments.get(1));
+        if (total >= 3 && bottomRow != null && cell2 != null) {
+            bottomRow.setVisibility(View.VISIBLE);
+            bindAlbumCell(cell2, message, attachments.get(2));
+            if (total >= 4 && cell3Container != null && cell3 != null) {
+                cell3Container.setVisibility(View.VISIBLE);
+                bindAlbumCell(cell3, message, attachments.get(3));
+                if (moreOverlay != null) {
+                    if (total > 4) {
+                        moreOverlay.setVisibility(View.VISIBLE);
+                        moreOverlay.setText(grid.getResources().getString(
+                                R.string.feed_album_more, total - 4));
+                    } else {
+                        moreOverlay.setVisibility(View.GONE);
+                    }
+                }
+            } else {
+                if (cell3Container != null) cell3Container.setVisibility(View.GONE);
+                if (moreOverlay != null) moreOverlay.setVisibility(View.GONE);
+            }
+        } else {
+            if (bottomRow != null) bottomRow.setVisibility(View.GONE);
+            if (cell3Container != null) cell3Container.setVisibility(View.GONE);
+            if (moreOverlay != null) moreOverlay.setVisibility(View.GONE);
+        }
+    }
+
+    private void bindAlbumCell(
+            @Nullable ImageView cell,
+            @NonNull ChatMessage message,
+            @NonNull AttachmentDto attachment) {
+        if (cell == null) return;
+        cell.setVisibility(View.VISIBLE);
+        bindAttachmentThumbnail(cell, attachment);
+        cell.setOnClickListener(v -> openAttachment(message, attachment, true));
+    }
+
+    private static void clearAlbumGrid(@Nullable View albumGrid) {
+        if (albumGrid == null) return;
+        for (@IdRes int id : new int[] {
+                R.id.albumImage0, R.id.albumImage1, R.id.albumImage2, R.id.albumImage3}) {
+            ImageView cell = albumGrid.findViewById(id);
+            if (cell != null) {
+                Glide.with(cell).clear(cell);
+                cell.setTag(null);
+                cell.setImageDrawable(null);
+                cell.setOnClickListener(null);
+            }
+        }
+    }
+
+    private void bindLinkPreview(@NonNull View root, @NonNull ChatMessage message) {
+        View existingCard = root.findViewById(R.id.linkPreviewCard);
+        LinkPreviewBindingState state = linkPreviewBindingState(root);
+        if (state.disposable != null) {
+            state.disposable.dispose();
+            state.disposable = null;
+        }
+        state.boundUrl = null;
+
+        boolean tombstone = MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs());
+        MessageContentKind kind = MessageViewTypeMapper.resolveContentKind(message);
+        String raw = message.getContent();
+        if (linkPreviewRepository == null || kind != MessageContentKind.TEXT
+                || tombstone || message.isEncrypted() || message.isDecryptFailed()
+                || raw == null || SharedContent.parse(raw) != null
+                || raw.startsWith("CALL|")) {
+            if (existingCard != null) existingCard.setVisibility(View.GONE);
+            return;
+        }
+        String extractedUrl = LinkPreviewRepository.extractFirstHttpUrl(raw);
+        if (extractedUrl == null) {
+            if (existingCard != null) existingCard.setVisibility(View.GONE);
+            return;
+        }
+        state.boundUrl = extractedUrl;
+        java.util.Optional<LinkPreviewDto> cached = linkPreviewRepository.peekCached(extractedUrl);
+        if (cached != null) {
+            if (cached.isPresent()) {
+                View card = existingCard != null ? existingCard : inflateStub(root, R.id.linkPreviewStub);
+                if (card != null) {
+                    renderLinkPreviewCard(root, card, cached.get(), extractedUrl, message);
+                }
+            } else if (existingCard != null) {
+                existingCard.setVisibility(View.GONE);
+            }
+            return;
+        }
+        if (existingCard != null) {
+            existingCard.setVisibility(View.GONE);
+        }
+        final String targetUrl = extractedUrl;
+        state.disposable = linkPreviewRepository.fetchPreview(targetUrl)
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(opt -> {
+                    if (!targetUrl.equals(state.boundUrl) || !root.isAttachedToWindow()) {
+                        return;
+                    }
+                    View card = root.findViewById(R.id.linkPreviewCard);
+                    if (opt.isPresent()) {
+                        if (card == null) {
+                            card = inflateStub(root, R.id.linkPreviewStub);
+                        }
+                        if (card != null) {
+                            renderLinkPreviewCard(root, card, opt.get(), targetUrl, message);
+                        }
+                    } else if (card != null) {
+                        card.setVisibility(View.GONE);
+                    }
+                }, ignored -> {});
+    }
+
+    private void renderLinkPreviewCard(
+            @NonNull View root,
+            @NonNull View card,
+            @NonNull LinkPreviewDto preview,
+            @NonNull String fallbackUrl,
+            @NonNull ChatMessage message) {
+        card.setVisibility(View.VISIBLE);
+        android.content.Context context = root.getContext();
+        int[] palette = sharedCardPalette(context, message.getMine());
+        GradientDrawable background = new GradientDrawable();
+        background.setShape(GradientDrawable.RECTANGLE);
+        background.setCornerRadius(card.getResources().getDimension(R.dimen.corner_lg));
+        background.setColor(palette[0]);
+        card.setBackground(background);
+
+        ImageView image = card.findViewById(R.id.linkPreviewImage);
+        TextView site = card.findViewById(R.id.linkPreviewSite);
+        TextView title = card.findViewById(R.id.linkPreviewTitle);
+        TextView description = card.findViewById(R.id.linkPreviewDescription);
+        TextView urlView = card.findViewById(R.id.linkPreviewUrl);
+
+        String imageUrl = LinkPreviewRepository.normalizeExternalHttpUrl(preview.imageUrl);
+        if (image != null) {
+            if (imageUrl != null) {
+                image.setVisibility(View.VISIBLE);
+                image.setClipToOutline(true);
+                Glide.with(image)
+                        .load(imageUrl)
+                        .centerCrop()
+                        .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                        .into(image);
+            } else {
+                Glide.with(image).clear(image);
+                image.setImageDrawable(null);
+                image.setVisibility(View.GONE);
+            }
+        }
+        if (site != null) {
+            if (preview.siteName != null && !preview.siteName.isBlank()) {
+                site.setVisibility(View.VISIBLE);
+                site.setText(preview.siteName);
+                site.setTextColor(palette[1]);
+            } else {
+                site.setVisibility(View.GONE);
+            }
+        }
+        String resolvedUrl = LinkPreviewRepository.normalizeExternalHttpUrl(
+                preview.url != null ? preview.url : fallbackUrl);
+        if (resolvedUrl == null) {
+            resolvedUrl = fallbackUrl;
+        }
+        HttpUrl parsedUrl = HttpUrl.parse(resolvedUrl);
+        String hostLabel = parsedUrl != null ? parsedUrl.host() : resolvedUrl;
+
+        if (title != null) {
+            String titleText = (preview.title != null && !preview.title.isBlank())
+                    ? preview.title
+                    : hostLabel;
+            title.setText(titleText);
+            title.setTextColor(palette[2]);
+        }
+        if (description != null) {
+            if (preview.description != null && !preview.description.isBlank()) {
+                description.setVisibility(View.VISIBLE);
+                description.setText(preview.description);
+                description.setTextColor(palette[2]);
+            } else {
+                description.setVisibility(View.GONE);
+            }
+        }
+        if (urlView != null) {
+            urlView.setText(hostLabel);
+            urlView.setTextColor(palette[1]);
+        }
+
+        final String clickUrl = resolvedUrl;
+        card.setOnClickListener(v -> {
+            String safeUrl = LinkPreviewRepository.normalizeExternalHttpUrl(clickUrl);
+            if (safeUrl == null) return;
+            try {
+                v.getContext().startActivity(new Intent(Intent.ACTION_VIEW, Uri.parse(safeUrl)));
+            } catch (ActivityNotFoundException ignored) {
+                // Device has no browser installed.
+            }
+        });
+    }
+
+    @NonNull
+    private static LinkPreviewBindingState linkPreviewBindingState(@NonNull View root) {
+        View target = root.findViewById(R.id.bubbleContainer);
+        if (target == null) {
+            target = root;
+        }
+        Object existing = target.getTag();
+        if (existing instanceof LinkPreviewBindingState state) {
+            return state;
+        }
+        LinkPreviewBindingState created = new LinkPreviewBindingState();
+        target.setTag(created);
+        return created;
+    }
+
+    private static final class LinkPreviewBindingState {
+        @Nullable String boundUrl;
+        @Nullable Disposable disposable;
     }
 
     private static void hideAll(View... views) {

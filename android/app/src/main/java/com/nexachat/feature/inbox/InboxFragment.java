@@ -30,6 +30,7 @@ import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.activity.result.ActivityResultLauncher;
+import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
@@ -90,9 +91,18 @@ public final class InboxFragment extends Fragment {
      * {@code registerForActivityResult} must run before the fragment reaches
      * CREATED, so the launcher cannot live inside {@link #onResume()}.
      */
+    @Nullable private NotesRail notesRail;
     private final ActivityResultLauncher<String> notificationPermissionRequest =
             registerForActivityResult(
                     new ActivityResultContracts.RequestPermission(), granted -> { });
+    private final ActivityResultLauncher<PickVisualMediaRequest> notePhotoPicker =
+            registerForActivityResult(
+                    new ActivityResultContracts.PickVisualMedia(),
+                    uri -> {
+                        if (notesRail != null) {
+                            notesRail.onPhotoPickerResult(uri);
+                        }
+                    });
     private ConversationListAdapter adapter;
     private LinearLayoutManager layoutManager;
     @Nullable private RecyclerView.OnScrollListener paginationScrollListener;
@@ -105,7 +115,6 @@ public final class InboxFragment extends Fragment {
     @Nullable private UserDto boundInboxUser;
     @Nullable private String identityLoadAttemptKey;
     @Nullable private ActiveNowStripBinder activeNowStripBinder;
-    @Nullable private NotesRail notesRail;
     private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
             new com.nexachat.core.common.ViewDialogTracker();
     @Nullable private android.view.ViewTreeObserver.OnGlobalFocusChangeListener headerFocusListener;
@@ -193,6 +202,10 @@ public final class InboxFragment extends Fragment {
         };
         binding.conversationList.addOnScrollListener(paginationScrollListener);
         NotesRail notes = new NotesRail(this, binding.inboxNotes, notesRepository, R.id.inboxFragment);
+        notes.setPhotoPickerLauncher(() -> notePhotoPicker.launch(
+                new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                        .build()));
         notesRail = notes;
         binding.swipeRefresh.setOnRefreshListener(() -> {
             if (isLabelFilterSelected()) {

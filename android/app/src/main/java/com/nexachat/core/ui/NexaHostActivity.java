@@ -15,6 +15,8 @@ import android.view.MenuItem;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import androidx.activity.EdgeToEdge;
+import androidx.core.splashscreen.SplashScreen;
 import android.widget.TextView;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -103,6 +105,8 @@ public class NexaHostActivity extends AppCompatActivity {
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
+        SplashScreen.installSplashScreen(this);
+        EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
         SettingsRepository settingsRepository =
                 EntryPointAccessors.fromApplication(
@@ -447,7 +451,6 @@ public class NexaHostActivity extends AppCompatActivity {
     private void updateShortVideoEdgeToEdge(boolean enabled) {
         Window window = getWindow();
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.VANILLA_ICE_CREAM) {
-            WindowCompat.setDecorFitsSystemWindows(window, !enabled);
             if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.P) {
                 WindowManager.LayoutParams attributes = window.getAttributes();
                 if (enabled) {
@@ -459,6 +462,10 @@ public class NexaHostActivity extends AppCompatActivity {
                 }
                 window.setAttributes(attributes);
             }
+        }
+        View insetTarget = findViewById(R.id.hostRoot);
+        if (insetTarget != null) {
+            ViewCompat.requestApplyInsets(insetTarget);
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
             if (enabled) {

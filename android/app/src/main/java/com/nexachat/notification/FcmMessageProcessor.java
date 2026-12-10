@@ -51,6 +51,7 @@ public final class FcmMessageProcessor {
     public static final String TYPE_NEW_MESSAGE = "NEW_MESSAGE";
     public static final String TYPE_REMINDER = "REMINDER";
     public static final String TYPE_STREAK_REMINDER = "STREAK_REMINDER";
+    public static final String TYPE_SOCIAL_ACTIVITY = "SOCIAL_ACTIVITY";
 
     @FunctionalInterface
     public interface IncomingCallLauncher {
@@ -77,6 +78,7 @@ public final class FcmMessageProcessor {
     private final NotificationWorkScheduler notificationWorkScheduler;
     private final ForegroundConversationTracker foregroundConversationTracker;
     private final StreakNotifications streakNotifications;
+    @Nullable private final SocialActivityNotifications socialActivityNotifications;
     private final Scheduler ioScheduler;
     private final LongSupplier clock;
     private final CompositeDisposable subscriptions = new CompositeDisposable();
@@ -92,11 +94,12 @@ public final class FcmMessageProcessor {
             @NonNull NotificationAdmission notificationAdmission,
             @NonNull NotificationWorkScheduler notificationWorkScheduler,
             @NonNull ForegroundConversationTracker foregroundConversationTracker,
-            @NonNull StreakNotifications streakNotifications) {
+            @NonNull StreakNotifications streakNotifications,
+            @NonNull SocialActivityNotifications socialActivityNotifications) {
         this(callManager, context, defaultLauncher(context), reminderPushEvents,
                 tokenRefresher, tokenStore, moshi, notificationAdmission,
                 notificationWorkScheduler, foregroundConversationTracker,
-                streakNotifications, Schedulers.io(), System::currentTimeMillis);
+                streakNotifications, socialActivityNotifications, Schedulers.io(), System::currentTimeMillis);
     }
 
     @VisibleForTesting
@@ -114,6 +117,26 @@ public final class FcmMessageProcessor {
             @NonNull StreakNotifications streakNotifications,
             @NonNull Scheduler ioScheduler,
             @NonNull LongSupplier clock) {
+        this(callManager, context, callLauncher, reminderPushEvents, tokenRefresher, tokenStore,
+                moshi, notificationAdmission, notificationWorkScheduler, foregroundConversationTracker,
+                streakNotifications, null, ioScheduler, clock);
+    }
+
+    FcmMessageProcessor(
+            @NonNull CallManager callManager,
+            @NonNull Context context,
+            @NonNull IncomingCallLauncher callLauncher,
+            @NonNull ReminderPushEvents reminderPushEvents,
+            @NonNull TokenRefresher tokenRefresher,
+            @NonNull TokenStore tokenStore,
+            @NonNull Moshi moshi,
+            @NonNull NotificationAdmission notificationAdmission,
+            @NonNull NotificationWorkScheduler notificationWorkScheduler,
+            @NonNull ForegroundConversationTracker foregroundConversationTracker,
+            @NonNull StreakNotifications streakNotifications,
+            @Nullable SocialActivityNotifications socialActivityNotifications,
+            @NonNull Scheduler ioScheduler,
+            @NonNull LongSupplier clock) {
         this.callManager = callManager;
         this.context = context.getApplicationContext();
         this.callLauncher = callLauncher;
@@ -125,6 +148,7 @@ public final class FcmMessageProcessor {
         this.notificationWorkScheduler = notificationWorkScheduler;
         this.foregroundConversationTracker = foregroundConversationTracker;
         this.streakNotifications = streakNotifications;
+        this.socialActivityNotifications = socialActivityNotifications;
         this.ioScheduler = ioScheduler;
         this.clock = clock;
         subscriptions.add(this.tokenRefresher.sessionSignals().subscribe(signal -> {
@@ -194,6 +218,8 @@ public final class FcmMessageProcessor {
             return handleReminder(data).onErrorComplete();
         } else if (TYPE_STREAK_REMINDER.equalsIgnoreCase(type)) {
             return handleStreakReminder(data).onErrorComplete();
+        } else if (TYPE_SOCIAL_ACTIVITY.equalsIgnoreCase(type)) {
+            return handleSocialActivity(data).onErrorComplete();
         }
         return Completable.complete();
     }
@@ -416,6 +442,31 @@ public final class FcmMessageProcessor {
         } catch (NumberFormatException malformed) {
             return 0;
         }
+    }
+
+    private Completable handleSocialActivity(@NonNull Map<String, String> data) {
+        if (socialActivityNotifications == null) {
+            return Completable.complete();
+        }
+        String recipientId = data.get("recipientId");
+        String notificationId = data.get("notificationId");
+        if (!hasText(recipientId) || !hasText(notificationId)) {
+            return Completable.complete();
+        }
+        String kind = data.get("kind");
+        String actorName = data.get("actorName");
+        return currentSessionCredential()
+                .subscribeOn(ioScheduler)
+                .flatMapCompletable(credential -> {
+                    String currentUserId = TimeAndJwt.userIdFromJwt(credential.accessToken, moshi);
+                    if (!recipientId.equals(currentUserId)
+                            || !tokenRefresher.isSessionCurrent(credential.sessionEpoch)) {
+                        return Completable.complete();
+                    }
+                    tokenRefresher.runIfSessionCurrent(credential.sessionEpoch,
+                            () -> socialActivityNotifications.show(notificationId, kind, actorName));
+                    return Completable.complete();
+                });
     }
 
     private Completable handleNewMessage(@NonNull Map<String, String> data) {

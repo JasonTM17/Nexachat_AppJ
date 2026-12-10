@@ -4,4 +4,10 @@
     <style name="Theme.NexaChat" parent="Theme.NexaChat.Views">
         <item name="android:windowSplashScreenBackground">?android:attr/colorBackground</item>
     </style>
+
+    <style name="Theme.NexaChat.Starting" parent="Theme.SplashScreen">
+        <item name="windowSplashScreenAnimatedIcon">@mipmap/ic_launcher</item>
+        <item name="windowSplashScreenBackground">@color/background_light</item>
+        <item name="postSplashScreenTheme">@style/Theme.NexaChat</item>
+    </style>
 </resources>

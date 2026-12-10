@@ -1,0 +1,22 @@
+package com.nexachat.feature.activity;
+
+import dagger.Module;
+import dagger.Provides;
+import dagger.hilt.InstallIn;
+import dagger.hilt.components.SingletonComponent;
+import javax.inject.Singleton;
+import retrofit2.Retrofit;
+
+@Module
+@InstallIn(SingletonComponent.class)
+public final class ActivityModule {
+
+    private ActivityModule() {
+    }
+
+    @Provides
+    @Singleton
+    public static ActivityApi provideActivityApi(Retrofit retrofit) {
+        return retrofit.create(ActivityApi.class);
+    }
+}

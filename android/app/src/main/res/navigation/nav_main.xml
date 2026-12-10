@@ -315,6 +315,11 @@
             app:argType="boolean" />
     </fragment>
 
+    <fragment
+        android:id="@+id/activityFragment"
+        android:name="com.nexachat.feature.activity.ActivityFragment"
+        android:label="@string/activity_title" />
+
     <action
         android:id="@+id/action_global_login"
         app:destination="@id/loginFragment"

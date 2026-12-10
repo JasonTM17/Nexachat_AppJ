@@ -1,0 +1,100 @@
+package com.nexachat.feature.chat.link;
+
+import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
+import static org.junit.Assert.assertNull;
+import static org.junit.Assert.assertTrue;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+import com.nexachat.core.network.LinkPreviewApi;
+import com.nexachat.core.network.dto.LinkPreviewDto;
+import com.nexachat.core.network.dto.LinkPreviewRequest;
+import io.reactivex.rxjava3.plugins.RxJavaPlugins;
+import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.util.Optional;
+import okhttp3.MediaType;
+import okhttp3.ResponseBody;
+import org.junit.After;
+import org.junit.Before;
+import org.junit.Test;
+import retrofit2.Call;
+import retrofit2.Response;
+
+public final class LinkPreviewRepositoryTest {
+
+    @Before
+    public void setUpSchedulers() {
+        RxJavaPlugins.setIoSchedulerHandler(ignored -> Schedulers.trampoline());
+    }
+
+    @After
+    public void tearDownSchedulers() {
+        RxJavaPlugins.reset();
+    }
+
+    @Test
+    public void extractFirstHttpUrlHandlesTrailingPunctuationAndRejectsUnsafeUrls() {
+        assertEquals("https://nexachat.io.vn/docs",
+                LinkPreviewRepository.extractFirstHttpUrl("Check this out: https://nexachat.io.vn/docs."));
+        assertEquals("https://example.com/wiki/Foo_(bar)",
+                LinkPreviewRepository.extractFirstHttpUrl("(see https://example.com/wiki/Foo_(bar)!)"));
+        assertNull(LinkPreviewRepository.extractFirstHttpUrl("http://localhost:8080/secret"));
+        assertNull(LinkPreviewRepository.extractFirstHttpUrl("https://user:pass@example.com/private"));
+        assertNull(LinkPreviewRepository.extractFirstHttpUrl("ftp://example.com/file"));
+    }
+
+    @Test
+    public void fetchPreviewCachesSuccessfulLookupInMemory() {
+        LinkPreviewApi api = mock(LinkPreviewApi.class);
+        LinkPreviewDto dto = new LinkPreviewDto(
+                "https://example.com/post",
+                "Example Post",
+                "Summary line",
+                "Example",
+                "https://example.com/og.png");
+        @SuppressWarnings("unchecked")
+        Call<LinkPreviewDto> call = mock(Call.class);
+        try {
+            when(call.execute()).thenReturn(Response.success(dto));
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+        when(api.preview(any(LinkPreviewRequest.class))).thenReturn(call);
+
+        LinkPreviewRepository repository = new LinkPreviewRepository(api);
+        Optional<LinkPreviewDto> first = repository.fetchPreview("https://example.com/post").blockingGet();
+        Optional<LinkPreviewDto> second = repository.fetchPreview("https://example.com/post").blockingGet();
+
+        assertTrue(first.isPresent());
+        assertEquals("Example Post", first.get().title);
+        assertEquals(first, second);
+        verify(api, times(1)).preview(any(LinkPreviewRequest.class));
+    }
+
+    @Test
+    public void fetchPreviewNegativeCachesDeterministic4xx() {
+        LinkPreviewApi api = mock(LinkPreviewApi.class);
+        Response<LinkPreviewDto> notFound = Response.error(
+                404, ResponseBody.create("{}", MediaType.get("application/json")));
+        @SuppressWarnings("unchecked")
+        Call<LinkPreviewDto> call = mock(Call.class);
+        try {
+            when(call.execute()).thenReturn(notFound);
+        } catch (Exception e) {
+            throw new AssertionError(e);
+        }
+        when(api.preview(any(LinkPreviewRequest.class))).thenReturn(call);
+
+        LinkPreviewRepository repository = new LinkPreviewRepository(api);
+        Optional<LinkPreviewDto> first = repository.fetchPreview("https://example.com/missing").blockingGet();
+        Optional<LinkPreviewDto> second = repository.fetchPreview("https://example.com/missing").blockingGet();
+
+        assertFalse(first.isPresent());
+        assertFalse(second.isPresent());
+        verify(api, times(1)).preview(any(LinkPreviewRequest.class));
+    }
+}

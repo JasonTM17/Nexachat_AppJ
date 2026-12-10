@@ -1,0 +1,92 @@
+package com.nexachat.notification;
+
+import android.Manifest;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
+import android.app.PendingIntent;
+import android.content.Context;
+import android.content.Intent;
+import android.content.pm.PackageManager;
+import android.os.Build;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.core.app.NotificationCompat;
+import androidx.core.app.NotificationManagerCompat;
+import androidx.core.content.ContextCompat;
+import com.nexachat.MainActivity;
+import com.nexachat.R;
+import dagger.hilt.android.qualifiers.ApplicationContext;
+import javax.inject.Inject;
+import javax.inject.Singleton;
+
+/** Posts opt-in pointer-only social activity notifications for the active account. */
+@Singleton
+public final class SocialActivityNotifications {
+    private static final String CHANNEL_ID = "social_activity";
+
+    private final Context context;
+
+    @Inject
+    public SocialActivityNotifications(@ApplicationContext @NonNull Context context) {
+        this.context = context.getApplicationContext();
+    }
+
+    public boolean show(
+            @NonNull String notificationIdKey,
+            @Nullable String kind,
+            @Nullable String actorName) {
+        ensureChannel();
+        if (!NotificationManagerCompat.from(context).areNotificationsEnabled()) {
+            return false;
+        }
+        if (Build.VERSION.SDK_INT >= 33
+                && ContextCompat.checkSelfPermission(context, Manifest.permission.POST_NOTIFICATIONS)
+                != PackageManager.PERMISSION_GRANTED) {
+            return false;
+        }
+        String safeActor = (actorName == null || actorName.isBlank()) ? "NexaChat" : actorName.trim();
+        String body;
+        if ("POST_REACTION".equals(kind)) {
+            body = context.getString(R.string.activity_post_reaction_default, safeActor);
+        } else if ("POST_COMMENT".equals(kind)) {
+            body = context.getString(R.string.activity_post_comment_default, safeActor);
+        } else if ("NOTE_REPLY".equals(kind)) {
+            body = context.getString(R.string.activity_note_reply_default, safeActor);
+        } else if ("CONTACT_ADDED".equals(kind)) {
+            body = context.getString(R.string.activity_contact_added, safeActor);
+        } else {
+            body = context.getString(R.string.activity_push_body_generic, safeActor);
+        }
+        int id = MessageNotifications.stableId("activity:" + notificationIdKey);
+        Intent intent = new Intent(context, MainActivity.class)
+                .addFlags(Intent.FLAG_ACTIVITY_NEW_TASK | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        PendingIntent pending = PendingIntent.getActivity(
+                context, id, intent, PendingIntent.FLAG_UPDATE_CURRENT | PendingIntent.FLAG_IMMUTABLE);
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_notifications)
+                .setContentTitle(context.getString(R.string.activity_push_title))
+                .setContentText(body)
+                .setCategory(NotificationCompat.CATEGORY_SOCIAL)
+                .setVisibility(NotificationCompat.VISIBILITY_PRIVATE)
+                .setOnlyAlertOnce(true)
+                .setAutoCancel(true)
+                .setContentIntent(pending);
+        try {
+            NotificationManagerCompat.from(context).notify(id, builder.build());
+            return true;
+        } catch (SecurityException ignored) {
+            return false;
+        }
+    }
+
+    private void ensureChannel() {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null || manager.getNotificationChannel(CHANNEL_ID) != null) return;
+        NotificationChannel channel = new NotificationChannel(
+                CHANNEL_ID,
+                context.getString(R.string.activity_notification_channel),
+                NotificationManager.IMPORTANCE_DEFAULT);
+        manager.createNotificationChannel(channel);
+    }
+}

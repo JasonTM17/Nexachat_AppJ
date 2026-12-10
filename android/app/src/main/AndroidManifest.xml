@@ -52,6 +52,7 @@
         android:networkSecurityConfig="@xml/network_security_config"
         android:supportsRtl="true"
         android:theme="@style/Theme.NexaChat"
+        android:enableOnBackInvokedCallback="true"
         android:usesCleartextTraffic="false">
 
         <!-- allowBackup=false: tokens live in Keystore-AES storage; no reason to
@@ -67,6 +68,7 @@
         <activity
             android:name=".MainActivity"
             android:exported="true"
+            android:theme="@style/Theme.NexaChat.Starting"
             android:windowSoftInputMode="adjustResize">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

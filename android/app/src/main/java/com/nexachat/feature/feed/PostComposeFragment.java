@@ -33,10 +33,10 @@ public final class PostComposeFragment extends Fragment {
     private boolean syncingBody;
     private final androidx.activity.result.ActivityResultLauncher<PickVisualMediaRequest> imagePicker =
             registerForActivityResult(
-                    new ActivityResultContracts.PickVisualMedia(),
-                    uri -> {
-                        if (uri != null && viewModel != null) {
-                            viewModel.setImage(uri);
+                    new ActivityResultContracts.PickMultipleVisualMedia(PostComposeViewModel.MAX_IMAGES_PER_POST),
+                    uris -> {
+                        if (uris != null && !uris.isEmpty() && viewModel != null) {
+                            viewModel.setImages(uris);
                         }
                     });
     private final androidx.activity.result.ActivityResultLauncher<PickVisualMediaRequest> videoPicker =
@@ -162,13 +162,21 @@ public final class PostComposeFragment extends Fragment {
         binding.composeVideoDisabledNote.setVisibility(
                 state.isVideoUploadsEnabled() ? View.GONE : View.VISIBLE);
 
-        Uri image = state.getImage();
+        java.util.List<Uri> images = state.getImages();
+        Uri image = images.isEmpty() ? null : images.get(0);
         binding.composeImageFrame.setVisibility(image == null ? View.GONE : View.VISIBLE);
         if (image == null) {
             Glide.with(binding.composeImage).clear(binding.composeImage);
+            binding.composeImageCount.setVisibility(View.GONE);
         } else {
             binding.composeImage.setClipToOutline(true);
             Glide.with(binding.composeImage).load(image).centerCrop().into(binding.composeImage);
+            if (images.size() > 1) {
+                binding.composeImageCount.setVisibility(View.VISIBLE);
+                binding.composeImageCount.setText(getString(R.string.feed_carousel_counter, 1, images.size()));
+            } else {
+                binding.composeImageCount.setVisibility(View.GONE);
+            }
         }
 
         Uri video = state.getVideo();

@@ -28,18 +28,39 @@
             app:strokeColor="?attr/colorOutlineVariant"
             app:strokeWidth="@dimen/control_stroke_width">
 
-            <TextView
-                android:id="@+id/noteCardText"
+            <FrameLayout
                 android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:ellipsize="end"
-                android:gravity="center"
-                android:maxLines="2"
-                android:minHeight="36dp"
-                android:paddingHorizontal="@dimen/space_sm"
-                android:paddingVertical="6dp"
-                android:textAppearance="?attr/textAppearanceLabelMedium"
-                android:textColor="?attr/colorOnSurface" />
+                android:layout_height="wrap_content">
+
+                <ImageView
+                    android:id="@+id/noteCardPhoto"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:importantForAccessibility="no"
+                    android:scaleType="centerCrop"
+                    android:visibility="gone" />
+
+                <View
+                    android:id="@+id/noteCardPhotoScrim"
+                    android:layout_width="match_parent"
+                    android:layout_height="match_parent"
+                    android:background="@color/nexa_short_video_scrim"
+                    android:importantForAccessibility="no"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/noteCardText"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:ellipsize="end"
+                    android:gravity="center"
+                    android:maxLines="2"
+                    android:minHeight="36dp"
+                    android:paddingHorizontal="@dimen/space_sm"
+                    android:paddingVertical="6dp"
+                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:textColor="?attr/colorOnSurface" />
+            </FrameLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <FrameLayout

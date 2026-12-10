@@ -148,6 +148,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Inject com.nexachat.feature.chat.live.LiveLocationTracker liveLocationTracker;
     @Inject ContactsRepository contactsRepository;
     @Inject ConversationRepository conversationRepository;
+    @Inject com.nexachat.feature.chat.link.LinkPreviewRepository linkPreviewRepository;
     private static final String PREFS_VOICE_PERMISSION = "chat_voice_permission";
     private static final String KEY_RECORD_AUDIO_REQUESTED = "record_audio_requested";
     private static final String PREFS_LOCATION_PERMISSION = "chat_location_permission";
@@ -441,6 +442,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         DateFormat timeFormat = new SimpleDateFormat("HH:mm", Locale.getDefault());
         adapter = new MessageListAdapter(
                 timeFormat, this::resolveOriginal, this, getViewLifecycleOwner(), this);
+        adapter.setLinkPreviewRepository(linkPreviewRepository);
         // A fresh adapter starts empty; the render memo must not claim the
         // current rows are already submitted.
         rowRenderInputs.invalidate();

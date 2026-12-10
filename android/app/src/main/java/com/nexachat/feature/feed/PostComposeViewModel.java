@@ -9,19 +9,26 @@ import androidx.lifecycle.MutableLiveData;
 import androidx.lifecycle.ViewModel;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.util.ArrayList;
+import java.util.LinkedHashMap;
+import java.util.List;
+import java.util.Map;
 import java.util.Objects;
 import java.util.UUID;
 import javax.inject.Inject;
 
 /**
- * One post draft (or edit): text, optional photo OR MP4 video, runtime videoUploadsEnabled
+ * One post draft (or edit): text, 1-10 photos OR 1 MP4 video, runtime videoUploadsEnabled
  * flag check, and retry-safe media ID caching so retrying after a network error does not
  * re-upload media or duplicate posts.
  */
 @HiltViewModel
 public final class PostComposeViewModel extends ViewModel {
+
+    static final int MAX_IMAGES_PER_POST = 10;
 
     /** What the screen has to tell the user after a submit attempt. */
     public enum Outcome {
@@ -40,6 +47,7 @@ public final class PostComposeViewModel extends ViewModel {
     public static final class UiState {
         private final String body;
         @Nullable private final Uri image;
+        private final List<Uri> images;
         @Nullable private final Uri video;
         private final boolean busy;
         private final boolean canSubmit;
@@ -49,7 +57,7 @@ public final class PostComposeViewModel extends ViewModel {
         private final int uploadProgressPercent;
 
         UiState(String body, @Nullable Uri image, boolean busy, boolean canSubmit, int length) {
-            this(body, image, null, busy, canSubmit, length, true, false, -1);
+            this(body, image == null ? List.of() : List.of(image), null, busy, canSubmit, length, true, false, -1);
         }
 
         UiState(
@@ -61,7 +69,8 @@ public final class PostComposeViewModel extends ViewModel {
                 int length,
                 boolean videoUploadsEnabled,
                 boolean editMode) {
-            this(body, image, video, busy, canSubmit, length, videoUploadsEnabled, editMode, -1);
+            this(body, image == null ? List.of() : List.of(image), video, busy, canSubmit, length,
+                    videoUploadsEnabled, editMode, -1);
         }
 
         UiState(
@@ -74,8 +83,23 @@ public final class PostComposeViewModel extends ViewModel {
                 boolean videoUploadsEnabled,
                 boolean editMode,
                 int uploadProgressPercent) {
+            this(body, image == null ? List.of() : List.of(image), video, busy, canSubmit, length,
+                    videoUploadsEnabled, editMode, uploadProgressPercent);
+        }
+
+        UiState(
+                String body,
+                @NonNull List<Uri> images,
+                @Nullable Uri video,
+                boolean busy,
+                boolean canSubmit,
+                int length,
+                boolean videoUploadsEnabled,
+                boolean editMode,
+                int uploadProgressPercent) {
             this.body = body;
-            this.image = image;
+            this.images = List.copyOf(images);
+            this.image = this.images.isEmpty() ? null : this.images.get(0);
             this.video = video;
             this.busy = busy;
             this.canSubmit = canSubmit;
@@ -88,6 +112,8 @@ public final class PostComposeViewModel extends ViewModel {
         @NonNull public String getBody() { return body; }
 
         @Nullable public Uri getImage() { return image; }
+
+        @NonNull public List<Uri> getImages() { return images; }
 
         @Nullable public Uri getVideo() { return video; }
 
@@ -110,12 +136,11 @@ public final class PostComposeViewModel extends ViewModel {
     private final FeedSyncBus syncBus;
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<UiState> uiState = new MutableLiveData<>(
-            new UiState("", null, null, false, false, 0, true, false));
+            new UiState("", List.of(), null, false, false, 0, true, false, -1));
     private final MutableLiveData<Outcome> outcome = new MutableLiveData<>();
     private final String clientPostId = UUID.randomUUID().toString();
     @Nullable private String editPostId;
-    @Nullable private Uri uploadedImageUri;
-    @Nullable private String uploadedImageId;
+    private final Map<Uri, String> uploadedImageIds = new LinkedHashMap<>();
     @Nullable private Uri uploadedVideoUri;
     @Nullable private String uploadedVideoId;
 
@@ -144,21 +169,21 @@ public final class PostComposeViewModel extends ViewModel {
         }
         editPostId = postId;
         String safeBody = initialBody == null ? "" : initialBody;
-        uploadedImageUri = null;
-        uploadedImageId = null;
+        uploadedImageIds.clear();
         uploadedVideoUri = null;
         uploadedVideoId = null;
         UiState current = uiState.getValue();
         boolean videoEnabled = current == null || current.videoUploadsEnabled;
         uiState.setValue(new UiState(
                 safeBody,
-                null,
+                List.of(),
                 null,
                 false,
                 FeedRules.canSubmitEditedPost(safeBody),
                 FeedRules.length(safeBody),
                 videoEnabled,
-                true));
+                true,
+                -1));
     }
 
     public void setBody(@Nullable String body) {
@@ -169,42 +194,58 @@ public final class PostComposeViewModel extends ViewModel {
         String next = body == null ? "" : body;
         boolean canSubmit = state.editMode
                 ? FeedRules.canSubmitEditedPost(next)
-                : FeedRules.canSubmitPost(next, state.image != null, state.video != null);
+                : FeedRules.canSubmitPost(next, !state.images.isEmpty(), state.video != null);
         uiState.setValue(new UiState(
                 next,
-                state.image,
+                state.images,
                 state.video,
                 state.busy,
                 !state.busy && canSubmit,
                 FeedRules.length(next),
                 state.videoUploadsEnabled,
-                state.editMode));
+                state.editMode,
+                state.uploadProgressPercent));
     }
 
     public void setImage(@Nullable Uri image) {
+        setImages(image == null ? List.of() : List.of(image));
+    }
+
+    public void setImages(@Nullable List<Uri> picked) {
         UiState state = uiState.getValue();
         if (state == null || state.editMode) {
             return;
         }
-        if (!Objects.equals(state.image, image)) {
-            uploadedImageUri = null;
-            uploadedImageId = null;
+        List<Uri> sanitized = new ArrayList<>();
+        if (picked != null) {
+            for (Uri u : picked) {
+                if (u != null && !sanitized.contains(u)) {
+                    sanitized.add(u);
+                    if (sanitized.size() >= MAX_IMAGES_PER_POST) {
+                        break;
+                    }
+                }
+            }
         }
-        if (image != null) {
+        if (!Objects.equals(state.images, sanitized)) {
+            uploadedImageIds.keySet().retainAll(sanitized);
+        }
+        if (!sanitized.isEmpty()) {
             uploadedVideoUri = null;
             uploadedVideoId = null;
         }
-        Uri nextVideo = image != null ? null : state.video;
-        boolean canSubmit = FeedRules.canSubmitPost(state.body, image != null, nextVideo != null);
+        Uri nextVideo = !sanitized.isEmpty() ? null : state.video;
+        boolean canSubmit = FeedRules.canSubmitPost(state.body, !sanitized.isEmpty(), nextVideo != null);
         uiState.setValue(new UiState(
                 state.body,
-                image,
+                sanitized,
                 nextVideo,
                 state.busy,
                 !state.busy && canSubmit,
                 state.length,
                 state.videoUploadsEnabled,
-                false));
+                false,
+                -1));
     }
 
     public void setVideo(@Nullable Uri video) {
@@ -217,20 +258,20 @@ public final class PostComposeViewModel extends ViewModel {
             uploadedVideoId = null;
         }
         if (video != null) {
-            uploadedImageUri = null;
-            uploadedImageId = null;
+            uploadedImageIds.clear();
         }
-        Uri nextImage = video != null ? null : state.image;
-        boolean canSubmit = FeedRules.canSubmitPost(state.body, nextImage != null, video != null);
+        List<Uri> nextImages = video != null ? List.of() : state.images;
+        boolean canSubmit = FeedRules.canSubmitPost(state.body, !nextImages.isEmpty(), video != null);
         uiState.setValue(new UiState(
                 state.body,
-                nextImage,
+                nextImages,
                 video,
                 state.busy,
                 !state.busy && canSubmit,
                 state.length,
                 state.videoUploadsEnabled,
-                false));
+                false,
+                -1));
     }
 
     public void submit() {
@@ -257,22 +298,14 @@ public final class PostComposeViewModel extends ViewModel {
         }
 
         setBusy(true);
-        if (state.image != null) {
-            if (Objects.equals(state.image, uploadedImageUri) && uploadedImageId != null) {
-                createPost(body, uploadedImageId, null);
-                return;
-            }
-            Uri targetUri = state.image;
+        if (!state.images.isEmpty()) {
+            List<Uri> targets = List.copyOf(state.images);
             setUploadProgress(0);
-            disposables.add(repository.uploadImage(targetUri,
-                            fraction -> postUploadProgress(Math.round(fraction * 100f)))
-                    .subscribeOn(Schedulers.io())
+            disposables.add(uploadAllImagesSequentially(targets, 0, new ArrayList<>(targets.size()))
                     .observeOn(AndroidSchedulers.mainThread())
-                    .subscribe(uploaded -> {
-                        uploadedImageUri = targetUri;
-                        uploadedImageId = uploaded.imageId();
+                    .subscribe(ids -> {
                         setUploadProgress(-1);
-                        createPost(body, uploaded.imageId(), null);
+                        createPostWithImages(body, ids);
                     }, error -> finish(Outcome.IMAGE_FAILED)));
             return;
         }
@@ -304,6 +337,32 @@ public final class PostComposeViewModel extends ViewModel {
         createPost(body, null, null);
     }
 
+    private Single<List<String>> uploadAllImagesSequentially(
+            @NonNull List<Uri> targets,
+            int index,
+            @NonNull List<String> accumulated) {
+        if (index >= targets.size()) {
+            return Single.just(List.copyOf(accumulated));
+        }
+        Uri target = targets.get(index);
+        String cachedId = uploadedImageIds.get(target);
+        if (cachedId != null) {
+            accumulated.add(cachedId);
+            postUploadProgress(Math.round(((index + 1f) / targets.size()) * 100f));
+            return uploadAllImagesSequentially(targets, index + 1, accumulated);
+        }
+        return repository.uploadImage(target, fraction -> {
+                    float total = (index + fraction) / targets.size();
+                    postUploadProgress(Math.round(total * 100f));
+                })
+                .subscribeOn(Schedulers.io())
+                .flatMap(uploaded -> {
+                    uploadedImageIds.put(target, uploaded.imageId());
+                    accumulated.add(uploaded.imageId());
+                    return uploadAllImagesSequentially(targets, index + 1, accumulated);
+                });
+    }
+
     public void onOutcomeShown() {
         outcome.setValue(null);
     }
@@ -319,19 +378,30 @@ public final class PostComposeViewModel extends ViewModel {
                     }
                     uiState.setValue(new UiState(
                             state.body,
-                            state.image,
+                            state.images,
                             state.video,
                             state.busy,
                             state.canSubmit,
                             state.length,
                             config.videoUploadsEnabled(),
-                            state.editMode));
+                            state.editMode,
+                            state.uploadProgressPercent));
                 }, ignored -> { }));
     }
 
     private void createPost(
             @Nullable String body, @Nullable String imageId, @Nullable String videoId) {
-        disposables.add(repository.createPost(body, imageId, videoId, clientPostId)
+        createPostWithImages(body, imageId == null ? null : List.of(imageId), videoId);
+    }
+
+    private void createPostWithImages(@Nullable String body, @NonNull List<String> imageIds) {
+        createPostWithImages(body, imageIds, null);
+    }
+
+    private void createPostWithImages(
+            @Nullable String body, @Nullable List<String> imageIds, @Nullable String videoId) {
+        String singleImageId = (imageIds != null && imageIds.size() == 1) ? imageIds.get(0) : null;
+        disposables.add(repository.createPost(body, singleImageId, imageIds, videoId, clientPostId)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(post -> {
@@ -377,7 +447,7 @@ public final class PostComposeViewModel extends ViewModel {
         }
         uiState.postValue(new UiState(
                 current.body,
-                current.image,
+                current.images,
                 current.video,
                 current.busy,
                 current.canSubmit,
@@ -394,7 +464,7 @@ public final class PostComposeViewModel extends ViewModel {
         }
         uiState.setValue(new UiState(
                 current.body,
-                current.image,
+                current.images,
                 current.video,
                 current.busy,
                 current.canSubmit,
@@ -411,10 +481,10 @@ public final class PostComposeViewModel extends ViewModel {
         }
         boolean canSubmit = state.editMode
                 ? FeedRules.canSubmitEditedPost(state.body)
-                : FeedRules.canSubmitPost(state.body, state.image != null, state.video != null);
+                : FeedRules.canSubmitPost(state.body, !state.images.isEmpty(), state.video != null);
         uiState.setValue(new UiState(
                 state.body,
-                state.image,
+                state.images,
                 state.video,
                 busy,
                 !busy && canSubmit,

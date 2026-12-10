@@ -18,6 +18,8 @@ import com.nexachat.core.storage.RecallWindowConfig;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.data.AttachmentRepository;
 import com.nexachat.data.AttachmentSendTicket;
+import com.nexachat.data.AttachmentUploadEvent;
+import com.nexachat.data.LocalAttachment;
 import com.nexachat.data.ChatMessage;
 import com.nexachat.data.ComposerDraftRepository;
 import com.nexachat.data.ConversationRepository;
@@ -906,6 +908,57 @@ public final class ChatViewModelTest {
 
         assertTrue(staged.hasObservers());
         assertEquals(localId, state().getPendingAttachments().get(0).getLocalId());
+    }
+
+    @Test
+    public void multiplePickedImagesUploadIntoSingleAlbumMessage() {
+        Uri uri1 = Mockito.mock(Uri.class);
+        Uri uri2 = Mockito.mock(Uri.class);
+        when(uri1.getLastPathSegment()).thenReturn("a.jpg");
+        when(uri2.getLastPathSegment()).thenReturn("b.png");
+        when(attachmentRepository.describe(uri1)).thenReturn(Single.just(
+                new LocalAttachment(uri1, "a.jpg", "image/jpeg", 100L, MessageDto.TYPE_IMAGE)));
+        when(attachmentRepository.describe(uri2)).thenReturn(Single.just(
+                new LocalAttachment(uri2, "b.png", "image/png", 200L, MessageDto.TYPE_IMAGE)));
+
+        AttachmentDto att1 = new AttachmentDto("att-1", "a.jpg", "image/jpeg");
+        AttachmentDto att2 = new AttachmentDto("att-2", "b.png", "image/png");
+        when(attachmentRepository.upload(uri1))
+                .thenReturn(Flowable.just(new AttachmentUploadEvent.Uploaded(att1)));
+        when(attachmentRepository.upload(uri2))
+                .thenReturn(Flowable.just(new AttachmentUploadEvent.Uploaded(att2)));
+
+        viewModel.setReplyTarget(message("m-5", 5L, false));
+        viewModel.sendAttachments(List.of(uri1, uri2));
+
+        verify(messageRepository).send(
+                eq(CONVERSATION_ID),
+                isNull(),
+                eq("m-5"),
+                eq(MessageDto.TYPE_IMAGE),
+                eq(List.of(att1, att2)));
+        verify(messageRepository, never()).queueAttachment(
+                anyString(), any(), nullable(Long.class), nullable(String.class), any());
+        assertTrue(state().getPendingAttachments().isEmpty());
+        assertNull(state().getReplyTarget());
+    }
+
+    @Test
+    public void mixedAttachmentBatchFallsBackToIndividualDurableQueue() {
+        Uri uri1 = Mockito.mock(Uri.class);
+        Uri uri2 = Mockito.mock(Uri.class);
+        when(attachmentRepository.describe(uri1)).thenReturn(Single.just(
+                new LocalAttachment(uri1, "a.jpg", "image/jpeg", 100L, MessageDto.TYPE_IMAGE)));
+        when(attachmentRepository.describe(uri2)).thenReturn(Single.just(
+                new LocalAttachment(uri2, "clip.mp4", "video/mp4", 400L, MessageDto.TYPE_VIDEO)));
+
+        viewModel.sendAttachments(List.of(uri1, uri2));
+
+        verify(messageRepository).queueAttachment(eq(CONVERSATION_ID), eq(uri1),
+                eq(null), eq(null), any(AttachmentSendTicket.class));
+        verify(messageRepository).queueAttachment(eq(CONVERSATION_ID), eq(uri2),
+                eq(null), eq(null), any(AttachmentSendTicket.class));
+        verify(messageRepository, never()).send(anyString(), any(), any(), anyString(), any());
     }
 
     @Test

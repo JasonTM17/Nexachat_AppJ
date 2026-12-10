@@ -97,6 +97,10 @@ public final class SettingsRepository implements AutoCloseable {
             BehaviorProcessor.createDefault(Boolean.FALSE);
     private final Flowable<Boolean> streakReminders =
             mutableStreakReminders.hide().distinctUntilChanged();
+    private final BehaviorProcessor<Boolean> mutableSocialNotifications =
+            BehaviorProcessor.createDefault(Boolean.FALSE);
+    private final Flowable<Boolean> socialNotifications =
+            mutableSocialNotifications.hide().distinctUntilChanged();
     private final BehaviorProcessor<String> mutableTranslateTargetLang =
             BehaviorProcessor.create();
     private final Flowable<String> translateTargetLang =
@@ -457,6 +461,11 @@ public final class SettingsRepository implements AutoCloseable {
         return streakReminders;
     }
 
+    @NonNull
+    public Flowable<Boolean> getSocialNotifications() {
+        return socialNotifications;
+    }
+
     /**
      * Account-level translation target. Emits the server value after the
      * first settings refresh; an empty string means "use the app language"
@@ -598,6 +607,9 @@ public final class SettingsRepository implements AutoCloseable {
         if (settings.getStreakReminders() != null) {
             mutableStreakReminders.onNext(settings.getStreakReminders());
         }
+        if (settings.getSocialNotifications() != null) {
+            mutableSocialNotifications.onNext(settings.getSocialNotifications());
+        }
         mutableTranslateTargetLang.onNext(langOrEmpty(settings.getTranslateTargetLang()));
     }
 
@@ -607,6 +619,7 @@ public final class SettingsRepository implements AutoCloseable {
         presence.reset();
         seen.reset();
         mutableStreakReminders.onNext(Boolean.FALSE);
+        mutableSocialNotifications.onNext(Boolean.FALSE);
         mutableTranslateTargetLang.onNext("");
     }
 
@@ -656,6 +669,35 @@ public final class SettingsRepository implements AutoCloseable {
                             return new Result.Success<Unit>(Unit.INSTANCE);
                         }
                         mutableStreakReminders.onNext(previous);
+                        return Result.<Unit>cast(settingsFailure(result));
+                    });
+        });
+    }
+
+    /** Optimistic toggle for opt-in Social Activity push notifications. */
+    @NonNull
+    public Single<Result<Unit>> setSocialNotifications(boolean value) {
+        long boundary = sessionOperations.currentGeneration();
+        return Single.defer(() -> {
+            if (boundary != sessionOperations.currentGeneration()) {
+                return Single.just(Result.failure(ApiError.SessionExpired.INSTANCE));
+            }
+            boolean previous = Boolean.TRUE.equals(mutableSocialNotifications.getValue());
+            if (previous == value) {
+                return Single.<Result<Unit>>just(new Result.Success<>(Unit.INSTANCE));
+            }
+            mutableSocialNotifications.onNext(value);
+            return settingsCall(boundary, session ->
+                            userApi.updateSettings(UpdateUserSettingsRequest.socialNotifications(value), session))
+                    .map(result -> {
+                        if (result instanceof ApiResult.Success<?> success) {
+                            UserSettingsDto settings = (UserSettingsDto) success.getBody();
+                            if (settings != null && settings.getSocialNotifications() != null) {
+                                mutableSocialNotifications.onNext(settings.getSocialNotifications());
+                            }
+                            return new Result.Success<Unit>(Unit.INSTANCE);
+                        }
+                        mutableSocialNotifications.onNext(previous);
                         return Result.<Unit>cast(settingsFailure(result));
                     });
         });

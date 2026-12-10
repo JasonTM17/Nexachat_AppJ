@@ -36,6 +36,7 @@ import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.ui.components.ChatUiRules;
 import com.nexachat.core.ui.components.ErrorStateView;
 import com.nexachat.core.ui.components.LoadingStateView;
@@ -382,6 +383,58 @@ public final class MediaViewerFragment extends Fragment {
         holder.showLoading(requireContext());
         page.mediaImage.setImageDrawable(null);
         subscriptions.clearImageLoads();
+        if (id.startsWith("/") || id.startsWith("http://") || id.startsWith("https://")) {
+            String remoteUrl = AppConfig.absoluteMediaUrl(id);
+            if (remoteUrl == null) {
+                page.mediaLoadingHost.setVisibility(View.GONE);
+                holder.showError(requireContext(), R.string.error_generic, () -> loadImageAttachment(holder, state));
+                return;
+            }
+            page.mediaImage.setVisibility(View.VISIBLE);
+            Glide.with(this)
+                    .load(remoteUrl)
+                    .fitCenter()
+                    .listener(new RequestListener<Drawable>() {
+                        @Override
+                        public boolean onLoadFailed(
+                                @Nullable GlideException error,
+                                Object model,
+                                Target<Drawable> target,
+                                boolean isFirstResource) {
+                            if (isCurrentImageRequest(id, requestGeneration)) {
+                                page.mediaLoadingHost.setVisibility(View.GONE);
+                                page.mediaImage.setVisibility(View.GONE);
+                                imageLoadState.fail();
+                                holder.showError(requireContext(), R.string.error_generic, () -> {
+                                    if (binding != null && isAdded()) {
+                                        page.mediaErrorHost.setVisibility(View.GONE);
+                                        loadImageAttachment(holder, state);
+                                    }
+                                });
+                            }
+                            return true;
+                        }
+
+                        @Override
+                        public boolean onResourceReady(
+                                Drawable resource,
+                                Object model,
+                                Target<Drawable> target,
+                                DataSource dataSource,
+                                boolean isFirstResource) {
+                            if (isCurrentImageRequest(id, requestGeneration)) {
+                                imageLoadState.decodeSucceeded();
+                                page.mediaLoadingHost.setVisibility(View.GONE);
+                                page.mediaErrorHost.setVisibility(View.GONE);
+                                page.mediaImage.setVisibility(View.VISIBLE);
+                                updateToolbarActions(state);
+                            }
+                            return false;
+                        }
+                    })
+                    .into(page.mediaImage);
+            return;
+        }
         subscriptions.addImageLoad(
                 attachmentRepository.downloadToCache(id, state.getDisplayName())
                         .subscribeOn(Schedulers.io())

@@ -2,6 +2,7 @@ package com.nexachat.feature.feed;
 
 import androidx.annotation.Nullable;
 import com.squareup.moshi.Json;
+import java.util.List;
 
 /**
  * {@code POST /feed/posts} body. {@code clientPostId} makes a retry idempotent: the server
@@ -10,12 +11,13 @@ import com.squareup.moshi.Json;
 public final class FeedCreatePostRequest {
     @Json(name = "body") @Nullable private final String body;
     @Json(name = "imageId") @Nullable private final String imageId;
+    @Json(name = "imageIds") @Nullable private final List<String> imageIds;
     @Json(name = "videoId") @Nullable private final String videoId;
     @Json(name = "clientPostId") private final String clientPostId;
 
     public FeedCreatePostRequest(
             @Nullable String body, @Nullable String imageId, String clientPostId) {
-        this(body, imageId, null, clientPostId);
+        this(body, imageId, null, null, clientPostId);
     }
 
     public FeedCreatePostRequest(
@@ -23,8 +25,18 @@ public final class FeedCreatePostRequest {
             @Nullable String imageId,
             @Nullable String videoId,
             String clientPostId) {
+        this(body, imageId, null, videoId, clientPostId);
+    }
+
+    public FeedCreatePostRequest(
+            @Nullable String body,
+            @Nullable String imageId,
+            @Nullable List<String> imageIds,
+            @Nullable String videoId,
+            String clientPostId) {
         this.body = body;
         this.imageId = imageId;
+        this.imageIds = imageIds;
         this.videoId = videoId;
         this.clientPostId = clientPostId;
     }

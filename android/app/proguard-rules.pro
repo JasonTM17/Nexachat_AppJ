@@ -110,6 +110,8 @@
 -keep class com.nexachat.feature.feed.FeedCreateCommentRequest { *; }
 -keep class com.nexachat.feature.feed.FeedEditCommentRequest { *; }
 -keep class com.nexachat.feature.notes.NotesApi$* { *; }
+-keep class com.nexachat.feature.activity.ActivityDto { *; }
+-keep class com.nexachat.feature.activity.ActivityDto$* { *; }
 -keep class com.nexachat.feature.streak.StreakDto { *; }
 -keep class com.nexachat.call.core.CallFrameCodec$* { *; }
 -keepclassmembers class * {
