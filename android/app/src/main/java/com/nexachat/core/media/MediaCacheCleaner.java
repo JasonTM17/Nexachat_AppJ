@@ -83,6 +83,13 @@ public final class MediaCacheCleaner {
         // Encrypted attachment store and any decrypted working copies.
         deleteTree(MediaCacheConfig.attachmentDirectory(cacheDir));
         deleteTree(MediaCacheConfig.transientAttachmentDirectory(cacheDir));
+        try {
+            com.nexachat.feature.feed.FeedMediaCache.releaseCacheIfInitialized();
+        } catch (Throwable ignored) {
+            // Safe when Media3 cache classes are unused in unit tests.
+        }
+        deleteTree(new File(cacheDir, "feed-media-cache"));
+        deleteTree(new File(cacheDir, "camera-capture"));
         if (clearQueuedUploads) {
             deleteTree(new File(cacheDir, MEDIA_UPLOADS_DIR));
         }

@@ -99,10 +99,13 @@ public final class ActivityFragment extends Fragment {
 
     private void openTarget(@NonNull ActivityDto.ActivityItem item) {
         if (item.id != null && !item.read) {
-            disposables.add(ApiResult.safeApiCall(
+            item.read = true;
+            // Deliberately keep read-receipt fire-and-forget outside view `disposables`
+            // so immediate navigation teardown in onDestroyView() does not cancel it.
+            ApiResult.safeApiCall(
                             activityApi.markRead(new ActivityDto.MarkReadRequest(List.of(item.id))))
                     .subscribeOn(Schedulers.io())
-                    .subscribe(ignored -> { }, err -> { }));
+                    .subscribe(ignored -> { }, err -> { });
         }
         NavController nav = NavHostFragment.findNavController(this);
         String kind = item.kind == null ? "" : item.kind;

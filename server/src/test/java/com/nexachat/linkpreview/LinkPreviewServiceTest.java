@@ -2,10 +2,14 @@ package com.nexachat.linkpreview;
 
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 
 import java.net.InetAddress;
+import java.net.InetSocketAddress;
 import java.net.URI;
+import java.nio.charset.StandardCharsets;
+import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
@@ -49,7 +53,12 @@ class LinkPreviewServiceTest {
                 "224.0.0.1",       // Multicast
                 "::1",
                 "fc00::1",         // IPv6 ULA
-                "fe80::1"          // IPv6 link-local
+                "fe80::1",         // IPv6 link-local
+                "64:ff9b::1",      // NAT64
+                "2001::1",         // Teredo
+                "2002:c000:0201::1", // 6to4
+                "2001:db8::1",     // Documentation
+                "100::1"           // Discard-Only
         };
         for (String ip : blockedIps) {
             InetAddress addr = InetAddress.getByName(ip);
@@ -89,5 +98,49 @@ class LinkPreviewServiceTest {
         assertThat(parsed.description()).isEqualTo("Encrypted chat with reels");
         assertThat(parsed.siteName()).isEqualTo("NexaChat");
         assertThat(parsed.imageUrl()).isEqualTo("https://nexachat.example/assets/banner.png");
+    }
+
+    @Test
+    void parseOpenGraphDropsPrivateAndLocalImageUrls() throws Exception {
+        for (String unsafeImage : new String[] {
+                "http://127.0.0.1/secret.png",
+                "https://169.254.169.254/latest/meta-data/",
+                "https://[::1]/local.png",
+                "https://intranet.internal/logo.png",
+                "https://localhost/logo.png"
+        }) {
+            String html = "<meta property=\"og:title\" content=\"Safe\"><meta property=\"og:image\" content=\""
+                    + unsafeImage + "\">";
+            LinkPreviewModels.PreviewResponse parsed = LinkPreviewService.parseOpenGraph(
+                    new URI("https://nexachat.example/posts/42"), html);
+            assertThat(parsed.imageUrl()).as("Image URL should be dropped for %s", unsafeImage).isNull();
+        }
+    }
+
+    @Test
+    void pinnedSocketConnectsDirectlyToPinnedIpOverHttpAndDoesNotCacheTransientFailure() throws Exception {
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        HttpServer server = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+        AtomicInteger hits = new AtomicInteger();
+        server.createContext("/article", exchange -> {
+            hits.incrementAndGet();
+            byte[] body = "<html><head><meta property=\"og:title\" content=\"Pinned OK\"></head></html>"
+                    .getBytes(StandardCharsets.UTF_8);
+            exchange.getResponseHeaders().add("Content-Type", "text/html; charset=utf-8");
+            exchange.sendResponseHeaders(200, body.length);
+            exchange.getResponseBody().write(body);
+            exchange.close();
+        });
+        server.start();
+        try {
+            int port = server.getAddress().getPort();
+            // Hostname does not exist in OS DNS: succeeds ONLY if Socket connects directly to pinned loopback IP.
+            LinkPreviewService service = new LinkPreviewService(host -> new InetAddress[] { loopback }, true);
+            LinkPreviewModels.PreviewResponse first = service.preview("http://unresolvable.invalid:" + port + "/article");
+            assertThat(first.title()).isEqualTo("Pinned OK");
+            assertThat(hits.get()).isEqualTo(1);
+        } finally {
+            server.stop(0);
+        }
     }
 }

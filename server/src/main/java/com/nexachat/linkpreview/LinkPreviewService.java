@@ -3,18 +3,23 @@ package com.nexachat.linkpreview;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.linkpreview.LinkPreviewModels.PreviewResponse;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 
-import javax.net.ssl.HttpsURLConnection;
+import javax.net.ssl.SNIHostName;
+import javax.net.ssl.SSLParameters;
+import javax.net.ssl.SSLSocket;
 import javax.net.ssl.SSLSocketFactory;
+import java.io.BufferedInputStream;
 import java.io.ByteArrayOutputStream;
+import java.io.EOFException;
 import java.io.IOException;
 import java.io.InputStream;
-import java.net.HttpURLConnection;
+import java.io.OutputStream;
 import java.net.Inet4Address;
 import java.net.Inet6Address;
 import java.net.InetAddress;
-import java.net.Proxy;
+import java.net.InetSocketAddress;
 import java.net.Socket;
 import java.net.URI;
 import java.net.URISyntaxException;
@@ -22,7 +27,9 @@ import java.net.UnknownHostException;
 import java.nio.charset.StandardCharsets;
 import java.time.Duration;
 import java.util.Collections;
+import java.util.HashMap;
 import java.util.LinkedHashMap;
+import java.util.List;
 import java.util.Locale;
 import java.util.Map;
 import java.util.regex.Matcher;
@@ -31,8 +38,9 @@ import java.util.regex.Pattern;
 /**
  * SSRF-hardened OpenGraph metadata fetcher for chat URL preview cards.
  * Validates URI scheme/port, blocks all non-public IP ranges prior to connection,
- * pins the resolved IP into the underlying TCP/TLS socket to eliminate DNS
- * rebinding TOCTOU races, re-validates up to 3 redirect hops manually, and caps
+ * pins the resolved {@link InetAddress} directly on the underlying TCP/TLS socket
+ * for both HTTP and HTTPS to eliminate DNS rebinding TOCTOU races, re-validates
+ * up to 3 redirect hops manually, validates {@code og:image} targets, and caps
  * downloaded HTML at 512 KiB.
  */
 @Service
@@ -43,6 +51,8 @@ public class LinkPreviewService {
     }
 
     static final int MAX_HTML_BYTES = 512 * 1024;
+    static final int MAX_HEADER_BYTES = 16 * 1024;
+    static final int MAX_HEADER_LINES = 128;
     static final int CONNECT_TIMEOUT_MS = 3000;
     static final int READ_TIMEOUT_MS = 3000;
     static final int MAX_REDIRECTS = 3;
@@ -54,8 +64,20 @@ public class LinkPreviewService {
     private static final Pattern ATTR_PAIR = Pattern.compile("([a-zA-Z_:.-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))");
     private static final Pattern TITLE_TAG = Pattern.compile("<title[^>]*>(.*?)</title>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern CHARSET_PATTERN = Pattern.compile("charset\\s*=\\s*([a-zA-Z0-9._-]+)", Pattern.CASE_INSENSITIVE);
+    private static final Pattern IPV4_LITERAL = Pattern.compile("^\\d{1,3}(?:\\.\\d{1,3}){3}$");
+    private static final Pattern IPV6_LITERAL = Pattern.compile("^\\[?[0-9a-fA-F:]+(?:%[a-zA-Z0-9._-]+)?\\]?$");
 
     private record CacheEntry(PreviewResponse value, long expiresAtMs) {
+    }
+
+    private record FetchResult(PreviewResponse response, boolean cacheable) {
+    }
+
+    private record PinnedHttpResponse(
+            int statusCode,
+            String contentType,
+            String location,
+            byte[] body) {
     }
 
     private final DnsResolver dnsResolver;
@@ -68,6 +90,7 @@ public class LinkPreviewService {
                 }
             });
 
+    @Autowired
     public LinkPreviewService() {
         this(InetAddress::getAllByName, false);
     }
@@ -85,59 +108,260 @@ public class LinkPreviewService {
         if (cached != null && cached.expiresAtMs() > now) {
             return cached.value();
         }
-        PreviewResponse fetched = fetchWithRedirects(initial);
-        cache.put(key, new CacheEntry(fetched, now + CACHE_TTL_MS));
-        return fetched;
+        FetchResult fetched = fetchWithRedirects(initial);
+        if (fetched.cacheable()) {
+            cache.put(key, new CacheEntry(fetched.response(), System.currentTimeMillis() + CACHE_TTL_MS));
+        }
+        return fetched.response();
     }
 
-    private PreviewResponse fetchWithRedirects(URI current) {
+    private FetchResult fetchWithRedirects(URI current) {
         URI target = current;
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             InetAddress pinnedIp = resolveAndValidateAddress(target.getHost());
             try {
-                HttpURLConnection conn = openPinnedConnection(target, pinnedIp);
-                int status = conn.getResponseCode();
-                if (status == HttpURLConnection.HTTP_MOVED_PERM
-                        || status == HttpURLConnection.HTTP_MOVED_TEMP
-                        || status == HttpURLConnection.HTTP_SEE_OTHER
-                        || status == 307 || status == 308) {
-                    String location = conn.getHeaderField("Location");
-                    conn.disconnect();
+                PinnedHttpResponse response = fetchPinned(target, pinnedIp);
+                int status = response.statusCode();
+                if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
+                    String location = response.location();
                     if (location == null || location.isBlank() || hop == MAX_REDIRECTS) {
-                        return fallback(target.toString());
+                        return new FetchResult(fallback(target.toString()), false);
                     }
-                    URI next = validateUri(target.resolve(location.trim()).toString());
-                    target = next;
+                    target = validateUri(target.resolve(location.trim()).toString());
                     continue;
                 }
+                if (status >= 400 && status < 500 && status != 408 && status != 425 && status != 429) {
+                    return new FetchResult(fallback(target.toString()), true);
+                }
                 if (status < 200 || status >= 300) {
-                    conn.disconnect();
-                    return fallback(target.toString());
+                    return new FetchResult(fallback(target.toString()), false);
                 }
-                String contentType = conn.getContentType();
+                String contentType = response.contentType();
                 if (contentType != null && !contentType.toLowerCase(Locale.ROOT).contains("html")) {
-                    conn.disconnect();
-                    return new PreviewResponse(target.toString(), target.getHost(), null, target.getHost(), null);
+                    return new FetchResult(
+                            new PreviewResponse(target.toString(), target.getHost(), null, target.getHost(), null),
+                            true);
                 }
-                byte[] htmlBytes = readBounded(conn.getInputStream());
-                conn.disconnect();
                 String charset = extractCharset(contentType);
-                String html = new String(htmlBytes, charset);
-                return parseOpenGraph(target, html);
+                String html = new String(response.body(), charset);
+                PreviewResponse parsed = parseOpenGraph(target, html);
+                String safeImage = sanitizeImageWithDns(parsed.imageUrl());
+                if (!java.util.Objects.equals(parsed.imageUrl(), safeImage)) {
+                    parsed = new PreviewResponse(
+                            parsed.url(), parsed.title(), parsed.description(), parsed.siteName(), safeImage);
+                }
+                return new FetchResult(parsed, true);
             } catch (IOException error) {
-                return fallback(target.toString());
+                return new FetchResult(fallback(target.toString()), false);
             }
         }
-        return fallback(target.toString());
+        return new FetchResult(fallback(target.toString()), false);
+    }
+
+    private PinnedHttpResponse fetchPinned(URI target, InetAddress pinnedIp) throws IOException {
+        String scheme = target.getScheme().toLowerCase(Locale.ROOT);
+        int port = target.getPort() > 0 ? target.getPort() : ("https".equals(scheme) ? 443 : 80);
+        String host = unbracketHost(target.getHost());
+
+        Socket tcp = new Socket();
+        Socket transport = tcp;
+        try {
+            tcp.connect(new InetSocketAddress(pinnedIp, port), CONNECT_TIMEOUT_MS);
+            tcp.setSoTimeout(READ_TIMEOUT_MS);
+            if ("https".equals(scheme)) {
+                SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
+                SSLSocket ssl = (SSLSocket) factory.createSocket(tcp, host, port, true);
+                transport = ssl;
+                SSLParameters params = ssl.getSSLParameters();
+                params.setEndpointIdentificationAlgorithm("HTTPS");
+                if (isDnsHostname(host)) {
+                    params.setServerNames(List.of(new SNIHostName(host)));
+                }
+                params.setApplicationProtocols(new String[] {"http/1.1"});
+                ssl.setSSLParameters(params);
+                ssl.setSoTimeout(READ_TIMEOUT_MS);
+                ssl.startHandshake();
+            }
+
+            String path = target.getRawPath();
+            if (path == null || path.isEmpty()) {
+                path = "/";
+            }
+            String requestTarget = target.getRawQuery() != null ? path + "?" + target.getRawQuery() : path;
+            String hostHeader = target.getPort() > 0 ? target.getHost() + ":" + target.getPort() : target.getHost();
+            String request = "GET " + requestTarget + " HTTP/1.1\r\n"
+                    + "Host: " + hostHeader + "\r\n"
+                    + "User-Agent: NexaChat-LinkPreview/1.0\r\n"
+                    + "Accept: text/html,application/xhtml+xml\r\n"
+                    + "Accept-Encoding: identity\r\n"
+                    + "Connection: close\r\n\r\n";
+
+            OutputStream out = transport.getOutputStream();
+            out.write(request.getBytes(StandardCharsets.ISO_8859_1));
+            out.flush();
+
+            BufferedInputStream in = new BufferedInputStream(transport.getInputStream(), 8192);
+            return readHttpResponse(in);
+        } finally {
+            try {
+                transport.close();
+            } catch (IOException ignored) {
+                // Closing best-effort
+            }
+            if (transport != tcp) {
+                try {
+                    tcp.close();
+                } catch (IOException ignored) {
+                    // Already closed via autoClose
+                }
+            }
+        }
+    }
+
+    private static PinnedHttpResponse readHttpResponse(BufferedInputStream in) throws IOException {
+        ByteArrayOutputStream headerCounter = new ByteArrayOutputStream();
+        String statusLine = readHeaderLine(in, headerCounter);
+        if (statusLine == null || !statusLine.startsWith("HTTP/")) {
+            throw new IOException("Malformed HTTP status line");
+        }
+        String[] parts = statusLine.split(" ", 3);
+        if (parts.length < 2) {
+            throw new IOException("Missing HTTP status code");
+        }
+        final int statusCode;
+        try {
+            statusCode = Integer.parseInt(parts[1].trim());
+        } catch (NumberFormatException ex) {
+            throw new IOException("Invalid HTTP status code", ex);
+        }
+
+        Map<String, String> headers = new HashMap<>();
+        for (int i = 0; i < MAX_HEADER_LINES; i++) {
+            String line = readHeaderLine(in, headerCounter);
+            if (line == null || line.isEmpty()) {
+                break;
+            }
+            int colon = line.indexOf(':');
+            if (colon > 0) {
+                String name = line.substring(0, colon).trim().toLowerCase(Locale.ROOT);
+                String val = line.substring(colon + 1).trim();
+                headers.put(name, val);
+            }
+        }
+
+        boolean redirect = statusCode == 301 || statusCode == 302 || statusCode == 303
+                || statusCode == 307 || statusCode == 308;
+        byte[] body;
+        if (redirect || statusCode == 204 || statusCode == 304) {
+            body = new byte[0];
+        } else {
+            String transferEncoding = headers.getOrDefault("transfer-encoding", "");
+            if (transferEncoding.toLowerCase(Locale.ROOT).contains("chunked")) {
+                body = readChunkedBounded(in);
+            } else {
+                long contentLength = parseContentLength(headers.get("content-length"));
+                int cap = contentLength >= 0 ? (int) Math.min(contentLength, MAX_HTML_BYTES) : MAX_HTML_BYTES;
+                body = readBounded(in, cap);
+            }
+        }
+        return new PinnedHttpResponse(
+                statusCode,
+                headers.get("content-type"),
+                headers.get("location"),
+                body);
+    }
+
+    private static String readHeaderLine(BufferedInputStream in, ByteArrayOutputStream budget) throws IOException {
+        ByteArrayOutputStream line = new ByteArrayOutputStream(128);
+        int prev = -1;
+        int b;
+        while ((b = in.read()) != -1) {
+            budget.write(b);
+            if (budget.size() > MAX_HEADER_BYTES) {
+                throw new IOException("HTTP response headers too large");
+            }
+            if (b == '\n') {
+                byte[] raw = line.toByteArray();
+                int len = (prev == '\r' && raw.length > 0) ? raw.length - 1 : raw.length;
+                return new String(raw, 0, len, StandardCharsets.ISO_8859_1);
+            }
+            line.write(b);
+            prev = b;
+        }
+        return line.size() == 0 ? null : line.toString(StandardCharsets.ISO_8859_1);
+    }
+
+    private static byte[] readChunkedBounded(BufferedInputStream in) throws IOException {
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        ByteArrayOutputStream dummyBudget = new ByteArrayOutputStream();
+        while (out.size() < MAX_HTML_BYTES) {
+            String sizeLine = readHeaderLine(in, dummyBudget);
+            if (sizeLine == null) {
+                break;
+            }
+            dummyBudget.reset();
+            int semi = sizeLine.indexOf(';');
+            String hex = (semi >= 0 ? sizeLine.substring(0, semi) : sizeLine).trim();
+            final int chunkSize;
+            try {
+                chunkSize = Integer.parseInt(hex, 16);
+            } catch (NumberFormatException ex) {
+                throw new IOException("Invalid HTTP chunk size", ex);
+            }
+            if (chunkSize < 0) {
+                throw new IOException("Negative HTTP chunk size");
+            }
+            if (chunkSize == 0) {
+                break;
+            }
+            int remainingInChunk = chunkSize;
+            byte[] buf = new byte[Math.min(8192, remainingInChunk)];
+            while (remainingInChunk > 0) {
+                int toRead = Math.min(buf.length, remainingInChunk);
+                int read = in.read(buf, 0, toRead);
+                if (read == -1) {
+                    throw new EOFException("Unexpected EOF in chunked response");
+                }
+                int spaceLeft = MAX_HTML_BYTES - out.size();
+                if (spaceLeft > 0) {
+                    out.write(buf, 0, Math.min(read, spaceLeft));
+                }
+                remainingInChunk -= read;
+            }
+            if (out.size() >= MAX_HTML_BYTES) {
+                break;
+            }
+            int cr = in.read();
+            int lf = in.read();
+            if (cr == -1 || lf == -1) {
+                break;
+            }
+        }
+        return out.toByteArray();
+    }
+
+    private static long parseContentLength(String header) {
+        if (header == null || header.isBlank()) {
+            return -1L;
+        }
+        try {
+            return Long.parseLong(header.trim());
+        } catch (NumberFormatException ignored) {
+            return -1L;
+        }
     }
 
     URI validateUri(String raw) {
         if (raw == null || raw.isBlank()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "URL must not be blank");
         }
+        String trimmed = raw.trim();
+        if (containsControlChars(trimmed)) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid URL characters");
+        }
         final URI uri;
         try {
-            uri = new URI(raw.trim());
+            uri = new URI(trimmed);
         } catch (URISyntaxException error) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid URL");
         }
@@ -149,7 +373,7 @@ public class LinkPreviewService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "URL must not include credentials");
         }
         String host = uri.getHost();
-        if (host == null || host.isBlank()) {
+        if (host == null || host.isBlank() || containsControlChars(host)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "URL must specify a valid host");
         }
         int port = uri.getPort();
@@ -163,16 +387,13 @@ public class LinkPreviewService {
         if (host == null || host.isBlank()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "URL host cannot be empty");
         }
-        String normalized = host.toLowerCase(Locale.ROOT);
-        if (!allowUnsafeTestEndpoints && (normalized.equals("localhost")
-                || normalized.endsWith(".localhost")
-                || normalized.endsWith(".local")
-                || normalized.endsWith(".internal"))) {
+        String unbracketed = unbracketHost(host);
+        if (!allowUnsafeTestEndpoints && isDisallowedLocalHostname(unbracketed)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Disallowed private or local host");
         }
         final InetAddress[] addresses;
         try {
-            addresses = dnsResolver.resolve(host);
+            addresses = dnsResolver.resolve(unbracketed);
         } catch (UnknownHostException error) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not resolve host");
         }
@@ -185,6 +406,19 @@ public class LinkPreviewService {
             }
         }
         return addresses[0];
+    }
+
+    private String sanitizeImageWithDns(String imageUrl) {
+        if (imageUrl == null || imageUrl.isBlank()) {
+            return null;
+        }
+        try {
+            URI imgUri = validateUri(imageUrl);
+            resolveAndValidateAddress(imgUri.getHost());
+            return imgUri.toString();
+        } catch (ApiException rejected) {
+            return null;
+        }
     }
 
     static boolean isPublicIp(InetAddress address) {
@@ -213,10 +447,27 @@ public class LinkPreviewService {
             return true;
         }
         if (address instanceof Inet6Address && bytes.length == 16) {
-            int first = bytes[0] & 0xFF;
-            if ((first & 0xFE) == 0xFC) return false; // fc00::/7 Unique Local Address
-            if (first == 0xFE && (bytes[1] & 0xC0) == 0x80) return false; // fe80::/10 Link-Local
-            if (first == 0xFF) return false; // multicast
+            int b0 = bytes[0] & 0xFF;
+            int b1 = bytes[1] & 0xFF;
+            int b2 = bytes[2] & 0xFF;
+            int b3 = bytes[3] & 0xFF;
+            if ((b0 & 0xFE) == 0xFC) return false; // fc00::/7 Unique Local Address
+            if (b0 == 0xFE && (b1 & 0xC0) == 0x80) return false; // fe80::/10 Link-Local
+            if (b0 == 0xFF) return false; // multicast
+            // Teredo (2001:0000::/32) & 6to4 (2002::/16) tunneling
+            if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) return false;
+            if (b0 == 0x20 && b1 == 0x02) return false;
+            // Documentation 2001:db8::/32
+            if (b0 == 0x20 && b1 == 0x01 && b2 == 0x0D && b3 == 0xB8) return false;
+            // Discard-Only 100::/64
+            if (b0 == 0x01 && b1 == 0 && b2 == 0 && b3 == 0
+                    && bytes[4] == 0 && bytes[5] == 0 && bytes[6] == 0 && bytes[7] == 0) {
+                return false;
+            }
+            // NAT64 64:ff9b::/96 and local-use 64:ff9b:1::/48
+            if (b0 == 0x00 && b1 == 0x64 && b2 == 0xFF && b3 == 0x9B) {
+                return false;
+            }
             boolean allZeroPrefix = true;
             for (int i = 0; i < 10; i++) {
                 if (bytes[i] != 0) {
@@ -238,21 +489,6 @@ public class LinkPreviewService {
         return false;
     }
 
-    private HttpURLConnection openPinnedConnection(URI target, InetAddress pinnedIp) throws IOException {
-        HttpURLConnection conn = (HttpURLConnection) target.toURL().openConnection(Proxy.NO_PROXY);
-        conn.setInstanceFollowRedirects(false);
-        conn.setConnectTimeout(CONNECT_TIMEOUT_MS);
-        conn.setReadTimeout(READ_TIMEOUT_MS);
-        conn.setRequestMethod("GET");
-        conn.setRequestProperty("User-Agent", "NexaChat-LinkPreview/1.0");
-        conn.setRequestProperty("Accept", "text/html,application/xhtml+xml");
-        if (conn instanceof HttpsURLConnection https) {
-            SSLSocketFactory base = https.getSSLSocketFactory();
-            https.setSSLSocketFactory(new PinnedIpSslSocketFactory(base, pinnedIp));
-        }
-        return conn;
-    }
-
     static PreviewResponse parseOpenGraph(URI baseUri, String html) {
         String ogTitle = null;
         String ogDesc = null;
@@ -267,65 +503,131 @@ public class LinkPreviewService {
             Matcher attrMatcher = ATTR_PAIR.matcher(attrsText);
             while (attrMatcher.find()) {
                 String attrName = attrMatcher.group(1).toLowerCase(Locale.ROOT);
-                String val = attrMatcher.group(2) != null ? attrMatcher.group(2)
+                String attrVal = attrMatcher.group(2) != null ? attrMatcher.group(2)
                         : (attrMatcher.group(3) != null ? attrMatcher.group(3) : attrMatcher.group(4));
                 if ("property".equals(attrName) || "name".equals(attrName)) {
-                    key = val == null ? null : val.toLowerCase(Locale.ROOT).trim();
+                    key = attrVal == null ? null : attrVal.toLowerCase(Locale.ROOT).trim();
                 } else if ("content".equals(attrName)) {
-                    content = val;
+                    content = attrVal;
                 }
             }
             if (key == null || content == null || content.isBlank()) {
                 continue;
             }
             switch (key) {
-                case "og:title", "twitter:title" -> { if (ogTitle == null) ogTitle = cleanText(content, 160); }
-                case "og:description", "twitter:description" -> { if (ogDesc == null) ogDesc = cleanText(content, 280); }
-                case "description" -> { if (metaDesc == null) metaDesc = cleanText(content, 280); }
-                case "og:image", "twitter:image" -> { if (ogImage == null) ogImage = resolveSafeImage(baseUri, content); }
-                case "og:site_name" -> { if (ogSite == null) ogSite = cleanText(content, 80); }
-                default -> {}
+                case "og:title", "twitter:title" -> {
+                    if (ogTitle == null) ogTitle = cleanText(content, 240);
+                }
+                case "og:description", "twitter:description" -> {
+                    if (ogDesc == null) ogDesc = cleanText(content, 400);
+                }
+                case "description" -> {
+                    if (metaDesc == null) metaDesc = cleanText(content, 400);
+                }
+                case "og:image", "twitter:image" -> {
+                    if (ogImage == null) ogImage = resolveSafeImage(baseUri, content);
+                }
+                case "og:site_name" -> {
+                    if (ogSite == null) ogSite = cleanText(content, 120);
+                }
+                default -> { }
             }
         }
         if (ogTitle == null) {
             Matcher titleMatcher = TITLE_TAG.matcher(html);
             if (titleMatcher.find()) {
-                ogTitle = cleanText(titleMatcher.group(1), 160);
+                ogTitle = cleanText(titleMatcher.group(1), 240);
             }
         }
-        String finalTitle = ogTitle != null ? ogTitle : baseUri.getHost();
-        String finalDesc = ogDesc != null ? ogDesc : metaDesc;
-        String finalSite = ogSite != null ? ogSite : baseUri.getHost();
-        return new PreviewResponse(baseUri.toString(), finalTitle, finalDesc, finalSite, ogImage);
+        String host = baseUri.getHost();
+        return new PreviewResponse(
+                baseUri.toString(),
+                ogTitle != null ? ogTitle : host,
+                ogDesc != null ? ogDesc : metaDesc,
+                ogSite != null ? ogSite : host,
+                ogImage);
     }
 
     private static String resolveSafeImage(URI baseUri, String candidate) {
         try {
             URI resolved = baseUri.resolve(candidate.trim());
             String scheme = resolved.getScheme() == null ? "" : resolved.getScheme().toLowerCase(Locale.ROOT);
-            if ((scheme.equals("http") || scheme.equals("https")) && resolved.getHost() != null
-                    && resolved.getRawUserInfo() == null) {
-                String value = resolved.toString();
-                return value.length() <= 2048 ? value : null;
+            if ((!scheme.equals("http") && !scheme.equals("https"))
+                    || resolved.getHost() == null
+                    || resolved.getRawUserInfo() != null) {
+                return null;
             }
+            String raw = resolved.toString();
+            if (raw.length() > 2048 || containsControlChars(raw)) {
+                return null;
+            }
+            int port = resolved.getPort();
+            if (port != -1 && port != 80 && port != 443) {
+                return null;
+            }
+            String host = unbracketHost(resolved.getHost());
+            if (isDisallowedLocalHostname(host)) {
+                return null;
+            }
+            if (isIpLiteral(host)) {
+                try {
+                    if (!isPublicIp(InetAddress.getByName(host))) {
+                        return null;
+                    }
+                } catch (UnknownHostException ignored) {
+                    return null;
+                }
+            }
+            return raw;
         } catch (IllegalArgumentException ignored) {
             return null;
         }
-        return null;
     }
 
-    private static byte[] readBounded(InputStream in) throws IOException {
-        if (in == null) return new byte[0];
-        try (InputStream stream = in; ByteArrayOutputStream out = new ByteArrayOutputStream()) {
-            byte[] buf = new byte[8192];
-            int remaining = MAX_HTML_BYTES;
-            int read;
-            while (remaining > 0 && (read = stream.read(buf, 0, Math.min(buf.length, remaining))) != -1) {
-                out.write(buf, 0, read);
-                remaining -= read;
-            }
-            return out.toByteArray();
+    private static boolean isDisallowedLocalHostname(String unbracketedHost) {
+        String normalized = unbracketedHost.toLowerCase(Locale.ROOT);
+        return normalized.equals("localhost")
+                || normalized.endsWith(".localhost")
+                || normalized.endsWith(".local")
+                || normalized.endsWith(".internal");
+    }
+
+    private static boolean isIpLiteral(String host) {
+        return IPV4_LITERAL.matcher(host).matches() || host.contains(":");
+    }
+
+    private static boolean isDnsHostname(String host) {
+        return !isIpLiteral(host) && !IPV6_LITERAL.matcher(host).matches();
+    }
+
+    private static String unbracketHost(String host) {
+        if (host.startsWith("[") && host.endsWith("]") && host.length() > 2) {
+            return host.substring(1, host.length() - 1);
         }
+        return host;
+    }
+
+    private static boolean containsControlChars(String value) {
+        for (int i = 0; i < value.length(); i++) {
+            char c = value.charAt(i);
+            if (c < 0x20 || c == 0x7F) {
+                return true;
+            }
+        }
+        return false;
+    }
+
+    private static byte[] readBounded(InputStream in, int maxBytes) throws IOException {
+        if (in == null || maxBytes <= 0) return new byte[0];
+        ByteArrayOutputStream out = new ByteArrayOutputStream();
+        byte[] buf = new byte[8192];
+        int remaining = maxBytes;
+        int read;
+        while (remaining > 0 && (read = in.read(buf, 0, Math.min(buf.length, remaining))) != -1) {
+            out.write(buf, 0, read);
+            remaining -= read;
+        }
+        return out.toByteArray();
     }
 
     private static String extractCharset(String contentType) {
@@ -365,45 +667,5 @@ public class LinkPreviewService {
         } catch (URISyntaxException ignored) {
         }
         return new PreviewResponse(url, host != null ? host : url, null, host, null);
-    }
-
-    private static final class PinnedIpSslSocketFactory extends SSLSocketFactory {
-        private final SSLSocketFactory delegate;
-        private final InetAddress pinnedIp;
-
-        PinnedIpSslSocketFactory(SSLSocketFactory delegate, InetAddress pinnedIp) {
-            this.delegate = delegate;
-            this.pinnedIp = pinnedIp;
-        }
-
-        @Override public String[] getDefaultCipherSuites() { return delegate.getDefaultCipherSuites(); }
-        @Override public String[] getSupportedCipherSuites() { return delegate.getSupportedCipherSuites(); }
-
-        @Override
-        public Socket createSocket(Socket s, String host, int port, boolean autoClose) throws IOException {
-            return delegate.createSocket(s, host, port, autoClose);
-        }
-
-        @Override
-        public Socket createSocket(String host, int port) throws IOException {
-            Socket tcp = new Socket(pinnedIp, port);
-            return delegate.createSocket(tcp, host, port, true);
-        }
-
-        @Override
-        public Socket createSocket(String host, int port, InetAddress localHost, int localPort) throws IOException {
-            Socket tcp = new Socket(pinnedIp, port, localHost, localPort);
-            return delegate.createSocket(tcp, host, port, true);
-        }
-
-        @Override
-        public Socket createSocket(InetAddress host, int port) throws IOException {
-            return delegate.createSocket(pinnedIp, port);
-        }
-
-        @Override
-        public Socket createSocket(InetAddress address, int port, InetAddress localAddress, int localPort) throws IOException {
-            return delegate.createSocket(pinnedIp, port, localAddress, localPort);
-        }
     }
 }

@@ -441,20 +441,13 @@ public final class PostComposeViewModel extends ViewModel {
 
     private void postUploadProgress(int percent) {
         int clamped = Math.max(0, Math.min(100, percent));
-        UiState current = uiState.getValue();
-        if (current == null || !current.busy || current.uploadProgressPercent == clamped) {
-            return;
-        }
-        uiState.postValue(new UiState(
-                current.body,
-                current.images,
-                current.video,
-                current.busy,
-                current.canSubmit,
-                current.length,
-                current.videoUploadsEnabled,
-                current.editMode,
-                clamped));
+        AndroidSchedulers.mainThread().scheduleDirect(() -> {
+            UiState current = uiState.getValue();
+            if (current == null || !current.busy || current.uploadProgressPercent == clamped) {
+                return;
+            }
+            setUploadProgress(clamped);
+        });
     }
 
     private void setUploadProgress(int percent) {

@@ -27,7 +27,7 @@ public final class StopWords {
     private static final Set<String> ENGLISH = Set.of(
             "a", "an", "and", "are", "as", "at", "be", "been", "but", "by", "can", "could",
             "did", "do", "does", "for", "from", "had", "has", "have", "he", "her", "here",
-            "him", "his", "i", "if", "in", "into", "is", "it", "its", "me", "my", "of", "on",
+            "him", "his", "i", "if", "in", "into", "is", "it", "its", "me", "my", "of", "ok", "on",
             "or", "our", "she", "so", "that", "the", "their", "them", "there", "they", "this",
             "to", "us", "was", "we", "were", "what", "when", "where", "which", "who", "will",
             "with", "would", "you", "your"

@@ -104,6 +104,17 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
                 holder.itemView.getContext(),
                 new GestureDetector.SimpleOnGestureListener() {
                     @Override
+                    public boolean onDown(@NonNull MotionEvent e) {
+                        return true;
+                    }
+
+                    @Override
+                    public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
+                        holder.playPause.performClick();
+                        return true;
+                    }
+
+                    @Override
                     public boolean onDoubleTap(@NonNull MotionEvent e) {
                         showHeartBurst(holder.heartBurst);
                         pageCallback.onDoubleTapLike(post);

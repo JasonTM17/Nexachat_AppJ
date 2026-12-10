@@ -111,4 +111,19 @@ public final class FeedMediaCache {
             }
         }
     }
+
+    /** Releases the shared Media3 SimpleCache handle so disk eviction can wipe its folder cleanly. */
+    public static void releaseCacheIfInitialized() {
+        synchronized (LOCK) {
+            SimpleCache current = instance;
+            if (current != null) {
+                try {
+                    current.release();
+                } catch (Throwable ignored) {
+                    // Best-effort release at logout or account deletion.
+                }
+                instance = null;
+            }
+        }
+    }
 }

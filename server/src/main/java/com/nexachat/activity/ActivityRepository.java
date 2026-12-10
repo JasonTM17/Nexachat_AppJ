@@ -3,6 +3,7 @@ package com.nexachat.activity;
 import com.nexachat.activity.ActivityModels.ActivityItem;
 import com.nexachat.activity.ActivityModels.ActivityKind;
 import com.nexachat.activity.ActivityModels.CursorPosition;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.RowMapper;
 import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
@@ -27,10 +28,14 @@ public class ActivityRepository {
             )
             """;
 
-    private final NamedParameterJdbcTemplate named;
+    private final ObjectProvider<NamedParameterJdbcTemplate> namedProvider;
 
-    public ActivityRepository(NamedParameterJdbcTemplate named) {
-        this.named = named;
+    public ActivityRepository(ObjectProvider<NamedParameterJdbcTemplate> namedProvider) {
+        this.namedProvider = namedProvider;
+    }
+
+    private NamedParameterJdbcTemplate named() {
+        return namedProvider.getObject();
     }
 
     public void insert(UUID id,
@@ -41,7 +46,7 @@ public class ActivityRepository {
                        UUID secondaryId,
                        String snippet,
                        Instant createdAt) {
-        named.update("""
+        named().update("""
                         INSERT INTO activity_notifications
                             (id, recipient_id, actor_id, kind, target_id, secondary_id, snippet, created_at)
                         VALUES (:id, :recipientId, :actorId, :kind, :targetId, :secondaryId, :snippet, :createdAt)
@@ -72,11 +77,11 @@ public class ActivityRepository {
                     .addValue("cursorId", cursor.id());
         }
         sql.append("ORDER BY n.created_at DESC, n.id DESC LIMIT :limit");
-        return named.query(sql.toString(), params, rowMapper());
+        return named().query(sql.toString(), params, rowMapper());
     }
 
     public long unreadCount(UUID recipientId) {
-        Long count = named.queryForObject("""
+        Long count = named().queryForObject("""
                         SELECT count(*)
                         FROM activity_notifications n
                         JOIN users actor ON actor.id = n.actor_id
@@ -89,7 +94,7 @@ public class ActivityRepository {
     }
 
     public int markAllRead(UUID recipientId, Instant now) {
-        return named.update("""
+        return named().update("""
                         UPDATE activity_notifications
                         SET read_at = :now
                         WHERE recipient_id = :recipientId AND read_at IS NULL
@@ -102,7 +107,7 @@ public class ActivityRepository {
         if (ids == null || ids.isEmpty()) {
             return 0;
         }
-        return named.update("""
+        return named().update("""
                         UPDATE activity_notifications
                         SET read_at = :now
                         WHERE recipient_id = :recipientId

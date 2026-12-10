@@ -2413,6 +2413,14 @@ public final class ChatViewModel extends ViewModel {
                     uploadDisposables.remove(localId);
                     consumeReplyTarget(replyToId);
                 }, error -> {
+                    if (error instanceof MessageRepository.QueuedForDeliveryException queued) {
+                        albumSelections.remove(localId);
+                        updatePending(rows -> filterPending(rows, localId));
+                        uploadDisposables.remove(localId);
+                        consumeReplyTarget(replyToId);
+                        updateUiState(current -> current.withSendError(toApiError(queued.getCause()), null));
+                        return;
+                    }
                     ApiError apiError = error instanceof AlbumUploadFailedException failed
                             ? failed.apiError
                             : toApiError(error);

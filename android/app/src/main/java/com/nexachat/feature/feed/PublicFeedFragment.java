@@ -713,6 +713,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         }
     }
 
+    @androidx.annotation.OptIn(markerClass = ExperimentalBadgeUtils.class)
     @Override
     public void onDestroyView() {
         cancelPendingSearch();
@@ -722,6 +723,10 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             videoController.release();
             videoController = null;
         }
+        if (activityBadge != null && binding != null) {
+            BadgeUtils.detachBadgeDrawable(activityBadge, binding.feedToolbar, R.id.action_activity);
+        }
+        activityBadge = null;
         if (binding != null) {
             binding.feedList.setAdapter(null);
             binding = null;

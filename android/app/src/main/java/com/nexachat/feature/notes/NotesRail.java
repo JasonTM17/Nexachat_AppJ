@@ -67,6 +67,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
     private long requestStart;
     @Nullable private NotesApi.Feed feed;
     @Nullable private AlertDialog dialog;
+    @Nullable private AlertDialog closeFriendsDialog;
     @Nullable private DialogNoteFormBinding replyForm;
     @Nullable private String replyNoteId;
     @Nullable private String previewNoteId;
@@ -467,12 +468,9 @@ public final class NotesRail implements DefaultLifecycleObserver {
                                         return;
                                     }
                                     clearPendingDraftState();
-                                    if (uploadResult instanceof ApiResult.Success<?>) {
-                                        editor.dismiss();
-                                        refresh();
-                                    } else {
-                                        editor.dismiss();
-                                        refresh();
+                                    editor.dismiss();
+                                    refresh();
+                                    if (!(uploadResult instanceof ApiResult.Success<?>)) {
                                         Snackbar.make(view.getRoot(), R.string.notes_network_error,
                                                 Snackbar.LENGTH_SHORT).show();
                                     }
@@ -480,6 +478,8 @@ public final class NotesRail implements DefaultLifecycleObserver {
                                     clearPendingDraftState();
                                     editor.dismiss();
                                     refresh();
+                                    Snackbar.make(view.getRoot(), R.string.notes_network_error,
+                                            Snackbar.LENGTH_SHORT).show();
                                 }));
                     } else {
                         actions.add(repository.request(requestedEpoch, repository.api::clearImage)
@@ -488,10 +488,16 @@ public final class NotesRail implements DefaultLifecycleObserver {
                                     clearPendingDraftState();
                                     editor.dismiss();
                                     refresh();
+                                    if (!(clearResult instanceof ApiResult.Success<?>)) {
+                                        Snackbar.make(view.getRoot(), R.string.notes_network_error,
+                                                Snackbar.LENGTH_SHORT).show();
+                                    }
                                 }, err -> {
                                     clearPendingDraftState();
                                     editor.dismiss();
                                     refresh();
+                                    Snackbar.make(view.getRoot(), R.string.notes_network_error,
+                                            Snackbar.LENGTH_SHORT).show();
                                 }));
                     }
                 }, err -> {
@@ -502,12 +508,21 @@ public final class NotesRail implements DefaultLifecycleObserver {
 
     private void openCloseFriendsPicker() {
         request(repository.api::closeFriends, candidates -> {
+            if (!started) {
+                return;
+            }
             if (candidates == null || candidates.isEmpty()) {
-                new MaterialAlertDialogBuilder(host.requireContext())
+                AlertDialog emptyDlg = new MaterialAlertDialogBuilder(host.requireContext())
                         .setTitle(R.string.notes_manage_close_friends)
                         .setMessage(R.string.notes_close_friends_empty)
                         .setPositiveButton(R.string.notes_close, null)
                         .show();
+                closeFriendsDialog = emptyDlg;
+                emptyDlg.setOnDismissListener(ignored -> {
+                    if (closeFriendsDialog == emptyDlg) {
+                        closeFriendsDialog = null;
+                    }
+                });
                 return;
             }
             CharSequence[] names = new CharSequence[candidates.size()];
@@ -517,7 +532,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
                 names[i] = candidate.displayName == null ? "" : candidate.displayName;
                 checked[i] = candidate.selected;
             }
-            new MaterialAlertDialogBuilder(host.requireContext())
+            AlertDialog pickerDlg = new MaterialAlertDialogBuilder(host.requireContext())
                     .setTitle(R.string.notes_manage_close_friends)
                     .setMultiChoiceItems(names, checked, (dlg, which, isChecked) -> {
                         NotesApi.CloseFriend target = candidates.get(which);
@@ -526,10 +541,22 @@ public final class NotesRail implements DefaultLifecycleObserver {
                                 ? repository.api.addCloseFriend(target.userId, session)
                                 : repository.api.removeCloseFriend(target.userId, session),
                                 ok -> target.selected = isChecked,
-                                err -> Snackbar.make(view.getRoot(), err, Snackbar.LENGTH_SHORT).show());
+                                err -> {
+                                    checked[which] = !isChecked;
+                                    if (dlg instanceof AlertDialog alert && alert.isShowing()) {
+                                        alert.getListView().setItemChecked(which, !isChecked);
+                                    }
+                                    Snackbar.make(view.getRoot(), err, Snackbar.LENGTH_SHORT).show();
+                                });
                     })
                     .setPositiveButton(R.string.notes_close, null)
                     .show();
+            closeFriendsDialog = pickerDlg;
+            pickerDlg.setOnDismissListener(ignored -> {
+                if (closeFriendsDialog == pickerDlg) {
+                    closeFriendsDialog = null;
+                }
+            });
         }, message -> Snackbar.make(view.getRoot(), message, Snackbar.LENGTH_SHORT).show());
     }
 
@@ -791,6 +818,10 @@ public final class NotesRail implements DefaultLifecycleObserver {
     private void hideNotes() {
         feed = null;
         handler.removeCallbacks(expire);
+        if (closeFriendsDialog != null) {
+            closeFriendsDialog.dismiss();
+            closeFriendsDialog = null;
+        }
         if (dialog != null) {
             dialog.dismiss();
         }

@@ -962,6 +962,31 @@ public final class ChatViewModelTest {
     }
 
     @Test
+    public void queuedAlbumSendClearsPendingRowInsteadOfAllowingDuplicateRetry() {
+        Uri uri1 = Mockito.mock(Uri.class);
+        Uri uri2 = Mockito.mock(Uri.class);
+        when(attachmentRepository.describe(uri1)).thenReturn(Single.just(
+                new LocalAttachment(uri1, "a.jpg", "image/jpeg", 100L, MessageDto.TYPE_IMAGE)));
+        when(attachmentRepository.describe(uri2)).thenReturn(Single.just(
+                new LocalAttachment(uri2, "b.jpg", "image/jpeg", 200L, MessageDto.TYPE_IMAGE)));
+        AttachmentDto att1 = new AttachmentDto("att-1", "a.jpg", "image/jpeg");
+        AttachmentDto att2 = new AttachmentDto("att-2", "b.jpg", "image/jpeg");
+        when(attachmentRepository.upload(uri1))
+                .thenReturn(Flowable.just(new AttachmentUploadEvent.Uploaded(att1)));
+        when(attachmentRepository.upload(uri2))
+                .thenReturn(Flowable.just(new AttachmentUploadEvent.Uploaded(att2)));
+        when(messageRepository.send(
+                eq(CONVERSATION_ID), isNull(), isNull(), eq(MessageDto.TYPE_IMAGE), eq(List.of(att1, att2))))
+                .thenReturn(Completable.error(new MessageRepository.QueuedForDeliveryException(
+                        new java.io.IOException("offline"))));
+
+        viewModel.sendAttachments(List.of(uri1, uri2));
+
+        assertTrue(state().getPendingAttachments().isEmpty());
+        assertTrue(state().getError() != null);
+    }
+
+    @Test
     public void replyDraftPassesReplyToIdIntoSendThenClears() {
         viewModel.setReplyTarget(message("m-5", 5L, false));
         assertEquals("m-5", state().getReplyTarget().getMessageId());

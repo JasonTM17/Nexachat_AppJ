@@ -8,6 +8,10 @@ import com.nexachat.core.network.dto.LinkPreviewDto;
 import com.nexachat.core.network.dto.LinkPreviewRequest;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.net.Inet4Address;
+import java.net.Inet6Address;
+import java.net.InetAddress;
+import java.net.UnknownHostException;
 import java.util.Collections;
 import java.util.LinkedHashMap;
 import java.util.Locale;
@@ -31,6 +35,8 @@ public final class LinkPreviewRepository {
     private static final int MAX_URL_LENGTH = 2048;
     private static final Pattern HTTP_URL_PATTERN =
             Pattern.compile("(?i)\\bhttps?://[^\\s<>\"'\\]\\[]+");
+    private static final Pattern IPV4_LITERAL =
+            Pattern.compile("^\\d{1,3}(?:\\.\\d{1,3}){3}$");
 
     private final LinkPreviewApi api;
     private final Map<String, Optional<LinkPreviewDto>> cache = Collections.synchronizedMap(
@@ -121,10 +127,72 @@ public final class LinkPreviewRepository {
             return null;
         }
         String host = parsed.host().toLowerCase(Locale.ROOT);
-        if (host.isEmpty() || "localhost".equals(host) || host.endsWith(".local")) {
+        if (host.startsWith("[") && host.endsWith("]") && host.length() > 2) {
+            host = host.substring(1, host.length() - 1);
+        }
+        if (host.isEmpty()
+                || "localhost".equals(host)
+                || host.endsWith(".localhost")
+                || host.endsWith(".local")
+                || host.endsWith(".internal")) {
+            return null;
+        }
+        if (isIpLiteral(host) && !isPublicIpLiteral(host)) {
             return null;
         }
         return parsed.toString();
+    }
+
+    private static boolean isIpLiteral(String host) {
+        return IPV4_LITERAL.matcher(host).matches() || host.contains(":");
+    }
+
+    private static boolean isPublicIpLiteral(String literal) {
+        final InetAddress addr;
+        try {
+            addr = InetAddress.getByName(literal);
+        } catch (UnknownHostException ignored) {
+            return false;
+        }
+        if (addr.isAnyLocalAddress()
+                || addr.isLoopbackAddress()
+                || addr.isLinkLocalAddress()
+                || addr.isSiteLocalAddress()
+                || addr.isMulticastAddress()) {
+            return false;
+        }
+        byte[] b = addr.getAddress();
+        if (addr instanceof Inet4Address && b.length == 4) {
+            int b0 = b[0] & 0xFF;
+            int b1 = b[1] & 0xFF;
+            int b2 = b[2] & 0xFF;
+            if (b0 == 0 || b0 == 10 || b0 == 127) return false;
+            if (b0 == 100 && b1 >= 64 && b1 <= 127) return false;
+            if (b0 == 169 && b1 == 254) return false;
+            if (b0 == 172 && b1 >= 16 && b1 <= 31) return false;
+            if (b0 == 192 && b1 == 0 && (b2 == 0 || b2 == 2)) return false;
+            if (b0 == 192 && b1 == 168) return false;
+            if (b0 == 198 && (b1 == 18 || b1 == 19)) return false;
+            if (b0 == 198 && b1 == 51 && b2 == 100) return false;
+            if (b0 == 203 && b1 == 0 && b2 == 113) return false;
+            if (b0 >= 224) return false;
+            return true;
+        }
+        if (addr instanceof Inet6Address && b.length == 16) {
+            int b0 = b[0] & 0xFF;
+            int b1 = b[1] & 0xFF;
+            int b2 = b[2] & 0xFF;
+            int b3 = b[3] & 0xFF;
+            if ((b0 & 0xFE) == 0xFC) return false;
+            if (b0 == 0xFE && (b1 & 0xC0) == 0x80) return false;
+            if (b0 == 0xFF) return false;
+            if (b0 == 0x20 && b1 == 0x01 && b2 == 0x00 && b3 == 0x00) return false;
+            if (b0 == 0x20 && b1 == 0x02) return false;
+            if (b0 == 0x20 && b1 == 0x01 && b2 == 0x0D && b3 == 0xB8) return false;
+            if (b0 == 0x00 && b1 == 0x64 && b2 == 0xFF && b3 == 0x9B) return false;
+            return true;
+        }
+        return false;
     }
 
     private static String trimTrailingPunctuation(String raw) {

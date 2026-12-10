@@ -87,11 +87,18 @@ public class NotesService {
             throw unavailable();
         }
         Instant now = Instant.now();
+        String previousKey = request.noteId() == null ? repository.anyImageKey(viewer).orElse(null) : null;
         int changed = request.noteId() == null
                 ? repository.create(viewer, UUID.randomUUID(), text, request.audience(), now, now.plus(LIFETIME))
                 : repository.edit(viewer, request.noteId(), request.expectedRevision(), text, request.audience(), now);
         if (changed != 1) {
             throw ApiException.of(ApiErrorCode.NOTE_CONFLICT, "Your note changed. Refresh and try again");
+        }
+        if (previousKey != null && !previousKey.isBlank()) {
+            StorageService storage = storageService == null ? null : storageService.getIfAvailable();
+            if (storage != null) {
+                registerCommitDelete(storage, previousKey);
+            }
         }
         return repository.own(viewer, now).orElseThrow(NotesService::unavailable);
     }
@@ -99,9 +106,19 @@ public class NotesService {
     @Transactional
     public void delete(UUID viewer, UUID noteId) {
         requireEnabled();
-        if (repository.lockActiveUsers(viewer, viewer) != 1
-                || repository.delete(viewer, noteId, Instant.now()) != 1) {
+        if (repository.lockActiveUsers(viewer, viewer) != 1) {
             throw unavailable();
+        }
+        Instant now = Instant.now();
+        String previousKey = repository.ownImageKey(viewer, now).orElse(null);
+        if (repository.delete(viewer, noteId, now) != 1) {
+            throw unavailable();
+        }
+        if (previousKey != null && !previousKey.isBlank()) {
+            StorageService storage = storageService == null ? null : storageService.getIfAvailable();
+            if (storage != null) {
+                registerCommitDelete(storage, previousKey);
+            }
         }
     }
 

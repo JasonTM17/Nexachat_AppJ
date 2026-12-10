@@ -237,12 +237,24 @@ public class NotesRepository {
     }
 
     public int purgeExpired(Instant now) {
+        return purgeExpiredReturningImageKeys(now).size();
+    }
+
+    public List<String> purgeExpiredReturningImageKeys(Instant now) {
         return jdbc().sql("""
                 DELETE FROM account_notes WHERE author_id IN (
                     SELECT author_id FROM account_notes WHERE expires_at <= :now
                     ORDER BY expires_at, author_id LIMIT 1000 FOR UPDATE SKIP LOCKED
                 )
-                """).param("now", now.atOffset(ZoneOffset.UTC)).update();
+                RETURNING image_key
+                """).param("now", now.atOffset(ZoneOffset.UTC))
+                .query((rs, row) -> rs.getString("image_key")).list();
+    }
+
+    public Optional<String> anyImageKey(UUID viewer) {
+        return jdbc().sql("SELECT image_key FROM account_notes WHERE author_id = :viewer AND image_key IS NOT NULL")
+                .param("viewer", viewer)
+                .query((rs, row) -> rs.getString("image_key")).optional();
     }
 
     private static Note mapNote(ResultSet rs, int row) throws SQLException {

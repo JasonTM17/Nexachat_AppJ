@@ -37,7 +37,9 @@ import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.ui.components.AvatarView;
+import java.util.HashMap;
 import java.util.List;
+import java.util.Map;
 
 /**
  * Public feed rows: author header, edited badge, optional image or Media3 video player,
@@ -83,6 +85,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
 
     private final Listener listener;
     @Nullable private final FeedVideoController videoController;
+    private final Map<String, Integer> carouselPositions = new HashMap<>();
 
     public PostAdapter(@NonNull Listener listener) {
         this(listener, null);
@@ -193,12 +196,18 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
                 target.getContext(),
                 new GestureDetector.SimpleOnGestureListener() {
                     @Override
+                    public boolean onDown(@NonNull MotionEvent e) {
+                        return true;
+                    }
+
+                    @Override
                     public boolean onSingleTapConfirmed(@NonNull MotionEvent e) {
                         if (onSingleTap != null) {
                             onSingleTap.run();
                             return true;
                         }
-                        return false;
+                        target.performClick();
+                        return true;
                     }
 
                     @Override
@@ -258,7 +267,13 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         holder.image.setVisibility(View.GONE);
         holder.imageFrame.setVisibility(View.VISIBLE);
         holder.imagePager.setVisibility(View.VISIBLE);
-        PostMediaPagerAdapter pagerAdapter = new PostMediaPagerAdapter();
+        final PostMediaPagerAdapter pagerAdapter;
+        if (holder.imagePager.getAdapter() instanceof PostMediaPagerAdapter existing) {
+            pagerAdapter = existing;
+        } else {
+            pagerAdapter = new PostMediaPagerAdapter();
+            holder.imagePager.setAdapter(pagerAdapter);
+        }
         pagerAdapter.submitImages(resolved, new PostMediaPagerAdapter.InteractionListener() {
             @Override
             public void onPhotoTap(int position) {
@@ -270,14 +285,17 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
                 triggerHeartReaction(holder.imageHeart, post);
             }
         });
-        holder.imagePager.setAdapter(pagerAdapter);
+        int restoredIndex = Math.max(0, Math.min(
+                carouselPositions.getOrDefault(post.id(), 0), resolved.size() - 1));
+        holder.imagePager.setCurrentItem(restoredIndex, false);
         holder.imagePager.setClipToOutline(true);
         holder.imageCountBadge.setVisibility(View.VISIBLE);
         holder.imageCountBadge.setText(holder.itemView.getContext()
-                .getString(R.string.feed_carousel_counter, 1, resolved.size()));
+                .getString(R.string.feed_carousel_counter, restoredIndex + 1, resolved.size()));
         holder.pageChangeCallback = new ViewPager2.OnPageChangeCallback() {
             @Override
             public void onPageSelected(int position) {
+                carouselPositions.put(post.id(), position);
                 if (holder.imageCountBadge != null) {
                     holder.imageCountBadge.setText(holder.itemView.getContext().getString(
                             R.string.feed_carousel_counter, position + 1, resolved.size()));

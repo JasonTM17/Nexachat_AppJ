@@ -45,6 +45,11 @@ public final class LinkPreviewRepositoryTest {
         assertNull(LinkPreviewRepository.extractFirstHttpUrl("http://localhost:8080/secret"));
         assertNull(LinkPreviewRepository.extractFirstHttpUrl("https://user:pass@example.com/private"));
         assertNull(LinkPreviewRepository.extractFirstHttpUrl("ftp://example.com/file"));
+        assertNull(LinkPreviewRepository.normalizeExternalHttpUrl("http://127.0.0.1/admin"));
+        assertNull(LinkPreviewRepository.normalizeExternalHttpUrl("https://169.254.169.254/latest/meta-data/"));
+        assertNull(LinkPreviewRepository.normalizeExternalHttpUrl("https://192.168.1.50/router"));
+        assertNull(LinkPreviewRepository.normalizeExternalHttpUrl("https://[::1]/loopback"));
+        assertNull(LinkPreviewRepository.normalizeExternalHttpUrl("https://service.internal/config"));
     }
 
     @Test
