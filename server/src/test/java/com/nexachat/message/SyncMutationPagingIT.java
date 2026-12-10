@@ -6,6 +6,7 @@ import com.fasterxml.jackson.databind.JsonNode;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.message.dto.SendMessageRequest;
 import org.junit.jupiter.api.BeforeAll;
+import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.junit.jupiter.params.ParameterizedTest;
@@ -80,6 +81,8 @@ class SyncMutationPagingIT {
     @Autowired
     private MessageService messageService;
     @Autowired
+    private com.nexachat.auth.RateLimitService rateLimitService;
+    @Autowired
     private JdbcTemplate jdbcTemplate;
 
     private record TestUser(UUID id, String accessToken) {
@@ -100,6 +103,11 @@ class SyncMutationPagingIT {
         String tag = "SYNCMUT" + System.nanoTime();
         alice = registerUser(tag + " Alice");
         bob = registerUser(tag + " Bob");
+    }
+
+    @BeforeEach
+    void resetRateLimitsBetweenCases() {
+        rateLimitService.reset();
     }
 
     @Test

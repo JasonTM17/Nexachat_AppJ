@@ -154,7 +154,7 @@ class S3ResourceBudgetIT {
     }
 
     @Test
-    void fullDownloadStreamsTheBodyAndSniffsTheTailWithOneBoundedRange() throws Exception {
+    void fullDownloadStreamsTheBodyInOneUpstreamRead() throws Exception {
         byte[] voice = isoBmff(8 * MIB, "soun");
         String key = "attachments/voice.m4a";
         fixture.put(key, voice);
@@ -165,13 +165,9 @@ class S3ResourceBudgetIT {
         assertThat(response.status()).isEqualTo(200);
         assertThat(response.header("Content-Type")).isEqualTo("audio/mp4");
         assertThat(response.body()).containsExactly(voice);
-        assertThat(fixture.calls()).hasSize(2);
+        assertThat(fixture.calls()).hasSize(1);
         assertThat(fixture.calls().get(0).range()).isNull();
-        assertThat(fixture.calls().get(1).range())
-                .isEqualTo("bytes=" + (size - SNIFF_WINDOW) + "-" + (size - 1));
-        assertThat(fixture.upstreamBytes())
-                .isLessThanOrEqualTo(size + SNIFF_WINDOW)
-                .isLessThan(size * 2);
+        assertThat(fixture.upstreamBytes()).isEqualTo(size);
     }
 
     @Test
@@ -290,7 +286,7 @@ class S3ResourceBudgetIT {
         fixture.failRangeGets(10);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
-                () -> controller.serve(request(key, null), new JwtPrincipal(UUID.randomUUID())));
+                () -> controller.serve(request(key, "bytes=0-1023"), new JwtPrincipal(UUID.randomUUID())));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.INTERNAL_ERROR);
         awaitIdle();

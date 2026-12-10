@@ -33,7 +33,7 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
 
         JsonNode profile = objectMapper.readTree(getWithAuth("/api/v1/users/me", owner.accessToken())
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
-        assertKeys(profile, Set.of("id", "phone", "displayName", "avatarUrl", "email", "emailVerified",
+        assertKeys(profile, Set.of("id", "phone", "displayName", "bio", "avatarUrl", "email", "emailVerified",
                 "passwordSet"));
 
         MvcResult groupResult = postJson("/api/v1/conversations/group",
@@ -66,7 +66,7 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
         assertKeys(inboxGroup, Set.of("id", "type", "title", "avatarUrl", "members", "lastMessage",
                 "unreadCount", "lastReadSeq", "peerPresence", "muted", "mutedUntil", "archived",
                 "aiOptOut", "pinned", "pinnedAt", "labels", "e2eeEnabled", "lastMessageEncrypted",
-                "disappearingSeconds", "streakCount", "streakAtRisk"));
+                "disappearingSeconds", "streakCount", "streakAtRisk", "wallpaperKey", "wallpaperDim"));
         for (JsonNode inboxMember : inboxGroup.path("members")) {
             assertKeys(inboxMember, Set.of("userId", "displayName", "phone", "avatarUrl", "role"));
         }
