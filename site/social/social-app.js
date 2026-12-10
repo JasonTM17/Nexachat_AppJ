@@ -551,15 +551,17 @@ function setLogoutLabel(labelText) {
 }
 
 function createSvgIcon(pathD, className = 'action-pill-icon') {
-  if (typeof env.document?.createElementNS !== 'function') {
+  const svgNs = (typeof env.document?.querySelector === 'function'
+    && env.document.querySelector('svg')?.namespaceURI) || null;
+  if (!svgNs || typeof env.document?.createElementNS !== 'function') {
     return null;
   }
-  const svg = env.document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  const svg = env.document.createElementNS(svgNs, 'svg');
   svg.setAttribute('viewBox', '0 0 24 24');
   svg.setAttribute('aria-hidden', 'true');
   svg.setAttribute('focusable', 'false');
   svg.setAttribute('class', className);
-  const path = env.document.createElementNS('http://www.w3.org/2000/svg', 'path');
+  const path = env.document.createElementNS(svgNs, 'path');
   path.setAttribute('fill', 'currentColor');
   path.setAttribute('d', pathD);
   svg.append(path);
@@ -3896,6 +3898,16 @@ export function initSocialApp(overrides = {}) {
       const target = posts.find((item) => item.id === postId);
       if (target) {
         target.reactions = reactions;
+        const card = findCardForPost(postId);
+        if (card) syncPostCard(card, target);
+      }
+    },
+    onCommentsChanged: (postId, nextCount) => {
+      const target = posts.find((item) => item.id === postId);
+      if (target && Number.isInteger(nextCount) && nextCount >= 0) {
+        const state = commentState(postId);
+        acceptCommentCount(target, ++commentCountSequence, nextCount);
+        state.loaded = false;
         const card = findCardForPost(postId);
         if (card) syncPostCard(card, target);
       }

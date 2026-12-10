@@ -66,6 +66,8 @@ test('Shorts overlay the portrait toolbar only when there is room at the current
   assert.match(portrait, /\.shorts-toolbar\s*\{[^}]*grid-area:\s*stage;/);
   assert.match(SOCIAL_CSS, /--viewer-safe-bottom:\s*env\(safe-area-inset-bottom, 0px\)/);
   assert.match(portrait, /\.shorts-actions\s*\{[^}]*var\(--viewer-safe-bottom\)/);
+  assert.doesNotMatch(portrait, /\.shorts-navigation\s*\{[^}]*position:\s*absolute;/);
+  assert.match(SOCIAL_CSS, /\.shorts-dialog\[data-comments-open="true"\]\s+\.shorts-meta\s*\{[^}]*background:\s*none;/);
   const socialHtml = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
   assert.doesNotMatch(socialHtml, /<video[^>]*\bid="shorts-player"[^>]*\bcontrols\b/);
   assert.match(socialHtml, /id="shorts-mute"/);
@@ -136,4 +138,6 @@ test('Social header nav stays single-line, isolates blur, and docks bottom bar o
   assert.doesNotMatch(SOCIAL_CSS, /\.social-header\s*\{[^}]*backdrop-filter:/);
   assert.match(SOCIAL_CSS, /\.social-header::before\s*\{[^}]*backdrop-filter:/);
   assert.match(SOCIAL_CSS, /@media \(max-width:\s*860px\)[\s\S]*\.header-nav-tabs\s*\{[^}]*position:\s*fixed;[^}]*inset-block-end:\s*0;/);
+  assert.match(SOCIAL_CSS, /\.shorts-dialog\[data-comments-open="true"\]/);
+  assert.match(SOCIAL_CSS, /\.shorts-comments-drawer\[hidden\]\s*\{[^}]*display:\s*none\s*!important;/);
 });

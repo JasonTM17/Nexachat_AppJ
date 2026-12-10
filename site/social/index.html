@@ -693,7 +693,7 @@
     </section>
   </dialog>
 
-  <dialog class="shorts-dialog" id="shorts-dialog" aria-labelledby="shorts-title">
+  <dialog class="shorts-dialog" id="shorts-dialog" aria-labelledby="shorts-title" data-comments-open="false">
     <section class="shorts-viewer">
       <header class="shorts-toolbar">
         <div class="shorts-brand">
@@ -752,6 +752,12 @@
               </span>
               <span class="shorts-btn-label" id="shorts-heart-label">0</span>
             </button>
+            <button class="button button-secondary shorts-rail-btn" id="shorts-comments" type="button" aria-label="Bình luận" aria-expanded="false" disabled>
+              <span class="shorts-rail-circle" aria-hidden="true">
+                <svg class="shorts-icon" viewBox="0 0 24 24" focusable="false"><path fill="currentColor" d="M21 6h-2v9H6v2c0 .55.45 1 1 1h11l4 4V7c0-.55-.45-1-1-1zm-4 6V3c0-.55-.45-1-1-1H3c-.55 0-1 .45-1 1v14l4-4h10c.55 0 1-.45 1-1z"/></svg>
+              </span>
+              <span class="shorts-btn-label" id="shorts-comments-label">0</span>
+            </button>
             <button class="button button-secondary shorts-rail-btn" id="shorts-mute" type="button" aria-label="Bật âm thanh" data-muted="true" disabled>
               <span class="shorts-rail-circle" aria-hidden="true">
                 <svg class="shorts-icon shorts-icon-muted" viewBox="0 0 24 24" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round" stroke-linejoin="round" d="M11 5L6 9H2v6h4l5 4V5zM22 9l-6 6M16 9l6 6"/></svg>
@@ -772,6 +778,21 @@
               <span class="shorts-btn-label">Bài đăng gốc</span>
             </button>
           </div>
+        </div>
+        <div class="shorts-comments-drawer" id="shorts-comments-drawer" role="region" aria-label="Bình luận video" hidden>
+          <div class="shorts-comments-head">
+            <h3 id="shorts-comments-heading">Bình luận</h3>
+            <button class="button button-secondary shorts-comments-close" id="shorts-comments-close" type="button" aria-label="Đóng bình luận">×</button>
+          </div>
+          <p class="status-message" id="shorts-comments-status" role="status"></p>
+          <button class="button button-secondary shorts-comments-retry" id="shorts-comments-retry" type="button" hidden>Thử lại</button>
+          <div class="shorts-comments-list" id="shorts-comments-list"></div>
+          <button class="button button-secondary shorts-comments-more" id="shorts-comments-more" type="button" hidden>Tải thêm</button>
+          <form class="shorts-comment-form" id="shorts-comment-form">
+            <label class="sr-only" for="shorts-comment-input" id="shorts-comment-label">Viết bình luận</label>
+            <input class="text-input shorts-comment-input" id="shorts-comment-input" type="text" maxlength="500" autocomplete="off" placeholder="Viết bình luận…">
+            <button class="button button-primary shorts-comment-send" id="shorts-comment-send" type="submit">Gửi</button>
+          </form>
         </div>
       </div>
     </section>

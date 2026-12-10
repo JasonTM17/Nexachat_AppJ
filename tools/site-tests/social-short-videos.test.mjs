@@ -836,3 +836,40 @@ test('custom Reels controls toggle mute, pause/play on stage tap, scrub progress
   h.control('caption').dispatchEvent(new Event('click'));
   assert.equal(h.control('details').getAttribute('data-expanded'), 'false');
 });
+
+test('Shorts keeps comments drawer closed and unloaded until user opens comments', async () => {
+  const clipWithCount = { ...clip, commentCount: 3 };
+  let commentFetchCount = 0;
+  const h = viewer(undefined, () => clipWithCount, undefined, undefined, {
+    firstPage: { items: [clipWithCount], nextCursor: null },
+    routes: new Map([
+      [`/posts/${postId}/comments?limit=20`, () => {
+        commentFetchCount += 1;
+        return {
+          items: [{ id: '1', author: { displayName: 'Minh' }, body: 'Hay quá!', createdAt: '2026-12-10T10:00:00Z' }],
+          nextCursor: null,
+        };
+      }],
+    ]),
+  });
+  await flush();
+
+  // Comments stay closed and unfetched by default (TikTok view)
+  assert.equal(h.control('dialog').getAttribute('data-comments-open'), 'false');
+  assert.equal(h.control('comments-drawer').hidden, true);
+  assert.equal(h.control('comments').getAttribute('aria-expanded'), 'false');
+  assert.equal(commentFetchCount, 0);
+
+  // Clicking comments opens the drawer & lazily loads comments
+  h.control('comments').dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(h.control('dialog').getAttribute('data-comments-open'), 'true');
+  assert.equal(h.control('comments-drawer').hidden, false);
+  assert.equal(h.control('comments').getAttribute('aria-expanded'), 'true');
+  assert.equal(commentFetchCount, 1);
+
+  // Clicking drawer close collapses back to compact TikTok player and returns focus
+  h.control('comments-close').dispatchEvent(new Event('click'));
+  assert.equal(h.control('dialog').getAttribute('data-comments-open'), 'false');
+  assert.equal(h.control('comments-drawer').hidden, true);
+});

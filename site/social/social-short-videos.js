@@ -20,6 +20,12 @@ const labels = {
     muteAction: 'Tắt tiếng', unmuteAction: 'Bật tiếng', soundOn: 'Đang bật', soundOff: 'Tắt tiếng',
     playAction: 'Phát video', pauseAction: 'Tạm dừng',
     heartAction: 'Thả tim video', unheartAction: 'Bỏ thích video',
+    openComments: 'Mở bình luận', closeComments: 'Đóng bình luận',
+    commentsHeading: 'Bình luận', commentsLoading: 'Đang tải bình luận…',
+    commentsEmpty: 'Chưa có bình luận nào. Hãy bình luận đầu tiên!',
+    commentsFailed: 'Chưa tải được bình luận.', commentsLoadMore: 'Tải thêm',
+    commentPlaceholder: 'Viết bình luận…', commentSend: 'Gửi', commentSending: 'Đang gửi…',
+    commentSendFailed: 'Không gửi được bình luận.',
   },
   en: {
     title: 'Short videos', close: 'Close', next: 'Next video', previous: 'Previous video', retry: 'Try again',
@@ -34,6 +40,12 @@ const labels = {
     muteAction: 'Mute audio', unmuteAction: 'Unmute audio', soundOn: 'Sound', soundOff: 'Muted',
     playAction: 'Play video', pauseAction: 'Pause video',
     heartAction: 'Like video', unheartAction: 'Unlike video',
+    openComments: 'Open comments', closeComments: 'Close comments',
+    commentsHeading: 'Comments', commentsLoading: 'Loading comments…',
+    commentsEmpty: 'No comments yet. Be the first to reply!',
+    commentsFailed: 'Could not load comments.', commentsLoadMore: 'Load more',
+    commentPlaceholder: 'Write a comment…', commentSend: 'Send', commentSending: 'Sending…',
+    commentSendFailed: 'Could not send the comment.',
   },
 };
 
@@ -73,7 +85,7 @@ export function shortVideo(post) {
     && media ? { id: post.id.toLowerCase(), media, name: post.author?.displayName || '', caption: post.body || '' } : null;
 }
 
-export function initShortVideos({ document, window, client, openOriginal, onError, beforeOpen, onReactionsChanged }) {
+export function initShortVideos({ document, window, client, openOriginal, onError, beforeOpen, onReactionsChanged, onCommentsChanged }) {
   const byId = (id) => document.getElementById(id);
   const entry = byId('shorts-button');
   const navEntry = byId('nav-tab-shorts');
@@ -84,6 +96,18 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   const previous = byId('shorts-previous');
   const next = byId('shorts-next');
   const heartButton = byId('shorts-heart');
+  const commentsButton = byId('shorts-comments');
+  const commentsDrawer = byId('shorts-comments-drawer');
+  const commentsClose = byId('shorts-comments-close');
+  const commentsHeading = byId('shorts-comments-heading');
+  const commentsStatus = byId('shorts-comments-status');
+  const commentsRetry = byId('shorts-comments-retry');
+  const commentsList = byId('shorts-comments-list');
+  const commentsMore = byId('shorts-comments-more');
+  const commentForm = byId('shorts-comment-form');
+  const commentLabel = byId('shorts-comment-label');
+  const commentInput = byId('shorts-comment-input');
+  const commentSend = byId('shorts-comment-send');
   const muteButton = byId('shorts-mute');
   const share = byId('shorts-share');
   const original = byId('shorts-original');
@@ -115,7 +139,16 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   const mediaHints = new Map();
   let visibleClip = null;
   let visibleReactions = [];
+  let visibleCommentCount = 0;
   let heartPending = false;
+  let commentsOpen = false;
+  let commentsItems = [];
+  let commentsNextCursor = null;
+  let commentsLoading = false;
+  let commentsLoaded = false;
+  let commentsError = '';
+  let commentsRequestSeq = 0;
+  let commentSending = false;
   let cursor = null;
   let canLoadMore = true;
   let index = -1;
@@ -207,6 +240,48 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       heartButton.setAttribute('aria-label', liked ? words.unheartAction : words.heartAction);
       setButtonLabel(heartButton, String(count));
     }
+    if (commentsButton) {
+      commentsButton.disabled = !visibleClip || Boolean(pending);
+      commentsButton.classList?.toggle('is-active', commentsOpen && Boolean(visibleClip));
+      commentsButton.setAttribute('aria-expanded', String(commentsOpen && Boolean(visibleClip)));
+      commentsButton.setAttribute('aria-label', commentsOpen ? words.closeComments : words.openComments);
+      setButtonLabel(commentsButton, String(visibleCommentCount));
+    }
+    const showComments = Boolean(commentsOpen && visibleClip);
+    dialog.setAttribute?.('data-comments-open', showComments ? 'true' : 'false');
+    if (commentsDrawer) {
+      commentsDrawer.hidden = !showComments;
+      commentsDrawer.setAttribute('aria-label', words.commentsHeading);
+    }
+    if (commentsHeading) {
+      commentsHeading.textContent = `${words.commentsHeading} (${visibleCommentCount})`;
+    }
+    if (commentsClose) {
+      commentsClose.setAttribute('aria-label', words.closeComments);
+    }
+    if (commentLabel) commentLabel.textContent = words.commentPlaceholder;
+    if (commentInput) commentInput.placeholder = words.commentPlaceholder;
+    if (commentSend) {
+      commentSend.disabled = !visibleClip || commentSending;
+      commentSend.textContent = commentSending ? words.commentSending : words.commentSend;
+    }
+    if (commentsRetry) {
+      commentsRetry.textContent = words.retry;
+      commentsRetry.hidden = !commentsError || commentsLoading;
+    }
+    if (commentsMore) {
+      commentsMore.textContent = words.commentsLoadMore;
+      commentsMore.hidden = !commentsNextCursor || commentsLoading;
+    }
+    if (commentsStatus) {
+      const msgText = commentsLoading ? words.commentsLoading
+        : commentsError === 'send' ? words.commentSendFailed
+          : commentsError ? words.commentsFailed
+            : (commentsLoaded && commentsItems.length === 0 ? words.commentsEmpty : '');
+      commentsStatus.textContent = msgText;
+      commentsStatus.classList?.toggle('info', commentsLoading || !commentsError);
+      commentsStatus.hidden = !msgText;
+    }
     const viewerSection = dialog.querySelector?.('.shorts-viewer');
     if (viewerSection) {
       viewerSection.setAttribute('data-empty', String(!visibleClip && !pending && message === 'empty'));
@@ -239,11 +314,95 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     syncPlaybackUi();
   }
 
+  function renderCommentsList() {
+    if (!commentsList || typeof commentsList.replaceChildren !== 'function' || typeof document.createElement !== 'function') return;
+    commentsList.replaceChildren();
+    for (const comment of commentsItems) {
+      const item = document.createElement('article');
+      item.className = 'shorts-comment-item';
+      const avatarBox = document.createElement('span');
+      avatarBox.className = 'shorts-comment-avatar';
+      avatarBox.setAttribute('aria-hidden', 'true');
+      const authorName = comment?.author?.displayName || 'NexaChat';
+      avatarBox.textContent = authorInitial(authorName);
+      const bodyWrap = document.createElement('div');
+      bodyWrap.className = 'shorts-comment-body';
+      const metaRow = document.createElement('div');
+      metaRow.className = 'shorts-comment-meta';
+      const strong = document.createElement('strong');
+      strong.textContent = authorName;
+      metaRow.append(strong);
+      if (comment?.createdAt) {
+        const dt = new Date(comment.createdAt);
+        if (!Number.isNaN(dt.valueOf())) {
+          const time = document.createElement('time');
+          time.className = 'shorts-comment-time';
+          time.textContent = new Intl.DateTimeFormat(language === 'en' ? 'en-US' : 'vi-VN', { dateStyle: 'short', timeStyle: 'short' }).format(dt);
+          metaRow.append(time);
+        }
+      }
+      const p = document.createElement('p');
+      p.className = 'shorts-comment-text';
+      p.textContent = comment?.body || '';
+      bodyWrap.append(metaRow, p);
+      item.append(avatarBox, bodyWrap);
+      commentsList.append(item);
+    }
+  }
+
+  async function loadComments(reset = true) {
+    const clip = visibleClip;
+    if (!clip || !active || (commentsLoading && !reset)) return;
+    const seq = ++commentsRequestSeq;
+    commentsLoading = true;
+    commentsError = '';
+    if (reset) {
+      commentsItems = [];
+      commentsNextCursor = null;
+      commentsLoaded = false;
+      renderCommentsList();
+    }
+    render();
+    try {
+      const qs = !reset && commentsNextCursor ? `&cursor=${encodeURIComponent(commentsNextCursor)}` : '';
+      const page = await client.request(`/posts/${encodeURIComponent(clip.id)}/comments?limit=20${qs}`);
+      if (!active || seq !== commentsRequestSeq || visibleClip?.id !== clip.id) return;
+      const incoming = Array.isArray(page?.items) ? page.items : [];
+      commentsItems = reset ? incoming : commentsItems.concat(incoming.filter((c) => !commentsItems.some((cur) => cur.id === c.id)));
+      commentsNextCursor = page?.nextCursor || null;
+      commentsLoaded = true;
+    } catch (error) {
+      if (!active || seq !== commentsRequestSeq || visibleClip?.id !== clip.id) return;
+      commentsError = 'load';
+      onError(error);
+    } finally {
+      if (seq === commentsRequestSeq) {
+        commentsLoading = false;
+        renderCommentsList();
+        render();
+      }
+    }
+  }
+
+  function resetCommentsState({ keepOpen = false } = {}) {
+    commentsRequestSeq += 1;
+    if (!keepOpen) commentsOpen = false;
+    commentsItems = [];
+    commentsNextCursor = null;
+    commentsLoading = false;
+    commentsLoaded = false;
+    commentsError = '';
+    commentSending = false;
+    renderCommentsList();
+  }
+
   function clearClip() {
     releaseVideo();
     visibleClip = null;
     visibleReactions = [];
+    visibleCommentCount = 0;
     heartPending = false;
+    resetCommentsState({ keepOpen: false });
     captionExpanded = false;
     details.scrollTop = 0;
     clearShare();
@@ -333,12 +492,13 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       const clip = shortVideo(rawPost);
       if (signal.aborted || clip?.id !== id) return null;
       const reactions = Array.isArray(rawPost?.reactions) ? rawPost.reactions : [];
-      if (clip.media === hint) return { clip, reactions, blob: await hintedMedia };
+      const commentCount = Number(rawPost?.commentCount || 0);
+      if (clip.media === hint) return { clip, reactions, commentCount, blob: await hintedMedia };
 
       mediaHints.delete(id);
       abortHint();
       const blob = await client.request(clip.media, { signal, asBlob: true });
-      return { clip, reactions, blob };
+      return { clip, reactions, commentCount, blob };
     } finally {
       signal.removeEventListener('abort', abortHint);
       abortHint();
@@ -356,7 +516,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
         message = 'unavailable';
         return;
       }
-      const { clip, reactions, blob } = result;
+      const { clip, reactions, commentCount, blob } = result;
       if (blob.type !== 'video/mp4' || blob.size < 1 || blob.size > 4 * 1024 * 1024) {
         message = 'failed';
         retryAction = reload;
@@ -366,6 +526,11 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       objectUrl = window.URL.createObjectURL(blob);
       visibleClip = clip;
       visibleReactions = Array.isArray(reactions) ? reactions : [];
+      visibleCommentCount = Number.isInteger(commentCount) && commentCount >= 0 ? commentCount : 0;
+      resetCommentsState({ keepOpen: commentsOpen });
+      if (commentsOpen) {
+        void loadComments(true);
+      }
       captionExpanded = false;
       details.scrollTop = 0;
       player.muted = userMuted;
@@ -544,6 +709,57 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       if (active) onError(error);
     } finally {
       heartPending = false;
+      render();
+    }
+  });
+  commentsButton?.addEventListener('click', () => {
+    if (!visibleClip || pending || !active) return;
+    commentsOpen = !commentsOpen;
+    render();
+    if (commentsOpen) {
+      if (!commentsLoaded && !commentsLoading) {
+        void loadComments(true);
+      }
+      commentInput?.focus?.();
+    }
+  });
+  commentsClose?.addEventListener('click', () => {
+    commentsOpen = false;
+    render();
+    commentsButton?.focus?.();
+  });
+  commentsRetry?.addEventListener('click', () => void loadComments(true));
+  commentsMore?.addEventListener('click', () => void loadComments(false));
+  commentForm?.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const clip = visibleClip;
+    const body = (commentInput?.value || '').trim();
+    if (!clip || !body || commentSending || !active) return;
+    commentSending = true;
+    commentsError = '';
+    render();
+    try {
+      const clientCommentId = window.crypto?.randomUUID?.() || `${Date.now()}-${Math.random()}`;
+      const created = await client.request(`/posts/${encodeURIComponent(clip.id)}/comments`, {
+        method: 'POST',
+        body: { body, clientCommentId },
+      });
+      if (!active || visibleClip?.id !== clip.id) return;
+      if (commentInput) commentInput.value = '';
+      if (created?.id && !commentsItems.some((c) => c.id === created.id)) {
+        commentsItems = [...commentsItems, created];
+        visibleCommentCount = Math.max(visibleCommentCount + 1, commentsItems.length);
+        onCommentsChanged?.(clip.id, visibleCommentCount);
+      }
+      commentsLoaded = true;
+      renderCommentsList();
+    } catch (error) {
+      if (active && visibleClip?.id === clip.id) {
+        commentsError = 'send';
+        onError(error);
+      }
+    } finally {
+      commentSending = false;
       render();
     }
   });
