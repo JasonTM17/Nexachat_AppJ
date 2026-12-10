@@ -96,6 +96,35 @@ class UserServiceTest {
         verify(userRepository, never()).save(user);
     }
 
+    @Test
+    void publicProfile_nonContact_redactsPhoneButKeepsBio() {
+        UUID callerId = UUID.randomUUID();
+        User target = userWithId("Lan");
+        target.changeBio("  Xin chào, mình là Lan  ");
+        when(userRepository.findById(target.getId())).thenReturn(Optional.of(target));
+        when(contactRepository.findContactUserIdsAmong(callerId, List.of(target.getId())))
+                .thenReturn(List.of());
+
+        UserResponse profile = userService.publicProfile(callerId, target.getId());
+
+        assertThat(profile.id()).isEqualTo(target.getId());
+        assertThat(profile.phone()).isNull();
+        assertThat(profile.bio()).isEqualTo(target.getBio());
+    }
+
+    @Test
+    void publicProfile_contact_disclosesPhone() {
+        UUID callerId = UUID.randomUUID();
+        User target = userWithId("Lan");
+        when(userRepository.findById(target.getId())).thenReturn(Optional.of(target));
+        when(contactRepository.findContactUserIdsAmong(callerId, List.of(target.getId())))
+                .thenReturn(List.of(target.getId()));
+
+        UserResponse profile = userService.publicProfile(callerId, target.getId());
+
+        assertThat(profile.phone()).isEqualTo(target.getPhone());
+    }
+
     // --------------------------------------------------------------- search
 
     @Test

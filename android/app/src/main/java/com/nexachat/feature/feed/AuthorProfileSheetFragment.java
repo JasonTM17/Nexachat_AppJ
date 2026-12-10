@@ -20,6 +20,7 @@ import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.util.List;
 import javax.inject.Inject;
 
 /**
@@ -38,6 +39,7 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
     private static final String ARG_DISPLAY_NAME = "displayName";
     private static final String ARG_AVATAR_URL = "avatarUrl";
     private static final String ARG_IS_MINE = "isMine";
+    private static final String ARG_SHOW_FILTER = "showFilter";
 
     @Inject FeedRepository feedRepository;
     @Inject ContactsRepository contactsRepository;
@@ -54,12 +56,28 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
             @Nullable String displayName,
             @Nullable String avatarUrl,
             boolean isMine) {
+        return newInstance(authorId, displayName, avatarUrl, isMine, true);
+    }
+
+    /**
+     * @param showFilterPosts false when opened outside the feed (for example
+     *                        from a chat header), where post filtering has no
+     *                        destination to act on.
+     */
+    @NonNull
+    public static AuthorProfileSheetFragment newInstance(
+            @NonNull String authorId,
+            @Nullable String displayName,
+            @Nullable String avatarUrl,
+            boolean isMine,
+            boolean showFilterPosts) {
         AuthorProfileSheetFragment sheet = new AuthorProfileSheetFragment();
         Bundle args = new Bundle();
         args.putString(ARG_AUTHOR_ID, authorId);
         args.putString(ARG_DISPLAY_NAME, displayName);
         args.putString(ARG_AVATAR_URL, avatarUrl);
         args.putBoolean(ARG_IS_MINE, isMine);
+        args.putBoolean(ARG_SHOW_FILTER, showFilterPosts);
         sheet.setArguments(args);
         return sheet;
     }
@@ -85,10 +103,16 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         resolvedName = args == null ? null : args.getString(ARG_DISPLAY_NAME);
         String initialAvatar = args == null ? null : args.getString(ARG_AVATAR_URL);
         boolean isMine = args != null && args.getBoolean(ARG_IS_MINE, false);
+        boolean showFilter = args == null || args.getBoolean(ARG_SHOW_FILTER, true);
 
         renderHeader(resolvedName, initialAvatar);
         binding.authorProfileMessage.setVisibility(isMine ? View.GONE : View.VISIBLE);
         binding.authorProfileCallRow.setVisibility(isMine ? View.GONE : View.VISIBLE);
+        binding.authorProfileFilter.setVisibility(
+                isMine || !showFilter ? View.GONE : View.VISIBLE);
+        if (!isMine) {
+            bindAddFriend();
+        }
 
         binding.authorProfileFilter.setOnClickListener(ignored -> {
             Bundle result = new Bundle();
@@ -112,6 +136,16 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
         binding.authorProfileProgress.setVisibility(View.VISIBLE);
         binding.authorProfileError.setVisibility(View.GONE);
         disposables.add(feedRepository.getAuthorProfile(authorId)
+                .onErrorResumeNext(feedError -> contactsRepository.getUserById(authorId)
+                        .map(result -> {
+                            if (result instanceof Result.Success<?> success
+                                    && success.getValue() instanceof com.nexachat.core.network.dto.UserDto user) {
+                                return new FeedRepository.AuthorProfile(
+                                        user.getId(), user.getDisplayName(), user.getAvatarUrl(),
+                                        user.getBio(), 0L);
+                            }
+                            throw new IllegalStateException(feedError);
+                        }))
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(profile -> {
@@ -121,6 +155,10 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
                     binding.authorProfileProgress.setVisibility(View.GONE);
                     resolvedName = profile.displayName();
                     renderHeader(profile.displayName(), profile.avatarUrl());
+                    if (profile.bio() != null && !profile.bio().isBlank()) {
+                        binding.authorProfileBio.setText(profile.bio());
+                        binding.authorProfileBio.setVisibility(View.VISIBLE);
+                    }
                     int count = (int) Math.min(Integer.MAX_VALUE, Math.max(0L, profile.postCount()));
                     binding.authorProfilePostCount.setText(getResources().getQuantityString(
                             R.plurals.feed_author_post_count, count, count));
@@ -132,6 +170,75 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
                     binding.authorProfileProgress.setVisibility(View.GONE);
                     showError(R.string.feed_author_unavailable);
                 }));
+    }
+
+    /**
+     * Shows the Add Friend action (R4) unless the author is already a contact:
+     * the id-based add works for users whose private phone/email never reached
+     * this client. An ALREADY_CONTACT server answer lands in the same "Friends"
+     * end state.
+     */
+    private void bindAddFriend() {
+        if (authorId.isBlank() || binding == null) {
+            return;
+        }
+        binding.authorProfileAddFriend.setOnClickListener(button -> {
+            button.setEnabled(false);
+            disposables.add(contactsRepository.addContactByUserId(authorId)
+                    .subscribeOn(Schedulers.io())
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe(result -> {
+                        if (binding == null) {
+                            return;
+                        }
+                        if (result instanceof Result.Success<?>) {
+                            markAlreadyFriend();
+                        } else {
+                            button.setEnabled(true);
+                            com.nexachat.core.common.ApiError error =
+                                    ((Result.Failure<?>) result).getError();
+                            if (error instanceof com.nexachat.core.common.ApiError.PhoneExists) {
+                                // The repository maps ALREADY_CONTACT to PhoneExists.
+                                markAlreadyFriend();
+                            } else {
+                                binding.authorProfileError.setText(
+                                        R.string.feed_author_add_contact_failed);
+                                binding.authorProfileError.setVisibility(View.VISIBLE);
+                            }
+                        }
+                    }, error -> {
+                        if (binding == null) {
+                            return;
+                        }
+                        button.setEnabled(true);
+                        binding.authorProfileError.setText(R.string.feed_author_add_contact_failed);
+                        binding.authorProfileError.setVisibility(View.VISIBLE);
+                    }));
+        });
+        disposables.add(contactsRepository.getContactsFlow()
+                .firstElement()
+                .subscribe(contacts -> {
+                    if (binding == null) {
+                        return;
+                    }
+                    boolean friend = contacts != null && contacts.orElse(List.of()).stream()
+                            .anyMatch(contact -> authorId.equals(contact.getUserId()));
+                    if (friend) {
+                        markAlreadyFriend();
+                    } else {
+                        binding.authorProfileAddFriend.setVisibility(View.VISIBLE);
+                    }
+                }, ignored -> {
+                    if (binding != null) {
+                        binding.authorProfileAddFriend.setVisibility(View.VISIBLE);
+                    }
+                }));
+    }
+
+    private void markAlreadyFriend() {
+        binding.authorProfileAddFriend.setText(R.string.feed_author_friends);
+        binding.authorProfileAddFriend.setEnabled(false);
+        binding.authorProfileAddFriend.setVisibility(View.VISIBLE);
     }
 
     private void renderHeader(@Nullable String name, @Nullable String avatarUrl) {

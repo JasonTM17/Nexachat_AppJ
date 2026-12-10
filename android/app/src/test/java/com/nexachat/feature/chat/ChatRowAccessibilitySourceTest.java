@@ -197,7 +197,7 @@ public final class ChatRowAccessibilitySourceTest {
         return new String(Files.readAllBytes(locate(
                 relative,
                 "android/app/" + relative,
-                "app/" + relative)), StandardCharsets.UTF_8);
+                "app/" + relative)), StandardCharsets.UTF_8).replace("\r\n", "\n");
     }
 
     private static Path locate(String... candidates) {

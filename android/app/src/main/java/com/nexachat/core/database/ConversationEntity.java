@@ -61,6 +61,10 @@ public final class ConversationEntity {
     @ColumnInfo(defaultValue = "0") private final int streakCount;
     /** The streak is alive but the caller's side has not completed today yet. */
     @ColumnInfo(defaultValue = "0") private final boolean streakAtRisk;
+    /** Synced per-member wallpaper preset key (V57); null = default theme. */
+    @Nullable @ColumnInfo(defaultValue = "null") private final String wallpaperKey;
+    /** 0..100 scrim strength drawn over the wallpaper for bubble legibility. */
+    @ColumnInfo(defaultValue = "0") private final int wallpaperDim;
 
     @androidx.room.Ignore
     public ConversationEntity(
@@ -195,6 +199,7 @@ public final class ConversationEntity {
                 e2eeEnabled, lastMessageEncrypted, lastMessageType, disappearingSeconds, 0, false);
     }
 
+    @androidx.room.Ignore
     public ConversationEntity(
             @NonNull String id,
             @NonNull String type,
@@ -225,6 +230,46 @@ public final class ConversationEntity {
             int disappearingSeconds,
             int streakCount,
             boolean streakAtRisk) {
+        this(id, type, title, lastMessageSeq, lastMessageContent, lastMessageSenderName,
+                lastMessageAt, unreadCount, otherUserName, otherUserAvatar, avatarUrl,
+                peerReadSeq, myRole, otherUserId, lastMessageDeleted, peerDeliveredSeq,
+                muted, mutedUntilEpochMs, archived, aiOptOut, pinned, pinnedAt, labelIdsCsv,
+                e2eeEnabled, lastMessageEncrypted, lastMessageType, disappearingSeconds,
+                streakCount, streakAtRisk, null, 0);
+    }
+
+    public ConversationEntity(
+            @NonNull String id,
+            @NonNull String type,
+            @Nullable String title,
+            long lastMessageSeq,
+            @Nullable String lastMessageContent,
+            @Nullable String lastMessageSenderName,
+            @Nullable Long lastMessageAt,
+            int unreadCount,
+            @Nullable String otherUserName,
+            @Nullable String otherUserAvatar,
+            @Nullable String avatarUrl,
+            long peerReadSeq,
+            @Nullable String myRole,
+            @Nullable String otherUserId,
+            boolean lastMessageDeleted,
+            long peerDeliveredSeq,
+            boolean muted,
+            @Nullable Long mutedUntilEpochMs,
+            boolean archived,
+            boolean aiOptOut,
+            boolean pinned,
+            @Nullable Long pinnedAt,
+            @NonNull String labelIdsCsv,
+            boolean e2eeEnabled,
+            boolean lastMessageEncrypted,
+            @Nullable String lastMessageType,
+            int disappearingSeconds,
+            int streakCount,
+            boolean streakAtRisk,
+            @Nullable String wallpaperKey,
+            int wallpaperDim) {
         this.streakCount = Math.max(0, streakCount);
         this.streakAtRisk = streakAtRisk;
         this.disappearingSeconds = disappearingSeconds;
@@ -254,6 +299,8 @@ public final class ConversationEntity {
         this.pinned = pinned;
         this.pinnedAt = pinnedAt;
         this.labelIdsCsv = Objects.requireNonNull(labelIdsCsv, "labelIdsCsv");
+        this.wallpaperKey = wallpaperKey == null || wallpaperKey.isBlank() ? null : wallpaperKey;
+        this.wallpaperDim = Math.max(0, Math.min(100, wallpaperDim));
     }
 
     @androidx.room.Ignore
@@ -412,6 +459,10 @@ public final class ConversationEntity {
     public int getDisappearingSeconds() { return disappearingSeconds; }
     public int getStreakCount() { return streakCount; }
     public boolean isStreakAtRisk() { return streakAtRisk; }
+    /** Synced wallpaper preset key; null for the default theme. */
+    @Nullable public String getWallpaperKey() { return wallpaperKey; }
+    /** 0..100 scrim strength over the wallpaper. */
+    public int getWallpaperDim() { return wallpaperDim; }
     @NonNull public List<String> getLabelIds() {
         if (labelIdsCsv.isBlank()) return List.of();
         return Arrays.stream(labelIdsCsv.split(","))
@@ -488,7 +539,8 @@ public final class ConversationEntity {
                 otherUserAvatar, avatarUrl, peerReadSeq, myRole, otherUserId,
                 lastMessageDeleted, peerDeliveredSeq, muted, mutedUntilEpochMs, archived, aiOptOut,
                 pinned, pinnedAt, labelIdsCsv, e2eeEnabled, lastMessageEncrypted, lastMessageType,
-                disappearingSeconds, newStreakCount, newStreakAtRisk);
+                disappearingSeconds, newStreakCount, newStreakAtRisk,
+                wallpaperKey, wallpaperDim);
     }
 
     /** Returns this row with a replaced caller-owned label assignment cache. */
@@ -498,7 +550,20 @@ public final class ConversationEntity {
                 otherUserAvatar, avatarUrl, peerReadSeq, myRole, otherUserId, lastMessageDeleted,
                 peerDeliveredSeq, muted, mutedUntilEpochMs, archived, aiOptOut, pinned, pinnedAt,
                 newLabelIdsCsv, e2eeEnabled, lastMessageEncrypted, lastMessageType, disappearingSeconds,
-                streakCount, streakAtRisk);
+                streakCount, streakAtRisk, wallpaperKey, wallpaperDim);
+    }
+
+    /**
+     * Returns this row with the caller's own chat wallpaper: a synced preset
+     * key (null resets to the default theme) and 0..100 scrim strength.
+     */
+    @NonNull public ConversationEntity withWallpaper(@Nullable String newKey, int newDim) {
+        return new ConversationEntity(id, type, title, lastMessageSeq, lastMessageContent,
+                lastMessageSenderName, lastMessageAt, unreadCount, otherUserName,
+                otherUserAvatar, avatarUrl, peerReadSeq, myRole, otherUserId, lastMessageDeleted,
+                peerDeliveredSeq, muted, mutedUntilEpochMs, archived, aiOptOut, pinned, pinnedAt,
+                labelIdsCsv, e2eeEnabled, lastMessageEncrypted, lastMessageType, disappearingSeconds,
+                streakCount, streakAtRisk, newKey, newDim);
     }
 
     @Override public boolean equals(Object other) {

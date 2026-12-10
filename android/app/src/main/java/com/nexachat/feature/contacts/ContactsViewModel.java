@@ -11,6 +11,8 @@ import com.nexachat.core.common.Result;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.data.Contact;
 import com.nexachat.data.ContactsRepository;
+import com.nexachat.data.ConversationRepository;
+import com.nexachat.data.ConversationSummary;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
@@ -35,23 +37,44 @@ public final class ContactsViewModel extends ViewModel {
 
     private final SavedStateHandle savedStateHandle;
     private final ContactsRepository contactsRepository;
+    @Nullable private final ConversationRepository conversationRepository;
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<UiState> mutableUiState;
+    private final MutableLiveData<List<ConversationSummary>> matchedConversations =
+            new MutableLiveData<>(List.of());
     private final OneShotLiveData<Event> events = new OneShotLiveData<>();
     private long searchGeneration;
     private long addLookupGeneration;
     private long addFlowGeneration;
     private UiState currentState;
     private List<Contact> currentContacts = Collections.emptyList();
+    private List<ConversationSummary> currentInboxConversations = Collections.emptyList();
 
     @Inject
     public ContactsViewModel(
             SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            ConversationRepository conversationRepository) {
+        this(savedStateHandle, contactsRepository, conversationRepository, false);
+    }
+
+    /** Test seam without conversation repository. */
+    public ContactsViewModel(
+            SavedStateHandle savedStateHandle,
             ContactsRepository contactsRepository) {
+        this(savedStateHandle, contactsRepository, null, false);
+    }
+
+    private ContactsViewModel(
+            SavedStateHandle savedStateHandle,
+            ContactsRepository contactsRepository,
+            @Nullable ConversationRepository conversationRepository,
+            boolean unused) {
         this.savedStateHandle =
                 Objects.requireNonNull(savedStateHandle, "savedStateHandle");
         this.contactsRepository =
                 Objects.requireNonNull(contactsRepository, "contactsRepository");
+        this.conversationRepository = conversationRepository;
         String restoredQuery = savedStateHandle.get(KEY_SEARCH_QUERY);
         UiState initialState = new UiState().withQuery(restoredQuery == null ? "" : restoredQuery);
         mutableUiState = new MutableLiveData<>(initialState);
@@ -70,11 +93,29 @@ public final class ContactsViewModel extends ViewModel {
                         },
                         error -> updateState(state -> state.withError(
                                 new ApiError.Network(error.getMessage())))));
+        if (conversationRepository != null) {
+            disposables.add(conversationRepository.inboxFlow()
+                    .subscribeOn(Schedulers.io())
+                    .subscribe(
+                            rows -> {
+                                List<ConversationSummary> snapshot =
+                                        rows == null ? List.of() : List.copyOf(rows);
+                                synchronized (this) {
+                                    currentInboxConversations = snapshot;
+                                    updateConversationMatches(currentState.getQuery());
+                                }
+                            },
+                            ignored -> { }));
+        }
         loadContacts();
     }
 
     public LiveData<UiState> getUiState() {
         return mutableUiState;
+    }
+
+    public LiveData<List<ConversationSummary>> getMatchedConversations() {
+        return matchedConversations;
     }
 
     public LiveData<Event> getEvents() {
@@ -107,6 +148,48 @@ public final class ContactsViewModel extends ViewModel {
                 // A changed query is a new unsubmitted query: stale server
                 // results must not shadow the local as-you-type filter.
                 .withSearched(state.isSearched() && value.equals(state.getQuery())));
+        synchronized (this) {
+            updateConversationMatches(value);
+        }
+    }
+
+    private void updateConversationMatches(@NonNull String rawQuery) {
+        if (currentInboxConversations.isEmpty()) {
+            matchedConversations.postValue(List.of());
+            return;
+        }
+        String q = trimWhitespace(rawQuery).toLowerCase(java.util.Locale.ROOT);
+        List<ConversationSummary> out = new java.util.ArrayList<>();
+        for (ConversationSummary row : currentInboxConversations) {
+            if (row.isArchived() && q.isEmpty()) {
+                continue;
+            }
+            if (q.isEmpty() || matchesConversation(row, q)) {
+                out.add(row);
+            }
+        }
+        out.sort(ConversationSummary.INBOX_COMPARATOR);
+        if (q.isEmpty() && out.size() > 5) {
+            out = List.copyOf(out.subList(0, 5));
+        } else {
+            out = List.copyOf(out);
+        }
+        matchedConversations.postValue(out);
+    }
+
+    private static boolean matchesConversation(
+            @NonNull ConversationSummary row, @NonNull String lowerQuery) {
+        return containsLower(row.getDisplayName(), lowerQuery)
+                || containsLower(row.getTitle(), lowerQuery)
+                || containsLower(row.getOtherUserName(), lowerQuery)
+                || (!row.isLastMessageEncrypted()
+                        && !row.getLastMessageDeleted()
+                        && containsLower(row.getLastMessageContent(), lowerQuery))
+                || containsLower(row.getLastMessageSenderName(), lowerQuery);
+    }
+
+    private static boolean containsLower(@Nullable String value, @NonNull String lowerQuery) {
+        return value != null && value.toLowerCase(java.util.Locale.ROOT).contains(lowerQuery);
     }
 
     /** True when a query begins with '+' or a Unicode digit. */
@@ -402,6 +485,13 @@ public final class ContactsViewModel extends ViewModel {
     }
 
     private void submitAddForUser(UserDto user, boolean detail) {
+        // userId is the authoritative route: non-contact users surface with a
+        // redacted phone and no verified email, so the legacy fields below are
+        // the fallback only for manual entry forms.
+        if (user.getId() != null && !user.getId().isBlank()) {
+            submitAddContactByUserId(user.getId(), detail);
+            return;
+        }
         if (user.getPhone() != null && !user.getPhone().isBlank()) {
             submitAddContact(user.getPhone(), detail);
             return;
@@ -413,6 +503,22 @@ public final class ContactsViewModel extends ViewModel {
         updateState(current -> detail
                 ? current.withDetailBusy(false).withDetailError(new ApiError.Unknown("USER_NOT_FOUND"))
                 : current.withAdding(false).withAddError(new ApiError.Unknown("USER_NOT_FOUND")));
+    }
+
+    private void submitAddContactByUserId(String userId, boolean detail) {
+        Single<Result<Contact>> request = contactsRepository.getMe()
+                .subscribeOn(Schedulers.io())
+                .flatMap(meResult -> {
+                    if (meResult instanceof Result.Success<?> success) {
+                        UserDto me = (UserDto) success.getValue();
+                        if (SelfContactGuard.isOwnId(userId, me.getId())) {
+                            return Single.just(Result.<Contact>failure(
+                                    new ApiError.Unknown(SelfContactGuard.ERROR_CODE)));
+                        }
+                    }
+                    return contactsRepository.addContactByUserId(userId);
+                });
+        observeAddResult(request, detail);
     }
 
     private void submitAddContactByEmail(String email, boolean detail) {

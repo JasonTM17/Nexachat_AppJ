@@ -71,31 +71,84 @@
                 android:src="@drawable/ic_close"
                 android:visibility="gone"
                 app:tint="?attr/colorOnSurfaceVariant" />
+
+            <ImageButton
+                android:id="@+id/scanQrButton"
+                android:layout_width="@dimen/min_touch_target"
+                android:layout_height="@dimen/min_touch_target"
+                android:background="?attr/selectableItemBackground"
+                android:contentDescription="@string/qr_scan_button"
+                android:padding="12dp"
+                android:src="@drawable/ic_qr_code"
+                app:tint="?attr/colorOnSurfaceVariant" />
         </LinearLayout>
 
-        <TextView
-            android:id="@+id/sectionHeader"
+        <androidx.core.widget.NestedScrollView
+            android:id="@+id/searchResultsScroll"
             android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="@dimen/space_md"
-            android:layout_marginTop="@dimen/space_md"
-            android:layout_marginBottom="@dimen/space_xs"
-            android:text="@string/contacts_title"
-            android:textAllCaps="true"
-            android:textAppearance="?attr/textAppearanceLabelMedium"
-            android:textColor="?attr/colorSecondary"
-            android:letterSpacing="0.08"
-            android:visibility="gone" />
+            android:layout_height="0dp"
+            android:layout_weight="1"
+            android:contentDescription="@string/search_title"
+            android:fillViewport="false">
 
-        <androidx.recyclerview.widget.RecyclerView
-            android:id="@+id/resultsList"
-            android:layout_width="match_parent"
-            android:layout_height="wrap_content"
-            android:layout_marginHorizontal="@dimen/space_md"
-            android:background="@drawable/bg_grouped_list_band"
-            android:clipToOutline="true"
-            android:clipToPadding="false"
-            android:paddingTop="@dimen/space_sm" />
+            <LinearLayout
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:orientation="vertical"
+                android:paddingBottom="@dimen/space_lg">
+
+                <TextView
+                    android:id="@+id/conversationsSectionHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="@dimen/space_md"
+                    android:layout_marginTop="@dimen/space_md"
+                    android:layout_marginBottom="@dimen/space_xs"
+                    android:letterSpacing="0.08"
+                    android:text="@string/search_section_conversations"
+                    android:textAllCaps="true"
+                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:textColor="?attr/colorSecondary"
+                    android:visibility="gone" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/conversationResultsList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="@dimen/space_md"
+                    android:background="@drawable/bg_grouped_list_band"
+                    android:clipToOutline="true"
+                    android:contentDescription="@string/cd_conversation_list"
+                    android:nestedScrollingEnabled="false"
+                    android:paddingTop="@dimen/space_xs"
+                    android:visibility="gone" />
+
+                <TextView
+                    android:id="@+id/sectionHeader"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="@dimen/space_md"
+                    android:layout_marginTop="@dimen/space_md"
+                    android:layout_marginBottom="@dimen/space_xs"
+                    android:letterSpacing="0.08"
+                    android:text="@string/contacts_title"
+                    android:textAllCaps="true"
+                    android:textAppearance="?attr/textAppearanceLabelMedium"
+                    android:textColor="?attr/colorSecondary"
+                    android:visibility="gone" />
+
+                <androidx.recyclerview.widget.RecyclerView
+                    android:id="@+id/resultsList"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginHorizontal="@dimen/space_md"
+                    android:background="@drawable/bg_grouped_list_band"
+                    android:clipToOutline="true"
+                    android:contentDescription="@string/cd_clickable_list_of_people"
+                    android:nestedScrollingEnabled="false"
+                    android:paddingTop="@dimen/space_sm" />
+            </LinearLayout>
+        </androidx.core.widget.NestedScrollView>
     </LinearLayout>
 
     <com.nexachat.core.ui.components.LoadingStateView

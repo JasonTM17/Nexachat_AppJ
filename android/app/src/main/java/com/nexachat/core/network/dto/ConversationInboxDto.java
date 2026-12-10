@@ -38,6 +38,10 @@ public final class ConversationInboxDto {
     @Nullable private Integer streakCount;
     /** True when the streak is alive but the caller has not completed today. */
     @Nullable private Boolean streakAtRisk;
+    /** Caller's own synced wallpaper preset key (V57); null/absent = default theme. */
+    @Nullable private String wallpaperKey;
+    /** Caller's own 0..100 wallpaper scrim strength; absent = 0. */
+    @Nullable private Integer wallpaperDim;
 
     public ConversationInboxDto() {
         this(null, null, null, null, null, null, null, null, null, null, null, null, null, null, List.of(), null,
@@ -388,6 +392,22 @@ public final class ConversationInboxDto {
     public void setStreak(@Nullable Integer count, @Nullable Boolean atRisk) {
         this.streakCount = count;
         this.streakAtRisk = atRisk;
+    }
+
+    /** Synced wallpaper preset key; null on the default theme. */
+    @Nullable public String getWallpaperKey() {
+        return wallpaperKey == null || wallpaperKey.isBlank() ? null : wallpaperKey;
+    }
+
+    /** Wallpaper scrim strength clamped to 0..100; absent stays 0. */
+    public int resolvedWallpaperDim() {
+        if (wallpaperDim == null) return 0;
+        return Math.max(0, Math.min(100, wallpaperDim));
+    }
+
+    public void setWallpaper(@Nullable String key, @Nullable Integer dim) {
+        this.wallpaperKey = key;
+        this.wallpaperDim = dim;
     }
 
     @Nullable

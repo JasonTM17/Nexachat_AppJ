@@ -13,6 +13,8 @@ public final class UserDto {
     @Nullable private final String email;
     @Nullable private final Boolean emailVerified;
     @Nullable private final Boolean passwordSet;
+    /** Public profile text (V57); null = unset. */
+    @Nullable private String bio;
 
     public UserDto() {
         this(null, null, null, null, null, null, null);
@@ -51,6 +53,11 @@ public final class UserDto {
 
     public UserDto(String id, String phone, String displayName) {
         this(id, phone, displayName, null);
+    }
+
+    /** Public profile text (V57); null = unset. */
+    @Nullable public String getBio() {
+        return bio == null || bio.isBlank() ? null : bio;
     }
 
     @NonNull public String getId() {

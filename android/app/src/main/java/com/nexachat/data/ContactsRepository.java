@@ -149,6 +149,12 @@ public final class ContactsRepository {
         return call(userApi.getMe());
     }
 
+    /** Returns a public peer profile; the server redacts phone for non-contacts (V57/R4). */
+    @NonNull
+    public Single<Result<UserDto>> getUserById(@NonNull String userId) {
+        return call(userApi.getUserById(userId.trim()));
+    }
+
     /**
      * Avatar upload (FR-A5): streams the picked image as multipart {@code file},
      * then re-fetches the user record so callers see the persisted avatar URL.
@@ -182,6 +188,17 @@ public final class ContactsRepository {
     @NonNull
     public Single<Result<UserDto>> updateDisplayName(@NonNull String displayName) {
         return call(userApi.updateMe(new UpdateProfileRequest(displayName.trim())));
+    }
+
+    /**
+     * Sets or clears the account's public bio (V57): a blank value clears the
+     * text server-side; the display name is left untouched.
+     */
+    @NonNull
+    public Single<Result<UserDto>> updateBio(@Nullable String bio) {
+        UpdateProfileRequest body = new UpdateProfileRequest();
+        body.setBio(bio == null ? "" : bio.trim());
+        return call(userApi.updateMe(body));
     }
 
     /**
@@ -261,6 +278,16 @@ public final class ContactsRepository {
     @NonNull
     public Single<Result<Contact>> addContactByEmail(@NonNull String email) {
         return addContact(AddContactRequest.byEmail(email.trim().toLowerCase(java.util.Locale.ROOT)));
+    }
+
+    /**
+     * Adds a contact by user id: the route for non-contact users discovered by
+     * search, QR scan, or profile tap, whose private phone/email never reached
+     * this client.
+     */
+    @NonNull
+    public Single<Result<Contact>> addContactByUserId(@NonNull String userId) {
+        return addContact(AddContactRequest.byUserId(userId.trim()));
     }
 
     @NonNull

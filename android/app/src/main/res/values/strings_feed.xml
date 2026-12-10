@@ -49,6 +49,10 @@
     <string name="feed_cancel">Cancel</string>
     <string name="feed_message_author">Message author</string>
     <string name="feed_open_chat_error">Couldn&#8217;t open the chat</string>
+    <string name="feed_author_add_friend">Add friend</string>
+    <string name="feed_author_friends">Friends</string>
+    <string name="feed_author_add_contact_failed">Could not add this friend. Try again.</string>
+    <string name="cd_peer_profile">View profile</string>
     <string name="feed_author_filter_posts">Filter posts by author</string>
     <string name="feed_author_voice_call">Voice call</string>
     <string name="feed_author_video_call">Video call</string>

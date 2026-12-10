@@ -10,6 +10,7 @@ import androidx.lifecycle.SavedStateHandle;
 import androidx.lifecycle.ViewModel;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.common.Unit;
 import com.nexachat.core.crypto.KeysetTrustStore;
 import com.nexachat.core.media.EncryptedAttachmentStore;
 import com.nexachat.core.network.MessageApi;
@@ -128,6 +129,8 @@ public final class ChatViewModel extends ViewModel {
     private boolean editSubmitInFlight;
     private final MutableLiveData<AiOptOutState> aiOptOutState =
             new MutableLiveData<>(new AiOptOutState());
+    private final MutableLiveData<WallpaperState> wallpaperState =
+            new MutableLiveData<>(new WallpaperState());
     @Nullable private final TranslationRepository translationRepository;
     @Nullable private final ComposerDraftRepository composerDraftRepository;
     private final MutableLiveData<Map<String, TranslationUiState>> translationStates =
@@ -497,6 +500,132 @@ public final class ChatViewModel extends ViewModel {
         return aiOptOutState;
     }
 
+    public LiveData<WallpaperState> getWallpaperState() {
+        return wallpaperState;
+    }
+
+    /** Selects a synced preset wallpaper (R3), clearing any device-local photo override. */
+    public void setWallpaperPreset(@Nullable String key, int dim) {
+        if (conversationId.isBlank()) return;
+        String normalized = key == null || key.isBlank() ? null : key.trim();
+        if (normalized == null) {
+            resetWallpaper();
+            return;
+        }
+        if (settingsRepository != null) {
+            settingsRepository.clearLocalConversationWallpaper(conversationId);
+        }
+        int clamped = Math.max(0, Math.min(80, dim));
+        WallpaperState current = currentWallpaperState();
+        wallpaperState.setValue(new WallpaperState(
+                normalized, clamped, null, 0L, true, null));
+        disposables.add(conversationRepository.setWallpaper(conversationId, normalized, clamped)
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(
+                        result -> {
+                            if (result instanceof Result.Success<?>) {
+                                wallpaperState.setValue(new WallpaperState(
+                                        normalized, clamped, null, 0L, false, null));
+                            } else if (result instanceof Result.Failure<?> failure) {
+                                wallpaperState.setValue(current
+                                        .withBusy(false)
+                                        .withError(failure.getError()));
+                            }
+                        },
+                        error -> wallpaperState.setValue(current
+                                .withBusy(false)
+                                .withError(toApiError(error)))));
+    }
+
+    /** Adjusts the scrim dim on whichever wallpaper mode (local photo or preset) is active. */
+    public void setWallpaperDim(int dim) {
+        if (conversationId.isBlank()) return;
+        int clamped = Math.max(0, Math.min(80, dim));
+        WallpaperState current = currentWallpaperState();
+        if (current.hasLocalPhoto() && settingsRepository != null) {
+            settingsRepository.setLocalConversationWallpaperDim(conversationId, clamped);
+            wallpaperState.setValue(current.withDim(clamped).withError(null));
+            return;
+        }
+        if (current.getPresetKey() != null) {
+            setWallpaperPreset(current.getPresetKey(), clamped);
+        }
+    }
+
+    /** Saves a device-local custom gallery wallpaper for this conversation (R3). */
+    public void setCustomWallpaperUri(@NonNull Uri uri) {
+        if (conversationId.isBlank() || settingsRepository == null) return;
+        WallpaperState current = currentWallpaperState();
+        int initialDim = Math.max(20, current.getDim());
+        wallpaperState.setValue(current.withBusy(true).withError(null));
+        disposables.add(settingsRepository
+                .saveLocalConversationWallpaper(conversationId, uri, initialDim)
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(
+                        result -> {
+                            if (result instanceof Result.Success<?>) {
+                                syncWallpaperState(currentUiState(), false, null);
+                            } else if (result instanceof Result.Failure<?> failure) {
+                                wallpaperState.setValue(current
+                                        .withBusy(false)
+                                        .withError(failure.getError()));
+                            }
+                        },
+                        error -> wallpaperState.setValue(current
+                                .withBusy(false)
+                                .withError(toApiError(error)))));
+    }
+
+    /** Resets both synced preset and any local gallery photo back to the default theme. */
+    public void resetWallpaper() {
+        if (conversationId.isBlank()) return;
+        if (settingsRepository != null) {
+            settingsRepository.clearLocalConversationWallpaper(conversationId);
+        }
+        WallpaperState current = currentWallpaperState();
+        wallpaperState.setValue(new WallpaperState(null, 0, null, 0L, true, null));
+        disposables.add(conversationRepository.clearWallpaper(conversationId)
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(
+                        result -> {
+                            if (result instanceof Result.Success<?>) {
+                                wallpaperState.setValue(new WallpaperState(
+                                        null, 0, null, 0L, false, null));
+                            } else if (result instanceof Result.Failure<?> failure) {
+                                wallpaperState.setValue(current
+                                        .withBusy(false)
+                                        .withError(failure.getError()));
+                            }
+                        },
+                        error -> wallpaperState.setValue(current
+                                .withBusy(false)
+                                .withError(toApiError(error)))));
+    }
+
+    private void syncWallpaperState(@NonNull UiState uiState) {
+        WallpaperState existing = currentWallpaperState();
+        syncWallpaperState(uiState, existing.isBusy(), existing.getError());
+    }
+
+    private void syncWallpaperState(
+            @NonNull UiState uiState, boolean busy, @Nullable ApiError error) {
+        SettingsRepository.LocalConversationWallpaper local =
+                settingsRepository == null || conversationId.isBlank()
+                        ? null
+                        : settingsRepository.getLocalConversationWallpaper(conversationId);
+        String localPath = local == null ? null : local.file().getAbsolutePath();
+        long localModified = local == null ? 0L : local.file().lastModified();
+        int effectiveDim = local != null ? local.dim() : uiState.getWallpaperDim();
+        wallpaperState.setValue(new WallpaperState(
+                uiState.getWallpaperKey(), effectiveDim, localPath, localModified, busy, error));
+    }
+
+    @NonNull
+    private WallpaperState currentWallpaperState() {
+        WallpaperState value = wallpaperState.getValue();
+        return value == null ? new WallpaperState() : value;
+    }
+
     public LiveData<ChatSearchState> getSearchState() {
         return mutableSearchState;
     }
@@ -595,6 +724,14 @@ public final class ChatViewModel extends ViewModel {
                     .observeOn(AndroidSchedulers.mainThread())
                     .subscribe(show -> updateUiState(state -> state.withShowSeen(Boolean.TRUE.equals(show))),
                             this::surfaceStreamFailure));
+            io.reactivex.rxjava3.core.Flowable<Long> wpRev = settingsRepository.getLocalWallpaperRevision();
+            if (wpRev != null) {
+                disposables.add(wpRev
+                        .subscribeOn(Schedulers.io())
+                        .observeOn(AndroidSchedulers.mainThread())
+                        .subscribe(rev -> syncWallpaperState(currentUiState()),
+                                this::surfaceStreamFailure));
+            }
         }
         disposables.add(messageRepository.pinsFlow(conversationId)
                 .subscribeOn(Schedulers.io())
@@ -747,6 +884,7 @@ public final class ChatViewModel extends ViewModel {
             }
         }
         updateUiState(state -> state.withConversation(conversation));
+        syncWallpaperState(currentUiState());
     }
 
     /** Reads the caller's own AI opt-out state; called when the settings dialog opens. */
@@ -2491,6 +2629,56 @@ public final class ChatViewModel extends ViewModel {
         }
     }
 
+    /** Resolved chat wallpaper state combining synced V57 preset and device-local photo. */
+    public static final class WallpaperState {
+        @Nullable private final String presetKey;
+        private final int dim;
+        @Nullable private final String localPhotoPath;
+        private final long localPhotoModifiedMs;
+        private final boolean busy;
+        @Nullable private final ApiError error;
+
+        public WallpaperState() {
+            this(null, 0, null, 0L, false, null);
+        }
+
+        public WallpaperState(
+                @Nullable String presetKey,
+                int dim,
+                @Nullable String localPhotoPath,
+                long localPhotoModifiedMs,
+                boolean busy,
+                @Nullable ApiError error) {
+            this.presetKey = presetKey == null || presetKey.isBlank() ? null : presetKey;
+            this.dim = Math.max(0, Math.min(80, dim));
+            this.localPhotoPath = localPhotoPath;
+            this.localPhotoModifiedMs = localPhotoModifiedMs;
+            this.busy = busy;
+            this.error = error;
+        }
+
+        @Nullable public String getPresetKey() { return presetKey; }
+        public int getDim() { return dim; }
+        @Nullable public String getLocalPhotoPath() { return localPhotoPath; }
+        public long getLocalPhotoModifiedMs() { return localPhotoModifiedMs; }
+        public boolean hasLocalPhoto() { return localPhotoPath != null && !localPhotoPath.isBlank(); }
+        public boolean isDefault() { return !hasLocalPhoto() && presetKey == null; }
+        public boolean isBusy() { return busy; }
+        @Nullable public ApiError getError() { return error; }
+
+        private WallpaperState withDim(int nextDim) {
+            return new WallpaperState(presetKey, nextDim, localPhotoPath, localPhotoModifiedMs, busy, error);
+        }
+
+        private WallpaperState withBusy(boolean nextBusy) {
+            return new WallpaperState(presetKey, dim, localPhotoPath, localPhotoModifiedMs, nextBusy, error);
+        }
+
+        private WallpaperState withError(@Nullable ApiError nextError) {
+            return new WallpaperState(presetKey, dim, localPhotoPath, localPhotoModifiedMs, busy, nextError);
+        }
+    }
+
     /** Per-conversation auto-translate + target-language presentation state. */
     public static final class TranslatePrefsState {
         private final boolean autoTranslate;
@@ -2620,6 +2808,8 @@ public final class ChatViewModel extends ViewModel {
         private final boolean keysetInvalidMarked;
         /** Disappearing-message timer in seconds; 0 = off. */
         private final int disappearingSeconds;
+        @Nullable private final String wallpaperKey;
+        private final int wallpaperDim;
 
         public UiState() {
             this("");
@@ -2628,7 +2818,7 @@ public final class ChatViewModel extends ViewModel {
         private UiState(String input) {
             this(true, List.of(), List.of(), input, false, null, null, false, true, true,
                     false, null, List.of(), null, List.of(), 0L, 0L, null, null, true, false,
-                    false, false, KeysetTrust.NONE, false, 0);
+                    false, false, KeysetTrust.NONE, false, 0, null, 0);
         }
 
         private UiState(
@@ -2657,7 +2847,11 @@ public final class ChatViewModel extends ViewModel {
                 boolean lastMessageEncrypted,
                 @NonNull KeysetTrust keysetTrust,
                 boolean keysetInvalidMarked,
-                int disappearingSeconds) {
+                int disappearingSeconds,
+                @Nullable String wallpaperKey,
+                int wallpaperDim) {
+            this.wallpaperKey = wallpaperKey == null || wallpaperKey.isBlank() ? null : wallpaperKey;
+            this.wallpaperDim = Math.max(0, Math.min(100, wallpaperDim));
             this.disappearingSeconds = disappearingSeconds;
             this.e2eeEnabled = e2eeEnabled;
             this.lastMessageEncrypted = lastMessageEncrypted;
@@ -2736,6 +2930,8 @@ public final class ChatViewModel extends ViewModel {
         /** Disappearing-message timer in seconds; 0 = off. */
         public int getDisappearingSeconds() { return disappearingSeconds; }
         public boolean isDisappearingEnabled() { return disappearingSeconds > 0; }
+        @Nullable public String getWallpaperKey() { return wallpaperKey; }
+        public int getWallpaperDim() { return wallpaperDim; }
         public boolean isE2eeEnabled() { return e2eeEnabled; }
         public boolean isLastMessageEncrypted() { return lastMessageEncrypted; }
         @NonNull public KeysetTrust getKeysetTrust() { return keysetTrust; }
@@ -2787,7 +2983,7 @@ public final class ChatViewModel extends ViewModel {
             return copy(loading, nextMessages, pending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, nextError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
-                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
+                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
         private static boolean hasAcknowledgedMessage(
@@ -2816,42 +3012,44 @@ public final class ChatViewModel extends ViewModel {
                     conversation.isE2eeEnabled(),
                     conversation.isLastMessageEncrypted(),
                     keysetTrust, keysetInvalidMarked,
-                    conversation.getDisappearingSeconds()));
+                    conversation.getDisappearingSeconds(),
+                    conversation.getWallpaperKey(),
+                    conversation.getWallpaperDim()));
         }
 
         private UiState withInput(String nextInput) {
             return copy(loading, messages, sending, nextInput, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
-                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
+                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
         private UiState withPeerTyping(boolean nextPeerTyping) {
             return copy(loading, messages, sending, input, nextPeerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
-                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
+                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
         private UiState withConnected(boolean nextConnected) {
             return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, nextConnected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
-                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
+                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
         private UiState withHasMore(boolean nextHasMore) {
             return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, nextHasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
-                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
+                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
         private UiState withLoading(boolean nextLoading) {
             return copy(nextLoading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
-                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
+                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
         private UiState withError(@Nullable ApiError nextError) {
@@ -2878,7 +3076,7 @@ public final class ChatViewModel extends ViewModel {
             return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, nextChatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
-                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
+                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
         private UiState withoutErrorIf(
@@ -2897,28 +3095,28 @@ public final class ChatViewModel extends ViewModel {
             return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pending, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
-                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
+                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
         private UiState withReplyTarget(@Nullable ReplyTarget target) {
             return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, target, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
-                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
+                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
         private UiState withPins(List<ChatMessage> nextPins) {
             return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, nextPins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
-                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
+                    showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
         private UiState withShowSeen(boolean nextShowSeen) {
             return copy(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
-                    nextShowSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds);
+                    nextShowSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust, keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
         private UiState withKeysetVerdict(@NonNull KeysetTrust next,
@@ -2928,7 +3126,7 @@ public final class ChatViewModel extends ViewModel {
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, next,
-                    nextInvalidMarked, disappearingSeconds));
+                    nextInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim));
         }
 
         /**
@@ -2972,12 +3170,14 @@ public final class ChatViewModel extends ViewModel {
                 boolean lastMessageEncrypted,
                 @NonNull KeysetTrust keysetTrust,
                 boolean keysetInvalidMarked,
-                int disappearingSeconds) {
+                int disappearingSeconds,
+                @Nullable String wallpaperKey,
+                int wallpaperDim) {
             return new UiState(loading, messages, sending, input, peerTyping, peerName, peerAvatar, group,
                     canPin, connected, hasMore, chatError, pendingAttachments, replyTarget, pins,
                     peerReadSeq, peerDeliveredSeq, peerPresence, otherUserId,
                     showSeen, conversationPinned, e2eeEnabled, lastMessageEncrypted, keysetTrust,
-                    keysetInvalidMarked, disappearingSeconds);
+                    keysetInvalidMarked, disappearingSeconds, wallpaperKey, wallpaperDim);
         }
 
         @Nullable

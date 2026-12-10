@@ -77,6 +77,16 @@
                 android:foreground="?attr/selectableItemBackground" />
 
             <com.nexachat.core.ui.components.SettingsRowView
+                android:id="@+id/scanQrEntry"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginHorizontal="@dimen/space_md"
+                android:layout_marginTop="@dimen/space_sm"
+                android:background="@drawable/bg_grouped_list_band"
+                android:clipToOutline="true"
+                android:foreground="?attr/selectableItemBackground" />
+
+            <com.nexachat.core.ui.components.SettingsRowView
                 android:id="@+id/createGroupEntry"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"

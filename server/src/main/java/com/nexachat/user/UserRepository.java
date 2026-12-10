@@ -17,6 +17,9 @@ public interface UserRepository extends JpaRepository<User, UUID> {
     /** Active (non-deleted) account with this phone, for login/register/search. */
     Optional<User> findByPhoneAndDeletedAtIsNull(String phone);
 
+    /** Active account by id, for add-by-userId and profile resolution. */
+    Optional<User> findByIdAndDeletedAtIsNull(UUID id);
+
     /** Active user with a verified recovery email, for exact email search and add-by-email. */
     @Query("""
             SELECT u FROM User u

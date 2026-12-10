@@ -76,6 +76,19 @@ public class ContactService {
         return persistNewContact(ownerId, target);
     }
 
+    /**
+     * Adds a contact discovered by {@code userId} (search result, QR scan,
+     * profile tap). The id must name an active account; callers never saw the
+     * target's private phone or email, so no redaction surface is added.
+     */
+    @Transactional
+    public ContactResponse addByUserId(UUID ownerId, UUID targetUserId) {
+        User target = userRepository.findByIdAndDeletedAtIsNull(targetUserId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND,
+                        LOOKUP_NOT_FOUND));
+        return persistNewContact(ownerId, target);
+    }
+
     @Transactional(readOnly = true)
     public List<ContactResponse> list(UUID ownerId) {
         List<ContactResponse> contacts =

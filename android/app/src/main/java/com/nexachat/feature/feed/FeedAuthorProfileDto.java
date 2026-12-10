@@ -7,6 +7,8 @@ public final class FeedAuthorProfileDto {
     @Nullable private final String userId;
     @Nullable private final String displayName;
     @Nullable private final String avatarUrl;
+    /** Public profile text (V57); null = unset. */
+    @Nullable private String bio;
     @Nullable private final Long postCount;
 
     public FeedAuthorProfileDto() {
@@ -29,6 +31,11 @@ public final class FeedAuthorProfileDto {
     @Nullable public String getDisplayName() { return displayName; }
 
     @Nullable public String getAvatarUrl() { return avatarUrl; }
+
+    /** Public profile text; null = unset. */
+    @Nullable public String getBio() { return bio == null || bio.isBlank() ? null : bio; }
+
+    public void setBio(@Nullable String nextBio) { this.bio = nextBio; }
 
     public long resolvedPostCount() { return postCount == null ? 0L : Math.max(0L, postCount); }
 }

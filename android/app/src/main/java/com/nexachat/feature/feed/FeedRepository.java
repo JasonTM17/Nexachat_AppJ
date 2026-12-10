@@ -20,6 +20,7 @@ public interface FeedRepository {
             @NonNull String userId,
             @Nullable String displayName,
             @Nullable String avatarUrl,
+            @Nullable String bio,
             long postCount) { }
 
     record SocialConfig(boolean webEnabled, boolean videoUploadsEnabled, boolean mapsEnabled) { }

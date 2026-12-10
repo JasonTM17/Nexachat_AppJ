@@ -134,6 +134,22 @@ public final class ProfileFragment extends Fragment {
         binding.nameInput.addTextChangedListener(new SimpleTextWatcher(s -> viewModel.onNameInputChange(s)));
         binding.saveName.setOnClickListener(v -> viewModel.saveDisplayName());
         binding.cancelName.setOnClickListener(v -> viewModel.cancelEditName());
+        binding.editBio.setOnClickListener(v -> viewModel.startEditBio());
+        binding.myQrButton.setOnClickListener(v -> {
+            ProfileViewModel.UiState current = viewModel.getUiState().getValue();
+            UserDto me = current == null ? null : current.getUser();
+            if (me != null && isAdded() && !getChildFragmentManager().isStateSaved()
+                    && getChildFragmentManager().findFragmentByTag(
+                            com.nexachat.feature.contacts.QrFriendSheetFragment.TAG) == null) {
+                com.nexachat.feature.contacts.QrFriendSheetFragment
+                        .newInstance(me.getId(), me.getDisplayName(), false)
+                        .show(getChildFragmentManager(),
+                                com.nexachat.feature.contacts.QrFriendSheetFragment.TAG);
+            }
+        });
+        binding.saveBio.setOnClickListener(v -> viewModel.saveBio());
+        binding.cancelBio.setOnClickListener(v -> viewModel.cancelEditBio());
+        binding.bioInput.addTextChangedListener(new SimpleTextWatcher(s -> viewModel.onBioInputChange(s)));
         binding.changePassword.setTitle(getString(R.string.profile_change_password));
         binding.changePassword.setLeadingIcon(R.drawable.ic_lock);
         binding.changePassword.setOnClickListener(v -> {
@@ -454,6 +470,20 @@ public final class ProfileFragment extends Fragment {
         binding.editName.setVisibility(state.isEditingName() ? View.GONE : View.VISIBLE);
         if (!binding.nameInput.getText().toString().equals(state.getNameInput())) binding.nameInput.setText(state.getNameInput());
         binding.saveName.setEnabled(!state.isSaving() && !state.getNameInput().trim().isEmpty());
+        boolean editingBio = state.isEditingBio();
+        binding.bioLayout.setVisibility(editingBio ? View.VISIBLE : View.GONE);
+        binding.bioActions.setVisibility(editingBio ? View.VISIBLE : View.GONE);
+        binding.editBio.setVisibility(editingBio ? View.GONE : View.VISIBLE);
+        binding.myQrButton.setVisibility(user == null ? View.GONE : View.VISIBLE);
+        if (!binding.bioInput.getText().toString().equals(state.getBioInput())) binding.bioInput.setText(state.getBioInput());
+        String bio = user == null ? null : user.getBio();
+        binding.profileBio.setVisibility(!editingBio && bio != null ? View.VISIBLE : View.GONE);
+        if (bio != null) binding.profileBio.setText(bio);
+        if (!editingBio && bio == null && user != null) {
+            binding.editBio.setText(R.string.profile_bio_empty);
+        } else {
+            binding.editBio.setText(R.string.cd_edit_bio);
+        }
         ApiError error = state.getSaveError() != null ? state.getSaveError() : state.getPasswordError();
         binding.profileError.setVisibility(error == null ? View.GONE : View.VISIBLE);
         if (error != null) binding.profileError.setText(ApiErrorText.text(requireContext(), error));

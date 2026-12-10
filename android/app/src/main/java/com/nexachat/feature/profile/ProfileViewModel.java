@@ -142,6 +142,61 @@ public final class ProfileViewModel extends ViewModel {
         }
     }
 
+    public void startEditBio() {
+        UiState state = currentState();
+        UserDto user = state.getUser();
+        String bio = user == null || user.getBio() == null ? "" : user.getBio();
+        updateState(current -> current
+                .withEditingBio(true)
+                .withBioInput(bio)
+                .withSaveError(null));
+    }
+
+    public void onBioInputChange(String value) {
+        Objects.requireNonNull(value, "value");
+        updateState(state -> state
+                .withBioInput(value)
+                .withSaveError(null));
+    }
+
+    public void cancelEditBio() {
+        updateState(state -> state
+                .withEditingBio(false)
+                .withBioInput("")
+                .withSaveError(null));
+    }
+
+    /** A blank bio clears the text server-side; the display name is untouched. */
+    public void saveBio() {
+        UiState state = currentState();
+        if (state.isSaving()) {
+            return;
+        }
+        String bio = trimWhitespace(state.getBioInput());
+        long generation = currentSessionGeneration();
+        updateStateIfCurrent(generation,
+                current -> current.withSaving(true).withSaveError(null));
+        disposables.add(contactsRepository.updateBio(bio)
+                .subscribeOn(Schedulers.io())
+                .subscribe(
+                        result -> updateStateIfCurrent(generation, current ->
+                                result instanceof Result.Success<?> success
+                                        ? current.withSaving(false).withEditingBio(false)
+                                                .withUser(mergeSavedBio(current.getUser(),
+                                                        (UserDto) success.getValue()))
+                                        : current.withSaving(false).withSaveError(
+                                                ((Result.Failure<?>) result).getError())),
+                        error -> updateStateIfCurrent(generation, current -> current.withSaving(false)
+                                .withSaveError(new ApiError.Network(error.getMessage())))));
+    }
+
+    /** A late bio-save response must not revert a newer name or avatar. */
+    private static UserDto mergeSavedBio(@Nullable UserDto current, UserDto saved) {
+        return current == null ? saved
+                : saved.withDisplayName(current.getDisplayName())
+                        .withAvatarUrl(current.getAvatarUrl());
+    }
+
     public void startEditName() {
         UiState state = currentState();
         UserDto user = state.getUser();
@@ -560,6 +615,8 @@ public final class ProfileViewModel extends ViewModel {
         @Nullable private final ApiError error;
         private final boolean editingName;
         private final String nameInput;
+        private final boolean editingBio;
+        private final String bioInput;
         private final boolean saving;
         @Nullable private final ApiError saveError;
         private final boolean showPasswordDialog;
@@ -592,6 +649,8 @@ public final class ProfileViewModel extends ViewModel {
             error = builder.error;
             editingName = builder.editingName;
             nameInput = Objects.requireNonNull(builder.nameInput, "nameInput");
+            editingBio = builder.editingBio;
+            bioInput = Objects.requireNonNull(builder.bioInput, "bioInput");
             saving = builder.saving;
             saveError = builder.saveError;
             showPasswordDialog = builder.showPasswordDialog;
@@ -629,6 +688,9 @@ public final class ProfileViewModel extends ViewModel {
         public boolean isEditingName() { return editingName; }
         public boolean getEditingName() { return editingName; }
         public String getNameInput() { return nameInput; }
+        public boolean isEditingBio() { return editingBio; }
+        public boolean getEditingBio() { return editingBio; }
+        public String getBioInput() { return bioInput; }
         public boolean isSaving() { return saving; }
         public boolean getSaving() { return saving; }
         @Nullable public ApiError getSaveError() { return saveError; }
@@ -701,6 +763,14 @@ public final class ProfileViewModel extends ViewModel {
 
         public UiState withNameInput(String value) {
             return change(builder -> builder.nameInput = value);
+        }
+
+        public UiState withEditingBio(boolean value) {
+            return change(builder -> builder.editingBio = value);
+        }
+
+        public UiState withBioInput(String value) {
+            return change(builder -> builder.bioInput = value);
         }
 
         public UiState withSaving(boolean value) {
@@ -887,6 +957,8 @@ public final class ProfileViewModel extends ViewModel {
             @Nullable private ApiError error;
             private boolean editingName;
             private String nameInput = "";
+            private boolean editingBio;
+            private String bioInput = "";
             private boolean saving;
             @Nullable private ApiError saveError;
             private boolean showPasswordDialog;
@@ -917,6 +989,8 @@ public final class ProfileViewModel extends ViewModel {
                 error = source.error;
                 editingName = source.editingName;
                 nameInput = source.nameInput;
+                editingBio = source.editingBio;
+                bioInput = source.bioInput;
                 saving = source.saving;
                 saveError = source.saveError;
                 showPasswordDialog = source.showPasswordDialog;

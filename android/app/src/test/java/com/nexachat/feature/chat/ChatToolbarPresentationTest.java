@@ -45,7 +45,8 @@ public final class ChatToolbarPresentationTest {
     public void narrowWidthMovesDuplicateAskShortcutOutOfTheToolbar() {
         assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 320));
         assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 359));
-        assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 360));
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 399));
+        assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 400));
         assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 411));
         assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(true, 411));
     }

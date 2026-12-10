@@ -6,6 +6,8 @@ import java.util.Objects;
 /** Reflective Moshi bean. Absent JSON keeps the no-arg defaults. */
 public final class UpdateProfileRequest {
     @Nullable private final String displayName;
+    /** Profile text to set/clear; null = leave unchanged (server V57). */
+    @Nullable private String bio;
 
     public UpdateProfileRequest() {
         this(null);
@@ -17,6 +19,14 @@ public final class UpdateProfileRequest {
 
     @Nullable public String getDisplayName() {
         return displayName;
+    }
+
+    @Nullable public String getBio() {
+        return bio;
+    }
+
+    public void setBio(@Nullable String bio) {
+        this.bio = bio;
     }
 
     @Override

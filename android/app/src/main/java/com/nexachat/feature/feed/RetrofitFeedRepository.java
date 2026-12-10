@@ -89,6 +89,7 @@ public final class RetrofitFeedRepository implements FeedRepository {
                         dto.getUserId() == null ? authorId : dto.getUserId(),
                         dto.getDisplayName(),
                         dto.getAvatarUrl(),
+                        dto.getBio(),
                         dto.resolvedPostCount())));
     }
 

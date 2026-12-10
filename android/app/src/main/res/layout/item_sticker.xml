@@ -3,7 +3,7 @@
     android:id="@+id/stickerImage"
     android:layout_width="72dp"
     android:layout_height="72dp"
-    android:background="?attr/selectableItemBackgroundBorderless"
+    android:background="?attr/selectableItemBackground"
     android:contentDescription="@string/sticker_fallback"
     android:padding="6dp"
     android:scaleType="fitCenter" />

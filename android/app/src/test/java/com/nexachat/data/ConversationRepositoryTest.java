@@ -2904,6 +2904,18 @@ public final class ConversationRepositoryTest {
         }
 
         @Override
+        public Completable updateWallpaper(
+                String conversationId, String wallpaperKey, int wallpaperDim) {
+            return Completable.fromAction(() -> {
+                ConversationEntity row = rows.get(conversationId);
+                if (row != null) {
+                    rows.put(conversationId, row.withWallpaper(wallpaperKey, wallpaperDim));
+                }
+                publish();
+            });
+        }
+
+        @Override
         public Completable updateDisappearingSeconds(String conversationId, int seconds) {
             return Completable.fromAction(() -> {
                 ConversationEntity row = rows.get(conversationId);

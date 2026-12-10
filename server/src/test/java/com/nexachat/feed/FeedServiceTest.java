@@ -193,7 +193,7 @@ class FeedServiceTest {
         UUID authorId = UUID.randomUUID();
         when(store.findVisibleAuthorProfile(viewerId, authorId))
                 .thenReturn(Optional.of(new FeedStore.AuthorProfileRow(
-                        authorId, "Alice", "/api/v1/files/avatars/a.png", 4L)));
+                        authorId, "Alice", "/api/v1/files/avatars/a.png", "Hello", 4L)));
 
         AuthorProfileResponse profile = service.getAuthorProfile(viewerId, authorId);
         assertThat(profile.userId()).isEqualTo(authorId);

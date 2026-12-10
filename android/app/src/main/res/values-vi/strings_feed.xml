@@ -49,6 +49,10 @@
     <string name="feed_cancel">Huỷ</string>
     <string name="feed_message_author">Nhắn tin cho tác giả</string>
     <string name="feed_open_chat_error">Không mở được cuộc trò chuyện</string>
+    <string name="feed_author_add_friend">Thêm bạn</string>
+    <string name="feed_author_friends">Đã là bạn</string>
+    <string name="feed_author_add_contact_failed">Không thêm được bạn. Thử lại nhé.</string>
+    <string name="cd_peer_profile">Xem trang cá nhân</string>
     <string name="feed_author_filter_posts">Lọc bài viết theo tác giả</string>
     <string name="feed_author_voice_call">Gọi thoại</string>
     <string name="feed_author_video_call">Gọi video</string>

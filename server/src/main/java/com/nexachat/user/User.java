@@ -45,6 +45,13 @@ public class User {
     @Column(name = "display_name", nullable = false, length = 60)
     private String displayName;
 
+    /**
+     * Short public profile text (V57), shown on profiles and author sheets.
+     * {@code null} = unset; blank is normalized away by the service layer.
+     */
+    @Column(name = "bio", length = 280)
+    private String bio;
+
     @Column(name = "avatar_url")
     private String avatarUrl;
 
@@ -180,6 +187,14 @@ public class User {
 
     public String getDisplayName() {
         return displayName;
+    }
+
+    public String getBio() {
+        return bio;
+    }
+
+    public void changeBio(String bio) {
+        this.bio = bio == null || bio.isBlank() ? null : bio.trim();
     }
 
     public String getAvatarUrl() {

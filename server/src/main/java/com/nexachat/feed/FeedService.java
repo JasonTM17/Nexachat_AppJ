@@ -155,7 +155,7 @@ public class FeedService {
         FeedStore.AuthorProfileRow row = store.findVisibleAuthorProfile(viewerId, authorId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         return new AuthorProfileResponse(row.userId(), row.displayName(),
-                row.avatarUrl(), row.postCount());
+                row.avatarUrl(), row.bio(), row.postCount());
     }
 
     /** One visible post. */

@@ -150,6 +150,9 @@
     <string name="loading_status">Đang tải</string>
     <string name="cd_back">Quay lại</string>
     <string name="cd_edit_name">Sửa tên</string>
+    <string name="cd_edit_bio">Sửa giới thiệu</string>
+    <string name="profile_bio_hint">Giới thiệu</string>
+    <string name="profile_bio_empty">Thêm giới thiệu</string>
 
     <!-- Contacts errors -->
     <string name="error_already_contact">Đã có trong danh bạ</string>
@@ -923,4 +926,44 @@
     <string name="cd_clickable_list_of_members">Danh sách thành viên</string>
     <string name="cd_clickable_list_of_requests">Yêu cầu tham gia</string>
     <string name="cd_clickable_list_of_poll_options">Phương án bình chọn</string>
+    <!-- Chat wallpapers (R3) -->
+    <string name="wallpaper_aurora">Cực quang</string>
+    <string name="wallpaper_sunset">Hoàng hôn</string>
+    <string name="wallpaper_lavender">Oải hương</string>
+    <string name="wallpaper_mint">Bạc hà</string>
+    <string name="wallpaper_peach">Đào</string>
+    <string name="wallpaper_ocean">Đại dương</string>
+    <string name="wallpaper_midnight">Nửa đêm</string>
+    <string name="wallpaper_dune">Cồn cát</string>
+    <string name="wallpaper_section_title">Hình nền đoạn chat</string>
+    <string name="wallpaper_default">Mặc định</string>
+    <string name="wallpaper_custom_photo">Chọn ảnh</string>
+    <string name="wallpaper_dim_label">Làm tối nền</string>
+    <string name="wallpaper_reset">Đặt lại mặc định</string>
+    <string name="wallpaper_save_failed">Không thể cập nhật hình nền đoạn chat</string>
+    <string name="wallpaper_photo_failed">Không thể tải ảnh hình nền</string>
+    <string name="cd_chat_wallpaper_preview">Hình nền đoạn chat</string>
+    <string name="cd_wallpaper_dim_slider">Thanh trượt độ tối hình nền</string>
+    <!-- Unified inbox search & QR add friend (R4) -->
+    <string name="search_section_conversations">Cuộc trò chuyện</string>
+    <string name="search_section_people">Mọi người</string>
+    <string name="search_recent_conversations">Trò chuyện gần đây</string>
+    <string name="qr_my_code_title">Mã QR của tôi</string>
+    <string name="qr_my_code_subtitle">Để bạn bè quét mã này để kết bạn</string>
+    <string name="qr_scan_button">Quét mã QR</string>
+    <string name="qr_scan_title">Quét mã QR kết bạn</string>
+    <string name="qr_pick_from_gallery">Chọn ảnh QR từ thư viện</string>
+    <string name="qr_invalid_code">Mã QR này không phải hồ sơ NexaChat</string>
+    <string name="qr_self_error">Bạn không thể tự kết bạn với chính mình</string>
+    <string name="qr_scan_hint">Đưa camera vào mã QR NexaChat của bạn bè</string>
+    <string name="qr_camera_permission_required">Cần quyền camera để quét mã QR</string>
+    <string name="qr_adding_friend">Đang thêm bạn…</string>
+    <string name="qr_friend_added">Đã thêm %1$s vào danh bạ</string>
+    <string name="qr_already_friends">Đã có trong danh bạ</string>
+    <string name="qr_copy_link">Sao chép liên kết hồ sơ</string>
+    <string name="qr_share_link">Chia sẻ liên kết</string>
+    <string name="qr_link_copied">Đã sao chép liên kết hồ sơ</string>
+    <string name="qr_add_friend_failed">Không thể thêm người này lúc này</string>
+    <string name="cd_my_qr_image">Mã QR NexaChat của bạn</string>
+    <string name="cd_qr_viewfinder">Khung camera quét mã QR</string>
 </resources>

@@ -40,7 +40,9 @@ public record InboxEntry(
         boolean e2eeEnabled,
         int disappearingSeconds,
         int streakCount,
-        boolean streakAtRisk
+        boolean streakAtRisk,
+        String wallpaperKey,
+        int wallpaperDim
 ) {
 
     /** Pre-streak shape for callers that predate the chat streak fields. */
@@ -53,7 +55,7 @@ public record InboxEntry(
                       int disappearingSeconds) {
         this(id, type, title, avatarUrl, members, lastMessage, unreadCount, lastReadSeq,
                 peerPresence, muted, mutedUntil, archived, aiOptOut, pinned, pinnedAt, labels,
-                lastMessageEncrypted, e2eeEnabled, disappearingSeconds, 0, false);
+                lastMessageEncrypted, e2eeEnabled, disappearingSeconds, 0, false, null, 0);
     }
 
     /** Backward-compatible constructor for code that builds the pre-label inbox shape. */
@@ -64,7 +66,7 @@ public record InboxEntry(
                       boolean pinned, Instant pinnedAt) {
         this(id, type, title, avatarUrl, members, lastMessage, unreadCount, lastReadSeq,
                 peerPresence, muted, mutedUntil, archived, aiOptOut, pinned, pinnedAt, List.of(),
-                false, false, 0, 0, false);
+                false, false, 0, 0, false, null, 0);
     }
 
     /** Pre-disappearing shape for callers that predate the timer column. */
@@ -76,7 +78,7 @@ public record InboxEntry(
                       boolean lastMessageEncrypted, boolean e2eeEnabled) {
         this(id, type, title, avatarUrl, members, lastMessage, unreadCount, lastReadSeq,
                 peerPresence, muted, mutedUntil, archived, aiOptOut, pinned, pinnedAt, labels,
-                lastMessageEncrypted, e2eeEnabled, 0, 0, false);
+                lastMessageEncrypted, e2eeEnabled, 0, 0, false, null, 0);
     }
 
     /** Member as the client needs it for headers/avatars plus admin gating. */

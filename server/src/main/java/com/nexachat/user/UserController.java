@@ -19,6 +19,7 @@ import org.springframework.validation.annotation.Validated;
 import org.springframework.web.bind.annotation.DeleteMapping;
 import org.springframework.web.bind.annotation.GetMapping;
 import org.springframework.web.bind.annotation.PatchMapping;
+import org.springframework.web.bind.annotation.PathVariable;
 import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
@@ -60,7 +61,8 @@ public class UserController {
     @PatchMapping("/me")
     public UserResponse updateMe(@AuthenticationPrincipal JwtPrincipal principal,
                                  @Valid @RequestBody UpdateProfileRequest request) {
-        return UserResponse.from(userService.updateDisplayName(requireUserId(principal), request.displayName()));
+        return UserResponse.from(userService.updateProfile(
+                requireUserId(principal), request.displayName(), request.bio()));
     }
 
     @DeleteMapping("/me")
@@ -112,6 +114,13 @@ public class UserController {
     public void deleteEmail(@AuthenticationPrincipal JwtPrincipal principal,
                             @Valid @RequestBody(required = false) com.nexachat.user.dto.ConfirmPasswordRequest request) {
         emailRecoveryService.remove(requireUserId(principal), request == null ? null : request.password());
+    }
+
+    /** Public peer profile; phone disclosure follows the same contact rule as search. */
+    @GetMapping("/{userId}")
+    public UserResponse publicProfile(@AuthenticationPrincipal JwtPrincipal principal,
+                                      @PathVariable UUID userId) {
+        return userService.publicProfile(requireUserId(principal), userId);
     }
 
     /**

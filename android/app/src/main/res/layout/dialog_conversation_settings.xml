@@ -141,6 +141,96 @@
             app:tint="?attr/colorOnSurfaceVariant" />
     </LinearLayout>
 
+    <View
+        android:layout_width="match_parent"
+        android:layout_height="1dp"
+        android:layout_marginVertical="@dimen/space_sm"
+        android:background="?attr/colorOutlineVariant" />
+
+    <TextView
+        android:id="@+id/wallpaperSectionTitle"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/wallpaper_section_title"
+        android:textAppearance="?attr/textAppearanceTitleSmall"
+        android:textColor="?attr/colorOnSurface" />
+
+    <HorizontalScrollView
+        android:id="@+id/wallpaperPresetScroll"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_sm"
+        android:contentDescription="@string/cd_chat_wallpaper_preview"
+        android:scrollbars="none">
+
+        <LinearLayout
+            android:id="@+id/wallpaperPresetContainer"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:gravity="center_vertical"
+            android:orientation="horizontal" />
+    </HorizontalScrollView>
+
+    <TextView
+        android:id="@+id/wallpaperDimLabel"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_sm"
+        android:text="@string/wallpaper_dim_label"
+        android:textAppearance="?attr/textAppearanceBodyMedium"
+        android:textColor="?attr/colorOnSurfaceVariant" />
+
+    <com.google.android.material.slider.Slider
+        android:id="@+id/wallpaperDimSlider"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:contentDescription="@string/cd_wallpaper_dim_slider"
+        android:stepSize="10"
+        android:value="0"
+        android:valueFrom="0"
+        android:valueTo="80" />
+
+    <LinearLayout
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_xs"
+        android:orientation="horizontal">
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/wallpaperCustomPhotoButton"
+            style="@style/Widget.NexaChat.Button.Tonal"
+            android:layout_width="0dp"
+            android:layout_height="wrap_content"
+            android:layout_weight="1"
+            android:minHeight="@dimen/min_touch_target"
+            android:text="@string/wallpaper_custom_photo"
+            app:icon="@drawable/ic_palette" />
+
+        <com.google.android.material.button.MaterialButton
+            android:id="@+id/wallpaperResetButton"
+            style="@style/Widget.NexaChat.Button.Outlined"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_marginStart="@dimen/space_sm"
+            android:minHeight="@dimen/min_touch_target"
+            android:text="@string/wallpaper_reset" />
+    </LinearLayout>
+
+    <TextView
+        android:id="@+id/wallpaperStatus"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:layout_marginTop="@dimen/space_xs"
+        android:accessibilityLiveRegion="polite"
+        android:background="@drawable/bg_auth_inline_error"
+        android:drawableStart="@drawable/ic_error_outline"
+        android:drawableTint="?attr/colorError"
+        android:drawablePadding="@dimen/space_sm"
+        android:padding="@dimen/space_inset"
+        android:textAppearance="?attr/textAppearanceBodySmall"
+        android:textColor="?attr/colorOnErrorContainer"
+        android:visibility="gone" />
+
     <TextView
         android:id="@+id/translateStatus"
         android:layout_width="match_parent"

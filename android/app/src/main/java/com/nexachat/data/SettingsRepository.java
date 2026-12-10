@@ -2,6 +2,9 @@ package com.nexachat.data;
 
 import android.content.Context;
 import android.content.SharedPreferences;
+import android.graphics.Bitmap;
+import android.graphics.BitmapFactory;
+import android.net.Uri;
 import android.os.Handler;
 import android.os.Looper;
 import androidx.annotation.NonNull;
@@ -27,6 +30,12 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.Disposable;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
 import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.io.File;
+import java.io.FileOutputStream;
+import java.io.IOException;
+import java.io.InputStream;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import java.util.concurrent.Executor;
@@ -53,6 +62,10 @@ public final class SettingsRepository implements AutoCloseable {
     private static final String KEY_CHAT_COLOR = "chat_color";
     private static final String KEY_AMOLED_BLACK = "amoled_black";
     private static final String KEY_NOTIFICATION_PROMPT_AT = "notification_permission_prompted_at";
+    private static final String KEY_LOCAL_WALLPAPER_DIM_PREFIX = "wallpaper_photo_dim_";
+    private static final String LOCAL_WALLPAPER_DIR = "chat_wallpapers";
+    private static final int LOCAL_WALLPAPER_MAX_EDGE = 1600;
+    private static final int LOCAL_WALLPAPER_JPEG_QUALITY = 86;
     /**
      * Cooldown before the inbox re-prompts a user who denied
      * {@code POST_NOTIFICATIONS}: long enough to respect a denial, short enough
@@ -88,6 +101,10 @@ public final class SettingsRepository implements AutoCloseable {
             BehaviorProcessor.create();
     private final Flowable<String> translateTargetLang =
             mutableTranslateTargetLang.hide().distinctUntilChanged();
+    private final BehaviorProcessor<Long> mutableLocalWallpaperRevision =
+            BehaviorProcessor.createDefault(0L);
+    private final Flowable<Long> localWallpaperRevision =
+            mutableLocalWallpaperRevision.hide().distinctUntilChanged();
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     private long sessionGeneration;
     private long nextRefresh;
@@ -172,6 +189,7 @@ public final class SettingsRepository implements AutoCloseable {
         try {
             IMAGE_CACHE_EXECUTOR.execute(() -> {
                 VideoThumbnailLoader.clearCachedFrames(appContext);
+                clearAllLocalWallpapers();
                 try {
                     Glide.get(appContext).clearDiskCache();
                 } catch (RuntimeException ignored) {
@@ -235,6 +253,185 @@ public final class SettingsRepository implements AutoCloseable {
     public boolean shouldPromptNotificationPermission() {
         return prefs.getLong(KEY_NOTIFICATION_PROMPT_AT, 0L) + NOTIFICATION_PROMPT_COOLDOWN_MS
                 <= System.currentTimeMillis();
+    }
+
+    /** Device-local custom chat wallpaper file plus its 0..100 contrast dim. */
+    public record LocalConversationWallpaper(@NonNull File file, int dim) { }
+
+    /** Emits a monotonic revision whenever a device-local custom chat wallpaper changes. */
+    @NonNull
+    public Flowable<Long> getLocalWallpaperRevision() {
+        return localWallpaperRevision;
+    }
+
+    /** Returns the copied device-local wallpaper photo for a conversation, or null when unset. */
+    @Nullable
+    public LocalConversationWallpaper getLocalConversationWallpaper(@NonNull String conversationId) {
+        if (conversationId.isBlank()) {
+            return null;
+        }
+        File file = localWallpaperFile(conversationId);
+        if (!file.isFile() || file.length() == 0L) {
+            return null;
+        }
+        int dim = Math.max(0, Math.min(100,
+                prefs.getInt(KEY_LOCAL_WALLPAPER_DIM_PREFIX + safeWallpaperKey(conversationId), 20)));
+        return new LocalConversationWallpaper(file, dim);
+    }
+
+    /** Downsamples and stores a picked gallery photo locally for one conversation. */
+    @NonNull
+    public Single<Result<Unit>> saveLocalConversationWallpaper(
+            @NonNull String conversationId, @NonNull Uri sourceUri, int dim) {
+        return Single.fromCallable(() -> {
+            File target = localWallpaperFile(conversationId);
+            File parent = target.getParentFile();
+            if (parent != null && !parent.exists() && !parent.mkdirs()) {
+                return Result.<Unit>failure(new ApiError.Unknown("STORAGE_ERROR"));
+            }
+            Bitmap decoded = decodeScaledBitmap(sourceUri);
+            if (decoded == null) {
+                return Result.<Unit>failure(new ApiError.Unknown("IMAGE_DECODE_FAILED"));
+            }
+            File temp = new File(parent, target.getName() + ".tmp");
+            try (FileOutputStream out = new FileOutputStream(temp)) {
+                if (!decoded.compress(Bitmap.CompressFormat.JPEG, LOCAL_WALLPAPER_JPEG_QUALITY, out)) {
+                    temp.delete();
+                    return Result.<Unit>failure(new ApiError.Unknown("IMAGE_ENCODE_FAILED"));
+                }
+            } finally {
+                decoded.recycle();
+            }
+            if (!temp.renameTo(target)) {
+                temp.delete();
+                return Result.<Unit>failure(new ApiError.Unknown("STORAGE_ERROR"));
+            }
+            int clamped = Math.max(0, Math.min(100, dim));
+            prefs.edit().putInt(
+                    KEY_LOCAL_WALLPAPER_DIM_PREFIX + safeWallpaperKey(conversationId), clamped).apply();
+            bumpLocalWallpaperRevision();
+            return new Result.Success<>(Unit.INSTANCE);
+        }).onErrorReturn(error -> Result.failure(new ApiError.Unknown("STORAGE_ERROR")))
+                .subscribeOn(Schedulers.io());
+    }
+
+    /** Updates the dim overlay on an active device-local photo wallpaper. */
+    public void setLocalConversationWallpaperDim(@NonNull String conversationId, int dim) {
+        if (conversationId.isBlank()) {
+            return;
+        }
+        int clamped = Math.max(0, Math.min(100, dim));
+        prefs.edit().putInt(
+                KEY_LOCAL_WALLPAPER_DIM_PREFIX + safeWallpaperKey(conversationId), clamped).apply();
+        bumpLocalWallpaperRevision();
+    }
+
+    /** Deletes any device-local custom wallpaper photo for a conversation. */
+    public void clearLocalConversationWallpaper(@NonNull String conversationId) {
+        if (conversationId.isBlank()) {
+            return;
+        }
+        File target = localWallpaperFile(conversationId);
+        boolean removed = target.isFile() && target.delete();
+        String prefKey = KEY_LOCAL_WALLPAPER_DIM_PREFIX + safeWallpaperKey(conversationId);
+        boolean hadPref = prefs.contains(prefKey);
+        if (hadPref) {
+            prefs.edit().remove(prefKey).apply();
+        }
+        if (removed || hadPref) {
+            bumpLocalWallpaperRevision();
+        }
+    }
+
+    private void clearAllLocalWallpapers() {
+        File dir = new File(appContext.getFilesDir(), LOCAL_WALLPAPER_DIR);
+        if (dir.isDirectory()) {
+            File[] files = dir.listFiles();
+            if (files != null) {
+                for (File f : files) {
+                    f.delete();
+                }
+            }
+        }
+        SharedPreferences.Editor editor = prefs.edit();
+        for (String key : prefs.getAll().keySet()) {
+            if (key.startsWith(KEY_LOCAL_WALLPAPER_DIM_PREFIX)) {
+                editor.remove(key);
+            }
+        }
+        editor.apply();
+        bumpLocalWallpaperRevision();
+    }
+
+    private void bumpLocalWallpaperRevision() {
+        Long prev = mutableLocalWallpaperRevision.getValue();
+        mutableLocalWallpaperRevision.onNext((prev == null ? 0L : prev) + 1L);
+    }
+
+    private File localWallpaperFile(@NonNull String conversationId) {
+        File dir = new File(appContext.getFilesDir(), LOCAL_WALLPAPER_DIR);
+        return new File(dir, safeWallpaperKey(conversationId) + ".jpg");
+    }
+
+    private static String safeWallpaperKey(@NonNull String conversationId) {
+        try {
+            MessageDigest md = MessageDigest.getInstance("SHA-256");
+            byte[] digest = md.digest(conversationId.getBytes(StandardCharsets.UTF_8));
+            StringBuilder sb = new StringBuilder(digest.length * 2);
+            for (byte b : digest) {
+                sb.append(Character.forDigit((b >>> 4) & 0xF, 16));
+                sb.append(Character.forDigit(b & 0xF, 16));
+            }
+            return sb.toString();
+        } catch (Exception ignored) {
+            return Integer.toHexString(conversationId.hashCode());
+        }
+    }
+
+    @Nullable
+    private Bitmap decodeScaledBitmap(@NonNull Uri uri) throws IOException {
+        BitmapFactory.Options bounds = new BitmapFactory.Options();
+        bounds.inJustDecodeBounds = true;
+        try (InputStream probe = appContext.getContentResolver().openInputStream(uri)) {
+            if (probe == null) {
+                return null;
+            }
+            BitmapFactory.decodeStream(probe, null, bounds);
+        }
+        if (bounds.outWidth <= 0 || bounds.outHeight <= 0) {
+            return null;
+        }
+        int sample = 1;
+        int maxEdge = Math.max(bounds.outWidth, bounds.outHeight);
+        while ((maxEdge / sample) > LOCAL_WALLPAPER_MAX_EDGE * 2) {
+            sample *= 2;
+        }
+        BitmapFactory.Options decode = new BitmapFactory.Options();
+        decode.inSampleSize = sample;
+        Bitmap raw;
+        try (InputStream stream = appContext.getContentResolver().openInputStream(uri)) {
+            if (stream == null) {
+                return null;
+            }
+            raw = BitmapFactory.decodeStream(stream, null, decode);
+        }
+        if (raw == null) {
+            return null;
+        }
+        int width = raw.getWidth();
+        int height = raw.getHeight();
+        int longest = Math.max(width, height);
+        if (longest <= LOCAL_WALLPAPER_MAX_EDGE) {
+            return raw;
+        }
+        float ratio = (float) LOCAL_WALLPAPER_MAX_EDGE / (float) longest;
+        int targetW = Math.max(1, Math.round(width * ratio));
+        int targetH = Math.max(1, Math.round(height * ratio));
+        Bitmap scaled = Bitmap.createScaledBitmap(raw, targetW, targetH, true);
+        if (scaled != raw) {
+            raw.recycle();
+        }
+        return scaled;
     }
 
     /** Records a prompt so the cooldown clock starts even when the user denies. */

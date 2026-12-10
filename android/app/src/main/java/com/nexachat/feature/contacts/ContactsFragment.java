@@ -121,6 +121,15 @@ public final class ContactsFragment extends Fragment {
         binding.addContactEntry.setTitle(getString(R.string.add_contact_title));
         binding.addContactEntry.setLeadingIcon(R.drawable.ic_person_add);
         binding.addContactEntry.setOnClickListener(v -> showAddByPhoneDialog());
+        binding.scanQrEntry.setTitle(getString(R.string.qr_scan_button));
+        binding.scanQrEntry.setLeadingIcon(R.drawable.ic_qr_code);
+        binding.scanQrEntry.setOnClickListener(v -> {
+            if (getChildFragmentManager().findFragmentByTag(QrFriendSheetFragment.TAG) == null
+                    && isAdded() && !getChildFragmentManager().isStateSaved()) {
+                QrFriendSheetFragment.newInstance(null, null, true)
+                        .show(getChildFragmentManager(), QrFriendSheetFragment.TAG);
+            }
+        });
         binding.createGroupEntry.setTitle(getString(R.string.group_create_title));
         binding.createGroupEntry.setLeadingIcon(R.drawable.ic_people);
         binding.createGroupEntry.setOnClickListener(

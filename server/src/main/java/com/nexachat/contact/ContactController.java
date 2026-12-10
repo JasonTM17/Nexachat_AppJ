@@ -47,15 +47,30 @@ public class ContactController {
                                @Valid @RequestBody AddContactRequest request) {
         boolean hasPhone = request.phone() != null && !request.phone().isBlank();
         boolean hasEmail = request.email() != null && !request.email().isBlank();
-        if (hasPhone == hasEmail) {
+        boolean hasUserId = request.userId() != null && !request.userId().isBlank();
+        int provided = (hasPhone ? 1 : 0) + (hasEmail ? 1 : 0) + (hasUserId ? 1 : 0);
+        if (provided != 1) {
             throw ApiException.of(
-                    ApiErrorCode.VALIDATION_FAILED, "Provide exactly one of 'phone' or 'email'");
+                    ApiErrorCode.VALIDATION_FAILED,
+                    "Provide exactly one of 'phone', 'email', or 'userId'");
         }
         UUID ownerId = requireUserId(principal);
         if (hasPhone) {
             return contactService.addByPhone(ownerId, request.phone());
         }
-        return contactService.addByEmail(ownerId, request.email());
+        if (hasEmail) {
+            return contactService.addByEmail(ownerId, request.email());
+        }
+        return contactService.addByUserId(ownerId, parseUserId(request.userId()));
+    }
+
+    /** A malformed {@code userId} must fail validation, not surface a 500. */
+    private static UUID parseUserId(String raw) {
+        try {
+            return UUID.fromString(raw.strip());
+        } catch (IllegalArgumentException ex) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "'userId' is not a valid id");
+        }
     }
 
     @PatchMapping("/{userId}")

@@ -52,6 +52,10 @@ public interface UserApi {
             @Nullable @Query("q") String q,
             @Nullable @Query("email") String email);
 
+    /** Public peer profile used by direct-chat/QR sheets; phone is server-redacted for non-contacts. */
+    @GET("api/v1/users/{userId}")
+    Call<UserDto> getUserById(@Path("userId") String userId);
+
     @GET("api/v1/users/me")
     Call<UserDto> getMe();
 

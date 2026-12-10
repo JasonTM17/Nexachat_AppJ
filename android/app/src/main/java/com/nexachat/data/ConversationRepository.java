@@ -8,6 +8,7 @@ import androidx.annotation.VisibleForTesting;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.crypto.E2eeSession;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.common.Unit;
 import com.nexachat.core.database.AppDatabase;
 import com.nexachat.core.database.ConversationDao;
 import com.nexachat.core.database.ConversationEntity;
@@ -31,6 +32,7 @@ import com.nexachat.core.network.dto.ReadRequest;
 import com.nexachat.core.network.dto.SyncRequest;
 import com.nexachat.core.network.dto.SyncResponse;
 import com.nexachat.core.network.dto.UpdateConversationRequest;
+import com.nexachat.core.network.dto.WallpaperRequest;
 import com.nexachat.core.network.stomp.ChatEvent;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.storage.TokenStore;
@@ -707,6 +709,48 @@ public final class ConversationRepository implements AutoCloseable {
                     boolean value = resolved == null ? optOut : resolved;
                     return conversationDao.updateAiOptOut(conversationId, value)
                             .andThen(Single.fromCallable(() -> new Result.Success<>(value)));
+                })
+                .subscribeOn(Schedulers.io()));
+    }
+
+    /**
+     * Sets or resets the caller's per-conversation wallpaper preset &amp; scrim strength (V57, R3).
+     * A null or blank key resets the synced preset on the server and in Room.
+     */
+    @NonNull
+    public Single<Result<Unit>> setWallpaper(
+            @NonNull String conversationId,
+            @Nullable String wallpaperKey,
+            int wallpaperDim) {
+        String normalizedKey = wallpaperKey == null || wallpaperKey.isBlank()
+                ? null
+                : wallpaperKey.trim();
+        if (normalizedKey == null) {
+            return clearWallpaper(conversationId);
+        }
+        int clampedDim = Math.max(0, Math.min(100, wallpaperDim));
+        return operationTracker.track(call(settingsApi.setWallpaper(
+                        conversationId, new WallpaperRequest(normalizedKey, clampedDim)))
+                .flatMap(result -> {
+                    if (result instanceof Result.Failure<?>) {
+                        return Single.<Result<Unit>>just(Result.cast(result));
+                    }
+                    return conversationDao.updateWallpaper(conversationId, normalizedKey, clampedDim)
+                            .andThen(Single.fromCallable(() -> new Result.Success<>(Unit.INSTANCE)));
+                })
+                .subscribeOn(Schedulers.io()));
+    }
+
+    /** Resets the caller's per-conversation synced wallpaper to the default theme. */
+    @NonNull
+    public Single<Result<Unit>> clearWallpaper(@NonNull String conversationId) {
+        return operationTracker.track(call(settingsApi.clearWallpaper(conversationId))
+                .flatMap(result -> {
+                    if (result instanceof Result.Failure<?>) {
+                        return Single.<Result<Unit>>just(Result.cast(result));
+                    }
+                    return conversationDao.updateWallpaper(conversationId, null, 0)
+                            .andThen(Single.fromCallable(() -> new Result.Success<>(Unit.INSTANCE)));
                 })
                 .subscribeOn(Schedulers.io()));
     }
@@ -1964,7 +2008,9 @@ public final class ConversationRepository implements AutoCloseable {
                             : row.getLastMessageType(),
                     row.getDisappearingSeconds(),
                     row.getStreakCount(),
-                    row.isStreakAtRisk()));
+                    row.isStreakAtRisk(),
+                    row.getWallpaperKey(),
+                    row.getWallpaperDim()));
         }
         return merged;
     }
@@ -2033,7 +2079,9 @@ public final class ConversationRepository implements AutoCloseable {
                 dto.getDisappearingSeconds() == null ? 0
                         : Math.max(0, dto.getDisappearingSeconds()),
                 dto.resolvedStreakCount(),
-                dto.resolvedStreakAtRisk());
+                dto.resolvedStreakAtRisk(),
+                dto.getWallpaperKey(),
+                dto.resolvedWallpaperDim());
     }
 
     private ConversationEntity toEntity(ConversationDto dto, String fallbackTitle) {
@@ -2114,7 +2162,9 @@ public final class ConversationRepository implements AutoCloseable {
                 row.getLastMessageType(),
                 row.getDisappearingSeconds(),
                 row.getStreakCount(),
-                row.isStreakAtRisk());
+                row.isStreakAtRisk(),
+                row.getWallpaperKey(),
+                row.getWallpaperDim());
     }
 
     private ConversationEntity withTitle(ConversationEntity row, String title) {

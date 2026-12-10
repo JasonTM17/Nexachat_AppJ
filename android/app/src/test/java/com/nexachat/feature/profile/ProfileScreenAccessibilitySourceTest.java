@@ -96,7 +96,8 @@ public final class ProfileScreenAccessibilitySourceTest {
         for (String prefix : new String[] {"", "android/app/", "app/"}) {
             Path path = Path.of(prefix + relative);
             if (Files.isRegularFile(path)) {
-                return new String(Files.readAllBytes(path), StandardCharsets.UTF_8);
+                return new String(Files.readAllBytes(path), StandardCharsets.UTF_8)
+                        .replace("\r\n", "\n");
             }
         }
         throw new AssertionError("Could not locate " + relative);

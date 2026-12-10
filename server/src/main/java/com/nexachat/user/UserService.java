@@ -129,9 +129,17 @@ public class UserService {
     /**
      * PATCH /users/me semantics: {@code null} displayName = no change;
      * a provided value is trimmed and must be non-blank (and ≤60 via DTO validation).
+     * {@code bio} follows the same no-change-on-null rule, but a present blank
+     * clears it: an empty bio is simply unset (V57).
      */
     @Transactional
     public User updateDisplayName(UUID userId, String displayName) {
+        return updateProfile(userId, displayName, null);
+    }
+
+    /** Profile PATCH handling both displayName and bio; null fields mean "no change". */
+    @Transactional
+    public User updateProfile(UUID userId, String displayName, String bio) {
         User user = ActiveUserSupport.requireActiveForUpdate(userRepository, userId);
         if (displayName != null) {
             String trimmed = displayName.trim();
@@ -139,6 +147,11 @@ public class UserService {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "displayName must not be blank");
             }
             user.changeDisplayName(trimmed);
+        }
+        if (bio != null) {
+            user.changeBio(bio);
+        }
+        if (displayName != null || bio != null) {
             userRepository.save(user);
         }
         return user;
@@ -226,6 +239,20 @@ public class UserService {
                 .toList();
     }
 
+    /**
+     * GET /users/{userId}: public peer profile used by direct-chat headers,
+     * author sheets, and QR-add confirmation. The phone number follows the
+     * search disclosure rule: contacts may see it, non-contacts may not.
+     */
+    @Transactional(readOnly = true)
+    public UserResponse publicProfile(UUID callerId, UUID targetId) {
+        User target = getById(targetId);
+        boolean contact = contactRepository
+                .findContactUserIdsAmong(callerId, List.of(targetId))
+                .contains(targetId);
+        return scrubAvatar(UserResponse.forSearchResult(target, contact), callerId, targetId);
+    }
+
     /** V38: a block edge hides the avatar in both directions; everything else stays visible. */
     private UserResponse scrubAvatar(UserResponse response, UUID viewerId, UUID targetId) {
         if (blockRepository != null
@@ -237,7 +264,7 @@ public class UserService {
 
     private static UserResponse withoutAvatar(UserResponse response) {
         return new UserResponse(response.id(), response.phone(), response.displayName(),
-                null, response.deleted(), response.passwordSet());
+                response.bio(), null, response.deleted(), response.passwordSet());
     }
 
     /** Escape LIKE metacharacters so user input stays a literal prefix. */

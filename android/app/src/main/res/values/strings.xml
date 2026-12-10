@@ -150,6 +150,9 @@
     <string name="loading_status">Loading</string>
     <string name="cd_back">Back</string>
     <string name="cd_edit_name">Edit name</string>
+    <string name="cd_edit_bio">Edit bio</string>
+    <string name="profile_bio_hint">Bio</string>
+    <string name="profile_bio_empty">Add a bio</string>
 
     <!-- Contacts errors -->
     <string name="error_already_contact">Already in your contacts</string>
@@ -931,4 +934,44 @@
     <string name="cd_clickable_list_of_members">Members</string>
     <string name="cd_clickable_list_of_requests">Join requests</string>
     <string name="cd_clickable_list_of_poll_options">Poll options</string>
+    <!-- Chat wallpapers (R3) -->
+    <string name="wallpaper_aurora">Aurora</string>
+    <string name="wallpaper_sunset">Sunset</string>
+    <string name="wallpaper_lavender">Lavender</string>
+    <string name="wallpaper_mint">Mint</string>
+    <string name="wallpaper_peach">Peach</string>
+    <string name="wallpaper_ocean">Ocean</string>
+    <string name="wallpaper_midnight">Midnight</string>
+    <string name="wallpaper_dune">Dune</string>
+    <string name="wallpaper_section_title">Chat wallpaper</string>
+    <string name="wallpaper_default">Default</string>
+    <string name="wallpaper_custom_photo">Custom photo</string>
+    <string name="wallpaper_dim_label">Dim background</string>
+    <string name="wallpaper_reset">Reset to default</string>
+    <string name="wallpaper_save_failed">Couldn\'t update chat wallpaper</string>
+    <string name="wallpaper_photo_failed">Couldn\'t load wallpaper photo</string>
+    <string name="cd_chat_wallpaper_preview">Chat wallpaper</string>
+    <string name="cd_wallpaper_dim_slider">Wallpaper dim slider</string>
+    <!-- Unified inbox search & QR add friend (R4) -->
+    <string name="search_section_conversations">Conversations</string>
+    <string name="search_section_people">People</string>
+    <string name="search_recent_conversations">Recent conversations</string>
+    <string name="qr_my_code_title">My QR code</string>
+    <string name="qr_my_code_subtitle">Let friends scan this to add you</string>
+    <string name="qr_scan_button">Scan QR code</string>
+    <string name="qr_scan_title">Scan friend QR</string>
+    <string name="qr_pick_from_gallery">Choose QR from gallery</string>
+    <string name="qr_invalid_code">That QR code isn\'t a NexaChat profile</string>
+    <string name="qr_self_error">You can\'t add yourself as a friend</string>
+    <string name="qr_scan_hint">Point the camera at a friend\'s NexaChat QR code</string>
+    <string name="qr_camera_permission_required">Camera permission is needed to scan QR codes</string>
+    <string name="qr_adding_friend">Adding friend…</string>
+    <string name="qr_friend_added">Added %1$s to contacts</string>
+    <string name="qr_already_friends">Already in your contacts</string>
+    <string name="qr_copy_link">Copy profile link</string>
+    <string name="qr_share_link">Share link</string>
+    <string name="qr_link_copied">Profile link copied</string>
+    <string name="qr_add_friend_failed">Couldn\'t add this person right now</string>
+    <string name="cd_my_qr_image">Your NexaChat QR code</string>
+    <string name="cd_qr_viewfinder">QR camera viewfinder</string>
 </resources>

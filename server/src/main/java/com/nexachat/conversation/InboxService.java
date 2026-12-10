@@ -266,7 +266,9 @@ public class InboxService {
                             lastEncrypted, row.e2eeEnabled(),
                             row.disappearingSeconds() == null ? 0 : row.disappearingSeconds(),
                             streaks.containsKey(row.id()) ? streaks.get(row.id()).count() : 0,
-                            streaks.containsKey(row.id()) && streaks.get(row.id()).atRisk());
+                            streaks.containsKey(row.id()) && streaks.get(row.id()).atRisk(),
+                            row.wallpaperKey(),
+                            row.wallpaperDim());
                 })
                 .toList();
     }

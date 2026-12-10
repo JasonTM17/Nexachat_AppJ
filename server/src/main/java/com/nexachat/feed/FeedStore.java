@@ -44,7 +44,7 @@ class FeedStore {
     }
 
     /** One author profile visible to the caller. */
-    record AuthorProfileRow(UUID userId, String displayName, String avatarUrl, long postCount) {
+    record AuthorProfileRow(UUID userId, String displayName, String avatarUrl, String bio, long postCount) {
     }
 
     /** One uploaded feed image. */
@@ -236,7 +236,7 @@ class FeedStore {
 
     Optional<AuthorProfileRow> findVisibleAuthorProfile(UUID viewerId, UUID authorId) {
         return Optional.ofNullable(named.query("""
-                        SELECT u.id, u.display_name, u.avatar_url,
+                        SELECT u.id, u.display_name, u.avatar_url, u.bio,
                                (SELECT count(*) FROM public_posts p
                                 WHERE p.author_id = u.id
                                   AND p.deleted_at IS NULL
@@ -257,6 +257,7 @@ class FeedStore {
                         rs.getObject("id", UUID.class),
                         rs.getString("display_name"),
                         rs.getString("avatar_url"),
+                        rs.getString("bio"),
                         rs.getLong("post_count")))));
     }
 

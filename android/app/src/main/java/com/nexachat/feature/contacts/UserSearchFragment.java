@@ -17,19 +17,23 @@ import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.data.Contact;
+import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.FragmentUserSearchBinding;
+import com.nexachat.feature.contacts.adapter.ConversationSearchAdapter;
 import com.nexachat.feature.contacts.adapter.UserSearchAdapter;
 import dagger.hilt.android.AndroidEntryPoint;
 import java.util.ArrayList;
 import java.util.List;
 
-/** User discovery by phone or name prefix. */
+/** Unified search across existing conversations/groups, contacts, and global user discovery (R4). */
 @AndroidEntryPoint
 public final class UserSearchFragment extends Fragment {
 
     private FragmentUserSearchBinding binding;
     private ContactsViewModel viewModel;
     private UserSearchAdapter adapter;
+    private ConversationSearchAdapter conversationAdapter;
+    private List<ConversationSummary> currentConversationMatches = List.of();
     private boolean rendering;
     @Nullable private ContactDetailBinder detailBinder;
 
@@ -48,6 +52,14 @@ public final class UserSearchFragment extends Fragment {
         viewModel = new ViewModelProvider(this).get(ContactsViewModel.class);
         detailBinder = new ContactDetailBinder(this, viewModel);
         binding.toolbar.setTitle(R.string.search_title);
+        conversationAdapter = new ConversationSearchAdapter(conversation -> {
+            Bundle args = new Bundle();
+            args.putString("conversationId", conversation.getId());
+            com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                    this, R.id.searchFragment, R.id.chatFragment, args);
+        });
+        binding.conversationResultsList.setLayoutManager(new LinearLayoutManager(requireContext()));
+        binding.conversationResultsList.setAdapter(conversationAdapter);
         adapter = new UserSearchAdapter(userId -> {
             ContactsViewModel.UiState ui = viewModel.getUiState().getValue();
             for (UserDto user : ui.getSearchResults()) {
@@ -65,7 +77,20 @@ public final class UserSearchFragment extends Fragment {
         });
         binding.resultsList.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.resultsList.setAdapter(adapter);
+        com.nexachat.core.ui.components.A11yContainerRules.suppressFocusTarget(
+                binding.searchResultsScroll);
+        com.nexachat.core.ui.components.A11yContainerRules.suppressFocusTarget(
+                binding.conversationResultsList);
+        com.nexachat.core.ui.components.A11yContainerRules.suppressFocusTarget(
+                binding.resultsList);
         binding.toolbar.setNavigationOnClickListener(v -> NavHostFragment.findNavController(this).navigateUp());
+        binding.scanQrButton.setOnClickListener(v -> {
+            if (getChildFragmentManager().findFragmentByTag(QrFriendSheetFragment.TAG) == null
+                    && isAdded() && !getChildFragmentManager().isStateSaved()) {
+                QrFriendSheetFragment.newInstance(null, null, true)
+                        .show(getChildFragmentManager(), QrFriendSheetFragment.TAG);
+            }
+        });
         binding.errorState.setOnRetry(viewModel::search);
         binding.emptyState.setTitle(getString(R.string.search_title));
         binding.emptyState.setMessage(getString(R.string.search_press_to_find));
@@ -93,6 +118,15 @@ public final class UserSearchFragment extends Fragment {
         rendering = true;
         binding.searchInput.setText(viewModel.getUiState().getValue().getQuery());
         rendering = false;
+        viewModel.getMatchedConversations()
+                .observe(getViewLifecycleOwner(), conversations -> {
+                    currentConversationMatches = conversations == null ? List.of() : conversations;
+                    conversationAdapter.submitList(currentConversationMatches);
+                    ContactsViewModel.UiState current = viewModel.getUiState().getValue();
+                    if (current != null) {
+                        render(current);
+                    }
+                });
         viewModel.getUiState()
                 .observe(getViewLifecycleOwner(), this::render);
         viewModel.getEvents()
@@ -104,6 +138,15 @@ public final class UserSearchFragment extends Fragment {
                                 this, R.id.searchFragment, R.id.chatFragment, args);
                     }
                 });
+        String qrUserId = getArguments() == null ? null : getArguments().getString("qrUserId");
+        if (qrUserId != null && !qrUserId.isBlank()) {
+            getArguments().remove("qrUserId");
+            if (getChildFragmentManager().findFragmentByTag(QrFriendSheetFragment.TAG) == null
+                    && !getChildFragmentManager().isStateSaved()) {
+                QrFriendSheetFragment.forScannedUser(qrUserId)
+                        .show(getChildFragmentManager(), QrFriendSheetFragment.TAG);
+            }
+        }
     }
 
     private void render(@NonNull ContactsViewModel.UiState state) {
@@ -146,10 +189,21 @@ public final class UserSearchFragment extends Fragment {
         boolean showLoading = state.isLoading();
         ApiError error = state.getError();
         boolean showError = !showLoading && error != null;
-        boolean showEmpty = !showLoading && !showError && users.isEmpty();
+        boolean hasConversations = !currentConversationMatches.isEmpty();
+        boolean hasPeople = !users.isEmpty();
+        boolean showEmpty = !showLoading && !showError && !hasConversations && !hasPeople;
         boolean showList = !showLoading && !showError && !users.isEmpty();
+        boolean showConversations = !showLoading && !showError && hasConversations;
 
-        binding.sectionHeader.setVisibility(showList && showingSavedContacts ? View.VISIBLE : View.GONE);
+        binding.conversationsSectionHeader.setVisibility(showConversations ? View.VISIBLE : View.GONE);
+        binding.conversationsSectionHeader.setText(query.isBlank()
+                ? R.string.search_recent_conversations
+                : R.string.search_section_conversations);
+        binding.conversationResultsList.setVisibility(showConversations ? View.VISIBLE : View.GONE);
+        binding.sectionHeader.setVisibility(showList ? View.VISIBLE : View.GONE);
+        binding.sectionHeader.setText(showingSavedContacts
+                ? R.string.contacts_title
+                : R.string.search_section_people);
         binding.loadingState.setVisibility(showLoading ? View.VISIBLE : View.GONE);
         binding.resultsList.setVisibility(showList ? View.VISIBLE : View.GONE);
         binding.emptyState.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
@@ -179,8 +233,10 @@ public final class UserSearchFragment extends Fragment {
             detailBinder = null;
         }
         if (binding != null) {
+            binding.conversationResultsList.setAdapter(null);
             binding.resultsList.setAdapter(null);
         }
+        conversationAdapter = null;
         adapter = null;
         super.onDestroyView();
         binding = null;

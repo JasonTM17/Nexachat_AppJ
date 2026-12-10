@@ -7,6 +7,7 @@ public record AuthorProfileResponse(
         UUID userId,
         String displayName,
         String avatarUrl,
+        String bio,
         long postCount
 ) {
 }

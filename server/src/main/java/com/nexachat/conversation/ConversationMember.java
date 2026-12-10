@@ -94,6 +94,18 @@ public class ConversationMember implements Persistable<ConversationMemberId> {
     @Column(name = "pinned_at")
     private Instant pinnedAt;
 
+    /**
+     * Per-member chat wallpaper (V57, R3): a synced preset catalog key, or
+     * {@code null} for the default theme. A local gallery photo is
+     * device-local by design and never travels through this column.
+     */
+    @Column(name = "wallpaper_key", length = 128)
+    private String wallpaperKey;
+
+    /** 0..100 scrim strength over the wallpaper for bubble legibility. */
+    @Column(name = "wallpaper_dim", nullable = false)
+    private int wallpaperDim;
+
     /** {@code true} until the row exists in the DB — drives persist-vs-merge. */
     @Transient
     private boolean isNew = true;
@@ -182,6 +194,25 @@ public class ConversationMember implements Persistable<ConversationMemberId> {
     /** Start of the current pin; {@code null} when the row is not pinned. */
     public Instant getPinnedAt() {
         return pinnedAt;
+    }
+
+    /** Synced wallpaper preset key; {@code null} for the default theme. */
+    public String getWallpaperKey() {
+        return wallpaperKey;
+    }
+
+    public int getWallpaperDim() {
+        return wallpaperDim;
+    }
+
+    /**
+     * Sets this member's own wallpaper. {@code key} {@code null} resets to the
+     * default theme (dim returns to 0 with it); {@code dim} is validated by
+     * the service to 0..100 before reaching here.
+     */
+    public void setWallpaper(String key, int dim) {
+        this.wallpaperKey = key == null || key.isBlank() ? null : key.trim();
+        this.wallpaperDim = this.wallpaperKey == null ? 0 : dim;
     }
 
     /**

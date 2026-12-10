@@ -188,6 +188,11 @@ public interface ConversationDao {
     @Query("UPDATE conversations SET aiOptOut = :aiOptOut WHERE id = :conversationId")
     Completable updateAiOptOut(String conversationId, boolean aiOptOut);
 
+    /** Caller-scoped per-conversation wallpaper preset & scrim strength (V57, R3). */
+    @Query("UPDATE conversations SET wallpaperKey = :wallpaperKey, wallpaperDim = :wallpaperDim "
+            + "WHERE id = :conversationId")
+    Completable updateWallpaper(String conversationId, @Nullable String wallpaperKey, int wallpaperDim);
+
     @Query("DELETE FROM conversations")
     Completable clear();
 

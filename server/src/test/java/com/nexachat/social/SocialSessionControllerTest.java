@@ -44,7 +44,7 @@ class SocialSessionControllerTest {
     private static AuthResponse sampleAuth(String accessToken, String refreshToken, Boolean newAccount) {
         return new AuthResponse(
                 new UserResponse(UUID.fromString("11111111-1111-1111-1111-111111111111"),
-                        null, "Minh Anh", null, false, true),
+                        null, "Minh Anh", null, null, false, true),
                 accessToken,
                 900,
                 refreshToken,

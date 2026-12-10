@@ -84,6 +84,7 @@ import com.nexachat.feature.chat.sticker.StickerCatalog;
 import com.nexachat.feature.chat.ui.MessageActionListener;
 import com.nexachat.feature.chat.voice.VoiceRecorder;
 import java.io.File;
+import java.util.Objects;
 import java.util.concurrent.CancellationException;
 import com.nexachat.feature.chat.adapter.ChatActionImageButton;
 import com.nexachat.feature.chat.adapter.MessageListAdapter;
@@ -227,6 +228,14 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                     uris -> {
                         if (uris != null && !uris.isEmpty() && viewModel != null) {
                             viewModel.sendAttachments(uris);
+                        }
+                    });
+    private final ActivityResultLauncher<PickVisualMediaRequest> wallpaperPhotoPicker =
+            registerForActivityResult(
+                    new ActivityResultContracts.PickVisualMedia(),
+                    uri -> {
+                        if (uri != null && viewModel != null) {
+                            viewModel.setCustomWallpaperUri(uri);
                         }
                     });
     private final ActivityResultLauncher<String[]> documentPicker =
@@ -1446,6 +1455,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         viewModel.getRecallWindowConfig().observe(getViewLifecycleOwner(), config -> {
             if (config != null) recallWindowConfig = config;
         });
+        viewModel.getWallpaperState().observe(getViewLifecycleOwner(), this::renderChatWallpaper);
         viewModel.getUiState().observe(getViewLifecycleOwner(), next -> {
             if (next != null) {
                 state = next;
@@ -1732,9 +1742,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     /** In a group, tapping the header name or avatar opens the group details, as in most messengers. */
     private void bindGroupInfoShortcut(boolean group, @Nullable String peerTitle) {
-        View.OnClickListener open = group ? v -> openGroupInfo() : null;
+        View.OnClickListener open = group ? v -> openGroupInfo() : v -> openPeerProfile();
         binding.chatToolbar.setOnClickListener(open);
-        binding.chatToolbar.setClickable(group);
+        binding.chatToolbar.setClickable(true);
         // The toolbar's own name, so the clickable group header reads its
         // title for TalkBack and the flat sweep dump alike (#254): the title
         // child alone is invisible to a dump that flags the click target.
@@ -1753,8 +1763,27 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         if (binding.chatHeaderAvatar != null) {
             binding.chatHeaderAvatarHit.setOnClickListener(open);
-            binding.chatHeaderAvatarHit.setClickable(group);
+            binding.chatHeaderAvatarHit.setClickable(true);
         }
+    }
+
+    /**
+     * Opens the 1:1 peer's profile sheet (R4): avatar, name, live bio, Add
+     * Friend (id-based), and the Call / Video Call shortcuts.
+     */
+    private void openPeerProfile() {
+        String peerId = state == null ? null : state.getOtherUserId();
+        if (peerId == null || peerId.isBlank() || !isAdded()) {
+            return;
+        }
+        com.nexachat.feature.feed.AuthorProfileSheetFragment.newInstance(
+                        peerId,
+                        state.getPeerName(),
+                        state.getPeerAvatar(),
+                        false,
+                        false)
+                .show(getParentFragmentManager(),
+                        com.nexachat.feature.feed.AuthorProfileSheetFragment.TAG);
     }
 
     private void openGroupInfo() {
@@ -2741,9 +2770,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         viewModel.getAiOptOutState().observe(getViewLifecycleOwner(), observer);
         androidx.lifecycle.Observer<ChatViewModel.TranslatePrefsState> translateObserver =
                 bindTranslateSettings(content);
+        androidx.lifecycle.Observer<ChatViewModel.WallpaperState> wallpaperObserver =
+                bindWallpaperSettings(content);
         dialog.setOnDismissListener(ignored -> {
             viewModel.getAiOptOutState().removeObserver(observer);
             viewModel.getTranslatePrefsState().removeObserver(translateObserver);
+            viewModel.getWallpaperState().removeObserver(wallpaperObserver);
         });
         row.setOnClickListener(v -> {
             if (toggle.isEnabled()) viewModel.setAiOptOut(!toggle.isChecked());
@@ -2751,6 +2783,216 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         dialogTracker.track(dialog);
         dialog.show();
         viewModel.loadAiOptOut();
+    }
+
+    private void renderChatWallpaper(@Nullable ChatViewModel.WallpaperState wp) {
+        if (binding == null) {
+            return;
+        }
+        if (wp == null || wp.isDefault()) {
+            com.bumptech.glide.Glide.with(this).clear(binding.chatWallpaperImage);
+            binding.chatWallpaperImage.setImageDrawable(null);
+            binding.chatWallpaperImage.setVisibility(View.GONE);
+            binding.chatWallpaperScrim.setVisibility(View.GONE);
+            return;
+        }
+        if (wp.hasLocalPhoto() && wp.getLocalPhotoPath() != null) {
+            binding.chatWallpaperImage.setVisibility(View.VISIBLE);
+            com.bumptech.glide.Glide.with(this)
+                    .load(new File(wp.getLocalPhotoPath()))
+                    .signature(new com.bumptech.glide.signature.ObjectKey(wp.getLocalPhotoModifiedMs()))
+                    .centerCrop()
+                    .into(binding.chatWallpaperImage);
+            int alpha = Math.round(255f * Math.max(0.15f, Math.min(0.80f, wp.getDim() / 100f)));
+            binding.chatWallpaperScrim.setBackgroundColor(android.graphics.Color.argb(alpha, 0, 0, 0));
+            binding.chatWallpaperScrim.setVisibility(View.VISIBLE);
+            return;
+        }
+        WallpaperCatalog.Preset preset = WallpaperCatalog.byKey(wp.getPresetKey());
+        if (preset == null) {
+            com.bumptech.glide.Glide.with(this).clear(binding.chatWallpaperImage);
+            binding.chatWallpaperImage.setImageDrawable(null);
+            binding.chatWallpaperImage.setVisibility(View.GONE);
+            binding.chatWallpaperScrim.setVisibility(View.GONE);
+            return;
+        }
+        com.bumptech.glide.Glide.with(this).clear(binding.chatWallpaperImage);
+        binding.chatWallpaperImage.setImageDrawable(createWallpaperDrawable(preset, 0f));
+        binding.chatWallpaperImage.setVisibility(View.VISIBLE);
+        int scrimAlpha = Math.round(255f * Math.max(0.08f, Math.min(0.80f, wp.getDim() / 100f)));
+        binding.chatWallpaperScrim.setBackgroundColor(android.graphics.Color.argb(scrimAlpha, 0, 0, 0));
+        binding.chatWallpaperScrim.setVisibility(View.VISIBLE);
+    }
+
+    @NonNull
+    private androidx.lifecycle.Observer<ChatViewModel.WallpaperState> bindWallpaperSettings(
+            @NonNull View content) {
+        android.widget.HorizontalScrollView scroll = content.findViewById(R.id.wallpaperPresetScroll);
+        com.nexachat.core.ui.components.A11yContainerRules.suppressFocusTarget(scroll);
+        LinearLayout container = content.findViewById(R.id.wallpaperPresetContainer);
+        com.google.android.material.slider.Slider dimSlider =
+                content.findViewById(R.id.wallpaperDimSlider);
+        com.google.android.material.button.MaterialButton photoButton =
+                content.findViewById(R.id.wallpaperCustomPhotoButton);
+        com.google.android.material.button.MaterialButton resetButton =
+                content.findViewById(R.id.wallpaperResetButton);
+        TextView wallpaperStatus = content.findViewById(R.id.wallpaperStatus);
+
+        float density = getResources().getDisplayMetrics().density;
+        int swatchSize = Math.round(48f * density);
+        int swatchMargin = Math.round(8f * density);
+        float radius = 12f * density;
+        int strokeSelected = themeColor(com.google.android.material.R.attr.colorPrimary);
+        int strokeNormal = themeColor(com.google.android.material.R.attr.colorOutline);
+        int surfaceColor = themeColor(com.google.android.material.R.attr.colorSurfaceVariant);
+
+        java.util.List<android.widget.FrameLayout> swatches = new java.util.ArrayList<>();
+        java.util.List<String> swatchKeys = new java.util.ArrayList<>();
+
+        // First swatch represents default theme (null presetKey).
+        java.util.List<WallpaperCatalog.Preset> choices = new java.util.ArrayList<>();
+        choices.add(null);
+        choices.addAll(WallpaperCatalog.PRESETS);
+
+        for (WallpaperCatalog.Preset preset : choices) {
+            android.widget.FrameLayout tile = new android.widget.FrameLayout(requireContext());
+            LinearLayout.LayoutParams lp = new LinearLayout.LayoutParams(swatchSize, swatchSize);
+            lp.setMarginEnd(swatchMargin);
+            tile.setLayoutParams(lp);
+            tile.setClickable(true);
+            tile.setFocusable(true);
+            String label = preset == null
+                    ? getString(R.string.wallpaper_default)
+                    : getString(preset.nameRes);
+            tile.setContentDescription(label);
+
+            View fill = new View(requireContext());
+            android.widget.FrameLayout.LayoutParams fillLp =
+                    new android.widget.FrameLayout.LayoutParams(
+                            ViewGroup.LayoutParams.MATCH_PARENT,
+                            ViewGroup.LayoutParams.MATCH_PARENT);
+            fill.setLayoutParams(fillLp);
+            if (preset == null) {
+                android.graphics.drawable.GradientDrawable def =
+                        new android.graphics.drawable.GradientDrawable();
+                def.setColor(surfaceColor);
+                def.setCornerRadius(radius);
+                fill.setBackground(def);
+            } else {
+                fill.setBackground(createWallpaperDrawable(preset, radius));
+            }
+            tile.addView(fill);
+
+            android.widget.ImageView check = new android.widget.ImageView(requireContext());
+            int checkSize = Math.round(20f * density);
+            android.widget.FrameLayout.LayoutParams checkLp =
+                    new android.widget.FrameLayout.LayoutParams(checkSize, checkSize);
+            checkLp.gravity = android.view.Gravity.CENTER;
+            check.setLayoutParams(checkLp);
+            check.setImageResource(R.drawable.ic_check_circle);
+            check.setColorFilter(preset == null
+                    ? strokeSelected
+                    : android.graphics.Color.WHITE);
+            check.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
+            check.setVisibility(View.GONE);
+            tile.addView(check);
+
+            tile.setOnClickListener(v -> {
+                if (preset == null) {
+                    viewModel.resetWallpaper();
+                } else {
+                    int dim = Math.round(dimSlider.getValue());
+                    viewModel.setWallpaperPreset(preset.key, dim);
+                }
+            });
+            swatches.add(tile);
+            swatchKeys.add(preset == null ? null : preset.key);
+            container.addView(tile);
+        }
+
+        final boolean[] syncingSlider = { false };
+        dimSlider.addOnSliderTouchListener(new com.google.android.material.slider.Slider.OnSliderTouchListener() {
+            @Override
+            public void onStartTrackingTouch(@NonNull com.google.android.material.slider.Slider slider) { }
+
+            @Override
+            public void onStopTrackingTouch(@NonNull com.google.android.material.slider.Slider slider) {
+                if (!syncingSlider[0]) {
+                    viewModel.setWallpaperDim(Math.round(slider.getValue()));
+                }
+            }
+        });
+        photoButton.setOnClickListener(v -> wallpaperPhotoPicker.launch(
+                new PickVisualMediaRequest.Builder()
+                        .setMediaType(ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE)
+                        .build()));
+        resetButton.setOnClickListener(v -> viewModel.resetWallpaper());
+
+        androidx.lifecycle.Observer<ChatViewModel.WallpaperState> observer = wp -> {
+            if (wp == null) return;
+            boolean enabled = !wp.isBusy();
+            photoButton.setEnabled(enabled);
+            resetButton.setEnabled(enabled && !wp.isDefault());
+            dimSlider.setEnabled(enabled && !wp.isDefault());
+
+            float targetDim = (wp.getDim() / 10) * 10f;
+            float clampedDim = Math.max(0f, Math.min(80f, targetDim));
+            syncingSlider[0] = true;
+            if (Math.abs(dimSlider.getValue() - clampedDim) >= 1f) {
+                dimSlider.setValue(clampedDim);
+            }
+            syncingSlider[0] = false;
+
+            for (int i = 0; i < swatches.size(); i++) {
+                android.widget.FrameLayout tile = swatches.get(i);
+                String key = swatchKeys.get(i);
+                boolean selected = !wp.hasLocalPhoto() && Objects.equals(key, wp.getPresetKey());
+                tile.setEnabled(enabled);
+                if (tile.getChildCount() > 1) {
+                    tile.getChildAt(1).setVisibility(selected ? View.VISIBLE : View.GONE);
+                }
+                android.graphics.drawable.GradientDrawable border =
+                        new android.graphics.drawable.GradientDrawable();
+                border.setColor(android.graphics.Color.TRANSPARENT);
+                border.setCornerRadius(radius);
+                border.setStroke(
+                        selected ? Math.round(3f * density) : Math.round(1f * density),
+                        selected ? strokeSelected : strokeNormal);
+                tile.setForeground(border);
+            }
+
+            if (wp.getError() != null) {
+                wallpaperStatus.setText(R.string.wallpaper_save_failed);
+                wallpaperStatus.setVisibility(View.VISIBLE);
+            } else {
+                wallpaperStatus.setVisibility(View.GONE);
+            }
+        };
+        viewModel.getWallpaperState().observe(getViewLifecycleOwner(), observer);
+        return observer;
+    }
+
+    @NonNull
+    private static android.graphics.drawable.GradientDrawable createWallpaperDrawable(
+            @NonNull WallpaperCatalog.Preset preset, float cornerRadiusPx) {
+        int a = Math.round(preset.angle) % 360;
+        if (a < 0) a += 360;
+        android.graphics.drawable.GradientDrawable.Orientation orientation = switch (a) {
+            case 45 -> android.graphics.drawable.GradientDrawable.Orientation.BL_TR;
+            case 90 -> android.graphics.drawable.GradientDrawable.Orientation.BOTTOM_TOP;
+            case 135 -> android.graphics.drawable.GradientDrawable.Orientation.BR_TL;
+            case 180 -> android.graphics.drawable.GradientDrawable.Orientation.RIGHT_LEFT;
+            case 225 -> android.graphics.drawable.GradientDrawable.Orientation.TR_BL;
+            case 270 -> android.graphics.drawable.GradientDrawable.Orientation.TOP_BOTTOM;
+            case 315 -> android.graphics.drawable.GradientDrawable.Orientation.TL_BR;
+            default -> android.graphics.drawable.GradientDrawable.Orientation.BL_TR;
+        };
+        android.graphics.drawable.GradientDrawable drawable =
+                new android.graphics.drawable.GradientDrawable(orientation, preset.colors);
+        if (cornerRadiusPx > 0f) {
+            drawable.setCornerRadius(cornerRadiusPx);
+        }
+        return drawable;
     }
 
     @NonNull

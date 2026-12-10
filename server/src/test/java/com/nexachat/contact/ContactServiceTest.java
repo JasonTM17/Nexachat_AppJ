@@ -144,6 +144,65 @@ class ContactServiceTest {
         verify(contactRepository, never()).saveAndFlush(any());
     }
 
+    // -------------------------------------------------------- add by userId
+
+    @Test
+    void addByUserId_success_persistsWithoutPhoneLookup() {
+        User target = userWithId("+84987776655", "Lan");
+        when(userRepository.findByIdAndDeletedAtIsNull(target.getId())).thenReturn(Optional.of(target));
+        when(userRepository.findById(ownerId)).thenReturn(Optional.of(owner()));
+
+        ContactResponse response = contactService.addByUserId(ownerId, target.getId());
+
+        assertThat(response.contactUserId()).isEqualTo(target.getId());
+        assertThat(response.displayName()).isEqualTo("Lan");
+        ArgumentCaptor<Contact> saved = ArgumentCaptor.forClass(Contact.class);
+        verify(contactRepository).saveAndFlush(saved.capture());
+        assertThat(saved.getValue().getOwner().getId()).isEqualTo(ownerId);
+        assertThat(saved.getValue().getContactUser().getId()).isEqualTo(target.getId());
+        // The userId route never normalizes a phone: redacted targets are the point.
+        verify(phoneService, never()).toE164(anyString());
+    }
+
+    @Test
+    void addByUserId_unknown_throwsUserNotFound() {
+        UUID stranger = UUID.randomUUID();
+        when(userRepository.findByIdAndDeletedAtIsNull(stranger)).thenReturn(Optional.empty());
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> contactService.addByUserId(ownerId, stranger));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.USER_NOT_FOUND);
+        assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());
+        verify(contactRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void addByUserId_self_throwsValidationFailedBeforeInsert() {
+        when(userRepository.findByIdAndDeletedAtIsNull(ownerId)).thenReturn(Optional.of(owner()));
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> contactService.addByUserId(ownerId, ownerId));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(contactRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
+    void addByUserId_duplicatePk_throwsAlreadyContact409() {
+        User target = userWithId("+84987776655", "Lan");
+        when(userRepository.findByIdAndDeletedAtIsNull(target.getId())).thenReturn(Optional.of(target));
+        when(userRepository.findById(ownerId)).thenReturn(Optional.of(owner()));
+        when(contactRepository.saveAndFlush(any()))
+                .thenThrow(new DataIntegrityViolationException("contacts_pkey"));
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> contactService.addByUserId(ownerId, target.getId()));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ALREADY_CONTACT);
+        assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.CONFLICT.value());
+    }
+
     @Test
     void addByEmail_success_normalizesAndPersists() {
         User target = userWithId("+84987776655", "Lan");

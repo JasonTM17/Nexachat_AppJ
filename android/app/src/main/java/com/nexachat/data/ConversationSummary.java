@@ -65,6 +65,10 @@ public final class ConversationSummary {
     private final int streakCount;
     /** The streak is alive but the caller has not completed today. */
     private final boolean streakAtRisk;
+    /** Synced per-member wallpaper preset key (V57, R3); null = default theme. */
+    @Nullable private final String wallpaperKey;
+    /** 0..100 scrim strength drawn over the wallpaper for bubble legibility. */
+    private final int wallpaperDim;
 
     public ConversationSummary(
             String id,
@@ -235,6 +239,50 @@ public final class ConversationSummary {
             int disappearingSeconds,
             int streakCount,
             boolean streakAtRisk) {
+        this(id, type, title, lastMessageContent, lastMessageSenderName, lastMessageAtEpochMs,
+                lastMessageSeq, unreadCount, myLastReadSeq, otherUserName, otherUserAvatar,
+                avatarUrl, peerReadSeq, peerDeliveredSeq, myRole, otherUserId, lastMessageDeleted,
+                peerPresence, muted, mutedUntilEpochMs, archived, aiOptOut, pinned,
+                pinnedAtEpochMs, labelIds, e2eeEnabled, lastMessageEncrypted, lastMessageType,
+                disappearingSeconds, streakCount, streakAtRisk, null, 0);
+    }
+
+    public ConversationSummary(
+            String id,
+            String type,
+            @Nullable String title,
+            @Nullable String lastMessageContent,
+            @Nullable String lastMessageSenderName,
+            @Nullable Long lastMessageAtEpochMs,
+            long lastMessageSeq,
+            int unreadCount,
+            long myLastReadSeq,
+            @Nullable String otherUserName,
+            @Nullable String otherUserAvatar,
+            @Nullable String avatarUrl,
+            long peerReadSeq,
+            long peerDeliveredSeq,
+            @Nullable String myRole,
+            @Nullable String otherUserId,
+            boolean lastMessageDeleted,
+            @Nullable PeerPresence peerPresence,
+            boolean muted,
+            @Nullable Long mutedUntilEpochMs,
+            boolean archived,
+            boolean aiOptOut,
+            boolean pinned,
+            @Nullable Long pinnedAtEpochMs,
+            List<String> labelIds,
+            boolean e2eeEnabled,
+            boolean lastMessageEncrypted,
+            @Nullable String lastMessageType,
+            int disappearingSeconds,
+            int streakCount,
+            boolean streakAtRisk,
+            @Nullable String wallpaperKey,
+            int wallpaperDim) {
+        this.wallpaperKey = wallpaperKey == null || wallpaperKey.isBlank() ? null : wallpaperKey;
+        this.wallpaperDim = Math.max(0, Math.min(100, wallpaperDim));
         this.streakCount = Math.max(0, streakCount);
         this.streakAtRisk = streakAtRisk;
         this.disappearingSeconds = disappearingSeconds;
@@ -426,6 +474,8 @@ public final class ConversationSummary {
     public int getDisappearingSeconds() { return disappearingSeconds; }
     public int getStreakCount() { return streakCount; }
     public boolean isStreakAtRisk() { return streakAtRisk; }
+    @Nullable public String getWallpaperKey() { return wallpaperKey; }
+    public int getWallpaperDim() { return wallpaperDim; }
 
     /**
      * A timed mute expires lazily: the stored flag stays true while the expiry
@@ -508,7 +558,9 @@ public final class ConversationSummary {
                 && Objects.equals(lastMessageType, that.lastMessageType)
                 && disappearingSeconds == that.disappearingSeconds
                 && streakCount == that.streakCount
-                && streakAtRisk == that.streakAtRisk;
+                && streakAtRisk == that.streakAtRisk
+                && Objects.equals(wallpaperKey, that.wallpaperKey)
+                && wallpaperDim == that.wallpaperDim;
     }
 
     @Override
@@ -518,6 +570,6 @@ public final class ConversationSummary {
                 otherUserAvatar, avatarUrl, peerReadSeq, peerDeliveredSeq, myRole, otherUserId,
                 lastMessageDeleted, peerPresence, muted, mutedUntilEpochMs, archived, aiOptOut,
                 pinned, pinnedAtEpochMs, labelIds, lastMessageType, e2eeEnabled, lastMessageEncrypted,
-                disappearingSeconds, streakCount, streakAtRisk);
+                disappearingSeconds, streakCount, streakAtRisk, wallpaperKey, wallpaperDim);
     }
 }
