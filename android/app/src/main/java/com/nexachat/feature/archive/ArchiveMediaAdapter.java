@@ -15,13 +15,16 @@ import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.DataSource;
 import com.bumptech.glide.load.engine.DiskCacheStrategy;
+import com.bumptech.glide.load.engine.GlideException;
+import com.bumptech.glide.request.RequestListener;
+import com.bumptech.glide.request.target.Target;
 import com.bumptech.glide.signature.ObjectKey;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.media.AttachmentBlurHashRegistry;
-import com.nexachat.core.media.BlurHashDecoder;
-import com.nexachat.core.media.BlurHashPlaceholderCache;
+import com.nexachat.core.media.BlurHashCache;
 import com.nexachat.core.network.dto.AttachmentDto;
 import com.nexachat.databinding.ItemArchiveMediaBinding;
 import java.util.Objects;
@@ -30,9 +33,6 @@ import java.util.Objects;
 public final class ArchiveMediaAdapter
         extends ListAdapter<ArchivePage.Item, ArchiveMediaAdapter.Holder> {
 
-    private static final int BLUR_HASH_EDGE = 24;
-    private static final BlurHashPlaceholderCache<Bitmap> PLACEHOLDERS =
-            new BlurHashPlaceholderCache<>();
     private static final Object PAYLOAD_SENDERS = new Object();
 
     private final Listener listener;
@@ -134,7 +134,8 @@ public final class ArchiveMediaAdapter
             return;
         }
         AttachmentBlurHashRegistry.remember(attachment.getId(), attachment.getBlurHash());
-        Drawable placeholder = placeholder(binding.archiveThumbnail, attachment.getBlurHash());
+        long blurToken = BlurHashCache.beginRequest(binding.archiveThumbnail);
+        Drawable placeholder = BlurHashCache.peek(attachment.getBlurHash());
         AttachmentDto dto = new AttachmentDto(
                 attachment.getId(),
                 null,
@@ -152,6 +153,10 @@ public final class ArchiveMediaAdapter
             // No url, or an absolute URL off the API origin: placeholder only.
             Glide.with(binding.archiveThumbnail).clear(binding.archiveThumbnail);
             binding.archiveThumbnail.setImageDrawable(placeholder);
+            if (placeholder == null && attachment.getBlurHash() != null) {
+                BlurHashCache.loadWithKeyedToken(
+                        binding.archiveThumbnail, attachment.getBlurHash(), blurToken);
+            }
             return;
         }
         Glide.with(binding.archiveThumbnail)
@@ -161,7 +166,32 @@ public final class ArchiveMediaAdapter
                 .centerCrop()
                 .placeholder(placeholder)
                 .error(tintedImagePlaceholder(binding.archiveThumbnail))
+                .listener(new RequestListener<>() {
+                    @Override
+                    public boolean onLoadFailed(
+                            @Nullable GlideException e,
+                            Object model,
+                            @NonNull Target<Drawable> target,
+                            boolean isFirstResource) {
+                        return false;
+                    }
+
+                    @Override
+                    public boolean onResourceReady(
+                            @NonNull Drawable resource,
+                            Object model,
+                            @NonNull Target<Drawable> target,
+                            @NonNull DataSource dataSource,
+                            boolean isFirstResource) {
+                        BlurHashCache.markFullResReady(binding.archiveThumbnail, blurToken);
+                        return false;
+                    }
+                })
                 .into(binding.archiveThumbnail);
+        if (placeholder == null && attachment.getBlurHash() != null) {
+            BlurHashCache.loadWithKeyedToken(
+                    binding.archiveThumbnail, attachment.getBlurHash(), blurToken);
+        }
     }
 
     /**
@@ -191,22 +221,6 @@ public final class ArchiveMediaAdapter
                 target, com.google.android.material.R.attr.colorOnSurfaceVariant);
         drawable.setTint(tint);
         return drawable;
-    }
-
-    @Nullable
-    private static Drawable placeholder(
-            @NonNull android.widget.ImageView image,
-            @Nullable String hash) {
-        Bitmap bitmap = PLACEHOLDERS.getOrCreate(hash, value -> {
-            try {
-                int[] pixels = BlurHashDecoder.decode(value, BLUR_HASH_EDGE, BLUR_HASH_EDGE);
-                return Bitmap.createBitmap(
-                        pixels, BLUR_HASH_EDGE, BLUR_HASH_EDGE, Bitmap.Config.ARGB_8888);
-            } catch (RuntimeException | OutOfMemoryError ignored) {
-                return null;
-            }
-        });
-        return bitmap == null ? null : new BitmapDrawable(image.getResources(), bitmap);
     }
 
     private static boolean isBlank(@Nullable String value) {

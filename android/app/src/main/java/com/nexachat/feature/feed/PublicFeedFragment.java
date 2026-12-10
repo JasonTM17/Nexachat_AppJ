@@ -81,6 +81,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
         super.onViewCreated(view, savedInstanceState);
         binding = FragmentPublicFeedBinding.bind(view);
         viewModel = new ViewModelProvider(this).get(FeedViewModel.class);
+        binding.feedLoading.setSkeletonEnabled(true);
         videoController = new FeedVideoController(requireContext(), okHttpClient);
 
         binding.feedToolbar.setNavigationOnClickListener(
@@ -286,9 +287,10 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 !state.isLoading() && !state.isError() && empty && state.getQuery().isEmpty()
                         ? View.VISIBLE : View.GONE);
         binding.feedError.setVisibility(state.isError() ? View.VISIBLE : View.GONE);
-        // The existing swipe indicator is the screen's progress view: it also tracks
-        // a background page load, not only the pull-to-refresh gesture.
-        binding.feedRefresh.setRefreshing(state.isRefreshing() || state.isLoadingMore());
+        // Pull-to-refresh spinner reflects only active refresh; paging uses the bottom indicator.
+        binding.feedRefresh.setRefreshing(state.isRefreshing());
+        binding.feedLoadMoreProgress.setVisibility(
+                state.isLoadingMore() && !empty ? View.VISIBLE : View.GONE);
 
         String authorId = state.getAuthorId();
         boolean hasAuthorFilter = authorId != null && !authorId.isBlank();

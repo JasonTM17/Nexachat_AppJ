@@ -11,6 +11,7 @@ import androidx.annotation.Nullable;
 import androidx.core.content.FileProvider;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.config.HardeningFlags;
 import com.nexachat.core.database.OutboxDao;
 import com.nexachat.core.media.AttachmentBlurHashRegistry;
 import com.nexachat.core.media.EncryptedAttachmentStore;
@@ -424,6 +425,13 @@ public final class AttachmentRepository {
             }
             File encrypted = new File(MediaCacheConfig.attachmentDirectory(cacheDir()),
                     cacheFileName(attachmentId, displayName));
+            if (HardeningFlags.cacheFirstAttachmentDownloadEnabled()
+                    && encrypted.isFile() && encrypted.length() > 0L) {
+                Result<File> cached = decryptWorkingCopy(encrypted, generation);
+                if (cached instanceof Result.Success<?>) {
+                    return Single.just(cached);
+                }
+            }
             return ApiResult.safeApiCall(attachmentApi.content(attachmentId)).<Result<File>>map(result -> {
                 if (result instanceof ApiResult.Success<?> success) {
                     return success.getBody() instanceof ResponseBody body

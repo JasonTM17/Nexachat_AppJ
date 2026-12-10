@@ -8,9 +8,13 @@ import android.content.Intent;
 import android.media.AudioAttributes;
 import android.media.RingtoneManager;
 import android.os.Build;
+import android.os.Bundle;
+import android.service.notification.StatusBarNotification;
 import androidx.annotation.Nullable;
 import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
+import androidx.navigation.NavDeepLinkBuilder;
+import com.nexachat.MainActivity;
 import com.nexachat.R;
 import com.nexachat.call.CallLauncher;
 import com.nexachat.call.core.CallEndReason;
@@ -205,6 +209,7 @@ public final class CallNotifications {
                 ? R.string.call_log_video_missed : R.string.call_log_missed);
         CallNotificationPrivacyPolicy.Content copy =
                 CallNotificationPrivacyPolicy.missed(displayName(appContext, session), missedText);
+        int missedId = missedNotificationId(session.getConversationId());
         Intent callbackIntent = new Intent(appContext, CallActivity.class)
                 .putExtra(CallLauncher.EXTRA_CONVERSATION_ID, session.getConversationId())
                 .putExtra(CallLauncher.EXTRA_PEER_USER_ID, session.getPeerUserId())
@@ -212,7 +217,15 @@ public final class CallNotifications {
                 .putExtra(CallLauncher.EXTRA_MEDIA_TYPE, session.getMediaType().name())
                 .putExtra(EXTRA_FROM_MISSED_CALLBACK, true);
         PendingIntent callBack = PendingIntent.getActivity(
-                appContext, MISSED_NOTIFICATION_ID, callbackIntent, pendingIntentFlags());
+                appContext, missedId, callbackIntent, pendingIntentFlags());
+        Bundle navArgs = new Bundle();
+        navArgs.putString("conversationId", session.getConversationId());
+        PendingIntent openConversation = new NavDeepLinkBuilder(appContext)
+                .setComponentName(MainActivity.class)
+                .setGraph(R.navigation.nav_main)
+                .setDestination(R.id.chatFragment)
+                .setArguments(navArgs)
+                .createPendingIntent();
         NotificationCompat.Builder builder =
                 new NotificationCompat.Builder(appContext, MISSED_CHANNEL_ID)
                         .setSmallIcon(R.drawable.ic_notification)
@@ -229,17 +242,47 @@ public final class CallNotifications {
                         // call must not re-sound.
                         .setOnlyAlertOnce(true)
                         .setAutoCancel(true)
-                        .setContentIntent(callBack)
+                        .setContentIntent(openConversation)
                         .addAction(android.R.drawable.sym_action_call,
                                 appContext.getString(R.string.call_notification_callback), callBack);
-        return notifySafely(appContext, MISSED_NOTIFICATION_ID, builder.build());
+        return notifySafely(appContext, missedId, builder.build());
     }
 
-    /** Clears the persistent missed-call alert (used when the user calls back or opens the call). */
+    /** Stable per-conversation missed-call notification ID so distinct callers never overwrite each other. */
+    public static int missedNotificationId(@Nullable String conversationId) {
+        if (conversationId == null || conversationId.isBlank()) {
+            return MISSED_NOTIFICATION_ID;
+        }
+        return MISSED_NOTIFICATION_ID + Math.abs(conversationId.hashCode() % 1000);
+    }
+
+    /** Clears all missed-call alerts on the device (used when accepting or placing a callback). */
     public static void clearMissed(Context context) {
         if (context == null) return;
-        NotificationManagerCompat.from(context.getApplicationContext())
-                .cancel(MISSED_NOTIFICATION_ID);
+        Context app = context.getApplicationContext();
+        NotificationManagerCompat.from(app).cancel(MISSED_NOTIFICATION_ID);
+        NotificationManager manager = app.getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        try {
+            StatusBarNotification[] alerts = manager.getActiveNotifications();
+            if (alerts == null) return;
+            for (StatusBarNotification alert : alerts) {
+                if (MISSED_CHANNEL_ID.equals(alert.getNotification().getChannelId())) {
+                    manager.cancel(alert.getTag(), alert.getId());
+                }
+            }
+        } catch (SecurityException ignored) {
+            // Permission unavailable — no-op.
+        }
+    }
+
+    /** Clears the missed-call alert for one specific conversation when that chat opens. */
+    public static void clearMissed(Context context, @Nullable String conversationId) {
+        if (context == null) return;
+        Context app = context.getApplicationContext();
+        NotificationManagerCompat compat = NotificationManagerCompat.from(app);
+        compat.cancel(missedNotificationId(conversationId));
+        compat.cancel(MISSED_NOTIFICATION_ID);
     }
 
     public static android.app.Notification buildOngoing(Context context, CallSession session) {

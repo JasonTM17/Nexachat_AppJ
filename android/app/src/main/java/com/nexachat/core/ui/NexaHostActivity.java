@@ -3,11 +3,17 @@ package com.nexachat.core.ui;
 import android.content.Context;
 import android.content.res.Configuration;
 import android.graphics.Color;
+import android.net.ConnectivityManager;
+import android.net.Network;
+import android.net.NetworkCapabilities;
 import android.os.Build;
 import android.os.Bundle;
+import android.os.Handler;
+import android.os.Looper;
 import android.view.View;
 import android.view.Window;
 import android.view.WindowManager;
+import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.appcompat.app.AppCompatActivity;
@@ -20,11 +26,13 @@ import androidx.core.view.WindowInsetsControllerCompat;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
+import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
 import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.network.SessionEvents;
 import com.nexachat.core.network.SessionEventsEntryPoint;
 import com.nexachat.core.network.SettingsRepositoryEntryPoint;
+import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.data.SettingsRepository;
 import com.nexachat.data.ThemeMode;
 import com.nexachat.feature.feed.ShortVideoLayoutPolicy;
@@ -33,6 +41,7 @@ import dagger.hilt.android.AndroidEntryPoint;
 import dagger.hilt.android.EntryPointAccessors;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import javax.inject.Inject;
 
 /**
  * Single-activity XML Navigation host for NexaChat.
@@ -40,7 +49,12 @@ import io.reactivex.rxjava3.disposables.CompositeDisposable;
 @AndroidEntryPoint
 public class NexaHostActivity extends AppCompatActivity {
 
+    private static final long RECONNECT_BANNER_DELAY_MS = 1500L;
+
+    @Inject RealtimeSession realtimeSession;
+
     private final CompositeDisposable disposables = new CompositeDisposable();
+    private final Handler mainHandler = new Handler(Looper.getMainLooper());
     private boolean pendingLogoutNavigation;
     private boolean shortVideoBars;
     private boolean shortVideoEdgeToEdge;
@@ -51,6 +65,17 @@ public class NexaHostActivity extends AppCompatActivity {
     @Nullable private ThemeMode currentThemeMode;
     private boolean amoledBlackApplied;
     @Nullable private ThemeMode amoledDecisionMode;
+    @Nullable private TextView connectivityBanner;
+    @Nullable private ConnectivityManager connectivityManager;
+    @Nullable private ConnectivityManager.NetworkCallback networkCallback;
+    private boolean networkAvailable = true;
+    private boolean socketOpen = true;
+    private int currentDestinationId;
+    private boolean reconnectDelayElapsed;
+    private final Runnable showReconnectRunnable = () -> {
+        reconnectDelayElapsed = true;
+        renderConnectivityBanner();
+    };
 
     @Override
     protected void attachBaseContext(Context newBase) {
@@ -73,9 +98,11 @@ public class NexaHostActivity extends AppCompatActivity {
         setContentView(R.layout.activity_nexa_host);
         updateSystemBarAppearance();
 
-        View navHost = findViewById(R.id.nav_host);
-        if (navHost != null) {
-            ViewCompat.setOnApplyWindowInsetsListener(navHost, (view, windowInsets) -> {
+        View hostContainer = findViewById(R.id.hostRoot);
+        View insetTarget = hostContainer != null ? hostContainer : findViewById(R.id.nav_host);
+        connectivityBanner = findViewById(R.id.connectivityBanner);
+        if (insetTarget != null) {
+            ViewCompat.setOnApplyWindowInsetsListener(insetTarget, (view, windowInsets) -> {
                 if (shortVideoEdgeToEdge) {
                     view.setPadding(0, 0, 0, 0);
                     return windowInsets;
@@ -86,9 +113,32 @@ public class NexaHostActivity extends AppCompatActivity {
                 return WindowInsetsCompat.CONSUMED;
             });
             if (getSupportFragmentManager().findFragmentById(R.id.nav_host) instanceof NavHostFragment host) {
-                host.getNavController().addOnDestinationChangedListener((controller, destination, args) ->
-                        updateShortVideoBars(navHost, destination.getId() == R.id.shortVideoFragment));
+                host.getNavController().addOnDestinationChangedListener((controller, destination, args) -> {
+                    currentDestinationId = destination.getId();
+                    updateShortVideoBars(insetTarget, currentDestinationId == R.id.shortVideoFragment);
+                    renderConnectivityBanner();
+                });
             }
+        }
+        connectivityManager = getSystemService(ConnectivityManager.class);
+        if (realtimeSession != null) {
+            disposables.add(realtimeSession.getIsOpen()
+                    .subscribeOn(io.reactivex.rxjava3.schedulers.Schedulers.io())
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe(open -> {
+                        boolean isOpen = Boolean.TRUE.equals(open);
+                        if (isOpen) {
+                            socketOpen = true;
+                            reconnectDelayElapsed = false;
+                            mainHandler.removeCallbacks(showReconnectRunnable);
+                        } else if (socketOpen) {
+                            socketOpen = false;
+                            reconnectDelayElapsed = false;
+                            mainHandler.removeCallbacks(showReconnectRunnable);
+                            mainHandler.postDelayed(showReconnectRunnable, RECONNECT_BANNER_DELAY_MS);
+                        }
+                        renderConnectivityBanner();
+                    }, ignored -> { }));
         }
 
         AppSettingsViewModel settings =
@@ -107,18 +157,128 @@ public class NexaHostActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onStart() {
+        super.onStart();
+        registerConnectivityCallback();
+    }
+
+    @Override
+    protected void onStop() {
+        unregisterConnectivityCallback();
+        mainHandler.removeCallbacks(showReconnectRunnable);
+        super.onStop();
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         updateSystemBarAppearance();
         if (pendingLogoutNavigation) {
             navigateToLoginIfPossible(pendingSessionExpired);
         }
+        refreshNetworkSnapshot();
+        renderConnectivityBanner();
     }
 
     @Override
     protected void onDestroy() {
+        mainHandler.removeCallbacks(showReconnectRunnable);
         disposables.clear();
         super.onDestroy();
+    }
+
+    private void registerConnectivityCallback() {
+        refreshNetworkSnapshot();
+        renderConnectivityBanner();
+        if (connectivityManager == null || networkCallback != null) {
+            return;
+        }
+        networkCallback = new ConnectivityManager.NetworkCallback() {
+            @Override
+            public void onAvailable(@NonNull Network network) {
+                mainHandler.post(() -> {
+                    networkAvailable = true;
+                    renderConnectivityBanner();
+                });
+            }
+
+            @Override
+            public void onLost(@NonNull Network network) {
+                mainHandler.post(() -> {
+                    refreshNetworkSnapshot();
+                    renderConnectivityBanner();
+                });
+            }
+        };
+        try {
+            connectivityManager.registerDefaultNetworkCallback(networkCallback);
+        } catch (RuntimeException ignored) {
+            networkCallback = null;
+        }
+    }
+
+    private void unregisterConnectivityCallback() {
+        if (connectivityManager != null && networkCallback != null) {
+            try {
+                connectivityManager.unregisterNetworkCallback(networkCallback);
+            } catch (IllegalArgumentException ignored) { }
+            networkCallback = null;
+        }
+    }
+
+    private void refreshNetworkSnapshot() {
+        if (connectivityManager == null) {
+            networkAvailable = true;
+            return;
+        }
+        try {
+            Network active = connectivityManager.getActiveNetwork();
+            if (active == null) {
+                networkAvailable = false;
+                return;
+            }
+            NetworkCapabilities caps = connectivityManager.getNetworkCapabilities(active);
+            networkAvailable = caps != null && caps.hasCapability(NetworkCapabilities.NET_CAPABILITY_INTERNET);
+        } catch (SecurityException ignored) {
+            networkAvailable = true;
+        }
+    }
+
+    private void renderConnectivityBanner() {
+        TextView banner = connectivityBanner;
+        if (banner == null) {
+            return;
+        }
+        boolean suppressedDestination = currentDestinationId == 0
+                || currentDestinationId == R.id.splashFragment
+                || currentDestinationId == R.id.loginFragment
+                || currentDestinationId == R.id.registerFragment
+                || currentDestinationId == R.id.forgotPasswordFragment
+                || currentDestinationId == R.id.completeProfileFragment
+                || currentDestinationId == R.id.shortVideoFragment;
+        if (suppressedDestination) {
+            banner.setVisibility(View.GONE);
+            return;
+        }
+        if (!networkAvailable) {
+            banner.setText(R.string.banner_offline);
+            banner.setBackgroundColor(MaterialColors.getColor(
+                    banner, com.google.android.material.R.attr.colorErrorContainer));
+            banner.setTextColor(MaterialColors.getColor(
+                    banner, com.google.android.material.R.attr.colorOnErrorContainer));
+            banner.setVisibility(View.VISIBLE);
+            return;
+        }
+        if (!socketOpen && reconnectDelayElapsed) {
+            banner.setText(R.string.banner_reconnecting);
+            banner.setBackgroundColor(MaterialColors.getColor(
+                    banner, com.google.android.material.R.attr.colorSecondaryContainer));
+            banner.setTextColor(MaterialColors.getColor(
+                    banner, com.google.android.material.R.attr.colorOnSecondaryContainer));
+            banner.setVisibility(View.VISIBLE);
+            return;
+        }
+        banner.setVisibility(View.GONE);
     }
 
     /**

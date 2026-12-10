@@ -974,4 +974,10 @@
     <string name="qr_add_friend_failed">Couldn\'t add this person right now</string>
     <string name="cd_my_qr_image">Your NexaChat QR code</string>
     <string name="cd_qr_viewfinder">QR camera viewfinder</string>
+    <!-- Production hardening & global status (2309 P1 + 1746 P2) -->
+    <string name="push_sync_notification_channel">Background sync</string>
+    <string name="push_sync_notification_text">Syncing messages…</string>
+    <string name="inbox_new_group">New group</string>
+    <string name="banner_offline">You\'re offline</string>
+    <string name="banner_reconnecting">Reconnecting…</string>
 </resources>

@@ -39,6 +39,7 @@ import android.view.inputmethod.InputMethodManager;
 import android.widget.EditText;
 import android.widget.LinearLayout;
 import android.widget.TextView;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
@@ -641,6 +642,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
      * a sticker sends it as shared content while the panel stays open for
      * chained sending.
      */
+    @Nullable private androidx.activity.OnBackPressedCallback stickerBackCallback;
+
     private void configureStickerPanel() {
         binding.stickerPanel.setPacks(StickerCatalog.packs());
         binding.stickerPanel.setOnStickerSelectedListener(sticker -> {
@@ -650,6 +653,14 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             binding.stickerPanel.performHapticFeedback(HapticFeedbackConstants.KEYBOARD_TAP);
             viewModel.sendSharedContent(sticker);
         });
+        stickerBackCallback = new OnBackPressedCallback(false) {
+            @Override
+            public void handleOnBackPressed() {
+                hideStickerPanel();
+            }
+        };
+        requireActivity().getOnBackPressedDispatcher().addCallback(
+                getViewLifecycleOwner(), stickerBackCallback);
         binding.composerBar.stickerButton.setOnClickListener(v -> toggleStickerPanel());
         binding.composerBar.messageInput.setOnFocusChangeListener((v, hasFocus) -> {
             if (hasFocus) {
@@ -673,9 +684,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (binding == null) {
             return;
         }
+        binding.composerBar.messageInput.clearFocus();
         hideSoftKeyboard();
         binding.stickerPanel.setVisibility(View.VISIBLE);
         binding.composerBar.stickerButton.setSelected(true);
+        if (stickerBackCallback != null) {
+            stickerBackCallback.setEnabled(true);
+        }
     }
 
     private void hideStickerPanel() {
@@ -684,12 +699,21 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         binding.stickerPanel.setVisibility(View.GONE);
         binding.composerBar.stickerButton.setSelected(false);
+        if (stickerBackCallback != null) {
+            stickerBackCallback.setEnabled(false);
+        }
     }
 
     /** Closes the IME so the sticker panel owns the space above the composer. */
     private void hideSoftKeyboard() {
         if (binding == null) {
             return;
+        }
+        androidx.core.view.WindowInsetsControllerCompat insetsController =
+                androidx.core.view.WindowCompat.getInsetsController(
+                        requireActivity().getWindow(), binding.composerBar.messageInput);
+        if (insetsController != null) {
+            insetsController.hide(androidx.core.view.WindowInsetsCompat.Type.ime());
         }
         InputMethodManager imm = (InputMethodManager) requireContext()
                 .getSystemService(Context.INPUT_METHOD_SERVICE);
@@ -698,25 +722,31 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
     }
 
-    /** Keeps the attach button's touch zone out of the system back gesture. */
+    /** Keeps the leftmost composer buttons out of the Android system back gesture edge. */
     private void excludeAttachFromBackGesture() {
         if (binding == null || Build.VERSION.SDK_INT < Build.VERSION_CODES.Q) {
             return;
         }
         View root = binding.composerBar.getRoot();
         View attach = binding.composerBar.attachButton;
-        if (root == null || attach == null) {
+        View sticker = binding.composerBar.stickerButton;
+        if (root == null) {
             return;
         }
-        Rect rootRect = new Rect();
-        Rect attachRect = new Rect();
-        root.getGlobalVisibleRect(rootRect);
-        if (!attach.getGlobalVisibleRect(attachRect)) {
-            root.setSystemGestureExclusionRects(Collections.emptyList());
-            return;
+        java.util.List<Rect> exclusions = new java.util.ArrayList<>(2);
+        if (sticker != null) {
+            Rect stickerRect = new Rect();
+            if (sticker.getGlobalVisibleRect(stickerRect)) {
+                exclusions.add(stickerRect);
+            }
         }
-        attachRect.offset(-rootRect.left, -rootRect.top);
-        root.setSystemGestureExclusionRects(Collections.singletonList(attachRect));
+        if (attach != null) {
+            Rect attachRect = new Rect();
+            if (attach.getGlobalVisibleRect(attachRect)) {
+                exclusions.add(attachRect);
+            }
+        }
+        root.setSystemGestureExclusionRects(exclusions);
     }
 
     private void configureMentionPicker() {
@@ -3796,6 +3826,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         super.onResume();
         if (!conversationId.isBlank()) {
             foregroundConversationTracker.onConversationResumed(conversationId);
+            com.nexachat.call.service.CallNotifications.clearMissed(requireContext(), conversationId);
         }
         if (streakRequested && streakViewModel != null) {
             streakViewModel.loadConversation(conversationId, true);

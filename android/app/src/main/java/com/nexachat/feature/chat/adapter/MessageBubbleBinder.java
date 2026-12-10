@@ -36,6 +36,7 @@ import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.bumptech.glide.load.engine.GlideException;
 import com.bumptech.glide.request.RequestListener;
 import com.bumptech.glide.request.target.Target;
+import com.bumptech.glide.signature.ObjectKey;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
@@ -926,11 +927,12 @@ public final class MessageBubbleBinder {
             // absoluteMediaUrl rejects absolute URLs off the API origin and
             // non-http(s) schemes; a null result leaves the placeholder in place.
             String remoteUrl = AppConfig.absoluteMediaUrl(url);
-            bindImage(image, remoteUrl, placeholder);
+            String cacheKey = (attachment.getId() != null ? attachment.getId() : String.valueOf(remoteUrl))
+                    + "|" + (attachment.getSizeBytes() != null ? attachment.getSizeBytes() : 0L);
+            long blurToken = bindImage(image, remoteUrl, placeholder, cacheKey);
             if (placeholder == null && hash != null) {
-                // bindImage has stamped the request-token tag, so the off-thread
-                // decode posts its drawable only while this bind owns the row.
-                BlurHashCache.load(image, hash);
+                // Keyed tag ensures a late BlurHash decode never overwrites a finished full-res photo.
+                BlurHashCache.loadWithKeyedToken(image, hash, blurToken);
             }
             image.setOnClickListener(v -> openAttachment(message, attachment, true));
             return;
@@ -1342,10 +1344,12 @@ public final class MessageBubbleBinder {
         }
     }
 
-    private static void bindImage(
+    private static long bindImage(
             ImageView image,
             @Nullable String url,
-            @Nullable Drawable placeholder) {
+            @Nullable Drawable placeholder,
+            @Nullable String cacheSignature) {
+        final long blurToken = BlurHashCache.beginRequest(image);
         ImageAttachmentBinding.Target<Drawable> target = new ImageAttachmentBinding.Target<>() {
             @Override
             public void clearRequest() {
@@ -1386,20 +1390,24 @@ public final class MessageBubbleBinder {
                         @NonNull Target<Drawable> requestTarget,
                         @NonNull DataSource dataSource,
                         boolean firstResource) {
+                    BlurHashCache.markFullResReady(image, blurToken);
                     return !ImageAttachmentBinding.isCurrent(bindingTarget, token);
                 }
             };
             var request = Glide.with(image)
                     .load(remoteUrl)
                     .centerCrop()
-                    .diskCacheStrategy(DiskCacheStrategy.NONE)
-                    .skipMemoryCache(true)
+                    .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
                     .listener(listener);
+            if (cacheSignature != null && !cacheSignature.isBlank()) {
+                request = request.signature(new ObjectKey(cacheSignature));
+            }
             if (value != null) {
                 request = request.placeholder(value);
             }
             request.into(image);
         });
+        return blurToken;
     }
 
     private void bindMetaRow(
@@ -1446,9 +1454,11 @@ public final class MessageBubbleBinder {
         ImageView star = metaInclude.findViewById(R.id.starIcon);
 
         boolean isMine = message.getMine();
-        // Sticker rows are borderless, so the meta row sits on the chat
-        // background — never on a bubble fill — and uses the neutral text role.
-        boolean stickerMessage = SharedContent.parse(message.getContent()) instanceof SharedContent.Sticker;
+        // Known sticker rows are borderless, so the meta row sits on the chat
+        // background — never on a bubble fill — while unknown stickers render inside
+        // the bubble container and use normal bubble ink contrast.
+        boolean stickerMessage = SharedContent.parse(message.getContent()) instanceof SharedContent.Sticker sticker
+                && StickerCatalog.isKnown(sticker.getPackId(), sticker.getStickerId());
         int metaColor;
         if (mediaMeta) {
             metaColor = ContextCompat.getColor(root.getContext(), R.color.nexa_on_media_meta);

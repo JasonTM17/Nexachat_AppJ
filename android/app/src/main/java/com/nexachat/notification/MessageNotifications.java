@@ -14,6 +14,7 @@ import androidx.core.app.NotificationCompat;
 import androidx.core.app.NotificationManagerCompat;
 import androidx.core.content.ContextCompat;
 import com.nexachat.R;
+import com.nexachat.core.config.HardeningFlags;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import javax.inject.Inject;
 import javax.inject.Singleton;
@@ -21,12 +22,17 @@ import javax.inject.Singleton;
 /** Posts one privacy-safe, coalesced message alert per account and conversation. */
 @Singleton
 public final class MessageNotifications {
-    private static final String CHANNEL_ID = "messages";
+    static final String LEGACY_CHANNEL_ID = "messages";
+    public static final String CHANNEL_MESSAGES_V2 = "messages_v2";
     private final Context context;
 
     @Inject
     public MessageNotifications(@ApplicationContext @NonNull Context context) {
         this.context = context.getApplicationContext();
+    }
+
+    private String activeChannelId() {
+        return HardeningFlags.messagesChannelV2Enabled() ? CHANNEL_MESSAGES_V2 : LEGACY_CHANNEL_ID;
     }
 
     public boolean isEnabled() {
@@ -39,7 +45,7 @@ public final class MessageNotifications {
         }
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.O) {
             NotificationManager manager = context.getSystemService(NotificationManager.class);
-            NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(CHANNEL_ID);
+            NotificationChannel channel = manager == null ? null : manager.getNotificationChannel(activeChannelId());
             return channel == null || channel.getImportance() != NotificationManager.IMPORTANCE_NONE;
         }
         return true;
@@ -48,7 +54,7 @@ public final class MessageNotifications {
     public boolean show(@NonNull NotificationWorkRequest request) {
         if (!isEnabled()) return false;
         int notificationId = notificationId(request.getRecipientId(), request.getConversationId());
-        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, CHANNEL_ID)
+        NotificationCompat.Builder builder = new NotificationCompat.Builder(context, activeChannelId())
                 .setSmallIcon(R.drawable.ic_chat_bubble_outline)
                 .setContentTitle(context.getString(R.string.message_notification_title))
                 .setContentText(context.getString(R.string.message_notification_generic))
@@ -72,7 +78,8 @@ public final class MessageNotifications {
     }
 
     public void dismissForSessionEnd() {
-        dismissChannel(context, CHANNEL_ID);
+        dismissChannel(context, CHANNEL_MESSAGES_V2);
+        dismissChannel(context, LEGACY_CHANNEL_ID);
     }
 
     /** Enumerate persisted alerts too; in-memory ids disappear on process death. */
@@ -108,14 +115,38 @@ public final class MessageNotifications {
     private void ensureChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);
-        if (manager == null || manager.getNotificationChannel(CHANNEL_ID) != null) return;
-        NotificationChannel channel = new NotificationChannel(
-                CHANNEL_ID,
-                context.getString(R.string.message_notification_channel),
-                // High importance gives fresh messages a heads-up pass; users
-                // can still lower it per-app in system settings.
-                NotificationManager.IMPORTANCE_HIGH);
-        channel.setDescription(context.getString(R.string.message_notification_channel_description));
-        manager.createNotificationChannel(channel);
+        if (manager == null) return;
+        String channelId = activeChannelId();
+        if (!HardeningFlags.messagesChannelV2Enabled()) {
+            if (manager.getNotificationChannel(channelId) != null) return;
+            NotificationChannel channel = new NotificationChannel(
+                    channelId,
+                    context.getString(R.string.message_notification_channel),
+                    NotificationManager.IMPORTANCE_HIGH);
+            channel.setDescription(context.getString(R.string.message_notification_channel_description));
+            manager.createNotificationChannel(channel);
+            return;
+        }
+        NotificationChannel existingV2 = manager.getNotificationChannel(CHANNEL_MESSAGES_V2);
+        NotificationChannel legacy = manager.getNotificationChannel(LEGACY_CHANNEL_ID);
+        if (existingV2 == null) {
+            boolean legacyMuted = legacy != null
+                    && legacy.getImportance() == NotificationManager.IMPORTANCE_NONE;
+            int importance = legacyMuted
+                    ? NotificationManager.IMPORTANCE_NONE
+                    : NotificationManager.IMPORTANCE_HIGH;
+            NotificationChannel v2 = new NotificationChannel(
+                    CHANNEL_MESSAGES_V2,
+                    context.getString(R.string.message_notification_channel),
+                    importance);
+            v2.setDescription(context.getString(R.string.message_notification_channel_description));
+            if (!legacyMuted) {
+                v2.enableVibration(true);
+            }
+            manager.createNotificationChannel(v2);
+        }
+        if (legacy != null) {
+            manager.deleteNotificationChannel(LEGACY_CHANNEL_ID);
+        }
     }
 }

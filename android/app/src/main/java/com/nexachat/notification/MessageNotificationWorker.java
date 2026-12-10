@@ -1,12 +1,20 @@
 package com.nexachat.notification;
 
+import android.app.Notification;
+import android.app.NotificationChannel;
+import android.app.NotificationManager;
 import android.content.Context;
+import android.content.pm.ServiceInfo;
+import android.os.Build;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
+import androidx.core.app.NotificationCompat;
 import androidx.work.Data;
+import androidx.work.ForegroundInfo;
 import androidx.work.WorkerParameters;
 import androidx.work.rxjava3.RxWorker;
+import com.nexachat.R;
 import dagger.hilt.EntryPoint;
 import dagger.hilt.InstallIn;
 import dagger.hilt.android.EntryPointAccessors;
@@ -16,6 +24,11 @@ import io.reactivex.rxjava3.schedulers.Schedulers;
 
 /** Durable WorkManager boundary for NEW_MESSAGE and REMINDER occurrences. */
 public final class MessageNotificationWorker extends RxWorker {
+    @VisibleForTesting
+    static final int NOTIF_ID_PUSH_SYNC = 4799;
+    @VisibleForTesting
+    static final String PUSH_SYNC_CHANNEL_ID = "push_sync";
+
     @EntryPoint
     @InstallIn(SingletonComponent.class)
     public interface WorkerEntryPoint {
@@ -64,5 +77,48 @@ public final class MessageNotificationWorker extends RxWorker {
                     case FAILURE -> Result.failure();
                 })
                 .onErrorReturn(ignored -> Result.retry());
+    }
+
+    @NonNull
+    @Override
+    public Single<ForegroundInfo> getForegroundInfo() {
+        return Single.fromCallable(this::createForegroundInfo);
+    }
+
+    @VisibleForTesting
+    @NonNull
+    ForegroundInfo createForegroundInfo() {
+        Context ctx = getApplicationContext();
+        ensureSyncChannel(ctx);
+        Notification notification = new NotificationCompat.Builder(ctx, PUSH_SYNC_CHANNEL_ID)
+                .setSmallIcon(R.drawable.ic_chat_bubble_outline)
+                .setContentTitle(ctx.getString(R.string.app_name))
+                .setContentText(ctx.getString(R.string.push_sync_notification_text))
+                .setPriority(NotificationCompat.PRIORITY_MIN)
+                .setCategory(NotificationCompat.CATEGORY_SERVICE)
+                .setSilent(true)
+                .setOngoing(true)
+                .build();
+        if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.Q) {
+            return new ForegroundInfo(
+                    NOTIF_ID_PUSH_SYNC,
+                    notification,
+                    ServiceInfo.FOREGROUND_SERVICE_TYPE_DATA_SYNC);
+        }
+        return new ForegroundInfo(NOTIF_ID_PUSH_SYNC, notification);
+    }
+
+    private static void ensureSyncChannel(@NonNull Context context) {
+        if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null || manager.getNotificationChannel(PUSH_SYNC_CHANNEL_ID) != null) return;
+        NotificationChannel channel = new NotificationChannel(
+                PUSH_SYNC_CHANNEL_ID,
+                context.getString(R.string.push_sync_notification_channel),
+                NotificationManager.IMPORTANCE_MIN);
+        channel.setShowBadge(false);
+        channel.enableVibration(false);
+        channel.setSound(null, null);
+        manager.createNotificationChannel(channel);
     }
 }

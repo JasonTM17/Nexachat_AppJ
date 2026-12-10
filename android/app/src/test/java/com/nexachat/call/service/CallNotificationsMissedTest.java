@@ -69,4 +69,17 @@ public final class CallNotificationsMissedTest {
                 CallMediaType.AUDIO, false);
         assertFalse(CallNotifications.showMissed(null, unroutable));
     }
+
+    @Test
+    public void distinctConversationsProduceDeterministicBoundedMissedIds() {
+        int a = CallNotifications.missedNotificationId("conv-alpha");
+        int b = CallNotifications.missedNotificationId("conv-beta");
+        assertTrue(a >= CallNotifications.MISSED_NOTIFICATION_ID);
+        assertTrue(b >= CallNotifications.MISSED_NOTIFICATION_ID);
+        assertTrue("distinct conversations should produce distinct ids unless rare hash collision",
+                a != b);
+        assertTrue(a == CallNotifications.missedNotificationId("conv-alpha"));
+        assertTrue(CallNotifications.MISSED_NOTIFICATION_ID == CallNotifications.missedNotificationId(null));
+        CallNotifications.clearMissed(null, "conv-alpha");
+    }
 }

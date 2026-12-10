@@ -202,6 +202,9 @@ public final class VoicePlaybackController {
         if (player != null) {
             player.setPlaybackSpeed(playbackSpeed);
         }
+        for (StateListener listener : new ArrayList<>(listeners)) {
+            listener.onStateChanged(state);
+        }
         return playbackSpeed;
     }
 

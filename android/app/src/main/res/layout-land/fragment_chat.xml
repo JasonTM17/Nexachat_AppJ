@@ -173,7 +173,7 @@
         android:visibility="gone"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent"
-        app:layout_constraintTop_toBottomOf="@id/unreadBanner">
+        app:layout_constraintTop_toBottomOf="@id/liveLocationBanner">
 
         <ImageView
             android:layout_width="@dimen/icon_size_sm"
@@ -245,22 +245,16 @@
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:layout_marginBottom="@dimen/space_sm"
-        app:layout_constraintBottom_toBottomOf="parent"
+        app:layout_constraintBottom_toTopOf="@id/stickerPanel"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
 
-    <!-- Zalo-style sticker panel: pack strip + 4-column grid, shown between the
-         message list and the composer. It hangs off the reply banner, which is
-         gone by default and collapses to a point at the composer top, so the
-         panel sits directly above the composer until a reply banner appears.
-         Declared after the message list so the panel draws (and receives
-         touches) above it. -->
     <com.nexachat.feature.chat.sticker.StickerPickerView
         android:id="@+id/stickerPanel"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:visibility="gone"
-        app:layout_constraintBottom_toTopOf="@id/replyEditBanner"
+        app:layout_constraintBottom_toTopOf="@id/blockedPeerBanner"
         app:layout_constraintEnd_toEndOf="parent"
         app:layout_constraintStart_toStartOf="parent" />
 
@@ -296,7 +290,7 @@
             android:text="@string/unblock_user" />
     </LinearLayout>
 
-    <LinearLayout android:id="@+id/liveLocationBanner" android:layout_width="0dp" android:layout_height="wrap_content" android:background="?attr/colorSurfaceContainer" android:gravity="center_vertical" android:minHeight="@dimen/min_touch_target" android:orientation="horizontal" android:paddingHorizontal="@dimen/space_md" android:visibility="gone" app:layout_constraintBottom_toTopOf="@id/blockedPeerBanner" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent">
+    <LinearLayout android:id="@+id/liveLocationBanner" android:layout_width="0dp" android:layout_height="wrap_content" android:background="?attr/colorSurfaceContainer" android:gravity="center_vertical" android:minHeight="@dimen/min_touch_target" android:orientation="horizontal" android:paddingHorizontal="@dimen/space_md" android:visibility="gone" app:layout_constraintTop_toBottomOf="@id/unreadBanner" app:layout_constraintEnd_toEndOf="parent" app:layout_constraintStart_toStartOf="parent">
         <TextView android:id="@+id/liveLocationBannerText" android:layout_width="0dp" android:layout_height="wrap_content" android:layout_marginEnd="@dimen/space_sm" android:layout_weight="1" android:textAppearance="?attr/textAppearanceBodyMedium" android:textColor="?attr/colorOnSurfaceVariant" />
         <com.google.android.material.button.MaterialButton android:id="@+id/liveLocationStopButton" style="@style/Widget.NexaChat.Button.Text" android:layout_width="wrap_content" android:layout_height="wrap_content" android:contentDescription="@string/cd_live_location_stop" android:minHeight="@dimen/min_touch_target" android:text="@string/live_location_stop_action" android:visibility="gone" />
     </LinearLayout>

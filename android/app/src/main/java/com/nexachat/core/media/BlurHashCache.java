@@ -7,10 +7,14 @@ import android.util.LruCache;
 import android.widget.ImageView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import com.nexachat.R;
+import dagger.hilt.android.qualifiers.ApplicationContext;
 import java.util.Map;
+import java.util.Objects;
 import java.util.WeakHashMap;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 
 /**
  * Decodes BlurHash placeholders off the UI thread and caches the result as drawables.
@@ -51,9 +55,42 @@ public final class BlurHashCache {
         thread.setDaemon(true);
         return thread;
     });
+    private static final long generation_init = 0L;
+    private static final AtomicLong TOKEN_GEN = new AtomicLong(0L);
     private static long generation;
 
     private BlurHashCache() { }
+
+    /**
+     * Stamps a fresh request token on {@code target} at {@code R.id.tag_blurhash_token}
+     * before starting Glide and async BlurHash decode.
+     */
+    public static long beginRequest(@NonNull ImageView target) {
+        long token = TOKEN_GEN.incrementAndGet();
+        target.setTag(R.id.tag_blurhash_token, token);
+        return token;
+    }
+
+    /**
+     * Marks full-resolution image delivery complete so any late background BlurHash
+     * decode posting afterwards sees a negative token and aborts without overwriting.
+     */
+    public static void markFullResReady(@NonNull ImageView target, long expectedToken) {
+        Object current = target.getTag(R.id.tag_blurhash_token);
+        if (current instanceof Long value && value == expectedToken) {
+            target.setTag(R.id.tag_blurhash_token, -expectedToken);
+        }
+    }
+
+    /**
+     * Loads {@code blurHash} asynchronously guarded by {@code R.id.tag_blurhash_token}.
+     */
+    public static void loadWithKeyedToken(
+            @NonNull ImageView target,
+            @Nullable String blurHash,
+            long token) {
+        loadInternal(target, blurHash, Long.valueOf(token), true);
+    }
 
     /**
      * Synchronous cache-hit only: returns the placeholder for {@code blurHash}
@@ -92,6 +129,14 @@ public final class BlurHashCache {
             @NonNull ImageView target,
             @Nullable String blurHash,
             @Nullable Object token) {
+        loadInternal(target, blurHash, token, false);
+    }
+
+    private static void loadInternal(
+            @NonNull ImageView target,
+            @Nullable String blurHash,
+            @Nullable Object token,
+            boolean keyedTag) {
         if (!isUsable(blurHash)) {
             return;
         }
@@ -104,7 +149,7 @@ public final class BlurHashCache {
             PENDING.put(target, blurHash);
         }
         if (cached != null) {
-            if (isCurrent(target, blurHash, token)) {
+            if (isCurrent(target, blurHash, token, keyedTag)) {
                 target.setImageDrawable(cached);
             }
             return;
@@ -136,7 +181,7 @@ public final class BlurHashCache {
             // Post through the view itself so the callback runs on the main thread
             // without holding a Looper or Handler reference.
             target.post(() -> {
-                if (isCurrent(target, hash, token)) {
+                if (isCurrent(target, hash, token, keyedTag)) {
                     target.setImageDrawable(decoded);
                 }
             });
@@ -205,16 +250,19 @@ public final class BlurHashCache {
         }
     }
 
-    private static boolean isCurrent(
+    static boolean isCurrent(
             @NonNull ImageView target,
             @NonNull String hash,
-            @Nullable Object token) {
+            @Nullable Object token,
+            boolean keyedTag) {
         synchronized (LOCK) {
             if (!hash.equals(PENDING.get(target))) {
                 return false;
             }
         }
-        Object current = target.getTag();
+        Object current = keyedTag
+                ? target.getTag(R.id.tag_blurhash_token)
+                : target.getTag();
         return current == token || (token != null && token.equals(current));
     }
 

@@ -187,6 +187,20 @@ public final class VoicePlaybackControllerTest {
         assertTrue(focus.abandonCount > 0);
     }
 
+    @Test
+    public void cyclePlaybackSpeedBroadcastsToAllRegisteredListeners() {
+        java.util.List<VoicePlaybackState> observed = new java.util.ArrayList<>();
+        VoicePlaybackController.StateListener secondListener = observed::add;
+        controller.addListener(secondListener);
+        observed.clear();
+
+        float nextSpeed = controller.cyclePlaybackSpeed();
+
+        assertEquals(1.5f, nextSpeed, 0.001f);
+        assertEquals(1.5f, controller.playbackSpeed(), 0.001f);
+        assertEquals(1, observed.size());
+    }
+
     private static AttachmentDto attachment(String id) {
         return new AttachmentDto(id, null, id + ".m4a", "audio/mp4", null,
                 null, null, 10_000L, null);

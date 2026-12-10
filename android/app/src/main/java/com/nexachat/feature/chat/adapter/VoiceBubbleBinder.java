@@ -295,6 +295,8 @@ public final class VoiceBubbleBinder {
                 duration.setTextColor(mine ? contentColor : unplayedBase);
                 playButton.setImageTintList(ColorStateList.valueOf(contentColor));
             }
+            renderSpeed(speedButton, controller.playbackSpeed());
+            speedButton.setTextColor(mine ? contentColor : unplayedBase);
             byte[] bars = state.getWaveform();
             waveform.setBars(bars);
             waveform.setProgress(total <= 0L ? 0f : (float) position / total);

@@ -2,4 +2,5 @@
 <resources>
     <item name="voice_binder_binding" type="id" />
     <item name="password_dialog_error" type="id" />
+    <item name="tag_blurhash_token" type="id" />
 </resources>

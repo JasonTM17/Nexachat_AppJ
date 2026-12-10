@@ -158,6 +158,7 @@ public final class InboxFragment extends Fragment {
         labelViewModel.load();
 
         binding.loadingState.setLabel(getString(R.string.inbox_loading_conversations));
+        binding.loadingState.setSkeletonEnabled(true);
         fitInboxToolbar();
         binding.inboxUserAvatar.setContentDescription(getString(R.string.profile_title));
         binding.inboxUserAvatar.setOnlineStatus(null);

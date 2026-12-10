@@ -966,4 +966,10 @@
     <string name="qr_add_friend_failed">Không thể thêm người này lúc này</string>
     <string name="cd_my_qr_image">Mã QR NexaChat của bạn</string>
     <string name="cd_qr_viewfinder">Khung camera quét mã QR</string>
+    <!-- Production hardening & global status (2309 P1 + 1746 P2) -->
+    <string name="push_sync_notification_channel">Đồng bộ nền</string>
+    <string name="push_sync_notification_text">Đang đồng bộ tin nhắn…</string>
+    <string name="inbox_new_group">Tạo nhóm</string>
+    <string name="banner_offline">Bạn đang ngoại tuyến</string>
+    <string name="banner_reconnecting">Đang kết nối lại…</string>
 </resources>

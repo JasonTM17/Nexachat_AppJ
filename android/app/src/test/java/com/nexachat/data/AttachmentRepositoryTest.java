@@ -649,6 +649,26 @@ public final class AttachmentRepositoryTest {
         assertTrue(((Result.Failure<?>) result).getError() instanceof ApiError.Network);
     }
 
+    @Test
+    public void cacheFirstDownloadSkipsSecondNetworkFetchWhenEncryptedCacheExists() throws Exception {
+        byte[] payload = "cached-audio-bytes".getBytes(StandardCharsets.UTF_8);
+        File cacheDir = Files.createTempDirectory("nexa-cache-first").toFile();
+        when(context.getCacheDir()).thenReturn(cacheDir);
+        Call<ResponseBody> contentCall = mock(Call.class);
+        when(attachmentApi.content("att-cache")).thenReturn(contentCall);
+        when(contentCall.execute())
+                .thenReturn(Response.success(ResponseBody.create(MediaType.parse("audio/mp4"), payload)));
+
+        Result<File> first = awaitDownload(repository.downloadToCache("att-cache", "note.m4a"));
+        assertTrue(first instanceof Result.Success<?>);
+
+        Result<File> second = awaitDownload(repository.downloadToCache("att-cache", "note.m4a"));
+        assertTrue(second instanceof Result.Success<?>);
+        File working = (File) ((Result.Success<?>) second).getValue();
+        assertArrayEquals(payload, Files.readAllBytes(working.toPath()));
+        verify(attachmentApi, org.mockito.Mockito.times(1)).content("att-cache");
+    }
+
     private static Result<File> awaitDownload(
             io.reactivex.rxjava3.core.Single<Result<File>> single) {
         io.reactivex.rxjava3.observers.TestObserver<Result<File>> observer = single.test();

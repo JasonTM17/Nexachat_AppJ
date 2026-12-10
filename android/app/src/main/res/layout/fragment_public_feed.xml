@@ -185,6 +185,18 @@
             android:layout_gravity="top|center_horizontal"
             android:paddingTop="@dimen/space_lg"
             android:visibility="gone" />
+
+        <com.google.android.material.progressindicator.CircularProgressIndicator
+            android:id="@+id/feedLoadMoreProgress"
+            android:layout_width="wrap_content"
+            android:layout_height="wrap_content"
+            android:layout_gravity="bottom|center_horizontal"
+            android:layout_marginBottom="@dimen/space_md"
+            android:contentDescription="@string/loading_status"
+            android:indeterminate="true"
+            android:visibility="gone"
+            app:indicatorColor="?attr/colorPrimary"
+            app:indicatorSize="24dp" />
     </FrameLayout>
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton
