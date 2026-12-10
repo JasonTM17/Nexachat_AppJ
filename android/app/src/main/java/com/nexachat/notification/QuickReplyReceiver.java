@@ -1,0 +1,96 @@
+package com.nexachat.notification;
+
+import android.content.BroadcastReceiver;
+import android.content.Context;
+import android.content.Intent;
+import android.os.Bundle;
+import androidx.annotation.NonNull;
+import androidx.annotation.Nullable;
+import androidx.annotation.VisibleForTesting;
+import androidx.core.app.RemoteInput;
+import com.nexachat.data.MessageRepository;
+import dagger.hilt.EntryPoint;
+import dagger.hilt.InstallIn;
+import dagger.hilt.android.EntryPointAccessors;
+import dagger.hilt.components.SingletonComponent;
+import io.reactivex.rxjava3.schedulers.Schedulers;
+import java.util.concurrent.TimeUnit;
+
+/**
+ * Handles inline notification replies from {@link RemoteInput}, revalidating account and
+ * conversation membership before persisting the outgoing message to the durable outbox.
+ */
+public final class QuickReplyReceiver extends BroadcastReceiver {
+
+    public static final String ACTION_QUICK_REPLY = "com.nexachat.action.QUICK_REPLY";
+    public static final String KEY_TEXT_REPLY = "key_quick_reply";
+    static final int MAX_REPLY_LENGTH = 4000;
+
+    @EntryPoint
+    @InstallIn(SingletonComponent.class)
+    public interface QuickReplyEntryPoint {
+        NotificationAdmission notificationAdmission();
+        MessageRepository messageRepository();
+        MessageNotifications messageNotifications();
+    }
+
+    @Override
+    public void onReceive(@NonNull Context context, @Nullable Intent intent) {
+        NotificationWorkRequest request = NotificationWorkRequest.fromIntent(intent);
+        String replyText = extractReplyText(intent == null ? null : RemoteInput.getResultsFromIntent(intent));
+        if (request == null || replyText == null) {
+            return;
+        }
+        Context appContext = context.getApplicationContext();
+        PendingResult pendingResult = goAsync();
+        Schedulers.io().scheduleDirect(() -> {
+            try {
+                QuickReplyEntryPoint entryPoint = EntryPointAccessors.fromApplication(
+                        appContext, QuickReplyEntryPoint.class);
+                Boolean allowed = entryPoint.notificationAdmission()
+                        .isCurrent(
+                                request.getRecipientId(),
+                                request.getSessionEpoch(),
+                                request.getConversationId())
+                        .blockingGet();
+                if (!Boolean.TRUE.equals(allowed)) {
+                    return;
+                }
+                try {
+                    entryPoint.messageRepository()
+                            .send(request.getConversationId(), replyText)
+                            .blockingAwait(10, TimeUnit.SECONDS);
+                } catch (MessageRepository.QueuedForDeliveryException ignored) {
+                    // Outbox row is durable and offline retry work is already scheduled.
+                } catch (RuntimeException sendFailure) {
+                    return;
+                }
+                entryPoint.messageNotifications().updateAfterQuickReply(request, replyText);
+            } catch (RuntimeException ignored) {
+                // Broadcast receivers must not crash system notification dispatch on teardown.
+            } finally {
+                pendingResult.finish();
+            }
+        });
+    }
+
+    /** Extracts and trims inline notification reply text, returning null if empty or invalid. */
+    @VisibleForTesting
+    @Nullable
+    public static String extractReplyText(@Nullable Bundle remoteInputBundle) {
+        if (remoteInputBundle == null) {
+            return null;
+        }
+        CharSequence raw = remoteInputBundle.getCharSequence(KEY_TEXT_REPLY);
+        if (raw == null) {
+            return null;
+        }
+        String trimmed = raw.toString().trim();
+        if (trimmed.isEmpty()) {
+            return null;
+        }
+        return trimmed.length() > MAX_REPLY_LENGTH
+                ? trimmed.substring(0, MAX_REPLY_LENGTH)
+                : trimmed;
+    }
+}

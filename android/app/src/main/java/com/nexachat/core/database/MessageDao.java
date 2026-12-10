@@ -96,4 +96,8 @@ public interface MessageDao {
     /** Explicit server downgrade invalidates revision authority without deleting cached history. */
     @Query("UPDATE messages SET changeVersion = 0, generation = 0 WHERE conversationId = :conversationId")
     void clearSyncVersionsForConversation(String conversationId);
+
+    /** Synchronous recent visible rows up to a sequence watermark for MessagingStyle notification context. */
+    @Query("SELECT * FROM messages WHERE conversationId = :conversationId AND deletedAtEpochMs IS NULL AND seq <= :upToSeq ORDER BY seq DESC LIMIT :limit")
+    List<MessageEntity> recentVisibleInTransaction(String conversationId, long upToSeq, int limit);
 }

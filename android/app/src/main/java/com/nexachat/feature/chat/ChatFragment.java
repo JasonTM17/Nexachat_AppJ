@@ -150,6 +150,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private static final String PREFS_LOCATION_PERMISSION = "chat_location_permission";
     private static final String KEY_LOCATION_REQUESTED = "location_requested";
     private static final String ARG_CONVERSATION_ID = "conversationId";
+    private static final String ARG_BUBBLE_MODE = "bubbleMode";
     private static final String ARG_ASK_OPENER_ID = "askOpenerId";
     private static final String SAVED_CITATION_ID = "pendingCitationId";
     private static final String SAVED_CITATION_SEQ = "pendingCitationSeq";
@@ -315,6 +316,16 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         return fragment;
     }
 
+    /** Embedded host mode used inside {@link com.nexachat.notification.ChatBubbleActivity}. */
+    public static ChatFragment newBubbleInstance(@NonNull String conversationId) {
+        ChatFragment fragment = new ChatFragment();
+        Bundle args = new Bundle();
+        args.putString(ARG_CONVERSATION_ID, conversationId);
+        args.putBoolean(ARG_BUBBLE_MODE, true);
+        fragment.setArguments(args);
+        return fragment;
+    }
+
     @Nullable
     @Override
     public View onCreateView(@NonNull LayoutInflater inflater, @Nullable ViewGroup container, @Nullable Bundle savedInstanceState) {
@@ -463,7 +474,14 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     }
 
     private void configureToolbar() {
-        binding.chatToolbar.setNavigationOnClickListener(v -> requireActivity().onBackPressed());
+        boolean bubbleMode = getArguments() != null && getArguments().getBoolean(ARG_BUBBLE_MODE, false);
+        if (bubbleMode) {
+            binding.chatToolbar.setNavigationIcon(null);
+            binding.chatToolbar.setContentInsetStartWithNavigation(0);
+        } else {
+            binding.chatToolbar.setNavigationOnClickListener(
+                    v -> requireActivity().getOnBackPressedDispatcher().onBackPressed());
+        }
         // The actions rail is a label-free scroll container: its call/video/
         // actions buttons are the focus targets, so the HorizontalScrollView's
         // constructor-set focusability only surfaces an unlabeled node to the

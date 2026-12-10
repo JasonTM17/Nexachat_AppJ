@@ -1001,4 +1001,13 @@
     <string name="app_update_download_failed">Tải về hoặc kiểm tra SHA-256 thất bại. Vui lòng thử lại.</string>
     <string name="app_update_notes_heading">Có gì mới</string>
     <string name="cd_app_update_icon">Biểu tượng cập nhật ứng dụng</string>
+    <!-- MessagingStyle notifications, quick reply & bubbles (1746 P6) -->
+    <string name="notification_reply">Trả lời</string>
+    <string name="notification_reply_hint">Nhập phản hồi…</string>
+    <string name="notification_person_me">Bạn</string>
+    <string name="notification_snippet_photo">Đã gửi ảnh</string>
+    <string name="notification_snippet_video">Đã gửi video</string>
+    <string name="notification_snippet_voice">Đã gửi tin nhắn thoại</string>
+    <string name="notification_snippet_file">Đã gửi tệp đính kèm</string>
+    <string name="notification_snippet_encrypted">Tin nhắn được mã hóa</string>
 </resources>

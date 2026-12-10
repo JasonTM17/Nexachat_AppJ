@@ -100,6 +100,11 @@ public final class ConversationShortcutsTest {
                 List.of(conv("a", "DIRECT", "A", 100L, false, null, false)), 0).isEmpty());
     }
 
+    @Test
+    public void shortcutIdMatchesConversationPrefix() {
+        assertEquals("conv:abc-123", ConversationShortcuts.shortcutId("abc-123"));
+    }
+
     private static ConversationSummary conv(
             String id, String type, String name, Long lastMessageAt,
             boolean pinned, Long pinnedAt, boolean archived) {

@@ -2,12 +2,18 @@ package com.nexachat.feature.shortcut;
 
 import android.content.Context;
 import android.content.Intent;
+import android.graphics.Bitmap;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.app.Person;
+import androidx.core.content.LocusIdCompat;
 import androidx.core.content.pm.ShortcutInfoCompat;
 import androidx.core.content.pm.ShortcutManagerCompat;
 import androidx.core.graphics.drawable.IconCompat;
+import com.bumptech.glide.Glide;
+import com.bumptech.glide.load.engine.DiskCacheStrategy;
 import com.nexachat.R;
+import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.network.TokenRefresher;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.notification.NotificationOpenActivity;
@@ -21,27 +27,24 @@ import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Objects;
 import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 
 /**
- * Mirrors the top inbox rows into launcher shortcuts so a long-press on the
- * app icon jumps straight into a conversation. The payloads re-validate the
- * session epoch on open, so shortcuts left behind by an old login open the
- * app instead of a dead chat.
+ * Mirrors top conversations into long-lived dynamic shortcuts with {@link Person} +
+ * {@link LocusIdCompat} so launcher long-presses, Bubbles (API 30+), and share targets stay
+ * bound to valid session epochs.
  */
 @Singleton
 public final class ConversationShortcuts {
 
     private static final String ID_PREFIX = "conv:";
     private static final int MAX_SHORTCUTS = 4;
+    private static final int ICON_SIZE_PX = 108;
 
     private final Context context;
     private final TokenRefresher tokenRefresher;
-    /**
-     * One serial lane for publish and clear: a publish queued before a logout
-     * must never land after the clear and resurrect the old account's rows.
-     */
     private final Scheduler lane = Schedulers.from(Executors.newSingleThreadExecutor(runnable -> {
         Thread thread = new Thread(runnable, "conversation-shortcuts");
         thread.setDaemon(true);
@@ -57,10 +60,12 @@ public final class ConversationShortcuts {
         this.tokenRefresher = Objects.requireNonNull(tokenRefresher, "tokenRefresher");
     }
 
-    /**
-     * Top conversations for the launcher: pinned first (newest pin first),
-     * then by latest activity; archived rows never qualify.
-     */
+    @NonNull
+    public static String shortcutId(@NonNull String conversationId) {
+        return ID_PREFIX + conversationId;
+    }
+
+    /** Top conversations for the launcher: pinned first, then activity; archived excluded. */
     @NonNull
     public static List<ConversationSummary> selectTargets(
             @NonNull List<ConversationSummary> all, int max) {
@@ -79,19 +84,13 @@ public final class ConversationShortcuts {
         return eligible.size() <= max ? eligible : eligible.subList(0, max);
     }
 
-    /**
-     * Republishes the launcher shortcuts from the current inbox snapshot.
-     * Runs off the main thread; failures (rate limits, OEM quirks) are
-     * swallowed — shortcuts are a convenience, never worth a crash.
-     */
+    /** Republishes long-lived launcher shortcuts from the current inbox snapshot off the main thread. */
     public void publish(
             @Nullable String recipientId,
             @NonNull List<ConversationSummary> conversations) {
         List<ConversationSummary> snapshot = List.copyOf(conversations);
         Completable.fromAction(() -> {
             long epoch = tokenRefresher.sessionEpoch();
-            // A closed session keeps a positive (bumped) epoch, so admission
-            // must be checked explicitly, not just the epoch sign.
             if (recipientId == null || recipientId.isBlank() || epoch <= 0L
                     || !tokenRefresher.isSessionCurrent(epoch)) {
                 clearInternal();
@@ -109,28 +108,21 @@ public final class ConversationShortcuts {
             List<ShortcutInfoCompat> shortcuts = new ArrayList<>(targets.size());
             for (int rank = 0; rank < targets.size(); rank++) {
                 ConversationSummary conversation = targets.get(rank);
-                String shortcutId = ID_PREFIX + conversation.getId();
                 String label = conversation.getDisplayName().isBlank()
                         ? context.getString(R.string.chat_title)
                         : conversation.getDisplayName();
-                Intent intent = new Intent(context, NotificationOpenActivity.class)
-                        .setAction(Intent.ACTION_VIEW);
-                NotificationWorkRequest.shortcut(recipientId, epoch, conversation.getId())
-                        .putInIntent(intent);
-                shortcuts.add(new ShortcutInfoCompat.Builder(context, shortcutId)
-                        .setShortLabel(label)
-                        .setLongLabel(label)
-                        .setIcon(IconCompat.createWithResource(context,
-                                conversation.isGroup()
-                                        ? R.drawable.ic_people
-                                        : R.drawable.ic_person_outline))
-                        .setIntent(intent)
-                        .setRank(rank)
-                        .build());
+                IconCompat icon = loadCircularIcon(
+                        conversation.getDisplayAvatar(), conversation.isGroup());
+                shortcuts.add(buildConversationShortcut(
+                        context,
+                        recipientId,
+                        epoch,
+                        conversation.getId(),
+                        label,
+                        icon,
+                        rank));
             }
             try {
-                // A pinned copy may carry a disabled flag from a previous
-                // logout; re-enable so it works again.
                 ShortcutManagerCompat.enableShortcuts(context, shortcuts);
             } catch (IllegalArgumentException | IllegalStateException ignored) {
             }
@@ -145,13 +137,87 @@ public final class ConversationShortcuts {
     }
 
     /**
-     * Removes dynamic shortcuts and marks any user-pinned copies as disabled.
-     * Called on every session-ending event (logout, session close, reauth).
+     * Synchronously pushes or refreshes a single long-lived conversation shortcut so Bubbles
+     * and MessagingStyle notifications always have a valid {@link ShortcutInfoCompat} target.
      */
+    @NonNull
+    public IconCompat pushConversationShortcutSync(
+            @NonNull String recipientId,
+            long sessionEpoch,
+            @NonNull String conversationId,
+            @NonNull String displayName,
+            @Nullable String avatarUrl,
+            boolean isGroup) {
+        IconCompat icon = loadCircularIcon(avatarUrl, isGroup);
+        String label = displayName.isBlank() ? context.getString(R.string.chat_title) : displayName;
+        ShortcutInfoCompat shortcut = buildConversationShortcut(
+                context, recipientId, sessionEpoch, conversationId, label, icon, 0);
+        try {
+            ShortcutManagerCompat.pushDynamicShortcut(context, shortcut);
+        } catch (IllegalArgumentException | IllegalStateException | SecurityException ignored) {
+        }
+        return icon;
+    }
+
+    /** Builds one long-lived shortcut with {@link Person} and {@link LocusIdCompat}. */
+    @NonNull
+    public static ShortcutInfoCompat buildConversationShortcut(
+            @NonNull Context context,
+            @NonNull String recipientId,
+            long sessionEpoch,
+            @NonNull String conversationId,
+            @NonNull String label,
+            @NonNull IconCompat icon,
+            int rank) {
+        String id = shortcutId(conversationId);
+        Intent intent = new Intent(context, NotificationOpenActivity.class)
+                .setAction(Intent.ACTION_VIEW);
+        NotificationWorkRequest.shortcut(recipientId, sessionEpoch, conversationId)
+                .putInIntent(intent);
+        Person person = new Person.Builder()
+                .setKey(id)
+                .setName(label)
+                .setIcon(icon)
+                .build();
+        return new ShortcutInfoCompat.Builder(context, id)
+                .setShortLabel(label)
+                .setLongLabel(label)
+                .setIcon(icon)
+                .setPerson(person)
+                .setLocusId(new LocusIdCompat(conversationId))
+                .setLongLived(true)
+                .setIntent(intent)
+                .setRank(rank)
+                .build();
+    }
+
+    /** Removes dynamic shortcuts and marks pinned copies as disabled on session end. */
     public void clear() {
         Completable.fromAction(this::clearInternal)
                 .subscribeOn(lane)
                 .subscribe(() -> { }, ignored -> { });
+    }
+
+    private IconCompat loadCircularIcon(@Nullable String avatarUrl, boolean isGroup) {
+        String absolute = AppConfig.absoluteMediaUrl(avatarUrl);
+        if (absolute != null) {
+            try {
+                Bitmap bitmap = Glide.with(context)
+                        .asBitmap()
+                        .load(absolute)
+                        .diskCacheStrategy(DiskCacheStrategy.AUTOMATIC)
+                        .circleCrop()
+                        .submit(ICON_SIZE_PX, ICON_SIZE_PX)
+                        .get(1200, TimeUnit.MILLISECONDS);
+                if (bitmap != null) {
+                    return IconCompat.createWithAdaptiveBitmap(bitmap);
+                }
+            } catch (Throwable ignored) {
+                // Fall back to crisp vector asset icon when offline or under unit tests.
+            }
+        }
+        return IconCompat.createWithResource(
+                context, isGroup ? R.drawable.ic_people : R.drawable.ic_person_outline);
     }
 
     private void clearInternal() {
@@ -186,6 +252,7 @@ public final class ConversationShortcuts {
         for (ConversationSummary conversation : targets) {
             builder.append('|').append(conversation.getId())
                     .append(':').append(conversation.getDisplayName())
+                    .append(':').append(conversation.getDisplayAvatar())
                     .append(':').append(conversation.isGroup() ? 'g' : 'd');
         }
         return builder.toString();

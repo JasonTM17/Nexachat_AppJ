@@ -1010,4 +1010,13 @@
     <string name="app_update_download_failed">Download or checksum verification failed. Please try again.</string>
     <string name="app_update_notes_heading">What\'s new</string>
     <string name="cd_app_update_icon">App update icon</string>
+    <!-- MessagingStyle notifications, quick reply & bubbles (1746 P6) -->
+    <string name="notification_reply">Reply</string>
+    <string name="notification_reply_hint">Write a reply…</string>
+    <string name="notification_person_me">You</string>
+    <string name="notification_snippet_photo">Sent a photo</string>
+    <string name="notification_snippet_video">Sent a video</string>
+    <string name="notification_snippet_voice">Sent a voice message</string>
+    <string name="notification_snippet_file">Sent an attachment</string>
+    <string name="notification_snippet_encrypted">Encrypted message</string>
 </resources>

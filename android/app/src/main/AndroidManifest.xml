@@ -116,6 +116,19 @@
             android:theme="@style/Theme.NexaChat.Views" />
 
         <activity
+            android:name=".notification.ChatBubbleActivity"
+            android:allowEmbedded="true"
+            android:documentLaunchMode="always"
+            android:exported="false"
+            android:resizeableActivity="true"
+            android:theme="@style/Theme.NexaChat.Views"
+            android:windowSoftInputMode="adjustResize" />
+
+        <receiver
+            android:name=".notification.QuickReplyReceiver"
+            android:exported="false" />
+
+        <activity
             android:name=".call.ui.CallActivity"
             android:exported="false"
             android:theme="@style/Theme.NexaChat.Call" />
