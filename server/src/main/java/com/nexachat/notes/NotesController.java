@@ -1,5 +1,8 @@
 package com.nexachat.notes;
 
+import com.nexachat.attachment.MediaResponseHelper;
+import com.nexachat.attachment.SizedInputStreamResource;
+import com.nexachat.common.MultipartRequests;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -10,7 +13,10 @@ import com.nexachat.notes.NotesModels.Reply;
 import com.nexachat.notes.NotesModels.ReplyRequest;
 import com.nexachat.notes.NotesModels.SaveRequest;
 import jakarta.validation.Valid;
+import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
+import org.springframework.http.HttpHeaders;
+import org.springframework.http.MediaType;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -20,7 +26,9 @@ import org.springframework.web.bind.annotation.PostMapping;
 import org.springframework.web.bind.annotation.PutMapping;
 import org.springframework.web.bind.annotation.RequestBody;
 import org.springframework.web.bind.annotation.RequestMapping;
+import org.springframework.web.bind.annotation.RequestParam;
 import org.springframework.web.bind.annotation.RestController;
+import org.springframework.web.multipart.MultipartFile;
 
 import java.util.List;
 import java.util.UUID;
@@ -72,6 +80,30 @@ public class NotesController {
     public ResponseEntity<Reply> reply(@AuthenticationPrincipal JwtPrincipal principal, @PathVariable UUID noteId,
                                        @Valid @RequestBody ReplyRequest request) {
         return privateResponse(service.reply(user(principal), noteId, request));
+    }
+
+    @PostMapping("/me/image")
+    public ResponseEntity<Note> attachImage(@AuthenticationPrincipal JwtPrincipal principal,
+                                            @RequestParam("file") List<MultipartFile> files) {
+        return privateResponse(service.attachImage(user(principal), MultipartRequests.requireSingleFile(files)));
+    }
+
+    @DeleteMapping("/me/image")
+    public ResponseEntity<Note> clearImage(@AuthenticationPrincipal JwtPrincipal principal) {
+        return privateResponse(service.clearImage(user(principal)));
+    }
+
+    @GetMapping("/{noteId}/image")
+    public ResponseEntity<Resource> image(@AuthenticationPrincipal JwtPrincipal principal,
+                                          @PathVariable UUID noteId) {
+        NotesService.NoteImageContent content = service.openImage(user(principal), noteId);
+        return MediaResponseHelper.respondSafely(content, c -> ResponseEntity.ok()
+                .contentType(MediaType.parseMediaType(c.mimeType()))
+                .header("X-Content-Type-Options", "nosniff")
+                .header(HttpHeaders.CONTENT_DISPOSITION, "inline")
+                .cacheControl(CacheControl.noStore())
+                .contentLength(c.stream().sizeBytes())
+                .body(new SizedInputStreamResource(c.stream().content(), c.stream().sizeBytes())));
     }
 
     private static <T> ResponseEntity<T> privateResponse(T value) {

@@ -1,5 +1,7 @@
 package com.nexachat.feed;
 
+import com.nexachat.activity.ActivityModels;
+import com.nexachat.activity.ActivityService;
 import com.nexachat.common.ReactionEmoji;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -21,6 +23,7 @@ import com.nexachat.streak.StreakService;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
 
@@ -28,6 +31,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -95,18 +99,31 @@ public class FeedService {
     public record CommentResult(CommentResponse comment, boolean created) {
     }
 
+    static final int MAX_IMAGES_PER_POST = 10;
+
     private final FeedStore store;
     private final FeedRateLimits rateLimits;
     private final ObjectProvider<StreakService> streakService;
+    private final ObjectProvider<ActivityService> activityService;
     private final Clock clock;
 
     public FeedService(FeedStore store,
                        FeedRateLimits rateLimits,
                        ObjectProvider<StreakService> streakService,
                        Clock clock) {
+        this(store, rateLimits, streakService, null, clock);
+    }
+
+    @Autowired
+    public FeedService(FeedStore store,
+                       FeedRateLimits rateLimits,
+                       ObjectProvider<StreakService> streakService,
+                       ObjectProvider<ActivityService> activityService,
+                       Clock clock) {
         this.store = store;
         this.rateLimits = rateLimits;
         this.streakService = streakService;
+        this.activityService = activityService;
         this.clock = clock;
     }
 
@@ -142,15 +159,19 @@ public class FeedService {
                 : store.listPosts(viewerId, authorId, likePattern, cursor, pageSize + 1);
         boolean hasMore = rows.size() > pageSize;
         List<FeedStore.PostRow> page = hasMore ? rows.subList(0, pageSize) : rows;
-        Map<UUID, List<FeedStore.ReactionRow>> reactions = store.reactionsFor(
-                page.stream().map(FeedStore.PostRow::id).toList(), viewerId);
+        List<UUID> postIds = page.stream().map(FeedStore.PostRow::id).toList();
+        Map<UUID, List<FeedStore.ReactionRow>> reactions = store.reactionsFor(postIds, viewerId);
+        Map<UUID, List<FeedStore.PostImageRow>> extraImages = shortVideosOnly
+                ? Map.of()
+                : safeImagesFor(postIds);
         String nextCursor = hasMore && !page.isEmpty()
                 ? FeedCursor.encode(new FeedCursor.Position(
                         page.get(page.size() - 1).createdAt(), page.get(page.size() - 1).id()))
                 : null;
         return new PostPageResponse(
                 page.stream().map(row -> toResponse(row, viewerId,
-                        reactions.getOrDefault(row.id(), List.of()))).toList(),
+                        reactions.getOrDefault(row.id(), List.of()),
+                        extraImages.getOrDefault(row.id(), List.of()))).toList(),
                 nextCursor);
     }
 
@@ -167,55 +188,60 @@ public class FeedService {
     @Transactional(readOnly = true)
     public PostResponse get(UUID viewerId, UUID postId) {
         FeedStore.PostRow row = requireVisiblePost(viewerId, postId);
-        return toResponse(row, viewerId, store.reactionsFor(postId, viewerId));
+        return toResponse(row, viewerId, store.reactionsFor(postId, viewerId),
+                safeImagesFor(List.of(postId)).getOrDefault(postId, List.of()));
     }
 
     /**
      * Creates a post, or returns the row an earlier attempt with the same
-     * {@code clientPostId} stored.
+     * {@code clientPostId} stored. Supports both legacy single {@code imageId}
+     * and multi-photo {@code imageIds} (up to {@value #MAX_IMAGES_PER_POST}).
      */
     @Transactional
     public Result create(UUID authorId, CreatePostRequest request) {
         String body = normalizeBody(request.body(), MAX_BODY, "body");
         boolean video = request.videoId() != null;
-        if (video && (request.imageId() != null || body == null)) {
+        List<UUID> resolvedImageIds = resolveImageIds(request);
+        if (video && (!resolvedImageIds.isEmpty() || body == null)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A video post needs text and cannot also have an image");
         }
-        UUID assetId = video ? request.videoId() : request.imageId();
-        if (body == null && assetId == null) {
+        UUID coverAssetId = video
+                ? request.videoId()
+                : (resolvedImageIds.isEmpty() ? null : resolvedImageIds.get(0));
+        if (body == null && coverAssetId == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                     "A post needs text or an image");
         }
         String alreadyAttachedError = video
                 ? "videoId is already attached to a post"
                 : "imageId is already attached to a post";
-        if (assetId != null) {
+        List<UUID> assetsToValidate = video ? List.of(request.videoId()) : resolvedImageIds;
+        if (!assetsToValidate.isEmpty()) {
             // One nondisclosing message per kind: missing rows, wrong owner,
             // and image/video type confusion must not reveal which one failed.
             String assetError = video ? "videoId is not an uploaded feed video"
                     : "imageId is not an uploaded feed image";
-            FeedStore.ImageRow image = store.findImageForUpdate(assetId)
-                    .orElseThrow(() -> ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                            assetError));
-            if (!image.ownerId().equals(authorId)) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, assetError);
-            }
-            // One slot holds either kind: the image slot never binds a video
-            // and the video slot never binds a still image.
-            boolean assetIsVideo = FeedImageService.VIDEO_MIME.equals(image.mimeType());
-            if (assetIsVideo != video) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, assetError);
-            }
-            // Check dead idempotent replay before checking boundAt or burning quota.
+            boolean replayPossible = !store.existsDeadPostByClientId(authorId, request.clientPostId())
+                    && store.findOwnPostByClientId(authorId, request.clientPostId()).isPresent();
             if (store.existsDeadPostByClientId(authorId, request.clientPostId())) {
                 throw ApiException.of(ApiErrorCode.POST_NOT_FOUND, "Post not found");
             }
-            // An already-bound image is rejected only on a fresh insert: a
-            // clientPostId replay returns the post it was bound to.
-            if (image.boundAt() != null
-                    && store.findOwnPostByClientId(authorId, request.clientPostId()).isEmpty()) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, alreadyAttachedError);
+            for (UUID assetId : assetsToValidate) {
+                FeedStore.ImageRow image = store.findImageForUpdate(assetId)
+                        .orElseThrow(() -> ApiException.of(ApiErrorCode.VALIDATION_FAILED, assetError));
+                if (!image.ownerId().equals(authorId)) {
+                    throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, assetError);
+                }
+                // One slot holds either kind: the image slot never binds a video
+                // and the video slot never binds a still image.
+                boolean assetIsVideo = FeedImageService.VIDEO_MIME.equals(image.mimeType());
+                if (assetIsVideo != video) {
+                    throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, assetError);
+                }
+                if (image.boundAt() != null && !replayPossible) {
+                    throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, alreadyAttachedError);
+                }
             }
         } else if (store.existsDeadPostByClientId(authorId, request.clientPostId())) {
             throw ApiException.of(ApiErrorCode.POST_NOT_FOUND, "Post not found");
@@ -228,26 +254,56 @@ public class FeedService {
                 "Daily post limit reached");
 
         Instant now = clock.instant();
-        int inserted = store.insertPost(UUID.randomUUID(), authorId, request.clientPostId(),
-                body, assetId, now);
+        UUID postId = UUID.randomUUID();
+        int inserted = store.insertPost(postId, authorId, request.clientPostId(),
+                body, coverAssetId, now);
         if (inserted == 0) {
             FeedStore.PostRow existing = store.findOwnPostByClientId(authorId, request.clientPostId())
                     .orElseThrow(() -> ApiException.of(ApiErrorCode.POST_NOT_FOUND,
                             "Post not found"));
             return new Result(toResponse(existing, authorId,
-                    store.reactionsFor(existing.id(), authorId)), false);
+                    store.reactionsFor(existing.id(), authorId),
+                    safeImagesFor(List.of(existing.id())).getOrDefault(existing.id(), List.of())), false);
         }
-        if (assetId != null && store.bindImage(assetId, authorId) == 0) {
-            // The image was bound to another post between the check and the
-            // bind; rollback keeps the one-image/one-post invariant.
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, alreadyAttachedError);
+        for (UUID assetId : assetsToValidate) {
+            if (store.bindImage(assetId, authorId) == 0) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, alreadyAttachedError);
+            }
+        }
+        if (resolvedImageIds.size() > 1) {
+            store.insertPostImages(postId, resolvedImageIds);
         }
         FeedStore.PostRow created = store.findOwnPostByClientId(authorId, request.clientPostId())
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.INTERNAL_ERROR,
                         "Post insert/read-back inconsistency"));
         recordSent(authorId, now);
         log.info("Feed post {} created by {}", created.id(), authorId);
-        return new Result(toResponse(created, authorId, List.of()), true);
+        return new Result(toResponse(created, authorId, List.of(),
+                resolvedImageIds.size() > 1
+                        ? safeImagesFor(List.of(created.id())).getOrDefault(created.id(), List.of())
+                        : List.of()), true);
+    }
+
+    private static List<UUID> resolveImageIds(CreatePostRequest request) {
+        LinkedHashSet<UUID> ordered = new LinkedHashSet<>();
+        if (request.imageIds() != null && !request.imageIds().isEmpty()) {
+            for (UUID id : request.imageIds()) {
+                if (id == null) {
+                    throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "imageIds must not contain null");
+                }
+                ordered.add(id);
+            }
+            if (request.imageId() != null && !ordered.iterator().next().equals(request.imageId())) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "imageId conflicts with imageIds");
+            }
+        } else if (request.imageId() != null) {
+            ordered.add(request.imageId());
+        }
+        if (ordered.size() > MAX_IMAGES_PER_POST) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "At most " + MAX_IMAGES_PER_POST + " images allowed per post");
+        }
+        return List.copyOf(ordered);
     }
 
     /** Edits the caller's own visible post body and stamps {@code editedAt}. */
@@ -269,7 +325,8 @@ public class FeedService {
         }
         FeedStore.PostRow updated = requireVisiblePost(editorId, postId);
         log.info("Feed post {} edited by its author", postId);
-        return toResponse(updated, editorId, store.reactionsFor(postId, editorId));
+        return toResponse(updated, editorId, store.reactionsFor(postId, editorId),
+                safeImagesFor(List.of(postId)).getOrDefault(postId, List.of()));
     }
 
     /** Soft-deletes the caller's own post; a post they cannot see is a 404. */
@@ -312,7 +369,7 @@ public class FeedService {
     /** Adds a comment, or returns the row an earlier attempt stored. */
     @Transactional
     public CommentResult createComment(UUID authorId, UUID postId, CreateCommentRequest request) {
-        requireVisiblePost(authorId, postId);
+        FeedStore.PostRow postRow = requireVisiblePost(authorId, postId);
         String body = normalizeBody(request.body(), MAX_COMMENT, "body");
         if (body == null) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "body is required");
@@ -343,6 +400,8 @@ public class FeedService {
                         authorId, postId, request.clientCommentId())
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.INTERNAL_ERROR,
                         "Comment insert/read-back inconsistency"));
+        recordActivity(postRow.authorId(), authorId,
+                ActivityModels.ActivityKind.POST_COMMENT, postId, created.id(), body);
         log.info("Feed comment {} created on post {} by {}", created.id(), postId, authorId);
         return new CommentResult(toResponse(created, authorId), true);
     }
@@ -398,7 +457,7 @@ public class FeedService {
     /** Idempotent add or remove of one emoji; returns the post's aggregate. */
     @Transactional
     public ReactionListResponse react(UUID userId, UUID postId, String rawEmoji, boolean add) {
-        requireVisiblePost(userId, postId);
+        FeedStore.PostRow postRow = requireVisiblePost(userId, postId);
         String emoji = ReactionEmoji.normalize(rawEmoji);
         // Check the distinct-reaction cap read-only before consuming quota so a 9th
         // distinct emoji fails fast without burning quota; quota consumption runs
@@ -411,10 +470,14 @@ public class FeedService {
         consume("feed:reaction:minute:" + userId, REACTIONS_PER_MINUTE, Duration.ofMinutes(1),
                 "Too many reactions");
         if (add) {
-            if (store.addReaction(postId, userId, emoji, MAX_DISTINCT_REACTIONS_PER_USER) == 0
-                    && !store.hasReaction(postId, userId, emoji)) {
+            int inserted = store.addReaction(postId, userId, emoji, MAX_DISTINCT_REACTIONS_PER_USER);
+            if (inserted == 0 && !store.hasReaction(postId, userId, emoji)) {
                 throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
                         "too many different reactions on this post");
+            }
+            if (inserted == 1) {
+                recordActivity(postRow.authorId(), userId,
+                        ActivityModels.ActivityKind.POST_REACTION, postId, null, emoji);
             }
         } else {
             store.removeReaction(postId, userId, emoji);
@@ -494,8 +557,29 @@ public class FeedService {
                 .replace("_", "\\_");
     }
 
+    private void recordActivity(UUID recipientId, UUID actorId,
+                                ActivityModels.ActivityKind kind, UUID targetId,
+                                UUID secondaryId, String snippet) {
+        if (activityService == null) {
+            return;
+        }
+        ActivityService service = activityService.getIfAvailable();
+        if (service != null) {
+            service.record(recipientId, actorId, kind, targetId, secondaryId, snippet);
+        }
+    }
+
+    private Map<UUID, List<FeedStore.PostImageRow>> safeImagesFor(List<UUID> postIds) {
+        if (postIds == null || postIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<FeedStore.PostImageRow>> result = store.imagesFor(postIds);
+        return result == null ? Map.of() : result;
+    }
+
     private static PostResponse toResponse(FeedStore.PostRow row, UUID viewerId,
-                                           List<FeedStore.ReactionRow> reactions) {
+                                           List<FeedStore.ReactionRow> reactions,
+                                           List<FeedStore.PostImageRow> carouselRows) {
         boolean video = row.imageId() != null
                 && FeedImageService.VIDEO_MIME.equals(row.imageMime());
         // A video occupies the same slot but is never sent as the legacy image:
@@ -505,6 +589,14 @@ public class FeedService {
                         row.imageHeight(), row.imageMime());
         VideoResponse videoDto = !video ? null
                 : new VideoResponse(VIDEO_PATH + row.imageId(), FeedImageService.VIDEO_MIME, row.videoDurationMs());
+        List<ImageResponse> images = null;
+        if (!video && carouselRows != null && carouselRows.size() > 1) {
+            List<ImageResponse> mapped = new ArrayList<>(carouselRows.size());
+            for (FeedStore.PostImageRow img : carouselRows) {
+                mapped.add(new ImageResponse(IMAGE_PATH + img.imageId(), img.width(), img.height(), img.imageMime()));
+            }
+            images = mapped;
+        }
         List<ReactionSummary> summaries = new ArrayList<>(reactions.size());
         for (FeedStore.ReactionRow reaction : reactions) {
             summaries.add(new ReactionSummary(reaction.emoji(), reaction.count(), reaction.mine()));
@@ -512,7 +604,7 @@ public class FeedService {
         return new PostResponse(row.id(),
                 new AuthorResponse(row.authorId(), row.authorName(), row.avatarUrl()),
                 row.body(), image, row.createdAt(), row.editedAt(), row.commentCount(), summaries,
-                row.authorId().equals(viewerId), videoDto);
+                row.authorId().equals(viewerId), videoDto, images);
     }
 
     private static CommentResponse toResponse(FeedStore.CommentRow row, UUID viewerId) {

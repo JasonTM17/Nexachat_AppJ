@@ -142,6 +142,27 @@ public class DefaultFcmPushService implements FcmPushService {
         dispatchToTokens(tokens, data, "HIGH", 60L);
     }
 
+    @Override
+    public void sendSocialActivityNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID notificationId,
+            String kind,
+            UUID targetId,
+            String actorName) {
+        if (recipientId == null || tokens == null || tokens.isEmpty()) {
+            return;
+        }
+        Map<String, String> data = new HashMap<>();
+        data.put("type", "SOCIAL_ACTIVITY");
+        data.put("recipientId", recipientId.toString());
+        data.put("notificationId", notificationId.toString());
+        data.put("kind", kind != null ? kind : "");
+        data.put("targetId", targetId != null ? targetId.toString() : "");
+        data.put("actorName", truncateUtf8(actorName, MAX_CALLER_NAME_UTF8_BYTES));
+        dispatchToTokens(tokens, data, "NORMAL", 86400L);
+    }
+
     static String truncateUtf8(String value, int maxBytes) {
         if (value == null) {
             return "";

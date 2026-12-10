@@ -2021,8 +2021,20 @@ Both authenticated aliases use the same [Notes policy and payloads](notes.md).
 |---|---|---|
 | `GET /api/v1/notes` | `GET /api/social/v1/notes` | Own note, visible friends' notes and server time |
 | `PUT /api/v1/notes/me` | `PUT /api/social/v1/notes/me` | Publish or update the caller's note |
+| `POST /api/v1/notes/me/image` | `POST /api/social/v1/notes/me/image` | Attach or replace photo background on active note |
+| `DELETE /api/v1/notes/me/image` | `DELETE /api/social/v1/notes/me/image` | Remove photo background from active note |
+| `GET /api/v1/notes/{noteId}/image` | `GET /api/social/v1/notes/{noteId}/image` | Stream note background image for authorized viewers |
 | `DELETE /api/v1/notes/{noteId}` | `DELETE /api/social/v1/notes/{noteId}` | Remove the caller's note |
 | `GET /api/v1/notes/close-friends` | `GET /api/social/v1/notes/close-friends` | Reciprocal contacts and the caller's selections |
 | `PUT /api/v1/notes/close-friends/{userId}` | `PUT /api/social/v1/notes/close-friends/{userId}` | Select a close friend |
 | `DELETE /api/v1/notes/close-friends/{userId}` | `DELETE /api/social/v1/notes/close-friends/{userId}` | Remove a close friend selection |
 | `POST /api/v1/notes/{noteId}/reply` | `POST /api/social/v1/notes/{noteId}/reply` | Send a private text reply |
+
+## Activity Center & Link Previews
+
+| Android route | Web Social route | Auth & Behavior |
+|---|---|---|
+| `GET /api/v1/activity` | `GET /api/social/v1/activity` | Bearer keyset page of social activity notifications (`POST_REACTION`, `POST_COMMENT`, `NOTE_REPLY`, `CONTACT_ADDED`) |
+| `GET /api/v1/activity/unread-count` | `GET /api/social/v1/activity/unread-count` | Bearer `{count}` unread social notifications |
+| `POST /api/v1/activity/read` | `POST /api/social/v1/activity/read` | Bearer `{ids?}` marks specified or all notifications read, returns updated `{count}` |
+| `POST /api/v1/links/preview` | — | Bearer SSRF-safe OpenGraph metadata unfurl (`{url}` → `{url, title, description, siteName, imageUrl}`) |

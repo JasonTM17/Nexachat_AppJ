@@ -89,6 +89,19 @@ public class UserSettingsService {
             Boolean aiSummaryConsent,
             String translateTargetLang,
             Boolean streakReminders) {
+        return updateSettings(userId, showPresence, showSeen, aiSummaryConsent,
+                translateTargetLang, streakReminders, null);
+    }
+
+    @Transactional
+    public UserSettingsResponse updateSettings(
+            UUID userId,
+            Boolean showPresence,
+            Boolean showSeen,
+            Boolean aiSummaryConsent,
+            String translateTargetLang,
+            Boolean streakReminders,
+            Boolean socialNotifications) {
         User user = findUserForUpdate(userId);
         if (showPresence != null) {
             boolean changed = user.isShowPresence() != showPresence;
@@ -144,6 +157,9 @@ public class UserSettingsService {
         if (streakReminders != null && streakService != null) {
             streakService.setReminderEnabled(userId, streakReminders);
         }
+        if (socialNotifications != null) {
+            user.changeSocialNotificationsEnabled(socialNotifications);
+        }
         return toResponse(user);
     }
 
@@ -161,6 +177,7 @@ public class UserSettingsService {
         boolean streakReminders = streakService != null
                 && streakService.reminderEnabled(user.getId());
         return new UserSettingsResponse(user.isShowPresence(), user.isShowSeen(),
-                user.isAiSummaryConsent(), user.getTranslateTargetLang(), streakReminders);
+                user.isAiSummaryConsent(), user.getTranslateTargetLang(), streakReminders,
+                user.isSocialNotificationsEnabled());
     }
 }

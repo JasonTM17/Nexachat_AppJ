@@ -1,5 +1,7 @@
 package com.nexachat.contact;
 
+import com.nexachat.activity.ActivityModels;
+import com.nexachat.activity.ActivityService;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.common.error.ConstraintNames;
@@ -11,6 +13,8 @@ import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -50,15 +54,26 @@ public class ContactService {
     private final UserRepository userRepository;
     private final UserBlockRepository blockRepository;
     private final PhoneService phoneService;
+    private final ObjectProvider<ActivityService> activityService;
 
     public ContactService(ContactRepository contactRepository,
                           UserRepository userRepository,
                           PhoneService phoneService,
                           UserBlockRepository blockRepository) {
+        this(contactRepository, userRepository, phoneService, blockRepository, null);
+    }
+
+    @Autowired
+    public ContactService(ContactRepository contactRepository,
+                          UserRepository userRepository,
+                          PhoneService phoneService,
+                          UserBlockRepository blockRepository,
+                          ObjectProvider<ActivityService> activityService) {
         this.contactRepository = contactRepository;
         this.userRepository = userRepository;
         this.phoneService = phoneService;
         this.blockRepository = blockRepository;
+        this.activityService = activityService;
     }
 
     @Transactional
@@ -157,6 +172,13 @@ public class ContactService {
             throw ApiException.of(ApiErrorCode.ALREADY_CONTACT, "User is already in contacts");
         }
         log.info("Contact added owner={} contact={}", ownerId, target.getId());
+        if (activityService != null) {
+            ActivityService activity = activityService.getIfAvailable();
+            if (activity != null) {
+                activity.record(target.getId(), ownerId,
+                        ActivityModels.ActivityKind.CONTACT_ADDED, ownerId, null, null);
+            }
+        }
         return new ContactResponse(
                 target.getId(), target.getPhone(), target.getDisplayName(),
                 contact.getAliasName(), avatarVisibleTo(ownerId, target), contact.getCreatedAt());

@@ -37,4 +37,17 @@ public interface FcmPushService {
 
     void sendCallInviteNotification(UUID recipientId, UUID callId, UUID conversationId,
                                     UUID callerId, String callerName, String callType, long timestamp);
+
+    /**
+     * Pointer-only social activity push (opt-in via {@code socialNotifications}).
+     * Default no-op preserves existing test doubles.
+     */
+    default void sendSocialActivityNotification(
+            UUID recipientId,
+            List<UserDeviceToken> tokens,
+            UUID notificationId,
+            String kind,
+            UUID targetId,
+            String actorName) {
+    }
 }

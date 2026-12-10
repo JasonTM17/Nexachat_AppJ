@@ -1,0 +1,118 @@
+package com.nexachat.activity;
+
+import com.nexachat.activity.ActivityModels.ActivityCreatedEvent;
+import com.nexachat.activity.ActivityModels.ActivityItem;
+import com.nexachat.activity.ActivityModels.ActivityKind;
+import com.nexachat.activity.ActivityModels.ActivityPage;
+import com.nexachat.activity.ActivityModels.CursorPosition;
+import com.nexachat.activity.ActivityModels.UnreadCount;
+import com.nexachat.user.UserBlockRepository;
+import org.springframework.context.ApplicationEventPublisher;
+import org.springframework.stereotype.Service;
+import org.springframework.transaction.annotation.Transactional;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.util.List;
+import java.util.UUID;
+
+@Service
+public class ActivityService {
+
+    static final int DEFAULT_PAGE_SIZE = 30;
+    static final int MAX_PAGE_SIZE = 50;
+    private static final int MAX_SNIPPET_LENGTH = 140;
+
+    private final ActivityRepository repository;
+    private final UserBlockRepository blockRepository;
+    private final ApplicationEventPublisher events;
+    private final Clock clock;
+
+    public ActivityService(ActivityRepository repository,
+                           UserBlockRepository blockRepository,
+                           ApplicationEventPublisher events,
+                           Clock clock) {
+        this.repository = repository;
+        this.blockRepository = blockRepository;
+        this.events = events;
+        this.clock = clock;
+    }
+
+    @Transactional
+    public void record(UUID recipientId,
+                       UUID actorId,
+                       ActivityKind kind,
+                       UUID targetId,
+                       UUID secondaryId,
+                       String rawSnippet) {
+        if (recipientId == null || actorId == null || kind == null || targetId == null) {
+            return;
+        }
+        if (recipientId.equals(actorId)) {
+            return;
+        }
+        if (blockRepository != null && blockRepository.existsBetweenEitherDirection(recipientId, actorId)) {
+            return;
+        }
+        UUID id = UUID.randomUUID();
+        Instant now = clock.instant();
+        String snippet = truncateSnippet(rawSnippet);
+        repository.insert(id, recipientId, actorId, kind, targetId, secondaryId, snippet, now);
+        if (events != null) {
+            events.publishEvent(new ActivityCreatedEvent(id, recipientId, actorId, kind, targetId));
+        }
+    }
+
+    @Transactional(readOnly = true)
+    public ActivityPage list(UUID recipientId, Integer limit, String cursorToken) {
+        int pageSize = normalizeLimit(limit);
+        CursorPosition cursor = cursorToken == null || cursorToken.isBlank()
+                ? null : ActivityModels.decodeCursor(cursorToken);
+        List<ActivityItem> rows = repository.listPage(recipientId, cursor, pageSize + 1);
+        boolean hasMore = rows.size() > pageSize;
+        List<ActivityItem> items = hasMore ? rows.subList(0, pageSize) : rows;
+        String nextCursor = hasMore && !items.isEmpty()
+                ? ActivityModels.encodeCursor(new CursorPosition(
+                        items.get(items.size() - 1).createdAt(),
+                        items.get(items.size() - 1).id()))
+                : null;
+        return new ActivityPage(items, nextCursor, repository.unreadCount(recipientId));
+    }
+
+    @Transactional(readOnly = true)
+    public UnreadCount unreadCount(UUID recipientId) {
+        return new UnreadCount(repository.unreadCount(recipientId));
+    }
+
+    @Transactional
+    public UnreadCount markRead(UUID recipientId, List<UUID> ids) {
+        Instant now = clock.instant();
+        if (ids == null || ids.isEmpty()) {
+            repository.markAllRead(recipientId, now);
+        } else {
+            repository.markReadIds(recipientId, ids, now);
+        }
+        return new UnreadCount(repository.unreadCount(recipientId));
+    }
+
+    private static int normalizeLimit(Integer raw) {
+        if (raw == null) {
+            return DEFAULT_PAGE_SIZE;
+        }
+        return Math.max(1, Math.min(raw, MAX_PAGE_SIZE));
+    }
+
+    private static String truncateSnippet(String raw) {
+        if (raw == null) {
+            return null;
+        }
+        String normalized = raw.strip().replaceAll("\\s+", " ");
+        if (normalized.isEmpty()) {
+            return null;
+        }
+        if (normalized.length() <= MAX_SNIPPET_LENGTH) {
+            return normalized;
+        }
+        return normalized.substring(0, MAX_SNIPPET_LENGTH - 1) + "…";
+    }
+}

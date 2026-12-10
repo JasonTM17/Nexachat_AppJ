@@ -257,3 +257,16 @@ POST	/api/v1/feed/media/presign	AUTHENTICATED	authenticated_public_feed	rest-255
 POST	/api/v1/feed/media/{mediaId}/finalize	AUTHENTICATED	authenticated_public_feed	rest-256
 POST	/api/social/v1/media/presign	AUTHENTICATED	authenticated_public_feed	rest-257
 POST	/api/social/v1/media/{mediaId}/finalize	AUTHENTICATED	authenticated_public_feed	rest-258
+GET	/api/v1/activity	AUTHENTICATED	authenticated_self	rest-259
+GET	/api/v1/activity/unread-count	AUTHENTICATED	authenticated_self	rest-260
+POST	/api/v1/activity/read	AUTHENTICATED	authenticated_self	rest-261
+GET	/api/social/v1/activity	AUTHENTICATED	authenticated_self	rest-262
+GET	/api/social/v1/activity/unread-count	AUTHENTICATED	authenticated_self	rest-263
+POST	/api/social/v1/activity/read	AUTHENTICATED	authenticated_self	rest-264
+POST	/api/v1/notes/me/image	AUTHENTICATED	authenticated_private_notes	rest-265
+DELETE	/api/v1/notes/me/image	AUTHENTICATED	authenticated_private_notes	rest-266
+GET	/api/v1/notes/{noteId}/image	AUTHENTICATED	authenticated_private_notes	rest-267
+POST	/api/social/v1/notes/me/image	AUTHENTICATED	authenticated_private_notes	rest-268
+DELETE	/api/social/v1/notes/me/image	AUTHENTICATED	authenticated_private_notes	rest-269
+GET	/api/social/v1/notes/{noteId}/image	AUTHENTICATED	authenticated_private_notes	rest-270
+POST	/api/v1/links/preview	AUTHENTICATED	authenticated_self	rest-271

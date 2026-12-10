@@ -56,6 +56,10 @@ class FeedStore {
     record ReactionRow(UUID postId, String emoji, int count, boolean mine) {
     }
 
+    /** One ordered carousel image attached to a post. */
+    record PostImageRow(UUID postId, UUID imageId, String imageMime, Integer width, Integer height, int position) {
+    }
+
     private static final String POST_COLUMNS = """
             SELECT p.id, p.author_id, u.display_name, u.avatar_url, p.body, p.image_id,
                    i.storage_key AS image_key, i.mime_type AS image_mime,
@@ -206,6 +210,47 @@ class FeedStore {
                         .addValue("body", body)
                         .addValue("imageId", imageId)
                         .addValue("createdAt", timestamp(createdAt)));
+    }
+
+    void insertPostImages(UUID postId, List<UUID> imageIds) {
+        if (imageIds == null || imageIds.isEmpty()) {
+            return;
+        }
+        for (int pos = 0; pos < imageIds.size(); pos++) {
+            jdbc.update("""
+                            INSERT INTO public_post_images (post_id, image_id, position)
+                            VALUES (?, ?, ?)
+                            ON CONFLICT DO NOTHING
+                            """,
+                    postId, imageIds.get(pos), pos);
+        }
+    }
+
+    Map<UUID, List<PostImageRow>> imagesFor(Collection<UUID> postIds) {
+        if (postIds == null || postIds.isEmpty()) {
+            return Map.of();
+        }
+        Map<UUID, List<PostImageRow>> result = new HashMap<>();
+        named.query("""
+                        SELECT pi.post_id, pi.image_id, pi.position, i.mime_type, i.width, i.height
+                        FROM public_post_images pi
+                        JOIN public_images i ON i.id = pi.image_id
+                        WHERE pi.post_id IN (:postIds)
+                        ORDER BY pi.post_id, pi.position ASC
+                        """,
+                new MapSqlParameterSource("postIds", postIds),
+                rs -> {
+                    UUID postId = rs.getObject("post_id", UUID.class);
+                    result.computeIfAbsent(postId, ignored -> new java.util.ArrayList<>())
+                            .add(new PostImageRow(
+                                    postId,
+                                    rs.getObject("image_id", UUID.class),
+                                    rs.getString("mime_type"),
+                                    rs.getObject("width", Integer.class),
+                                    rs.getObject("height", Integer.class),
+                                    rs.getInt("position")));
+                });
+        return result;
     }
 
     /** The visible author of a post, or empty when it is gone, hidden or blocked. */
@@ -518,12 +563,15 @@ class FeedStore {
                 """, imageId, ownerId);
     }
 
-    /** Whether the image is attached to a post the viewer can see. */
+    /** Whether the image is attached to a post (cover or carousel item) the viewer can see. */
     boolean isImageVisibleTo(UUID imageId, UUID viewerId) {
         Boolean visible = named.query("""
                         SELECT TRUE
                         FROM public_images i
                         JOIN public_posts p ON p.image_id = i.id
+                           OR EXISTS (
+                                SELECT 1 FROM public_post_images pi
+                                WHERE pi.post_id = p.id AND pi.image_id = i.id)
                         JOIN users u ON u.id = p.author_id
                         """ + POST_VISIBLE + """
                           AND i.id = :imageId

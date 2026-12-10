@@ -1,5 +1,6 @@
 package com.nexachat.notification;
 
+import com.nexachat.activity.ActivityModels.ActivityCreatedEvent;
 import com.nexachat.call.CallRegistry;
 import com.nexachat.call.CallRingingEvent;
 import com.nexachat.call.CallSession;
@@ -186,5 +187,37 @@ public class NotificationEventListener {
                     timestamp
             );
         });
+    }
+
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT, fallbackExecution = true)
+    public void onActivityCreated(ActivityCreatedEvent event) {
+        if (event == null || event.recipientId() == null) {
+            return;
+        }
+        User recipient = userRepository.findById(event.recipientId()).orElse(null);
+        if (recipient == null || !recipient.isSocialNotificationsEnabled()
+                || recipient.getDeletedAt() != null || recipient.getSuspendedAt() != null) {
+            return;
+        }
+        List<UserDeviceToken> candidateTokens = tokenRepository.findByUserId(event.recipientId());
+        if (candidateTokens.isEmpty()) {
+            return;
+        }
+        Map<UUID, List<UserDeviceToken>> owned = DeviceTokenOwners.byCurrentOwner(
+                Map.of(event.recipientId(), candidateTokens));
+        List<UserDeviceToken> activeTokens = owned.get(event.recipientId());
+        if (activeTokens == null || activeTokens.isEmpty()) {
+            return;
+        }
+        String actorName = userRepository.findById(event.actorId())
+                .map(User::getDisplayName)
+                .orElse("");
+        fcmPushService.sendSocialActivityNotification(
+                event.recipientId(),
+                activeTokens,
+                event.notificationId(),
+                event.kind().name(),
+                event.targetId(),
+                actorName);
     }
 }

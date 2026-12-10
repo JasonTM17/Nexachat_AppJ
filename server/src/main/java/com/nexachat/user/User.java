@@ -84,6 +84,9 @@ public class User {
     @Column(name = "translate_target_lang", length = 8)
     private String translateTargetLang;
 
+    @Column(name = "social_notifications_enabled", nullable = false)
+    private boolean socialNotificationsEnabled;
+
     @Column(name = "created_at", nullable = false, updatable = false)
     private Instant createdAt;
 
@@ -246,6 +249,14 @@ public class User {
 
     public long getAiSummaryConsentEpoch() {
         return aiSummaryConsentEpoch;
+    }
+
+    public boolean isSocialNotificationsEnabled() {
+        return socialNotificationsEnabled;
+    }
+
+    public void changeSocialNotificationsEnabled(boolean enabled) {
+        this.socialNotificationsEnabled = enabled;
     }
 
     public void changeDisplayName(String displayName) {

@@ -21,7 +21,16 @@ public final class NotesModels {
                        Instant expiresAt, @JsonInclude(JsonInclude.Include.NON_NULL) Audience audience,
                        @JsonInclude(JsonInclude.Include.NON_NULL) Integer revision, boolean canReply,
                        @JsonInclude(JsonInclude.Include.NON_NULL) Boolean moderationHidden,
-                       @JsonInclude(JsonInclude.Include.NON_NULL) UUID reportVersion) {}
+                       @JsonInclude(JsonInclude.Include.NON_NULL) UUID reportVersion,
+                       @JsonInclude(JsonInclude.Include.NON_NULL) String imageUrl) {
+
+        public Note(UUID id, UUID authorId, String displayName, String avatarUrl, String text,
+                    Instant expiresAt, Audience audience, Integer revision, boolean canReply,
+                    Boolean moderationHidden, UUID reportVersion) {
+            this(id, authorId, displayName, avatarUrl, text, expiresAt, audience,
+                    revision, canReply, moderationHidden, reportVersion, null);
+        }
+    }
 
     public record Feed(Instant serverNow, Note own, List<Note> notes) {}
 

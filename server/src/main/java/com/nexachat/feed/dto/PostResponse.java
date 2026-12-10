@@ -8,9 +8,9 @@ import java.util.UUID;
 
 /**
  * One feed post as the caller sees it. {@code mine} marks the caller's own
- * post (the client offers delete only there); {@code reactions} is ordered by
- * emoji so the wire shape is stable. {@code video} is present only on video
- * posts, so the wire shape of text and image posts is unchanged.
+ * post; {@code reactions} is ordered by emoji; {@code video} is present only on
+ * video posts; {@code images} is present when 2+ images form a carousel while
+ * {@code image} preserves the primary still image for older clients.
  */
 public record PostResponse(
         UUID id,
@@ -24,6 +24,22 @@ public record PostResponse(
         boolean mine,
 
         @JsonInclude(JsonInclude.Include.NON_NULL)
-        VideoResponse video
+        VideoResponse video,
+
+        @JsonInclude(JsonInclude.Include.NON_NULL)
+        List<ImageResponse> images
 ) {
+    public PostResponse(
+            UUID id,
+            AuthorResponse author,
+            String body,
+            ImageResponse image,
+            Instant createdAt,
+            Instant editedAt,
+            int commentCount,
+            List<ReactionSummary> reactions,
+            boolean mine,
+            VideoResponse video) {
+        this(id, author, body, image, createdAt, editedAt, commentCount, reactions, mine, video, null);
+    }
 }
