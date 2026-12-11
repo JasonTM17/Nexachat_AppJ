@@ -82,3 +82,14 @@ test('skip-link targeting #lang-en does not suppress default jump and moves focu
     globalThis.history = prevHist;
   }
 });
+
+test('UX-11: 404.html scopes bilingual skip-link and error-card copy via data-lang', () => {
+  const html404 = readFileSync(new URL('../../site/404.html', import.meta.url), 'utf8');
+  const css = readFileSync(new URL('../../site/style.css', import.meta.url), 'utf8');
+  assert.match(html404, /class="card error-card"/);
+  assert.match(html404, /class="skip-link-sep"/);
+  assert.match(css, /html\[data-lang='vi'\]\s+\.error-card p\.lead\[lang='en'\]/);
+  assert.match(css, /html\[data-lang='en'\]\s+\.error-card p\.lead\[lang='vi'\]/);
+  assert.match(css, /html\[data-lang='vi'\]\s+\.skip-link \[lang='en'\]/);
+  assert.match(css, /html\[data-lang='en'\]\s+\.skip-link \[lang='vi'\]/);
+});

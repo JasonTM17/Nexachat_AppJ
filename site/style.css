@@ -409,6 +409,17 @@ html[data-lang='en'] .page-actions a[lang='en'] {
   display: inline-flex;
 }
 
+html[data-lang='vi'] .skip-link [lang='en'],
+html[data-lang='vi'] .skip-link-sep,
+html[data-lang='vi'] .error-card h2[lang='en'],
+html[data-lang='vi'] .error-card p.lead[lang='en'],
+html[data-lang='en'] .skip-link [lang='vi'],
+html[data-lang='en'] .skip-link-sep,
+html[data-lang='en'] .error-card h2[lang='vi'],
+html[data-lang='en'] .error-card p.lead[lang='vi'] {
+  display: none;
+}
+
 .prose h2 {
   font-family: var(--nexa-font-heading, "Segoe UI", sans-serif);
   font-size: 1.125rem;
