@@ -1780,6 +1780,7 @@ function buildPostsPath(cursor) {
 
 function postMatchesMediaFilter(post) {
   if (!post) return false;
+  if (focusedPostId && post.id === focusedPostId) return true;
   if (feedMediaFilter === 'photos') return Boolean(post.image && post.image.url);
   if (feedMediaFilter === 'videos') return Boolean(post.video && post.video.url);
   if (feedMediaFilter === 'mine') return Boolean(post.mine);

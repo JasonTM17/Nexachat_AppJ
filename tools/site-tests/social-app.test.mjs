@@ -2235,6 +2235,9 @@ test('Social UX overhaul supports media filters, post overflow menu, author bio,
       if (url.startsWith('/api/social/v1/posts?')) {
         return jsonRes(200, { items: [postMineText, postOtherImg, postOtherVid], nextCursor: null });
       }
+      if (url === `/api/social/v1/posts/${postMineText.id}`) {
+        return jsonRes(200, postMineText);
+      }
       if (url === `/api/social/v1/authors/${otherId}`) {
         return jsonRes(200, {
           userId: otherId,
@@ -2302,6 +2305,17 @@ test('Social UX overhaul supports media filters, post overflow menu, author bio,
   h.doc.getElementById('feed-filter-mine').click();
   assert.equal(feedList.children.length, 1);
   assert.equal(feedList.children[0].dataset.postId, postMineText.id);
+  h.doc.getElementById('feed-filter-all').click();
+  assert.equal(feedList.children.length, 3);
+
+  // Focused post bypasses active media filter (photos filter still includes focused text post)
+  h.doc.getElementById('feed-filter-photos').click();
+  assert.equal(feedList.children.length, 1);
+  h.doc.getElementById('activity-list').children[0].click();
+  await flush();
+  assert.ok([...feedList.children].some((n) => n.dataset.postId === postMineText.id));
+  h.doc.getElementById('author-filter-clear').click();
+  await flush();
   h.doc.getElementById('feed-filter-all').click();
   assert.equal(feedList.children.length, 3);
 

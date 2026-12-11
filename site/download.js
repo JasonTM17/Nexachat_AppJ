@@ -203,7 +203,7 @@
     'mac-x64': macIntel?.browser_download_url,
     mac: macLegacy?.browser_download_url,
     win: (findDesktopAsset('-win-x64.exe') || findDesktopAsset('.exe'))?.browser_download_url,
-    linux: (findDesktopAsset('-linux-x64.AppImage') || findDesktopAsset('.AppImage'))?.browser_download_url,
+    linux: (findDesktopAsset('-linux-x64.AppImage') || findDesktopAsset('-linux-x86_64.AppImage') || findDesktopAsset('.AppImage'))?.browser_download_url,
   };
   let hasAnyDesktop = false;
   for (const link of document.querySelectorAll?.('[data-desktop-link]') || []) {

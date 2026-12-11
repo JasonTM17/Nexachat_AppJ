@@ -440,3 +440,11 @@ test('download page detects iOS/Desktop OS, highlights platform card, and pins E
   assert.equal(desktopLinks[1].href, `${RELEASES}/download/${tag}/NexaChat-2.1.0-win-x64.exe`);
   assert.equal(desktopLinks[2].href, `${RELEASES}/download/${tag}/NexaChat-2.1.0-linux-x64.AppImage`);
 });
+
+test('download page resolves -linux-x86_64.AppImage desktop link when x86_64 asset is published', async () => {
+  const tag = 'v2.2.0';
+  const release = stableRelease(tag, [APK, CHECKSUM, 'NexaChat-2.2.0-linux-x86_64.AppImage']);
+  const { desktopLinks } = await runDownloadPage(async () => response(release));
+  assert.equal(desktopLinks.linux.hidden, false);
+  assert.equal(desktopLinks.linux.href, `${RELEASES}/download/${tag}/NexaChat-2.2.0-linux-x86_64.AppImage`);
+});
