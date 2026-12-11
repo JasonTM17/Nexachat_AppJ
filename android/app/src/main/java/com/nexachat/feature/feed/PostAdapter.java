@@ -417,7 +417,9 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
             TextViewCompat.setTextAppearance(pill, R.style.TextAppearance_NexaChat_LabelMedium);
             pill.setTextColor(reaction.mine() ? mineColor : otherColor);
             pill.setGravity(Gravity.CENTER);
-            pill.setMinHeight(pillHeight + 2 * inset);
+            // The vertical inset alone left short labels under 48dp wide at high density.
+            pill.setMinWidth(touchTarget);
+            pill.setMinHeight(touchTarget);
             Drawable look = ContextCompat.getDrawable(context, reaction.mine()
                     ? R.drawable.bg_feed_reaction_pill_mine
                     : R.drawable.bg_feed_reaction_pill);
