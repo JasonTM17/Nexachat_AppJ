@@ -20,6 +20,11 @@ demo/CI smoke tools, not part of the app build.
 - `jq` is **not** installed on the reference machine, so the smoke script is a
   Python-stdlib implementation of the same checks (the brief's sanctioned
   fallback); `smoke-api.sh` is a thin wrapper.
+- Device suites (`device/social_emulator_e2e.py`) must not share the host with a
+  Gradle build or a second emulator run: on the reference machine that contention
+  produced a `com.android.systemui` ANR dialog which then surfaced as a misleading
+  `id/phoneInput did not appear` product failure. Build the APK first, then run the
+  devices one at a time, and dismiss any system dialog before starting.
 
 Accounts: `smoke_api.py` uses the seed users **An** (`+84900000001`) and **Chi**
 (`+84900000003`) plus **Binh** (`+84900000002`) as the non-member; all use

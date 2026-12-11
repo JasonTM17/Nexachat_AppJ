@@ -98,6 +98,15 @@ ZERO_COMMENT_LABELS = ("No comments", "Chưa có bình luận", "0 comments")
 _PROCESS_LINE_RE = re.compile(r"Process:\s*([^,\s]+),\s*PID:\s*(\d+)")
 _PID_ONLY_RE = re.compile(r"AndroidRuntime(?:\(\s*\d+\))?:\s*PID:\s*\d+\s*$")
 _APP_FRAME_RE = re.compile(r"\bat\s+com\.nexachat\.")
+# Host/emulator noise: a competing uiautomator client, a system-server fault, or a cold-boot
+# SystemUI/bluetooth ANR is not an app defect (see the tools/e2e/README.md prerequisites).
+_ENVIRONMENT_CRASH_RE = re.compile(
+    r"FATAL EXCEPTION IN SYSTEM PROCESS"
+    r"|com\.android\.commands\.uiautomator"
+    r"|UiAutomationService"
+    r"|ANR in (?:com\.android\.systemui|com\.android\.bluetooth|android\b)",
+    re.IGNORECASE,
+)
 _EXO_ERROR_RE = re.compile(
     r"(ExoPlayerImplInternal|PlaybackException|MediaCodecVideoRenderer|MediaCodecAudioRenderer|LoadTask)\s*:?.*(ERROR|Exception|failed|error)",
     re.IGNORECASE,
@@ -252,10 +261,10 @@ def ensure_valid_mp4_fixture(repo_root: Path, dest_path: Path) -> Path:
 # ---------------------------------------------------------------------------
 
 
-def parse_crash_logcat(log_text: str, package: str = PACKAGE) -> list[str]:
-    """Extracts FATAL EXCEPTION / ANR blocks attributable to `package`."""
+def _crash_blocks(log_text: str) -> list[str]:
+    """Splits logcat into raw FATAL EXCEPTION / ANR blocks."""
     lines = log_text.splitlines()
-    findings: list[str] = []
+    blocks: list[str] = []
     i = 0
     while i < len(lines):
         line = lines[i]
@@ -271,23 +280,39 @@ def parse_crash_logcat(log_text: str, package: str = PACKAGE) -> list[str]:
             block.append(nxt)
             j += 1
         i = j
+        blocks.append("\n".join(block))
+    return blocks
+
+
+def parse_environment_crash_logcat(log_text: str, package: str = PACKAGE) -> list[str]:
+    """Crash blocks caused by the emulator/host instead of the app under test."""
+    return [block for block in _crash_blocks(log_text) if _ENVIRONMENT_CRASH_RE.search(block)]
+
+
+def parse_crash_logcat(log_text: str, package: str = PACKAGE) -> list[str]:
+    """Extracts FATAL EXCEPTION / ANR blocks attributable to `package`."""
+    findings: list[str] = []
+    for block_text in _crash_blocks(log_text):
+        if _ENVIRONMENT_CRASH_RE.search(block_text):
+            continue
+        block = block_text.splitlines()
+        line = block[0]
         proc_match = next((_PROCESS_LINE_RE.search(entry) for entry in block if _PROCESS_LINE_RE.search(entry)), None)
         if proc_match is not None:
             proc_name = proc_match.group(1)
             if proc_name == package or proc_name.startswith(package + ":"):
-                findings.append("\n".join(block))
+                findings.append(block_text)
             continue
         if "ANR in" in line:
-            block_text = "\n".join(block)
             if re.search(rf"(?<![A-Za-z0-9_.]){re.escape(package)}(?:$|:|[^A-Za-z0-9_.])", block_text):
                 findings.append(block_text)
             continue
         if any(_APP_FRAME_RE.search(entry) for entry in block):
-            findings.append("\n".join(block))
+            findings.append(block_text)
             continue
         if any(_PID_ONLY_RE.search(entry) for entry in block):
             continue
-        findings.append("\n".join(block))
+        findings.append(block_text)
     return findings
 
 
@@ -659,12 +684,32 @@ class SocialEmulatorRunner:
 
     def _wait_rid(self, ui: adb_ui.Device, suffix: str, timeout: float = 25.0) -> adb_ui.Node:
         deadline = time.monotonic() + timeout
+        nodes: list[adb_ui.Node] = []
         while time.monotonic() < deadline:
-            node = self._by_rid(self._nodes(ui, timeout=10.0), suffix)
+            nodes = self._nodes(ui, timeout=10.0)
+            node = self._by_rid(nodes, suffix)
             if node is not None:
                 return node
             self._sleep(0.5)
-        raise ProductFailure(f"Expected UI element with id/{suffix} did not appear within {timeout}s")
+        raise ProductFailure(
+            f"Expected UI element with id/{suffix} did not appear within {timeout}s; "
+            f"{self._screen_context(nodes)}"
+        )
+
+    def _screen_context(self, nodes: list[adb_ui.Node]) -> str:
+        """Names whatever owns the screen, so a system dialog is not read as a product defect."""
+        focus = "unknown"
+        window = self._adb("shell", "dumpsys", "window", timeout=15.0, check=False)
+        for line in window.splitlines():
+            if "mCurrentFocus" in line:
+                focus = line.split("=", 1)[-1].strip()
+                break
+        visible = [
+            (node.attrs.get("resource-id") or node.text or node.desc).split("/")[-1]
+            for node in nodes
+            if node.attrs.get("resource-id") or node.text or node.desc
+        ][:8]
+        return f"focus={focus} visible={visible}"
 
     def _wait_any_text(
         self,
@@ -866,6 +911,8 @@ class SocialEmulatorRunner:
             "logcat", "-d", "-v", "brief", "-b", "main", "-b", "system", "-b", "crash",
             timeout=20.0, check=False,
         )
+        for entry in parse_environment_crash_logcat(crash_log, self.config.package):
+            print(f"WARN ignored host/emulator crash noise: {entry.splitlines()[0]}", file=sys.stderr)
         crashes = parse_crash_logcat(crash_log, self.config.package)
         if crashes:
             raise ProductFailure(f"Logcat has NexaChat crashes/ANRs:\n{crashes[0]}")
@@ -1532,6 +1579,9 @@ def build_parser() -> argparse.ArgumentParser:
 
 
 def main(argv: Sequence[str] | None = None) -> int:
+    # Vietnamese feed copy printed through a cp1252 Windows console raised UnicodeEncodeError and lost the report.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = build_parser().parse_args(argv)
 
     cfg = RunConfig(

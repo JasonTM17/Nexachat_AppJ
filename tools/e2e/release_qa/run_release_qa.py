@@ -395,6 +395,9 @@ def _run_self_test() -> int:
 
 
 def main(argv: Optional[Sequence[str]] = None) -> int:
+    # Vietnamese check output printed through a cp1252 Windows console raised UnicodeEncodeError and lost the report.
+    if hasattr(sys.stdout, "reconfigure"):
+        sys.stdout.reconfigure(encoding="utf-8", errors="replace")
     args = build_parser().parse_args(argv)
     all_checks = get_all_checks()
 

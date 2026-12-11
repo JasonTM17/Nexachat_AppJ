@@ -600,5 +600,31 @@ class ReleaseAndLiveModeTest(unittest.TestCase):
             self.assertIn(("DELETE", "/api/v1/users/me", "eph-tok-1"), api_calls)
 
 
+class EnvironmentCrashNoiseTest(unittest.TestCase):
+    """Host/emulator faults must not be reported as NexaChat product failures."""
+
+    UIAUTOMATOR_CRASH = "\n".join([
+        "E/AndroidRuntime( 7382): *** FATAL EXCEPTION IN SYSTEM PROCESS: main",
+        "E/AndroidRuntime( 7382): java.lang.IllegalStateException: UiAutomationService already registered!",
+        "E/AndroidRuntime( 7382): \tat com.android.commands.uiautomator.DumpCommand.run(DumpCommand.java:74)",
+    ])
+    APP_CRASH = "\n".join([
+        "E/AndroidRuntime( 1234): FATAL EXCEPTION: main",
+        "E/AndroidRuntime( 1234): Process: com.nexachat, PID: 1234",
+        "E/AndroidRuntime( 1234): java.lang.NullPointerException",
+        "E/AndroidRuntime( 1234): \tat com.nexachat.feature.feed.PostAdapter.bind(PostAdapter.java:10)",
+    ])
+    SYSTEMUI_ANR = "E/ActivityManager( 1661): ANR in com.android.systemui"
+
+    def test_uiautomator_system_crash_is_environment_noise(self) -> None:
+        log = self.UIAUTOMATOR_CRASH + "\n" + self.APP_CRASH
+        self.assertEqual([self.APP_CRASH], see.parse_crash_logcat(log, "com.nexachat"))
+        self.assertEqual([self.UIAUTOMATOR_CRASH], see.parse_environment_crash_logcat(log, "com.nexachat"))
+
+    def test_systemui_anr_is_environment_noise(self) -> None:
+        self.assertEqual([], see.parse_crash_logcat(self.SYSTEMUI_ANR, "com.nexachat"))
+        self.assertEqual([self.SYSTEMUI_ANR], see.parse_environment_crash_logcat(self.SYSTEMUI_ANR, "com.nexachat"))
+
+
 if __name__ == "__main__":
     unittest.main()

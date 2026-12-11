@@ -177,7 +177,7 @@ class PageAuditRecorder:
         def on_request(req: Any) -> None:
             url = req.url or ""
             if url.startswith("http://") or url.startswith("https://"):
-                if not url.startswith(self.own_origin):
+                if not url.startswith(self.own_origin) and not self._is_external_allowed(url):
                     self.external_requests.append(url)
 
         def on_requestfailed(req: Any) -> None:
@@ -202,6 +202,14 @@ class PageAuditRecorder:
         self.page.on("request", on_request)
         self.page.on("requestfailed", on_requestfailed)
         self.page.on("response", on_response)
+
+    def _is_external_allowed(self, url: str) -> bool:
+        # Only scoped rules may silence cross-origin requests; a blanket failure
+        # allow rule must not hide an unexpected third-party call.
+        return any(
+            rule.url_substrings and any(sub in url for sub in rule.url_substrings)
+            for rule in self._allow_stack
+        )
 
     def _is_url_allowed(self, url: str) -> bool:
         for rule in self._allow_stack:

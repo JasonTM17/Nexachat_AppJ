@@ -13,13 +13,16 @@ Safety Contract:
 
 from __future__ import annotations
 
+import http.client
 import json
 import posixpath
 import re
 import shutil
+import ssl
 import subprocess
 import sys
 import tempfile
+import time
 import urllib.error
 import urllib.parse
 import urllib.request
@@ -38,17 +41,48 @@ from . import (
     expect_status,
 )
 from .tier3_4_cross_surface import NOTE_MONOGRAM_PATH, audit_tonal_plum_tokens, build_public_site_urls
+from tools.e2e.e2e_common import is_transport_error, transport_reason
 from tools.e2e.social_suite.browser_driver import BrowserDriver, audit_page_design
 from tools.e2e.social_suite.fixtures import VALID_JOIN_TOKEN, make_png_bytes
 
 DEFAULT_LIVE_API_URL = "https://api.nexachat.io.vn"
 DEFAULT_LIVE_SITE_URL = "https://nexachat.io.vn"
 EXPECTED_RELEASE_PACKAGE = "com.nexachat"
+# /download.html intentionally reads the latest release from GitHub; its own CSP
+# allows exactly this origin.
+DOWNLOAD_RELEASE_FEED_URL = "https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/latest"
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):
     def redirect_request(self, req, fp, code, msg, headers, newurl):
         return None
+
+
+LIVE_PROBE_ATTEMPTS = 3
+LIVE_PROBE_BACKOFF_SECONDS = 0.5
+
+
+def probe_with_retry(describe: str, call: Callable[[], Any]) -> Any:
+    """Runs a live HTTP probe, retrying transport faults only.
+
+    An HTTP status is an assertion result rather than transport noise, so HTTPError and
+    every check() failure propagate on the first attempt.
+    """
+    for attempt in range(1, LIVE_PROBE_ATTEMPTS + 1):
+        try:
+            return call()
+        except urllib.error.HTTPError:
+            raise
+        except (urllib.error.URLError, ssl.SSLError, TimeoutError, ConnectionError,
+                http.client.HTTPException) as error:
+            if not is_transport_error(error):
+                raise
+            if attempt == LIVE_PROBE_ATTEMPTS:
+                raise E2EFailure(
+                    f"{describe} failed after {LIVE_PROBE_ATTEMPTS} attempts: {transport_reason(error)}"
+                ) from error
+            time.sleep(LIVE_PROBE_BACKOFF_SECONDS * attempt)
+    raise AssertionError("unreachable: probe_with_retry always returns or raises")
 
 
 def assert_live_write_allowed(method: str, path: str, *, phone: Optional[str] = None) -> None:
@@ -327,28 +361,34 @@ def verify_live_site(ctx: ReleaseQaContext, report: Optional[Dict[str, Any]] = N
     if parsed.hostname == "nexachat.io.vn":
         opener = urllib.request.build_opener(_NoRedirectHandler())
         req = urllib.request.Request("https://www.nexachat.io.vn/", method="GET")
-        try:
-            with opener.open(req, timeout=15.0) as resp:
-                status = resp.status
-                loc = resp.headers.get("Location", "")
-        except urllib.error.HTTPError as err:
-            status = err.code
-            loc = err.headers.get("Location", "")
+
+        def _probe_www() -> Tuple[int, str]:
+            try:
+                with opener.open(req, timeout=15.0) as resp:
+                    return resp.status, resp.headers.get("Location", "")
+            except urllib.error.HTTPError as err:
+                return err.code, err.headers.get("Location", "")
+
+        status, loc = probe_with_retry("live GET https://www.nexachat.io.vn/", _probe_www)
         check(status in (301, 308) and loc.startswith("https://nexachat.io.vn"), f"www redirect unexpected: {status} -> {loc}")
         out["www_redirect"] = status
 
     # 2. assetlinks.json (200, no redirect, no Set-Cookie, application/json)
     al_url = f"{site_base}/.well-known/assetlinks.json"
     opener = urllib.request.build_opener(_NoRedirectHandler())
-    try:
-        with opener.open(urllib.request.Request(al_url, method="GET"), timeout=15.0) as resp:
-            check(resp.status == 200, f"assetlinks expected 200, got {resp.status}")
-            ct = (resp.headers.get("Content-Type") or "").lower()
-            check("application/json" in ct, f"assetlinks Content-Type={ct!r}")
-            check(resp.headers.get("Set-Cookie") is None, "assetlinks emitted Set-Cookie")
-            al_data = json.loads(resp.read().decode("utf-8"))
-    except urllib.error.HTTPError as err:
-        raise E2EFailure(f"Live assetlinks.json failed HTTP {err.code}") from err
+
+    def _probe_assetlinks() -> Any:
+        try:
+            with opener.open(urllib.request.Request(al_url, method="GET"), timeout=15.0) as resp:
+                check(resp.status == 200, f"assetlinks expected 200, got {resp.status}")
+                ct = (resp.headers.get("Content-Type") or "").lower()
+                check("application/json" in ct, f"assetlinks Content-Type={ct!r}")
+                check(resp.headers.get("Set-Cookie") is None, "assetlinks emitted Set-Cookie")
+                return json.loads(resp.read().decode("utf-8"))
+        except urllib.error.HTTPError as err:
+            raise E2EFailure(f"Live assetlinks.json failed HTTP {err.code}") from err
+
+    al_data = probe_with_retry(f"live GET {al_url}", _probe_assetlinks)
 
     local_al = json.loads((REPO_ROOT / "site" / ".well-known" / "assetlinks.json").read_text(encoding="utf-8"))
     check(al_data[0]["target"]["package_name"] == "com.nexachat", "live assetlinks package_name mismatch")
@@ -393,7 +433,11 @@ def verify_live_site(ctx: ReleaseQaContext, report: Optional[Dict[str, Any]] = N
         # Public pages
         for url in build_public_site_urls(site_base, VALID_JOIN_TOKEN):
             with drv.new_page(width=1280, height=900, color_scheme="light") as (page, rec):
-                page.goto(url, wait_until="networkidle")
+                if url.endswith("/download.html"):
+                    with rec.allow(url_substrings=(DOWNLOAD_RELEASE_FEED_URL,)):
+                        page.goto(url, wait_until="networkidle")
+                else:
+                    page.goto(url, wait_until="networkidle")
                 audit_page_design(page, color_scheme="light", check_touch_targets=False, contrast_selectors=["body", "h1", ".lead"])
                 rec.assert_clean(f"live {url}")
     out["browser"] = "PASS"
@@ -427,8 +471,11 @@ def verify_live_release_apk(
     site_base = (ctx.site_url or DEFAULT_LIVE_SITE_URL).rstrip("/")
     if assetlinks_fetcher is None:
         def _fetch(url: str) -> Any:
-            with urllib.request.urlopen(url, timeout=15.0) as r:
-                return json.loads(r.read().decode("utf-8"))
+            def _probe() -> Any:
+                with urllib.request.urlopen(url, timeout=15.0) as r:
+                    return json.loads(r.read().decode("utf-8"))
+
+            return probe_with_retry(f"live GET {url}", _probe)
         assetlinks_fetcher = _fetch
 
     al_payload = assetlinks_fetcher(f"{site_base}/.well-known/assetlinks.json")
