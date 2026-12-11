@@ -142,4 +142,28 @@ class LlmOutputValidatorTest {
                 .contains("Node.js", "Next.js", "config.yaml", "report.pdf", "Mr.An", "Dr.Smith")
                 .doesNotContain("https://evil.com/a", "www.example.vn", "phish.io/login");
     }
+
+    @Test
+    void acceptsOmittedOptionalActionItemFieldsWhileRejectingUnknownFields() {
+        UUID msgId = UUID.randomUUID();
+        Prompt prompt = prompt(msgId, UUID.randomUUID(), SummaryLanguage.EN);
+        String omittedOptional = """
+                {"overview":"The team agreed to ship.",
+                 "keyPoints":[],
+                 "decisions":[],
+                 "actionItems":[{"text":"Send release notes tomorrow.","citations":[1]}],
+                 "questions":[],"topics":[]}
+                """;
+
+        ProviderResult result = validator.validate(omittedOptional, prompt, "deepseek-chat");
+        assertThat(result.content().actionItems()).singleElement().satisfies(item -> {
+            assertThat(item.text()).isEqualTo("Send release notes tomorrow.");
+            assertThat(item.ownerUserId()).isNull();
+            assertThat(item.dueHint()).isNull();
+            assertThat(item.messageIds()).containsExactly(msgId);
+        });
+
+        String unknownActionField = omittedOptional.replace("\"citations\":[1]", "\"citations\":[1],\"extra\":true");
+        assertBadOutput(() -> validator.validate(unknownActionField, prompt, "deepseek-chat"));
+    }
 }

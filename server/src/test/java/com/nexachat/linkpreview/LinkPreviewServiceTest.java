@@ -143,4 +143,25 @@ class LinkPreviewServiceTest {
             server.stop(0);
         }
     }
+
+    @Test
+    void malformedRedirectLocationFallsBackWithoutThrowing() throws Exception {
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        HttpServer server = HttpServer.create(new InetSocketAddress(loopback, 0), 0);
+        server.createContext("/redirect", exchange -> {
+            exchange.getResponseHeaders().add("Location", "http://bad redirect host/path with spaces");
+            exchange.sendResponseHeaders(302, -1);
+            exchange.close();
+        });
+        server.start();
+        try {
+            int port = server.getAddress().getPort();
+            LinkPreviewService service = new LinkPreviewService(host -> new InetAddress[] { loopback }, true);
+            String url = "http://unresolvable.invalid:" + port + "/redirect";
+            LinkPreviewModels.PreviewResponse preview = service.preview(url);
+            assertThat(preview.url()).isEqualTo(url);
+        } finally {
+            server.stop(0);
+        }
+    }
 }

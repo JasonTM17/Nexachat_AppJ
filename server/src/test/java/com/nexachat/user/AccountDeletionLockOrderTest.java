@@ -26,7 +26,11 @@ class AccountDeletionLockOrderTest {
 
         AccountDeletionJdbcSupport support = new AccountDeletionJdbcSupport(provider);
         UUID userId = UUID.randomUUID();
-        support.deleteRemainingUserRecords(userId);
+        when(jdbc.queryForList(anyString(), org.mockito.ArgumentMatchers.eq(String.class),
+                org.mockito.ArgumentMatchers.eq(userId)))
+                .thenReturn(List.of("notes/key.jpg"));
+        List<String> noteKeys = support.deleteRemainingUserRecords(userId);
+        assertThat(noteKeys).containsExactly("notes/key.jpg");
 
         List<String> updateSqls = mockingDetails(jdbc).getInvocations().stream()
                 .filter(inv -> "update".equals(inv.getMethod().getName()))

@@ -59,8 +59,8 @@ public final class LanguageCheck {
                 return signals.englishScore == 0 || signals.vietnameseScore >= signals.englishScore;
             }
             if (language == SummaryLanguage.EN) {
-                return signals.vietnameseMarks == 0
-                        && (signals.vietnameseScore == 0 || signals.englishScore >= signals.vietnameseScore);
+                return (signals.vietnameseScore == 0 && signals.vietnameseMarks == 0)
+                        || signals.englishScore > signals.vietnameseScore;
             }
         }
         if (language == SummaryLanguage.VI) {
@@ -68,8 +68,9 @@ public final class LanguageCheck {
         }
         return language == SummaryLanguage.EN
                 && signals.englishScore > 0
-                && signals.englishScore >= signals.vietnameseScore
-                && signals.vietnameseMarks == 0;
+                && (signals.vietnameseMarks == 0
+                        ? signals.englishScore >= signals.vietnameseScore
+                        : signals.englishScore > signals.vietnameseScore);
     }
 
     private static final class Signals {

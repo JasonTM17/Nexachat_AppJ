@@ -3,6 +3,8 @@ package com.nexachat.activity;
 import com.fasterxml.jackson.annotation.JsonInclude;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import jakarta.validation.constraints.NotNull;
+import jakarta.validation.constraints.Size;
 
 import java.nio.charset.StandardCharsets;
 import java.time.Instant;
@@ -45,7 +47,7 @@ public final class ActivityModels {
     public record UnreadCount(long count) {
     }
 
-    public record MarkReadRequest(List<UUID> ids) {
+    public record MarkReadRequest(@Size(max = 200) List<@NotNull UUID> ids) {
     }
 
     public record ActivityCreatedEvent(

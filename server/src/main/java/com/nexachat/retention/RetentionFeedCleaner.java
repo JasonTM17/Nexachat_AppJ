@@ -10,6 +10,7 @@ import org.springframework.stereotype.Component;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.HashSet;
+import java.util.LinkedHashSet;
 import java.util.List;
 import java.util.Set;
 import java.util.UUID;
@@ -46,10 +47,15 @@ class RetentionFeedCleaner {
             OR (c.hidden_at IS NOT NULL AND c.hidden_at <= ?)
             """;
 
+    private static final String UNREFERENCED_IMAGE_PREDICATE = """
+            NOT EXISTS (SELECT 1 FROM public_posts p WHERE p.image_id = i.id)
+              AND NOT EXISTS (SELECT 1 FROM public_post_images pi WHERE pi.image_id = i.id)
+            """;
+
     private static final String SWEEP_IMAGE_PREDICATE = """
             i.created_at <= ?
-            AND NOT EXISTS (SELECT 1 FROM public_posts p WHERE p.image_id = i.id)
-            """;
+            AND %s
+            """.formatted(UNREFERENCED_IMAGE_PREDICATE);
 
     private static final String SELECT_POSTS = """
             SELECT p.id, p.image_id
@@ -88,8 +94,8 @@ class RetentionFeedCleaner {
     private static final String DELETE_IMAGE_IF_UNREFERENCED = """
             DELETE FROM public_images i
             WHERE i.id = ?
-              AND NOT EXISTS (SELECT 1 FROM public_posts p WHERE p.image_id = i.id)
-            """;
+              AND %s
+            """.formatted(UNREFERENCED_IMAGE_PREDICATE);
 
     private final JdbcTemplate jdbcTemplate;
     private final StorageService storageService;
@@ -179,12 +185,15 @@ class RetentionFeedCleaner {
                 purgeCutoff, purgeCutoff, batchSize);
         for (PostRow post : posts) {
             try {
-                if (post.imageId() != null) {
-                    handledImages.add(post.imageId());
-                }
                 // Canonical lock order matching AccountDeletionJdbcSupport.softDeleteFeedContent:
                 // lock/delete child public_comments (ORDER BY id FOR UPDATE) BEFORE locking/deleting
                 // parent public_posts, avoiding ON DELETE CASCADE lock-order reversals.
+                String selectPostImagesSql = """
+                        SELECT pi.image_id
+                        FROM public_post_images pi
+                        WHERE pi.post_id = ?
+                        ORDER BY pi.position
+                        """;
                 String deleteChildCommentsSql = """
                         WITH target_comments AS (
                             SELECT c.id
@@ -211,26 +220,41 @@ class RetentionFeedCleaner {
                         USING target t
                         WHERE p.ctid = t.ctid
                         """.formatted(POST_PREDICATE);
-                Integer postRows = transactionTemplate != null
+                PostPurgeOutcome outcome = transactionTemplate != null
                         ? transactionTemplate.execute(status -> {
                             jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
-                            jdbcTemplate.update(deleteChildCommentsSql, post.id(), purgeCutoff, purgeCutoff);
-                            return jdbcTemplate.update(deletePostSql, post.id(), purgeCutoff, purgeCutoff);
+                            return purgeCommentsAndPostDirect(
+                                    selectPostImagesSql, deleteChildCommentsSql, deletePostSql,
+                                    post.id(), purgeCutoff);
                         })
-                        : purgeCommentsAndPostDirect(deleteChildCommentsSql, deletePostSql, post.id(), purgeCutoff);
-                int deletedPostCount = postRows == null ? 0 : postRows;
+                        : purgeCommentsAndPostDirect(
+                                selectPostImagesSql, deleteChildCommentsSql, deletePostSql,
+                                post.id(), purgeCutoff);
+                int deletedPostCount = outcome == null ? 0 : outcome.deletedPosts();
                 rows += deletedPostCount;
-                if (deletedPostCount > 0 && post.imageId() != null) {
-                    int[] imageCounts = transactionTemplate != null
-                            ? transactionTemplate.execute(status -> {
-                                jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
-                                return sweepUnreferencedImageInTransaction(post.imageId());
-                            })
-                            : sweepUnreferencedImageInTransaction(post.imageId());
-                    if (imageCounts != null) {
-                        rows += imageCounts[0];
-                        files += imageCounts[1];
-                        errors += imageCounts[2];
+                if (deletedPostCount > 0) {
+                    Set<UUID> postImageIds = new LinkedHashSet<>();
+                    if (post.imageId() != null) {
+                        postImageIds.add(post.imageId());
+                    }
+                    if (outcome.carouselImageIds() != null) {
+                        postImageIds.addAll(outcome.carouselImageIds());
+                    }
+                    for (UUID imageId : postImageIds) {
+                        if (imageId == null || !handledImages.add(imageId)) {
+                            continue;
+                        }
+                        int[] imageCounts = transactionTemplate != null
+                                ? transactionTemplate.execute(status -> {
+                                    jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
+                                    return sweepUnreferencedImageInTransaction(imageId);
+                                })
+                                : sweepUnreferencedImageInTransaction(imageId);
+                        if (imageCounts != null) {
+                            rows += imageCounts[0];
+                            files += imageCounts[1];
+                            errors += imageCounts[2];
+                        }
                     }
                 }
             } catch (RuntimeException failure) {
@@ -280,10 +304,16 @@ class RetentionFeedCleaner {
         return new RetentionJobRunner.JobRunResult(rows, files, errors);
     }
 
-    private int purgeCommentsAndPostDirect(String deleteChildCommentsSql, String deletePostSql,
-                                           UUID postId, OffsetDateTime purgeCutoff) {
+    private PostPurgeOutcome purgeCommentsAndPostDirect(String selectPostImagesSql,
+                                                    String deleteChildCommentsSql,
+                                                    String deletePostSql,
+                                                    UUID postId,
+                                                    OffsetDateTime purgeCutoff) {
+        List<UUID> carouselImageIds = jdbcTemplate.query(
+                selectPostImagesSql, (rs, rowNum) -> rs.getObject(1, UUID.class), postId);
         jdbcTemplate.update(deleteChildCommentsSql, postId, purgeCutoff, purgeCutoff);
-        return jdbcTemplate.update(deletePostSql, postId, purgeCutoff, purgeCutoff);
+        int deletedPosts = jdbcTemplate.update(deletePostSql, postId, purgeCutoff, purgeCutoff);
+        return new PostPurgeOutcome(deletedPosts, carouselImageIds);
     }
 
     private int[] sweepUnreferencedImageInTransaction(UUID imageId) {
@@ -291,9 +321,9 @@ class RetentionFeedCleaner {
                 SELECT i.storage_key
                 FROM public_images i
                 WHERE i.id = ?
-                  AND NOT EXISTS (SELECT 1 FROM public_posts p WHERE p.image_id = i.id)
+                  AND %s
                 FOR UPDATE OF i SKIP LOCKED
-                """, (rs, n) -> rs.getString(1), imageId);
+                """.formatted(UNREFERENCED_IMAGE_PREDICATE), (rs, n) -> rs.getString(1), imageId);
         if (keys.isEmpty()) {
             return new int[] {0, 0, 0};
         }
@@ -320,6 +350,9 @@ class RetentionFeedCleaner {
     }
 
     private record PostRow(UUID id, UUID imageId) {
+    }
+
+    private record PostPurgeOutcome(int deletedPosts, List<UUID> carouselImageIds) {
     }
 
     private record FileRow(UUID id, String storageKey) {

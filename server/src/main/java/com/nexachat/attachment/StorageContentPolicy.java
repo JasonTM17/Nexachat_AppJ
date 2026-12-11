@@ -8,10 +8,13 @@ import java.io.IOException;
 import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
+import java.nio.CharBuffer;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
 import java.nio.charset.CharacterCodingException;
+import java.nio.charset.CharsetDecoder;
+import java.nio.charset.CoderResult;
 import java.nio.charset.CodingErrorAction;
 import java.nio.charset.StandardCharsets;
 import java.util.Map;
@@ -129,16 +132,29 @@ public final class StorageContentPolicy {
     }
 
     private static String sniffTextContent(String contentTypeDeclared, byte[] bytes) {
+        return sniffTextContent(contentTypeDeclared, bytes, false);
+    }
+
+    private static String sniffTextContent(String contentTypeDeclared, byte[] bytes, boolean truncated) {
         if (contentTypeDeclared == null || !TEXT_FALLBACK_MIMES.contains(contentTypeDeclared)) {
             return null;
         }
-        try {
-            StandardCharsets.UTF_8.newDecoder()
-                    .onMalformedInput(CodingErrorAction.REPORT)
-                    .onUnmappableCharacter(CodingErrorAction.REPORT)
-                    .decode(ByteBuffer.wrap(bytes));
-        } catch (CharacterCodingException ex) {
-            return null;
+        CharsetDecoder decoder = StandardCharsets.UTF_8.newDecoder()
+                .onMalformedInput(CodingErrorAction.REPORT)
+                .onUnmappableCharacter(CodingErrorAction.REPORT);
+        if (truncated) {
+            // Bounded prefix reads may split a trailing multi-byte UTF-8 sequence across chunks.
+            CoderResult result = decoder.decode(
+                    ByteBuffer.wrap(bytes), CharBuffer.allocate(bytes.length), false);
+            if (result.isError()) {
+                return null;
+            }
+        } else {
+            try {
+                decoder.decode(ByteBuffer.wrap(bytes));
+            } catch (CharacterCodingException ex) {
+                return null;
+            }
         }
         if (looksLikeActiveMarkup(bytes)) {
             return null;
@@ -183,7 +199,7 @@ public final class StorageContentPolicy {
                     : null;
             String sniffed = MagicBytes.sniff(prefix, suffix);
             if (sniffed == null) {
-                sniffed = sniffTextContent(declaredMime, prefix);
+                sniffed = sniffTextContent(declaredMime, prefix, actualSize > prefix.length);
             }
             Integer videoDurationMs = null;
             if (requireMp4VideoTrack) {

@@ -270,7 +270,7 @@ public final class LlmClient {
         }
         byte[] requestBody;
         try {
-            requestBody = requestBody(prompt, target.model(), target.maxOutputTokens());
+            requestBody = requestBody(prompt, target);
         } catch (JsonProcessingException | RuntimeException exception) {
             logFailure(target.tier(), "request_serialization");
             throw badOutput();
@@ -376,13 +376,13 @@ public final class LlmClient {
         }
     }
 
-    private byte[] requestBody(Prompt prompt, String modelName, int maxTokens) throws JsonProcessingException {
+    private byte[] requestBody(Prompt prompt, TargetConfig target) throws JsonProcessingException {
         ObjectNode body = objectMapper.createObjectNode();
-        body.put("model", modelName.trim());
-        body.put("max_tokens", maxTokens);
+        body.put("model", target.model().trim());
+        body.put("max_tokens", target.maxOutputTokens());
         body.put("temperature", 0);
         ObjectNode format = body.putObject("response_format");
-        if (prompt.structuredOutput()) {
+        if (prompt.structuredOutput() && supportsJsonSchema(target)) {
             format.put("type", "json_schema");
             ObjectNode jsonSchema = format.putObject("json_schema");
             jsonSchema.put("name", "summary");
@@ -414,7 +414,7 @@ public final class LlmClient {
         actionProps.putObject("owner").putArray("type").add("string").add("null");
         actionProps.putObject("dueHint").putArray("type").add("string").add("null");
         actionProps.set("citations", citationsArray(objectMapper));
-        actionItem.putArray("required").add("text").add("citations");
+        actionItem.putArray("required").add("text").add("owner").add("dueHint").add("citations");
         ObjectNode actionItems = objectMapper.createObjectNode();
         actionItems.put("type", "array");
         actionItems.set("items", actionItem);
@@ -609,6 +609,14 @@ public final class LlmClient {
 
     private static boolean isRetryableStatus(int status) {
         return status == 429 || (status >= 500 && status <= 599);
+    }
+
+    private static boolean supportsJsonSchema(TargetConfig target) {
+        if (target.tier() == ProviderTier.FALLBACK) {
+            return false;
+        }
+        String host = target.endpoint() == null ? null : target.endpoint().getHost();
+        return host == null || !host.toLowerCase(java.util.Locale.ROOT).contains("deepseek");
     }
 
     private static LlmCallResult toResult(LlmCompletion completion, TargetConfig target, boolean fallbackUsed) {

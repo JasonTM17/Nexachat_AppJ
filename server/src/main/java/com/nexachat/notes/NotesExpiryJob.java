@@ -1,6 +1,8 @@
 package com.nexachat.notes;
 
 import com.nexachat.attachment.StorageService;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
@@ -13,6 +15,7 @@ import java.util.List;
 @Component
 @Profile("!test")
 public class NotesExpiryJob {
+    private static final Logger log = LoggerFactory.getLogger(NotesExpiryJob.class);
     private final NotesRepository repository;
     private final ObjectProvider<StorageService> storageService;
 
@@ -36,7 +39,12 @@ public class NotesExpiryJob {
         }
         for (String key : expiredKeys) {
             if (key != null && !key.isBlank()) {
-                storage.deleteIfExists(key);
+                try {
+                    storage.deleteIfExists(key);
+                } catch (RuntimeException ex) {
+                    log.warn("Expired note storage cleanup skipped one object ({})",
+                            ex.getClass().getSimpleName());
+                }
             }
         }
     }

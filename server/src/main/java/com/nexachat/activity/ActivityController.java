@@ -6,6 +6,7 @@ import com.nexachat.activity.ActivityModels.UnreadCount;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import jakarta.validation.Valid;
 import org.springframework.http.CacheControl;
 import org.springframework.http.ResponseEntity;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -45,7 +46,7 @@ public class ActivityController {
     @PostMapping("/read")
     public ResponseEntity<UnreadCount> markRead(
             @AuthenticationPrincipal JwtPrincipal principal,
-            @RequestBody(required = false) MarkReadRequest request) {
+            @Valid @RequestBody(required = false) MarkReadRequest request) {
         return privateOk(service.markRead(
                 requireUserId(principal),
                 request == null ? null : request.ids()));

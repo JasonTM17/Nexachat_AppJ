@@ -67,6 +67,8 @@ nexachat:
     purge-interval-ms: 1800000
   notes:
     purge-interval-ms: 1800000
+  scheduled:
+    poll-ms: 1800000
   # Each in-flight upload buffers up to 25 MB on a heap already near 380 MB
   # after boot; two at a time keeps a burst under the 512 MB limit.
   uploads:
@@ -88,6 +90,9 @@ nexachat:
     max-watermarks: ${NEXACHAT_SYNC_MAX_WATERMARKS:50}
     deduplicate-watermarks: ${NEXACHAT_SYNC_DEDUPLICATE_WATERMARKS:true}
   hardening:
+    p3:
+      stomp-batch:
+        mode: enforce
     p6:
       shared-bulkhead: true
       llm-permits: 2

@@ -41,6 +41,9 @@ class LanguageCheckTest {
         assertFalse(LanguageCheck.matches("Morgen um neun Uhr treffen wir uns im Buero", SummaryLanguage.EN));
         assertTrue(LanguageCheck.matches("Check [REDACTED_URL] now.", SummaryLanguage.EN));
         assertFalse(LanguageCheck.matches("Check [REDACTED_URL] now.", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("The team reviewed the budget with Thảo today.", SummaryLanguage.EN));
+        assertTrue(LanguageCheck.matches("We ordered phở and confirmed the schedule.", SummaryLanguage.EN));
+        assertFalse(LanguageCheck.matches("Phòng họp mới", SummaryLanguage.EN));
     }
 
     private static SummaryMessage message(String text) {

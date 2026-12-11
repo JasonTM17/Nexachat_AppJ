@@ -207,6 +207,20 @@ class GoogleIdTokenVerifierTest {
         assertFailed(null, NONCE);
     }
 
+    @Test
+    void truncatesLongDisplayNamesWithoutSplittingUtf16SurrogatePairs() {
+        String rawName = "a".repeat(59) + "\uD83D\uDE00";
+        String token = GoogleTestKeys.token(claims -> {
+            claims.nonce = NONCE;
+            claims.mutate = builder -> builder.claim("name", rawName);
+        });
+
+        GoogleIdTokenClaims verified = verifier.verify(token, NONCE);
+
+        assertThat(verified.name()).isEqualTo("a".repeat(59));
+        assertThat(Character.isHighSurrogate(verified.name().charAt(verified.name().length() - 1))).isFalse();
+    }
+
     private void assertFailed(String token, String nonce) {
         assertThatThrownBy(() -> verifier.verify(token, nonce))
                 .isInstanceOf(ApiException.class)

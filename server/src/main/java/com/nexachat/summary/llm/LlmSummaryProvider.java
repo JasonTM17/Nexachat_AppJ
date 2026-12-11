@@ -236,48 +236,54 @@ public final class LlmSummaryProvider implements SummaryProvider {
                 requireCurrentSources.run();
                 return maySend(window.conversationId(), prompt);
             };
-            LlmClient.LlmCallResult completion;
             LlmClient.TargetConfig usedTarget;
+            ProviderResult result;
             boolean primaryFailed = false;
             try {
                 if (!primaryBreakerAllows && fallback == null) {
                     throw new SummaryProviderException(SummaryFallbackReason.LLM_HTTP_ERROR);
                 }
                 primaryAttempted = primaryBreakerAllows;
-                completion = client.completeWithFallback(
+                LlmClient.LlmCallResult completion = client.completeWithFallback(
                         prompt, primaryBreakerAllows ? primary : null, fallback, outboundAllowed);
-                if (tokenBudget != null) {
-                    tokenBudget.recordUsage(callerId, completion.promptTokens(), completion.completionTokens());
-                }
+                recordTokenUsage(callerId, completion);
                 usedTarget = completion.fallbackUsed() ? fallback : primary;
                 primaryFailed = primaryBreakerAllows && completion.fallbackUsed();
+                try {
+                    result = outputValidator.validate(completion.content(), prompt, usedTarget.model().trim());
+                } catch (SummaryProviderException validationError) {
+                    if (authorizationDenied(validationError) || completion.fallbackUsed() || fallback == null) {
+                        throw validationError;
+                    }
+                    // Primary returned HTTP 200 with invalid schema/language; try fallback once before degrading.
+                    primaryFailed = primaryBreakerAllows;
+                    LlmClient.LlmCallResult fallbackCompletion =
+                            client.completeWithTargetResult(prompt, fallback, outboundAllowed);
+                    recordTokenUsage(callerId, fallbackCompletion);
+                    usedTarget = fallback;
+                    result = outputValidator.validate(
+                            fallbackCompletion.content(), prompt, usedTarget.model().trim());
+                }
             } catch (SummaryProviderException ex) {
                 if (authorizationDenied(ex) || !secondaryAllowed) {
                     throw ex;
                 }
                 primaryFailed = primaryBreakerAllows;
                 activeSecondaryBreaker = secondaryBreaker;
-                completion = client.completeWithTargetResult(prompt, secondary, outboundAllowed);
-                if (tokenBudget != null) {
-                    tokenBudget.recordUsage(callerId, completion.promptTokens(), completion.completionTokens());
-                }
+                result = executeTargetAndValidate(callerId, prompt, secondary, outboundAllowed);
                 usedTarget = secondary;
             } catch (ApiException ex) {
                 throw ex;
             } catch (RuntimeException ex) {
-                primaryFailed = primaryBreakerAllows;
                 if (!secondaryAllowed) {
                     throw ex;
                 }
+                primaryFailed = primaryBreakerAllows;
                 activeSecondaryBreaker = secondaryBreaker;
-                completion = client.completeWithTargetResult(prompt, secondary, outboundAllowed);
-                if (tokenBudget != null) {
-                    tokenBudget.recordUsage(callerId, completion.promptTokens(), completion.completionTokens());
-                }
+                result = executeTargetAndValidate(callerId, prompt, secondary, outboundAllowed);
                 usedTarget = secondary;
             }
 
-            ProviderResult result = outputValidator.validate(completion.content(), prompt, usedTarget.model().trim());
             if (usedTarget == primary) {
                 primaryBreaker.recordSuccess();
                 primaryRecorded = true;
@@ -321,6 +327,22 @@ public final class LlmSummaryProvider implements SummaryProvider {
     @Override
     public String id() {
         return PROVIDER_ID;
+    }
+
+    private ProviderResult executeTargetAndValidate(
+            UUID callerId,
+            Prompt prompt,
+            LlmClient.TargetConfig target,
+            BooleanSupplier outboundAllowed) {
+        LlmClient.LlmCallResult completion = client.completeWithTargetResult(prompt, target, outboundAllowed);
+        recordTokenUsage(callerId, completion);
+        return outputValidator.validate(completion.content(), prompt, target.model().trim());
+    }
+
+    private void recordTokenUsage(UUID callerId, LlmClient.LlmCallResult completion) {
+        if (tokenBudget != null) {
+            tokenBudget.recordUsage(callerId, completion.promptTokens(), completion.completionTokens());
+        }
     }
 
     private boolean maySend(UUID conversationId, Prompt prompt) {

@@ -305,6 +305,26 @@ class LlmSummaryProviderFallbackTest {
         }
     }
 
+    @Test
+    void primaryInvalidSchemaOutputFallsBackToFallbackProvider() throws Exception {
+        startServers();
+        primary.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse(validSummary("Primary overview.").replace("\"topics\":[]", "\"topics\":[],\"extra\":true"))));
+        fallback.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse(validSummary("Fallback valid overview."))));
+        LlmSummaryProvider llm = provider();
+        StubLocalProvider local = new StubLocalProvider();
+        SummaryProviderSelector selector = selector(local, llm);
+
+        SummaryGeneration result = selector.generate(selector.prepare(true), window(), SummaryLanguage.EN);
+
+        assertThat(result.generatedBy()).isEqualTo("LLM");
+        assertThat(result.provider()).isEqualTo("fallback");
+        assertThat(result.model()).isEqualTo("fallback-model");
+        assertThat(local.calls).isZero();
+        assertThat(fallback.requestCount()).isEqualTo(1);
+    }
+
     private void startServers() throws Exception {
         primary = new FakeOpenAiServer();
         fallback = new FakeOpenAiServer();

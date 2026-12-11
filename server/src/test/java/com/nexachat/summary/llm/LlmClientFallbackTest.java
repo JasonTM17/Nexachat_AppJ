@@ -207,6 +207,26 @@ class LlmClientFallbackTest {
     }
 
     @Test
+    void fallbackUsesJsonObjectFormatWhilePrimaryIncludesActionItemPropertiesInSchema() throws Exception {
+        startServers();
+        primary.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 500, "primary down"));
+        fallback.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse(validSummary("Fallback answered."))));
+
+        client.completeWithFallback(structuredPrompt(), client.cloudTarget(), client.fallbackTarget());
+
+        ObjectMapper mapper = new ObjectMapper();
+        JsonNode primaryBody = mapper.readTree(primary.requests().get(0).body());
+        JsonNode fallbackBody = mapper.readTree(fallback.requests().get(0).body());
+        assertThat(primaryBody.path("response_format").path("type").asText()).isEqualTo("json_schema");
+        assertThat(fallbackBody.path("response_format").path("type").asText()).isEqualTo("json_object");
+        JsonNode actionRequired = primaryBody.path("response_format").path("json_schema")
+                .path("schema").path("properties").path("actionItems").path("items").path("required");
+        assertThat(mapper.convertValue(actionRequired, List.class))
+                .containsExactlyInAnyOrder("text", "owner", "dueHint", "citations");
+    }
+
+    @Test
     void keysNeverAppearInExceptionsTargetsBodiesOrLogs() throws Exception {
         startServers();
         primary.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 401, "bad key"));
@@ -283,6 +303,14 @@ class LlmClientFallbackTest {
         return new Prompt("system prompt", "user prompt with phone 0912 345 678",
                 Map.of(1, id), Map.of("U1", sender),
                 List.of(new SummaryParticipant(sender, "Name", 1)), SummaryLanguage.EN);
+    }
+
+    private static Prompt structuredPrompt() {
+        UUID id = UUID.randomUUID();
+        UUID sender = UUID.randomUUID();
+        return new Prompt("system prompt", "user prompt with phone 0912 345 678",
+                Map.of(1, id), Map.of("U1", sender),
+                List.of(new SummaryParticipant(sender, "Name", 1)), SummaryLanguage.EN, true);
     }
 
     private static String validSummary(String overview) {

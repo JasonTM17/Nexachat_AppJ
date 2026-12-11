@@ -98,19 +98,24 @@ public final class LlmOutputValidator {
     private static List<SummaryActionItem> readActionItems(JsonNode node, int maxItems, Prompt prompt) {
         requireArray(node, maxItems);
         List<SummaryActionItem> items = new ArrayList<>();
+        Set<String> requiredFields = Set.of("text", "citations");
+        Set<String> allowedFields = Set.of("text", "owner", "dueHint", "citations");
         for (JsonNode item : node) {
-            requireObjectFields(item, Set.of("text", "owner", "dueHint", "citations"));
+            requireAllowedFields(item, requiredFields, allowedFields);
             String text = cleanText(requiredText(item, "text"), 280);
             List<UUID> citations = citations(item.get("citations"), prompt);
             UUID owner = null;
             JsonNode ownerNode = item.get("owner");
-            if (ownerNode == null || !(ownerNode.isNull() || ownerNode.isTextual())) {
-                throw badOutput();
+            if (ownerNode != null) {
+                if (!(ownerNode.isNull() || ownerNode.isTextual())) {
+                    throw badOutput();
+                }
+                if (ownerNode.isTextual()) {
+                    owner = prompt.senderIdsByLabel().get(ownerNode.textValue());
+                }
             }
-            if (ownerNode.isTextual()) {
-                owner = prompt.senderIdsByLabel().get(ownerNode.textValue());
-            }
-            String dueHint = nullableText(item.get("dueHint"), 80);
+            JsonNode dueHintNode = item.get("dueHint");
+            String dueHint = dueHintNode == null ? null : nullableText(dueHintNode, 80);
             if (!text.isBlank() && !citations.isEmpty()) {
                 items.add(new SummaryActionItem(text, owner, dueHint, citations));
             }
@@ -178,15 +183,23 @@ public final class LlmOutputValidator {
     }
 
     private static void requireObjectFields(JsonNode node, Set<String> expected) {
-        if (node == null || !node.isObject() || node.size() != expected.size()) {
+        requireAllowedFields(node, expected, expected);
+    }
+
+    private static void requireAllowedFields(JsonNode node, Set<String> required, Set<String> allowed) {
+        if (node == null || !node.isObject() || node.size() < required.size() || node.size() > allowed.size()) {
             throw badOutput();
         }
         Set<String> actual = new HashSet<>();
         Iterator<String> names = node.fieldNames();
         while (names.hasNext()) {
-            actual.add(names.next());
+            String name = names.next();
+            if (!allowed.contains(name)) {
+                throw badOutput();
+            }
+            actual.add(name);
         }
-        if (!actual.equals(expected)) {
+        if (!actual.containsAll(required)) {
             throw badOutput();
         }
     }

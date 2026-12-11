@@ -240,10 +240,10 @@ class AccountDeletionJdbcSupport {
     }
 
     /** Deletes or clears per-user auxiliary rows that would otherwise outlive account deletion. */
-    void deleteRemainingUserRecords(UUID userId) {
+    List<String> deleteRemainingUserRecords(UUID userId) {
         JdbcTemplate jdbcTemplate = jdbc();
         if (jdbcTemplate == null) {
-            return;
+            return Collections.emptyList();
         }
         // Canonical global lock order: reports -> message_alerts -> account_notes
         // (AdminFeedService.setNoteHidden locks reports before account_notes).
@@ -266,6 +266,9 @@ class AccountDeletionJdbcSupport {
                 WHERE a.id = t.id
                 """, userId);
         jdbcTemplate.update("DELETE FROM conversation_reminders WHERE created_by = ?", userId);
+        List<String> noteImageKeys = jdbcTemplate.queryForList(
+                "SELECT image_key FROM account_notes WHERE author_id = ? AND image_key IS NOT NULL AND btrim(image_key) <> '' FOR UPDATE",
+                String.class, userId);
         jdbcTemplate.update("DELETE FROM account_notes WHERE author_id = ?", userId);
         jdbcTemplate.update("DELETE FROM notes_close_friends WHERE first_id = ? OR second_id = ?", userId, userId);
         jdbcTemplate.update("DELETE FROM translation_glossary_terms WHERE user_id = ?", userId);
@@ -275,6 +278,7 @@ class AccountDeletionJdbcSupport {
         jdbcTemplate.update("DELETE FROM message_stars WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM request_idempotency WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM user_streaks WHERE user_id = ?", userId);
+        return noteImageKeys == null ? Collections.emptyList() : noteImageKeys;
     }
 
     /**

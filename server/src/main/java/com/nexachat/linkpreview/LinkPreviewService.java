@@ -151,7 +151,7 @@ public class LinkPreviewService {
                             parsed.url(), parsed.title(), parsed.description(), parsed.siteName(), safeImage);
                 }
                 return new FetchResult(parsed, true);
-            } catch (IOException error) {
+            } catch (IOException | IllegalArgumentException error) {
                 return new FetchResult(fallback(target.toString()), false);
             }
         }
