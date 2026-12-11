@@ -40,7 +40,12 @@ from . import (
     check,
     expect_status,
 )
-from .tier3_4_cross_surface import NOTE_MONOGRAM_PATH, audit_tonal_plum_tokens, build_public_site_urls
+from .tier3_4_cross_surface import (
+    DOWNLOAD_RELEASE_FEED_URL,
+    NOTE_MONOGRAM_PATH,
+    audit_tonal_plum_tokens,
+    build_public_site_urls,
+)
 from tools.e2e.e2e_common import is_transport_error, transport_reason
 from tools.e2e.social_suite.browser_driver import BrowserDriver, audit_page_design
 from tools.e2e.social_suite.fixtures import VALID_JOIN_TOKEN, make_png_bytes
@@ -48,9 +53,6 @@ from tools.e2e.social_suite.fixtures import VALID_JOIN_TOKEN, make_png_bytes
 DEFAULT_LIVE_API_URL = "https://api.nexachat.io.vn"
 DEFAULT_LIVE_SITE_URL = "https://nexachat.io.vn"
 EXPECTED_RELEASE_PACKAGE = "com.nexachat"
-# /download.html intentionally reads the latest release from GitHub; its own CSP
-# allows exactly this origin.
-DOWNLOAD_RELEASE_FEED_URL = "https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/latest"
 
 
 class _NoRedirectHandler(urllib.request.HTTPRedirectHandler):

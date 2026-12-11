@@ -1006,6 +1006,11 @@ def _t4_s13_admin_console_full_8_routes_real_backend(ctx: ReleaseQaContext) -> N
         ctx.sessions.set(r_rec)
 
 
+# /download.html intentionally reads the latest release from GitHub; the page's own CSP
+# allows exactly this origin, so external-request audits scope their allow rule to it.
+DOWNLOAD_RELEASE_FEED_URL = "https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/latest"
+
+
 def _t4_s14_public_site_browser_and_assetlinks(ctx: ReleaseQaContext) -> None:
     driver = _require_browser_driver(ctx.site_url)
     al = ctx.proxy.get("/.well-known/assetlinks.json")
@@ -1017,7 +1022,11 @@ def _t4_s14_public_site_browser_and_assetlinks(ctx: ReleaseQaContext) -> None:
             check(page.locator('a[href^="/download.html"]').count() >= 1, "missing download CTA on /")
             check(page.locator('footer.site-footer nav a[href^="/social/"]').count() >= 1, "missing /social/ footer link")
             for url in build_public_site_urls(ctx.site_url, VALID_JOIN_TOKEN)[1:]:
-                page.goto(url, wait_until="networkidle")
+                if url.endswith("/download.html"):
+                    with rec.allow(url_substrings=(DOWNLOAD_RELEASE_FEED_URL,)):
+                        page.goto(url, wait_until="networkidle")
+                else:
+                    page.goto(url, wait_until="networkidle")
                 check("NexaChat" in page.content(), f"missing NexaChat on {url}")
             rec.assert_clean("T4.S14 public site pages")
 
