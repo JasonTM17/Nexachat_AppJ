@@ -126,6 +126,9 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             }
             return false;
         });
+        // An icon-only toolbar item exposes no label to accessibility services on its own.
+        labelActivityBell();
+        binding.feedToolbar.post(this::labelActivityBell);
         binding.feedCompose.setOnClickListener(ignored ->
                 NavHostFragment.findNavController(this).navigate(R.id.postComposeFragment));
 
@@ -666,18 +669,37 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                     if (binding == null || getContext() == null) return;
                     long count = (result instanceof ApiResult.Success<ActivityDto.UnreadCount> ok
                             && ok.getBody() != null) ? ok.getBody().count : 0L;
-                    if (activityBadge == null) {
-                        activityBadge = BadgeDrawable.create(requireContext());
-                        BadgeUtils.attachBadgeDrawable(activityBadge, binding.feedToolbar, R.id.action_activity);
-                    }
                     if (count > 0L) {
+                        if (activityBadge == null) {
+                            activityBadge = BadgeDrawable.create(requireContext());
+                            // The badge's accessibility delegate replaces the action view's content
+                            // description with the badge's own, so the spoken label lives on the badge.
+                            activityBadge.setContentDescriptionQuantityStringsResource(R.plurals.activity_unread_cd);
+                            BadgeUtils.attachBadgeDrawable(activityBadge, binding.feedToolbar, R.id.action_activity);
+                        }
                         activityBadge.setVisible(true);
                         activityBadge.setNumber((int) Math.min(99L, count));
-                    } else {
-                        activityBadge.setVisible(false);
-                        activityBadge.clearNumber();
+                    } else if (activityBadge != null) {
+                        // A hidden badge reports a null content description, which would leave the bell
+                        // unlabeled, so drop the badge and restore the view's own label.
+                        BadgeUtils.detachBadgeDrawable(activityBadge, binding.feedToolbar, R.id.action_activity);
+                        activityBadge = null;
+                        binding.feedToolbar.post(this::labelActivityBell);
                     }
                 }, ignored -> { }));
+    }
+
+    private void labelActivityBell() {
+        if (binding == null || getContext() == null) return;
+        String label = getString(R.string.activity_cd_bell);
+        android.view.MenuItem item = binding.feedToolbar.getMenu().findItem(R.id.action_activity);
+        if (item != null) {
+            androidx.core.view.MenuItemCompat.setContentDescription(item, label);
+        }
+        View bell = binding.feedToolbar.findViewById(R.id.action_activity);
+        if (bell != null) {
+            bell.setContentDescription(label);
+        }
     }
 
     private void openPostPhotos(@NonNull FeedRepository.Post post, int index) {

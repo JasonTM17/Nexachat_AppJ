@@ -1056,6 +1056,9 @@
     <!-- Phase 9: Activity Center, Social FCM, Carousels, Notes Stories, Link Previews -->
     <string name="activity_title">Hoạt động</string>
     <string name="activity_cd_bell">Thông báo hoạt động</string>
+    <plurals name="activity_unread_cd">
+        <item quantity="other">%d thông báo hoạt động mới</item>
+    </plurals>
     <string name="activity_empty">Chưa có hoạt động mạng xã hội nào</string>
     <string name="activity_error">Không thể tải hoạt động. Vui lòng kiểm tra kết nối và thử lại.</string>
     <string name="activity_mark_all_read">Đánh dấu đã đọc hết</string>

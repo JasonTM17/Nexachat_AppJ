@@ -1065,6 +1065,10 @@
     <!-- Phase 9: Activity Center, Social FCM, Carousels, Notes Stories, Link Previews -->
     <string name="activity_title">Activity</string>
     <string name="activity_cd_bell">Activity notifications</string>
+    <plurals name="activity_unread_cd">
+        <item quantity="one">%d new activity notification</item>
+        <item quantity="other">%d new activity notifications</item>
+    </plurals>
     <string name="activity_empty">No recent social activity yet</string>
     <string name="activity_error">Could not load activity. Check your connection and try again.</string>
     <string name="activity_mark_all_read">Mark all read</string>

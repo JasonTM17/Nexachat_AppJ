@@ -58,6 +58,19 @@ surfaces, settings, the two conversation AI sheets, and the call screen.
 - **Headings** — screen titles use `android:accessibilityHeading="true"`
   (login `authTitle`, inbox `inboxBrandTitle`) so callers can navigate by
   heading; the expected TalkBack text is the same as the visual title.
+- **Badged toolbar actions** — once `BadgeUtils.attachBadgeDrawable(badge,
+  toolbar, menuItemId)` runs, Material installs an accessibility delegate that
+  **replaces** the action view's spoken label with
+  `BadgeDrawable.getContentDescription()`, and that getter returns `null` while
+  the badge is invisible. A `contentDescription` on the `MenuItem` or on the
+  view is therefore silently discarded. Either give the badge its own label
+  (`setContentDescriptionQuantityStringsResource`) and keep it attached only
+  while a count is showing, or detach it at zero and re-apply the view label
+  through `toolbar.post(...)` — `attachBadgeDrawable` posts its work, so a
+  synchronous call right after it runs too early. The feed bell
+  (`action_activity`, `PublicFeedFragment.labelActivityBell`) follows the second
+  shape; node dumps report it as `class="android.widget.Button"` because
+  `ActionMenuItemView.getAccessibilityClassName()` returns `Button`.
 
 ## 3. Contrast targets
 
