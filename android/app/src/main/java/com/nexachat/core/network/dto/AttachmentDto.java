@@ -174,6 +174,51 @@ public final class AttachmentDto {
         return MessageDto.TYPE_FILE;
     }
 
+    /** Best-effort extension fallback for {@code file://} or generic {@code application/octet-stream} URIs. */
+    @Nullable
+    public static String inferMimeFromNameOrUri(@Nullable String displayName, @Nullable String uriString) {
+        String mime = inferMimeFromToken(displayName);
+        return mime != null ? mime : inferMimeFromToken(uriString);
+    }
+
+    @Nullable
+    private static String inferMimeFromToken(@Nullable String token) {
+        if (token == null || token.isEmpty()) {
+            return null;
+        }
+        int query = token.indexOf('?');
+        String clean = query >= 0 ? token.substring(0, query) : token;
+        int hash = clean.indexOf('#');
+        if (hash >= 0) {
+            clean = clean.substring(0, hash);
+        }
+        int slash = clean.lastIndexOf('/');
+        String filename = slash >= 0 ? clean.substring(slash + 1) : clean;
+        int dot = filename.lastIndexOf('.');
+        if (dot < 0 || dot == filename.length() - 1) {
+            return null;
+        }
+        String ext = filename.substring(dot + 1).toLowerCase(java.util.Locale.ROOT);
+        return switch (ext) {
+            case "jpg", "jpeg" -> "image/jpeg";
+            case "png" -> "image/png";
+            case "webp" -> "image/webp";
+            case "gif" -> "image/gif";
+            case "mp4", "m4v" -> "video/mp4";
+            case "mov" -> "video/quicktime";
+            case "webm" -> "video/webm";
+            case "m4a" -> "audio/mp4";
+            case "mp3" -> "audio/mpeg";
+            case "ogg" -> "audio/ogg";
+            case "pdf" -> "application/pdf";
+            case "txt" -> "text/plain";
+            case "csv" -> "text/csv";
+            case "md" -> "text/markdown";
+            case "zip" -> "application/zip";
+            default -> null;
+        };
+    }
+
     @Override
     public boolean equals(Object other) {
         if (!(other instanceof AttachmentDto that)) {

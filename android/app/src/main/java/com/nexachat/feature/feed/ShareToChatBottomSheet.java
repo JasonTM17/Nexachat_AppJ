@@ -1,5 +1,8 @@
 package com.nexachat.feature.feed;
 
+import android.content.ClipData;
+import android.content.ClipboardManager;
+import android.content.DialogInterface;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -8,6 +11,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import com.nexachat.R;
 import com.nexachat.data.ConversationSummary;
@@ -25,10 +29,18 @@ import java.util.Locale;
 public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
 
     public static final String TAG = "share_to_chat_sheet";
+    private static final String ARG_SHARE_TEXT = "share_text";
+    private static final String ARG_CHAT_IDS = "chat_ids";
+    private static final String ARG_CHAT_TYPES = "chat_types";
+    private static final String ARG_CHAT_TITLES = "chat_titles";
+    private static final String ARG_CHAT_OTHER_NAMES = "chat_other_names";
+    private static final String ARG_CHAT_OTHER_AVATARS = "chat_other_avatars";
+    private static final String ARG_CHAT_AVATAR_URLS = "chat_avatar_urls";
 
     public interface Listener {
         void onConversationChosen(@NonNull String conversationId, @NonNull String shareText);
         void onCopyShareText(@NonNull String shareText);
+        default void onDismissed() {}
     }
 
     private SheetShareToChatBinding binding;
@@ -43,10 +55,67 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
             @NonNull List<ConversationSummary> conversations,
             @NonNull Listener listener) {
         ShareToChatBottomSheet sheet = new ShareToChatBottomSheet();
+        Bundle args = new Bundle();
+        args.putString(ARG_SHARE_TEXT, shareText);
+        ArrayList<String> ids = new ArrayList<>(conversations.size());
+        ArrayList<String> types = new ArrayList<>(conversations.size());
+        ArrayList<String> titles = new ArrayList<>(conversations.size());
+        ArrayList<String> otherNames = new ArrayList<>(conversations.size());
+        ArrayList<String> otherAvatars = new ArrayList<>(conversations.size());
+        ArrayList<String> avatarUrls = new ArrayList<>(conversations.size());
+        for (ConversationSummary item : conversations) {
+            ids.add(item.getId());
+            types.add(item.getType());
+            titles.add(nullToEmpty(item.getTitle()));
+            otherNames.add(nullToEmpty(item.getOtherUserName()));
+            otherAvatars.add(nullToEmpty(item.getOtherUserAvatar()));
+            avatarUrls.add(nullToEmpty(item.getAvatarUrl()));
+        }
+        args.putStringArrayList(ARG_CHAT_IDS, ids);
+        args.putStringArrayList(ARG_CHAT_TYPES, types);
+        args.putStringArrayList(ARG_CHAT_TITLES, titles);
+        args.putStringArrayList(ARG_CHAT_OTHER_NAMES, otherNames);
+        args.putStringArrayList(ARG_CHAT_OTHER_AVATARS, otherAvatars);
+        args.putStringArrayList(ARG_CHAT_AVATAR_URLS, avatarUrls);
+        sheet.setArguments(args);
         sheet.shareText = shareText;
         sheet.allConversations = new ArrayList<>(conversations);
         sheet.listener = listener;
         return sheet;
+    }
+
+    @Override
+    public void onCreate(@Nullable Bundle savedInstanceState) {
+        super.onCreate(savedInstanceState);
+        Bundle args = getArguments();
+        if (args != null) {
+            if (shareText.isEmpty()) {
+                shareText = args.getString(ARG_SHARE_TEXT, "");
+            }
+            if (allConversations.isEmpty()) {
+                ArrayList<String> ids = args.getStringArrayList(ARG_CHAT_IDS);
+                ArrayList<String> types = args.getStringArrayList(ARG_CHAT_TYPES);
+                ArrayList<String> titles = args.getStringArrayList(ARG_CHAT_TITLES);
+                ArrayList<String> otherNames = args.getStringArrayList(ARG_CHAT_OTHER_NAMES);
+                ArrayList<String> otherAvatars = args.getStringArrayList(ARG_CHAT_OTHER_AVATARS);
+                ArrayList<String> avatarUrls = args.getStringArrayList(ARG_CHAT_AVATAR_URLS);
+                if (ids != null) {
+                    List<ConversationSummary> restored = new ArrayList<>(ids.size());
+                    for (int i = 0; i < ids.size(); i++) {
+                        restored.add(new ConversationSummary(
+                                ids.get(i),
+                                listItemOr(types, i, "DIRECT"),
+                                emptyToNull(listItemOr(titles, i, "")),
+                                null, null, null, 0L, 0,
+                                emptyToNull(listItemOr(otherNames, i, "")),
+                                emptyToNull(listItemOr(otherAvatars, i, "")),
+                                emptyToNull(listItemOr(avatarUrls, i, "")),
+                                0L, null, null, false, null));
+                    }
+                    allConversations = restored;
+                }
+            }
+        }
     }
 
     @Nullable
@@ -62,10 +131,16 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+        applySheetInsets(view);
         adapter = new ForwardTargetAdapter(conversationId -> {
             dismiss();
             if (listener != null) {
                 listener.onConversationChosen(conversationId, shareText);
+            } else {
+                Bundle navArgs = new Bundle();
+                navArgs.putString("conversationId", conversationId);
+                navArgs.putString(ShortVideoLinks.ARG_SHARE_LINK, shareText);
+                NavHostFragment.findNavController(this).navigate(R.id.chatFragment, navArgs);
             }
         });
         binding.shareChatList.setLayoutManager(new LinearLayoutManager(requireContext()));
@@ -76,6 +151,12 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
             dismiss();
             if (listener != null) {
                 listener.onCopyShareText(shareText);
+            } else if (getContext() != null) {
+                ClipboardManager clipboard = requireContext().getSystemService(ClipboardManager.class);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(ClipData.newPlainText(
+                            getString(R.string.short_video_title), shareText));
+                }
             }
         });
 
@@ -116,8 +197,33 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
     }
 
     @Override
+    public void onDismiss(@NonNull DialogInterface dialog) {
+        super.onDismiss(dialog);
+        if (listener != null) {
+            listener.onDismissed();
+        }
+    }
+
+    @Override
     public void onDestroyView() {
         binding = null;
         super.onDestroyView();
+    }
+
+    private static String nullToEmpty(@Nullable String value) {
+        return value == null ? "" : value;
+    }
+
+    @Nullable
+    private static String emptyToNull(@Nullable String value) {
+        return value == null || value.isEmpty() ? null : value;
+    }
+
+    private static String listItemOr(@Nullable List<String> list, int index, String fallback) {
+        if (list == null || index < 0 || index >= list.size()) {
+            return fallback;
+        }
+        String value = list.get(index);
+        return value == null ? fallback : value;
     }
 }

@@ -1038,6 +1038,11 @@ public final class ShortVideoFragment extends Fragment {
                         shareSheet = null;
                         copy(shareText);
                     }
+
+                    @Override
+                    public void onDismissed() {
+                        shareSheet = null;
+                    }
                 });
         shareSheet = sheet;
         sheet.show(getChildFragmentManager(), ShareToChatBottomSheet.TAG);

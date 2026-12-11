@@ -998,6 +998,7 @@
     <string name="app_update_downloading">Đang tải bản cập nhật… %1$d%%</string>
     <string name="app_update_downloading_indeterminate">Đang tải bản cập nhật…</string>
     <string name="app_update_verifying">Đang kiểm tra chữ ký &amp; mã SHA-256…</string>
+    <string name="app_update_installing">Đang mở trình cài đặt…</string>
     <string name="app_update_install_now">Tải &amp; cài đặt</string>
     <string name="app_update_open_store">Cập nhật trên Google Play</string>
     <string name="app_update_retry">Thử tải lại</string>

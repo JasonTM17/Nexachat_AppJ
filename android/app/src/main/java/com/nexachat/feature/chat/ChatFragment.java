@@ -1986,11 +1986,15 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                     || com.nexachat.core.network.dto.MessageDto.TYPE_VIDEO.equals(item.getType())
                     || (mime != null && (mime.startsWith("image/") || mime.startsWith("video/")));
             if (isVisual) {
+                row.pendingThumb.setImageTintList(null);
                 Glide.with(this).load(item.getUri()).centerCrop().into(row.pendingThumb);
             } else {
                 int icon = com.nexachat.core.network.dto.MessageDto.TYPE_AUDIO.equals(item.getType())
                         ? R.drawable.ic_mic : R.drawable.ic_description;
                 row.pendingThumb.setScaleType(android.widget.ImageView.ScaleType.CENTER_INSIDE);
+                row.pendingThumb.setImageTintList(android.content.res.ColorStateList.valueOf(
+                        com.google.android.material.color.MaterialColors.getColor(
+                                row.pendingThumb, com.google.android.material.R.attr.colorOnSurfaceVariant)));
                 row.pendingThumb.setImageResource(icon);
             }
             if (item.getState() == com.nexachat.feature.media.PendingAttachment.PendingState.FAILED) {
@@ -3809,6 +3813,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                         watch[0].dispose();
                     }
                 }, ignored -> { });
+        if (!watch[0].isDisposed()) {
+            subscriptions.add(watch[0]);
+        }
     }
 
     /** One message per refusal class the server distinguishes on the wire. */

@@ -2439,14 +2439,18 @@ public final class ChatViewModel extends ViewModel {
         CompositeDisposable uploadTask = new CompositeDisposable();
         uploadDisposables.put(localId, uploadTask);
         disposables.add(uploadTask);
+        String provisionalMime = com.nexachat.core.network.dto.AttachmentDto
+                .inferMimeFromNameOrUri(displayName, uri.toString());
+        String provisionalType = com.nexachat.core.network.dto.AttachmentDto
+                .messageTypeForMime(provisionalMime);
         updatePending(rows -> {
             List<PendingAttachment> next = new ArrayList<>(rows);
             next.add(new PendingAttachment(
                     localId,
                     uri,
                     displayName,
-                    null,
-                    MessageDto.TYPE_FILE,
+                    provisionalMime,
+                    provisionalType,
                     0f,
                     PendingAttachment.PendingState.UPLOADING));
             return next;

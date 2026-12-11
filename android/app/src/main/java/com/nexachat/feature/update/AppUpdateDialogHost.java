@@ -105,14 +105,28 @@ public final class AppUpdateDialogHost {
     public void onUnknownSourcesResult() {
         AppUpdateManager.Metadata metadata = pendingPermissionMetadata;
         pendingPermissionMetadata = null;
-        if (metadata == null || activity.isFinishing() || activity.isDestroyed()) {
+        if (activity.isFinishing() || activity.isDestroyed() || !BuildConfig.SELF_UPDATE_INSTALL_ENABLED) {
             return;
         }
-        if (!BuildConfig.SELF_UPDATE_INSTALL_ENABLED) {
+        AppUpdateManager.Decision recovered = null;
+        if (metadata == null) {
+            recovered = coordinator.cachedDecision();
+            if (recovered != null) {
+                metadata = recovered.metadata();
+            }
+        }
+        if (metadata == null) {
             return;
         }
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O
                 || activity.getPackageManager().canRequestPackageInstalls()) {
+            if (activeDialog == null || !activeDialog.isShowing()) {
+                AppUpdateManager.Decision toShow = recovered != null ? recovered : latestDecision;
+                if (toShow != null) {
+                    showOrUpdateDialog(toShow,
+                            toShow.status() == AppUpdateManager.Status.REQUIRED_BLOCKED);
+                }
+            }
             startDirectDownload(metadata);
         } else if (dialogStatus != null) {
             dialogStatus.setVisibility(View.VISIBLE);
@@ -333,8 +347,8 @@ public final class AppUpdateDialogHost {
                 .subscribe(
                         apkFile -> {
                             downloadInFlight = false;
-                            if (dialogStatus != null) {
-                                dialogStatus.setText(R.string.app_update_verifying);
+                            if (dialogProgress != null) {
+                                dialogProgress.setVisibility(View.GONE);
                             }
                             if (dialogPrimaryButton != null) {
                                 dialogPrimaryButton.setEnabled(true);
@@ -346,8 +360,13 @@ public final class AppUpdateDialogHost {
                             try {
                                 activity.startActivity(
                                         ApkDownloader.createInstallIntent(activity, apkFile));
+                                if (dialogStatus != null) {
+                                    dialogStatus.setVisibility(View.VISIBLE);
+                                    dialogStatus.setText(R.string.app_update_installing);
+                                }
                             } catch (ActivityNotFoundException | SecurityException failure) {
                                 if (dialogStatus != null) {
+                                    dialogStatus.setVisibility(View.VISIBLE);
                                     dialogStatus.setText(R.string.app_update_download_failed);
                                 }
                             }

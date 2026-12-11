@@ -1377,6 +1377,9 @@ public final class MessageBubbleBinder {
         TextView systemLabel = root.findViewById(R.id.systemLabel);
         if (body != null) {
             body.setTextColor(color);
+            if (message.isDecryptFailed()) {
+                TextViewCompat.setCompoundDrawableTintList(body, ColorStateList.valueOf(color));
+            }
         }
         if (fileName != null) {
             boolean fileTile = fileName.getVisibility() == View.VISIBLE;

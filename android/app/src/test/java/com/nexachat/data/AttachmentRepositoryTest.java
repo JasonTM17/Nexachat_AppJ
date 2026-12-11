@@ -996,4 +996,18 @@ public final class AttachmentRepositoryTest {
                     && p.getFraction() > 0f));
         }
     }
+
+    @Test
+    public void describeInfersVideoAndImageMimeWhenContentResolverReturnsNull() throws Exception {
+        stubResolver("mp4-bytes".getBytes(StandardCharsets.UTF_8), null, 9L);
+        when(uri.getLastPathSegment()).thenReturn("clip-123.mp4");
+        when(uri.toString()).thenReturn("file:///data/user/0/com.nexachat/cache/camera-capture/clip-123.mp4");
+
+        LocalAttachment videoMeta = repository.describe(uri).blockingGet();
+        assertEquals("video/mp4", videoMeta.getMimeType());
+        assertEquals(com.nexachat.core.network.dto.MessageDto.TYPE_VIDEO, videoMeta.getType());
+
+        assertEquals("image/jpeg",
+                AttachmentDto.inferMimeFromNameOrUri(null, "file:///tmp/PHOTO.JPG?x=1"));
+    }
 }

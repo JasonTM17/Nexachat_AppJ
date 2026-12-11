@@ -4,6 +4,7 @@ import android.content.Context;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.BuildConfig;
+import com.nexachat.core.network.UploadOkHttpClient;
 import com.nexachat.feature.feed.FeedApi;
 import com.nexachat.feature.feed.FeedSocialConfigDto;
 import dagger.hilt.android.qualifiers.ApplicationContext;
@@ -34,7 +35,7 @@ public final class AppUpdateCoordinator {
     public AppUpdateCoordinator(
             @NonNull @ApplicationContext Context context,
             @NonNull FeedApi feedApi,
-            @NonNull OkHttpClient okHttpClient) {
+            @UploadOkHttpClient @NonNull OkHttpClient okHttpClient) {
         this.appContext = context.getApplicationContext();
         this.feedApi = feedApi;
         this.manager = new AppUpdateManager(

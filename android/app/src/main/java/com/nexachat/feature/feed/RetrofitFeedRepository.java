@@ -382,6 +382,9 @@ public final class RetrofitFeedRepository implements FeedRepository {
     private PreparedImage prepare(@NonNull Uri uri, @Nullable Consumer<Float> onProgress) throws IOException {
         byte[] original = readBounded(uri, MAX_IMAGE_BYTES, "picked image");
         String declared = context.getContentResolver().getType(uri);
+        if (declared == null) {
+            declared = com.nexachat.core.network.dto.AttachmentDto.inferMimeFromNameOrUri(null, uri.toString());
+        }
         String mime = declared == null ? "image/jpeg" : declared.toLowerCase(Locale.ROOT);
         ImageCompressor.Result optimized;
         try {
@@ -413,6 +416,9 @@ public final class RetrofitFeedRepository implements FeedRepository {
     private MultipartBody.Part prepareVideo(@NonNull Uri uri, @Nullable Consumer<Float> onProgress)
             throws IOException {
         String declared = context.getContentResolver().getType(uri);
+        if (declared == null) {
+            declared = com.nexachat.core.network.dto.AttachmentDto.inferMimeFromNameOrUri(null, uri.toString());
+        }
         if (declared != null && !FeedRules.isMp4Mime(declared)) {
             throw new FeedApiException(415, "MIME_NOT_ALLOWED");
         }

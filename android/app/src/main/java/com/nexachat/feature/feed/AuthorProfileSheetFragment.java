@@ -258,7 +258,8 @@ public final class AuthorProfileSheetFragment extends NexaBottomSheetFragment {
             var destination = nav.getCurrentDestination();
             if (destination == null
                     || (destination.getId() != R.id.publicFeedFragment
-                            && destination.getId() != R.id.postDetailFragment)) {
+                            && destination.getId() != R.id.postDetailFragment
+                            && destination.getId() != R.id.shortVideoFragment)) {
                 return;
             }
             Bundle args = new Bundle();

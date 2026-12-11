@@ -1007,6 +1007,7 @@
     <string name="app_update_downloading">Downloading update… %1$d%%</string>
     <string name="app_update_downloading_indeterminate">Downloading update…</string>
     <string name="app_update_verifying">Verifying signature &amp; checksum…</string>
+    <string name="app_update_installing">Opening installer…</string>
     <string name="app_update_install_now">Download &amp; install</string>
     <string name="app_update_open_store">Update on Google Play</string>
     <string name="app_update_retry">Retry download</string>

@@ -844,6 +844,12 @@ public final class AttachmentRepository {
         } catch (Throwable ignored) {
             // Some document providers cannot report a MIME type.
         }
+        if (isGenericMime(mime)) {
+            String inferred = AttachmentDto.inferMimeFromNameOrUri(name, uri.toString());
+            if (inferred != null) {
+                mime = inferred;
+            }
+        }
 
         return new LocalAttachment(
                 uri,
