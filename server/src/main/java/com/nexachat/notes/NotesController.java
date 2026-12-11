@@ -2,6 +2,7 @@ package com.nexachat.notes;
 
 import com.nexachat.attachment.MediaResponseHelper;
 import com.nexachat.attachment.SizedInputStreamResource;
+import com.nexachat.attachment.UploadAdmission;
 import com.nexachat.common.MultipartRequests;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
@@ -13,6 +14,7 @@ import com.nexachat.notes.NotesModels.Reply;
 import com.nexachat.notes.NotesModels.ReplyRequest;
 import com.nexachat.notes.NotesModels.SaveRequest;
 import jakarta.validation.Valid;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpHeaders;
@@ -37,9 +39,11 @@ import java.util.UUID;
 @RequestMapping({"/api/v1/notes", "/api/social/v1/notes"})
 public class NotesController {
     private final NotesService service;
+    private final ObjectProvider<UploadAdmission> uploadAdmission;
 
-    public NotesController(NotesService service) {
+    public NotesController(NotesService service, ObjectProvider<UploadAdmission> uploadAdmission) {
         this.service = service;
+        this.uploadAdmission = uploadAdmission;
     }
 
     @GetMapping
@@ -85,7 +89,10 @@ public class NotesController {
     @PostMapping("/me/image")
     public ResponseEntity<Note> attachImage(@AuthenticationPrincipal JwtPrincipal principal,
                                             @RequestParam("file") List<MultipartFile> files) {
-        return privateResponse(service.attachImage(user(principal), MultipartRequests.requireSingleFile(files)));
+        UploadAdmission admission = uploadAdmission.getIfAvailable();
+        try (UploadAdmission.Permit ignored = admission != null ? admission.acquire() : null) {
+            return privateResponse(service.attachImage(user(principal), MultipartRequests.requireSingleFile(files)));
+        }
     }
 
     @DeleteMapping("/me/image")

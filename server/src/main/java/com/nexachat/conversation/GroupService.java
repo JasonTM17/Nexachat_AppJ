@@ -168,6 +168,11 @@ public class GroupService {
         String title = normalizeTitle(request == null ? null : request.title());
         List<UUID> memberIds = dedupeExcluding(
                 request == null ? null : request.memberIds(), creatorId);
+        if (memberIds.size() > maxMembers * 2) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                    "Group has reached maximum member capacity",
+                    Map.of("limit", maxMembers));
+        }
         // V38: a user the creator blocked — or who blocked the creator —
         // cannot be pulled into a new group. Filtering (not an error) keeps
         // the blocked direction indistinguishable from an ordinary skip.

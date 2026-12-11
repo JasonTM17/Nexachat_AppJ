@@ -227,7 +227,10 @@ public class FeedService {
             if (store.existsDeadPostByClientId(authorId, request.clientPostId())) {
                 throw ApiException.of(ApiErrorCode.POST_NOT_FOUND, "Post not found");
             }
-            for (UUID assetId : assetsToValidate) {
+            List<UUID> lockOrder = assetsToValidate.size() <= 1
+                    ? assetsToValidate
+                    : assetsToValidate.stream().sorted(java.util.Comparator.comparing(UUID::toString)).toList();
+            for (UUID assetId : lockOrder) {
                 FeedStore.ImageRow image = store.findImageForUpdate(assetId)
                         .orElseThrow(() -> ApiException.of(ApiErrorCode.VALIDATION_FAILED, assetError));
                 if (!image.ownerId().equals(authorId)) {

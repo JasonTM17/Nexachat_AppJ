@@ -5,6 +5,8 @@ import com.nexachat.config.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
+import jakarta.validation.constraints.NotEmpty;
+import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.Size;
 import org.springframework.format.annotation.DateTimeFormat;
 import org.springframework.http.HttpStatus;
@@ -52,7 +54,7 @@ public class AlertController {
                                 @NotBlank @Size(max = 500) String reason) {
     }
 
-    public record BulkDismissRequest(List<UUID> ids,
+    public record BulkDismissRequest(@NotEmpty @Size(max = 200) List<@NotNull UUID> ids,
                                      @NotBlank @Size(max = 500) String reason) {
     }
 

@@ -180,9 +180,9 @@ public class AlertService {
     @Transactional
     public int bulkDismiss(List<UUID> ids, String reason, UUID actorId,
                            User.Role actorRole, String ip) {
-        if (ids == null || ids.isEmpty() || ids.size() > 200) {
+        if (ids == null || ids.isEmpty() || ids.size() > 200 || ids.stream().anyMatch(java.util.Objects::isNull)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
-                    "Between 1 and 200 alert ids are required");
+                    "Between 1 and 200 non-null alert ids are required");
         }
         if (reason == null || reason.isBlank()) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,

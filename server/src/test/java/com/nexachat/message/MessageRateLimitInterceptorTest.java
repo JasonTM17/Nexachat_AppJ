@@ -123,6 +123,34 @@ class MessageRateLimitInterceptorTest {
         assertThat(uploadLimited.getHttpStatus()).isEqualTo(429);
     }
 
+    @Test
+    void presignCopyNoteImageLinkPreviewAndFirebaseBridgeAreRateLimited() {
+        authenticate();
+        when(rateLimitService.tryConsume("attachment-upload|user:" + userId, 30, Duration.ofMinutes(1)))
+                .thenReturn(new RateLimitService.Consumption(true, 0));
+        when(rateLimitService.tryConsume("notes-write|user:" + userId, 30, Duration.ofMinutes(1)))
+                .thenReturn(new RateLimitService.Consumption(true, 0));
+        when(rateLimitService.tryConsume("link-preview|user:" + userId, 30, Duration.ofMinutes(1)))
+                .thenReturn(new RateLimitService.Consumption(false, 9));
+        when(rateLimitService.tryConsume("firebase-realtime|user:" + userId, 60, Duration.ofMinutes(1)))
+                .thenReturn(new RateLimitService.Consumption(true, 0));
+
+        assertThat(preHandle("POST", "/api/v1/attachments/presign")).isTrue();
+        assertThat(preHandle("POST", "/api/v1/attachments/" + UUID.randomUUID() + "/copy")).isTrue();
+        assertThat(preHandle("POST", "/api/v1/attachments/" + UUID.randomUUID() + "/finalize")).isTrue();
+        assertThat(preHandle("POST", "/api/v1/feed/media/presign")).isTrue();
+        assertThat(preHandle("POST", "/api/social/v1/media/presign")).isTrue();
+        assertThat(preHandle("POST", "/api/v1/notes/me/image")).isTrue();
+        assertThat(preHandle("POST", "/api/social/v1/notes/me/image")).isTrue();
+        assertThat(preHandle("POST", "/api/v1/realtime/firebase-token")).isTrue();
+        assertThat(preHandle("POST", "/api/v1/realtime/firebase-lease")).isTrue();
+
+        ApiException previewLimited = catchThrowableOfType(ApiException.class,
+                () -> preHandle("POST", "/api/v1/links/preview"));
+        assertThat(previewLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(previewLimited.getHttpStatus()).isEqualTo(429);
+    }
+
     private void authenticate() {
         authenticate(userId);
     }

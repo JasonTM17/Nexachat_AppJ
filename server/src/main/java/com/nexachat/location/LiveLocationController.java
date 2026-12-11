@@ -3,6 +3,8 @@ package com.nexachat.location;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import jakarta.validation.Valid;
+import jakarta.validation.constraints.NotNull;
 import java.util.Map;
 import java.util.UUID;
 import org.springframework.security.core.annotation.AuthenticationPrincipal;
@@ -29,10 +31,10 @@ public class LiveLocationController {
     public record StartRequest(long durationSeconds, double lat, double lon) {
     }
 
-    public record UpdateRequest(UUID sessionId, double lat, double lon) {
+    public record UpdateRequest(@NotNull UUID sessionId, double lat, double lon) {
     }
 
-    public record StopRequest(UUID sessionId) {
+    public record StopRequest(@NotNull UUID sessionId) {
     }
 
     @PostMapping("/start")
@@ -46,14 +48,14 @@ public class LiveLocationController {
     @PostMapping("/update")
     public LiveLocationPayload update(@AuthenticationPrincipal JwtPrincipal principal,
                                       @PathVariable UUID conversationId,
-                                      @RequestBody UpdateRequest request) {
+                                      @Valid @RequestBody UpdateRequest request) {
         return service.update(requireUserId(principal), conversationId, request.sessionId(), request.lat(), request.lon());
     }
 
     @PostMapping("/stop")
     public Map<String, Object> stop(@AuthenticationPrincipal JwtPrincipal principal,
                                     @PathVariable UUID conversationId,
-                                    @RequestBody StopRequest request) {
+                                    @Valid @RequestBody StopRequest request) {
         service.stop(requireUserId(principal), conversationId, request.sessionId());
         return Map.of("stopped", true);
     }

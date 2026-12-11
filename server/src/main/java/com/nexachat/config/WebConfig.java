@@ -62,7 +62,10 @@ public class WebConfig implements WebMvcConfigurer {
                 .addPathPatterns("/api/v1/contacts");
         registry.addInterceptor(messageRateLimitInterceptor)
                 .addPathPatterns("/api/v1/conversations/**", "/api/v1/notes/**", "/api/social/v1/notes/**",
-                        "/api/v1/attachments");
+                        "/api/v1/attachments", "/api/v1/attachments/**",
+                        "/api/v1/feed/media/**", "/api/social/v1/media/**",
+                        "/api/v1/links/preview",
+                        "/api/v1/realtime/firebase-token", "/api/v1/realtime/firebase-lease");
         registry.addInterceptor(sensitiveCredentialRateLimitInterceptor)
                 .addPathPatterns("/api/v1/auth/password", "/api/v1/users/me",
                         "/api/v1/users/me/phone", "/api/v1/users/me/email");

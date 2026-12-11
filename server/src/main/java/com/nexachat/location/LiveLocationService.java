@@ -124,6 +124,9 @@ public class LiveLocationService {
         Conversation conversation = conversations.findById(conversationId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
         requireMember(conversationId, userId);
+        if (sessionId == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "sessionId is required");
+        }
         LiveLocationRegistry.LiveSession session = registry.get(sessionId);
         if (session == null || !session.sharerId().equals(userId) || !session.conversationId().equals(conversationId)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "No such live session");
@@ -158,6 +161,9 @@ public class LiveLocationService {
         conversations.findById(conversationId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found"));
         requireMember(conversationId, userId);
+        if (sessionId == null) {
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "sessionId is required");
+        }
         LiveLocationRegistry.LiveSession session = registry.get(sessionId);
         if (session == null) return;
         if (!session.sharerId().equals(userId) || !session.conversationId().equals(conversationId)) {

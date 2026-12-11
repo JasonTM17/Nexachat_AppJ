@@ -271,6 +271,16 @@ class LiveLocationServiceTest {
         assertThat(service.expireSweep(Instant.now(clock))).isEqualTo(1);
     }
 
+    @Test
+    void nullSessionIdIsRejectedWithValidationFailedNeverNpe() {
+        assertThatThrownBy(() -> service.update(userId, convId, null, 21.0, 105.8))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+        assertThatThrownBy(() -> service.stop(userId, convId, null))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED));
+    }
+
     private static final class MutableClock extends Clock {
         private Instant instant;
         MutableClock(Instant start) { this.instant = start; }

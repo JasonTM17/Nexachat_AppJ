@@ -283,6 +283,29 @@ class FeedServiceTest {
                 eq((long) FeedService.SEARCH_PER_MINUTE), any(), anyString());
     }
 
+    @Test
+    void createLocksCarouselImagesInDeterministicUuidOrderWhilePreservingCover() {
+        UUID authorId = UUID.randomUUID();
+        UUID smaller = UUID.fromString("00000000-0000-0000-0000-000000000001");
+        UUID larger = UUID.fromString("ffffffff-ffff-ffff-ffff-ffffffffffff");
+        UUID clientPostId = UUID.randomUUID();
+        when(store.findImageForUpdate(smaller)).thenReturn(Optional.of(new FeedStore.ImageRow(
+                smaller, authorId, "k1", "image/png", 4L, 16, 16, null)));
+        when(store.findImageForUpdate(larger)).thenReturn(Optional.of(new FeedStore.ImageRow(
+                larger, authorId, "k2", "image/png", 4L, 16, 16, null)));
+        when(store.insertPost(any(), any(), any(), any(), any(), any())).thenReturn(1);
+        when(store.bindImage(any(), eq(authorId))).thenReturn(1);
+        when(store.findOwnPostByClientId(authorId, clientPostId))
+                .thenReturn(Optional.of(postRow(UUID.randomUUID(), authorId, "carousel", null)));
+
+        service.create(authorId, new CreatePostRequest("carousel", larger, clientPostId, null, List.of(larger, smaller)));
+
+        org.mockito.InOrder order = org.mockito.Mockito.inOrder(store);
+        order.verify(store).findImageForUpdate(smaller);
+        order.verify(store).findImageForUpdate(larger);
+        verify(store).insertPost(any(), eq(authorId), eq(clientPostId), eq("carousel"), eq(larger), any());
+    }
+
     private static FeedStore.PostRow postRow(UUID id, UUID authorId, String body, Instant editedAt) {
         return new FeedStore.PostRow(id, authorId, "Author", null, body,
                 null, null, null, null, null, null, 0, NOW.minusSeconds(10), editedAt);

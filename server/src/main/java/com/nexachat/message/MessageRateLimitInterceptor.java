@@ -24,10 +24,18 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             Pattern.compile("^/api/v1/conversations/[^/]+/messages$");
     private static final Pattern NOTE_REPLY =
             Pattern.compile("^/api/(?:v1|social/v1)/notes/[^/]+/reply$");
+    private static final Pattern NOTE_IMAGE_UPLOAD =
+            Pattern.compile("^/api/(?:v1|social/v1)/notes/me/image$");
     private static final Pattern NOTE_MUTATION =
             Pattern.compile("^/api/(?:v1|social/v1)/notes/(?:me|close-friends/[^/]+|[^/]+)$");
     private static final Pattern ATTACHMENT_UPLOAD =
-            Pattern.compile("^/api/v1/attachments$");
+            Pattern.compile("^/api/v1/attachments(?:/presign|/[^/]+/(?:copy|finalize))?$");
+    private static final Pattern FEED_MEDIA_WRITE =
+            Pattern.compile("^/api/(?:v1/feed/media|social/v1/media)/(?:presign|[^/]+/finalize)$");
+    private static final Pattern LINK_PREVIEW =
+            Pattern.compile("^/api/v1/links/preview$");
+    private static final Pattern FIREBASE_REALTIME =
+            Pattern.compile("^/api/v1/realtime/firebase-(?:token|lease)$");
     private static final Pattern MESSAGE_MUTATION =
             Pattern.compile("^/api/v1/conversations/[^/]+/messages/[^/]+$");
     private static final String SEARCH_PATH = "/messages/search";
@@ -70,13 +78,23 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             capacity = editDeletePerMinute;
             refillPeriod = Duration.ofMinutes(1);
         } else if (("PUT".equals(method) || "DELETE".equals(method))
-                && NOTE_MUTATION.matcher(path).matches()) {
+                && NOTE_MUTATION.matcher(path).matches()
+                || "POST".equals(method) && NOTE_IMAGE_UPLOAD.matcher(path).matches()) {
             bucket = "notes-write|";
             capacity = editDeletePerMinute;
             refillPeriod = Duration.ofMinutes(1);
-        } else if ("POST".equals(method) && ATTACHMENT_UPLOAD.matcher(path).matches()) {
+        } else if ("POST".equals(method) && (ATTACHMENT_UPLOAD.matcher(path).matches()
+                || FEED_MEDIA_WRITE.matcher(path).matches())) {
             bucket = "attachment-upload|";
             capacity = editDeletePerMinute;
+            refillPeriod = Duration.ofMinutes(1);
+        } else if ("POST".equals(method) && LINK_PREVIEW.matcher(path).matches()) {
+            bucket = "link-preview|";
+            capacity = editDeletePerMinute;
+            refillPeriod = Duration.ofMinutes(1);
+        } else if ("POST".equals(method) && FIREBASE_REALTIME.matcher(path).matches()) {
+            bucket = "firebase-realtime|";
+            capacity = searchPerMinute;
             refillPeriod = Duration.ofMinutes(1);
         } else if ("GET".equals(method) && path.endsWith(SEARCH_PATH)) {
             bucket = "message-search|";
