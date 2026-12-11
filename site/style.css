@@ -384,8 +384,8 @@ html[data-lang='en'] .language-switch a[href='#lang-en'] {
   border-radius: 4px;
 }
 
-body:has(#lang-en) .site-footer a[lang='en'],
-body:has(#lang-en) .page-actions a[lang='en'],
+html:not([data-lang]) body:has(#lang-en) .site-footer a[lang='en'],
+html:not([data-lang]) body:has(#lang-en) .page-actions a[lang='en'],
 html[data-lang='vi'] .site-footer a[lang='en'],
 html[data-lang='vi'] .page-actions a[lang='en'] {
   display: none;
