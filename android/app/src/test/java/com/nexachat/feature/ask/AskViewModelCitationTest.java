@@ -9,12 +9,11 @@ import androidx.arch.core.executor.testing.InstantTaskExecutorRule;
 import androidx.lifecycle.SavedStateHandle;
 import com.nexachat.core.network.SessionEvents;
 import java.util.List;
-import java.util.Locale;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.Rule;
 import org.junit.Test;
 
-/** Verifies P7A stale vs revoked citation behavior and device-locale forwarding. */
+/** Verifies P7A stale vs revoked citation behavior and AUTO language forwarding. */
 public final class AskViewModelCitationTest {
 
     @Rule public final InstantTaskExecutorRule instantExecutorRule = new InstantTaskExecutorRule();
@@ -29,7 +28,7 @@ public final class AskViewModelCitationTest {
         vm.onHistoryVisible();
 
         vm.submitSuggestion("What did we agree on?");
-        assertEquals(Locale.getDefault().toLanguageTag(), api.request.getLanguage());
+        assertEquals("AUTO", api.request.getLanguage());
         AskResponse answer = new AskResponse(
                 "Launch on Friday.",
                 List.of(new AskCitation("msg-1", 10L, "Launch on Friday", "Lan", "2026-12-09T10:00:00Z")),
