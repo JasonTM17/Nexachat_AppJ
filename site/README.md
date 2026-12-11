@@ -49,6 +49,21 @@ When deploying the app to Google Play with Google Play App Signing enabled, Goog
 6. Redeploy the site to Vercel:
    ```bash
    vercel deploy --prod --yes
+
+   A production deployment becoming `READY` does not guarantee the custom domain already
+   serves it: alias promotion on this project has been observed to lag by more than an hour
+   (2026-12-11: `f8d6b39c` was created at 13:37Z and its alias updated at 14:56Z; `4f7dd669`
+   was `READY` at 17:06Z while `nexachat.io.vn` still served the previous build at 18:05Z).
+   Confirm which revision is live by comparing the served `ETag` with the md5 of the committed
+   file (`curl -sD - -o /dev/null https://nexachat.io.vn/social/social.css` versus
+   `git show HEAD:site/social/social.css | md5sum`), and read the current target with
+   `GET /v4/aliases?domain=nexachat.io.vn`. To promote immediately, call
+   `POST /v13/deployments/{deploymentUid}/aliases?teamId={teamId}` with the body
+   `{"alias": "nexachat.io.vn"}`: the documented plural form `{"aliases": [...]}` returns a
+   misleading `invalid_alias` error mentioning `.vercel.app`, and `vercel alias set` /
+   `vercel promote` fail for this token with "Deployment belongs to a different team" and
+   "You don't have access to the domain". Only the apex needs promoting; `www` keeps its
+   domain-level 308 redirect to the apex.
    ```
 
 ### Security Policy: Never Add Debug Key
