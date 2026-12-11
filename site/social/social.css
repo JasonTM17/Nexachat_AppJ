@@ -4188,6 +4188,10 @@ h3 { margin: 0; font-size: 1rem; }
   margin-top: 0;
 }
 
+.shorts-rail-btn > * {
+  pointer-events: none;
+}
+
 #shorts-heart.is-liked {
   color: #ff4d79;
   border-color: rgb(255 77 121 / 0.48);

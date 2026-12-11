@@ -723,11 +723,12 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       commentInput?.focus?.();
     }
   });
-  commentsClose?.addEventListener('click', () => {
+  function closeCommentsDrawer() {
     commentsOpen = false;
     render();
     commentsButton?.focus?.();
-  });
+  }
+  commentsClose?.addEventListener('click', closeCommentsDrawer);
   commentsRetry?.addEventListener('click', () => void loadComments(true));
   commentsMore?.addEventListener('click', () => void loadComments(false));
   commentForm?.addEventListener('submit', async (event) => {
@@ -782,7 +783,14 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     player.currentTime = ratio * duration;
     syncPlaybackUi();
   });
-  dialog.addEventListener('cancel', (event) => { event.preventDefault(); clear(true); });
+  dialog.addEventListener('cancel', (event) => {
+    event.preventDefault();
+    if (commentsOpen && visibleClip) {
+      closeCommentsDrawer();
+      return;
+    }
+    clear(true);
+  });
   dialog.addEventListener('keydown', (event) => {
     if (event.key === 'm' || event.key === 'M') {
       if (event.target !== link) {

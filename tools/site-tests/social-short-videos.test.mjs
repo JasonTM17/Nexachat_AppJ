@@ -873,3 +873,31 @@ test('Shorts keeps comments drawer closed and unloaded until user opens comments
   assert.equal(h.control('dialog').getAttribute('data-comments-open'), 'false');
   assert.equal(h.control('comments-drawer').hidden, true);
 });
+
+test('Escape closes an open Shorts comments drawer before closing the dialog', async () => {
+  const clipWithCount = { ...clip, commentCount: 2 };
+  const h = viewer(undefined, () => clipWithCount, undefined, undefined, {
+    firstPage: { items: [clipWithCount], nextCursor: null },
+    routes: new Map([
+      [`/posts/${postId}/comments?limit=20`, () => ({ items: [], nextCursor: null })],
+    ]),
+  });
+  await flush();
+
+  h.control('comments').dispatchEvent(new Event('click'));
+  await flush();
+  assert.equal(h.control('dialog').getAttribute('data-comments-open'), 'true');
+  assert.equal(h.control('dialog').open, true);
+
+  // First Escape closes only the comments drawer and returns focus to the comments rail button
+  h.control('dialog').dispatchEvent(new Event('cancel', { cancelable: true }));
+  assert.equal(h.control('dialog').getAttribute('data-comments-open'), 'false');
+  assert.equal(h.control('comments-drawer').hidden, true);
+  assert.equal(h.control('dialog').open, true);
+  assert.equal(h.focusedId(), 'shorts-comments');
+
+  // Second Escape closes the Shorts dialog and restores trigger focus
+  h.control('dialog').dispatchEvent(new Event('cancel', { cancelable: true }));
+  assert.equal(h.control('dialog').open, false);
+  assert.equal(h.focusedId(), 'shorts-button');
+});
