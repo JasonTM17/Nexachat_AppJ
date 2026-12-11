@@ -208,6 +208,7 @@ public class AskService {
     }
 
     AskExecution askForResponse(UUID conversationId, UUID userId, AskRequest request, Locale localeHint) {
+        long startNanos = System.nanoTime();
         AskDeadline deadline = AskDeadline.start(properties.getAsk().getDeadlineMs());
         stats.recordRequest();
         rateLimiter.consume(userId);
@@ -227,14 +228,18 @@ public class AskService {
         }
         boolean contextOmitted = aiOptOuts.hasOptedOutMessages(conversationId);
         SummaryConsentRepository.ConsentSnapshot consentSnapshot = consentRepository.snapshot(userId);
+        int[] retrievedChunks = new int[1];
         if (!properties.isEnabled()) {
             stats.recordNotFound();
-            return new AskExecution(consentSnapshot, AskResponse.notFound(
-                    contextOmitted, AskReason.RAG_DISABLED, false, null, false, false));
+            return recordAskObservability(new AskExecution(consentSnapshot, AskResponse.notFound(
+                    contextOmitted, AskReason.RAG_DISABLED, false, null, false, false)),
+                    retrievedChunks[0], startNanos);
         }
 
         if (context.revision() < 0 || consentSnapshot.epoch() < 0) {
-            return new AskExecution(consentSnapshot, contextChangedResponse(contextOmitted, false));
+            return recordAskObservability(
+                    new AskExecution(consentSnapshot, contextChangedResponse(contextOmitted, false)),
+                    retrievedChunks[0], startNanos);
         }
         String receivedQuestion = request.question();
         String question = RagQuestionNormalizer.withoutConversationalLeadIn(receivedQuestion.strip());
@@ -246,16 +251,16 @@ public class AskService {
                 : historyService.verifyTurns(scope, request.verifiedPriorTurns());
         if (!history.valid()) {
             stats.recordNotFound();
-            return new AskExecution(consentSnapshot, contextChangedResponse(contextOmitted, false),
-                    conversationId, context);
+            return recordAskObservability(new AskExecution(consentSnapshot, contextChangedResponse(contextOmitted, false),
+                    conversationId, context), retrievedChunks[0], startNanos);
         }
         SummaryLanguage language = request.language() == null || request.language() == SummaryLanguage.AUTO
                 ? detectQuestionLanguage(question, localeHint)
                 : request.language();
         AskExecution execution = computeForSnapshot(receivedQuestion, question, language, contextOmitted,
-                scope, history, deadline);
+                scope, history, deadline, retrievedChunks);
         if (questionCache.contextUnchanged(conversationId, context)) {
-            return execution;
+            return recordAskObservability(execution, retrievedChunks[0], startNanos);
         }
 
         // A source mutation made the just-computed visibility snapshot obsolete. Cache and
@@ -263,14 +268,16 @@ public class AskService {
         // already invoked for the obsolete snapshot, avoid buying a duplicate completion and
         // return retryable CONTEXT_CHANGED rather than pretending there was no evidence.
         if (deadline.expired()) {
-            return new AskExecution(consentSnapshot, timeoutResponse(contextOmitted,
-                    llmAttempted(execution.response())), conversationId, context);
+            return recordAskObservability(new AskExecution(consentSnapshot, timeoutResponse(contextOmitted,
+                    llmAttempted(execution.response())), conversationId, context),
+                    retrievedChunks[0], startNanos);
         }
         if (!history.isEmpty() || (!execution.response().usage().cached() && llmAttempted(execution.response()))) {
             // Do not purchase a duplicate provider completion for a source snapshot that is
             // already obsolete. The typed retryable result lets the client retry promptly.
-            return new AskExecution(consentSnapshot, contextChangedResponse(
-                    contextOmitted, llmAttempted(execution.response())), conversationId, context);
+            return recordAskObservability(new AskExecution(consentSnapshot, contextChangedResponse(
+                    contextOmitted, llmAttempted(execution.response())), conversationId, context),
+                    retrievedChunks[0], startNanos);
         }
         boolean encryptedNow = conversationRepository.findById(conversationId)
                 .map(Conversation::isE2eeEnabled).orElse(false);
@@ -280,25 +287,27 @@ public class AskService {
         }
         RagQuestionCache.ContextSnapshot freshContext = questionCache.contextSnapshot(conversationId);
         if (freshContext.equals(context)) {
-            return new AskExecution(consentSnapshot, contextChangedResponse(
-                    contextOmitted, llmAttempted(execution.response())), conversationId, context);
+            return recordAskObservability(new AskExecution(consentSnapshot, contextChangedResponse(
+                    contextOmitted, llmAttempted(execution.response())), conversationId, context),
+                    retrievedChunks[0], startNanos);
         }
         SummaryConsentRepository.ConsentSnapshot freshConsent = consentRepository.snapshot(userId);
         boolean freshOmitted = aiOptOuts.hasOptedOutMessages(conversationId);
         Instant freshAdmission = memberRepository.findJoinedAt(conversationId, userId).orElse(null);
         if (freshContext.revision() < 0 || freshConsent.epoch() < 0 || !admittedFrom.equals(freshAdmission)) {
-            return new AskExecution(freshConsent, contextChangedResponse(freshOmitted, false),
-                    conversationId, freshContext);
+            return recordAskObservability(new AskExecution(freshConsent, contextChangedResponse(freshOmitted, false),
+                    conversationId, freshContext), retrievedChunks[0], startNanos);
         }
         Scope freshScope = new Scope(userId, conversationId, freshAdmission, freshContext, freshConsent);
         AskExecution recomputed = computeForSnapshot(receivedQuestion, question, language, freshOmitted,
-                freshScope, VerifiedHistory.NONE, deadline);
+                freshScope, VerifiedHistory.NONE, deadline, retrievedChunks);
         if (!questionCache.contextUnchanged(conversationId, freshContext)) {
             stats.recordNotFound();
-            return new AskExecution(freshConsent, contextChangedResponse(
-                    freshOmitted, llmAttempted(recomputed.response())), conversationId, freshContext);
+            return recordAskObservability(new AskExecution(freshConsent, contextChangedResponse(
+                    freshOmitted, llmAttempted(recomputed.response())), conversationId, freshContext),
+                    retrievedChunks[0], startNanos);
         }
-        return recomputed;
+        return recordAskObservability(recomputed, retrievedChunks[0], startNanos);
     }
 
     private AskExecution computeForSnapshot(
@@ -308,7 +317,8 @@ public class AskService {
             boolean contextOmitted,
             Scope scope,
             VerifiedHistory history,
-            AskDeadline deadline) {
+            AskDeadline deadline,
+            int[] retrievedChunks) {
         UUID conversationId = scope.conversationId();
         Instant admittedFrom = scope.admittedFrom();
         var consentSnapshot = scope.consent();
@@ -337,7 +347,7 @@ public class AskService {
         AskKey key = new AskKey(conversationId, scope.userId(), questionHash, language, consentSnapshot,
                 admittedFrom, context, binding == null ? null : binding.senderId());
         Supplier<AskResponse> computation = () -> compute(scope, evidenceQuestion, language, questionHash,
-                contextOmitted, evidenceHistory, deadline, binding);
+                contextOmitted, evidenceHistory, deadline, binding, retrievedChunks);
         AskResponse response = evidenceHistory.isEmpty()
                 ? computeOnce(key, contextOmitted, deadline, computation) : computation.get();
         return new AskExecution(consentSnapshot, response, conversationId, context,
@@ -413,11 +423,12 @@ public class AskService {
             boolean contextOmitted,
             VerifiedHistory history,
             AskDeadline deadline,
-            AskSpeakerLookup.Binding speaker) {
+            AskSpeakerLookup.Binding speaker,
+            int[] retrievedChunks) {
         AskResponse completed = null;
         try {
             completed = computeWithin(scope, question, language, questionHash, contextOmitted,
-                    history, deadline, speaker);
+                    history, deadline, speaker, retrievedChunks);
             if (deadline != null) {
                 deadline.check();
             }
@@ -437,7 +448,8 @@ public class AskService {
             boolean contextOmitted,
             VerifiedHistory history,
             AskDeadline deadline,
-            AskSpeakerLookup.Binding speaker) {
+            AskSpeakerLookup.Binding speaker,
+            int[] retrievedChunks) {
         check(deadline);
         UUID conversationId = scope.conversationId();
         UUID userId = scope.userId();
@@ -492,6 +504,9 @@ public class AskService {
                 conversationId, userId, retrievalQuestion, language, consented, admittedFrom,
                 requiresAnswerEvidence, deadline) : retrievalService.retrieveForSpeaker(
                 conversationId, userId, question, language, consented, speaker, deadline);
+        if (retrievedChunks != null && retrievedChunks.length > 0 && retrieval.context() != null) {
+            retrievedChunks[0] += retrieval.context().size();
+        }
         boolean evidenceOmitted = contextOmitted && retrieval.optedOutEvidenceOverlap();
         if (retrieval.isEmpty()) {
             stats.recordNotFound();
@@ -1049,6 +1064,20 @@ public class AskService {
             return RagHashes.sha256("polite-location-v1:" + hash);
         }
         return hash;
+    }
+
+    private AskExecution recordAskObservability(AskExecution execution, int retrievedChunks, long startNanos) {
+        long latencyMs = Math.max(0L, TimeUnit.NANOSECONDS.toMillis(System.nanoTime() - startNanos));
+        AskResponse resp = execution.response();
+        int chunks = Math.max(retrievedChunks, resp.citations().size());
+        stats.recordAskMetrics(latencyMs, chunks);
+        AskReason reason = resp.notFoundReason() != null ? resp.notFoundReason() : resp.degradationReason();
+        boolean cached = resp.usage() != null && resp.usage().cached();
+        int inputChars = resp.usage() == null ? 0 : resp.usage().inputChars();
+        boolean llmAttempted = resp.provenance() != null && resp.provenance().llmAttempted();
+        log.info("rag_ask mode={} reason={} chunks={} inputChars={} latencyMs={} cached={} llmAttempted={}",
+                resp.mode(), reason == null ? "NONE" : reason.name(), chunks, inputChars, latencyMs, cached, llmAttempted);
+        return execution;
     }
 
     private record FoldedContent(String text, int[] rawToFolded, int leadingTrim) {

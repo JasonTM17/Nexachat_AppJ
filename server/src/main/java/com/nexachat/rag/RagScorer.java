@@ -121,7 +121,7 @@ public final class RagScorer {
             fused.add(new ScoredMessage(entry.getValue().message(), normalized));
         }
         fused.sort(Comparator.comparingDouble(ScoredMessage::score).reversed()
-                .thenComparing(scored -> scored.message().seq()));
+                .thenComparingLong(scored -> scored.message().seq()));
         return List.copyOf(fused);
     }
 

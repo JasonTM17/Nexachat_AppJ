@@ -269,7 +269,7 @@ public class HybridRagRetriever {
             fused.add(new ScoredMessage(entry.getValue().message(), normalized));
         }
         fused.sort(Comparator.comparingDouble(ScoredMessage::score).reversed()
-                .thenComparing(s -> s.message().seq()));
+                .thenComparingLong(s -> s.message().seq()));
         return List.copyOf(fused);
     }
 

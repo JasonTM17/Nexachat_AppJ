@@ -80,6 +80,22 @@ class RagLlmAnswerServiceFallbackTest {
     }
 
     @Test
+    void primaryInvalidJsonFallsBackToFallbackProviderAndReturnsValidatedAnswer() throws Exception {
+        startServers();
+        primary.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse("not json at all")));
+        fallback.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,
+                FakeOpenAiServer.jsonResponse("{\"answer\":\"The migration is scheduled for March 14.\",\"citations\":[1]}")));
+
+        RagLlmAnswer answer = answer("When is the migration?");
+
+        assertThat(answer).isNotNull();
+        assertThat(answer.provider()).isEqualTo("fallback");
+        assertThat(answer.citationIds()).contains(messageId);
+        assertThat(fallback.requestCount()).isEqualTo(1);
+    }
+
+    @Test
     void primarySuccessDoesNotCallTheFallback() throws Exception {
         startServers();
         primary.handle((exchange, body, authorization) -> FakeOpenAiServer.respond(exchange, 200,

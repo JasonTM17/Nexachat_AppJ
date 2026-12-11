@@ -25,6 +25,8 @@ public class RagStats {
     private final LongAdder indexedMessages = new LongAdder();
     private final LongAdder promptTokens = new LongAdder();
     private final LongAdder completionTokens = new LongAdder();
+    private final LongAdder totalLatencyMs = new LongAdder();
+    private final LongAdder totalChunksRetrieved = new LongAdder();
 
     public void recordRequest() {
         requests.increment();
@@ -83,13 +85,27 @@ public class RagStats {
         }
     }
 
+    public void recordAskMetrics(long latencyMs, int chunksRetrieved) {
+        if (latencyMs > 0) {
+            totalLatencyMs.add(latencyMs);
+        }
+        if (chunksRetrieved > 0) {
+            totalChunksRetrieved.add(chunksRetrieved);
+        }
+    }
+
     public Snapshot snapshot() {
+        long totalRequests = requests.sum();
         long calls = llmCalls.sum();
         double meanInputChars = calls == 0 ? 0.0 : (double) inputChars.sum() / calls;
         long prompt = promptTokens.sum();
         long completion = completionTokens.sum();
+        long latencySum = totalLatencyMs.sum();
+        long chunksSum = totalChunksRetrieved.sum();
+        double meanLatencyMs = totalRequests == 0 ? 0.0 : (double) latencySum / totalRequests;
+        double meanChunksRetrieved = totalRequests == 0 ? 0.0 : (double) chunksSum / totalRequests;
         return new Snapshot(
-                requests.sum(),
+                totalRequests,
                 cacheHits.sum(),
                 notFound.sum(),
                 extractive.sum(),
@@ -104,7 +120,11 @@ public class RagStats {
                 indexedMessages.sum(),
                 prompt,
                 completion,
-                prompt + completion);
+                prompt + completion,
+                latencySum,
+                meanLatencyMs,
+                chunksSum,
+                meanChunksRetrieved);
     }
 
     public void reset() {
@@ -122,6 +142,8 @@ public class RagStats {
         indexedMessages.reset();
         promptTokens.reset();
         completionTokens.reset();
+        totalLatencyMs.reset();
+        totalChunksRetrieved.reset();
     }
 
     public record Snapshot(
@@ -140,7 +162,34 @@ public class RagStats {
             long indexedMessages,
             long promptTokens,
             long completionTokens,
-            long totalTokens) {
+            long totalTokens,
+            long totalLatencyMs,
+            double meanLatencyMs,
+            long totalChunksRetrieved,
+            double meanChunksRetrieved) {
+
+        public Snapshot(
+                long requests,
+                long cacheHits,
+                long notFound,
+                long extractive,
+                long llmCalls,
+                long llmFallbackCalls,
+                long llmFailures,
+                long llmBulkheadRejections,
+                long inputChars,
+                double meanInputChars,
+                long embeddingCalls,
+                long embeddingFailures,
+                long indexedMessages,
+                long promptTokens,
+                long completionTokens,
+                long totalTokens) {
+            this(requests, cacheHits, notFound, extractive, llmCalls, llmFallbackCalls,
+                    llmFailures, llmBulkheadRejections, inputChars, meanInputChars,
+                    embeddingCalls, embeddingFailures, indexedMessages,
+                    promptTokens, completionTokens, totalTokens, 0L, 0.0, 0L, 0.0);
+        }
 
         public Snapshot(
                 long requests,
@@ -158,7 +207,7 @@ public class RagStats {
                 long indexedMessages) {
             this(requests, cacheHits, notFound, extractive, llmCalls, llmFallbackCalls,
                     llmFailures, llmBulkheadRejections, inputChars, meanInputChars,
-                    embeddingCalls, embeddingFailures, indexedMessages, 0L, 0L, 0L);
+                    embeddingCalls, embeddingFailures, indexedMessages, 0L, 0L, 0L, 0L, 0.0, 0L, 0.0);
         }
     }
 }

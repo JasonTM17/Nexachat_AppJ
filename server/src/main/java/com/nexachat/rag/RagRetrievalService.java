@@ -188,7 +188,7 @@ public class RagRetrievalService {
         RagEmbeddingService.RetrievalEmbeddings embedded = embeddings.embedForRetrieval(
                 userId, question, vectorCandidates, inlineEmbeddingBudget, consented, deadline);
         check(deadline);
-        List<ScoredMessage> lexicalRanked = RagScorer.lexicalRank(lexicalCandidates, question, language);
+        List<ScoredMessage> lexicalRanked = RagScorer.lexicalRank(allTextCandidates, question, language);
         List<ScoredMessage> vectorRanked = RagScorer.vectorRank(
                 vectorCandidates, embedded.vectors(), embedded.questionVector());
         List<ScoredMessage> fused = hybridRetriever != null && hybridRetriever.isEnabled() && !ftsRanked.isEmpty()
@@ -207,6 +207,7 @@ public class RagRetrievalService {
                 return empty(optedOutEvidenceOverlap);
             }
         }
+        fused = RagReranker.rerank(fused, question, language);
         List<ScoredMessage> fusedPool = new ArrayList<>(fused);
         List<ScoredMessage> answerCandidates = requireAnswerEvidence ? findAnswerCandidates(
                 question, language, allTextCandidates, recent, fusedPool, embedded, config,

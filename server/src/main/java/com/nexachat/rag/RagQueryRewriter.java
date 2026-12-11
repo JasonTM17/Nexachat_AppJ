@@ -16,9 +16,9 @@ import java.util.regex.Pattern;
 final class RagQueryRewriter {
 
     private static final Pattern EN_REFERENTIAL = Pattern.compile(
-            "(?iu)(?<![\\p{L}\\p{N}])(?:it|that|this|they|them|he|she|his|her|there|same|above|one|ones)(?![\\p{L}\\p{N}])");
+            "(?iu)(?<![\\p{L}\\p{N}])(?:it|that|this|they|them|he|she|his|her|there|same|above|one|ones|what\\s+about|how\\s+about|who\\s+else|and\\s+what|and\\s+where|and\\s+when)(?![\\p{L}\\p{N}])");
     private static final Pattern VI_REFERENTIAL = Pattern.compile(
-            "(?iu)(?<![\\p{L}\\p{N}])(?:no|nó|do|đó|ay|ấy|nay|này|ho|họ|anh ay|anh ấy|chi ay|chị ấy|cai do|cái đó|viec nay|việc này|viec do|việc đó|nhu vay|như vậy|cho do|chỗ đó)(?![\\p{L}\\p{N}])");
+            "(?iu)(?<![\\p{L}\\p{N}])(?:còn|thế|vậy|như\\s+thế|no|nó|do|đó|ay|ấy|nay|này|ho|họ|anh ay|anh ấy|chi ay|chị ấy|cai do|cái đó|viec nay|việc này|viec do|việc đó|nhu vay|như vậy|cho do|chỗ đó)(?![\\p{L}\\p{N}])");
 
     private RagQueryRewriter() {
     }

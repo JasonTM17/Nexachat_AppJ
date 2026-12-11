@@ -255,17 +255,16 @@ public class RagLlmAnswerService {
                     : () -> {}) {
                 TieredCompletion tiered = completeTiers(
                         userId, prompt, primary, fallback, secondary, breakerAllows, deadline, outboundAllowed, attempts);
-                LlmClient.LlmCallResult completion = tiered.completion();
-                RagOutputValidator.Validation validation = outputValidator.validateDetailed(completion.content(), prompt);
+                RagOutputValidator.Validation validation = tiered.validation();
                 // Validate before recording: a primary that answers 200 with an
                 // unusable body is a failing primary, not a healthy one. A protocol-valid
                 // abstention is successful provider behavior and must not poison the breaker.
                 // Similarly, a language-check mismatch on valid JSON/citations is not an outage.
                 if (validation.status() == RagOutputValidator.Status.INVALID) {
-                    if (tiered.primaryFailed() || (!validation.languageMismatch() && tiered.primaryUsed())) {
+                    if (tiered.primaryFailed() || (!tiered.primaryLanguageMismatch() && tiered.primaryUsed())) {
                         circuitBreaker.recordFailure();
                         breakerRecorded = true;
-                    } else if (validation.languageMismatch() && tiered.primaryUsed()) {
+                    } else if (tiered.primaryLanguageMismatch() && tiered.primaryUsed()) {
                         circuitBreaker.recordSuccess();
                         breakerRecorded = true;
                     }
@@ -349,14 +348,38 @@ public class RagLlmAnswerService {
             AskDeadline deadline,
             BooleanSupplier outboundAllowed,
             OutboundAttempts attempts) {
-        LlmClient.LlmCallResult completion = null;
+        RagOutputValidator.Validation validation = null;
         RuntimeException failure = null;
         boolean fallbackUsed = false;
         boolean primaryUsed = false;
+        boolean primaryLanguageMismatch = false;
+        boolean primaryInvalid = false;
+
         if (primary != null && breakerAllows) {
             try {
-                completion = invoke(userId, prompt, primary, deadline, outboundAllowed, attempts::markPrimaryDispatched);
-                primaryUsed = true;
+                RagOutputValidator.Validation candidate = invokeAndValidate(
+                        userId, prompt, primary, deadline, outboundAllowed, attempts::markPrimaryDispatched);
+                if (candidate.status() != RagOutputValidator.Status.INVALID) {
+                    return new TieredCompletion(candidate, false, true, false, false);
+                }
+                // Primary returned HTTP 200 with unusable/mismatched output: cascade to fallback/local.
+                validation = candidate;
+                primaryInvalid = true;
+                primaryLanguageMismatch = candidate.languageMismatch();
+                if (fallback != null) {
+                    try {
+                        RagOutputValidator.Validation fb = invokeAndValidate(
+                                userId, prompt, fallback, deadline, outboundAllowed, attempts::markDispatched);
+                        if (fb.status() != RagOutputValidator.Status.INVALID) {
+                            return new TieredCompletion(fb, true, false, !primaryLanguageMismatch, primaryLanguageMismatch);
+                        }
+                        validation = fb;
+                    } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
+                        throw stop;
+                    } catch (RuntimeException fallbackFailure) {
+                        failure = fallbackFailure;
+                    }
+                }
             } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
                 throw stop;
             } catch (RuntimeException primaryFailure) {
@@ -365,46 +388,71 @@ public class RagLlmAnswerService {
                         && providerFailure.isRetryable()
                         && fallback != null) {
                     try {
-                        completion = invoke(userId, prompt, fallback, deadline, outboundAllowed, attempts::markDispatched);
+                        RagOutputValidator.Validation fb = invokeAndValidate(
+                                userId, prompt, fallback, deadline, outboundAllowed, attempts::markDispatched);
+                        validation = fb;
                         fallbackUsed = true;
                         failure = null;
                     } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
                         throw stop;
                     } catch (RuntimeException fallbackFailure) {
-                        completion = null;
+                        validation = null;
                         failure = fallbackFailure;
                     }
                 }
             }
         } else if (primary != null && fallback != null) {
             try {
-                completion = invoke(userId, prompt, fallback, deadline, outboundAllowed, attempts::markDispatched);
+                validation = invokeAndValidate(
+                        userId, prompt, fallback, deadline, outboundAllowed, attempts::markDispatched);
                 fallbackUsed = true;
             } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
                 throw stop;
             } catch (RuntimeException fallbackFailure) {
-                completion = null;
+                validation = null;
                 failure = fallbackFailure;
             }
         }
 
-        if (completion == null && secondary != null) {
+        boolean needsSecondary = secondary != null
+                && (validation == null || validation.status() == RagOutputValidator.Status.INVALID);
+        if (needsSecondary) {
             try {
-                completion = invoke(userId, prompt, secondary, deadline, outboundAllowed, attempts::markDispatched);
-                failure = null;
+                RagOutputValidator.Validation local = invokeAndValidate(
+                        userId, prompt, secondary, deadline, outboundAllowed, attempts::markDispatched);
+                return new TieredCompletion(local, false, false,
+                        (attempts.primaryDispatched && !primaryLanguageMismatch), primaryLanguageMismatch);
             } catch (AskDeadlineExceededException | OutboundPermissionChanged stop) {
                 throw stop;
             } catch (RuntimeException localFailure) {
-                failure = localFailure;
+                if (validation == null) {
+                    failure = localFailure;
+                }
             }
         }
-        if (completion == null) {
+        if (validation == null) {
             if (failure != null) {
                 throw failure;
             }
             throw new IllegalStateException("no LLM provider is available");
         }
-        return new TieredCompletion(completion, fallbackUsed, primaryUsed, attempts.primaryDispatched && !primaryUsed);
+        return new TieredCompletion(
+                validation,
+                fallbackUsed && validation.status() != RagOutputValidator.Status.INVALID,
+                primaryUsed || primaryInvalid,
+                (attempts.primaryDispatched && !primaryUsed && !primaryInvalid),
+                primaryLanguageMismatch);
+    }
+
+    private RagOutputValidator.Validation invokeAndValidate(
+            UUID userId,
+            RagPrompt prompt,
+            LlmClient.TargetConfig target,
+            AskDeadline deadline,
+            BooleanSupplier outboundAllowed,
+            Runnable beforeSend) {
+        LlmClient.LlmCallResult completion = invoke(userId, prompt, target, deadline, outboundAllowed, beforeSend);
+        return outputValidator.validateDetailed(completion.content(), prompt);
     }
 
     private LlmClient.LlmCallResult invoke(
@@ -476,10 +524,11 @@ public class RagLlmAnswerService {
     }
 
     private record TieredCompletion(
-            LlmClient.LlmCallResult completion,
+            RagOutputValidator.Validation validation,
             boolean fallbackUsed,
             boolean primaryUsed,
-            boolean primaryFailed) {
+            boolean primaryFailed,
+            boolean primaryLanguageMismatch) {
     }
 
     private static final class OutboundAttempts {
