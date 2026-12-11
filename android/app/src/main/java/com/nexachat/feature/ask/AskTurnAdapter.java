@@ -4,6 +4,7 @@ import android.content.ClipData;
 import android.content.ClipboardManager;
 import android.content.Context;
 import android.content.Intent;
+import android.content.res.ColorStateList;
 import android.text.TextUtils;
 import android.view.LayoutInflater;
 import android.view.View;
@@ -11,10 +12,12 @@ import android.view.ViewGroup;
 import android.widget.Toast;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.widget.ImageViewCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
+import com.google.android.material.color.MaterialColors;
 import com.nexachat.R;
 import com.nexachat.databinding.ItemAskTurnBinding;
 import java.util.ArrayList;
@@ -31,6 +34,10 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
 
     interface Listener {
         void onCitationClick(@NonNull AskTurn turn, @NonNull AskCitationJump target);
+
+        default void onRegenerateClick(@NonNull AskTurn turn) {}
+
+        default void onFeedbackClick(@NonNull AskTurn turn, @NonNull AskTurn.Feedback feedback) {}
     }
 
     /** Wraps a turn with its last-position flag so DiffUtil rebinds on position changes. */
@@ -51,6 +58,7 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
         public boolean areContentsTheSame(@NonNull Row oldItem, @NonNull Row newItem) {
             return Objects.equals(oldItem.turn(), newItem.turn())
                     && oldItem.turn().isCitationStale() == newItem.turn().isCitationStale()
+                    && Objects.equals(oldItem.turn().getFeedback(), newItem.turn().getFeedback())
                     && oldItem.isLast() == newItem.isLast();
         }
     };
@@ -176,11 +184,15 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
                 if (answer != null) {
                     binding.askCopyButton.setVisibility(View.VISIBLE);
                     binding.askShareButton.setVisibility(View.VISIBLE);
+                    binding.askRegenerateButton.setVisibility(View.VISIBLE);
+                    binding.askFeedbackUp.setVisibility(View.VISIBLE);
+                    binding.askFeedbackDown.setVisibility(View.VISIBLE);
                     binding.askCopyButton.setOnClickListener(view -> copyAnswer(view, answer));
                     binding.askShareButton.setOnClickListener(view -> shareAnswer(view, answer));
+                    binding.askRegenerateButton.setOnClickListener(view -> listener.onRegenerateClick(turn));
+                    bindFeedback(turn);
                 } else {
-                    binding.askCopyButton.setVisibility(View.GONE);
-                    binding.askShareButton.setVisibility(View.GONE);
+                    hideAnswerActions();
                 }
                 binding.askTurnStatus.setVisibility(View.GONE);
             } else {
@@ -188,14 +200,45 @@ final class AskTurnAdapter extends ListAdapter<AskTurnAdapter.Row, AskTurnAdapte
                 binding.askTurnNotice.setVisibility(View.GONE);
                 binding.askCitationsLabel.setVisibility(View.GONE);
                 binding.askTurnCitations.setVisibility(View.GONE);
-                binding.askCopyButton.setVisibility(View.GONE);
-                binding.askShareButton.setVisibility(View.GONE);
+                hideAnswerActions();
                 CharSequence status = statusTextProvider.statusText(turn, row.isLast());
                 binding.askTurnStatus.setVisibility(status == null ? View.GONE : View.VISIBLE);
                 if (status != null) {
                     binding.askTurnStatus.setText(status);
                 }
             }
+        }
+
+        private void hideAnswerActions() {
+            binding.askCopyButton.setVisibility(View.GONE);
+            binding.askShareButton.setVisibility(View.GONE);
+            binding.askRegenerateButton.setVisibility(View.GONE);
+            binding.askFeedbackUp.setVisibility(View.GONE);
+            binding.askFeedbackDown.setVisibility(View.GONE);
+        }
+
+        private void bindFeedback(@NonNull AskTurn turn) {
+            AskTurn.Feedback feedback = turn.getFeedback();
+            boolean helpful = feedback == AskTurn.Feedback.HELPFUL;
+            boolean notHelpful = feedback == AskTurn.Feedback.NOT_HELPFUL;
+            int neutral = MaterialColors.getColor(
+                    binding.getRoot(), com.google.android.material.R.attr.colorOnSurfaceVariant);
+            int upColor = helpful
+                    ? MaterialColors.getColor(
+                            binding.getRoot(), com.google.android.material.R.attr.colorPrimary)
+                    : neutral;
+            int downColor = notHelpful
+                    ? MaterialColors.getColor(
+                            binding.getRoot(), com.google.android.material.R.attr.colorError)
+                    : neutral;
+            binding.askFeedbackUp.setSelected(helpful);
+            binding.askFeedbackDown.setSelected(notHelpful);
+            ImageViewCompat.setImageTintList(binding.askFeedbackUp, ColorStateList.valueOf(upColor));
+            ImageViewCompat.setImageTintList(binding.askFeedbackDown, ColorStateList.valueOf(downColor));
+            binding.askFeedbackUp.setOnClickListener(view ->
+                    listener.onFeedbackClick(turn, AskTurn.Feedback.HELPFUL));
+            binding.askFeedbackDown.setOnClickListener(view ->
+                    listener.onFeedbackClick(turn, AskTurn.Feedback.NOT_HELPFUL));
         }
     }
 }

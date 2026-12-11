@@ -70,6 +70,7 @@
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:layout_marginTop="@dimen/space_xs"
+                android:gravity="center_vertical"
                 android:orientation="horizontal">
 
                 <com.google.android.material.button.MaterialButton
@@ -86,10 +87,43 @@
                     style="@style/Widget.NexaChat.Button.Text"
                     android:layout_width="wrap_content"
                     android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/space_sm"
+                    android:layout_marginStart="@dimen/space_xs"
                     android:minHeight="@dimen/min_touch_target"
                     android:text="@string/ask_share_answer"
                     android:contentDescription="@string/ask_share_answer" />
+
+                <com.google.android.material.button.MaterialButton
+                    android:id="@+id/askRegenerateButton"
+                    style="@style/Widget.NexaChat.Button.Text"
+                    android:layout_width="wrap_content"
+                    android:layout_height="wrap_content"
+                    android:layout_marginStart="@dimen/space_xs"
+                    android:minHeight="@dimen/min_touch_target"
+                    android:text="@string/ask_regenerate_answer"
+                    android:contentDescription="@string/ask_regenerate_answer" />
+
+                <View
+                    android:layout_width="0dp"
+                    android:layout_height="0dp"
+                    android:layout_weight="1" />
+
+                <ImageButton
+                    android:id="@+id/askFeedbackUp"
+                    android:layout_width="@dimen/min_touch_target"
+                    android:layout_height="@dimen/min_touch_target"
+                    android:background="?attr/selectableItemBackground"
+                    android:contentDescription="@string/ask_feedback_helpful"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_thumb_up_outline" />
+
+                <ImageButton
+                    android:id="@+id/askFeedbackDown"
+                    android:layout_width="@dimen/min_touch_target"
+                    android:layout_height="@dimen/min_touch_target"
+                    android:background="?attr/selectableItemBackground"
+                    android:contentDescription="@string/ask_feedback_not_helpful"
+                    android:scaleType="centerInside"
+                    android:src="@drawable/ic_thumb_down_outline" />
             </LinearLayout>
         </LinearLayout>
     </com.google.android.material.card.MaterialCardView>

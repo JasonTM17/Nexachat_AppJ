@@ -181,6 +181,35 @@ public final class AskViewModel extends ViewModel {
         startRequest(last.getQuestion(), false);
     }
 
+    public void regenerateTurn(@NonNull AskTurn turn) {
+        Objects.requireNonNull(turn, "turn");
+        if (!isSessionCurrent()) return;
+        synchronizeConversation();
+        if (turn.getStatus() != AskTurn.Status.ANSWER || !canStartQuestion()) return;
+        List<AskTurn> updated = new ArrayList<>(thread);
+        updated.remove(turn);
+        hiddenAnswers.remove(turn);
+        thread = List.copyOf(updated);
+        startRequest(turn.getQuestion(), false);
+    }
+
+    public void toggleFeedback(@NonNull AskTurn turn, @NonNull AskTurn.Feedback target) {
+        Objects.requireNonNull(turn, "turn");
+        Objects.requireNonNull(target, "target");
+        if (!isSessionCurrent()) return;
+        synchronizeConversation();
+        int idx = thread.indexOf(turn);
+        if (idx < 0 || turn.getStatus() != AskTurn.Status.ANSWER) return;
+        AskTurn.Feedback next = turn.getFeedback() == target ? AskTurn.Feedback.NONE : target;
+        AskTurn updatedTurn = turn.withFeedback(next);
+        List<AskTurn> updated = new ArrayList<>(thread);
+        updated.set(idx, updatedTurn);
+        if (hiddenAnswers.remove(turn)) {
+            hiddenAnswers.add(updatedTurn);
+        }
+        replaceThread(List.copyOf(updated), isLoading());
+    }
+
     boolean canStartQuestion() {
         if (!canActInConversation() || isLoading() || remainingRetryMillis() > 0) return false;
         AskTurn last = lastTurn();

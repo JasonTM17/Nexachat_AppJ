@@ -527,6 +527,9 @@
     <string name="ask_source_updated_notice">Source updated or unavailable. Ask again for refreshed links.</string>
     <string name="ask_copy_answer">Copy</string>
     <string name="ask_share_answer">Share</string>
+    <string name="ask_regenerate_answer">Regenerate</string>
+    <string name="ask_feedback_helpful">Mark answer as helpful</string>
+    <string name="ask_feedback_not_helpful">Mark answer as not helpful</string>
     <string name="ask_new_thread">New thread</string>
     <string name="ask_copied">Answer copied</string>
     <string name="mention_all_picker">@all · Everyone</string>

@@ -975,6 +975,52 @@ public final class AskViewModelTest {
         assertTrue(sheet.state().getValue().getTurns().isEmpty());
     }
 
+    @Test
+    public void regenerateTurnReRequestsAndReplacesPreviousAnswer() {
+        FakeAskApi api = new FakeAskApi();
+        SessionEvents sessions = new SessionEvents();
+        sessions.emitSessionAvailable();
+        AskViewModel viewModel = createViewModel(api, sessions);
+
+        viewModel.submitSuggestion("Where is the team sync?");
+        api.lastCall().succeed(response("Room A.", "LLM"));
+        AskTurn initial = viewModel.state().getValue().getTurns().get(0);
+
+        viewModel.regenerateTurn(initial);
+        assertEquals(AskUiState.Status.LOADING, viewModel.state().getValue().getStatus());
+        api.lastCall().succeed(response("Updated to Room B.", "LLM"));
+
+        List<AskTurn> turns = viewModel.state().getValue().getTurns();
+        assertEquals(1, turns.size());
+        assertEquals("Updated to Room B.", turns.get(0).getResponse().getAnswer());
+        assertEquals(AskTurn.Feedback.NONE, turns.get(0).getFeedback());
+    }
+
+    @Test
+    public void toggleFeedbackTogglesHelpfulAndNotHelpfulStates() {
+        FakeAskApi api = new FakeAskApi();
+        SessionEvents sessions = new SessionEvents();
+        sessions.emitSessionAvailable();
+        AskViewModel viewModel = createViewModel(api, sessions);
+
+        viewModel.submitSuggestion("What time is standup?");
+        api.lastCall().succeed(response("09:30.", "EXTRACTIVE"));
+        AskTurn turn = viewModel.state().getValue().getTurns().get(0);
+        assertEquals(AskTurn.Feedback.NONE, turn.getFeedback());
+
+        viewModel.toggleFeedback(turn, AskTurn.Feedback.HELPFUL);
+        turn = viewModel.state().getValue().getTurns().get(0);
+        assertEquals(AskTurn.Feedback.HELPFUL, turn.getFeedback());
+
+        viewModel.toggleFeedback(turn, AskTurn.Feedback.HELPFUL);
+        turn = viewModel.state().getValue().getTurns().get(0);
+        assertEquals(AskTurn.Feedback.NONE, turn.getFeedback());
+
+        viewModel.toggleFeedback(turn, AskTurn.Feedback.NOT_HELPFUL);
+        turn = viewModel.state().getValue().getTurns().get(0);
+        assertEquals(AskTurn.Feedback.NOT_HELPFUL, turn.getFeedback());
+    }
+
     private static final class QueuedExecutor implements Executor {
         private final ArrayDeque<Runnable> queued = new ArrayDeque<>();
         @Override public void execute(Runnable command) { queued.addLast(command); }

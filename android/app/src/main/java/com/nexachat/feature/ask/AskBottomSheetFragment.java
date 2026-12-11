@@ -98,7 +98,26 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
         binding.askCancel.setOnClickListener(ignored -> viewModel.cancel());
         viewModel.state().observe(getViewLifecycleOwner(), this::render);
         viewModel.getHistoryState().observe(getViewLifecycleOwner(), this::renderHistory);
-        turnAdapter = new AskTurnAdapter((turn, target) -> handleCitationClick(turn, target));
+        turnAdapter = new AskTurnAdapter(new AskTurnAdapter.Listener() {
+            @Override
+            public void onCitationClick(@NonNull AskTurn turn, @NonNull AskCitationJump target) {
+                handleCitationClick(turn, target);
+            }
+
+            @Override
+            public void onRegenerateClick(@NonNull AskTurn turn) {
+                if (viewModel != null) {
+                    viewModel.regenerateTurn(turn);
+                }
+            }
+
+            @Override
+            public void onFeedbackClick(@NonNull AskTurn turn, @NonNull AskTurn.Feedback feedback) {
+                if (viewModel != null) {
+                    viewModel.toggleFeedback(turn, feedback);
+                }
+            }
+        });
         turnAdapter.setStatusTextProvider((turn, isLastTurn) ->
                 isLastTurn && hasInlineStatus(turn) ? null : turnStatusMessage(turn));
         binding.askThread.setLayoutManager(new LinearLayoutManager(requireContext()));
@@ -203,7 +222,11 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
         renderedTurnCount = state.getTurns().size();
         if (renderedTurnCount > previousTurnCount || (loading && !renderingLoading)) {
             NestedScrollView scroll = binding.askContentScroll;
-            scroll.post(() -> scroll.fullScroll(View.FOCUS_DOWN));
+            scroll.post(() -> {
+                if (binding != null) {
+                    scroll.fullScroll(View.FOCUS_DOWN);
+                }
+            });
         }
         renderingLoading = loading;
 

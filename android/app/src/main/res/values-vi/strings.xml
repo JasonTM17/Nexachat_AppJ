@@ -523,6 +523,9 @@
     <string name="ask_source_updated_notice">Tin nhắn nguồn đã cập nhật hoặc không còn khả dụng. Hãy hỏi lại để làm mới liên kết.</string>
     <string name="ask_copy_answer">Sao chép</string>
     <string name="ask_share_answer">Chia sẻ</string>
+    <string name="ask_regenerate_answer">Tạo lại</string>
+    <string name="ask_feedback_helpful">Đánh dấu câu trả lời hữu ích</string>
+    <string name="ask_feedback_not_helpful">Đánh dấu câu trả lời chưa hữu ích</string>
     <string name="ask_new_thread">Phiên mới</string>
     <string name="ask_copied">Đã sao chép câu trả lời</string>
     <string name="mention_all_picker">@all · Mọi người</string>

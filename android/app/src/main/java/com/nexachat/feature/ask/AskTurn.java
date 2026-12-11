@@ -15,6 +15,12 @@ public final class AskTurn {
         CONSENT_REQUIRED
     }
 
+    public enum Feedback {
+        NONE,
+        HELPFUL,
+        NOT_HELPFUL
+    }
+
     private final String question;
     private final Status status;
     @Nullable private final AskResponse response;
@@ -23,6 +29,7 @@ public final class AskTurn {
     private final long retryAvailableAtMillis;
     private final boolean contextOmitted;
     private final boolean citationStale;
+    private final Feedback feedback;
 
     private AskTurn(
             String question,
@@ -33,7 +40,7 @@ public final class AskTurn {
             long retryAvailableAtMillis,
             boolean contextOmitted) {
         this(question, status, response, error, retryAfterSeconds, retryAvailableAtMillis,
-                contextOmitted, false);
+                contextOmitted, false, Feedback.NONE);
     }
 
     private AskTurn(
@@ -44,7 +51,8 @@ public final class AskTurn {
             @Nullable Long retryAfterSeconds,
             long retryAvailableAtMillis,
             boolean contextOmitted,
-            boolean citationStale) {
+            boolean citationStale,
+            Feedback feedback) {
         this.question = Objects.requireNonNull(question, "question");
         this.status = Objects.requireNonNull(status, "status");
         this.response = response;
@@ -53,6 +61,7 @@ public final class AskTurn {
         this.retryAvailableAtMillis = retryAvailableAtMillis;
         this.contextOmitted = contextOmitted;
         this.citationStale = citationStale;
+        this.feedback = Objects.requireNonNull(feedback, "feedback");
     }
 
     public static AskTurn answer(@NonNull String question, @NonNull AskResponse response) {
@@ -139,6 +148,21 @@ public final class AskTurn {
             return this;
         }
         return new AskTurn(question, status, response, error, retryAfterSeconds,
-                retryAvailableAtMillis, contextOmitted, stale);
+                retryAvailableAtMillis, contextOmitted, stale, feedback);
+    }
+
+    @NonNull
+    public Feedback getFeedback() {
+        return feedback;
+    }
+
+    @NonNull
+    AskTurn withFeedback(@NonNull Feedback next) {
+        Objects.requireNonNull(next, "next");
+        if (this.feedback == next) {
+            return this;
+        }
+        return new AskTurn(question, status, response, error, retryAfterSeconds,
+                retryAvailableAtMillis, contextOmitted, citationStale, next);
     }
 }
