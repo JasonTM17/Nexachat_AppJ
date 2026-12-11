@@ -109,6 +109,11 @@ public class FileController {
             throw ApiException.of(ApiErrorCode.UNAUTHORIZED, "Authentication required");
         }
         String storageKey = extractKey(request);
+        // Note media has its own visibility-checked routes (/api/v1/notes/{id}/image);
+        // never expose raw notes/* keys on the generic files endpoint.
+        if (storageKey.startsWith("notes/")) {
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Not authorized to access this file");
+        }
         // Member-check fires only for keys bound to a message attachment row.
         MessageAttachment attachment = attachmentService
                 .assertStorageKeyReadable(storageKey, principal.userId())

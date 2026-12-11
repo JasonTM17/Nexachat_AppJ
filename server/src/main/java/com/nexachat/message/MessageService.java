@@ -967,7 +967,40 @@ public class MessageService {
                     reactionRetentionCutoff, flagsByConversation);
         }
 
-        List<SyncResponse.ConversationDelta> deltas = new ArrayList<>();
+        List<UUID> memberIds = watermarks.stream()
+                .map(SyncRequest.ConversationWatermark::conversationId)
+                .filter(flagsByConversation::containsKey)
+                .distinct()
+                .toList();
+        if (memberIds.isEmpty()) {
+            return new SyncResponse(List.of(), requestTime);
+        }
+
+        Map<UUID, Long> maxSeqByConversation = new HashMap<>();
+        if (memberIds.size() == 1) {
+            UUID onlyId = memberIds.get(0);
+            maxSeqByConversation.put(onlyId, messageRepository.findMaxSeqByConversationId(onlyId));
+        } else {
+            for (var row : messageRepository.findMaxSeqByConversationIds(memberIds)) {
+                maxSeqByConversation.put(row.conversationId(), row.maxSeq());
+            }
+        }
+
+        record PendingV1Delta(
+                UUID conversationId,
+                int newStart, int newEnd,
+                int editedStart, int editedEnd,
+                List<UUID> deletedMessageIds,
+                List<ReactionUpdatedPayload> reactionUpdates,
+                long maxSeq,
+                boolean hasMore,
+                Long reactionCursor,
+                boolean reactionsFullRefresh,
+                MemberFlagsRow flags
+        ) {}
+
+        List<MessageRow> allRowsToHydrate = new ArrayList<>();
+        List<PendingV1Delta> pendingDeltas = new ArrayList<>();
         // Legacy exposes one timestamp cursor for every conversation and change
         // stream, so an overflow in any one stream caps the whole response.
         Instant legacyServerTime = requestTime;
@@ -977,7 +1010,8 @@ public class MessageService {
 
             // Membership was batched once in findMemberFlags; missing rows are
             // unknown conversations or conversations the caller does not belong to.
-            if (!flagsByConversation.containsKey(conversationId)) {
+            MemberFlagsRow flags = flagsByConversation.get(conversationId);
+            if (flags == null) {
                 continue;
             }
 
@@ -986,10 +1020,12 @@ public class MessageService {
                     userId, conversationId, lastSeq, PageRequest.of(0, limit + 1));
             boolean hasMore = newRows.size() > limit;
             List<MessageRow> pageRows = hasMore ? newRows.subList(0, limit) : newRows;
-            List<MessageResponse> newMessages = hydrateResponses(pageRows, userId, true);
+            int newStart = allRowsToHydrate.size();
+            allRowsToHydrate.addAll(pageRows);
+            int newEnd = allRowsToHydrate.size();
 
             // 2. Edited messages since timestamp (with seq <= lastSeq)
-            List<MessageResponse> editedMessages = List.of();
+            int editedStart = allRowsToHydrate.size();
             if (since != null) {
                 List<MessageSearchProjection> editedRows = messageRepository.findSyncEditedRowsPage(
                         userId, conversationId, lastSeq, since, limit);
@@ -999,9 +1035,11 @@ public class MessageService {
                     hasMore = true;
                     legacyServerTime = earlier(legacyServerTime, editedPage.boundaryTimestamp());
                 }
-                editedMessages = hydrateResponses(editedPage.items().stream()
-                        .map(MessageService::toMessageRow).toList(), userId, true);
+                for (MessageSearchProjection editedRow : editedPage.items()) {
+                    allRowsToHydrate.add(toMessageRow(editedRow));
+                }
             }
+            int editedEnd = allRowsToHydrate.size();
 
             // 3. Deleted message IDs since timestamp (with seq <= lastSeq)
             List<UUID> deletedMessageIds = List.of();
@@ -1045,36 +1083,58 @@ public class MessageService {
                 }
             }
 
-            // 5. Max seq
-            long maxSeq = messageRepository.findMaxSeqByConversationId(conversationId);
+            // 5. Max seq (batched above when syncing multiple conversations)
+            long maxSeq = maxSeqByConversation.getOrDefault(conversationId, 0L);
 
-            // 6. The caller's own mute/archive/pin flags; a mute whose instant
-            //    has passed is reported as not muted (lazy expiry, no sweep job).
-            MemberFlagsRow flags = flagsByConversation.get(conversationId);
-            boolean muted = flags != null && flags.isMutedAt(requestTime);
-            java.time.Instant mutedUntil = flags == null ? null : flags.effectiveMutedUntil(requestTime);
-            boolean archived = flags != null && flags.archived();
-            boolean pinned = flags != null && flags.pinned();
-            java.time.Instant pinnedAt = pinned ? flags.pinnedAt() : null;
-
-            deltas.add(new SyncResponse.ConversationDelta(
+            pendingDeltas.add(new PendingV1Delta(
                     conversationId,
-                    newMessages,
-                    editedMessages,
+                    newStart, newEnd,
+                    editedStart, editedEnd,
                     deletedMessageIds,
                     reactionUpdates,
                     maxSeq,
                     hasMore,
                     reactionCursor,
                     reactionsFullRefresh,
+                    flags));
+        }
+
+        List<MessageResponse> hydratedAll = hydrateResponses(allRowsToHydrate, userId, true);
+        List<SyncResponse.ConversationDelta> deltas = new ArrayList<>(pendingDeltas.size());
+        for (PendingV1Delta pending : pendingDeltas) {
+            List<MessageResponse> newMessages = pending.newStart() == pending.newEnd()
+                    ? List.of()
+                    : List.copyOf(hydratedAll.subList(pending.newStart(), pending.newEnd()));
+            List<MessageResponse> editedMessages = pending.editedStart() == pending.editedEnd()
+                    ? List.of()
+                    : List.copyOf(hydratedAll.subList(pending.editedStart(), pending.editedEnd()));
+
+            // 6. The caller's own mute/archive/pin flags; a mute whose instant
+            //    has passed is reported as not muted (lazy expiry, no sweep job).
+            MemberFlagsRow flags = pending.flags();
+            boolean muted = flags.isMutedAt(requestTime);
+            java.time.Instant mutedUntil = flags.effectiveMutedUntil(requestTime);
+            boolean archived = flags.archived();
+            boolean pinned = flags.pinned();
+            java.time.Instant pinnedAt = pinned ? flags.pinnedAt() : null;
+
+            deltas.add(new SyncResponse.ConversationDelta(
+                    pending.conversationId(),
+                    newMessages,
+                    editedMessages,
+                    pending.deletedMessageIds(),
+                    pending.reactionUpdates(),
+                    pending.maxSeq(),
+                    pending.hasMore(),
+                    pending.reactionCursor(),
+                    pending.reactionsFullRefresh(),
                     muted,
                     mutedUntil,
                     archived,
                     pinned,
                     pinnedAt,
                     null, null, null, null, null, null,
-                    flags == null ? null
-                            : flags.disappearingSeconds() == null ? 0 : flags.disappearingSeconds()
+                    flags.disappearingSeconds() == null ? 0 : flags.disappearingSeconds()
             ));
         }
 
@@ -1192,7 +1252,41 @@ public class MessageService {
                                      Instant requestTime,
                                      Instant reactionRetentionCutoff,
                                      Map<UUID, MemberFlagsRow> flagsByConversation) {
-        List<SyncResponse.ConversationDelta> deltas = new ArrayList<>();
+        List<UUID> memberIds = watermarks.stream()
+                .map(SyncRequest.ConversationWatermark::conversationId)
+                .filter(flagsByConversation::containsKey)
+                .distinct()
+                .toList();
+        if (memberIds.isEmpty()) {
+            return new SyncResponse(List.of(), requestTime, 2);
+        }
+
+        Map<UUID, SyncFence> fencesByConversation = new HashMap<>();
+        if (memberIds.size() == 1) {
+            UUID onlyId = memberIds.get(0);
+            messageRepository.findSyncFence(userId, onlyId)
+                    .ifPresent(fence -> fencesByConversation.put(onlyId, fence));
+        } else {
+            for (var fence : messageRepository.findSyncFences(userId, memberIds)) {
+                fencesByConversation.put(fence.conversationId(), fence.toSyncFence());
+            }
+        }
+
+        record PendingV2Delta(
+                UUID conversationId,
+                MemberFlagsRow flags,
+                SyncFence fence,
+                int changeStart, int changeEnd,
+                long nextCursor,
+                boolean changeHasMore,
+                boolean reset,
+                List<ReactionUpdatedPayload> reactionUpdates,
+                Long reactionCursor,
+                boolean reactionsFullRefresh
+        ) {}
+
+        List<MessageRow> allChangeRows = new ArrayList<>();
+        List<PendingV2Delta> pendingDeltas = new ArrayList<>();
         for (SyncRequest.ConversationWatermark watermark : watermarks) {
             UUID conversationId = watermark.conversationId();
             MemberFlagsRow flags = flagsByConversation.get(conversationId);
@@ -1202,7 +1296,7 @@ public class MessageService {
 
             // The projection rechecks membership and captures H/G and maxSeq
             // without taking conversation or message row locks.
-            SyncFence fence = messageRepository.findSyncFence(userId, conversationId).orElse(null);
+            SyncFence fence = fencesByConversation.get(conversationId);
             if (fence == null) {
                 continue;
             }
@@ -1213,7 +1307,7 @@ public class MessageService {
                     || (requestedGeneration != null && requestedGeneration != fence.generation())
                     || (requestedCursor > 0 && requestedGeneration == null);
 
-            List<MessageResponse> changes = List.of();
+            int changeStart = allChangeRows.size();
             long nextCursor = reset ? 0 : fence.changeUpperBound();
             boolean changeHasMore = false;
             List<ReactionUpdatedPayload> reactionUpdates = List.of();
@@ -1226,11 +1320,12 @@ public class MessageService {
                         PageRequest.of(0, limit + 1));
                 changeHasMore = rows.size() > limit;
                 List<MessageRow> page = changeHasMore ? rows.subList(0, limit) : rows;
-                changes = hydrateResponses(page, userId, true);
+                allChangeRows.addAll(page);
                 if (changeHasMore) {
                     nextCursor = page.get(page.size() - 1).changeVersion();
                 }
             }
+            int changeEnd = allChangeRows.size();
 
             if (!reset && since != null) {
                 if (since.isBefore(reactionRetentionCutoff)) {
@@ -1243,29 +1338,50 @@ public class MessageService {
                 }
             }
 
-            boolean hasMore = !reset && (changeHasMore || reactionCursor != null);
+            pendingDeltas.add(new PendingV2Delta(
+                    conversationId,
+                    flags,
+                    fence,
+                    changeStart, changeEnd,
+                    nextCursor,
+                    changeHasMore,
+                    reset,
+                    reactionUpdates,
+                    reactionCursor,
+                    reactionsFullRefresh));
+        }
+
+        List<MessageResponse> hydratedAll = hydrateResponses(allChangeRows, userId, true);
+        List<SyncResponse.ConversationDelta> deltas = new ArrayList<>(pendingDeltas.size());
+        for (PendingV2Delta pending : pendingDeltas) {
+            List<MessageResponse> changes = pending.changeStart() == pending.changeEnd()
+                    ? List.of()
+                    : List.copyOf(hydratedAll.subList(pending.changeStart(), pending.changeEnd()));
+            boolean hasMore = !pending.reset() && (pending.changeHasMore() || pending.reactionCursor() != null);
+            MemberFlagsRow flags = pending.flags();
+            SyncFence fence = pending.fence();
             boolean muted = flags.isMutedAt(requestTime);
             boolean pinned = flags.pinned();
             deltas.add(new SyncResponse.ConversationDelta(
-                    conversationId,
+                    pending.conversationId(),
                     List.of(),
                     List.of(),
                     List.of(),
-                    reactionUpdates,
+                    pending.reactionUpdates(),
                     fence.maxSeq(),
                     hasMore,
-                    reactionCursor,
-                    reactionsFullRefresh,
+                    pending.reactionCursor(),
+                    pending.reactionsFullRefresh(),
                     muted,
                     flags.effectiveMutedUntil(requestTime),
                     flags.archived(),
                     pinned,
                     pinned ? flags.pinnedAt() : null,
                     changes,
-                    nextCursor,
-                    changeHasMore,
+                    pending.nextCursor(),
+                    pending.changeHasMore(),
                     fence.changeUpperBound(),
-                    reset,
+                    pending.reset(),
                     fence.generation(),
                     flags.disappearingSeconds() == null ? 0 : flags.disappearingSeconds()));
         }

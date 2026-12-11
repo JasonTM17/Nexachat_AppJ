@@ -900,4 +900,16 @@ class FileControllerTest {
             super.close();
         }
     }
+
+    @Test
+    void rejectsNotesKeysWithForbiddenBeforeOpeningStorage() {
+        MockHttpServletRequest request = new MockHttpServletRequest("GET", "/api/v1/files/notes/abc.jpg");
+        request.setAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE, "/api/v1/files/notes/abc.jpg");
+        ApiException thrown = catchThrowableOfType(
+                () -> fileController.serve(request, new JwtPrincipal(userId)),
+                ApiException.class);
+        assertThat(thrown).isNotNull();
+        assertThat(thrown.getCode()).isEqualTo(ApiErrorCode.FORBIDDEN);
+        verify(storageService, never()).open(anyString());
+    }
 }

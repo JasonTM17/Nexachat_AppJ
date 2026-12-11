@@ -1,5 +1,7 @@
 package com.nexachat.message;
 
+import com.nexachat.message.dto.ConversationMaxSeq;
+import com.nexachat.message.dto.ConversationSyncFence;
 import com.nexachat.message.dto.MessageDeletionChange;
 import com.nexachat.message.dto.MessageE2eeRow;
 import com.nexachat.message.dto.MessageRow;
@@ -49,6 +51,16 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
     /** Latest sequence within one conversation; zero for an empty conversation. */
     @Query("SELECT COALESCE(MAX(m.seq), 0) FROM Message m WHERE m.conversation.id = :conversationId")
     long findMaxSeqByConversationId(@Param("conversationId") UUID conversationId);
+
+    /** Batched latest sequence across multiple conversations in a single query. */
+    @Query("""
+            SELECT new com.nexachat.message.dto.ConversationMaxSeq(
+                       m.conversation.id, COALESCE(MAX(m.seq), 0L))
+            FROM Message m
+            WHERE m.conversation.id IN :conversationIds
+            GROUP BY m.conversation.id
+            """)
+    List<ConversationMaxSeq> findMaxSeqByConversationIds(@Param("conversationIds") Collection<UUID> conversationIds);
 
     /**
      * Native send insert. The caller holds the idempotency advisory key and
@@ -336,6 +348,19 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
             """)
     Optional<SyncFence> findSyncFence(@Param("userId") UUID userId,
                                       @Param("conversationId") UUID conversationId);
+
+    /** Batched V2 fence snapshots for multiple conversations in one query. */
+    @Query("""
+            SELECT new com.nexachat.message.dto.ConversationSyncFence(
+                       c.id, c.changeVersion, c.syncGeneration,
+                       COALESCE((SELECT MAX(m.seq) FROM Message m WHERE m.conversation.id = c.id), 0L))
+            FROM Conversation c, ConversationMember member
+            WHERE c.id IN :conversationIds
+              AND member.conversation.id = c.id
+              AND member.user.id = :userId
+            """)
+    List<ConversationSyncFence> findSyncFences(@Param("userId") UUID userId,
+                                               @Param("conversationIds") Collection<UUID> conversationIds);
 
     /** Bounded current-state page through an immutable H captured by findSyncFence. */
     @Query("""
