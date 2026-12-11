@@ -1,9 +1,8 @@
-# Keeps the Render Free instance warm so users never pay the ~15-minute idle
-# spin-down / cold-start tax documented in application-render.yml.
-# Pings readiness through the public custom domain every 10 minutes — well under
-# Render's 15-minute idle window — so the check also exercises the real entry
-# path (Cloudflare/domain, DB, Flyway, disk space). Failures are reported but
-# never block other work.
+# Canary for the Render Free keep-warm path. Primary warmth is a Supabase
+# pg_cron job (nexachat-keep-warm, every 5 minutes via pg_net) because GitHub
+# actually scheduled this workflow only a few times per day in 2026-12.
+# This run still exercises the real entry path (Cloudflare/domain, DB, Flyway,
+# disk space) and reports failures without blocking other work.
 name: prod-keep-warm
 
 on:
@@ -19,8 +18,10 @@ jobs:
     runs-on: ubuntu-latest
     timeout-minutes: 2
     permissions:
+      contents: read
       issues: write
     steps:
+      - uses: actions/checkout@v4
       - name: Ping readiness
         id: readiness
         run: |
@@ -42,12 +43,28 @@ jobs:
           printf '%s\n' "$diagnostic"
           printf 'diagnostic=%s\n' "$diagnostic" >> "$GITHUB_OUTPUT"
           test "$outcome" = healthy
+      - name: Check Supabase keep-warm cron
+        id: cron
+        env:
+          SUPABASE_ACCESS_TOKEN: ${{ secrets.SUPABASE_ACCESS_TOKEN }}
+          SUPABASE_PROJECT_REF: ${{ secrets.SUPABASE_PROJECT_REF }}
+        run: |
+          set -euo pipefail
+          # Warmth is owned by the Supabase pg_cron job; this is the only automated check
+          # that the job itself still runs. The checker prints one diagnostic line and
+          # exits 0 when healthy or when the Supabase secrets are absent.
+          status=0
+          diagnostic=$(python3 tools/checks/check-keep-warm-cron.py) || status=$?
+          printf '%s\n' "$diagnostic"
+          printf 'diagnostic=%s\n' "$diagnostic" >> "$GITHUB_OUTPUT"
+          test "$status" -eq 0
       - name: Alert on cold prod
         if: failure()
         env:
           GH_TOKEN: ${{ secrets.GITHUB_TOKEN }}
           GH_REPO: ${{ github.repository }}
           READINESS_DIAGNOSTIC: ${{ steps.readiness.outputs.diagnostic }}
+          CRON_DIAGNOSTIC: ${{ steps.cron.outputs.diagnostic }}
         run: |
           set -euo pipefail
           # Dedup: don't open a new issue every 10 min while prod stays down.
@@ -55,7 +72,7 @@ jobs:
           if [ "$open" = "0" ]; then
             gh issue create \
               --title "prod liveness failing (keep-warm)" \
-              --body "Readiness probe failed in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. ${READINESS_DIAGNOSTIC:-diagnostics unavailable}. Provider logs are required to establish root cause."
+              --body "Keep-warm checks failed in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Readiness: ${READINESS_DIAGNOSTIC:-diagnostics unavailable}. Supabase cron: ${CRON_DIAGNOSTIC:-not checked}. Provider logs are required to establish root cause."
           fi
       - name: Close alert on recovery
         if: success()

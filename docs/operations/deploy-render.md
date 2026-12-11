@@ -261,25 +261,38 @@ here. Resend uses HTTPS and is the configured provider.
   builds the image, caps the container at 0.1 CPU / 512 MB, starts a throw-away
   Postgres, records time to liveness/readiness, RSS and the native-memory
   summary, then uploads eight 20 MB files).
-- **Supported keep-alive setup:** the `prod-keep-warm` GitHub workflow
-  (`.github/workflows/keep-warm.yml`) pings
-  `https://<your-render-service>.onrender.com/actuator/health/liveness` **every 10
-  minutes** (`cron: "*/10 * * * *"`, `workflow_dispatch` for a manual ping,
-  `--max-time 20`, `200` required), which sits inside Render's 15-minute idle
-  window with five minutes of margin. It keeps Render awake and it targets the
-  `onrender.com` hostname directly, so a custom-domain or DNS fault cannot turn
-  the ping into a false green. A failed ping opens one GitHub issue titled
+- **Supported keep-alive setup:** warmth comes from the Supabase scheduled job
+  `nexachat-keep-warm` (`pg_cron` `*/5 * * * *`, `pg_net` POST-free HTTP GET to
+  `https://api.nexachat.io.vn/actuator/health/liveness`, `--`-style 20 s timeout
+  in the query), which sits inside Render's 15-minute idle window with ten
+  minutes of margin. It was added on 2026-12-11 because GitHub's scheduler ran
+  the `prod-keep-warm` workflow only a few times per day instead of every 10
+  minutes, so the workflow alone let Render idle down. Inspect it with
+  `select jobid, schedule, active, lastrun, lastjobstatus from cron.job j left
+  join cron.job_run_details d on d.jobid = j.jobid order by start_time desc
+  limit 5;` through the Supabase Management API SQL endpoint, and recreate it
+  with `cron.schedule('nexachat-keep-warm', '*/5 * * * *', $$select
+  net.http_get(url := 'https://api.nexachat.io.vn/actuator/health/liveness',
+  timeout_milliseconds := 20000)$$)`. The job calls the public custom domain, so
+  it also proves the Cloudflare/domain path; keep an `onrender.com`-targeted
+  probe if you need to separate a DNS fault from an app fault.
+- **Canary:** the `prod-keep-warm` GitHub workflow
+  (`.github/workflows/keep-warm.yml`) still pings
+  `https://api.nexachat.io.vn/actuator/health/liveness` (`cron: "*/10 * * * *"`,
+  `workflow_dispatch` for a manual ping, `--max-time 20`, `200` required) and
+  reports the transport/HTTP split (`curl_exit`, `http`, DNS/connect/TLS/TTFB
+  timings). A failed ping opens one GitHub issue titled
   `prod liveness failing (keep-warm)` and reuses it while it stays open, so a
-  long outage does not file a new issue every 10 minutes. Render's 750 free
-  hours cover one always-on service (~720–744 h/month). The liveness check
-  (`server/src/main/resources/application.yml:73-74`) never touches the
-  database (database connectivity is checked under
+  long outage does not file a new issue every 10 minutes; a recovery closes it.
+  Treat its schedule as best-effort: GitHub can start a scheduled run late or
+  skip it under load, which is why it is no longer the primary warmer.
+- Render's 750 free hours cover one always-on service (~720–744 h/month). The
+  liveness check (`server/src/main/resources/application.yml:73-74`) never
+  touches the database (database connectivity is checked under
   `/actuator/health/readiness`, `application.yml:75-76`), so Neon still
-  suspends. Earlier revisions of this file said "every 5 minutes" — that was
-  wrong; the cron has been `*/10`. If a second monitor is added in the Render
-  dashboard or elsewhere, keep it inside the same 15-minute window; GitHub can
-  also start a scheduled run late under load, so read the interval as ≈10
-  minutes, not to the second.
+  suspends — that is intentional, see the budget note below. If a second monitor
+  is added in the Render dashboard or elsewhere, keep it inside the same
+  15-minute window.
 - **Neon free budget and sleep profile:** Neon Free provides 100 CU-hours per project
   per month (~400 h at 0.25 CU), so the Neon compute must suspend after 5 minutes
   without queries; an always-on database would exhaust the monthly allowance in about
