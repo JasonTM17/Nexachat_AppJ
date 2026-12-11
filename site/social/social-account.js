@@ -648,6 +648,7 @@ export function initSocialAccount({
 
   function clear() {
     sessionEpoch += 1;
+    profileSaving = false;
     phoneSaving = false;
     googleSaving = false;
     fetchSeq += 1;

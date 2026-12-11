@@ -2336,3 +2336,82 @@ test('Social UX overhaul supports media filters, post overflow menu, author bio,
   assert.equal(h.doc.getElementById('author-dialog-bio').textContent, 'Photographer & runner');
   assert.equal(h.doc.getElementById('author-dialog-bio').hidden, false);
 });
+
+test('UX-02/UX-08/UX-09/UX-10: focusable post-image trigger, overflow confirm focus return, video gate & EN aria-labels', async () => {
+  const me = { id: 'aaaaaaaa-aaaa-4aaa-8aaa-aaaaaaaaaaaa', displayName: 'Tester', role: 'USER' };
+  const myImgPost = {
+    id: 'bbbbbbbb-bbbb-4bbb-8bbb-bbbbbbbbbbbb',
+    body: 'Photo post',
+    author: { id: me.id, displayName: me.displayName, avatarUrl: null },
+    image: { url: '/api/v1/feed/images/cccccccc-cccc-4ccc-8ccc-cccccccccccc', mimeType: 'image/png', width: 100, height: 100 },
+    video: null,
+    reactions: [],
+    commentCount: 0,
+    mine: true,
+    createdAt: '2026-12-10T10:00:00Z',
+  };
+  const h = makeHarness({
+    config: { webEnabled: true, videoUploadsEnabled: false, announcement: null },
+    async handler(url) {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: me, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref',
+        });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: [myImgPost], nextCursor: null });
+      }
+      if (url === '/api/social/v1/images/cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+          || url === '/api/v1/feed/images/cccccccc-cccc-4ccc-8ccc-cccccccccccc') {
+        return new Response('pngbytes', { status: 200, headers: { 'Content-Type': 'image/png' } });
+      }
+      if (url === '/api/social/v1/activity/unread-count') {
+        return jsonRes(200, { count: 0 });
+      }
+      if (url.startsWith('/api/social/v1/notes') || url.startsWith('/api/social/v1/chat/')
+          || url.startsWith('/api/social/v1/activity')) {
+        return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = 't@example.com';
+  h.doc.getElementById('login-password').value = 'secret123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  // UX-09: disabled video gate hides quick-video and keeps .media-picker-pill image-only
+  const quickVid = h.doc.getElementById('composer-quick-video');
+  assert.equal(quickVid.hidden, true);
+  assert.equal(quickVid.disabled, true);
+  h.doc.getElementById('composer-details').querySelector('.media-picker-pill').click();
+  assert.equal(h.doc.getElementById('post-media').getAttribute('accept'), 'image/jpeg,image/png,image/webp');
+
+  // UX-02: post-image is wrapped inside focusable button.post-image-trigger
+  const card = h.doc.getElementById(`post-${myImgPost.id}`);
+  const imgBtn = card.querySelector('button.post-image-trigger');
+  assert.ok(imgBtn);
+  assert.ok(imgBtn.querySelector('img.post-image'));
+
+  // UX-08: cancelling Delete from overflow menu restores focus to .post-more-trigger
+  const moreTrigger = card.querySelector('.post-more-trigger');
+  const deleteBtn = card.querySelector('[data-action="delete"]');
+  moreTrigger.click();
+  deleteBtn.focus();
+  deleteBtn.click();
+  await flush();
+  assert.equal(h.doc.getElementById('confirm-dialog').open, true);
+  h.doc.getElementById('confirm-dialog-cancel').click();
+  await flush();
+  assert.equal(h.doc.activeElement, moreTrigger);
+
+  // UX-10: switching to EN updates chrome aria-labels
+  h.doc.getElementById('lang-en-button').click();
+  await flush();
+  assert.equal(h.doc.getElementById('activity-trigger').getAttribute('aria-label'), 'Notifications');
+  assert.equal(h.doc.getElementById('logout-button').getAttribute('aria-label'), 'Sign out');
+  assert.equal(h.doc.getElementById('feed-media-filters').getAttribute('aria-label'), 'Filter posts');
+  assert.equal(h.doc.getElementById('media-lightbox').getAttribute('aria-label'), 'Full-size photo view');
+  assert.equal(h.doc.getElementById('media-lightbox-close').getAttribute('aria-label'), 'Close');
+});

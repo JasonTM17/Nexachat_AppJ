@@ -1419,3 +1419,63 @@ test('WD-9: Escape cancel clears account passwords, phone/google block double-su
   releasePhone?.();
   await flush();
 });
+
+test('UX-12: clear resets profileSaving so signing back in does not stick profile save disabled', async () => {
+  let releaseProfile;
+  const h = makeHarness({
+    async handler(url, init) {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: '55555555-5555-5555-5555-555555555555', displayName: 'Minh Anh' },
+          accessToken: 'acc-5', accessTokenExpiresIn: 3600, refreshToken: 'ref-5',
+        });
+      }
+      if (url === '/api/social/v1/session/logout') {
+        return jsonRes(204, null);
+      }
+      if (url === '/api/social/v1/account/me' && init.method === 'PATCH') {
+        return new Promise((resolve) => {
+          releaseProfile = () => resolve(jsonRes(200, {
+            id: '55555555-5555-5555-5555-555555555555',
+            displayName: 'Minh Anh 2', bio: '',
+          }));
+        });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, {
+          id: '55555555-5555-5555-5555-555555555555',
+          phone: '+84912345678', displayName: 'Minh Anh', email: null, emailVerified: false, passwordSet: true,
+        });
+      }
+      if (url === '/api/social/v1/account/identities') {
+        return jsonRes(200, { identities: [] });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = '+84912345678';
+  h.doc.getElementById('login-password').value = 'my-pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  h.doc.getElementById('session-user-pill').click();
+  await flush();
+  h.doc.getElementById('account-profile-name').value = 'Minh Anh 2';
+  h.doc.getElementById('account-profile-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(h.doc.getElementById('account-profile-save').disabled, true);
+
+  // Sign out mid-flight then sign back in cleanly
+  h.doc.getElementById('logout-button').click();
+  await flush();
+  h.doc.getElementById('login-identifier').value = '+84912345678';
+  h.doc.getElementById('login-password').value = 'my-pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  h.doc.getElementById('session-user-pill').click();
+  await flush();
+  assert.equal(h.doc.getElementById('account-profile-save').disabled, false);
+
+  releaseProfile?.();
+  await flush();
+});

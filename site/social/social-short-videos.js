@@ -197,6 +197,9 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     byId('shorts-author').textContent = clipName;
     avatar.textContent = authorInitial(clipName);
     captionNode.textContent = visibleClip?.caption ?? '';
+    const hasCaption = Boolean(visibleClip?.caption);
+    captionNode.hidden = !hasCaption;
+    captionNode.setAttribute('aria-expanded', hasCaption ? (captionExpanded ? 'true' : 'false') : 'false');
     details.setAttribute('data-expanded', captionExpanded ? 'true' : 'false');
     details.hidden = !visibleClip || (!visibleClip.name && !visibleClip.caption);
     details.setAttribute('aria-label', words.details);
@@ -764,10 +767,24 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       render();
     }
   });
-  captionNode.addEventListener('click', () => {
+  const toggleCaption = () => {
     if (!visibleClip?.caption) return;
     captionExpanded = !captionExpanded;
     details.setAttribute('data-expanded', captionExpanded ? 'true' : 'false');
+    captionNode.setAttribute('aria-expanded', captionExpanded ? 'true' : 'false');
+  };
+  captionNode.addEventListener('click', toggleCaption);
+  captionNode.addEventListener('keydown', (event) => {
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    event.stopPropagation?.();
+    toggleCaption();
+  });
+  details.addEventListener('keydown', (event) => {
+    if (event.target !== details || !visibleClip?.caption) return;
+    if (event.key !== 'Enter' && event.key !== ' ') return;
+    event.preventDefault();
+    toggleCaption();
   });
   stage.addEventListener('click', (event) => {
     if (event.target?.closest?.('button, a, input, #shorts-progress-bar')) return;
@@ -792,20 +809,26 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     clear(true);
   });
   dialog.addEventListener('keydown', (event) => {
+    const inCommentsOrInput = Boolean(
+      event.target?.closest?.('input, textarea, select, [contenteditable], #shorts-comments-drawer')
+      || ['INPUT', 'TEXTAREA', 'SELECT'].includes(event.target?.tagName)
+      || event.target === commentInput
+      || event.target === commentsDrawer,
+    );
     if (event.key === 'm' || event.key === 'M') {
-      if (event.target !== link) {
+      if (!inCommentsOrInput && event.target !== link) {
         event.preventDefault();
         toggleMute();
       }
       return;
     }
     if ((event.key === ' ' || event.key === 'k' || event.key === 'K')
-        && !event.target?.closest?.('button, input, a')) {
+        && !event.target?.closest?.('button, input, textarea, select, a, #shorts-caption')) {
       event.preventDefault();
       togglePlay();
       return;
     }
-    if (event.target === player || event.target === link || event.target === details
+    if (inCommentsOrInput || event.target === player || event.target === link || event.target === details
         || !['ArrowUp', 'ArrowDown'].includes(event.key)) return;
     event.preventDefault();
     step(event.key === 'ArrowDown' ? 1 : -1);

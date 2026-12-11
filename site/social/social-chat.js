@@ -1301,6 +1301,7 @@ export function initSocialChat({
 
   async function openConversation(convId) {
     if (!convId || !enabled || !account) return;
+    toggleAttachMenu(false);
     const epoch = sessionEpoch;
     const selection = ++threadSelection;
     const targetHash = `#chat/${encodeURIComponent(convId)}`;
@@ -2358,6 +2359,7 @@ export function initSocialChat({
     if (els.locationLabelInput) els.locationLabelInput.value = '';
     els.locationDialog.__pendingLocation = { latitude, longitude };
     if (typeof els.locationDialog.showModal === 'function') els.locationDialog.showModal();
+    (els.locationLabelInput || els.locationCancelBtn)?.focus?.();
   }
 
   function startLocationShare() {
@@ -2369,9 +2371,12 @@ export function initSocialChat({
       setComposerStatus('locationUnsupported');
       return;
     }
+    const epoch = sessionEpoch;
+    const targetConvId = activeConversationId;
     setComposerStatus('locationFetching');
     geo.getCurrentPosition(
       (pos) => {
+        if (epoch !== sessionEpoch || targetConvId !== activeConversationId || !account || !enabled) return;
         setComposerStatus();
         const c = pos && pos.coords;
         if (!c || !Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)) {
@@ -2381,17 +2386,23 @@ export function initSocialChat({
         openLocationDialog(c.latitude, c.longitude);
       },
       (err) => {
+        if (epoch !== sessionEpoch || targetConvId !== activeConversationId || !account || !enabled) return;
         setComposerStatus(err && err.code === 1 ? 'locationDenied' : 'locationUnavailable');
       },
       { timeout: 10000, maximumAge: 60000 },
     );
   }
 
-  function toggleAttachMenu(force) {
+  function toggleAttachMenu(force, { restoreFocus = false } = {}) {
     if (!els.attachMenu) return;
     const next = typeof force === 'boolean' ? force : els.attachMenu.hidden;
     els.attachMenu.hidden = !next;
     els.attachMenuBtn?.setAttribute('aria-expanded', next ? 'true' : 'false');
+    if (next) {
+      els.attachMenuFile?.focus?.();
+    } else if (restoreFocus) {
+      els.attachMenuBtn?.focus?.();
+    }
   }
 
   function resizeComposer() {
@@ -2537,6 +2548,7 @@ export function initSocialChat({
     const previousView = activeView;
     activeView = view === 'chat' ? 'chat' : 'feed';
     if (activeView !== 'chat') {
+      toggleAttachMenu(false);
       threadSelection += 1;
       clearActivePresence();
     }
@@ -2632,6 +2644,7 @@ export function initSocialChat({
   }
 
   function clear() {
+    toggleAttachMenu(false);
     locationRenderSeq += 1;
     clearActivePresence();
     liveLocationByConv.clear();
@@ -2837,6 +2850,34 @@ export function initSocialChat({
   els.attachMenuBtn?.addEventListener('click', () => toggleAttachMenu());
   els.attachMenuFile?.addEventListener('click', () => { toggleAttachMenu(false); els.fileInput?.click(); });
   els.attachMenuLocation?.addEventListener('click', () => { toggleAttachMenu(false); startLocationShare(); });
+  els.attachMenu?.addEventListener('keydown', (e) => {
+    if (e.key === 'Escape') {
+      e.preventDefault?.();
+      toggleAttachMenu(false, { restoreFocus: true });
+      return;
+    }
+    if (e.key === 'ArrowDown' || e.key === 'ArrowUp') {
+      e.preventDefault?.();
+      const target = doc.activeElement === els.attachMenuFile ? els.attachMenuLocation : els.attachMenuFile;
+      target?.focus?.();
+    }
+  });
+  doc?.addEventListener?.('click', (e) => {
+    if (els.attachMenu && !els.attachMenu.hidden && !e.target?.closest?.('#chat-attach-menu, #chat-attach-menu-btn')) {
+      toggleAttachMenu(false);
+    }
+  });
+  doc?.addEventListener?.('keydown', (e) => {
+    if (e.key === 'Escape' && els.attachMenu && !els.attachMenu.hidden) {
+      toggleAttachMenu(false, { restoreFocus: true });
+    }
+  });
+  els.locationDialog?.addEventListener('close', () => {
+    els.locationDialog.__pendingLocation = null;
+    if (els.attachMenuBtn && !els.attachMenuBtn.disabled) {
+      els.attachMenuBtn.focus?.();
+    }
+  });
   els.locationSendBtn?.addEventListener('click', () => {
     const pending = els.locationDialog?.__pendingLocation;
     if (!pending) return;

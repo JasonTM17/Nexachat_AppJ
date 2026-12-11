@@ -173,6 +173,9 @@ const TEXT = {
     moreActions: 'Tùy chọn bài viết',
     videoBadge: 'Video · MP4',
     expandImage: 'Phóng to ảnh',
+    filterGroupLabel: 'Lọc bài viết',
+    lightboxLabel: 'Xem ảnh đầy đủ',
+    closeModal: 'Đóng',
     activityTitle: 'Thông báo',
     activityMarkAllRead: 'Đánh dấu đã đọc',
     activityEmpty: 'Chưa có thông báo mới.',
@@ -357,6 +360,9 @@ const TEXT = {
     moreActions: 'Post options',
     videoBadge: 'Video · MP4',
     expandImage: 'View photo',
+    filterGroupLabel: 'Filter posts',
+    lightboxLabel: 'Full-size photo view',
+    closeModal: 'Close',
     activityTitle: 'Notifications',
     activityMarkAllRead: 'Mark all read',
     activityEmpty: 'No notifications yet.',
@@ -839,10 +845,16 @@ function renderAnnouncement() {
 // playing regardless — the switch never gates reads.
 function applyVideoGate() {
   const videoOff = Boolean(featureConfig) && !featureConfig.videoUploadsEnabled;
-  els.postMedia.accept = videoOff
+  const acceptValue = videoOff
     ? 'image/jpeg,image/png,image/webp'
     : 'image/jpeg,image/png,image/webp,video/mp4';
+  els.postMedia.accept = acceptValue;
+  els.postMedia.setAttribute?.('accept', acceptValue);
   els.mediaHelp.dataset.i18n = videoOff ? 'mediaHelpImagesOnly' : 'mediaHelp';
+  if (els.composerQuickVideo) {
+    els.composerQuickVideo.hidden = videoOff;
+    els.composerQuickVideo.disabled = videoOff;
+  }
 }
 
 function readStoredTheme() {
@@ -1006,6 +1018,18 @@ function applyLanguage() {
   if (els.settingsTrigger) {
     els.settingsTrigger.setAttribute('aria-label', t('basicSettingsTitle'));
   }
+  if (els.activityTrigger) {
+    els.activityTrigger.setAttribute('aria-label', t('activityTitle'));
+  }
+  if (els.logoutButton) {
+    els.logoutButton.setAttribute('aria-label', t('signout'));
+  }
+  if (els.mediaLightbox) {
+    els.mediaLightbox.setAttribute('aria-label', t('lightboxLabel'));
+  }
+  if (els.mediaLightboxClose) {
+    els.mediaLightboxClose.setAttribute('aria-label', t('closeModal'));
+  }
   updateThemeToggleUi();
   updatePostCounter();
   updateReportDetailsCounter();
@@ -1014,6 +1038,7 @@ function applyLanguage() {
     els.sessionUser.textContent = t('signedInAs', { name: displayName(account) });
   }
   if (els.feedMediaFilters) {
+    els.feedMediaFilters.setAttribute('aria-label', t('filterGroupLabel'));
     for (const btn of Array.from(els.feedMediaFilters.querySelectorAll('.feed-filter-pill'))) {
       const selected = btn.dataset.filter === feedMediaFilter;
       btn.classList.toggle('is-active', selected);
@@ -1361,6 +1386,9 @@ async function loadImage(post, container) {
     }
     container.dataset.imageError = '';
     container.textContent = '';
+    const trigger = el('button', 'post-image-trigger');
+    trigger.type = 'button';
+    trigger.setAttribute('aria-label', t('expandImage'));
     const image = el('img', 'post-image');
     image.src = objectUrl;
     image.alt = t('imageAlt');
@@ -1376,14 +1404,14 @@ async function loadImage(post, container) {
     const expandIcon = createSvgIcon('M7 14H5v5h5v-2H7v-3zm-2-4h2V7h3V5H5v5zm12 7h-3v2h5v-5h-2v3zM14 5v2h3v3h2V5h-5z', 'post-expand-icon');
     if (expandIcon) expandBadge.append(expandIcon);
     let clickTimer = null;
-    image.addEventListener('click', () => {
+    trigger.addEventListener('click', () => {
       if (clickTimer) return;
       clickTimer = setTimeout(() => {
         clickTimer = null;
-        openMediaLightbox(objectUrl, post.body || '', image);
+        openMediaLightbox(objectUrl, post.body || '', trigger);
       }, 150);
     });
-    image.addEventListener('dblclick', (event) => {
+    trigger.addEventListener('dblclick', (event) => {
       event.preventDefault();
       if (clickTimer) {
         clearTimeout(clickTimer);
@@ -1398,7 +1426,8 @@ async function loadImage(post, container) {
         void toggleReaction(curPost, HEART, heartBtn || null);
       }
     });
-    container.append(image);
+    trigger.append(image);
+    container.append(trigger);
     if (expandIcon) container.append(expandBadge);
   } catch (error) {
     if (error instanceof SocialSessionError) {
@@ -2307,9 +2336,10 @@ function syncPostActions(actions, article, post) {
       deleteBtn.dataset.action = 'delete';
       if (moreDropdown) deleteBtn.setAttribute('role', 'menuitem');
       deleteBtn.addEventListener('click', () => {
+        const triggerFocus = article.querySelector('.post-more-trigger') || deleteBtn;
         openMoreMenus.delete(article._post.id);
         if (moreDropdown) moreDropdown.hidden = true;
-        void deletePost(article._post, deleteBtn);
+        void deletePost(article._post, deleteBtn, triggerFocus);
       });
       overflowContainer.append(editBtn, deleteBtn);
     } else {
@@ -2317,9 +2347,10 @@ function syncPostActions(actions, article, post) {
       reportBtn.dataset.action = 'report';
       if (moreDropdown) reportBtn.setAttribute('role', 'menuitem');
       reportBtn.addEventListener('click', () => {
+        const triggerFocus = article.querySelector('.post-more-trigger') || reportBtn;
         openMoreMenus.delete(article._post.id);
         if (moreDropdown) moreDropdown.hidden = true;
-        openReport('POST', article._post.id);
+        openReport('POST', article._post.id, undefined, undefined, triggerFocus);
       });
       overflowContainer.append(reportBtn);
     }
@@ -2710,7 +2741,7 @@ async function toggleReaction(post, emoji, button) {
 
 let cancelPendingConfirmDialog = null;
 
-function confirmAction(message) {
+function confirmAction(message, returnFocusOverride = null) {
   const dlg = env.document?.getElementById?.('confirm-dialog');
   const msgEl = env.document?.getElementById?.('confirm-dialog-message');
   const okBtn = env.document?.getElementById?.('confirm-dialog-ok');
@@ -2721,7 +2752,7 @@ function confirmAction(message) {
   if (typeof cancelPendingConfirmDialog === 'function') {
     cancelPendingConfirmDialog();
   }
-  const returnFocus = env.document?.activeElement || null;
+  const returnFocus = returnFocusOverride || env.document?.activeElement || null;
   msgEl.textContent = message;
   return new Promise((resolve) => {
     let done = false;
@@ -2756,9 +2787,9 @@ function confirmAction(message) {
   });
 }
 
-async function deletePost(post, button) {
+async function deletePost(post, button, returnFocusTarget = null) {
   const epoch = uiEpoch;
-  const confirmed = confirmAction(t('confirmDeletePost'));
+  const confirmed = confirmAction(t('confirmDeletePost'), returnFocusTarget);
   if (confirmed && typeof confirmed.then === 'function' ? !(await confirmed) : !confirmed) {
     return;
   }
@@ -3318,11 +3349,12 @@ async function deleteComment(post, comment, button) {
   }
 }
 
-function openReport(targetType, targetId, expectedNoteVersion, onSent) {
+function openReport(targetType, targetId, expectedNoteVersion, onSent, returnFocusOverride = null) {
   reportTarget = { targetType, targetId, expectedNoteVersion, onSent };
-  reportReturnFocus = env.document.activeElement && typeof env.document.activeElement.focus === 'function'
-    ? env.document.activeElement
-    : null;
+  reportReturnFocus = returnFocusOverride
+    || (env.document.activeElement && typeof env.document.activeElement.focus === 'function'
+      ? env.document.activeElement
+      : null);
   setStatus(els.reportStatus, '');
   els.reportSubmit.disabled = false;
   els.reportReason.value = 'SPAM';
@@ -4171,10 +4203,11 @@ export function initSocialApp(overrides = {}) {
     openComposerWithAccept('image/jpeg,image/png,image/webp');
   });
   els.composerQuickVideo?.addEventListener('click', () => {
+    if (featureConfig && !featureConfig.videoUploadsEnabled) return;
     openComposerWithAccept('video/mp4');
   });
   els.composerDetails?.querySelector?.('.media-picker-pill')?.addEventListener('click', () => {
-    els.postMedia?.setAttribute('accept', 'image/jpeg,image/png,image/webp,video/mp4');
+    applyVideoGate();
   });
   if (els.mediaLightbox) {
     els.mediaLightboxClose?.addEventListener('click', closeMediaLightbox);

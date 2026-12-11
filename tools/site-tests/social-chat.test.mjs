@@ -2008,3 +2008,63 @@ test('D7-T1..T6: CALL| format, sticker/contact Edit guard, silent acknowledgeRea
   chat.clear();
   assert.equal(blobCreateCount - blobRevokeCount, 0, 'every location blob URL must be revoked');
 });
+
+test('UX-05/UX-06: attach menu Escape/outside/switch lifecycle & geolocation guards conversation switches', async () => {
+  const prevNav = globalThis.navigator;
+  let geoSuccess = null;
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: {
+      geolocation: {
+        getCurrentPosition(ok) { geoSuccess = ok; },
+      },
+    },
+  });
+  try {
+    const env = await openMessengerFixture({
+      listConversations: async () => [
+        {
+          id: 'alice', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+          members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-alice', displayName: 'Alice' }],
+        },
+        {
+          id: 'bob', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+          members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-bob', displayName: 'Bob' }],
+        },
+      ],
+      listMessages: async () => ({ items: [], nextBeforeSeq: null, hasMore: false }),
+      markConversationRead: async () => {},
+      syncChatDelta: async () => ({ serverTime: '2026-12-01T12:00:00Z', deltas: [] }),
+    });
+
+    await env.chat.openConversation('alice');
+    const menuBtn = env.doc.getElementById('chat-attach-menu-btn');
+    const menu = env.doc.getElementById('chat-attach-menu');
+    const fileItem = env.doc.getElementById('chat-attach-menu-file');
+    menuBtn.click();
+    assert.equal(menu.hidden, false);
+    assert.equal(env.doc.activeElement, fileItem);
+
+    // Escape closes menu and returns focus to attach trigger
+    menu.dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {} });
+    assert.equal(menu.hidden, true);
+    assert.equal(env.doc.activeElement, menuBtn);
+
+    // Switching conversation closes an open attach menu
+    menuBtn.click();
+    assert.equal(menu.hidden, false);
+    await env.chat.openConversation('bob');
+    assert.equal(menu.hidden, true);
+
+    // UX-06: stale geolocation completion after thread switch does not open dialog
+    env.doc.getElementById('chat-attach-menu-location').click();
+    assert.equal(typeof geoSuccess, 'function');
+    await env.chat.openConversation('alice');
+    geoSuccess({ coords: { latitude: 21.02, longitude: 105.83 } });
+    assert.equal(Boolean(env.doc.getElementById('chat-location-dialog').open), false);
+
+    env.chat.clear();
+  } finally {
+    Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNav });
+  }
+});

@@ -901,3 +901,45 @@ test('Escape closes an open Shorts comments drawer before closing the dialog', a
   assert.equal(h.control('dialog').open, false);
   assert.equal(h.focusedId(), 'shorts-button');
 });
+
+test('UX-01/UX-07: m/Arrows inside comments drawer do not mute or switch clip, and caption toggles via keyboard', async () => {
+  const nextClip = { ...clip, id: '99999999-9999-4999-8999-999999999999', caption: 'Clip 2' };
+  const clipWithComments = { ...clip, commentCount: 1, caption: 'Long caption here' };
+  const h = viewer(undefined, (id) => (id === nextClip.id ? nextClip : clipWithComments), undefined, undefined, {
+    firstPage: { items: [clipWithComments, nextClip], nextCursor: null },
+    routes: new Map([
+      [`/posts/${postId}/comments?limit=20`, () => ({ items: [], nextCursor: null })],
+    ]),
+  });
+  await flush();
+
+  // UX-07: Enter / Space on caption toggles expansion & aria-expanded
+  const caption = h.control('caption');
+  assert.equal(caption.getAttribute('aria-expanded'), 'false');
+  caption.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key: 'Enter' }));
+  assert.equal(h.control('details').getAttribute('data-expanded'), 'true');
+  assert.equal(caption.getAttribute('aria-expanded'), 'true');
+  caption.dispatchEvent(Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key: ' ' }));
+  assert.equal(h.control('details').getAttribute('data-expanded'), 'false');
+  assert.equal(caption.getAttribute('aria-expanded'), 'false');
+
+  // UX-01: Typing 'm' or ArrowDown inside comment input does not mute or change clip
+  h.control('comments').dispatchEvent(new Event('click'));
+  await flush();
+  const commentInput = h.control('comment-input');
+  h.control('mute').dispatchEvent(new Event('click'));
+  assert.equal(h.player.muted, false);
+  const mEvt = Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key: 'm' });
+  Object.defineProperty(mEvt, 'target', { value: commentInput });
+  let prevented = false;
+  mEvt.preventDefault = () => { prevented = true; };
+  h.control('dialog').dispatchEvent(mEvt);
+  assert.equal(prevented, false);
+  assert.equal(h.player.muted, false);
+
+  const downEvt = Object.assign(new Event('keydown', { bubbles: true, cancelable: true }), { key: 'ArrowDown' });
+  Object.defineProperty(downEvt, 'target', { value: commentInput });
+  h.control('dialog').dispatchEvent(downEvt);
+  await flush();
+  assert.equal(h.control('author').textContent, clipWithComments.author.displayName);
+});
