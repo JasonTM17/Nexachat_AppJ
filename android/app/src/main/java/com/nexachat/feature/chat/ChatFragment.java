@@ -403,6 +403,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (savedInstanceState != null && savedInstanceState.getBoolean(SAVED_SEARCH_OPEN, false)) {
             String restoredQuery = savedInstanceState.getString(SAVED_SEARCH_QUERY, "");
             searchOpen = true;
+            if (searchBackCallback != null) {
+                searchBackCallback.setEnabled(true);
+            }
             binding.chatSearchBar.setVisibility(View.VISIBLE);
             RecyclerView.LayoutManager lm = binding.messageList.getLayoutManager();
             if (lm instanceof LinearLayoutManager) {
@@ -678,8 +681,17 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
      * chained sending.
      */
     @Nullable private androidx.activity.OnBackPressedCallback stickerBackCallback;
+    @Nullable private androidx.activity.OnBackPressedCallback searchBackCallback;
 
     private void configureStickerPanel() {
+        searchBackCallback = new OnBackPressedCallback(searchOpen) {
+            @Override
+            public void handleOnBackPressed() {
+                setSearchOpen(false);
+            }
+        };
+        requireActivity().getOnBackPressedDispatcher().addCallback(
+                getViewLifecycleOwner(), searchBackCallback);
         binding.stickerPanel.setPacks(StickerCatalog.packs());
         binding.stickerPanel.setOnStickerSelectedListener(sticker -> {
             if (binding == null) {
@@ -2237,6 +2249,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void setSearchOpen(boolean open) {
         searchOpen = open;
+        if (searchBackCallback != null) {
+            searchBackCallback.setEnabled(open);
+        }
         binding.chatSearchBar.setVisibility(open ? View.VISIBLE : View.GONE);
         binding.messageList.setVisibility(View.VISIBLE);
         RecyclerView.LayoutManager layoutManager = binding.messageList.getLayoutManager();

@@ -1076,6 +1076,7 @@ public final class ProfileFragment extends Fragment {
                     });
                 }
             });
+            dialogTracker.track(dialog);
             dialog.show();
             return;
         }

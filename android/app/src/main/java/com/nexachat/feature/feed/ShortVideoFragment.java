@@ -552,13 +552,17 @@ public final class ShortVideoFragment extends Fragment {
     @Override public void onDestroyView() {
         scrubberHandler.removeCallbacks(scrubberTick);
         cancelSelectionValidation();
+        requests.clear();
         if (binding != null && binding.clipPager != null) {
             binding.clipPager.setAdapter(null);
         }
         pagerAdapter = null;
         loadedPosts.clear();
-        player.release();
-        player = null;
+        if (player != null) {
+            player.setMediaAccessListener(null);
+            player.release();
+            player = null;
+        }
         binding = null;
         super.onDestroyView();
     }
@@ -614,6 +618,7 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void loadPage() {
+        if (binding == null) return;
         loading = true;
         String cursor = history.nextCursor;
         if (binding.clipStage.getVisibility() != View.VISIBLE) clearClip(R.string.short_video_loading);
@@ -957,6 +962,7 @@ public final class ShortVideoFragment extends Fragment {
 
     private void requestFailed(Throwable error, Runnable retry, boolean paging) {
         loading = false;
+        if (!isAdded() || binding == null) return;
         if (error instanceof FeedApiException failure) {
             if (failure.getStatus() == 401) {
                 requireSignIn();
@@ -988,6 +994,7 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void showAction(int label, Runnable action) {
+        if (binding == null) return;
         binding.clipReload.setText(label);
         binding.clipReload.setVisibility(View.VISIBLE);
         binding.clipReload.setOnClickListener(ignored -> action.run());

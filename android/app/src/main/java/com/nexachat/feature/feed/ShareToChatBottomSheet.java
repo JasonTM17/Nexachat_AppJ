@@ -48,6 +48,7 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
     private String shareText = "";
     @Nullable private Listener listener;
     private ForwardTargetAdapter adapter;
+    private boolean targetChosen;
 
     @NonNull
     public static ShareToChatBottomSheet newInstance(
@@ -133,6 +134,10 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
         super.onViewCreated(view, savedInstanceState);
         applySheetInsets(view);
         adapter = new ForwardTargetAdapter(conversationId -> {
+            if (targetChosen) {
+                return;
+            }
+            targetChosen = true;
             dismiss();
             if (listener != null) {
                 listener.onConversationChosen(conversationId, shareText);
@@ -148,6 +153,10 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
 
         binding.shareChatCopyLink.setVisibility(shareText.isBlank() ? View.GONE : View.VISIBLE);
         binding.shareChatCopyLink.setOnClickListener(ignored -> {
+            if (targetChosen) {
+                return;
+            }
+            targetChosen = true;
             dismiss();
             if (listener != null) {
                 listener.onCopyShareText(shareText);
@@ -206,6 +215,10 @@ public final class ShareToChatBottomSheet extends NexaBottomSheetFragment {
 
     @Override
     public void onDestroyView() {
+        if (binding != null) {
+            binding.shareChatList.setAdapter(null);
+        }
+        adapter = null;
         binding = null;
         super.onDestroyView();
     }

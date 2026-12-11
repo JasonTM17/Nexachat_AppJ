@@ -87,6 +87,7 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
+        applySheetInsets(view);
         viewModel = new ViewModelProvider(this).get(AskViewModel.class);
         consentSession = consentRepository.currentSession();
         configureInput();

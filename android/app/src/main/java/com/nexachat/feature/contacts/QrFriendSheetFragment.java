@@ -229,6 +229,7 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
     @Override
     public void onDestroyView() {
         stopCamera();
+        mainHandler.removeCallbacksAndMessages(null);
         disposables.clear();
         binding = null;
         super.onDestroyView();
@@ -380,6 +381,9 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
     }
 
     private void handleDecodedPayload(@NonNull String rawPayload) {
+        if (!isAdded() || binding == null) {
+            return;
+        }
         String targetId = QrFriendCodec.extractUserId(rawPayload);
         if (targetId == null) {
             showStatus(getString(R.string.qr_invalid_code), true, false);

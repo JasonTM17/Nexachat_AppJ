@@ -1066,6 +1066,7 @@
     <string name="activity_title">Activity</string>
     <string name="activity_cd_bell">Activity notifications</string>
     <string name="activity_empty">No recent social activity yet</string>
+    <string name="activity_error">Could not load activity. Check your connection and try again.</string>
     <string name="activity_mark_all_read">Mark all read</string>
     <string name="activity_post_reaction">%1$s reacted %2$s to your post</string>
     <string name="activity_post_reaction_default">%1$s reacted to your post</string>

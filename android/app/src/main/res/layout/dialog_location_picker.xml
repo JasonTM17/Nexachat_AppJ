@@ -96,8 +96,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
-        android:gravity="center_vertical"
-        android:orientation="horizontal"
+        android:orientation="vertical"
         android:paddingHorizontal="@dimen/space_sm"
         android:paddingBottom="@dimen/space_sm">
 
@@ -106,29 +105,32 @@
             style="@style/Widget.NexaChat.Button.Text"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
+            android:layout_gravity="start"
             android:minHeight="@dimen/min_touch_target"
             android:text="@string/picker_use_current" />
 
-        <View
-            android:layout_width="0dp"
-            android:layout_height="1dp"
-            android:layout_weight="1" />
-
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/pickerCancel"
-            style="@style/Widget.NexaChat.Button.Text"
-            android:layout_width="wrap_content"
+        <LinearLayout
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:minHeight="@dimen/min_touch_target"
-            android:text="@string/action_cancel" />
+            android:gravity="end|center_vertical"
+            android:orientation="horizontal">
 
-        <com.google.android.material.button.MaterialButton
-            android:id="@+id/pickerShare"
-            style="@style/Widget.NexaChat.Button"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_sm"
-            android:minHeight="@dimen/min_touch_target"
-            android:text="@string/picker_share" />
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/pickerCancel"
+                style="@style/Widget.NexaChat.Button.Text"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:minHeight="@dimen/min_touch_target"
+                android:text="@string/action_cancel" />
+
+            <com.google.android.material.button.MaterialButton
+                android:id="@+id/pickerShare"
+                style="@style/Widget.NexaChat.Button"
+                android:layout_width="wrap_content"
+                android:layout_height="wrap_content"
+                android:layout_marginStart="@dimen/space_sm"
+                android:minHeight="@dimen/min_touch_target"
+                android:text="@string/picker_share" />
+        </LinearLayout>
     </LinearLayout>
 </LinearLayout>

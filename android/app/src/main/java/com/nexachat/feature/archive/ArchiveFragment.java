@@ -48,6 +48,8 @@ public final class ArchiveFragment extends Fragment {
     @Inject AttachmentRepository attachmentRepository;
 
     private final CompositeDisposable disposables = new CompositeDisposable();
+    private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
+            new com.nexachat.core.common.ViewDialogTracker();
     @Nullable private FragmentArchiveBinding binding;
     @Nullable private ArchiveViewModel viewModel;
     @Nullable private ArchiveUiState state;
@@ -187,14 +189,14 @@ public final class ArchiveFragment extends Fragment {
                 checked = index + 1;
             }
         }
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.archive_filter_sender)
                 .setSingleChoiceItems(labels, checked, (dialog, which) -> {
                     currentViewModel.selectSender(which == 0 ? null : senders.get(which - 1).getId());
                     dialog.dismiss();
                 })
                 .setNegativeButton(R.string.action_cancel, null)
-                .show();
+                .show());
     }
 
     private void showDateFilter() {
@@ -541,6 +543,7 @@ public final class ArchiveFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        dialogTracker.dismissAll();
         disposables.clear();
         if (binding != null) {
             binding.archiveList.setAdapter(null);

@@ -33,6 +33,7 @@ import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.common.Result;
+import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.core.ui.components.A11yContainerRules;
 import com.nexachat.data.ContactsRepository;
@@ -75,6 +76,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     @Nullable private FeedVideoController videoController;
     private boolean loadMoreErrorShown;
     private final CompositeDisposable chatOpens = new CompositeDisposable();
+    private final ViewDialogTracker dialogTracker = new ViewDialogTracker();
     private final Handler searchHandler = new Handler(Looper.getMainLooper());
     @Nullable private Runnable pendingSearch;
     private boolean syncingSearchInput;
@@ -515,7 +517,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     }
 
     private void confirmDeletePost(@NonNull FeedRepository.Post post) {
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.feed_delete_post_title)
                 .setMessage(R.string.feed_delete_body)
                 .setNegativeButton(R.string.feed_cancel, null)
@@ -526,7 +528,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                             }
                             viewModel.deletePost(post.id());
                         })
-                .show();
+                .show());
     }
 
     @Override
@@ -717,6 +719,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     @Override
     public void onDestroyView() {
         cancelPendingSearch();
+        dialogTracker.dismissAll();
         chatOpens.clear();
         openingChat = false;
         if (videoController != null) {

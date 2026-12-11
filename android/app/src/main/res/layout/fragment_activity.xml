@@ -64,6 +64,12 @@
                 android:layout_gravity="top|center_horizontal"
                 android:paddingTop="@dimen/space_lg"
                 android:visibility="gone" />
+
+            <com.nexachat.core.ui.components.ErrorStateView
+                android:id="@+id/activityError"
+                android:layout_width="match_parent"
+                android:layout_height="match_parent"
+                android:visibility="gone" />
         </FrameLayout>
     </androidx.swiperefreshlayout.widget.SwipeRefreshLayout>
 </LinearLayout>

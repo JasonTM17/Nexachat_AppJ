@@ -39,6 +39,8 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
     private static final String TIME_PICKER_TAG = "reminder_time";
 
     private SheetReminderEditorBinding binding;
+    private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
+            new com.nexachat.core.common.ViewDialogTracker();
     private ReminderViewModel viewModel;
     @Nullable private String reminderId;
     private Instant selected;
@@ -111,6 +113,7 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
 
     @Override
     public void onDestroyView() {
+        dialogTracker.dismissAll();
         binding = null;
         super.onDestroyView();
     }
@@ -263,7 +266,7 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
                 getString(R.string.reminder_repeat_weekly),
                 getString(R.string.reminder_repeat_monthly)
         };
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.reminder_editor_repeat)
                 .setSingleChoiceItems(labels, repeat.ordinal(), (dialog, which) -> {
                     repeat = ReminderRepeat.values()[which];
@@ -271,7 +274,7 @@ public final class ReminderEditorSheet extends NexaBottomSheetFragment {
                     dialog.dismiss();
                 })
                 .setNegativeButton(R.string.action_cancel, null)
-                .show();
+                .show());
     }
 
     private void submit() {

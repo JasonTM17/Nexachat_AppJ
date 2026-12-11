@@ -46,13 +46,17 @@ public final class ActivityFragment extends Fragment {
         binding.activityList.setAdapter(adapter);
         binding.activityRefresh.setOnRefreshListener(() -> loadFirstPage(true));
         binding.activityMarkAllRead.setOnClickListener(ignored -> markAllRead());
+        binding.activityError.setMessage(getString(R.string.activity_error));
+        binding.activityError.setOnRetry(() -> loadFirstPage(false));
         loadFirstPage(false);
     }
 
     private void loadFirstPage(boolean refresh) {
         if (loading || binding == null) return;
         loading = true;
+        binding.activityError.setVisibility(View.GONE);
         if (!refresh && items.isEmpty()) {
+            binding.activityEmpty.setVisibility(View.GONE);
             binding.activityLoading.setVisibility(View.VISIBLE);
         }
         disposables.add(ApiResult.safeApiCall(activityApi.list(30, null))
@@ -73,17 +77,31 @@ public final class ActivityFragment extends Fragment {
                         if (adapter != null) {
                             adapter.submitList(new ArrayList<>(items));
                         }
+                        binding.activityError.setVisibility(View.GONE);
                         binding.activityEmpty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
                         binding.activityMarkAllRead.setVisibility(
                                 ok.getBody().unreadCount > 0 ? View.VISIBLE : View.GONE);
+                    } else {
+                        showLoadError();
                     }
                 }, err -> {
                     loading = false;
                     if (binding == null) return;
                     binding.activityLoading.setVisibility(View.GONE);
                     binding.activityRefresh.setRefreshing(false);
-                    binding.activityEmpty.setVisibility(items.isEmpty() ? View.VISIBLE : View.GONE);
+                    showLoadError();
                 }));
+    }
+
+    private void showLoadError() {
+        if (binding == null) return;
+        if (items.isEmpty()) {
+            binding.activityEmpty.setVisibility(View.GONE);
+            binding.activityError.setVisibility(View.VISIBLE);
+        } else {
+            binding.activityError.setVisibility(View.GONE);
+            binding.activityEmpty.setVisibility(View.GONE);
+        }
     }
 
     private void markAllRead() {

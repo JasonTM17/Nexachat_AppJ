@@ -59,6 +59,8 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     private boolean commentsErrorShown;
     private boolean placeNewPostAtTop = true;
     private final CompositeDisposable chatOpens = new CompositeDisposable();
+    private final com.nexachat.core.common.ViewDialogTracker dialogTracker =
+            new com.nexachat.core.common.ViewDialogTracker();
     private boolean openingChat;
 
     @Inject ContactsRepository contactsRepository;
@@ -428,23 +430,23 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     }
 
     private void confirmDeletePost() {
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.feed_delete_post_title)
                 .setMessage(R.string.feed_delete_body)
                 .setNegativeButton(R.string.feed_cancel, null)
                 .setPositiveButton(R.string.feed_delete_confirm,
                         (dialog, which) -> viewModel.deletePost())
-                .show();
+                .show());
     }
 
     private void confirmDeleteComment(@NonNull FeedRepository.Comment comment) {
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.feed_delete_comment_title)
                 .setMessage(R.string.feed_delete_body)
                 .setNegativeButton(R.string.feed_cancel, null)
                 .setPositiveButton(R.string.feed_delete_confirm,
                         (dialog, which) -> viewModel.deleteComment(comment.id()))
-                .show();
+                .show());
     }
 
     @Override
@@ -497,6 +499,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
 
     @Override
     public void onDestroyView() {
+        dialogTracker.dismissAll();
         chatOpens.clear();
         openingChat = false;
         if (videoController != null) {

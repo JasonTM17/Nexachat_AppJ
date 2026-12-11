@@ -359,8 +359,11 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
     }
 
     private void sharePicked() {
+        if (binding == null) {
+            return;
+        }
         IGeoPoint center = centerPoint();
-        if (center == null || binding == null) {
+        if (center == null) {
             binding.pickerAddress.setText(R.string.picker_center_hint);
             return;
         }
