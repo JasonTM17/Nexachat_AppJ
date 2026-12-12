@@ -60,8 +60,9 @@ public interface ScheduledMessageRepository extends JpaRepository<ScheduledMessa
 
     /**
      * Row lock used by the dispatcher's send+mark step. The lock is taken only
-     * after the sender's user key-share, keeping the user -> conversation ->
-     * message parent order.
+     * after the sender's user key-share AND the conversation row FOR UPDATE,
+     * keeping the canonical user -> conversation -> scheduled_messages ->
+     * message order.
      */
     @Lock(LockModeType.PESSIMISTIC_WRITE)
     @Query("SELECT s FROM ScheduledMessage s WHERE s.id = :id")

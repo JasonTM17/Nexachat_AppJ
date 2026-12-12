@@ -162,6 +162,48 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
     }
 
     @Test
+    void aRejoinedMemberCannotEditOrDeleteAMessageFromTheirAbsence() {
+        Scenario s = rejoined();
+        // The fence answers MESSAGE_NOT_FOUND (not NOT_MESSAGE_AUTHOR): the
+        // re-admitted member must not be able to probe or mutate pre-join
+        // content at all.
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> messages.edit(s.reader(), s.conversation(),
+                        s.hidden().id(),
+                        new com.nexachat.message.dto.EditMessageRequest("edited gap message")))
+                .isInstanceOfSatisfying(com.nexachat.common.error.ApiException.class, e ->
+                        assertThat(e.getCode()).isEqualTo(com.nexachat.common.error.ApiErrorCode.MESSAGE_NOT_FOUND));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> messages.delete(
+                        s.reader(), s.conversation(), s.hidden().id()))
+                .isInstanceOfSatisfying(com.nexachat.common.error.ApiException.class, e ->
+                        assertThat(e.getCode()).isEqualTo(com.nexachat.common.error.ApiErrorCode.MESSAGE_NOT_FOUND));
+        // The message is untouched.
+        assertThat(messages.getHistory(s.owner(), s.conversation(), null, null, 50).items())
+                .extracting(MessageResponse::id).contains(s.hidden().id());
+    }
+
+    @Test
+    void aGroupAdminAdmittedOnlyAfterTheMessageCannotDeleteIt() {
+        Scenario s = rejoined();
+        var lateAdmin = user("LateAdmin");
+        groups.addMembers(s.owner(), s.conversation(),
+                new AddMemberRequest(List.of(lateAdmin.getId())));
+        // Admin role granted strictly after the hidden message's created_at.
+        jdbc.update("UPDATE conversation_members SET role='ADMIN', joined_at=?"
+                        + " WHERE conversation_id=? AND user_id=?",
+                Timestamp.from(Instant.now().plusSeconds(5)), s.conversation(), lateAdmin.getId());
+
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> messages.delete(
+                        lateAdmin.getId(), s.conversation(), s.hidden().id()))
+                .isInstanceOfSatisfying(com.nexachat.common.error.ApiException.class, e ->
+                        assertThat(e.getCode()).isEqualTo(com.nexachat.common.error.ApiErrorCode.MESSAGE_NOT_FOUND));
+        org.assertj.core.api.Assertions.assertThatThrownBy(() -> messages.edit(
+                        lateAdmin.getId(), s.conversation(), s.hidden().id(),
+                        new com.nexachat.message.dto.EditMessageRequest("admin edit")))
+                .isInstanceOfSatisfying(com.nexachat.common.error.ApiException.class, e ->
+                        assertThat(e.getCode()).isEqualTo(com.nexachat.common.error.ApiErrorCode.MESSAGE_NOT_FOUND));
+    }
+
+    @Test
     void aRejoinedMemberCannotReplyToAMessageFromTheirAbsence() {
         Scenario s = rejoined();
         org.assertj.core.api.Assertions.assertThatThrownBy(() -> messages.send(s.reader(), s.conversation(),

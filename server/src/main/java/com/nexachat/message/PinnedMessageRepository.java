@@ -46,6 +46,35 @@ public interface PinnedMessageRepository extends JpaRepository<PinnedMessage, Pi
     /** Pin count for the ≤ 3 ceiling — read under the conversation row lock. */
     long countByConversation_Id(UUID conversationId);
 
+    /**
+     * Pins the {@code viewerId} can actually see: every pin whose message is
+     * not peer-suppressed, plus suppressed messages the viewer authored. This
+     * is the count the ≤ 3 ceiling is enforced against for a normal pin, so a
+     * silently blocked peer's suppressed pins never consume the victim's budget.
+     */
+    @Query(value = """
+            SELECT COUNT(*) FROM pinned_messages p
+            JOIN messages m ON m.id = p.message_id
+            WHERE p.conversation_id = :conversationId
+              AND (m.peer_suppressed = false OR m.sender_id = :viewerId)
+            """, nativeQuery = true)
+    long countVisibleByConversation(@Param("conversationId") UUID conversationId,
+                                     @Param("viewerId") UUID viewerId);
+
+    /**
+     * Pins on peer-suppressed messages in the conversation. Enforced against
+     * the same ≤ 3 ceiling when the pinner is the suppressed sender, so the
+     * sender cannot either stockpile hidden pins (silent-block opacity is
+     * preserved — the victim never sees them — but the budget stays bounded).
+     */
+    @Query(value = """
+            SELECT COUNT(*) FROM pinned_messages p
+            JOIN messages m ON m.id = p.message_id
+            WHERE p.conversation_id = :conversationId
+              AND m.peer_suppressed = true
+            """, nativeQuery = true)
+    long countSuppressedByConversation(@Param("conversationId") UUID conversationId);
+
     @Modifying
     @Query(value = """
             DELETE FROM pinned_messages p

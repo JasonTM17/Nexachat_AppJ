@@ -119,4 +119,21 @@ public interface UserBlockRepository extends JpaRepository<UserBlock, UserBlockI
                                                @Param("cursorCreatedAt") Instant cursorCreatedAt,
                                                @Param("cursorBlockedId") UUID cursorBlockedId,
                                                Pageable pageable);
+
+    /**
+     * Bounded keyset page over every stored block edge, ordered by
+     * {@code (blocker_id, blocked_id)} so the Firebase {@code blocked} mirror
+     * can be backfilled deterministically: each row projects to
+     * {@code blocked/{blockerId}/{blockedId} = true}.
+     */
+    @Query("""
+            SELECT new com.nexachat.user.UserBlockChangedEvent(b.blocker.id, b.blocked.id, true)
+            FROM UserBlock b
+            WHERE (:afterBlocker IS NULL OR b.blocker.id > :afterBlocker
+                   OR (b.blocker.id = :afterBlocker AND b.blocked.id > :afterBlocked))
+            ORDER BY b.blocker.id, b.blocked.id
+            """)
+    List<UserBlockChangedEvent> findBlockEdgesAfter(@Param("afterBlocker") UUID afterBlocker,
+                                                    @Param("afterBlocked") UUID afterBlocked,
+                                                    Pageable pageable);
 }

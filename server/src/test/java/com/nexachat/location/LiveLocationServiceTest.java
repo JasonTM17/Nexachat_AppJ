@@ -272,6 +272,105 @@ class LiveLocationServiceTest {
     }
 
     @Test
+    void updateOnALostCasWithTheSessionGoneFailsValidationAndNeverBroadcastsActive() {
+        CasLosingRegistry rigged = new CasLosingRegistry(true);
+        LiveLocationService casService = new LiveLocationService(rigged, conversations, members, blocks,
+                users, messaging, rateLimit,
+                new LiveLocationProperties(true, 3000, 3, 10), clock);
+        var started = casService.start(userId, convId, 900, 1, 1);
+        clock.advance(Duration.ofSeconds(4));
+
+        assertThatThrownBy(() -> casService.update(userId, convId, started.sessionId(), 2, 2))
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+
+        // Only the start frame went out — the lost CAS must not broadcast "ACTIVE".
+        verify(messaging, times(1)).convertAndSend(anyString(), any(Object.class));
+    }
+
+    @Test
+    void updateOnALostCasWithTheSessionReplacedFailsRateLimited() {
+        CasLosingRegistry rigged = new CasLosingRegistry(false);
+        LiveLocationService casService = new LiveLocationService(rigged, conversations, members, blocks,
+                users, messaging, rateLimit,
+                new LiveLocationProperties(true, 3000, 3, 10), clock);
+        var started = casService.start(userId, convId, 900, 1, 1);
+        clock.advance(Duration.ofSeconds(4));
+
+        assertThatThrownBy(() -> casService.update(userId, convId, started.sessionId(), 2, 2))
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.RATE_LIMITED);
+
+        verify(messaging, times(1)).convertAndSend(anyString(), any(Object.class));
+    }
+
+    @Test
+    void membershipRemovalStopsTheRemovedMembersSessionAndBroadcastsStopped() {
+        var started = service.start(userId, convId, 900, 1, 1);
+
+        service.onMembershipChanged(
+                new com.nexachat.conversation.ConversationMembershipChangedEvent(convId, List.of(userId)));
+
+        assertThat(registry.get(started.sessionId())).isNull();
+        org.mockito.ArgumentCaptor<Object> frames = org.mockito.ArgumentCaptor.forClass(Object.class);
+        verify(messaging, times(2)).convertAndSend(anyString(), frames.capture());
+        Object last = frames.getAllValues().get(1);
+        assertThat(last).isInstanceOf(com.nexachat.ws.EventEnvelope.class);
+        var envelope = (com.nexachat.ws.EventEnvelope) last;
+        assertThat(envelope.payload()).isInstanceOf(LiveLocationPayload.class);
+        assertThat(((LiveLocationPayload) envelope.payload()).status()).isEqualTo("STOPPED");
+    }
+
+    @Test
+    void membershipRemovalOfAnotherUserKeepsMySession() {
+        var started = service.start(userId, convId, 900, 1, 1);
+
+        service.onMembershipChanged(
+                new com.nexachat.conversation.ConversationMembershipChangedEvent(convId, List.of(peer)));
+
+        assertThat(registry.get(started.sessionId())).isNotNull();
+    }
+
+    @Test
+    void conversationDeletionStopsEverySessionInIt() {
+        var started = service.start(userId, convId, 900, 1, 1);
+
+        service.onConversationDeleted(convId);
+
+        assertThat(registry.get(started.sessionId())).isNull();
+        verify(messaging, times(2)).convertAndSend(anyString(), any(Object.class));
+    }
+
+    /** Registry whose CAS always loses, optionally simulating the session vanishing. */
+    private static final class CasLosingRegistry extends LiveLocationRegistry {
+        private final boolean vanish;
+        private LiveSession current;
+
+        private CasLosingRegistry(boolean vanish) {
+            this.vanish = vanish;
+        }
+
+        @Override
+        public LiveSession get(UUID id) {
+            return current;
+        }
+
+        @Override
+        public boolean putFor(LiveSession next, LiveSession expected) {
+            if (vanish) {
+                current = null;
+            }
+            return false;
+        }
+
+        @Override
+        public synchronized boolean reserveIfAllowed(LiveSession session, int maxPerUser) {
+            this.current = session;
+            return super.reserveIfAllowed(session, maxPerUser);
+        }
+    }
+
+    @Test
     void nullSessionIdIsRejectedWithValidationFailedNeverNpe() {
         assertThatThrownBy(() -> service.update(userId, convId, null, 21.0, 105.8))
                 .isInstanceOf(ApiException.class)

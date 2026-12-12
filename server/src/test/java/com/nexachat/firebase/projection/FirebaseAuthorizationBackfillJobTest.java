@@ -3,6 +3,8 @@ package com.nexachat.firebase.projection;
 import com.nexachat.conversation.Conversation;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.firebase.client.FirebaseRtdbClient;
+import com.nexachat.user.UserBlockChangedEvent;
+import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
@@ -108,6 +110,32 @@ class FirebaseAuthorizationBackfillJobTest {
 
         verify(rtdb, org.mockito.Mockito.times(2)).isAdministrativelyDisabled();
         verify(rtdb, never()).applyAuthorizationProjection(Map.of("control/enabled", true));
+    }
+
+    @Test
+    void backfillReconcilesEveryBlockEdgeIntoTheBlockedMirror() {
+        UserRepository users = mock(UserRepository.class);
+        ConversationRepository conversations = mock(ConversationRepository.class);
+        UserBlockRepository blocks = mock(UserBlockRepository.class);
+        FirebaseAuthorizationProjectionService projections = mock(FirebaseAuthorizationProjectionService.class);
+        FirebaseRtdbClient rtdb = mock(FirebaseRtdbClient.class);
+        when(rtdb.presencePrivacyMigrationComplete()).thenReturn(true);
+        when(users.findIdsAfter(null, PageRequest.of(0, FirebaseAuthorizationBackfillJob.PAGE_SIZE)))
+                .thenReturn(List.of());
+        when(conversations.findIdsAfterByType(null, Conversation.Type.DIRECT,
+                PageRequest.of(0, FirebaseAuthorizationBackfillJob.PAGE_SIZE))).thenReturn(List.of());
+        UUID blocker = UUID.fromString("11111111-1111-4111-8111-111111111111");
+        UUID blocked = UUID.fromString("22222222-2222-4222-8222-222222222222");
+        when(blocks.findBlockEdgesAfter(null, null, PageRequest.of(0, FirebaseAuthorizationBackfillJob.PAGE_SIZE)))
+                .thenReturn(List.of(new UserBlockChangedEvent(blocker, blocked, true)));
+        when(blocks.findBlockEdgesAfter(blocker, blocked, PageRequest.of(0, FirebaseAuthorizationBackfillJob.PAGE_SIZE)))
+                .thenReturn(List.of());
+
+        new FirebaseAuthorizationBackfillJob(users, conversations, blocks, projections, rtdb,
+                new FirebaseProjectionMetrics(new SimpleMeterRegistry())).backfill();
+
+        verify(projections).syncBlockEdge(blocker, blocked);
+        verify(rtdb).applyAuthorizationProjection(Map.of("control/enabled", true));
     }
 
     @Test

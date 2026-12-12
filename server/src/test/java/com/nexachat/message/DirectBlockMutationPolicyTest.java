@@ -38,6 +38,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyCollection;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -277,6 +278,7 @@ class DirectBlockMutationPolicyTest {
         when(conversationRepo.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conv));
         when(messageRepo.findByIdForUpdate(messageId)).thenReturn(Optional.of(ownNormalMessage));
         when(memberRepo.findOtherMemberIds(conversationId, callerId)).thenReturn(List.of(peerId));
+        when(memberRepo.existsAdmittedAt(eq(conversationId), eq(callerId), any())).thenReturn(true);
 
         when(blockRepo.existsByBlocker_IdAndBlocked_Id(callerId, peerId)).thenReturn(true);
         ApiException blocked = catchThrowableOfType(ApiException.class,

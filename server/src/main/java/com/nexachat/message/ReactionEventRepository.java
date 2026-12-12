@@ -64,7 +64,13 @@ public interface ReactionEventRepository extends JpaRepository<ReactionEvent, Lo
                                             @Param("cursor") Long cursor,
                                             @Param("limit") int limit);
 
-    /** Apply current membership to both event and target before the cursor lookahead/limit. */
+    /**
+     * Apply current membership to both event and target before the cursor
+     * lookahead/limit. A peer-suppressed message is invisible to everyone but
+     * its sender, so its reaction events must not leak to the blocked peer
+     * through the sync feed either: the viewer sees events on suppressed
+     * rows only when the viewer is the sender.
+     */
     @Query(value = """
             SELECT event.id, event.message_id AS "messageId"
             FROM reaction_events event
@@ -73,6 +79,7 @@ public interface ReactionEventRepository extends JpaRepository<ReactionEvent, Lo
             JOIN messages message ON message.id=event.message_id
             WHERE event.conversation_id=:conversationId
               AND event.created_at >= member.joined_at AND message.created_at >= member.joined_at
+              AND (message.peer_suppressed = false OR message.sender_id = :userId)
               AND (CAST(:cursor AS bigint) IS NOT NULL OR event.created_at > :since)
               AND event.id > COALESCE(CAST(:cursor AS bigint),0)
             ORDER BY event.id ASC

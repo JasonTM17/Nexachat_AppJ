@@ -105,10 +105,25 @@ class FirebaseBridgeLockOrderTest {
         when(conversations.findByIdForUpdate(conversationId)).thenReturn(Optional.of(conversation));
         when(conversations.findById(conversationId)).thenReturn(Optional.of(conversation));
         when(members.findMemberUserIds(conversationId))
-                .thenReturn(Arrays.stream(userIds).toList());
+                .thenReturn(Arrays.stream(userIds).sorted().toList());
+        when(users.findActiveUsersByIdsForUpdate(org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn(userIds.length == 2
+                        ? List.of(mock(User.class), mock(User.class))
+                        : List.of());
     }
 
     private void stubActiveUser(UUID userId) {
         when(users.findByIdForUpdate(userId)).thenReturn(Optional.of(mock(User.class)));
+    }
+
+    @Test
+    void databaseRowsAreLockedUsersFirstThenTheConversation() {
+        stubDirectConversation(INVERTED_CONVERSATION, INVERTED_FIRST, INVERTED_SECOND);
+
+        service.reconcileConversation(INVERTED_CONVERSATION);
+
+        var order = org.mockito.Mockito.inOrder(users, conversations);
+        order.verify(users).findActiveUsersByIdsForUpdate(List.of(INVERTED_FIRST, INVERTED_SECOND));
+        order.verify(conversations).findByIdForUpdate(INVERTED_CONVERSATION);
     }
 }

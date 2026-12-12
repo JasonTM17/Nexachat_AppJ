@@ -11,10 +11,12 @@ import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.InOrder;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.time.Instant;
 import java.time.temporal.ChronoUnit;
+import java.util.List;
 import java.util.Optional;
 import java.util.UUID;
 
@@ -25,6 +27,7 @@ import static org.mockito.ArgumentMatchers.anyBoolean;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -442,6 +445,52 @@ class ScheduledMessageServiceTest {
                         e -> assertThat(e.getCode()).isEqualTo(ApiErrorCode.NOT_MEMBER));
         verify(scheduledMessageRepository, never())
                 .updateIfEditable(any(), any(), any(), anyLong(), any(), any(), anyBoolean());
+    }
+
+    // ------------------------------------------------------- lock ordering
+
+    @Test
+    void cancelLocksUserThenConversationThenTheScheduledRow() {
+        UUID scheduledId = UUID.randomUUID();
+        when(scheduledMessageRepository.cancelIfCancelable(
+                eq(scheduledId), eq(userId), eq(conversationId), anyLong()))
+                .thenReturn(1);
+        ScheduledMessage stored = row(conversation, userId, scheduledId,
+                Instant.now().plusSeconds(3600));
+        stored.cancel(null, Instant.now());
+        when(scheduledMessageRepository.findById(scheduledId))
+                .thenReturn(Optional.of(stored));
+
+        service.cancel(userId, conversationId, scheduledId);
+
+        InOrder order = inOrder(userRepository, conversationRepository, scheduledMessageRepository);
+        order.verify(userRepository).lockForKeyShareSorted(List.of(userId));
+        order.verify(conversationRepository).findByIdForUpdate(conversationId);
+        order.verify(scheduledMessageRepository).cancelIfCancelable(
+                eq(scheduledId), eq(userId), eq(conversationId), anyLong());
+    }
+
+    @Test
+    void updateLocksUserThenConversationThenTheScheduledRow() {
+        UUID scheduledId = UUID.randomUUID();
+        when(scheduledMessageRepository.updateIfEditable(
+                eq(scheduledId), eq(userId), eq(conversationId), anyLong(),
+                any(), any(), anyBoolean()))
+                .thenReturn(1);
+        ScheduledMessage stored = row(conversation, userId, scheduledId,
+                Instant.now().plusSeconds(3600));
+        when(scheduledMessageRepository.findById(scheduledId))
+                .thenReturn(Optional.of(stored));
+
+        service.update(userId, conversationId, scheduledId,
+                new UpdateScheduledMessageRequest("new body", null));
+
+        InOrder order = inOrder(userRepository, conversationRepository, scheduledMessageRepository);
+        order.verify(userRepository).lockForKeyShareSorted(List.of(userId));
+        order.verify(conversationRepository).findByIdForUpdate(conversationId);
+        order.verify(scheduledMessageRepository).updateIfEditable(
+                eq(scheduledId), eq(userId), eq(conversationId), anyLong(),
+                any(), any(), anyBoolean());
     }
 
     // ---------------------------------------------------------------- helpers

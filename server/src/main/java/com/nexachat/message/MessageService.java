@@ -601,6 +601,7 @@ public class MessageService {
         Message message = messageRepository.findByIdForUpdate(messageId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found"));
         requireMessageConversation(message, conversationId);
+        requireAdmittedAtMessage(conversationId, userId, message);
         requireMessageAuthor(message, userId);
         DirectBlockState blockState = resolveDirectBlockState(conversation, userId);
         if (blockState.callerBlockedPeer()) {
@@ -682,6 +683,7 @@ public class MessageService {
         Message message = messageRepository.findByIdForUpdate(messageId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found"));
         requireMessageConversation(message, conversationId);
+        requireAdmittedAtMessage(conversationId, userId, message);
 
         boolean groupAdmin = conversation.getType() == Conversation.Type.GROUP
                 && memberRepository.findByConversation_IdAndUser_Id(conversationId, userId)
@@ -1545,6 +1547,21 @@ public class MessageService {
 
     private static void requireMessageConversation(Message message, UUID conversationId) {
         if (!conversationId.equals(message.getConversation().getId())) {
+            throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found");
+        }
+    }
+
+    /**
+     * Pre-join history fence for mutations: the actor must have been a member
+     * when the message was created. A re-admitted member — and a group admin
+     * who only became admin after the message was sent — therefore cannot
+     * edit, recall, or probe pre-join content, and the refusal is the same
+     * {@code MESSAGE_NOT_FOUND} a foreign id yields (no existence leak). The
+     * caller already holds the conversation row lock, so the membership row
+     * cannot change between this check and the write.
+     */
+    private void requireAdmittedAtMessage(UUID conversationId, UUID userId, Message message) {
+        if (!memberRepository.existsAdmittedAt(conversationId, userId, message.getCreatedAt())) {
             throw ApiException.of(ApiErrorCode.MESSAGE_NOT_FOUND, "Message not found");
         }
     }

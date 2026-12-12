@@ -186,6 +186,28 @@ public class NotesRepository {
                 .param("viewer", viewer).param("id", id).param("now", now.atOffset(ZoneOffset.UTC)).update();
     }
 
+    /** Result of {@link #deleteReturningImageKey}: whether the row was deleted, and its stored image key (may be null). */
+    public record DeletedNote(boolean deleted, String imageKey) {
+    }
+
+    /**
+     * Deletes one of the viewer's own notes and returns the stored
+     * {@code image_key} in the same statement. Unlike {@link #ownImageKey},
+     * the key is read WITHOUT the {@code hidden_at IS NULL} filter, so deleting
+     * a moderation-hidden note still registers the image for post-commit
+     * deletion instead of leaking the stored file.
+     */
+    public Optional<DeletedNote> deleteReturningImageKey(UUID viewer, UUID id, Instant now) {
+        List<DeletedNote> rows = jdbc().sql("""
+                DELETE FROM account_notes
+                WHERE author_id = :viewer AND id = :id AND expires_at > :now
+                RETURNING image_key
+                """)
+                .param("viewer", viewer).param("id", id).param("now", now.atOffset(ZoneOffset.UTC))
+                .query((rs, row) -> new DeletedNote(true, rs.getString("image_key"))).list();
+        return rows.stream().findFirst();
+    }
+
     public List<CloseFriend> closeFriends(UUID viewer) {
         return jdbc().sql("""
                 SELECT friend.id, friend.display_name, COALESCE(

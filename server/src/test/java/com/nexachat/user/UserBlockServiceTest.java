@@ -7,8 +7,10 @@ import com.nexachat.user.dto.BlockedUserView;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.ArgumentCaptor;
 import org.mockito.Mock;
 import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.Pageable;
 
 import java.time.Instant;
@@ -39,6 +41,8 @@ class UserBlockServiceTest {
     private UserBlockRepository blockRepository;
     @Mock
     private UserRepository userRepository;
+    @Mock
+    private ApplicationEventPublisher eventPublisher;
 
     private UserBlockService blockService;
 
@@ -47,7 +51,7 @@ class UserBlockServiceTest {
 
     @BeforeEach
     void setUp() {
-        blockService = new UserBlockService(blockRepository, userRepository);
+        blockService = new UserBlockService(blockRepository, userRepository, eventPublisher);
     }
 
     private User activeTarget() {
@@ -97,6 +101,22 @@ class UserBlockServiceTest {
     }
 
     @Test
+    void block_newEdge_publishesUserBlockChangedEventForRtdbMirror() {
+        User target = activeTarget();
+        when(userRepository.findById(targetId)).thenReturn(Optional.of(target));
+        when(blockRepository.insertIgnoringConflict(callerId, targetId)).thenReturn(1);
+
+        blockService.block(callerId, targetId);
+
+        ArgumentCaptor<UserBlockChangedEvent> event =
+                ArgumentCaptor.forClass(UserBlockChangedEvent.class);
+        verify(eventPublisher).publishEvent(event.capture());
+        assertThat(event.getValue().blockerId()).isEqualTo(callerId);
+        assertThat(event.getValue().blockedId()).isEqualTo(targetId);
+        assertThat(event.getValue().blocked()).isTrue();
+    }
+
+    @Test
     void block_repeat_isIdempotent() {
         User target = activeTarget();
         when(userRepository.findById(targetId)).thenReturn(Optional.of(target));
@@ -105,6 +125,8 @@ class UserBlockServiceTest {
         // No exception: the storage-level dedupe makes a re-block a no-op.
         blockService.block(callerId, targetId);
         verify(blockRepository).insertIgnoringConflict(callerId, targetId);
+        // A repeat block changes nothing, so no projection event fires.
+        verify(eventPublisher, never()).publishEvent(any());
     }
 
     // ---------------------------------------------------------------- unblock
@@ -114,6 +136,21 @@ class UserBlockServiceTest {
         when(blockRepository.deleteOne(callerId, targetId)).thenReturn(0);
         blockService.unblock(callerId, targetId);   // no edge — still 204
         verify(blockRepository).deleteOne(callerId, targetId);
+        verify(eventPublisher, never()).publishEvent(any());
+    }
+
+    @Test
+    void unblock_removedEdge_publishesUnblockEventForRtdbMirror() {
+        when(blockRepository.deleteOne(callerId, targetId)).thenReturn(1);
+
+        blockService.unblock(callerId, targetId);
+
+        ArgumentCaptor<UserBlockChangedEvent> event =
+                ArgumentCaptor.forClass(UserBlockChangedEvent.class);
+        verify(eventPublisher).publishEvent(event.capture());
+        assertThat(event.getValue().blockerId()).isEqualTo(callerId);
+        assertThat(event.getValue().blockedId()).isEqualTo(targetId);
+        assertThat(event.getValue().blocked()).isFalse();
     }
 
     // ------------------------------------------------------------- listBlocked

@@ -8,6 +8,7 @@ import com.nexachat.ws.StompFrameAuthContext;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.context.ApplicationEventPublisher;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
 import org.springframework.transaction.annotation.Transactional;
@@ -48,12 +49,16 @@ public class UserBlockService {
 
     private final UserBlockRepository blockRepository;
     private final UserRepository userRepository;
+    private final ApplicationEventPublisher eventPublisher;
     private StompFrameAuthContext stompFrameAuthContext;
 
+    @Autowired
     public UserBlockService(UserBlockRepository blockRepository,
-                            UserRepository userRepository) {
+                            UserRepository userRepository,
+                            ApplicationEventPublisher eventPublisher) {
         this.blockRepository = blockRepository;
         this.userRepository = userRepository;
+        this.eventPublisher = eventPublisher;
     }
 
     @Autowired(required = false)
@@ -85,6 +90,9 @@ public class UserBlockService {
         int inserted = blockRepository.insertIgnoringConflict(userId, targetId);
         if (inserted == 1) {
             evictStompSnapshotsAfterCommit();
+            // The RTDB blocked mirror is projected AFTER_COMMIT from this event;
+            // a repeat block is a no-op and publishes nothing.
+            eventPublisher.publishEvent(new UserBlockChangedEvent(userId, targetId, true));
             log.info("User {} blocked {}", userId, targetId);
         }
     }
@@ -95,6 +103,7 @@ public class UserBlockService {
         int removed = blockRepository.deleteOne(userId, targetId);
         if (removed == 1) {
             evictStompSnapshotsAfterCommit();
+            eventPublisher.publishEvent(new UserBlockChangedEvent(userId, targetId, false));
             log.info("User {} unblocked {}", userId, targetId);
         }
     }
