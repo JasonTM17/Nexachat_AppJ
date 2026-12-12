@@ -35,6 +35,7 @@ import java.time.Duration;
 import java.time.Instant;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.UUID;
 
 /**
@@ -203,92 +204,107 @@ public class AuthService {
     }
 
     private <T> T executeInTx(java.util.function.Supplier<T> work) {
+        return executeInTx(work, false);
+    }
+
+    private <T> T executeInTx(java.util.function.Supplier<T> work, boolean readOnly) {
         PlatformTransactionManager txManager = transactionManagerProvider == null
                 ? null : transactionManagerProvider.getObject();
         if (txManager == null) {
             return work.get();
         }
-        return new TransactionTemplate(txManager).execute(status -> work.get());
+        TransactionTemplate template = new TransactionTemplate(txManager);
+        template.setReadOnly(readOnly);
+        return template.execute(status -> work.get());
     }
 
-    @Transactional
+    private record LoginCandidate(UUID userId, String passwordHash, String accountBudgetKey) {
+    }
+
     public AuthResponse login(LoginRequest request, String deviceLabel) {
         if (!PasswordPolicy.fitsBcrypt(request.password())) {
             passwordEncoder.matches("nexachat-timing-equalization", dummyHash);
             throw invalidCredentials();
         }
         final String identifier = request.loginIdentifier();
-        User foundUser;
-        String claimedEmail = null;
-        String claimedPhone = null;
+        final String claimedEmail;
+        final String claimedPhone;
         if (identifier.indexOf('@') >= 0) {
-            String email;
             try {
-                email = EmailOtpService.normalizeEmail(identifier);
+                claimedEmail = EmailOtpService.normalizeEmail(identifier);
             } catch (ApiException e) {
                 passwordEncoder.matches(request.password(), dummyHash);
                 throw invalidCredentials();
             }
-            enforceCredentialRateLimit("login", "email|" + email);
-            claimedEmail = email;
-            // Only a verified email identifies an account, so an unverified claim cannot squat a login.
-            foundUser = userRepository.findActiveByVerifiedEmail(email).orElse(null);
+            claimedPhone = null;
+            enforceCredentialRateLimit("login", "email|" + claimedEmail);
         } else {
-            String phone;
+            claimedEmail = null;
             try {
-                phone = phoneService.toE164(identifier);
+                claimedPhone = phoneService.toE164(identifier);
             } catch (IllegalArgumentException e) {
                 passwordEncoder.matches(request.password(), dummyHash);
                 throw invalidCredentials();
             }
-            enforcePhoneRateLimit("login", phone);
-            claimedPhone = phone;
-            foundUser = userRepository.findByPhoneAndDeletedAtIsNull(phone).orElse(null);
+            enforcePhoneRateLimit("login", claimedPhone);
         }
-        if (foundUser == null) {
+
+        // Phase 1: short read-only lookup to capture candidate id, hash, and budget key.
+        LoginCandidate candidate = executeInTx(() -> {
+            User foundUser = claimedEmail != null
+                    ? userRepository.findActiveByVerifiedEmail(claimedEmail).orElse(null)
+                    : userRepository.findByPhoneAndDeletedAtIsNull(claimedPhone).orElse(null);
+            if (foundUser == null) {
+                return null;
+            }
+            return new LoginCandidate(
+                    foundUser.getId(), foundUser.getPasswordHash(), accountBudgetKey(foundUser));
+        }, true);
+
+        if (candidate == null) {
             // Pay one bcrypt compare anyway so unknown vs known users take the same time.
             passwordEncoder.matches(request.password(), dummyHash);
             throw invalidCredentials();
         }
-        User user = userRepository.findByIdForUpdate(foundUser.getId()).orElse(null);
-        if (user == null) {
-            passwordEncoder.matches(request.password(), dummyHash);
-            throw invalidCredentials();
+
+        // One shared failure budget per ACCOUNT, charged before BCrypt so locked
+        // accounts pay no hash cost and DB connections are not held during BCrypt.
+        if (candidate.accountBudgetKey() != null) {
+            signInFailureBudget.chargeAttempt(candidate.accountBudgetKey());
         }
-        // The unlocked read above may already have placed a pre-lock snapshot in this persistence context.
-        entityManager.refresh(user, LockModeType.PESSIMISTIC_WRITE);
-        // One shared failure budget per ACCOUNT (the locked row's canonical phone,
-        // or its verified email when no phone exists), charged after the row is
-        // locked and before the bcrypt compare: email- and phone-path attempts
-        // against the same account drain one bucket even when the source address
-        // rotates, and a locked account pays no hash cost. A null key (row lost
-        // both identifiers) skips the charge — such a row cannot sign in anyway.
-        String accountBudgetKey = accountBudgetKey(user);
-        if (accountBudgetKey != null) {
-            signInFailureBudget.chargeAttempt(accountBudgetKey);
-        }
-        // The identifier that located this account must still belong to it once the row is locked: an email
-        // removed or replaced (or an account deleted) between the lookup and the lock must not authorize a login.
-        boolean stillOwned = user.getDeletedAt() == null
-                && (claimedEmail == null
-                        || (claimedEmail.equals(user.getEmail()) && user.getEmailVerifiedAt() != null))
-                && (claimedPhone == null || claimedPhone.equals(user.getPhone()));
-        String hash = user.getPasswordHash();
+
+        String hash = candidate.passwordHash();
         boolean hasPassword = hash != null && !hash.isBlank();
-        // Always pay exactly one bcrypt compare, so a passwordless account is not faster than a wrong password.
+        // Always pay exactly one bcrypt compare outside any DB transaction.
         boolean passwordMatches = passwordEncoder.matches(request.password(), hasPassword ? hash : dummyHash);
-        if (!stillOwned || !hasPassword || !passwordMatches) {
+        if (!hasPassword || !passwordMatches) {
             throw invalidCredentials();
         }
-        if (user.isSuspended()) {
-            throw ApiException.of(ApiErrorCode.ACCOUNT_SUSPENDED, "Account is suspended");
-        }
-        // A sign-in that reached this point succeeded, so the account's budget
-        // starts the next window clean.
-        if (accountBudgetKey != null) {
-            signInFailureBudget.onSuccessfulSignIn(accountBudgetKey);
-        }
-        return issueSession(user, deviceLabel);
+
+        // Phase 2: lock row, refresh, re-verify identifier ownership & hash unchanged, issue session.
+        return executeInTx(() -> {
+            User user = userRepository.findByIdForUpdate(candidate.userId()).orElse(null);
+            if (user == null) {
+                throw invalidCredentials();
+            }
+            if (entityManager != null) {
+                entityManager.refresh(user, LockModeType.PESSIMISTIC_WRITE);
+            }
+            boolean stillOwned = user.getDeletedAt() == null
+                    && (claimedEmail == null
+                            || (claimedEmail.equals(user.getEmail()) && user.getEmailVerifiedAt() != null))
+                    && (claimedPhone == null || claimedPhone.equals(user.getPhone()));
+            if (!stillOwned || !Objects.equals(hash, user.getPasswordHash())) {
+                throw invalidCredentials();
+            }
+            if (user.isSuspended()) {
+                throw ApiException.of(ApiErrorCode.ACCOUNT_SUSPENDED, "Account is suspended");
+            }
+            if (candidate.accountBudgetKey() != null) {
+                signInFailureBudget.onSuccessfulSignIn(candidate.accountBudgetKey());
+            }
+            return issueSession(user, deviceLabel);
+        });
     }
 
     /**
@@ -389,38 +405,56 @@ public class AuthService {
         }
     }
 
-    @Transactional
     public void changePassword(UUID userId, ChangePasswordRequest request) {
-        revocationFence.holdWriteUntilTransactionCompletion(userId);
-        User user = userRepository.findByIdForUpdate(userId)
-                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-        if (user.getDeletedAt() != null) {
-            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
-        }
+        // Phase 1: short read-only lookup for current hash outside any write lock or revocation fence.
+        String existingHash = executeInTx(() -> {
+            User user = userRepository.findById(userId)
+                    .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+            if (user.getDeletedAt() != null) {
+                throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+            }
+            String hash = user.getPasswordHash();
+            if (hash == null || hash.isBlank()) {
+                throw ApiException.of(ApiErrorCode.NO_PASSWORD_SET, "This account does not have a password");
+            }
+            return hash;
+        }, true);
 
-        String existingHash = user.getPasswordHash();
-        if (existingHash == null || existingHash.isBlank()) {
-            throw ApiException.of(ApiErrorCode.NO_PASSWORD_SET, "This account does not have a password");
-        }
+        // Phase 2: BCrypt verify + new hash OUTSIDE DB transactions and revocationFence.
         if (!passwordEncoder.matches(request.oldPassword(), existingHash)) {
             throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
         }
         PasswordPolicy.requireRegisterable(request.newPassword());
-        user.changePasswordHash(passwordEncoder.encode(request.newPassword()));
-        userRepository.save(user);
+        String newHash = passwordEncoder.encode(request.newPassword());
 
-        // A password change must kill every access token issued so far; the
-        // client of the current session rotates with its kept refresh token.
-        accessTokenRevocationService.revoke(userId);
+        // Phase 3: acquire revocationFence + row lock in a short transaction, verify hash unchanged, commit.
+        executeInTx(() -> {
+            revocationFence.holdWriteUntilTransactionCompletion(userId);
+            User user = userRepository.findByIdForUpdate(userId)
+                    .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+            if (user.getDeletedAt() != null) {
+                throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+            }
+            if (!existingHash.equals(user.getPasswordHash())) {
+                throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+            }
+            user.changePasswordHash(newHash);
+            userRepository.save(user);
 
-        // "Revoke all other refresh tokens": keep the supplied session token alive
-        // if the client passed one, otherwise revoke every session (FR-A6).
-        if (request.refreshToken() != null && !request.refreshToken().isBlank()) {
-            tokenService.revokeAllForUserExcept(userId, request.refreshToken());
-        } else {
-            tokenService.revokeAllForUser(userId);
-        }
-        log.info("Password changed");
+            // A password change must kill every access token issued so far; the
+            // client of the current session rotates with its kept refresh token.
+            accessTokenRevocationService.revoke(userId);
+
+            // "Revoke all other refresh tokens": keep the supplied session token alive
+            // if the client passed one, otherwise revoke every session (FR-A6).
+            if (request.refreshToken() != null && !request.refreshToken().isBlank()) {
+                tokenService.revokeAllForUserExcept(userId, request.refreshToken());
+            } else {
+                tokenService.revokeAllForUser(userId);
+            }
+            log.info("Password changed");
+            return null;
+        });
     }
 
     @Transactional

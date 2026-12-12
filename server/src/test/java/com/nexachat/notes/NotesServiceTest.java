@@ -149,4 +149,47 @@ class NotesServiceTest {
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.NOTE_UNAVAILABLE);
     }
+
+    @Test
+    void attachImageAndOpenImageDoNotExecuteStorageIoInsideCallerTransaction() throws Exception {
+        StorageService storage = mock(StorageService.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<StorageService> storageProvider = mock(ObjectProvider.class);
+        when(storageProvider.getIfAvailable()).thenReturn(storage);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<com.nexachat.activity.ActivityService> activityProvider = mock(ObjectProvider.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<org.springframework.transaction.PlatformTransactionManager> txProvider =
+                mock(ObjectProvider.class);
+        var txManager = new org.springframework.jdbc.datasource.DataSourceTransactionManager(
+                mock(javax.sql.DataSource.class, org.mockito.Mockito.RETURNS_DEEP_STUBS));
+        when(txProvider.getIfAvailable()).thenReturn(txManager);
+
+        NotesService svc = new NotesService(repository, conversations, messages, true,
+                activityProvider, storageProvider, txProvider, null);
+        NotesModels.Note activeNote = new NotesModels.Note(
+                UUID.randomUUID(), viewerId, "Minh", null, "Hello",
+                java.time.Instant.now().plusSeconds(3600), NotesModels.Audience.FRIENDS,
+                1, false, false, null, null);
+        when(repository.own(eq(viewerId), any())).thenReturn(Optional.of(activeNote));
+        when(repository.lockActiveUsers(viewerId, viewerId)).thenReturn(1);
+        when(repository.ownImageKey(eq(viewerId), any())).thenReturn(Optional.empty());
+        when(repository.updateImageKey(eq(viewerId), eq("notes/img.png"), any())).thenReturn(1);
+        when(storage.store(eq("notes"), any(), eq("image/png"), any())).thenAnswer(inv -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return new StorageService.StoredFile("notes/img.png", 16L, "image/png");
+        });
+        when(repository.visibleImageKey(eq(viewerId), eq(activeNote.id()), any()))
+                .thenReturn(Optional.of("notes/img.png"));
+        when(storage.open("notes/img.png")).thenAnswer(inv -> {
+            assertThat(TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return mock(StorageService.StreamHandle.class);
+        });
+
+        byte[] png = new byte[] { (byte) 0x89, 'P', 'N', 'G', 13, 10, 26, 10, 0, 0, 0, 13, 'I', 'H', 'D', 'R' };
+        svc.attachImage(viewerId, new org.springframework.mock.web.MockMultipartFile("file", "note.png", "image/png", png));
+        try (var content = svc.openImage(viewerId, activeNote.id())) {
+            assertThat(content.mimeType()).isEqualTo("image/png");
+        }
+    }
 }

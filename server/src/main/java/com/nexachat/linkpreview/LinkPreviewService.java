@@ -66,10 +66,8 @@ public class LinkPreviewService {
     private static final long CACHE_TTL_MS = Duration.ofMinutes(15).toMillis();
     private static final int MAX_CACHE_ENTRIES = 256;
 
-    private static final Pattern META_TAG = Pattern.compile(
-            "<meta\\s+((?:[^\"'>]|\"[^\"]*\"|'[^']*')+?)/?>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
+    private static final int MAX_META_TAG_CHARS = 8 * 1024;
     private static final Pattern ATTR_PAIR = Pattern.compile("([a-zA-Z_:.-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))");
-    private static final Pattern TITLE_TAG = Pattern.compile("<title[^>]*>(.*?)</title>", Pattern.CASE_INSENSITIVE | Pattern.DOTALL);
     private static final Pattern CHARSET_PATTERN = Pattern.compile("charset\\s*=\\s*([a-zA-Z0-9._-]+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern IPV4_LITERAL = Pattern.compile("^\\d{1,3}(?:\\.\\d{1,3}){3}$");
     private static final Pattern IPV6_LITERAL = Pattern.compile("^\\[?[0-9a-fA-F:]+(?:%[a-zA-Z0-9._-]+)?\\]?$");
@@ -176,8 +174,8 @@ public class LinkPreviewService {
         Socket tcp = new Socket();
         Socket transport = tcp;
         try {
-            tcp.connect(new InetSocketAddress(pinnedIp, port), CONNECT_TIMEOUT_MS);
-            tcp.setSoTimeout(READ_TIMEOUT_MS);
+            tcp.connect(new InetSocketAddress(pinnedIp, port), remainingTimeoutMs(deadlineNanos, CONNECT_TIMEOUT_MS));
+            applyDeadline(tcp, deadlineNanos);
             if ("https".equals(scheme)) {
                 SSLSocketFactory factory = (SSLSocketFactory) SSLSocketFactory.getDefault();
                 SSLSocket ssl = (SSLSocket) factory.createSocket(tcp, host, port, true);
@@ -189,8 +187,11 @@ public class LinkPreviewService {
                 }
                 params.setApplicationProtocols(new String[] {"http/1.1"});
                 ssl.setSSLParameters(params);
-                ssl.setSoTimeout(READ_TIMEOUT_MS);
+                applyDeadline(ssl, deadlineNanos);
                 ssl.startHandshake();
+                if (deadlineNanos - System.nanoTime() <= 0) {
+                    throw new SocketTimeoutException("Total link-preview fetch deadline exceeded");
+                }
             }
 
             String path = target.getRawPath();
@@ -298,13 +299,17 @@ public class LinkPreviewService {
      * throws {@link SocketTimeoutException} once the budget is spent and
      * otherwise shrinks the socket timeout to the remaining time.
      */
-    private static void applyDeadline(Socket transport, long deadlineNanos) throws IOException {
+    private static int remainingTimeoutMs(long deadlineNanos, int maxMs) throws SocketTimeoutException {
         long remainingNanos = deadlineNanos - System.nanoTime();
         if (remainingNanos <= 0) {
             throw new SocketTimeoutException("Total link-preview fetch deadline exceeded");
         }
         long remainingMs = Math.max(1L, remainingNanos / 1_000_000L);
-        transport.setSoTimeout((int) Math.min(READ_TIMEOUT_MS, remainingMs));
+        return (int) Math.min(maxMs, remainingMs);
+    }
+
+    private static void applyDeadline(Socket transport, long deadlineNanos) throws IOException {
+        transport.setSoTimeout(remainingTimeoutMs(deadlineNanos, READ_TIMEOUT_MS));
     }
 
     private static String readHeaderLine(BufferedInputStream in, ByteArrayOutputStream budget, int maxBudget,
@@ -378,6 +383,9 @@ public class LinkPreviewService {
                     out.write(buf, 0, Math.min(read, spaceLeft));
                 }
                 remainingInChunk -= read;
+                if (out.size() >= MAX_HTML_BYTES) {
+                    break;
+                }
             }
             if (out.size() >= MAX_HTML_BYTES) {
                 break;
@@ -548,48 +556,122 @@ public class LinkPreviewService {
         String ogImage = null;
         String ogSite = null;
         String metaDesc = null;
-        Matcher metaMatcher = META_TAG.matcher(html);
-        while (metaMatcher.find()) {
-            String attrsText = metaMatcher.group(1);
-            String key = null;
-            String content = null;
-            Matcher attrMatcher = ATTR_PAIR.matcher(attrsText);
-            while (attrMatcher.find()) {
-                String attrName = attrMatcher.group(1).toLowerCase(Locale.ROOT);
-                String attrVal = attrMatcher.group(2) != null ? attrMatcher.group(2)
-                        : (attrMatcher.group(3) != null ? attrMatcher.group(3) : attrMatcher.group(4));
-                if ("property".equals(attrName) || "name".equals(attrName)) {
-                    key = attrVal == null ? null : attrVal.toLowerCase(Locale.ROOT).trim();
-                } else if ("content".equals(attrName)) {
-                    content = attrVal;
+        if (html != null && !html.isEmpty()) {
+            String lower = html.toLowerCase(Locale.ROOT);
+            int len = html.length();
+            int pos = 0;
+            while (pos < len) {
+                int idx = lower.indexOf("<meta", pos);
+                if (idx < 0) {
+                    break;
                 }
+                int afterName = idx + 5;
+                if (afterName >= len || !isAsciiWhitespace(lower.charAt(afterName))) {
+                    pos = afterName;
+                    continue;
+                }
+                int attrStart = afterName + 1;
+                while (attrStart < len && isAsciiWhitespace(html.charAt(attrStart))) {
+                    attrStart++;
+                }
+                int cursor = attrStart;
+                char quote = 0;
+                int limit = Math.min(len, attrStart + MAX_META_TAG_CHARS);
+                boolean closed = false;
+                boolean hitLt = false;
+                while (cursor < limit) {
+                    char ch = html.charAt(cursor);
+                    if (quote != 0) {
+                        if (ch == quote) {
+                            quote = 0;
+                        }
+                    } else if (ch == '"' || ch == '\'') {
+                        quote = ch;
+                    } else if (ch == '<') {
+                        hitLt = true;
+                        break;
+                    } else if (ch == '>') {
+                        closed = true;
+                        break;
+                    }
+                    cursor++;
+                }
+                if (hitLt) {
+                    pos = cursor;
+                    continue;
+                }
+                if (!closed) {
+                    pos = Math.max(cursor, afterName);
+                    continue;
+                }
+                int attrEnd = cursor;
+                if (attrEnd > attrStart && html.charAt(attrEnd - 1) == '/') {
+                    attrEnd--;
+                }
+                if (attrEnd > attrStart) {
+                    String attrsText = html.substring(attrStart, attrEnd);
+                    String key = null;
+                    String content = null;
+                    Matcher attrMatcher = ATTR_PAIR.matcher(attrsText);
+                    while (attrMatcher.find()) {
+                        String attrName = attrMatcher.group(1).toLowerCase(Locale.ROOT);
+                        String attrVal = attrMatcher.group(2) != null ? attrMatcher.group(2)
+                                : (attrMatcher.group(3) != null ? attrMatcher.group(3) : attrMatcher.group(4));
+                        if ("property".equals(attrName) || "name".equals(attrName)) {
+                            key = attrVal == null ? null : attrVal.toLowerCase(Locale.ROOT).trim();
+                        } else if ("content".equals(attrName)) {
+                            content = attrVal;
+                        }
+                    }
+                    if (key != null && content != null && !content.isBlank()) {
+                        switch (key) {
+                            case "og:title", "twitter:title" -> {
+                                if (ogTitle == null) ogTitle = cleanText(content, 240);
+                            }
+                            case "og:description", "twitter:description" -> {
+                                if (ogDesc == null) ogDesc = cleanText(content, 400);
+                            }
+                            case "description" -> {
+                                if (metaDesc == null) metaDesc = cleanText(content, 400);
+                            }
+                            case "og:image", "twitter:image" -> {
+                                if (ogImage == null) ogImage = resolveSafeImage(baseUri, content);
+                            }
+                            case "og:site_name" -> {
+                                if (ogSite == null) ogSite = cleanText(content, 120);
+                            }
+                            default -> { }
+                        }
+                    }
+                }
+                pos = cursor + 1;
             }
-            if (key == null || content == null || content.isBlank()) {
-                continue;
-            }
-            switch (key) {
-                case "og:title", "twitter:title" -> {
-                    if (ogTitle == null) ogTitle = cleanText(content, 240);
+            if (ogTitle == null) {
+                int searchFrom = 0;
+                while (searchFrom < len) {
+                    int titleStart = lower.indexOf("<title", searchFrom);
+                    if (titleStart < 0) {
+                        break;
+                    }
+                    int afterTag = titleStart + 6;
+                    if (afterTag >= len) {
+                        break;
+                    }
+                    char next = lower.charAt(afterTag);
+                    if (next != '>' && !isAsciiWhitespace(next)) {
+                        searchFrom = afterTag;
+                        continue;
+                    }
+                    int openEnd = html.indexOf('>', afterTag);
+                    if (openEnd < 0) {
+                        break;
+                    }
+                    int closeStart = lower.indexOf("</title>", openEnd + 1);
+                    if (closeStart > openEnd) {
+                        ogTitle = cleanText(html.substring(openEnd + 1, closeStart), 240);
+                    }
+                    break;
                 }
-                case "og:description", "twitter:description" -> {
-                    if (ogDesc == null) ogDesc = cleanText(content, 400);
-                }
-                case "description" -> {
-                    if (metaDesc == null) metaDesc = cleanText(content, 400);
-                }
-                case "og:image", "twitter:image" -> {
-                    if (ogImage == null) ogImage = resolveSafeImage(baseUri, content);
-                }
-                case "og:site_name" -> {
-                    if (ogSite == null) ogSite = cleanText(content, 120);
-                }
-                default -> { }
-            }
-        }
-        if (ogTitle == null) {
-            Matcher titleMatcher = TITLE_TAG.matcher(html);
-            if (titleMatcher.find()) {
-                ogTitle = cleanText(titleMatcher.group(1), 240);
             }
         }
         String host = baseUri.getHost();
@@ -599,6 +681,10 @@ public class LinkPreviewService {
                 ogDesc != null ? ogDesc : metaDesc,
                 ogSite != null ? ogSite : host,
                 ogImage);
+    }
+
+    private static boolean isAsciiWhitespace(char ch) {
+        return ch == ' ' || ch == '\t' || ch == '\r' || ch == '\n' || ch == '\f';
     }
 
     private static String resolveSafeImage(URI baseUri, String candidate) {

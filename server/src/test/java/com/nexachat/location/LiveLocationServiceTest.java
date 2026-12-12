@@ -341,6 +341,20 @@ class LiveLocationServiceTest {
         verify(messaging, times(2)).convertAndSend(anyString(), any(Object.class));
     }
 
+    @Test
+    void accountDeletionStopsEveryActiveSessionForThatUser() {
+        UUID otherConvId = UUID.randomUUID();
+        var s1 = service.start(userId, convId, 900, 1, 1);
+        var s2 = service.start(userId, otherConvId, 900, 2, 2);
+
+        service.onAccountDeleted(new com.nexachat.user.UserAccountDeletedEvent(
+                userId, List.of(), List.of(), List.of(), List.of()));
+
+        assertThat(registry.get(s1.sessionId())).isNull();
+        assertThat(registry.get(s2.sessionId())).isNull();
+        verify(messaging, times(4)).convertAndSend(anyString(), any(Object.class));
+    }
+
     /** Registry whose CAS always loses, optionally simulating the session vanishing. */
     private static final class CasLosingRegistry extends LiveLocationRegistry {
         private final boolean vanish;

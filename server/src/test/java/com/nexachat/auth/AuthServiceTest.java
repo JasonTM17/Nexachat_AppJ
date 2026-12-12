@@ -41,6 +41,7 @@ import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
@@ -298,7 +299,6 @@ class AuthServiceTest {
         User user = userWithId("+84912345678", "stored-hash", "Minh");
         when(phoneService.toE164(anyString())).thenReturn("+84912345678");
         when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
-        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("nope", "stored-hash")).thenReturn(false);
 
         ApiException ex = catchThrowableOfType(ApiException.class, 
@@ -395,7 +395,6 @@ class AuthServiceTest {
         User user = userWithId("+84912345678", "stored-hash", "Minh");
         when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
         when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
-        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("nope", "stored-hash")).thenReturn(false);
 
         catchThrowableOfType(ApiException.class,
@@ -411,7 +410,6 @@ class AuthServiceTest {
         User user = userWithId("+84912345678", "stored-hash", "Minh");
         ownVerifiedEmail(user, "minh@example.com");
         when(userRepository.findActiveByVerifiedEmail("minh@example.com")).thenReturn(Optional.of(user));
-        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("nope", "stored-hash")).thenReturn(false);
 
         catchThrowableOfType(ApiException.class,
@@ -426,7 +424,6 @@ class AuthServiceTest {
                 java.time.Instant.parse("2026-11-17T00:00:00Z"));
         ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
         when(userRepository.findActiveByVerifiedEmail("minh@example.com")).thenReturn(Optional.of(user));
-        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("nope", "stored-hash")).thenReturn(false);
 
         catchThrowableOfType(ApiException.class,
@@ -454,7 +451,6 @@ class AuthServiceTest {
         User user = userWithId("+84912345678", "stored-hash", "Minh");
         when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
         when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
-        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("nope", "stored-hash")).thenReturn(false);
 
         catchThrowableOfType(ApiException.class,
@@ -545,7 +541,6 @@ class AuthServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(user, "passwordHash", null);
         ownVerifiedEmail(user, "minh@example.com");
         when(userRepository.findActiveByVerifiedEmail("minh@example.com")).thenReturn(Optional.of(user));
-        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
         when(passwordEncoder.matches(anyString(), anyString())).thenReturn(true);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
@@ -614,7 +609,7 @@ class AuthServiceTest {
     @Test
     void changePassword_wrongOld_throwsWrongPasswordAndKeepsSessions() {
         User user = userWithId("+84912345678", "stored-hash", "Minh");
-        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("bad-old", "stored-hash")).thenReturn(false);
 
         ApiException ex = catchThrowableOfType(ApiException.class, 
@@ -624,11 +619,13 @@ class AuthServiceTest {
         assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.UNAUTHORIZED.value());
         assertThat(user.getPasswordHash()).isEqualTo("stored-hash");
         verify(tokenService, never()).revokeAllForUser(any());
+        verify(revocationFence, never()).holdWriteUntilTransactionCompletion(any());
     }
 
     @Test
     void changePassword_success_rehashesAndRevokesAllSessions() {
         User user = userWithId("+84912345678", "stored-hash", "Minh");
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
         when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("old-pass", "stored-hash")).thenReturn(true);
 
@@ -643,6 +640,7 @@ class AuthServiceTest {
     @Test
     void changePassword_withKeepToken_revokesOnlyOtherSessions() {
         User user = userWithId("+84912345678", "stored-hash", "Minh");
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
         when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
         when(passwordEncoder.matches("old-pass", "stored-hash")).thenReturn(true);
 
@@ -657,7 +655,7 @@ class AuthServiceTest {
     void changePassword_withoutStoredHash_returnsNoPasswordSet() {
         User user = userWithId("+84912345678", null, "Google Only");
         org.springframework.test.util.ReflectionTestUtils.setField(user, "passwordHash", null);
-        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> authService.changePassword(user.getId(), new ChangePasswordRequest("old", "newpass123", null)));
@@ -672,19 +670,19 @@ class AuthServiceTest {
         org.springframework.test.util.ReflectionTestUtils.setField(user, "passwordHash", null);
         when(phoneService.toE164("+84912345678")).thenReturn("+84912345678");
         when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
-        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> authService.login(new LoginRequest("+84912345678", "anypass9"), null));
 
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.INVALID_CREDENTIALS);
         verify(passwordEncoder, org.mockito.Mockito.times(1)).matches("anypass9", "hashed:nexachat-timing-equalization");
+        verify(userRepository, never()).findByIdForUpdate(any());
     }
 
     @Test
     void changePassword_unknownUser_throwsUserNotFound404() {
         UUID ghost = UUID.randomUUID();
-        when(userRepository.findByIdForUpdate(ghost)).thenReturn(Optional.empty());
+        when(userRepository.findById(ghost)).thenReturn(Optional.empty());
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> authService.changePassword(ghost, new ChangePasswordRequest("old", "newpass123", null)));
@@ -693,6 +691,26 @@ class AuthServiceTest {
         assertThat(ex.getHttpStatus()).isEqualTo(HttpStatus.NOT_FOUND.value());
         verify(passwordEncoder, never()).matches(anyString(), anyString());
         verify(tokenService, never()).revokeAllForUser(any());
+    }
+
+    @Test
+    void loginAndChangePassword_runBcryptOutsideDatabaseTransactions() {
+        User user = userWithId("+84912345678", "stored-hash", "Minh");
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.findByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(Optional.of(user));
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+        when(passwordEncoder.matches(anyString(), eq("stored-hash"))).thenAnswer(inv -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return "secret123".equals(inv.getArgument(0));
+        });
+        when(passwordEncoder.encode("newpass123")).thenAnswer(inv -> {
+            assertThat(org.springframework.transaction.support.TransactionSynchronizationManager.isActualTransactionActive()).isFalse();
+            return "hashed:newpass123";
+        });
+
+        authService.login(new LoginRequest("0912345678", "secret123"), "JUnit");
+        authService.changePassword(user.getId(), new ChangePasswordRequest("secret123", "newpass123", null));
     }
 
     // --------------------------------------------------------------- logout

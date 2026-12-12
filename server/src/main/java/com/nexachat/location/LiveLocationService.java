@@ -7,6 +7,7 @@ import com.nexachat.conversation.ConversationMembershipChangedEvent;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.user.UserAccountDeletedEvent;
 import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import com.nexachat.ws.EventEnvelope;
@@ -214,6 +215,17 @@ public class LiveLocationService {
      */
     public void onConversationDeleted(UUID conversationId) {
         for (LiveLocationRegistry.LiveSession session : registry.removeByConversation(conversationId)) {
+            broadcast(session, "STOPPED");
+        }
+    }
+
+    /**
+     * Account-deleted cleanup hook: ends every live session shared by the
+     * deleted account and broadcasts {@code STOPPED} to subscribers.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onAccountDeleted(UserAccountDeletedEvent event) {
+        for (LiveLocationRegistry.LiveSession session : registry.removeByUser(event.userId())) {
             broadcast(session, "STOPPED");
         }
     }

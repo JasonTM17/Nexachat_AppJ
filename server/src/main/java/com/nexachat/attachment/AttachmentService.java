@@ -354,26 +354,34 @@ public class AttachmentService {
                     "Only image attachments may carry a blurHash");
         }
         Integer duration = claims.durationMs() != null ? claims.durationMs() : verified.videoDurationMs();
-        return StorageTransactionCleanup.bind(storageService, claims.storageKey(), bindTransaction(), () -> {
-            Optional<AttachmentResponse> replay = findExistingByStorageKey(ownerId, claims.storageKey());
-            if (replay.isPresent()) {
-                deletePendingPresign(uploadId);
-                return replay.get();
-            }
-            User owner = requireActiveOwnerWithinQuotaForUpdate(ownerId, uploadId);
-            MessageAttachment attachment = MessageAttachment.upload(
-                    owner,
-                    claims.storageKey(),
-                    sanitizeOriginalName(claims.originalName()),
-                    verified.sniffedMimeType(),
-                    verified.sizeBytes(),
-                    claims.width(),
-                    claims.height(),
-                    duration,
-                    claims.blurHash());
-            attachmentRepository.save(attachment);
-            return toResponse(attachment);
-        });
+        return StorageTransactionCleanup.bindIfUnreferenced(
+                storageService,
+                claims.storageKey(),
+                bindTransaction(),
+                () -> isAttachmentKeyReferenced(claims.storageKey()),
+                () -> {
+                    User owner = requireActiveOwnerForUpdate(ownerId);
+                    Optional<AttachmentResponse> replay = findExistingInCurrentTx(ownerId, claims.storageKey());
+                    if (replay.isPresent()) {
+                        if (pendingPresignStore != null && uploadId != null) {
+                            pendingPresignStore.deleteByUploadId(uploadId);
+                        }
+                        return replay.get();
+                    }
+                    enforceUnboundQuotaForUpdate(ownerId, uploadId);
+                    MessageAttachment attachment = MessageAttachment.upload(
+                            owner,
+                            claims.storageKey(),
+                            sanitizeOriginalName(claims.originalName()),
+                            verified.sniffedMimeType(),
+                            verified.sizeBytes(),
+                            claims.width(),
+                            claims.height(),
+                            duration,
+                            claims.blurHash());
+                    attachmentRepository.save(attachment);
+                    return toResponse(attachment);
+                });
     }
 
     /**
@@ -470,19 +478,19 @@ public class AttachmentService {
         return attachments + pending;
     }
 
-    private User requireActiveOwnerWithinQuotaForUpdate(UUID ownerId) {
-        return requireActiveOwnerWithinQuotaForUpdate(ownerId, null);
-    }
-
-    private User requireActiveOwnerWithinQuotaForUpdate(UUID ownerId, UUID finalizingUploadId) {
+    private User requireActiveOwnerForUpdate(UUID ownerId) {
         User owner = userRepository.findByIdForUpdate(ownerId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (owner.getDeletedAt() != null) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
+        return owner;
+    }
+
+    private void enforceUnboundQuotaForUpdate(UUID ownerId, UUID finalizingUploadId) {
         // The finalizing upload's own reservation is excluded from the count
         // (it is about to become an attachment row) and deleted in this same
-        // transaction, inside StorageTransactionCleanup.bind.
+        // transaction, inside StorageTransactionCleanup.bindIfUnreferenced.
         if (unboundUsage(ownerId, finalizingUploadId) >= maxUnboundPerUser) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                     "Too many pending uploads; send or delete existing attachments first");
@@ -490,18 +498,34 @@ public class AttachmentService {
         if (pendingPresignStore != null && finalizingUploadId != null) {
             pendingPresignStore.deleteByUploadId(finalizingUploadId);
         }
+    }
+
+    private User requireActiveOwnerWithinQuotaForUpdate(UUID ownerId) {
+        User owner = requireActiveOwnerForUpdate(ownerId);
+        enforceUnboundQuotaForUpdate(ownerId, null);
         return owner;
+    }
+
+    private boolean isAttachmentKeyReferenced(String storageKey) {
+        TransactionTemplate readTx = bindTransaction();
+        readTx.setReadOnly(true);
+        return Boolean.TRUE.equals(readTx.execute(
+                status -> attachmentRepository.findByStorageKey(storageKey).isPresent()));
+    }
+
+    private Optional<AttachmentResponse> findExistingInCurrentTx(UUID ownerId, String storageKey) {
+        return attachmentRepository.findByStorageKey(storageKey).map(existing -> {
+            if (!ownerId.equals(existing.getOwner().getId())) {
+                throw ApiException.of(ApiErrorCode.FORBIDDEN, "Attachment is owned by another user");
+            }
+            return toResponse(existing);
+        });
     }
 
     private Optional<AttachmentResponse> findExistingByStorageKey(UUID ownerId, String storageKey) {
         TransactionTemplate readTx = bindTransaction();
         readTx.setReadOnly(true);
-        return readTx.execute(status -> attachmentRepository.findByStorageKey(storageKey).map(existing -> {
-            if (!ownerId.equals(existing.getOwner().getId())) {
-                throw ApiException.of(ApiErrorCode.FORBIDDEN, "Attachment is owned by another user");
-            }
-            return toResponse(existing);
-        }));
+        return readTx.execute(status -> findExistingInCurrentTx(ownerId, storageKey));
     }
 
     /**

@@ -86,6 +86,23 @@ public class LiveLocationRegistry {
         return removed;
     }
 
+    /**
+     * Removes every session shared by the given user (account deletion cleanup).
+     *
+     * @return the removed sessions, so callers can broadcast their terminal frame
+     */
+    public synchronized List<LiveSession> removeByUser(UUID userId) {
+        List<LiveSession> removed = new ArrayList<>();
+        sessions.values().removeIf(session -> {
+            if (session.sharerId().equals(userId)) {
+                removed.add(session);
+                return true;
+            }
+            return false;
+        });
+        return removed;
+    }
+
     /** Exactly-once remove: true only when the entry still matches {@code expected}. */
     public boolean removeIfSame(LiveSession expected) {
         return sessions.remove(expected.id(), expected);

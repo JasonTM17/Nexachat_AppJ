@@ -282,10 +282,19 @@ class AccountDeletionJdbcSupport {
         jdbcTemplate.update(
                 "DELETE FROM activity_notifications WHERE recipient_id = ? OR actor_id = ?", userId, userId);
         jdbcTemplate.update("DELETE FROM user_notices WHERE user_id = ?", userId);
-        List<String> pendingPresignedKeys = jdbcTemplate.queryForList(
-                "SELECT storage_key FROM pending_presigned_uploads WHERE owner_id = ? AND storage_key IS NOT NULL AND btrim(storage_key) <> '' FOR UPDATE",
-                String.class, userId);
-        jdbcTemplate.update("DELETE FROM pending_presigned_uploads WHERE owner_id = ?", userId);
+        List<String> pendingPresignedKeys = jdbcTemplate.queryForList("""
+                WITH candidates AS (
+                    SELECT upload_id
+                    FROM pending_presigned_uploads
+                    WHERE owner_id = ?
+                    ORDER BY upload_id
+                    FOR UPDATE SKIP LOCKED
+                )
+                DELETE FROM pending_presigned_uploads p
+                USING candidates c
+                WHERE p.upload_id = c.upload_id
+                RETURNING p.storage_key
+                """, String.class, userId);
         jdbcTemplate.update("DELETE FROM message_stars WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM request_idempotency WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM user_streaks WHERE user_id = ?", userId);
@@ -294,7 +303,11 @@ class AccountDeletionJdbcSupport {
             keysToDelete.addAll(noteImageKeys);
         }
         if (pendingPresignedKeys != null) {
-            keysToDelete.addAll(pendingPresignedKeys);
+            for (String key : pendingPresignedKeys) {
+                if (key != null && !key.isBlank()) {
+                    keysToDelete.add(key);
+                }
+            }
         }
         return keysToDelete;
     }

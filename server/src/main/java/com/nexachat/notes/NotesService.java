@@ -3,6 +3,8 @@ package com.nexachat.notes;
 import com.nexachat.activity.ActivityModels;
 import com.nexachat.activity.ActivityService;
 import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.StorageTransactionCleanup;
+import com.nexachat.attachment.UploadAdmission;
 import com.nexachat.common.MagicBytes;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -15,14 +17,18 @@ import com.nexachat.notes.NotesModels.Note;
 import com.nexachat.notes.NotesModels.Reply;
 import com.nexachat.notes.NotesModels.ReplyRequest;
 import com.nexachat.notes.NotesModels.SaveRequest;
+import org.slf4j.Logger;
+import org.slf4j.LoggerFactory;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
 import org.springframework.transaction.annotation.Propagation;
 import org.springframework.transaction.support.TransactionSynchronization;
 import org.springframework.transaction.support.TransactionSynchronizationManager;
+import org.springframework.transaction.support.TransactionTemplate;
 import org.springframework.web.multipart.MultipartFile;
 
 import java.io.ByteArrayOutputStream;
@@ -37,6 +43,7 @@ import java.util.regex.Pattern;
 
 @Service
 public class NotesService {
+    private static final Logger log = LoggerFactory.getLogger(NotesService.class);
     private static final Duration LIFETIME = Duration.ofHours(24);
     private static final int MAX_GRAPHEMES = 80;
     private static final int MAX_NOTE_IMAGE_BYTES = 5 * 1024 * 1024;
@@ -47,11 +54,22 @@ public class NotesService {
     private final MessageService messages;
     private final ObjectProvider<ActivityService> activityService;
     private final ObjectProvider<StorageService> storageService;
+    private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
+    private final ObjectProvider<UploadAdmission> uploadAdmissionProvider;
     private final boolean enabled;
 
     public NotesService(NotesRepository repository, ConversationService conversations,
                         MessageService messages, @Value("${nexachat.notes.enabled:true}") boolean enabled) {
-        this(repository, conversations, messages, enabled, null, null);
+        this(repository, conversations, messages, enabled, null, null, null, null);
+    }
+
+    public NotesService(NotesRepository repository,
+                        ConversationService conversations,
+                        MessageService messages,
+                        @Value("${nexachat.notes.enabled:true}") boolean enabled,
+                        ObjectProvider<ActivityService> activityService,
+                        ObjectProvider<StorageService> storageService) {
+        this(repository, conversations, messages, enabled, activityService, storageService, null, null);
     }
 
     @Autowired
@@ -60,13 +78,17 @@ public class NotesService {
                         MessageService messages,
                         @Value("${nexachat.notes.enabled:true}") boolean enabled,
                         ObjectProvider<ActivityService> activityService,
-                        ObjectProvider<StorageService> storageService) {
+                        ObjectProvider<StorageService> storageService,
+                        ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
+                        ObjectProvider<UploadAdmission> uploadAdmissionProvider) {
         this.repository = repository;
         this.conversations = conversations;
         this.messages = messages;
         this.enabled = enabled;
         this.activityService = activityService;
         this.storageService = storageService;
+        this.transactionManagerProvider = transactionManagerProvider;
+        this.uploadAdmissionProvider = uploadAdmissionProvider;
     }
 
     @Transactional(readOnly = true)
@@ -193,7 +215,6 @@ public class NotesService {
         }
     }
 
-    @Transactional
     public Note attachImage(UUID viewer, MultipartFile file) {
         requireEnabled();
         StorageService storage = requireStorage();
@@ -203,24 +224,61 @@ public class NotesService {
         if (file.getSize() > MAX_NOTE_IMAGE_BYTES) {
             throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
         }
-        byte[] bytes = readNoteImageBytes(file);
-        String mime = MagicBytes.sniff(bytes);
-        if (mime == null || !StorageService.STILL_IMAGE_MIME_TYPES.contains(mime)) {
-            throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+        UploadAdmission admission = uploadAdmissionProvider == null
+                ? null : uploadAdmissionProvider.getIfAvailable();
+        try (UploadAdmission.Permit ignored = admission == null ? null : admission.acquire()) {
+            byte[] bytes = readNoteImageBytes(file);
+            String mime = MagicBytes.sniff(bytes);
+            if (mime == null || !StorageService.STILL_IMAGE_MIME_TYPES.contains(mime)) {
+                throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+            }
+            PlatformTransactionManager txManager = transactionManagerProvider == null
+                    ? null : transactionManagerProvider.getIfAvailable();
+            if (txManager != null) {
+                TransactionTemplate precheckTx = new TransactionTemplate(txManager);
+                precheckTx.setReadOnly(true);
+                precheckTx.executeWithoutResult(status -> {
+                    Note active = repository.own(viewer, Instant.now())
+                            .orElseThrow(NotesService::unavailable);
+                    if (active.moderationHidden()) {
+                        throw unavailable();
+                    }
+                });
+            }
+            StorageService.StoredFile stored = txManager == null
+                    ? storage.store("notes", file.getOriginalFilename(), mime, bytes)
+                    : StorageTransactionCleanup.outsideCallerTransaction(txManager,
+                            () -> storage.store("notes", file.getOriginalFilename(), mime, bytes));
+            if (txManager == null) {
+                try {
+                    return bindNoteImage(viewer, storage, stored.storageKey());
+                } catch (RuntimeException | Error err) {
+                    try {
+                        storage.deleteIfExists(stored.storageKey());
+                    } catch (RuntimeException | Error cleanupErr) {
+                        log.warn("Could not delete stored note image {} after bind failure",
+                                stored.storageKey(), cleanupErr);
+                    }
+                    throw err;
+                }
+            }
+            return StorageTransactionCleanup.bind(storage, stored.storageKey(),
+                    new TransactionTemplate(txManager),
+                    () -> bindNoteImage(viewer, storage, stored.storageKey()));
         }
+    }
+
+    private Note bindNoteImage(UUID viewer, StorageService storage, String storageKey) {
         if (repository.lockActiveUsers(viewer, viewer) != 1) {
             throw unavailable();
         }
         Instant now = Instant.now();
         String previousKey = repository.ownImageKey(viewer, now).orElse(null);
-        StorageService.StoredFile stored = storage.store("notes", file.getOriginalFilename(), mime, bytes);
-        registerRollbackDelete(storage, stored.storageKey());
-        if (repository.updateImageKey(viewer, stored.storageKey(), now) != 1) {
-            storage.deleteIfExists(stored.storageKey());
+        if (repository.updateImageKey(viewer, storageKey, now) != 1) {
             throw unavailable();
         }
-        if (previousKey != null && !previousKey.isBlank() && !previousKey.equals(stored.storageKey())) {
-            registerCommitDelete(storage, previousKey);
+        if (previousKey != null && !previousKey.isBlank() && !previousKey.equals(storageKey)) {
+            StorageTransactionCleanup.deleteAfterCommit(storage, previousKey);
         }
         return repository.own(viewer, now).orElseThrow(NotesService::unavailable);
     }
@@ -243,12 +301,21 @@ public class NotesService {
         return repository.own(viewer, now).orElseThrow(NotesService::unavailable);
     }
 
-    @Transactional(readOnly = true)
     public NoteImageContent openImage(UUID viewer, UUID noteId) {
         requireEnabled();
         StorageService storage = requireStorage();
-        String key = repository.visibleImageKey(viewer, noteId, Instant.now())
-                .orElseThrow(NotesService::unavailable);
+        PlatformTransactionManager txManager = transactionManagerProvider == null
+                ? null : transactionManagerProvider.getIfAvailable();
+        final String key;
+        if (txManager != null) {
+            TransactionTemplate readTx = new TransactionTemplate(txManager);
+            readTx.setReadOnly(true);
+            key = readTx.execute(status -> repository.visibleImageKey(viewer, noteId, Instant.now())
+                    .orElseThrow(NotesService::unavailable));
+        } else {
+            key = repository.visibleImageKey(viewer, noteId, Instant.now())
+                    .orElseThrow(NotesService::unavailable);
+        }
         return new NoteImageContent(mimeFromKey(key), storage.open(key));
     }
 
@@ -291,7 +358,11 @@ public class NotesService {
                 @Override
                 public void afterCompletion(int status) {
                     if (status != STATUS_COMMITTED) {
-                        storage.deleteIfExists(key);
+                        try {
+                            storage.deleteIfExists(key);
+                        } catch (RuntimeException | Error ex) {
+                            log.warn("Could not delete stored note image {} after transaction rollback", key, ex);
+                        }
                     }
                 }
             });
@@ -303,7 +374,11 @@ public class NotesService {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
                 @Override
                 public void afterCommit() {
-                    storage.deleteIfExists(key);
+                    try {
+                        storage.deleteIfExists(key);
+                    } catch (RuntimeException | Error ex) {
+                        log.warn("Could not delete stored note image {} after transaction commit", key, ex);
+                    }
                 }
             });
         }

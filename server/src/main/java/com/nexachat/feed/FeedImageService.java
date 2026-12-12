@@ -210,7 +210,7 @@ public class FeedImageService {
     private FeedImageResponse uploadAsset(UUID ownerId, MultipartFile file, Integer width,
                                           Integer height, boolean video) {
         long maxBytes = video ? MAX_VIDEO_BYTES : StorageService.MAX_FILE_SIZE_BYTES;
-        if (store.countUnboundImages(ownerId) >= MAX_UNBOUND_IMAGES) {
+        if (unboundFeedUsage(ownerId, null) >= MAX_UNBOUND_IMAGES) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                     "Too many unattached feed images; bind or let them expire first");
         }
@@ -260,7 +260,7 @@ public class FeedImageService {
             return StorageTransactionCleanup.bind(storageService, stored.storageKey(),
                     bindTransaction(), () -> {
                         store.lockUnboundImageQuota(ownerId);
-                        if (store.countUnboundImages(ownerId) >= MAX_UNBOUND_IMAGES) {
+                        if (unboundFeedUsage(ownerId, null) >= MAX_UNBOUND_IMAGES) {
                             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                                     "Too many unattached feed images; bind or let them expire first");
                         }
@@ -297,7 +297,7 @@ public class FeedImageService {
         }
         validateDimension("width", request.width());
         validateDimension("height", request.height());
-        if (store.countUnboundImages(ownerId) >= MAX_UNBOUND_IMAGES) {
+        if (unboundFeedUsage(ownerId, null) >= MAX_UNBOUND_IMAGES) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                     "Too many unattached feed images; bind or let them expire first");
         }
@@ -369,41 +369,63 @@ public class FeedImageService {
         Integer width = video ? null : claims.width();
         Integer height = video ? null : claims.height();
         Integer videoDuration = video ? verified.videoDurationMs() : null;
-        return StorageTransactionCleanup.bind(storageService, claims.storageKey(), bindTransaction(), () -> {
-            Optional<FeedStore.ImageRow> replay = store.findImageByStorageKey(claims.storageKey());
-            if (replay.isPresent()) {
-                FeedStore.ImageRow row = replay.get();
-                if (!ownerId.equals(row.ownerId())) {
-                    throw ApiException.of(ApiErrorCode.FORBIDDEN, "Feed media is owned by another user");
-                }
-                deletePendingPresign(uploadId);
-                return toFinalizeResponse(row);
-            }
-            store.lockUnboundImageQuota(ownerId);
-            // The finalizing upload's own reservation is excluded from the count
-            // (it is about to become a public_images row) and deleted in this
-            // same transaction, inside StorageTransactionCleanup.bind.
-            long pending = pendingPresignStore == null ? 0L
-                    : pendingPresignStore.countActiveExcluding(ownerId, PresignTokenService.SCOPE_FEED,
-                            uploadId, clock.instant());
-            if (store.countUnboundImages(ownerId) + pending >= MAX_UNBOUND_IMAGES) {
-                throw ApiException.of(ApiErrorCode.RATE_LIMITED,
-                        "Too many unattached feed images; bind or let them expire first");
-            }
-            if (pendingPresignStore != null) {
-                pendingPresignStore.deleteByUploadId(uploadId);
-            }
-            UUID mediaId = UUID.randomUUID();
-            store.insertImage(mediaId, ownerId, claims.storageKey(), verified.sniffedMimeType(),
-                    verified.sizeBytes(), width, height, videoDuration, clock.instant());
-            log.info("Presigned feed {} {} stored for {}", video ? "video" : "image", mediaId, ownerId);
-            return video
-                    ? PresignUploadDto.FeedMediaFinalizeResponse.forVideo(
-                            mediaId, FeedService.VIDEO_PATH + mediaId, verified.sniffedMimeType())
-                    : PresignUploadDto.FeedMediaFinalizeResponse.forImage(
-                            mediaId, FeedService.IMAGE_PATH + mediaId, width, height,
-                            verified.sniffedMimeType());
-        });
+        return StorageTransactionCleanup.bindIfUnreferenced(
+                storageService,
+                claims.storageKey(),
+                bindTransaction(),
+                () -> isFeedKeyReferenced(claims.storageKey()),
+                () -> {
+                    store.lockUnboundImageQuota(ownerId);
+                    Optional<FeedStore.ImageRow> replay = store.findImageByStorageKey(claims.storageKey());
+                    if (replay.isPresent()) {
+                        FeedStore.ImageRow row = replay.get();
+                        if (!ownerId.equals(row.ownerId())) {
+                            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Feed media is owned by another user");
+                        }
+                        if (pendingPresignStore != null && uploadId != null) {
+                            pendingPresignStore.deleteByUploadId(uploadId);
+                        }
+                        return toFinalizeResponse(row);
+                    }
+                    // The finalizing upload's own reservation is excluded from the count
+                    // (it is about to become a public_images row) and deleted in this
+                    // same transaction, inside StorageTransactionCleanup.bindIfUnreferenced.
+                    if (unboundFeedUsage(ownerId, uploadId) >= MAX_UNBOUND_IMAGES) {
+                        throw ApiException.of(ApiErrorCode.RATE_LIMITED,
+                                "Too many unattached feed images; bind or let them expire first");
+                    }
+                    if (pendingPresignStore != null) {
+                        pendingPresignStore.deleteByUploadId(uploadId);
+                    }
+                    UUID mediaId = UUID.randomUUID();
+                    store.insertImage(mediaId, ownerId, claims.storageKey(), verified.sniffedMimeType(),
+                            verified.sizeBytes(), width, height, videoDuration, clock.instant());
+                    log.info("Presigned feed {} {} stored for {}", video ? "video" : "image", mediaId, ownerId);
+                    return video
+                            ? PresignUploadDto.FeedMediaFinalizeResponse.forVideo(
+                                    mediaId, FeedService.VIDEO_PATH + mediaId, verified.sniffedMimeType())
+                            : PresignUploadDto.FeedMediaFinalizeResponse.forImage(
+                                    mediaId, FeedService.IMAGE_PATH + mediaId, width, height,
+                                    verified.sniffedMimeType());
+                });
+    }
+
+    private long unboundFeedUsage(UUID ownerId, UUID excludedUploadId) {
+        long images = store.countUnboundImages(ownerId);
+        long pending = pendingPresignStore == null ? 0L
+                : excludedUploadId == null
+                        ? pendingPresignStore.countActive(ownerId, PresignTokenService.SCOPE_FEED,
+                                clock.instant())
+                        : pendingPresignStore.countActiveExcluding(ownerId, PresignTokenService.SCOPE_FEED,
+                                excludedUploadId, clock.instant());
+        return images + pending;
+    }
+
+    private boolean isFeedKeyReferenced(String storageKey) {
+        TransactionTemplate readTx = bindTransaction();
+        readTx.setReadOnly(true);
+        return Boolean.TRUE.equals(readTx.execute(
+                status -> store.findImageByStorageKey(storageKey).isPresent()));
     }
 
     /**
@@ -417,9 +439,7 @@ public class FeedImageService {
         }
         bindTransaction().executeWithoutResult(status -> {
             store.lockUnboundImageQuota(ownerId);
-            long pending = pendingPresignStore.countActive(ownerId, PresignTokenService.SCOPE_FEED,
-                    clock.instant());
-            if (store.countUnboundImages(ownerId) + pending >= MAX_UNBOUND_IMAGES) {
+            if (unboundFeedUsage(ownerId, null) >= MAX_UNBOUND_IMAGES) {
                 throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                         "Too many unattached feed images; bind or let them expire first");
             }

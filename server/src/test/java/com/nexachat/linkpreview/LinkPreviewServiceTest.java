@@ -246,4 +246,47 @@ class LinkPreviewServiceTest {
                     .isLessThan(LinkPreviewService.TOTAL_FETCH_TIMEOUT_MS + 10_000L);
         }
     }
+
+    @Test
+    void malformedMetaTagsNeverTriggerCatastrophicBacktracking() {
+        String adversarial = "<meta " + "a ".repeat(40_000) + "<title>Safe Title</title>";
+        LinkPreviewModels.PreviewResponse parsed = assertTimeoutPreemptively(
+                Duration.ofSeconds(2),
+                () -> LinkPreviewService.parseOpenGraph(new URI("https://nexachat.example/x"), adversarial));
+        assertThat(parsed.title()).isNotBlank();
+    }
+
+    @Test
+    void oversizedSingleChunkStopsReadingWithoutDrainingWholeBody() throws Exception {
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        try (ServerSocket server = new ServerSocket(0, 1, loopback)) {
+            Thread acceptor = new Thread(() -> {
+                try (Socket socket = server.accept();
+                     OutputStream out = socket.getOutputStream()) {
+                    String header = "HTTP/1.1 200 OK\r\nContent-Type: text/html\r\nTransfer-Encoding: chunked\r\n\r\n";
+                    String lead = "<title>Early Stop</title>";
+                    int hugeChunkLen = 2_000_000;
+                    out.write((header + Integer.toHexString(hugeChunkLen) + "\r\n" + lead)
+                            .getBytes(StandardCharsets.ISO_8859_1));
+                    out.flush();
+                    byte[] filler = new byte[8192];
+                    java.util.Arrays.fill(filler, (byte) 'x');
+                    for (int i = 0; i < 64; i++) {
+                        out.write(filler);
+                        out.flush();
+                    }
+                    Thread.sleep(2000);
+                } catch (Exception ignored) {
+                }
+            });
+            acceptor.setDaemon(true);
+            acceptor.start();
+
+            LinkPreviewService service = new LinkPreviewService(host -> new InetAddress[] { loopback }, true);
+            LinkPreviewModels.PreviewResponse preview = assertTimeoutPreemptively(
+                    Duration.ofSeconds(5),
+                    () -> service.preview("http://unresolvable.invalid:" + server.getLocalPort() + "/huge-chunk"));
+            assertThat(preview.title()).isEqualTo("Early Stop");
+        }
+    }
 }

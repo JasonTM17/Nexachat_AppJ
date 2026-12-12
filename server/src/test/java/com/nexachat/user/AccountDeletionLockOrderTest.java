@@ -65,6 +65,18 @@ class AccountDeletionLockOrderTest {
         assertThat(reportsIdx).isGreaterThanOrEqualTo(0);
         assertThat(alertsIdx).isGreaterThan(reportsIdx);
         assertThat(notesIdx).isGreaterThan(alertsIdx);
+
+        List<String> querySqls = mockingDetails(jdbc).getInvocations().stream()
+                .filter(inv -> "queryForList".equals(inv.getMethod().getName()))
+                .map(Invocation::getArguments)
+                .filter(args -> args.length > 0 && args[0] instanceof String)
+                .map(args -> (String) args[0])
+                .toList();
+        assertThat(querySqls).anySatisfy(sql -> assertThat(sql)
+                .contains("FROM pending_presigned_uploads")
+                .contains("FOR UPDATE SKIP LOCKED")
+                .contains("DELETE FROM pending_presigned_uploads")
+                .contains("RETURNING"));
     }
 
     @Test

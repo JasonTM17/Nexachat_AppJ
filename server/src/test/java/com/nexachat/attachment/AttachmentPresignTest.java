@@ -172,6 +172,37 @@ class AttachmentPresignTest {
         verify(attachmentRepository, never()).save(any(MessageAttachment.class));
     }
 
+    @Test
+    void finalizeUpload_rollbackRetainsObjectWhenConcurrentCommitAlreadyReferencedKey() {
+        when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
+        when(pendingPresignStore.countActive(eq(ownerId), eq("ATTACHMENT"), any())).thenReturn(1L);
+        PresignUploadDto.PresignUploadResponse presign = service.presignUpload(ownerId,
+                new PresignUploadDto.PresignAttachmentRequest(
+                        "clip.png", "image/png", PNG_BYTES.length, null, null, null, null));
+
+        MessageAttachment committed = MessageAttachment.upload(
+                user(ownerId), PRESIGNED_KEY, "clip.png", "image/png", PNG_BYTES.length,
+                null, null, null, null);
+        when(attachmentRepository.findByStorageKey(PRESIGNED_KEY))
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.empty())
+                .thenReturn(Optional.of(committed));
+        when(storageService.headObject(PRESIGNED_KEY))
+                .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
+        when(storageService.readPrefix(PRESIGNED_KEY, 64 * 1024))
+                .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
+        when(pendingPresignStore.countActiveExcluding(
+                eq(ownerId), eq("ATTACHMENT"), eq(presign.uploadId()), any())).thenReturn(0L);
+        when(attachmentRepository.save(any(MessageAttachment.class)))
+                .thenThrow(new IllegalStateException("unique violation from concurrent winner"));
+
+        assertThat(org.assertj.core.api.Assertions.catchThrowable(() -> service.finalizeUpload(
+                ownerId, presign.uploadId(),
+                new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()))))
+                .isInstanceOf(IllegalStateException.class);
+        verify(storageService, never()).deleteIfExists(PRESIGNED_KEY);
+    }
+
     @SuppressWarnings("unchecked")
     private static ObjectProvider<PlatformTransactionManager> transactionManagerProvider() {
         PlatformTransactionManager transactionManager =

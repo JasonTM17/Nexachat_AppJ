@@ -136,6 +136,19 @@ class FeedImagePresignQuotaTest {
         verify(pendingPresignStore).deleteByUploadId(presign.uploadId());
     }
 
+    @Test
+    void uploadAndPresignSharePendingPresignUnboundQuota() {
+        when(store.countUnboundImages(ownerId)).thenReturn(FeedImageService.MAX_UNBOUND_IMAGES - 1);
+        when(pendingPresignStore.countActive(eq(ownerId), eq("FEED"), any())).thenReturn(1L);
+
+        var file = new org.springframework.mock.web.MockMultipartFile(
+                "file", "x.png", "image/png", PNG_BYTES);
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> service.upload(ownerId, file, 16, 16));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+    }
+
     private static final class StubTransactionManager extends AbstractPlatformTransactionManager {
         @Override
         protected Object doGetTransaction() {

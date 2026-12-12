@@ -72,6 +72,24 @@ class StorageTransactionCleanupTest {
     }
 
     @Test
+    void bindIfUnreferencedSkipsDeleteWhenKeyIsAlreadyReferenced() {
+        assertThatThrownBy(() -> StorageTransactionCleanup.bindIfUnreferenced(
+                storage, KEY, transaction, () -> true, () -> {
+                    throw new IllegalStateException("concurrent unique collision");
+                })).isInstanceOf(IllegalStateException.class);
+        verify(storage, never()).deleteIfExists(KEY);
+    }
+
+    @Test
+    void bindIfUnreferencedDeletesWhenKeyIsStillUnreferenced() {
+        assertThatThrownBy(() -> StorageTransactionCleanup.bindIfUnreferenced(
+                storage, KEY, transaction, () -> false, () -> {
+                    throw new IllegalStateException("quota exceeded");
+                })).isInstanceOf(IllegalStateException.class);
+        verify(storage).deleteIfExists(KEY);
+    }
+
+    @Test
     void cleanupErrorDoesNotReplaceOriginalBindError() {
         AssertionError original = new AssertionError("bind failed");
         doThrow(new AssertionError("cleanup failed")).when(storage).deleteIfExists(KEY);
