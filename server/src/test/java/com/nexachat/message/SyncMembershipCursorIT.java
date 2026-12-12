@@ -50,6 +50,8 @@ class SyncMembershipCursorIT extends ConcurrentDatabaseITSupport {
         jdbc.update("UPDATE messages SET created_at=? WHERE conversation_id=?", Timestamp.from(joined.minusSeconds(1)), conversation);
         jdbc.update("UPDATE conversation_members SET joined_at=? WHERE conversation_id=? AND user_id=?",
                 Timestamp.from(joined), conversation, reader.getId());
+        jdbc.update("UPDATE conversation_members SET joined_at=? WHERE conversation_id=? AND user_id=?",
+                Timestamp.from(joined.minusSeconds(60)), conversation, owner.getId());
         jdbc.update("UPDATE messages SET created_at=? WHERE id=?", Timestamp.from(joined.plusSeconds(1)), visible.id());
         // An edit after rejoin must not turn an absence-interval message into authorized data.
         messages.edit(owner.getId(), conversation, hidden.id(), new EditMessageRequest("Private edited after rejoin"));

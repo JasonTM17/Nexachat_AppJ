@@ -153,6 +153,8 @@ class HistoryMembershipScopeIT extends ConcurrentDatabaseITSupport {
                 Timestamp.from(joined), conversation, reader.getId());
         jdbc.update("UPDATE conversation_members SET joined_at=? WHERE conversation_id=? AND user_id=?",
                 Timestamp.from(joined.minusSeconds(60)), conversation, owner.getId());
+        jdbc.update("UPDATE messages SET created_at=? WHERE id=?",
+                Timestamp.from(joined.plusSeconds(1)), quoting.id());
 
         MessageResponse edited = messages.edit(reader.getId(), conversation, quoting.id(),
                 new com.nexachat.message.dto.EditMessageRequest("needle edited line"));
