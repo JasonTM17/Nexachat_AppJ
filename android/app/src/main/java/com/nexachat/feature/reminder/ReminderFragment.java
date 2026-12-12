@@ -10,6 +10,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.databinding.FragmentReminderBinding;
 import com.nexachat.feature.ui.FormDialogs;
 import dagger.hilt.android.AndroidEntryPoint;
@@ -24,6 +25,7 @@ public final class ReminderFragment extends Fragment {
     private FragmentReminderBinding binding;
     private ReminderViewModel viewModel;
     private ReminderAdapter adapter;
+    private final ViewDialogTracker dialogTracker = new ViewDialogTracker();
     @Nullable private ReminderRepository.Failure lastRefreshSnackbarError;
 
     public ReminderFragment() {
@@ -66,6 +68,7 @@ public final class ReminderFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        dialogTracker.dismissAll();
         if (binding != null) {
             binding.reminderList.setAdapter(null);
         }
@@ -152,7 +155,7 @@ public final class ReminderFragment extends Fragment {
     }
 
     private void confirmDelete(@NonNull Reminder reminder) {
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
                 .setMessage(R.string.reminder_delete_confirm)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.action_delete, (dialog, which) -> {
@@ -160,7 +163,7 @@ public final class ReminderFragment extends Fragment {
                         viewModel.deleteReminder(reminder.getId());
                     }
                 })
-                .show());
+                .show()));
     }
 
     private void openEditor(@Nullable Reminder reminder) {

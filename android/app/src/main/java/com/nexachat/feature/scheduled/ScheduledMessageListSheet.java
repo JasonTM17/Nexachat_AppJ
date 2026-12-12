@@ -12,6 +12,7 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.databinding.SheetScheduledMessagesBinding;
 import com.nexachat.feature.ui.FormDialogs;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
@@ -29,6 +30,7 @@ public final class ScheduledMessageListSheet extends NexaBottomSheetFragment {
     private SheetScheduledMessagesBinding binding;
     private ScheduledMessagesViewModel viewModel;
     private ScheduledMessageAdapter adapter;
+    private final ViewDialogTracker dialogTracker = new ViewDialogTracker();
     @Nullable private ScheduledMessageRepository.Failure lastRefreshSnackbarError;
 
     @NonNull
@@ -75,6 +77,7 @@ public final class ScheduledMessageListSheet extends NexaBottomSheetFragment {
 
     @Override
     public void onDestroyView() {
+        dialogTracker.dismissAll();
         if (binding != null) {
             binding.scheduledList.setAdapter(null);
         }
@@ -171,7 +174,7 @@ public final class ScheduledMessageListSheet extends NexaBottomSheetFragment {
     }
 
     private void confirmCancel(@NonNull ScheduledMessage message) {
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
                 .setMessage(R.string.scheduled_cancel_confirm)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.scheduled_action_cancel, (dialog, which) -> {
@@ -179,6 +182,6 @@ public final class ScheduledMessageListSheet extends NexaBottomSheetFragment {
                         viewModel.cancelScheduled(message.getId());
                     }
                 })
-                .show());
+                .show()));
     }
 }

@@ -8,6 +8,7 @@ import androidx.fragment.app.Fragment;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import androidx.recyclerview.widget.LinearLayoutManager;
+import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.databinding.FragmentActivityBinding;
@@ -44,6 +45,22 @@ public final class ActivityFragment extends Fragment {
                 ignored -> NavHostFragment.findNavController(this).navigateUp());
         binding.activityList.setLayoutManager(new LinearLayoutManager(requireContext()));
         binding.activityList.setAdapter(adapter);
+        // Paginate with the server cursor when the list nears its end; the loading
+        // flag keeps overlapping scroll events from firing duplicate pages.
+        binding.activityList.addOnScrollListener(new RecyclerView.OnScrollListener() {
+            @Override
+            public void onScrolled(@NonNull RecyclerView recyclerView, int dx, int dy) {
+                if (binding == null || adapter == null || loading) {
+                    return;
+                }
+                LinearLayoutManager layout =
+                        (LinearLayoutManager) recyclerView.getLayoutManager();
+                if (layout != null && layout.findLastVisibleItemPosition()
+                        >= adapter.getItemCount() - 3) {
+                    loadNextPage();
+                }
+            }
+        });
         binding.activityRefresh.setOnRefreshListener(() -> loadFirstPage(true));
         binding.activityMarkAllRead.setOnClickListener(ignored -> markAllRead());
         binding.activityError.setMessage(getString(R.string.activity_error));
@@ -90,6 +107,34 @@ public final class ActivityFragment extends Fragment {
                     binding.activityLoading.setVisibility(View.GONE);
                     binding.activityRefresh.setRefreshing(false);
                     showLoadError();
+                }));
+    }
+
+    /** Loads the next activity page with the stored cursor; a blank cursor means exhausted. */
+    private void loadNextPage() {
+        String cursor = nextCursor;
+        if (loading || binding == null || cursor == null || cursor.isBlank()) {
+            return;
+        }
+        loading = true;
+        disposables.add(ApiResult.safeApiCall(activityApi.list(30, cursor))
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(res -> {
+                    loading = false;
+                    if (binding == null) return;
+                    if (res instanceof ApiResult.Success<ActivityDto.ActivityPage> ok
+                            && ok.getBody() != null) {
+                        nextCursor = ok.getBody().nextCursor;
+                        if (ok.getBody().items != null && !ok.getBody().items.isEmpty()) {
+                            items.addAll(ok.getBody().items);
+                            if (adapter != null) {
+                                adapter.submitList(new ArrayList<>(items));
+                            }
+                        }
+                    }
+                }, err -> {
+                    loading = false;
                 }));
     }
 
@@ -143,6 +188,10 @@ public final class ActivityFragment extends Fragment {
     @Override
     public void onDestroyView() {
         disposables.clear();
+        // Cancelling in-flight loads must also release the loading flag, otherwise a
+        // recreated view would refuse every subsequent page with a stuck `loading`.
+        loading = false;
+        nextCursor = null;
         if (binding != null) {
             binding.activityList.setAdapter(null);
         }

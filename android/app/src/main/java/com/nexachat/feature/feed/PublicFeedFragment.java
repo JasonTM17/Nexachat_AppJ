@@ -502,6 +502,9 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                     }
                     if (result instanceof Result.Success<?> success
                             && success.getValue() instanceof String conversationId) {
+                        if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()) {
+                            return;
+                        }
                         var nav = NavHostFragment.findNavController(this);
                         if (nav.getCurrentDestination() == null
                                 || nav.getCurrentDestination().getId() != R.id.publicFeedFragment) {

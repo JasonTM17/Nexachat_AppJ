@@ -11,6 +11,11 @@ import android.widget.ImageView;
 import android.widget.ProgressBar;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.annotation.OptIn;
+import androidx.media3.common.Player;
+import androidx.media3.common.VideoSize;
+import androidx.media3.common.util.UnstableApi;
+import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.media3.ui.PlayerView;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
@@ -23,6 +28,7 @@ import com.nexachat.core.common.AppConfig;
  * Vertical {@link androidx.viewpager2.widget.ViewPager2} adapter for Short Video / Reels.
  * Shares one active {@link FeedVideoController} attached strictly to the centered active page.
  */
+@OptIn(markerClass = UnstableApi.class)
 final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, ShortVideoPagerAdapter.ReelPageHolder> {
 
     interface PageCallback {
@@ -48,6 +54,15 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
     private final ImageButton sharedMuteButton;
     private final PageCallback pageCallback;
     @Nullable private String activePostId;
+    private boolean immersiveMode;
+    @Nullable private ReelPageHolder activeHolder;
+    /** Refits the active page whenever the bound player reports a new video size. */
+    private final Player.Listener videoSizeListener = new Player.Listener() {
+        @Override
+        public void onVideoSizeChanged(@NonNull VideoSize videoSize) {
+            fitActiveVideo();
+        }
+    };
 
     ShortVideoPagerAdapter(
             @NonNull FeedVideoController videoController,
@@ -61,6 +76,33 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
 
     void setActivePostId(@Nullable String postId) {
         this.activePostId = postId;
+    }
+
+    void setImmersiveMode(boolean immersive) {
+        this.immersiveMode = immersive;
+    }
+
+    /**
+     * Applies fill-vs-fit to the active ViewHolder's bound {@link PlayerView}. The
+     * fragment-level {@code clipPlayer} is never attached to the shared player, so
+     * resizing must happen on the page that actually owns it.
+     */
+    void fitActiveVideo() {
+        ReelPageHolder holder = activeHolder;
+        if (holder == null || !immersiveMode) {
+            return;
+        }
+        Player player = holder.playerView.getPlayer();
+        if (player == null) {
+            return;
+        }
+        VideoSize video = player.getVideoSize();
+        boolean fill = ShortVideoStage.canFillPortrait(
+                holder.playerView.getWidth(), holder.playerView.getHeight(),
+                video.width, video.height, video.pixelWidthHeightRatio);
+        holder.playerView.setResizeMode(fill
+                ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
+                : AspectRatioFrameLayout.RESIZE_MODE_FIT);
     }
 
     @NonNull
@@ -98,7 +140,16 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
                         sharedMuteButton,
                         holder.buffering,
                         holder.errorOverlay);
+                activeHolder = holder;
+                fitActiveVideo();
+                Player player = holder.playerView.getPlayer();
+                if (player != null) {
+                    player.removeListener(videoSizeListener);
+                    player.addListener(videoSizeListener);
+                }
             }
+        } else if (activeHolder == holder) {
+            activeHolder = null;
         }
         GestureDetector detector = new GestureDetector(
                 holder.itemView.getContext(),
@@ -126,15 +177,27 @@ final class ShortVideoPagerAdapter extends ListAdapter<FeedRepository.Post, Shor
 
     @Override
     public void onViewDetachedFromWindow(@NonNull ReelPageHolder holder) {
+        detachActiveHolder(holder);
         videoController.onRecycled(holder, holder.playerView);
         super.onViewDetachedFromWindow(holder);
     }
 
     @Override
     public void onViewRecycled(@NonNull ReelPageHolder holder) {
+        detachActiveHolder(holder);
         videoController.onRecycled(holder, holder.playerView);
         holder.itemView.setOnTouchListener(null);
         super.onViewRecycled(holder);
+    }
+
+    private void detachActiveHolder(@NonNull ReelPageHolder holder) {
+        Player player = holder.playerView.getPlayer();
+        if (player != null) {
+            player.removeListener(videoSizeListener);
+        }
+        if (activeHolder == holder) {
+            activeHolder = null;
+        }
     }
 
     private static void showHeartBurst(@NonNull ImageView heart) {

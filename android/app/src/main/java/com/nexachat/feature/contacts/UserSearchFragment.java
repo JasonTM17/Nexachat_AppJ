@@ -16,21 +16,29 @@ import androidx.recyclerview.widget.LinearLayoutManager;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
 import com.nexachat.core.network.dto.UserDto;
+import com.nexachat.core.storage.TokenStore;
 import com.nexachat.data.Contact;
 import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.FragmentUserSearchBinding;
 import com.nexachat.feature.contacts.adapter.ConversationSearchAdapter;
 import com.nexachat.feature.contacts.adapter.UserSearchAdapter;
 import dagger.hilt.android.AndroidEntryPoint;
+import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
+import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.ArrayList;
 import java.util.List;
+import javax.inject.Inject;
 
 /** Unified search across existing conversations/groups, contacts, and global user discovery (R4). */
 @AndroidEntryPoint
 public final class UserSearchFragment extends Fragment {
 
+    @Inject TokenStore tokenStore;
+
     private FragmentUserSearchBinding binding;
     private ContactsViewModel viewModel;
+    private final CompositeDisposable disposables = new CompositeDisposable();
     private UserSearchAdapter adapter;
     private ConversationSearchAdapter conversationAdapter;
     private List<ConversationSummary> currentConversationMatches = List.of();
@@ -141,12 +149,30 @@ public final class UserSearchFragment extends Fragment {
         String qrUserId = getArguments() == null ? null : getArguments().getString("qrUserId");
         if (qrUserId != null && !qrUserId.isBlank()) {
             getArguments().remove("qrUserId");
-            if (getChildFragmentManager().findFragmentByTag(QrFriendSheetFragment.TAG) == null
-                    && !getChildFragmentManager().isStateSaved()) {
-                QrFriendSheetFragment.forScannedUser(qrUserId)
-                        .show(getChildFragmentManager(), QrFriendSheetFragment.TAG);
-            }
+            // Deep links can arrive without a session; the QR sheet would fire contact
+            // mutations, so only open it once a valid refresh credential is confirmed.
+            openScannedUserSheetIfAuthenticated(qrUserId);
         }
+    }
+
+    private void openScannedUserSheetIfAuthenticated(@NonNull String qrUserId) {
+        TokenStore store = tokenStore;
+        if (store == null) {
+            return;
+        }
+        disposables.add(store.getHasValidRefresh().first(false)
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(hasSession -> {
+                    if (!Boolean.TRUE.equals(hasSession) || !isAdded()) {
+                        return;
+                    }
+                    if (getChildFragmentManager().findFragmentByTag(QrFriendSheetFragment.TAG) == null
+                            && !getChildFragmentManager().isStateSaved()) {
+                        QrFriendSheetFragment.forScannedUser(qrUserId)
+                                .show(getChildFragmentManager(), QrFriendSheetFragment.TAG);
+                    }
+                }, ignored -> { }));
     }
 
     private void render(@NonNull ContactsViewModel.UiState state) {
@@ -228,6 +254,7 @@ public final class UserSearchFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        disposables.clear();
         if (detailBinder != null) {
             detailBinder.releaseForViewDestroy();
             detailBinder = null;

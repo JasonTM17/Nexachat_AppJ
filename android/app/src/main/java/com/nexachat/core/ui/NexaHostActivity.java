@@ -1,6 +1,7 @@
 package com.nexachat.core.ui;
 
 import android.content.Context;
+import android.content.Intent;
 import android.content.res.ColorStateList;
 import android.content.res.Configuration;
 import android.graphics.Color;
@@ -60,6 +61,11 @@ public class NexaHostActivity extends AppCompatActivity {
 
     private static final long RECONNECT_BANNER_DELAY_MS = 1500L;
 
+    /** Launch extra carrying a conversation id to open (set by the bubble host). */
+    public static final String EXTRA_OPEN_CONVERSATION_ID = "com.nexachat.extra.OPEN_CONVERSATION_ID";
+    /** Launch extra carrying a short-video post id to open (set by the bubble host). */
+    public static final String EXTRA_OPEN_CLIP_POST_ID = "com.nexachat.extra.OPEN_CLIP_POST_ID";
+
     @Inject RealtimeSession realtimeSession;
     @Inject AppUpdateCoordinator appUpdateCoordinator;
 
@@ -92,6 +98,7 @@ public class NexaHostActivity extends AppCompatActivity {
     private boolean networkAvailable = true;
     private boolean socketOpen = true;
     private int currentDestinationId;
+    @Nullable private NavController navController;
     private boolean reconnectDelayElapsed;
     private final Runnable showReconnectRunnable = () -> {
         reconnectDelayElapsed = true;
@@ -155,6 +162,7 @@ public class NexaHostActivity extends AppCompatActivity {
             });
             if (getSupportFragmentManager().findFragmentById(R.id.nav_host) instanceof NavHostFragment host) {
                 NavController navController = host.getNavController();
+                this.navController = navController;
                 wireBottomNavigation(navController);
                 navController.addOnDestinationChangedListener((controller, destination, args) -> {
                     currentDestinationId = destination.getId();
@@ -202,6 +210,55 @@ public class NexaHostActivity extends AppCompatActivity {
                 sessionEvents.getEvents()
                         .observeOn(AndroidSchedulers.mainThread())
                         .subscribe(this::onSessionEvent, ignored -> { }));
+        handleLaunchExtras(getIntent());
+    }
+
+    @Override
+    protected void onNewIntent(@NonNull Intent intent) {
+        super.onNewIntent(intent);
+        setIntent(intent);
+        handleLaunchExtras(intent);
+    }
+
+    /**
+     * Bubble-mode hosts cannot use the nav graph, so ChatFragment hands the target
+     * here: open the requested conversation or clip once the nav host is ready.
+     */
+    private void handleLaunchExtras(@Nullable Intent intent) {
+        if (intent == null) {
+            return;
+        }
+        String clipPostId = intent.getStringExtra(EXTRA_OPEN_CLIP_POST_ID);
+        String conversationId = intent.getStringExtra(EXTRA_OPEN_CONVERSATION_ID);
+        intent.removeExtra(EXTRA_OPEN_CLIP_POST_ID);
+        intent.removeExtra(EXTRA_OPEN_CONVERSATION_ID);
+        if ((clipPostId == null || clipPostId.isBlank())
+                && (conversationId == null || conversationId.isBlank())) {
+            return;
+        }
+        NavController nav = navController;
+        if (nav == null
+                && getSupportFragmentManager().findFragmentById(R.id.nav_host) instanceof NavHostFragment host) {
+            nav = host.getNavController();
+            navController = nav;
+        }
+        if (nav == null) {
+            return;
+        }
+        try {
+            if (clipPostId != null && !clipPostId.isBlank()) {
+                Bundle args = new Bundle();
+                args.putString(
+                        com.nexachat.feature.feed.ShortVideoLinks.ARG_POST_ID, clipPostId);
+                nav.navigate(R.id.shortVideoFragment, args);
+            } else {
+                Bundle args = new Bundle();
+                args.putString("conversationId", conversationId);
+                nav.navigate(R.id.chatFragment, args);
+            }
+        } catch (IllegalArgumentException | IllegalStateException ignored) {
+            // Graph not ready or destination unreachable; the splash flow lands on inbox.
+        }
     }
 
     @Override

@@ -21,7 +21,10 @@ import com.nexachat.R;
 import com.nexachat.core.common.Result;
 import com.nexachat.core.ui.components.A11yContainerRules;
 import com.nexachat.data.ContactsRepository;
+import com.nexachat.data.ConversationRepository;
+import com.nexachat.data.ConversationSummary;
 import com.nexachat.databinding.FragmentPostDetailBinding;
+import com.nexachat.feature.media.MediaViewerItem;
 import com.nexachat.feature.safety.ReportSheetFragment;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
@@ -64,6 +67,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     private boolean openingChat;
 
     @Inject ContactsRepository contactsRepository;
+    @Inject ConversationRepository conversationRepository;
     @Inject OkHttpClient okHttpClient;
 
     public PostDetailFragment() {
@@ -109,6 +113,14 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
             @Override public void onOpenAuthor(
                     @NonNull FeedRepository.Author author, boolean isMine) {
                 openAuthorSheet(author, isMine);
+            }
+
+            @Override public void onShareToChat(@NonNull FeedRepository.Post post) {
+                sharePostToChat(post);
+            }
+
+            @Override public void onOpenPhoto(@NonNull FeedRepository.Post post, int index) {
+                openPostPhotos(post, index);
             }
         }, videoController);
         commentAdapter = new CommentAdapter(new CommentAdapter.Listener() {
@@ -412,6 +424,9 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
                     }
                     if (result instanceof Result.Success<?> success
                             && success.getValue() instanceof String conversationId) {
+                        if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()) {
+                            return;
+                        }
                         var nav = NavHostFragment.findNavController(this);
                         if (nav.getCurrentDestination() == null
                                 || nav.getCurrentDestination().getId() != R.id.postDetailFragment) {
@@ -427,6 +442,95 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
                     openingChat = false;
                     snackbar(R.string.feed_open_chat_error);
                 }));
+    }
+
+    /** Shares this post as a link (or body fallback) through the same chat picker as the feed. */
+    private void sharePostToChat(@NonNull FeedRepository.Post post) {
+        if (binding == null || !isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()
+                || getChildFragmentManager().isStateSaved()
+                || getChildFragmentManager().findFragmentByTag(ShareToChatBottomSheet.TAG) != null) {
+            return;
+        }
+        String link = ShortVideoLinks.shareUrl(post.id());
+        String shareText = link != null
+                ? link
+                : (post.body() != null && !post.body().isBlank() ? post.body() : post.id());
+        chatOpens.add(conversationRepository.inboxFlow()
+                .first(java.util.List.of())
+                .subscribeOn(Schedulers.io())
+                .observeOn(AndroidSchedulers.mainThread())
+                .subscribe(
+                        chats -> showPostShareSheet(shareText, chats),
+                        ignored -> showPostShareSheet(shareText, java.util.List.of())));
+    }
+
+    private void showPostShareSheet(
+            @NonNull String shareText, @NonNull java.util.List<ConversationSummary> chats) {
+        if (!isAdded() || isStateSaved() || binding == null || getChildFragmentManager().isStateSaved()
+                || getChildFragmentManager().findFragmentByTag(ShareToChatBottomSheet.TAG) != null) {
+            return;
+        }
+        ShareToChatBottomSheet.newInstance(shareText, chats, new ShareToChatBottomSheet.Listener() {
+            @Override
+            public void onConversationChosen(@NonNull String conversationId, @NonNull String text) {
+                if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()) {
+                    return;
+                }
+                Bundle args = new Bundle();
+                args.putString("conversationId", conversationId);
+                args.putString(ShortVideoLinks.ARG_SHARE_LINK, text);
+                NavHostFragment.findNavController(PostDetailFragment.this)
+                        .navigate(R.id.chatFragment, args);
+            }
+
+            @Override
+            public void onCopyShareText(@NonNull String text) {
+                ClipboardManager clipboard = ContextCompat.getSystemService(
+                        requireContext(), ClipboardManager.class);
+                if (clipboard != null) {
+                    clipboard.setPrimaryClip(
+                            ClipData.newPlainText(getString(R.string.feed_title), text));
+                    snackbar(R.string.short_video_link_copied);
+                }
+            }
+        }).show(getChildFragmentManager(), ShareToChatBottomSheet.TAG);
+    }
+
+    /** Opens the post's photos in the media viewer at the tapped index. */
+    private void openPostPhotos(@NonNull FeedRepository.Post post, int index) {
+        if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()) {
+            return;
+        }
+        java.util.List<FeedRepository.Image> resolved = post.resolvedImages();
+        if (resolved.isEmpty()) {
+            return;
+        }
+        java.util.ArrayList<MediaViewerItem> items = new java.util.ArrayList<>(resolved.size());
+        for (int i = 0; i < resolved.size(); i++) {
+            FeedRepository.Image img = resolved.get(i);
+            if (img.url() == null) continue;
+            items.add(new MediaViewerItem(
+                    img.url(),
+                    "photo-" + (i + 1) + ".jpg",
+                    img.mimeType() != null ? img.mimeType() : "image/jpeg",
+                    post.author().displayName(),
+                    0L));
+        }
+        if (items.isEmpty()) {
+            return;
+        }
+        int clampedIndex = Math.max(0, Math.min(index, items.size() - 1));
+        Bundle args = new Bundle();
+        args.putString("attachmentId", items.get(clampedIndex).getAttachmentId());
+        args.putString("name", items.get(clampedIndex).getDisplayName());
+        args.putString("mime", items.get(clampedIndex).getMimeType());
+        args.putParcelableArrayList("mediaItems", items);
+        args.putInt("initialIndex", clampedIndex);
+        try {
+            NavHostFragment.findNavController(this).navigate(R.id.mediaViewerFragment, args);
+        } catch (RuntimeException ignored) {
+            // Saved state or a host without a nav graph; stay on the detail screen.
+        }
     }
 
     private void confirmDeletePost() {

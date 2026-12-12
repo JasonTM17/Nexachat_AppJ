@@ -92,6 +92,9 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
     @Nullable private CameraDevice cameraDevice;
     @Nullable private CameraCaptureSession captureSession;
     @Nullable private ImageReader imageReader;
+    @Nullable private Surface previewSurface;
+    /** Bumped on every stop/start so stale camera callbacks can detect their generation. */
+    private int cameraGeneration;
     private long lastDecodeAttemptMs;
     private boolean openingCamera;
 
@@ -456,11 +459,24 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
                     binding.qrOpenChatButton.setEnabled(true);
                     if (result instanceof Result.Success<?> success
                             && success.getValue() instanceof String conversationId) {
+                        if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()) {
+                            return;
+                        }
+                        // Resolve and verify the NavController before dismissing: once the
+                        // sheet is dismissed the nav lookup can no longer succeed.
+                        NavController nav;
+                        try {
+                            nav = NavHostFragment.findNavController(this);
+                        } catch (IllegalStateException noNavHost) {
+                            return;
+                        }
+                        if (nav.getCurrentDestination() == null) {
+                            return;
+                        }
                         Bundle navArgs = new Bundle();
                         navArgs.putString("conversationId", conversationId);
-                        dismissAllowingStateLoss();
-                        NavController nav = NavHostFragment.findNavController(this);
                         nav.navigate(R.id.chatFragment, navArgs);
+                        dismissAllowingStateLoss();
                     } else {
                         showStatus(getString(R.string.qr_add_friend_failed), true, false);
                     }
@@ -506,6 +522,7 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         if (!isAdded() || binding == null || !scanMode || openingCamera || cameraDevice != null) {
             return;
         }
+        final int generation = ++cameraGeneration;
         if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.CAMERA)
                 != PackageManager.PERMISSION_GRANTED) {
             return;
@@ -559,12 +576,13 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
                 @Override
                 public void onOpened(@NonNull CameraDevice camera) {
                     openingCamera = false;
-                    if (!isAdded() || binding == null || !scanMode) {
+                    if (generation != cameraGeneration || !isAdded() || binding == null || !scanMode) {
+                        // Stale open from a previous generation: close immediately.
                         camera.close();
                         return;
                     }
                     cameraDevice = camera;
-                    startPreviewSession(camera, texture);
+                    startPreviewSession(camera, texture, generation);
                 }
 
                 @Override
@@ -589,24 +607,31 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
     }
 
     private void startPreviewSession(
-            @NonNull CameraDevice camera, @NonNull SurfaceTexture texture) {
+            @NonNull CameraDevice camera, @NonNull SurfaceTexture texture, int generation) {
         if (imageReader == null || cameraHandler == null) return;
         try {
-            Surface previewSurface = new Surface(texture);
+            if (previewSurface != null) {
+                previewSurface.release();
+                previewSurface = null;
+            }
+            Surface surface = new Surface(texture);
+            previewSurface = surface;
             Surface readerSurface = imageReader.getSurface();
             CaptureRequest.Builder builder =
                     camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            builder.addTarget(previewSurface);
+            builder.addTarget(surface);
             builder.addTarget(readerSurface);
             builder.set(CaptureRequest.CONTROL_AF_MODE,
                     CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
             camera.createCaptureSession(
-                    Arrays.asList(previewSurface, readerSurface),
+                    Arrays.asList(surface, readerSurface),
                     new CameraCaptureSession.StateCallback() {
                         @Override
                         public void onConfigured(@NonNull CameraCaptureSession session) {
-                            if (cameraDevice != camera || !scanMode) {
+                            if (generation != cameraGeneration || cameraDevice != camera || !scanMode) {
+                                // Stale session from a stopped generation: close and drop the surface.
                                 session.close();
+                                releasePreviewSurface();
                                 return;
                             }
                             captureSession = session;
@@ -624,8 +649,19 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         }
     }
 
+    private void releasePreviewSurface() {
+        Surface surface = previewSurface;
+        previewSurface = null;
+        if (surface != null) {
+            try {
+                surface.release();
+            } catch (RuntimeException ignored) { }
+        }
+    }
+
     private void stopCamera() {
         openingCamera = false;
+        cameraGeneration++;
         if (captureSession != null) {
             try {
                 captureSession.close();
@@ -644,10 +680,18 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
             } catch (RuntimeException ignored) { }
             imageReader = null;
         }
+        releasePreviewSurface();
         if (cameraThread != null) {
-            cameraThread.quitSafely();
+            HandlerThread thread = cameraThread;
             cameraThread = null;
             cameraHandler = null;
+            thread.quitSafely();
+            try {
+                // Bounded join so the main thread never blocks indefinitely on teardown.
+                thread.join(250L);
+            } catch (InterruptedException interrupted) {
+                Thread.currentThread().interrupt();
+            }
         }
     }
 

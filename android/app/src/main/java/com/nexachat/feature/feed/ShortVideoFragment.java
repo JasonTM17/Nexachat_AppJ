@@ -31,8 +31,6 @@ import androidx.core.view.WindowInsetsCompat;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModel;
 import androidx.lifecycle.ViewModelProvider;
-import androidx.media3.common.Player;
-import androidx.media3.common.VideoSize;
 import androidx.media3.common.util.UnstableApi;
 import androidx.media3.ui.AspectRatioFrameLayout;
 import androidx.navigation.NavController;
@@ -186,6 +184,7 @@ public final class ShortVideoFragment extends Fragment {
 
     private void setupReelsPager() {
         pagerAdapter = new ShortVideoPagerAdapter(player, binding.clipMute, this::toggleReelHeart);
+        pagerAdapter.setImmersiveMode(immersiveMode);
         binding.clipPager.setOrientation(ViewPager2.ORIENTATION_VERTICAL);
         binding.clipPager.setOffscreenPageLimit(1);
         binding.clipPager.setAdapter(pagerAdapter);
@@ -618,7 +617,7 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void loadPage() {
-        if (binding == null) return;
+        if (binding == null || loading || !history.canLoadMore) return;
         loading = true;
         String cursor = history.nextCursor;
         if (binding.clipStage.getVisibility() != View.VISIBLE) clearClip(R.string.short_video_loading);
@@ -704,6 +703,12 @@ public final class ShortVideoFragment extends Fragment {
                         return;
                     }
                     showClip(post);
+                    // A deep-linked clip lands here alone; keep paging in the background
+                    // so vertical swipe continues past the first clip. The deep-linked
+                    // clip stays at index 0 and later pages only append distinct posts.
+                    if (history.canLoadMore && !loading) {
+                        loadPage();
+                    }
                 }, error -> {
                     if (!isCurrentSelection(generation, id)) return;
                     validatingSelection = false;
@@ -848,13 +853,11 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void fitImmersiveVideo() {
-        Player active = binding.clipPlayer.getPlayer();
-        if (!immersiveMode || active == null) return;
-        VideoSize video = active.getVideoSize();
-        boolean fill = ShortVideoStage.canFillPortrait(binding.clipPlayer.getWidth(), binding.clipPlayer.getHeight(),
-                video.width, video.height, video.pixelWidthHeightRatio);
-        binding.clipPlayer.setResizeMode(fill ? AspectRatioFrameLayout.RESIZE_MODE_ZOOM
-                : AspectRatioFrameLayout.RESIZE_MODE_FIT);
+        // The shared player is attached to the active pager page's PlayerView, not to
+        // binding.clipPlayer, so the resize must be delegated to the adapter.
+        if (pagerAdapter != null) {
+            pagerAdapter.fitActiveVideo();
+        }
     }
 
     private void clearClip(int message) {

@@ -212,7 +212,7 @@ public final class InviteLinkConfigurationTest {
                     totalHttpsDataCount++;
                     String prefix = d.getAttributeNS(ANDROID_NS, "pathPrefix");
                     assertTrue("unexpected https pathPrefix " + prefix,
-                            paths.contains(prefix) || "/user".equals(prefix));
+                            paths.contains(prefix) || "/user/".equals(prefix));
                 }
             }
             assertEquals("release manifest must have exactly three https data elements", 3, totalHttpsDataCount);
@@ -248,8 +248,8 @@ public final class InviteLinkConfigurationTest {
             for (int i = 0; i < allDebugData.getLength(); i++) {
                 Element d = (Element) allDebugData.item(i);
                 if ("https".equals(d.getAttributeNS(ANDROID_NS, "scheme"))) {
-                    assertEquals("debug manifest may only declare static owned QR /user route",
-                            "/user", d.getAttributeNS(ANDROID_NS, "pathPrefix"));
+                    assertEquals("debug manifest may only declare static owned QR /user/ route",
+                            "/user/", d.getAttributeNS(ANDROID_NS, "pathPrefix"));
                 }
             }
         }

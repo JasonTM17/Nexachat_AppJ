@@ -57,7 +57,10 @@ public final class GroupBoardFragment extends Fragment {
                 ? 0
                 : TabRules.clampSelectedTab(
                         savedInstanceState.getInt(STATE_TAB, 0), isGroup);
-        if (savedInstanceState == null) {
+        // The child FragmentManager survives NavController back-stack returns, so a
+        // plain savedInstanceState check re-adds TAG_REMINDERS/TAG_POLLS and duplicates
+        // the tabs. Re-add only when the reminders tab is actually gone.
+        if (getChildFragmentManager().findFragmentByTag(TAG_REMINDERS) == null) {
             addTabs();
         }
         binding.boardTabs.addOnTabSelectedListener(new TabLayout.OnTabSelectedListener() {
