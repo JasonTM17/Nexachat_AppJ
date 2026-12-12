@@ -1,12 +1,17 @@
 package com.nexachat.admin;
 
+import com.fasterxml.jackson.core.JsonProcessingException;
+import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.dto.JwtPrincipal;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
 import com.nexachat.config.ClientIpResolver;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Size;
 import org.springframework.http.HttpStatus;
+import org.springframework.http.InvalidMediaTypeException;
 import org.springframework.http.MediaType;
 import org.springframework.web.HttpMediaTypeNotSupportedException;
 import org.springframework.web.bind.annotation.DeleteMapping;
@@ -19,6 +24,7 @@ import org.springframework.web.bind.annotation.RequestMapping;
 import org.springframework.web.bind.annotation.ResponseStatus;
 import org.springframework.web.bind.annotation.RestController;
 
+import java.io.IOException;
 import java.util.List;
 import java.util.Map;
 import java.util.UUID;
@@ -30,10 +36,12 @@ public class AlertRuleController {
 
     private final AlertRuleService service;
     private final ClientIpResolver clientIpResolver;
+    private final ObjectMapper objectMapper;
 
     public AlertRuleController(AlertRuleService service, ClientIpResolver clientIpResolver) {
         this.service = service;
         this.clientIpResolver = clientIpResolver;
+        this.objectMapper = new ObjectMapper();
     }
 
     public record RuleRequest(@NotBlank @Size(max = 200) String name,
@@ -93,12 +101,20 @@ public class AlertRuleController {
                 actor.userId(), AdminGuard.role(), clientIp(request));
     }
 
+    /**
+     * The DELETE body is parsed inside the handler (not via {@code @RequestBody}):
+     * Spring would resolve the optional body during argument resolution and a
+     * malformed {@code Content-Type} would surface as an unhandled
+     * {@code InvalidMediaTypeException} (500) before this method ever runs.
+     * Here a body shipped with a non-JSON — or unparseable — content type fails
+     * fast with the shared advice's 415.
+     */
     @DeleteMapping("/{ruleId}")
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable UUID ruleId,
-                       @Valid @RequestBody(required = false) RuleDeleteRequest body,
                        HttpServletRequest request) throws HttpMediaTypeNotSupportedException {
         requireJsonWhenBodyPresent(request);
+        RuleDeleteRequest body = readOptionalDeleteBody(request);
         JwtPrincipal actor = AdminGuard.requireStaff();
         service.delete(ruleId, body == null ? null : body.reason(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
@@ -121,16 +137,52 @@ public class AlertRuleController {
      * {@code null}). A client that shipped a reason with the wrong content type
      * would get a silent {@code reason=null} delete, so fail fast with the same
      * {@link HttpMediaTypeNotSupportedException} the shared advice maps to 415.
+     * A syntactically invalid {@code Content-Type} value itself throws
+     * {@link InvalidMediaTypeException} while parsing — mapped to the same 415.
      */
     private static void requireJsonWhenBodyPresent(HttpServletRequest request)
             throws HttpMediaTypeNotSupportedException {
         if (request.getContentLengthLong() > 0) {
             String contentType = request.getContentType();
-            boolean json = contentType != null
-                    && MediaType.parseMediaType(contentType).isCompatibleWith(MediaType.APPLICATION_JSON);
+            final boolean json;
+            try {
+                json = contentType != null
+                        && MediaType.parseMediaType(contentType)
+                                .isCompatibleWith(MediaType.APPLICATION_JSON);
+            } catch (InvalidMediaTypeException invalidMediaType) {
+                throw new HttpMediaTypeNotSupportedException(
+                        contentType, List.of(MediaType.APPLICATION_JSON));
+            }
             if (!json) {
                 throw new HttpMediaTypeNotSupportedException(contentType, List.of(MediaType.APPLICATION_JSON));
             }
         }
+    }
+
+    /** Reads and validates the optional JSON delete body; {@code null} when absent/blank. */
+    private RuleDeleteRequest readOptionalDeleteBody(HttpServletRequest request)
+            throws HttpMediaTypeNotSupportedException {
+        if (request.getContentLengthLong() <= 0) {
+            return null;
+        }
+        final String raw;
+        try {
+            raw = request.getReader().lines().reduce("", (a, b) -> a + "\n" + b);
+        } catch (IOException failure) {
+            throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Could not read the request body");
+        }
+        if (raw.isBlank()) {
+            return null;
+        }
+        final RuleDeleteRequest parsed;
+        try {
+            parsed = objectMapper.readValue(raw, RuleDeleteRequest.class);
+        } catch (JsonProcessingException malformed) {
+            throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Malformed or unreadable request body");
+        }
+        if (parsed != null && parsed.reason() != null && parsed.reason().length() > 500) {
+            throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "reason must be at most 500 characters");
+        }
+        return parsed;
     }
 }

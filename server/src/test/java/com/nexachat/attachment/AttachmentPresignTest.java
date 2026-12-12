@@ -1,0 +1,199 @@
+package com.nexachat.attachment;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.attachment.dto.PresignUploadDto;
+import com.nexachat.auth.JwtProperties;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
+import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.message.MessageAttachment;
+import com.nexachat.message.MessageAttachmentRepository;
+import com.nexachat.user.User;
+import com.nexachat.user.UserRepository;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.extension.ExtendWith;
+import org.mockito.Mock;
+import org.mockito.junit.jupiter.MockitoExtension;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.PlatformTransactionManager;
+
+import java.io.ByteArrayInputStream;
+import java.time.Instant;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * B-H1 regression coverage for the persistent presigned-upload reservation:
+ * {@code presignUpload} must count active pending presigns against the unbound
+ * quota and insert a {@code pending_presigned_uploads} row before the URL is
+ * used, and {@code finalizeUpload} must drop that row inside the bind
+ * transaction while excluding the finalizing upload from the quota count.
+ */
+@ExtendWith(MockitoExtension.class)
+class AttachmentPresignTest {
+
+    private static final byte[] PNG_BYTES = hex("89504E470D0A1A0A0000000D49484452");
+    private static final int MAX_UNBOUND = 2;
+    private static final String PRESIGNED_KEY = "attachments/presigned.png";
+
+    @Mock
+    private MessageAttachmentRepository attachmentRepository;
+    @Mock
+    private ConversationMemberRepository memberRepository;
+    @Mock
+    private StorageService storageService;
+    @Mock
+    private UserRepository userRepository;
+    @Mock
+    private PendingPresignStore pendingPresignStore;
+
+    private final UUID ownerId = UUID.randomUUID();
+    private PresignTokenService tokens;
+    private AttachmentService service;
+
+    @BeforeEach
+    void setUp() {
+        tokens = new PresignTokenService(
+                new JwtProperties("01234567890123456789012345678901", 900, 14),
+                new ObjectMapper().findAndRegisterModules());
+        service = new AttachmentService(
+                attachmentRepository, memberRepository, storageService, userRepository,
+                new UploadAdmission(4, 100), transactionManagerProvider(),
+                MAX_UNBOUND, tokens, pendingPresignStore);
+        lenient().when(storageService.resolveUrl(anyString()))
+                .thenAnswer(i -> "/api/v1/files/" + i.getArgument(0));
+        lenient().when(userRepository.findByIdForUpdate(ownerId)).thenReturn(Optional.of(user(ownerId)));
+        lenient().when(userRepository.findById(ownerId)).thenReturn(Optional.of(user(ownerId)));
+        lenient().when(storageService.supportsDirectPresignedPut()).thenReturn(true);
+        lenient().when(storageService.createPresignedPutUrl(
+                        eq("attachments"), anyString(), any(Long.class), any()))
+                .thenReturn(new StorageService.PresignedPutUrl(
+                        PRESIGNED_KEY,
+                        "https://s3.example/upload",
+                        "PUT",
+                        java.util.Map.of("Content-Type", "image/png"),
+                        Instant.now().plusSeconds(300)));
+    }
+
+    @Test
+    void presignUpload_reservesPendingRowBeforeReturningUrl() {
+        when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
+        when(pendingPresignStore.countActive(eq(ownerId), eq("ATTACHMENT"), any())).thenReturn(0L);
+
+        PresignUploadDto.PresignUploadResponse response = service.presignUpload(ownerId,
+                new PresignUploadDto.PresignAttachmentRequest(
+                        "clip.png", "image/png", PNG_BYTES.length, null, null, null, null));
+
+        assertThat(response.directUploadSupported()).isTrue();
+        verify(pendingPresignStore).insert(
+                eq(response.uploadId()), eq(ownerId), eq("ATTACHMENT"), anyString(), any(Instant.class));
+    }
+
+    @Test
+    void presignUpload_atCapIncludingPendingPresigns_rejectsWithoutReservation() {
+        // Precheck sees 1 unbound row (under the cap of 2); the locked reservation
+        // re-counts and now finds 1 unbound row + 1 active pending presign = cap.
+        when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(1L);
+        when(pendingPresignStore.countActive(eq(ownerId), eq("ATTACHMENT"), any()))
+                .thenReturn(0L, 1L);
+
+        ApiException ex = catchThrowableOfType(ApiException.class, () -> service.presignUpload(ownerId,
+                new PresignUploadDto.PresignAttachmentRequest(
+                        "clip.png", "image/png", PNG_BYTES.length, null, null, null, null)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(ex.getHttpStatus()).isEqualTo(429);
+        verify(pendingPresignStore, never()).insert(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void finalizeUpload_deletesPendingRowInsideBindAndExcludesItFromQuota() {
+        when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
+        when(pendingPresignStore.countActive(eq(ownerId), eq("ATTACHMENT"), any())).thenReturn(1L);
+        PresignUploadDto.PresignUploadResponse presign = service.presignUpload(ownerId,
+                new PresignUploadDto.PresignAttachmentRequest(
+                        "clip.png", "image/png", PNG_BYTES.length, 16, 16, null, null));
+
+        String storageKey = PRESIGNED_KEY;
+        when(attachmentRepository.findByStorageKey(storageKey)).thenReturn(Optional.empty());
+        when(storageService.headObject(storageKey))
+                .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
+        when(storageService.readPrefix(storageKey, 64 * 1024))
+                .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
+        // The finalizing upload itself is excluded from the quota count.
+        when(pendingPresignStore.countActiveExcluding(
+                eq(ownerId), eq("ATTACHMENT"), eq(presign.uploadId()), any())).thenReturn(0L);
+
+        var finalized = service.finalizeUpload(ownerId, presign.uploadId(),
+                new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()));
+
+        assertThat(finalized.mimeType()).isEqualTo("image/png");
+        verify(attachmentRepository).save(any(MessageAttachment.class));
+        verify(pendingPresignStore).deleteByUploadId(presign.uploadId());
+    }
+
+    @Test
+    void finalizeUpload_atCapFromOtherUploads_rejectsAndKeepsReservation() {
+        when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(0L);
+        when(pendingPresignStore.countActive(eq(ownerId), eq("ATTACHMENT"), any())).thenReturn(1L);
+        PresignUploadDto.PresignUploadResponse presign = service.presignUpload(ownerId,
+                new PresignUploadDto.PresignAttachmentRequest(
+                        "clip.png", "image/png", PNG_BYTES.length, null, null, null, null));
+
+        String storageKey = PRESIGNED_KEY;
+        when(attachmentRepository.findByStorageKey(storageKey)).thenReturn(Optional.empty());
+        when(storageService.headObject(storageKey))
+                .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
+        when(storageService.readPrefix(storageKey, 64 * 1024))
+                .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
+        // Cap of 2 already consumed by 2 unbound rows; the finalizing upload is
+        // excluded, so the count still reaches the cap.
+        when(attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId)).thenReturn(2L);
+        when(pendingPresignStore.countActiveExcluding(
+                eq(ownerId), eq("ATTACHMENT"), eq(presign.uploadId()), any())).thenReturn(0L);
+
+        ApiException ex = catchThrowableOfType(ApiException.class, () -> service.finalizeUpload(
+                ownerId, presign.uploadId(),
+                new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken())));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        verify(attachmentRepository, never()).save(any(MessageAttachment.class));
+    }
+
+    @SuppressWarnings("unchecked")
+    private static ObjectProvider<PlatformTransactionManager> transactionManagerProvider() {
+        PlatformTransactionManager transactionManager =
+                new org.springframework.jdbc.datasource.DataSourceTransactionManager(
+                        org.mockito.Mockito.mock(javax.sql.DataSource.class,
+                                org.mockito.Mockito.RETURNS_DEEP_STUBS));
+        ObjectProvider<PlatformTransactionManager> provider = org.mockito.Mockito.mock(ObjectProvider.class);
+        lenient().when(provider.getObject()).thenReturn(transactionManager);
+        return provider;
+    }
+
+    private static User user(UUID id) {
+        User user = User.create("+84901112233", "hash", "User");
+        ReflectionTestUtils.setField(user, "id", id);
+        return user;
+    }
+
+    private static byte[] hex(String hex) {
+        byte[] out = new byte[hex.length() / 2];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        }
+        return out;
+    }
+}

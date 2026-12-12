@@ -14,8 +14,11 @@ import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
 import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.Set;
+import java.util.UUID;
 import java.util.stream.Collectors;
 
 /**
@@ -23,13 +26,14 @@ import java.util.stream.Collectors;
  * {@code nexachat.security.admin-emails} (a verified email, for accounts without a phone).
  *
  * <p>The phone allow-list is the operator escape hatch that predates the
- * role column: any existing or newly registered account whose phone is
- * configured here is promoted to {@code ADMIN}. Promotion is idempotent — it
+ * role column: any existing account whose phone is configured here is promoted
+ * to {@code ADMIN} by the startup sweep. Promotion is idempotent — it
  * only writes when the role differs — and it is one-directional by design:
  * removing a phone from the list never demotes an account (demotion is an
- * audited admin action). Startup promotion covers accounts that already
- * existed before this version shipped; {@link #promoteIfConfigured} runs on
- * every login/registration so a phone added later still works.
+ * audited admin action). Runtime promotion at session issue is limited to
+ * verified emails: phone numbers are never OTP-verified, so matching a
+ * configured phone at sign-in would let an unverified self-registered account
+ * claim {@code ROLE_ADMIN} by registering that number.
  */
 @Component
 public class AdminRoleBootstrap {
@@ -93,24 +97,43 @@ public class AdminRoleBootstrap {
     }
 
     /**
-     * Promotes this account inside the caller's transaction when its phone is
-     * in the configured allow-list and it is not already ADMIN. Called on
-     * every session issue so a newly configured phone takes effect at the
-     * next login without waiting for a restart.
+     * Promotes this account inside the caller's transaction when it carries a
+     * VERIFIED email that is configured in {@code nexachat.security.admin-emails}.
+     *
+     * <p>Phone numbers are deliberately NOT matched here: a phone account is
+     * never OTP-verified, so a runtime phone match would let anyone who
+     * self-registers a configured {@code NEXACHAT_ADMIN_PHONES} number claim
+     * {@code ROLE_ADMIN} (and phone sign-in would promote them right after).
+     * Configured phones are covered by the startup sweep
+     * ({@link #promoteConfiguredAdminsOnStartup}) for pre-existing,
+     * operator-seeded accounts; verified email registration and Google OIDC
+     * sign-in (both carry {@code hasVerifiedEmail()}) still promote at once.
      */
     @Transactional
     public void promoteIfConfigured(User user) {
-        String phone = user.getPhone();
-        boolean configured = (phone != null && adminPhones.contains(phone))
-                || (user.hasVerifiedEmail() && adminEmails.contains(user.getEmail()));
+        boolean configured = user.hasVerifiedEmail() && adminEmails.contains(user.getEmail());
         if (!configured || user.getRole() == User.Role.ADMIN) {
             return;
         }
         user.changeRole(User.Role.ADMIN);
         userRepository.save(user);
-        // The new role must reach the JWT hot path at once: a cached USER
-        // validity would hide the admin routes until the entry expired.
-        validityCache.evict(user.getId());
-        log.info("Promoted a configured admin phone to ADMIN role at session issue");
+        // The new role must reach the JWT hot path at once — but only after the
+        // promoting transaction has committed: evicting earlier would let a
+        // rolled-back promotion clear a cached validity entry (B-L3).
+        evictValidityAfterCommit(user.getId());
+        log.info("Promoted a configured admin email to ADMIN role at session issue");
+    }
+
+    private void evictValidityAfterCommit(UUID userId) {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {
+                @Override
+                public void afterCommit() {
+                    validityCache.evict(userId);
+                }
+            });
+        } else {
+            validityCache.evict(userId);
+        }
     }
 }

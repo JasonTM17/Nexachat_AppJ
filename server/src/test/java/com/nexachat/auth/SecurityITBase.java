@@ -223,6 +223,23 @@ abstract class SecurityITBase {
                 body.get("refreshToken").asText());
     }
 
+    /**
+     * Registers a fresh account and then seeds {@code role = 'ADMIN'} directly,
+     * the same state the startup sweep leaves for pre-existing operator-seeded
+     * accounts. Unverified phone self-registration no longer promotes (B-H2),
+     * so security tests that need an admin must not rely on register-time
+     * promotion of {@link #ADMIN_PHONE}.
+     */
+    protected Registered registerAdmin(String phone) throws Exception {
+        Registered registered = register(phone);
+        int updated = jdbcTemplate.update(
+                "UPDATE users SET role = 'ADMIN' WHERE id = ?", registered.userId());
+        if (updated != 1) {
+            throw new IllegalStateException("Could not seed the admin role for the test account");
+        }
+        return registered;
+    }
+
     /** Authenticates an existing account and returns the new session tokens. */
     protected Registered login(String phone) throws Exception {
         var result = postJson("/api/v1/auth/login", Map.of("phone", phone, "password", "secret123"))

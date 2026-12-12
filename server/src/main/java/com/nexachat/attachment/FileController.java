@@ -5,6 +5,7 @@ import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import com.nexachat.feed.FeedImageAccess;
+import com.nexachat.feed.FeedImageService;
 import com.nexachat.message.MessageAttachment;
 import jakarta.servlet.http.HttpServletRequest;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -52,13 +53,16 @@ import java.util.concurrent.TimeUnit;
  * a large file is never buffered whole. Range requests still need the size,
  * which only a leading read provides, so they keep this bounded sniff.</p>
  *
- * <p><b>Authorization (phase-09 fix):</b> before serving, the key is checked
+ * <p><b>Authorization (phase-09 fix, fail-closed):</b> before serving, the key is checked
  * against {@code message_attachments} via
  * {@link AttachmentService#assertStorageKeyReadable}: a key belonging to a
  * message attachment is served only to its owner or to a member of the bound
- * conversation (unbound uploads are owner-only). Keys with no attachment row —
- * avatars and other profile-public files — keep working for any authenticated
- * user, since they carry no membership concept.</p>
+ * conversation (unbound uploads are owner-only). The serving path fails closed on
+ * any key that has no row in its own table: only {@code avatars/} keys bypass the
+ * row checks (they carry no membership concept), an {@code attachments/} key
+ * without an attachment row and a {@code feed/} key without a {@code public_images}
+ * row (or rejected by {@link FeedImageAccess}) answer {@code FILE_NOT_FOUND}, and
+ * every other prefix is unrecognized and fails closed too.</p>
  *
  * <p><b>Range support:</b> the file is streamed through a {@link Resource},
  * never read whole into heap. A {@code Range: bytes=...} request is answered
@@ -86,6 +90,7 @@ public class FileController {
     private final StorageService storageService;
     private final AttachmentService attachmentService;
     private FeedImageAccess feedImageAccess;
+    private FeedImageService feedImageService;
 
     @Autowired
     public FileController(StorageService storageService, AttachmentService attachmentService) {
@@ -102,6 +107,15 @@ public class FileController {
         this.feedImageAccess = feedImageAccess;
     }
 
+    /**
+     * Optional feed service used to fail closed on raw {@code feed/} keys: the
+     * key must map to a {@code public_images} row or it is not servable here.
+     */
+    @Autowired(required = false)
+    public void setFeedImageService(FeedImageService feedImageService) {
+        this.feedImageService = feedImageService;
+    }
+
     @GetMapping("/api/v1/files/**")
     public ResponseEntity<?> serve(HttpServletRequest request,
                                    @AuthenticationPrincipal JwtPrincipal principal) {
@@ -114,13 +128,29 @@ public class FileController {
         if (storageKey.startsWith("notes/")) {
             throw ApiException.of(ApiErrorCode.FORBIDDEN, "Not authorized to access this file");
         }
+        // Fail closed on unknown prefixes: only avatars are profile-public. An
+        // attachments/ key needs a message_attachments row that passed the authZ
+        // check, and a feed/ key needs a public_images row that passed the feed
+        // rule — a key with no row in its own table is never served raw.
+        boolean avatarsKey = storageKey.startsWith("avatars/");
+        boolean attachmentsKey = storageKey.startsWith("attachments/");
+        boolean feedKey = storageKey.startsWith("feed/");
+        if (!avatarsKey && !attachmentsKey && !feedKey) {
+            throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
+        }
         // Member-check fires only for keys bound to a message attachment row.
         MessageAttachment attachment = attachmentService
                 .assertStorageKeyReadable(storageKey, principal.userId())
                 .orElse(null);
+        if (attachmentsKey && attachment == null) {
+            throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
+        }
         // Feed images carry their own rule; other keys are unaffected.
         if (feedImageAccess != null) {
             feedImageAccess.assertStorageKeyReadable(storageKey, principal.userId());
+        }
+        if (feedKey && (feedImageService == null || !feedImageService.hasFeedImageRow(storageKey))) {
+            throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
         }
 
         String rangeHeader = request.getHeader(HttpHeaders.RANGE);

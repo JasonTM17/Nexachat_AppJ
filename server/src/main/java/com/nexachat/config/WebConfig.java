@@ -51,7 +51,8 @@ public class WebConfig implements WebMvcConfigurer {
         googleSignInGateInterceptor.ifAvailable(interceptor -> registry.addInterceptor(interceptor)
                 .addPathPatterns("/api/v1/auth/google", "/api/v1/auth/google/nonce",
                         "/api/v1/auth/identities", "/api/v1/auth/identities/google",
-                        "/api/v1/auth/identities/google/nonce"));
+                        "/api/v1/auth/identities/google/nonce",
+                        "/api/social/v1/session/google"));
         registry.addInterceptor(rateLimitInterceptor)
                 .addPathPatterns("/api/v1/auth/**", "/api/social/v1/session/**", "/api/v1/account-deletion/**",
                         "/api/v1/users/me/phone", "/api/v1/users/me/deletion-code",

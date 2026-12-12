@@ -17,7 +17,15 @@ class SecurityHeadersFilterTest {
                 "/api/v1/files/attachments/a.png",
                 "/api/v1/attachments/11111111-1111-1111-1111-111111111111/content",
                 "/api/v1/feed/images/11111111-1111-1111-1111-111111111111",
-                "/api/v1/feed/videos/11111111-1111-1111-1111-111111111111"
+                "/api/v1/feed/videos/11111111-1111-1111-1111-111111111111",
+                // B-M2: social media mirrors and notes image endpoints.
+                "/api/social/v1/images/11111111-1111-1111-1111-111111111111",
+                "/api/social/v1/videos/11111111-1111-1111-1111-111111111111",
+                "/api/v1/notes/11111111-1111-1111-1111-111111111111/image",
+                "/api/social/v1/notes/11111111-1111-1111-1111-111111111111/image",
+                // B-M2: duplicate slashes are normalized before matching.
+                "//api//v1//files//attachments//a.png",
+                "/api/social//v1//images/11111111-1111-1111-1111-111111111111"
         }) {
             MockHttpServletRequest req = new MockHttpServletRequest("GET", mediaUri);
             MockHttpServletResponse res = new MockHttpServletResponse();
@@ -27,9 +35,19 @@ class SecurityHeadersFilterTest {
                     .isEqualTo("default-src 'none'; sandbox");
         }
 
-        MockHttpServletRequest apiReq = new MockHttpServletRequest("GET", "/api/v1/messages");
-        MockHttpServletResponse apiRes = new MockHttpServletResponse();
-        filter.doFilter(apiReq, apiRes, new MockFilterChain());
-        assertThat(apiRes.getHeader("Content-Security-Policy")).isNull();
+        for (String nonMediaUri : new String[] {
+                "/api/v1/messages",
+                "/api/v1/notes/11111111-1111-1111-1111-111111111111",
+                "/api/social/v1/posts",
+                "/api/v1/attachments/11111111-1111-1111-1111-111111111111",
+                "/api/social/v1/notes/11111111-1111-1111-1111-111111111111/reply"
+        }) {
+            MockHttpServletRequest req = new MockHttpServletRequest("GET", nonMediaUri);
+            MockHttpServletResponse res = new MockHttpServletResponse();
+            filter.doFilter(req, res, new MockFilterChain());
+            assertThat(res.getHeader("Content-Security-Policy"))
+                    .as("no CSP on %s", nonMediaUri)
+                    .isNull();
+        }
     }
 }

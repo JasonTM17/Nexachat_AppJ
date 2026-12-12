@@ -1,0 +1,165 @@
+package com.nexachat.feed;
+
+import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.attachment.PendingPresignStore;
+import com.nexachat.attachment.PresignTokenService;
+import com.nexachat.attachment.StorageService;
+import com.nexachat.attachment.MultipartTempDirectory;
+import com.nexachat.attachment.UploadAdmission;
+import com.nexachat.attachment.dto.PresignUploadDto;
+import com.nexachat.auth.JwtProperties;
+import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.common.error.ApiException;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.AbstractPlatformTransactionManager;
+import org.springframework.transaction.support.DefaultTransactionStatus;
+
+import java.time.Clock;
+import java.time.Instant;
+import java.time.ZoneOffset;
+import java.util.Optional;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.catchThrowableOfType;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyLong;
+import static org.mockito.ArgumentMatchers.eq;
+import static org.mockito.Mockito.lenient;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * B-H1 regression coverage for the feed mirror of the presigned-upload
+ * reservation: {@code presignMedia} must count active pending presigns (scope
+ * {@code FEED}) against the unbound-image cap and insert a reservation row, and
+ * {@code finalizePresignedMedia} must delete it inside the bind transaction
+ * while excluding the finalizing upload from the count.
+ *
+ * <p>Lives under the attachment test tree (Phase 01 ownership) but declares the
+ * feed package so it can drive the package-private {@link FeedImageService}
+ * constructor with a mocked {@link FeedStore}.</p>
+ */
+class FeedImagePresignQuotaTest {
+
+    private static final Instant NOW = Instant.parse("2026-11-28T09:00:00Z");
+    private static final byte[] PNG_BYTES = hex("89504E470D0A1A0A0000000D49484452");
+
+    private FeedStore store;
+    private FeedRateLimits rateLimits;
+    private StorageService storageService;
+    private PendingPresignStore pendingPresignStore;
+    private PresignTokenService tokens;
+    private FeedImageService service;
+
+    private final UUID ownerId = UUID.randomUUID();
+
+    @BeforeEach
+    void setUp() {
+        store = mock(FeedStore.class);
+        rateLimits = mock(FeedRateLimits.class);
+        storageService = mock(StorageService.class);
+        pendingPresignStore = mock(PendingPresignStore.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<PlatformTransactionManager> provider = mock(ObjectProvider.class);
+        when(provider.getObject()).thenReturn(new StubTransactionManager());
+        tokens = new PresignTokenService(
+                new JwtProperties("01234567890123456789012345678901", 900, 14),
+                new ObjectMapper().findAndRegisterModules(),
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        service = new FeedImageService(
+                store, rateLimits, storageService, new UploadAdmission(2, 100),
+                new MultipartTempDirectory(""), Clock.fixed(NOW, ZoneOffset.UTC), provider,
+                tokens, pendingPresignStore);
+        lenient().when(storageService.supportsDirectPresignedPut()).thenReturn(true);
+        lenient().when(storageService.createPresignedPutUrl(
+                        eq("feed"), any(), anyLong(), any()))
+                .thenReturn(new StorageService.PresignedPutUrl(
+                        "feed/presigned.png", "https://s3.example/p", "PUT",
+                        java.util.Map.of("Content-Type", "image/png"),
+                        NOW.plusSeconds(300)));
+    }
+
+    @Test
+    void presignMedia_reservesPendingRowUnderQuotaLock() {
+        when(store.countUnboundImages(ownerId)).thenReturn(0);
+        when(pendingPresignStore.countActive(eq(ownerId), eq("FEED"), any())).thenReturn(0L);
+
+        var response = service.presignMedia(ownerId,
+                new PresignUploadDto.PresignFeedMediaRequest("image/png", PNG_BYTES.length, 16, 16), true);
+
+        assertThat(response.directUploadSupported()).isTrue();
+        verify(pendingPresignStore).insert(eq(response.uploadId()), eq(ownerId),
+                eq("FEED"), eq("feed/presigned.png"), any(Instant.class));
+    }
+
+    @Test
+    void presignMedia_atCapIncludingPendingPresigns_rejectsWithoutReservation() {
+        // 19 unbound rows + 1 active pending presign fill the cap of 20.
+        when(store.countUnboundImages(ownerId)).thenReturn(FeedImageService.MAX_UNBOUND_IMAGES - 1);
+        when(pendingPresignStore.countActive(eq(ownerId), eq("FEED"), any())).thenReturn(1L);
+
+        ApiException ex = catchThrowableOfType(ApiException.class, () -> service.presignMedia(ownerId,
+                new PresignUploadDto.PresignFeedMediaRequest("image/png", PNG_BYTES.length, null, null), true));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        verify(pendingPresignStore, never()).insert(any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void finalizePresignedMedia_deletesPendingRowInsideBindAndExcludesItFromQuota() {
+        when(store.countUnboundImages(ownerId)).thenReturn(0);
+        when(pendingPresignStore.countActive(eq(ownerId), eq("FEED"), any())).thenReturn(1L);
+        var presign = service.presignMedia(ownerId,
+                new PresignUploadDto.PresignFeedMediaRequest("image/png", PNG_BYTES.length, 16, 16), true);
+
+        when(store.findImageByStorageKey("feed/presigned.png")).thenReturn(Optional.empty());
+        when(storageService.headObject("feed/presigned.png"))
+                .thenReturn(new StorageService.ObjectMetadata(PNG_BYTES.length, "image/png"));
+        when(storageService.readPrefix("feed/presigned.png", 64 * 1024))
+                .thenReturn(new StorageService.PrefixRead(PNG_BYTES, PNG_BYTES.length));
+        when(pendingPresignStore.countActiveExcluding(
+                eq(ownerId), eq("FEED"), eq(presign.uploadId()), any())).thenReturn(0L);
+
+        var finalized = service.finalizePresignedMedia(ownerId, presign.uploadId(),
+                new PresignUploadDto.FinalizeUploadRequest(presign.uploadToken()), true);
+
+        assertThat(finalized.mimeType()).isEqualTo("image/png");
+        verify(store).insertImage(any(), eq(ownerId), eq("feed/presigned.png"),
+                eq("image/png"), anyLong(), any(), any(), any(), any());
+        verify(pendingPresignStore).deleteByUploadId(presign.uploadId());
+    }
+
+    private static final class StubTransactionManager extends AbstractPlatformTransactionManager {
+        @Override
+        protected Object doGetTransaction() {
+            return new Object();
+        }
+
+        @Override
+        protected void doBegin(Object transaction, TransactionDefinition definition) {
+        }
+
+        @Override
+        protected void doCommit(DefaultTransactionStatus status) {
+        }
+
+        @Override
+        protected void doRollback(DefaultTransactionStatus status) {
+        }
+    }
+
+    private static byte[] hex(String hex) {
+        byte[] out = new byte[hex.length() / 2];
+        for (int i = 0; i < out.length; i++) {
+            out[i] = (byte) Integer.parseInt(hex.substring(i * 2, i * 2 + 2), 16);
+        }
+        return out;
+    }
+}

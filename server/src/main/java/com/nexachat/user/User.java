@@ -386,6 +386,7 @@ public class User {
         this.deletedAt = deletedAt;
         this.phone = null;
         this.displayName = DeletedAccountPolicy.DISPLAY_NAME;
+        this.bio = null;
         this.avatarUrl = null;
         this.showPresence = false;
         this.showSeen = false;

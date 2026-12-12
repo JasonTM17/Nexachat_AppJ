@@ -251,6 +251,31 @@ class AuthServiceTest {
         verify(userRepository, never()).existsByPhoneAndDeletedAtIsNull(anyString());
     }
 
+    @Test
+    void register_unverifiedPhoneRegistration_neverPromotesToAdmin() {
+        // B-H2: a self-registered (unverified) phone — even one configured in
+        // NEXACHAT_ADMIN_PHONES — must not trigger admin promotion at register.
+        when(phoneService.toE164("0912345678")).thenReturn("+84912345678");
+        when(userRepository.existsByPhoneAndDeletedAtIsNull("+84912345678")).thenReturn(false);
+
+        authService.register(new RegisterRequest("0912345678", "secret123", "Minh"), null);
+
+        verify(adminRoleBootstrap, never()).promoteIfConfigured(any());
+    }
+
+    @Test
+    void registerWithEmail_verifiedEmailRegistration_mayPromoteAdmin() {
+        when(userRepository.existsByEmailAndEmailVerifiedAtIsNotNullAndDeletedAtIsNull("minh@example.com"))
+                .thenReturn(false);
+        when(signupEmailOtp.consume("minh@example.com", "123456")).thenReturn(true);
+
+        authService.registerWithEmail(
+                new com.nexachat.auth.dto.EmailRegisterRequest(
+                        "minh@example.com", "123456", "password123", "Minh"), "ua");
+
+        verify(adminRoleBootstrap).promoteIfConfigured(any());
+    }
+
     // ---------------------------------------------------------------- login
 
     @Test

@@ -1,11 +1,14 @@
 package com.nexachat.retention;
 
+import com.nexachat.attachment.PendingPresignStore;
+import com.nexachat.attachment.StorageService;
 import com.nexachat.message.SyncProperties;
 import com.nexachat.ops.ScheduledAdvisoryLock;
 import com.nexachat.ops.ScheduledLockIds;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.context.annotation.Profile;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -18,6 +21,7 @@ import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
 import java.util.Arrays;
 import java.util.EnumMap;
+import java.util.List;
 import java.util.Map;
 
 /** Runs one bounded, skip-locked batch for each enabled retention job. */
@@ -42,6 +46,8 @@ public class RetentionJobRunner {
     private final MeterRegistry meterRegistry;
     private final TransactionTemplate transactionTemplate;
     private final ScheduledAdvisoryLock advisoryLock;
+    private final ObjectProvider<StorageService> storageServiceProvider;
+    private final ObjectProvider<PendingPresignStore> pendingPresignStoreProvider;
 
     public RetentionJobRunner(JdbcTemplate jdbcTemplate,
                               RetentionProperties properties,
@@ -51,7 +57,9 @@ public class RetentionJobRunner {
                               RetentionFeedCleaner feedCleaner,
                               MeterRegistry meterRegistry,
                               PlatformTransactionManager transactionManager,
-                              ScheduledAdvisoryLock advisoryLock) {
+                              ScheduledAdvisoryLock advisoryLock,
+                              ObjectProvider<StorageService> storageServiceProvider,
+                              ObjectProvider<PendingPresignStore> pendingPresignStoreProvider) {
         this.jdbcTemplate = jdbcTemplate;
         this.properties = properties;
         this.syncProperties = syncProperties;
@@ -60,6 +68,8 @@ public class RetentionJobRunner {
         this.feedCleaner = feedCleaner;
         this.meterRegistry = meterRegistry;
         this.advisoryLock = advisoryLock;
+        this.storageServiceProvider = storageServiceProvider;
+        this.pendingPresignStoreProvider = pendingPresignStoreProvider;
         this.transactionTemplate = new TransactionTemplate(transactionManager);
         this.transactionTemplate.setTimeout(properties.getTransactionTimeoutSeconds());
     }
@@ -92,7 +102,11 @@ public class RetentionJobRunner {
     JobRunResult runNow(Job job, boolean dryRun) {
         try {
             JobRunResult result;
-            if (!dryRun && job == Job.ATTACHMENTS) {
+            if (job == Job.PRESIGNED_UPLOADS) {
+                // Rows are deleted in one transaction; the orphaned S3 objects
+                // are removed only after that transaction committed.
+                result = purgeExpiredPresignedUploads(dryRun);
+            } else if (!dryRun && job == Job.ATTACHMENTS) {
                 result = attachmentCleaner.run(transactionTemplate, properties.getStatementTimeoutMs());
             } else if (!dryRun && job == Job.PUBLIC_FEED) {
                 result = feedCleaner.run(transactionTemplate, properties.getStatementTimeoutMs());
@@ -181,7 +195,58 @@ public class RetentionJobRunner {
             case RAG_LIMITS -> deleteLimits("rag_ask_request_limits",
                     properties.getJobs().getRagLimits(), dryRun);
             case PUBLIC_FEED -> feedCleaner.run(dryRun);
+            case PRESIGNED_UPLOADS -> purgeExpiredPresignedUploads(dryRun);
         };
+    }
+
+    /**
+     * Bounded {@code SKIP LOCKED} purge of expired presigned-upload reservations
+     * (V63): the DB rows are deleted first and their storage keys returned; the
+     * S3 object is deleted after the transaction committed and only when neither
+     * {@code message_attachments} nor {@code public_images} references the key.
+     * The grace window exceeds the 5-minute presign TTL, so a finalize racing this
+     * sweep always fails token verification first and can never lose its object.
+     */
+    private JobRunResult purgeExpiredPresignedUploads(boolean dryRun) {
+        PendingPresignStore store = pendingPresignStoreProvider == null
+                ? null : pendingPresignStoreProvider.getIfAvailable();
+        if (store == null) {
+            return new JobRunResult(0, 0, 0);
+        }
+        StorageService storageService = storageServiceProvider == null
+                ? null : storageServiceProvider.getIfAvailable();
+        OffsetDateTime cutoff = OffsetDateTime.now(ZoneOffset.UTC)
+                .minusHours(properties.getJobs().getPresignedUploads().getGraceHours());
+        int batchSize = properties.getBatchSize();
+        if (dryRun) {
+            Integer observed = transactionTemplate.execute(status -> {
+                jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
+                return store.countExpired(cutoff, batchSize);
+            });
+            return new JobRunResult(observed == null ? 0 : observed, 0, 0);
+        }
+        List<String> keys = transactionTemplate.execute(status -> {
+            jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
+            return store.deleteExpiredReturningStorageKeys(cutoff, batchSize);
+        });
+        if (keys == null) {
+            keys = List.of();
+        }
+        int files = 0;
+        for (String key : keys) {
+            try {
+                if (!store.isStorageKeyReferenced(key)) {
+                    if (storageService != null) {
+                        storageService.deleteIfExists(key);
+                        files++;
+                    }
+                }
+            } catch (RuntimeException failure) {
+                log.warn("Presigned-upload cleanup skipped one object ({})",
+                        failure.getClass().getSimpleName());
+            }
+        }
+        return new JobRunResult(keys.size(), files, 0);
     }
 
     private JobRunResult deleteLimits(String table, RetentionProperties.Limits limits, boolean dryRun) {
@@ -386,7 +451,8 @@ public class RetentionJobRunner {
         SUMMARY_LIMITS("summary-limits"),
         RAG_CACHE("rag-cache"),
         RAG_LIMITS("rag-limits"),
-        PUBLIC_FEED("public-feed");
+        PUBLIC_FEED("public-feed"),
+        PRESIGNED_UPLOADS("presigned-uploads");
 
         private final String id;
 
