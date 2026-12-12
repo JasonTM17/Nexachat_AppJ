@@ -181,7 +181,7 @@ public final class AndroidPrivacyConfigurationTest {
             boolean isCustomQrUserRoute = "nexachat".equals(scheme)
                     && "user".equals(host) && "/".equals(pathPrefix);
             boolean isOwnedHttpsQrUserRoute = "https".equals(scheme)
-                    && "nexachat.io.vn".equals(host) && "/user".equals(pathPrefix);
+                    && "nexachat.io.vn".equals(host) && "/user/".equals(pathPrefix);
             assertTrue("unexpected VIEW deep link data entry: "
                             + scheme + "://" + host + pathPrefix,
                     isInviteRoute || isCustomQrUserRoute || isOwnedHttpsQrUserRoute);
