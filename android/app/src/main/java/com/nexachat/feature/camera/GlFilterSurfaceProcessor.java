@@ -77,7 +77,6 @@ public final class GlFilterSurfaceProcessor implements SurfaceProcessor {
     private EGLContext eglContext = EGL14.EGL_NO_CONTEXT;
     private EGLConfig eglConfig;
     private EGLSurface pbufferSurface = EGL14.EGL_NO_SURFACE;
-    private int externalTextureId;
     private int glProgram;
     private int positionAttr;
     private int texCoordAttr;
@@ -89,6 +88,7 @@ public final class GlFilterSurfaceProcessor implements SurfaceProcessor {
     private boolean glReady;
     @Nullable private SurfaceTexture activeInputTexture;
     @Nullable private Surface activeInputSurface;
+    private int activeInputTextureId;
 
     public GlFilterSurfaceProcessor() {
         glThread = new HandlerThread("nexachat-camera-gl");
@@ -123,12 +123,22 @@ public final class GlFilterSurfaceProcessor implements SurfaceProcessor {
             request.willNotProvideSurface();
             return;
         }
+        if (!EGL14.eglMakeCurrent(eglDisplay, pbufferSurface, pbufferSurface, eglContext)) {
+            request.willNotProvideSurface();
+            return;
+        }
+        int texId = createExternalTexture();
+        if (texId == 0) {
+            request.willNotProvideSurface();
+            return;
+        }
         Size resolution = request.getResolution();
-        SurfaceTexture texture = new SurfaceTexture(externalTextureId);
+        SurfaceTexture texture = new SurfaceTexture(texId);
         texture.setDefaultBufferSize(resolution.getWidth(), resolution.getHeight());
         Surface surface = new Surface(texture);
         activeInputTexture = texture;
         activeInputSurface = surface;
+        activeInputTextureId = texId;
         texture.setOnFrameAvailableListener(this::onFrameAvailable, glHandler);
         request.provideSurface(surface, glExecutor, result -> {
             texture.setOnFrameAvailableListener(null);
@@ -138,8 +148,15 @@ public final class GlFilterSurfaceProcessor implements SurfaceProcessor {
             if (activeInputSurface == surface) {
                 activeInputSurface = null;
             }
+            if (activeInputTextureId == texId) {
+                activeInputTextureId = 0;
+            }
             texture.release();
             surface.release();
+            if (glReady && eglDisplay != EGL14.EGL_NO_DISPLAY) {
+                EGL14.eglMakeCurrent(eglDisplay, pbufferSurface, pbufferSurface, eglContext);
+                GLES20.glDeleteTextures(1, new int[] {texId}, 0);
+            }
         });
     }
 
@@ -186,9 +203,10 @@ public final class GlFilterSurfaceProcessor implements SurfaceProcessor {
                 activeInputSurface = null;
             }
             if (glReady) {
-                if (externalTextureId != 0) {
-                    GLES20.glDeleteTextures(1, new int[] {externalTextureId}, 0);
-                    externalTextureId = 0;
+                if (activeInputTextureId != 0) {
+                    EGL14.eglMakeCurrent(eglDisplay, pbufferSurface, pbufferSurface, eglContext);
+                    GLES20.glDeleteTextures(1, new int[] {activeInputTextureId}, 0);
+                    activeInputTextureId = 0;
                 }
                 if (glProgram != 0) {
                     GLES20.glDeleteProgram(glProgram);
@@ -254,7 +272,7 @@ public final class GlFilterSurfaceProcessor implements SurfaceProcessor {
 
         GLES20.glUseProgram(glProgram);
         GLES20.glActiveTexture(GLES20.GL_TEXTURE0);
-        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, externalTextureId);
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, activeInputTextureId);
 
         GLES20.glEnableVertexAttribArray(positionAttr);
         GLES20.glVertexAttribPointer(positionAttr, 4, GLES20.GL_FLOAT, false, 0, quadBuffer);
@@ -326,15 +344,6 @@ public final class GlFilterSurfaceProcessor implements SurfaceProcessor {
             colorMatrixUniform = GLES20.glGetUniformLocation(glProgram, "uColorMatrix");
             colorOffsetUniform = GLES20.glGetUniformLocation(glProgram, "uColorOffset");
 
-            int[] tex = new int[1];
-            GLES20.glGenTextures(1, tex, 0);
-            externalTextureId = tex[0];
-            GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, externalTextureId);
-            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
-            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
-            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
-            GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
-
             quadBuffer = floatBuffer(QUAD_COORDS);
             texBuffer = floatBuffer(TEX_COORDS);
             glReady = true;
@@ -342,6 +351,21 @@ public final class GlFilterSurfaceProcessor implements SurfaceProcessor {
             LOGGER.warning("Camera GL filter initialization failed; falling back: " + error.getMessage());
             glReady = false;
         }
+    }
+
+    private static int createExternalTexture() {
+        int[] tex = new int[1];
+        GLES20.glGenTextures(1, tex, 0);
+        int texId = tex[0];
+        if (texId == 0) {
+            return 0;
+        }
+        GLES20.glBindTexture(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, texId);
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MIN_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_MAG_FILTER, GLES20.GL_LINEAR);
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_S, GLES20.GL_CLAMP_TO_EDGE);
+        GLES20.glTexParameteri(GLES11Ext.GL_TEXTURE_EXTERNAL_OES, GLES20.GL_TEXTURE_WRAP_T, GLES20.GL_CLAMP_TO_EDGE);
+        return texId;
     }
 
     private static int buildProgram(String vertexSource, String fragmentSource) {

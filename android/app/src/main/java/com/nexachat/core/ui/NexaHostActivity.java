@@ -81,6 +81,8 @@ public class NexaHostActivity extends AppCompatActivity {
                         }
                     });
     private boolean pendingLogoutNavigation;
+    @Nullable private String pendingOpenConversationId;
+    @Nullable private String pendingOpenClipPostId;
     private boolean shortVideoBars;
     private boolean shortVideoEdgeToEdge;
     private boolean previousStatusBarContrastEnforced;
@@ -173,6 +175,9 @@ public class NexaHostActivity extends AppCompatActivity {
                     if (appUpdateDialogHost != null) {
                         appUpdateDialogHost.onDestinationChanged(currentDestinationId);
                     }
+                    if (pendingOpenConversationId != null || pendingOpenClipPostId != null) {
+                        mainHandler.post(this::dispatchPendingLaunchExtrasIfReady);
+                    }
                 });
             }
         }
@@ -217,6 +222,9 @@ public class NexaHostActivity extends AppCompatActivity {
     protected void onNewIntent(@NonNull Intent intent) {
         super.onNewIntent(intent);
         setIntent(intent);
+        if (navController != null && intent.getData() != null) {
+            navController.handleDeepLink(intent);
+        }
         handleLaunchExtras(intent);
     }
 
@@ -232,8 +240,21 @@ public class NexaHostActivity extends AppCompatActivity {
         String conversationId = intent.getStringExtra(EXTRA_OPEN_CONVERSATION_ID);
         intent.removeExtra(EXTRA_OPEN_CLIP_POST_ID);
         intent.removeExtra(EXTRA_OPEN_CONVERSATION_ID);
-        if ((clipPostId == null || clipPostId.isBlank())
-                && (conversationId == null || conversationId.isBlank())) {
+        if (clipPostId != null && !clipPostId.isBlank()) {
+            pendingOpenClipPostId = clipPostId;
+            pendingOpenConversationId = null;
+        } else if (conversationId != null && !conversationId.isBlank()) {
+            pendingOpenConversationId = conversationId;
+            pendingOpenClipPostId = null;
+        } else {
+            return;
+        }
+        dispatchPendingLaunchExtrasIfReady();
+    }
+
+    private void dispatchPendingLaunchExtrasIfReady() {
+        if ((pendingOpenClipPostId == null || pendingOpenClipPostId.isBlank())
+                && (pendingOpenConversationId == null || pendingOpenConversationId.isBlank())) {
             return;
         }
         NavController nav = navController;
@@ -242,16 +263,36 @@ public class NexaHostActivity extends AppCompatActivity {
             nav = host.getNavController();
             navController = nav;
         }
-        if (nav == null) {
+        if (nav == null || getSupportFragmentManager().isStateSaved()) {
             return;
         }
+        androidx.navigation.NavDestination destination = nav.getCurrentDestination();
+        if (destination == null) {
+            return;
+        }
+        int destId = destination.getId();
+        if (destId == R.id.splashFragment) {
+            return;
+        }
+        if (destId == R.id.loginFragment
+                || destId == R.id.registerFragment
+                || destId == R.id.forgotPasswordFragment
+                || destId == R.id.completeProfileFragment) {
+            // Private chat launches are cleared when signed out; short clip returns after sign-in.
+            pendingOpenConversationId = null;
+            return;
+        }
+        String clipPostId = pendingOpenClipPostId;
+        String conversationId = pendingOpenConversationId;
+        pendingOpenClipPostId = null;
+        pendingOpenConversationId = null;
         try {
             if (clipPostId != null && !clipPostId.isBlank()) {
                 Bundle args = new Bundle();
                 args.putString(
                         com.nexachat.feature.feed.ShortVideoLinks.ARG_POST_ID, clipPostId);
                 nav.navigate(R.id.shortVideoFragment, args);
-            } else {
+            } else if (conversationId != null && !conversationId.isBlank()) {
                 Bundle args = new Bundle();
                 args.putString("conversationId", conversationId);
                 nav.navigate(R.id.chatFragment, args);
@@ -587,6 +628,19 @@ public class NexaHostActivity extends AppCompatActivity {
                 if (token != null) {
                     loginArgs = new Bundle();
                     loginArgs.putString("returnInviteToken", token);
+                }
+            } else if (current != null && current.getDestination().getId() == R.id.searchFragment
+                    && current.getArguments() != null) {
+                String rawQr = current.getArguments().getString("qrUserId");
+                if (rawQr == null) {
+                    rawQr = current.getArguments().getString(
+                            com.nexachat.feature.auth.AuthNav.ARG_RETURN_QR_USER_ID);
+                }
+                String safeQr = com.nexachat.feature.auth.AuthNav.validatedQrUserId(rawQr);
+                if (safeQr != null) {
+                    loginArgs = new Bundle();
+                    loginArgs.putString(
+                            com.nexachat.feature.auth.AuthNav.ARG_RETURN_QR_USER_ID, safeQr);
                 }
             }
             if (showSessionExpired) {

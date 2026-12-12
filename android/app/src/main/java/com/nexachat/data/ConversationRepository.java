@@ -1005,6 +1005,12 @@ public final class ConversationRepository implements AutoCloseable {
         preferenceNetwork.resetForSessionBoundary();
     }
 
+    /** Immediately drops queued preference mutations at session transition start. */
+    public void resetPreferenceQueuesForSessionBoundary() {
+        preferenceNetwork.resetForSessionBoundary();
+        preferenceLanes.resetForTests();
+    }
+
     @VisibleForTesting
     int subscriptionCount() {
         return subscriptions.size();
@@ -1726,25 +1732,31 @@ public final class ConversationRepository implements AutoCloseable {
             @NonNull String conversationId,
             boolean archived,
             @NonNull Function<Boolean, Call<Void>> callForArchived) {
-        ConversationPreferenceLanes.Ticket ticket =
-                preferenceLanes.begin(conversationId, ConversationPreferenceLanes.Kind.ARCHIVE);
-        return conversationDao.byId(conversationId)
-                .flatMapSingle(existing -> {
-                    preferenceNetwork.seedArchiveIfUnknown(conversationId, existing.isArchived());
-                    return conversationDao.updateArchived(conversationId, archived)
-                            .andThen(preferenceNetwork.submitArchive(
-                                    conversationId, ticket, archived, callForArchived));
-                })
-                .switchIfEmpty(Single.defer(() -> {
-                    // The begun ticket never reached the queue; settle it so
-                    // the lane's inFlight count cannot latch.
-                    preferenceLanes.finish(
-                            conversationId,
-                            ConversationPreferenceLanes.Kind.ARCHIVE,
-                            ticket.version);
-                    return Single.just(Result.failure(
-                            new ApiError.Unknown("CONVERSATION_NOT_FOUND")));
-                }));
+        return Single.defer(() -> {
+            ConversationPreferenceLanes.Ticket ticket =
+                    preferenceLanes.begin(conversationId, ConversationPreferenceLanes.Kind.ARCHIVE);
+            AtomicBoolean handedToQueue = new AtomicBoolean(false);
+            return conversationDao.byId(conversationId)
+                    .flatMapSingle(existing -> {
+                        preferenceNetwork.seedArchiveIfUnknown(conversationId, existing.isArchived());
+                        return conversationDao.updateArchived(conversationId, archived)
+                                .andThen(Single.defer(() -> {
+                                    handedToQueue.set(true);
+                                    return preferenceNetwork.submitArchive(
+                                            conversationId, ticket, archived, callForArchived);
+                                }));
+                    })
+                    .switchIfEmpty(Single.just(Result.failure(
+                            new ApiError.Unknown("CONVERSATION_NOT_FOUND"))))
+                    .doFinally(() -> {
+                        if (!handedToQueue.get()) {
+                            preferenceLanes.finish(
+                                    conversationId,
+                                    ConversationPreferenceLanes.Kind.ARCHIVE,
+                                    ticket.version);
+                        }
+                    });
+        });
     }
 
     @NonNull
@@ -1753,28 +1765,34 @@ public final class ConversationRepository implements AutoCloseable {
             boolean muted,
             @Nullable Long mutedUntilEpochMs,
             @NonNull Function<ConversationPreferenceNetworkQueue.MuteState, Call<Void>> callForState) {
-        ConversationPreferenceLanes.Ticket ticket =
-                preferenceLanes.begin(conversationId, ConversationPreferenceLanes.Kind.MUTE);
-        ConversationPreferenceNetworkQueue.MuteState desired =
-                new ConversationPreferenceNetworkQueue.MuteState(muted, mutedUntilEpochMs);
-        return conversationDao.byId(conversationId)
-                .flatMapSingle(existing -> {
-                    preferenceNetwork.seedMuteIfUnknown(
-                            conversationId, existing.isMuted(), existing.getMutedUntilEpochMs());
-                    return conversationDao.updateMute(conversationId, muted, mutedUntilEpochMs)
-                            .andThen(preferenceNetwork.submitMute(
-                                    conversationId, ticket, desired, callForState));
-                })
-                .switchIfEmpty(Single.defer(() -> {
-                    // The begun ticket never reached the queue; settle it so
-                    // the lane's inFlight count cannot latch.
-                    preferenceLanes.finish(
-                            conversationId,
-                            ConversationPreferenceLanes.Kind.MUTE,
-                            ticket.version);
-                    return Single.just(Result.failure(
-                            new ApiError.Unknown("CONVERSATION_NOT_FOUND")));
-                }));
+        return Single.defer(() -> {
+            ConversationPreferenceLanes.Ticket ticket =
+                    preferenceLanes.begin(conversationId, ConversationPreferenceLanes.Kind.MUTE);
+            AtomicBoolean handedToQueue = new AtomicBoolean(false);
+            ConversationPreferenceNetworkQueue.MuteState desired =
+                    new ConversationPreferenceNetworkQueue.MuteState(muted, mutedUntilEpochMs);
+            return conversationDao.byId(conversationId)
+                    .flatMapSingle(existing -> {
+                        preferenceNetwork.seedMuteIfUnknown(
+                                conversationId, existing.isMuted(), existing.getMutedUntilEpochMs());
+                        return conversationDao.updateMute(conversationId, muted, mutedUntilEpochMs)
+                                .andThen(Single.defer(() -> {
+                                    handedToQueue.set(true);
+                                    return preferenceNetwork.submitMute(
+                                            conversationId, ticket, desired, callForState);
+                                }));
+                    })
+                    .switchIfEmpty(Single.just(Result.failure(
+                            new ApiError.Unknown("CONVERSATION_NOT_FOUND"))))
+                    .doFinally(() -> {
+                        if (!handedToQueue.get()) {
+                            preferenceLanes.finish(
+                                    conversationId,
+                                    ConversationPreferenceLanes.Kind.MUTE,
+                                    ticket.version);
+                        }
+                    });
+        });
     }
 
     @NonNull
@@ -1782,30 +1800,36 @@ public final class ConversationRepository implements AutoCloseable {
             @NonNull String conversationId,
             boolean pinned,
             @NonNull Function<ConversationPreferenceNetworkQueue.PinState, Call<Void>> callForState) {
-        ConversationPreferenceLanes.Ticket ticket =
-                preferenceLanes.begin(conversationId, ConversationPreferenceLanes.Kind.PIN);
-        long pinnedAt = pinned ? System.currentTimeMillis() : 0L;
-        Long appliedPinnedAt = pinned ? pinnedAt : null;
-        ConversationPreferenceNetworkQueue.PinState desired =
-                new ConversationPreferenceNetworkQueue.PinState(pinned, appliedPinnedAt);
-        return conversationDao.byId(conversationId)
-                .flatMapSingle(existing -> {
-                    preferenceNetwork.seedPinIfUnknown(
-                            conversationId, existing.isPinned(), existing.getPinnedAt());
-                    return conversationDao.updatePin(conversationId, pinned, appliedPinnedAt)
-                            .andThen(preferenceNetwork.submitPin(
-                                    conversationId, ticket, desired, callForState));
-                })
-                .switchIfEmpty(Single.defer(() -> {
-                    // The begun ticket never reached the queue; settle it so
-                    // the lane's inFlight count cannot latch.
-                    preferenceLanes.finish(
-                            conversationId,
-                            ConversationPreferenceLanes.Kind.PIN,
-                            ticket.version);
-                    return Single.just(Result.failure(
-                            new ApiError.Unknown("CONVERSATION_NOT_FOUND")));
-                }));
+        return Single.defer(() -> {
+            ConversationPreferenceLanes.Ticket ticket =
+                    preferenceLanes.begin(conversationId, ConversationPreferenceLanes.Kind.PIN);
+            AtomicBoolean handedToQueue = new AtomicBoolean(false);
+            long pinnedAt = pinned ? System.currentTimeMillis() : 0L;
+            Long appliedPinnedAt = pinned ? pinnedAt : null;
+            ConversationPreferenceNetworkQueue.PinState desired =
+                    new ConversationPreferenceNetworkQueue.PinState(pinned, appliedPinnedAt);
+            return conversationDao.byId(conversationId)
+                    .flatMapSingle(existing -> {
+                        preferenceNetwork.seedPinIfUnknown(
+                                conversationId, existing.isPinned(), existing.getPinnedAt());
+                        return conversationDao.updatePin(conversationId, pinned, appliedPinnedAt)
+                                .andThen(Single.defer(() -> {
+                                    handedToQueue.set(true);
+                                    return preferenceNetwork.submitPin(
+                                            conversationId, ticket, desired, callForState);
+                                }));
+                    })
+                    .switchIfEmpty(Single.just(Result.failure(
+                            new ApiError.Unknown("CONVERSATION_NOT_FOUND"))))
+                    .doFinally(() -> {
+                        if (!handedToQueue.get()) {
+                            preferenceLanes.finish(
+                                    conversationId,
+                                    ConversationPreferenceLanes.Kind.PIN,
+                                    ticket.version);
+                        }
+                    });
+        });
     }
 
     @NonNull

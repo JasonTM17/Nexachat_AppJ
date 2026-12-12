@@ -6,8 +6,11 @@ import com.nexachat.core.network.ApiResult;
 import com.nexachat.data.TimeAndJwt;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
+import io.reactivex.rxjava3.processors.FlowableProcessor;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 
@@ -71,7 +74,10 @@ public final class LiveLocationSender {
     private final LiveLocationRepository repository;
     private final Clock clock;
     private final CompositeDisposable disposables = new CompositeDisposable();
-    private final BehaviorProcessor<Share> shares = BehaviorProcessor.createDefault(Share.idle());
+    private final SerialDisposable startDisposable = new SerialDisposable();
+    private final AtomicLong startGeneration = new AtomicLong();
+    private final BehaviorProcessor<Share> rawShares = BehaviorProcessor.createDefault(Share.idle());
+    private final FlowableProcessor<Share> shares = rawShares.toSerialized();
     private final AtomicBoolean updateInFlight = new AtomicBoolean(false);
 
     @Inject
@@ -92,7 +98,7 @@ public final class LiveLocationSender {
 
     @NonNull
     public Share current() {
-        Share value = shares.getValue();
+        Share value = rawShares.getValue();
         return value == null ? Share.idle() : value;
     }
 
@@ -120,11 +126,16 @@ public final class LiveLocationSender {
                     lat, lon, FAILURE_COORDINATE));
             return;
         }
+        long generation = startGeneration.incrementAndGet();
         publish(new Share(Phase.STARTING, conversationId, null, durationSeconds, 0L,
                 clock.nowMillis(), lat, lon, null));
-        disposables.add(repository.start(conversationId, durationSeconds, lat, lon)
-                .subscribe(result -> onStartResult(conversationId, durationSeconds, lat, lon, result),
-                        ignored -> publish(Share.idle())));
+        startDisposable.set(repository.start(conversationId, durationSeconds, lat, lon)
+                .subscribe(result -> onStartResult(conversationId, durationSeconds, lat, lon, generation, result),
+                        ignored -> {
+                            if (generation == startGeneration.get()) {
+                                publish(Share.idle());
+                            }
+                        }));
     }
 
     /**
@@ -161,10 +172,14 @@ public final class LiveLocationSender {
         Share share = current();
         if (!share.isSharing() || share.conversationId() == null || share.sessionId() == null) {
             if (share.phase() == Phase.STARTING) {
+                startGeneration.incrementAndGet();
+                startDisposable.set(null);
                 publish(Share.idle());
             }
             return;
         }
+        startGeneration.incrementAndGet();
+        startDisposable.set(null);
         publish(new Share(Phase.STOPPING, share.conversationId(), share.sessionId(),
                 share.durationSeconds(), share.expiresAtEpochMillis(), share.lastUpdateMillis(),
                 share.lat(), share.lon(), null));
@@ -182,6 +197,8 @@ public final class LiveLocationSender {
     }
 
     public void close() {
+        startGeneration.incrementAndGet();
+        startDisposable.dispose();
         disposables.clear();
         updateInFlight.set(false);
     }
@@ -192,6 +209,8 @@ public final class LiveLocationSender {
      * idle so no position of the previous account keeps flowing.
      */
     public void resetForSessionBoundary() {
+        startGeneration.incrementAndGet();
+        startDisposable.set(null);
         disposables.clear();
         updateInFlight.set(false);
         publish(Share.idle());
@@ -199,7 +218,17 @@ public final class LiveLocationSender {
 
     private void onStartResult(
             String conversationId, long durationSeconds, double lat, double lon,
-            ApiResult<LiveLocationDto> result) {
+            long generation, ApiResult<LiveLocationDto> result) {
+        if (generation != startGeneration.get()) {
+            if (result instanceof ApiResult.Success<LiveLocationDto> staleSuccess
+                    && staleSuccess.getBody() != null
+                    && staleSuccess.getBody().getSessionId() != null
+                    && !staleSuccess.getBody().getSessionId().isBlank()) {
+                repository.stop(conversationId, staleSuccess.getBody().getSessionId())
+                        .subscribe(ignored -> { }, ignored -> { });
+            }
+            return;
+        }
         if (!(result instanceof ApiResult.Success<LiveLocationDto> success)) {
             publish(rejected(conversationId, durationSeconds, lat, lon, result));
             return;

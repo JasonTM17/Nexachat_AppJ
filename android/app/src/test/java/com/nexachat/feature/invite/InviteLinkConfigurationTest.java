@@ -189,7 +189,7 @@ public final class InviteLinkConfigurationTest {
             List<Element> httpsFilters = releaseIntentFilters.stream()
                     .filter(filter -> "true".equals(filter.getAttributeNS(ANDROID_NS, "autoVerify")))
                     .toList();
-            assertEquals("release MainActivity must have invite and clip App Links", 2, httpsFilters.size());
+            assertEquals("release MainActivity must have invite, clip, and user App Links", 3, httpsFilters.size());
             var paths = new java.util.HashSet<String>();
             for (Element httpsFilter : httpsFilters) {
                 List<Element> httpsData = childElementsByTag(httpsFilter, "data");
@@ -201,7 +201,7 @@ public final class InviteLinkConfigurationTest {
                         data.getAttributeNS(ANDROID_NS, "host"));
                 paths.add(path);
             }
-            assertEquals(java.util.Set.of("/join/", "/social/clip/"), paths);
+            assertEquals(java.util.Set.of("/join/", "/social/clip/", "/user/"), paths);
 
             // No other activity or undeclared path can accept HTTPS in this APK (only /join/, /social/clip/, and QR /user).
             NodeList allReleaseData = releaseDoc.getElementsByTagName("data");

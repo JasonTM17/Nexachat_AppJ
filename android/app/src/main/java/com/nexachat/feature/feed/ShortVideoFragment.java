@@ -198,7 +198,13 @@ public final class ShortVideoFragment extends Fragment {
                 FeedRepository.Post post = loadedPosts.get(position);
                 selected = post.id();
                 pagerAdapter.setActivePostId(selected);
-                pagerAdapter.notifyItemChanged(position);
+                if (binding != null && binding.clipPager != null) {
+                    binding.clipPager.post(() -> {
+                        if (pagerAdapter != null) {
+                            pagerAdapter.notifyItemChanged(position);
+                        }
+                    });
+                }
                 revealClip(post);
                 prefetchAdjacentReels(position);
                 if (position >= loadedPosts.size() - 2 && history.canLoadMore && !loading) {
@@ -312,6 +318,7 @@ public final class ShortVideoFragment extends Fragment {
     }
 
     private void arrangeBody() {
+        immersiveMode = false;
         Configuration config = getResources().getConfiguration();
         boolean narrow = config.screenWidthDp < COMPACT_WIDTH_DP;
         boolean shortWindow = config.screenHeightDp < COMPACT_HEIGHT_DP;
@@ -562,6 +569,7 @@ public final class ShortVideoFragment extends Fragment {
             player.release();
             player = null;
         }
+        immersiveMode = false;
         binding = null;
         super.onDestroyView();
     }

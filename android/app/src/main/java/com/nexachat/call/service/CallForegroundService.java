@@ -35,6 +35,7 @@ public class CallForegroundService extends Service {
     @Inject IncomingCallPushAdmission incomingCallPushAdmission;
 
     private boolean foregroundStarted;
+    private int pendingDeclines;
     private CallManager.CallListener listener;
     private final CompositeDisposable pendingIntents = new CompositeDisposable();
 
@@ -98,9 +99,17 @@ public class CallForegroundService extends Service {
                     discardIncomingDecline(startId, requestedCallId);
                     return START_NOT_STICKY;
                 }
+                pendingDeclines++;
                 pendingIntents.add(incomingCallPushAdmission.admitAndRunIfCurrent(
                         pushData, () -> declineAdmittedCall(requestedCallId))
                         .observeOn(AndroidSchedulers.mainThread())
+                        .doFinally(() -> {
+                            pendingDeclines = Math.max(0, pendingDeclines - 1);
+                            CallSession current = callManager.currentSessionSnapshot();
+                            if (!foregroundStarted && pendingDeclines == 0 && !isLiveCall(current)) {
+                                stopSelf(startId);
+                            }
+                        })
                         .subscribe(declined -> {
                             if (!declined) {
                                 discardIncomingDecline(startId, requestedCallId);
@@ -208,6 +217,8 @@ public class CallForegroundService extends Service {
                 stopForeground(STOP_FOREGROUND_REMOVE);
                 foregroundStarted = false;
                 stopSelf();
+            } else if (pendingDeclines == 0) {
+                stopSelf();
             }
             return;
         }
@@ -241,6 +252,10 @@ public class CallForegroundService extends Service {
     private void declineAdmittedCall(String callId) {
         CallNotifications.clearIncoming(this);
         callManager.reject(callId);
+        CallSession current = callManager.currentSessionSnapshot();
+        if (!foregroundStarted && !isLiveCall(current)) {
+            stopSelf();
+        }
     }
 
     private void discardIncomingDecline(int startId, @Nullable String requestedCallId) {

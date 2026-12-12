@@ -94,7 +94,8 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
     @Nullable private ImageReader imageReader;
     @Nullable private Surface previewSurface;
     /** Bumped on every stop/start so stale camera callbacks can detect their generation. */
-    private int cameraGeneration;
+    private volatile int cameraGeneration;
+    private final Object cameraLock = new Object();
     private long lastDecodeAttemptMs;
     private boolean openingCamera;
 
@@ -168,6 +169,9 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         ownDisplayName = args == null ? null : args.getString(ARG_DISPLAY_NAME);
         scanMode = args != null && args.getBoolean(ARG_START_SCAN, false);
         String preScanned = args == null ? null : args.getString(ARG_PRE_SCANNED_USER_ID);
+        if (args != null) {
+            args.remove(ARG_PRE_SCANNED_USER_ID);
+        }
 
         binding.qrModeToggle.check(scanMode ? R.id.qrTabScan : R.id.qrTabMyCode);
         binding.qrModeToggle.addOnButtonCheckedListener((group, checkedId, isChecked) -> {
@@ -209,6 +213,9 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         ensureOwnIdentityLoaded();
         renderMyQrCard();
         applyModeVisibility();
+        if (scanMode) {
+            ensureCameraPermissionAndStart();
+        }
 
         if (preScanned != null && !preScanned.isBlank()) {
             handleDecodedPayload(preScanned);
@@ -252,9 +259,6 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         if (binding == null) return;
         binding.myQrContainer.setVisibility(scanMode ? View.GONE : View.VISIBLE);
         binding.scanQrContainer.setVisibility(scanMode ? View.VISIBLE : View.GONE);
-        if (scanMode) {
-            ensureCameraPermissionAndStart();
-        }
     }
 
     private void ensureOwnIdentityLoaded() {
@@ -519,10 +523,9 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
 
     @SuppressWarnings("MissingPermission")
     private void tryStartCamera() {
-        if (!isAdded() || binding == null || !scanMode || openingCamera || cameraDevice != null) {
+        if (!isAdded() || binding == null || !scanMode) {
             return;
         }
-        final int generation = ++cameraGeneration;
         if (ContextCompat.checkSelfPermission(requireContext(), Manifest.permission.CAMERA)
                 != PackageManager.PERMISSION_GRANTED) {
             return;
@@ -533,125 +536,144 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         }
         CameraManager manager = requireContext().getSystemService(CameraManager.class);
         if (manager == null) return;
-        try {
-            String backCameraId = findBackCameraId(manager);
-            if (backCameraId == null) return;
-            Size previewSize = choosePreviewSize(manager, backCameraId);
-            texture.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
+        final Handler localHandler;
+        synchronized (cameraLock) {
+            if (openingCamera || cameraDevice != null) {
+                return;
+            }
+            final int generation = ++cameraGeneration;
+            openingCamera = true;
+            try {
+                String backCameraId = findBackCameraId(manager);
+                if (backCameraId == null) {
+                    openingCamera = false;
+                    return;
+                }
+                Size previewSize = choosePreviewSize(manager, backCameraId);
+                texture.setDefaultBufferSize(previewSize.getWidth(), previewSize.getHeight());
 
-            ensureCameraThread();
-            imageReader = ImageReader.newInstance(
-                    previewSize.getWidth(), previewSize.getHeight(), ImageFormat.YUV_420_888, 2);
-            imageReader.setOnImageAvailableListener(reader -> {
-                try (Image image = reader.acquireLatestImage()) {
-                    if (image == null || resolvingTarget.get()) return;
-                    long now = System.currentTimeMillis();
-                    if (now - lastDecodeAttemptMs < SCAN_THROTTLE_MS) return;
-                    lastDecodeAttemptMs = now;
-                    Image.Plane yPlane = image.getPlanes()[0];
-                    ByteBuffer buffer = yPlane.getBuffer();
-                    int w = image.getWidth();
-                    int h = image.getHeight();
-                    int rowStride = yPlane.getRowStride();
-                    byte[] yData = new byte[w * h];
-                    if (rowStride == w) {
-                        buffer.get(yData, 0, w * h);
-                    } else {
-                        for (int row = 0; row < h; row++) {
-                            buffer.position(row * rowStride);
-                            buffer.get(yData, row * w, Math.min(w, buffer.remaining()));
+                ensureCameraThread();
+                localHandler = cameraHandler;
+                imageReader = ImageReader.newInstance(
+                        previewSize.getWidth(), previewSize.getHeight(), ImageFormat.YUV_420_888, 2);
+                imageReader.setOnImageAvailableListener(reader -> {
+                    try (Image image = reader.acquireLatestImage()) {
+                        if (image == null || resolvingTarget.get()) return;
+                        long now = System.currentTimeMillis();
+                        if (now - lastDecodeAttemptMs < SCAN_THROTTLE_MS) return;
+                        lastDecodeAttemptMs = now;
+                        Image.Plane yPlane = image.getPlanes()[0];
+                        ByteBuffer buffer = yPlane.getBuffer();
+                        int w = image.getWidth();
+                        int h = image.getHeight();
+                        int rowStride = yPlane.getRowStride();
+                        byte[] yData = new byte[w * h];
+                        if (rowStride == w) {
+                            buffer.get(yData, 0, w * h);
+                        } else {
+                            for (int row = 0; row < h; row++) {
+                                buffer.position(row * rowStride);
+                                buffer.get(yData, row * w, Math.min(w, buffer.remaining()));
+                            }
+                        }
+                        String text = QrFriendCodec.decodeFromYuvPlane(yData, w, h);
+                        if (text != null && QrFriendCodec.extractUserId(text) != null) {
+                            mainHandler.post(() -> handleDecodedPayload(text));
+                        }
+                    } catch (RuntimeException ignored) {
+                        // Closed mid-frame on teardown.
+                    }
+                }, localHandler);
+
+                manager.openCamera(backCameraId, new CameraDevice.StateCallback() {
+                    @Override
+                    public void onOpened(@NonNull CameraDevice camera) {
+                        synchronized (cameraLock) {
+                            openingCamera = false;
+                            if (generation != cameraGeneration || !isAdded() || binding == null || !scanMode) {
+                                // Stale open from a previous generation: close immediately.
+                                camera.close();
+                                return;
+                            }
+                            cameraDevice = camera;
+                            startPreviewSession(camera, texture, generation);
                         }
                     }
-                    String text = QrFriendCodec.decodeFromYuvPlane(yData, w, h);
-                    if (text != null && QrFriendCodec.extractUserId(text) != null) {
-                        mainHandler.post(() -> handleDecodedPayload(text));
+
+                    @Override
+                    public void onDisconnected(@NonNull CameraDevice camera) {
+                        synchronized (cameraLock) {
+                            openingCamera = false;
+                            camera.close();
+                            if (cameraDevice == camera) cameraDevice = null;
+                        }
                     }
-                } catch (RuntimeException ignored) {
-                    // Closed mid-frame on teardown.
-                }
-            }, cameraHandler);
 
-            openingCamera = true;
-            manager.openCamera(backCameraId, new CameraDevice.StateCallback() {
-                @Override
-                public void onOpened(@NonNull CameraDevice camera) {
-                    openingCamera = false;
-                    if (generation != cameraGeneration || !isAdded() || binding == null || !scanMode) {
-                        // Stale open from a previous generation: close immediately.
-                        camera.close();
-                        return;
+                    @Override
+                    public void onError(@NonNull CameraDevice camera, int error) {
+                        synchronized (cameraLock) {
+                            openingCamera = false;
+                            camera.close();
+                            if (cameraDevice == camera) cameraDevice = null;
+                        }
                     }
-                    cameraDevice = camera;
-                    startPreviewSession(camera, texture, generation);
-                }
-
-                @Override
-                public void onDisconnected(@NonNull CameraDevice camera) {
-                    openingCamera = false;
-                    camera.close();
-                    if (cameraDevice == camera) cameraDevice = null;
-                }
-
-                @Override
-                public void onError(@NonNull CameraDevice camera, int error) {
-                    openingCamera = false;
-                    camera.close();
-                    if (cameraDevice == camera) cameraDevice = null;
-                }
-            }, cameraHandler);
-        } catch (CameraAccessException ignored) {
-            openingCamera = false;
-        } catch (RuntimeException ignored) {
-            openingCamera = false;
+                }, localHandler);
+            } catch (CameraAccessException | RuntimeException ignored) {
+                openingCamera = false;
+            }
         }
     }
 
     private void startPreviewSession(
             @NonNull CameraDevice camera, @NonNull SurfaceTexture texture, int generation) {
-        if (imageReader == null || cameraHandler == null) return;
-        try {
-            if (previewSurface != null) {
-                previewSurface.release();
-                previewSurface = null;
-            }
-            Surface surface = new Surface(texture);
-            previewSurface = surface;
-            Surface readerSurface = imageReader.getSurface();
-            CaptureRequest.Builder builder =
-                    camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
-            builder.addTarget(surface);
-            builder.addTarget(readerSurface);
-            builder.set(CaptureRequest.CONTROL_AF_MODE,
-                    CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
-            camera.createCaptureSession(
-                    Arrays.asList(surface, readerSurface),
-                    new CameraCaptureSession.StateCallback() {
-                        @Override
-                        public void onConfigured(@NonNull CameraCaptureSession session) {
-                            if (generation != cameraGeneration || cameraDevice != camera || !scanMode) {
-                                // Stale session from a stopped generation: close and drop the surface.
-                                session.close();
-                                releasePreviewSurface();
-                                return;
+        synchronized (cameraLock) {
+            if (imageReader == null || cameraHandler == null || generation != cameraGeneration) return;
+            try {
+                releasePreviewSurface();
+                Surface surface = new Surface(texture);
+                previewSurface = surface;
+                Surface readerSurface = imageReader.getSurface();
+                CaptureRequest.Builder builder =
+                        camera.createCaptureRequest(CameraDevice.TEMPLATE_PREVIEW);
+                builder.addTarget(surface);
+                builder.addTarget(readerSurface);
+                builder.set(CaptureRequest.CONTROL_AF_MODE,
+                        CaptureRequest.CONTROL_AF_MODE_CONTINUOUS_PICTURE);
+                camera.createCaptureSession(
+                        Arrays.asList(surface, readerSurface),
+                        new CameraCaptureSession.StateCallback() {
+                            @Override
+                            public void onConfigured(@NonNull CameraCaptureSession session) {
+                                synchronized (cameraLock) {
+                                    if (generation != cameraGeneration || cameraDevice != camera || !scanMode) {
+                                        // Stale session from a stopped generation: close and drop the surface.
+                                        session.close();
+                                        releasePreviewSurface();
+                                        return;
+                                    }
+                                    captureSession = session;
+                                    try {
+                                        session.setRepeatingRequest(builder.build(), null, cameraHandler);
+                                    } catch (CameraAccessException | IllegalStateException ignored) {
+                                    }
+                                }
                             }
-                            captureSession = session;
-                            try {
-                                session.setRepeatingRequest(builder.build(), null, cameraHandler);
-                            } catch (CameraAccessException | IllegalStateException ignored) {
-                            }
-                        }
 
-                        @Override
-                        public void onConfigureFailed(@NonNull CameraCaptureSession session) { }
-                    },
-                    cameraHandler);
-        } catch (CameraAccessException | IllegalStateException ignored) {
+                            @Override
+                            public void onConfigureFailed(@NonNull CameraCaptureSession session) { }
+                        },
+                        cameraHandler);
+            } catch (CameraAccessException | IllegalStateException ignored) {
+            }
         }
     }
 
     private void releasePreviewSurface() {
-        Surface surface = previewSurface;
-        previewSurface = null;
+        Surface surface;
+        synchronized (cameraLock) {
+            surface = previewSurface;
+            previewSurface = null;
+        }
         if (surface != null) {
             try {
                 surface.release();
@@ -660,31 +682,40 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
     }
 
     private void stopCamera() {
-        openingCamera = false;
-        cameraGeneration++;
-        if (captureSession != null) {
-            try {
-                captureSession.close();
-            } catch (RuntimeException ignored) { }
+        HandlerThread thread;
+        CameraCaptureSession sessionToClose;
+        CameraDevice deviceToClose;
+        ImageReader readerToClose;
+        synchronized (cameraLock) {
+            openingCamera = false;
+            cameraGeneration++;
+            sessionToClose = captureSession;
             captureSession = null;
-        }
-        if (cameraDevice != null) {
-            try {
-                cameraDevice.close();
-            } catch (RuntimeException ignored) { }
+            deviceToClose = cameraDevice;
             cameraDevice = null;
-        }
-        if (imageReader != null) {
-            try {
-                imageReader.close();
-            } catch (RuntimeException ignored) { }
+            readerToClose = imageReader;
             imageReader = null;
-        }
-        releasePreviewSurface();
-        if (cameraThread != null) {
-            HandlerThread thread = cameraThread;
+            thread = cameraThread;
             cameraThread = null;
             cameraHandler = null;
+        }
+        if (sessionToClose != null) {
+            try {
+                sessionToClose.close();
+            } catch (RuntimeException ignored) { }
+        }
+        if (deviceToClose != null) {
+            try {
+                deviceToClose.close();
+            } catch (RuntimeException ignored) { }
+        }
+        if (readerToClose != null) {
+            try {
+                readerToClose.close();
+            } catch (RuntimeException ignored) { }
+        }
+        releasePreviewSurface();
+        if (thread != null) {
             thread.quitSafely();
             try {
                 // Bounded join so the main thread never blocks indefinitely on teardown.

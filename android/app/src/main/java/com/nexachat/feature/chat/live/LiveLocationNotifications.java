@@ -29,7 +29,7 @@ public final class LiveLocationNotifications {
      * Distinct from the call ids (4701/4702/4703): the missed-call id 4703 must
      * never be reused here or the two alerts would replace each other.
      */
-    public static final int NOTIFICATION_ID = 4704;
+    public static final int NOTIFICATION_ID = 6101;
 
     private LiveLocationNotifications() {
     }

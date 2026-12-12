@@ -10,6 +10,7 @@ import java.util.HashMap;
 import java.util.Map;
 import java.util.Objects;
 import java.util.concurrent.atomic.AtomicBoolean;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Function;
 import retrofit2.Call;
 
@@ -130,6 +131,7 @@ public final class ConversationPreferenceNetworkQueue {
     private final Map<String, ArchiveLane> archiveLanes = new HashMap<>();
     private final Map<String, MuteLane> muteLanes = new HashMap<>();
     private final Map<String, PinLane> pinLanes = new HashMap<>();
+    private final AtomicLong sessionGeneration = new AtomicLong();
 
     public ConversationPreferenceNetworkQueue(
             @NonNull Executor executor,
@@ -305,6 +307,7 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull String conversationId,
             @NonNull Function<Boolean, Call<Void>> callForArchived,
             long awaitVersion) {
+        final long gen = sessionGeneration.get();
         ArchiveLane lane = archiveLane(conversationId);
         if (lane.pendingArchived == null) {
             return Single.just(success());
@@ -318,17 +321,22 @@ public final class ConversationPreferenceNetworkQueue {
         Single<Result<Void>> flight;
         if (target == lane.confirmedArchived) {
             flight = finishArchiveLane(
-                    conversationId, callForArchived, awaitVersion, flightVersion, settled);
+                    conversationId, callForArchived, awaitVersion, flightVersion, gen, settled);
         } else {
             lane.networkBusy = true;
             flight = executor.execute(callForArchived.apply(target))
                     .flatMap(result -> {
+                        if (gen != sessionGeneration.get()) {
+                            return Single.just(success());
+                        }
                         // Only a real server acknowledgement confirms state. The
                         // OutcomeHandler may resolve a stale flight to a synthetic
                         // success; that terminal resolution must not mark confirmed.
                         if (result instanceof Result.Success<?>) {
                             synchronized (archiveLanes) {
-                                archiveLane(conversationId).confirmedArchived = target;
+                                if (gen == sessionGeneration.get()) {
+                                    archiveLane(conversationId).confirmedArchived = target;
+                                }
                             }
                         }
                         return outcomeHandler.onArchiveNetworkComplete(
@@ -336,10 +344,10 @@ public final class ConversationPreferenceNetworkQueue {
                     })
                     .flatMap(resolved -> afterArchiveFlight(
                             conversationId, callForArchived, flightVersion, awaitVersion,
-                            resolved, settled));
+                            gen, resolved, settled));
         }
         return flight.doFinally(() -> settleDisposedArchiveFlight(
-                conversationId, callForArchived, flightVersion, settled));
+                conversationId, callForArchived, flightVersion, gen, settled));
     }
 
     /**
@@ -351,10 +359,11 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull String conversationId,
             @NonNull Function<Boolean, Call<Void>> callForArchived,
             long flightVersion,
+            long gen,
             @NonNull AtomicBoolean settled) {
         Single<Result<Void>> followUp = null;
         synchronized (archiveLanes) {
-            if (!settled.compareAndSet(false, true)) {
+            if (!settled.compareAndSet(false, true) || gen != sessionGeneration.get()) {
                 return;
             }
             ArchiveLane lane = archiveLane(conversationId);
@@ -364,10 +373,12 @@ public final class ConversationPreferenceNetworkQueue {
                 lane.networkBusy = false;
             }
         }
-        preferenceLanes.finish(
-                conversationId, ConversationPreferenceLanes.Kind.ARCHIVE, flightVersion);
-        if (followUp != null) {
-            followUp.subscribeOn(Schedulers.io()).subscribe(ignored -> { }, ignored -> { });
+        if (gen == sessionGeneration.get()) {
+            preferenceLanes.finish(
+                    conversationId, ConversationPreferenceLanes.Kind.ARCHIVE, flightVersion);
+            if (followUp != null) {
+                followUp.subscribeOn(Schedulers.io()).subscribe(ignored -> { }, ignored -> { });
+            }
         }
     }
 
@@ -377,10 +388,11 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull Function<Boolean, Call<Void>> callForArchived,
             long flightVersion,
             long awaitVersion,
+            long gen,
             @NonNull Result<Void> resolved,
             @NonNull AtomicBoolean settled) {
         synchronized (archiveLanes) {
-            if (!settled.compareAndSet(false, true)) {
+            if (!settled.compareAndSet(false, true) || gen != sessionGeneration.get()) {
                 return Single.just(success());
             }
             ArchiveLane lane = archiveLane(conversationId);
@@ -400,12 +412,13 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull Function<Boolean, Call<Void>> callForArchived,
             long awaitVersion,
             long settledVersion,
+            long gen,
             @NonNull AtomicBoolean settled) {
         // The coalesced intent already matches confirmed state, so no request
         // flies; the ticket still settles exactly once here.
         Single<Result<Void>> followUp = null;
         synchronized (archiveLanes) {
-            if (!settled.compareAndSet(false, true)) {
+            if (!settled.compareAndSet(false, true) || gen != sessionGeneration.get()) {
                 return Single.just(success());
             }
             ArchiveLane lane = archiveLane(conversationId);
@@ -417,8 +430,10 @@ public final class ConversationPreferenceNetworkQueue {
                 lane.networkBusy = false;
             }
         }
-        preferenceLanes.finish(
-                conversationId, ConversationPreferenceLanes.Kind.ARCHIVE, settledVersion);
+        if (gen == sessionGeneration.get()) {
+            preferenceLanes.finish(
+                    conversationId, ConversationPreferenceLanes.Kind.ARCHIVE, settledVersion);
+        }
         return followUp != null ? followUp : Single.just(success());
     }
 
@@ -427,6 +442,7 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull String conversationId,
             @NonNull Function<MuteState, Call<Void>> callForState,
             long awaitVersion) {
+        final long gen = sessionGeneration.get();
         MuteLane lane = muteLane(conversationId);
         if (lane.pending == null) {
             return Single.just(success());
@@ -438,18 +454,23 @@ public final class ConversationPreferenceNetworkQueue {
         AtomicBoolean settled = new AtomicBoolean(false);
         Single<Result<Void>> flight;
         if (target.equals(confirmed)) {
-            flight = finishMuteLane(conversationId, callForState, awaitVersion, flightVersion, settled);
+            flight = finishMuteLane(conversationId, callForState, awaitVersion, flightVersion, gen, settled);
         } else {
             lane.networkBusy = true;
             flight = executor.execute(callForState.apply(target))
                     .flatMap(result -> {
+                        if (gen != sessionGeneration.get()) {
+                            return Single.just(success());
+                        }
                         // Only a real server acknowledgement confirms state. The
                         // OutcomeHandler may resolve a stale flight to a synthetic
                         // success; that terminal resolution must not mark confirmed.
                         if (result instanceof Result.Success<?>) {
                             synchronized (muteLanes) {
-                                lane.confirmedMuted = target.muted;
-                                lane.confirmedUntil = target.mutedUntilEpochMs;
+                                if (gen == sessionGeneration.get()) {
+                                    lane.confirmedMuted = target.muted;
+                                    lane.confirmedUntil = target.mutedUntilEpochMs;
+                                }
                             }
                         }
                         return outcomeHandler.onMuteNetworkComplete(
@@ -457,20 +478,21 @@ public final class ConversationPreferenceNetworkQueue {
                     })
                     .flatMap(resolved -> afterMuteFlight(
                             conversationId, callForState, flightVersion, awaitVersion,
-                            resolved, settled));
+                            gen, resolved, settled));
         }
         return flight.doFinally(() -> settleDisposedMuteFlight(
-                conversationId, callForState, flightVersion, settled));
+                conversationId, callForState, flightVersion, gen, settled));
     }
 
     private void settleDisposedMuteFlight(
             @NonNull String conversationId,
             @NonNull Function<MuteState, Call<Void>> callForState,
             long flightVersion,
+            long gen,
             @NonNull AtomicBoolean settled) {
         Single<Result<Void>> followUp = null;
         synchronized (muteLanes) {
-            if (!settled.compareAndSet(false, true)) {
+            if (!settled.compareAndSet(false, true) || gen != sessionGeneration.get()) {
                 return;
             }
             MuteLane lane = muteLane(conversationId);
@@ -480,10 +502,12 @@ public final class ConversationPreferenceNetworkQueue {
                 lane.networkBusy = false;
             }
         }
-        preferenceLanes.finish(
-                conversationId, ConversationPreferenceLanes.Kind.MUTE, flightVersion);
-        if (followUp != null) {
-            followUp.subscribeOn(Schedulers.io()).subscribe(ignored -> { }, ignored -> { });
+        if (gen == sessionGeneration.get()) {
+            preferenceLanes.finish(
+                    conversationId, ConversationPreferenceLanes.Kind.MUTE, flightVersion);
+            if (followUp != null) {
+                followUp.subscribeOn(Schedulers.io()).subscribe(ignored -> { }, ignored -> { });
+            }
         }
     }
 
@@ -493,10 +517,11 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull Function<MuteState, Call<Void>> callForState,
             long flightVersion,
             long awaitVersion,
+            long gen,
             @NonNull Result<Void> resolved,
             @NonNull AtomicBoolean settled) {
         synchronized (muteLanes) {
-            if (!settled.compareAndSet(false, true)) {
+            if (!settled.compareAndSet(false, true) || gen != sessionGeneration.get()) {
                 return Single.just(success());
             }
             MuteLane lane = muteLane(conversationId);
@@ -516,12 +541,13 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull Function<MuteState, Call<Void>> callForState,
             long awaitVersion,
             long settledVersion,
+            long gen,
             @NonNull AtomicBoolean settled) {
         // The coalesced intent already matches confirmed state, so no request
         // flies; the ticket still settles exactly once here.
         Single<Result<Void>> followUp = null;
         synchronized (muteLanes) {
-            if (!settled.compareAndSet(false, true)) {
+            if (!settled.compareAndSet(false, true) || gen != sessionGeneration.get()) {
                 return Single.just(success());
             }
             MuteLane lane = muteLane(conversationId);
@@ -533,8 +559,10 @@ public final class ConversationPreferenceNetworkQueue {
                 lane.networkBusy = false;
             }
         }
-        preferenceLanes.finish(
-                conversationId, ConversationPreferenceLanes.Kind.MUTE, settledVersion);
+        if (gen == sessionGeneration.get()) {
+            preferenceLanes.finish(
+                    conversationId, ConversationPreferenceLanes.Kind.MUTE, settledVersion);
+        }
         return followUp != null ? followUp : Single.just(success());
     }
 
@@ -543,6 +571,7 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull String conversationId,
             @NonNull Function<PinState, Call<Void>> callForState,
             long awaitVersion) {
+        final long gen = sessionGeneration.get();
         PinLane lane = pinLane(conversationId);
         if (lane.pending == null) {
             return Single.just(success());
@@ -554,18 +583,23 @@ public final class ConversationPreferenceNetworkQueue {
         AtomicBoolean settled = new AtomicBoolean(false);
         Single<Result<Void>> flight;
         if (target.equals(confirmed)) {
-            flight = finishPinLane(conversationId, callForState, awaitVersion, flightVersion, settled);
+            flight = finishPinLane(conversationId, callForState, awaitVersion, flightVersion, gen, settled);
         } else {
             lane.networkBusy = true;
             flight = executor.execute(callForState.apply(target))
                     .flatMap(result -> {
+                        if (gen != sessionGeneration.get()) {
+                            return Single.just(success());
+                        }
                         // Only a real server acknowledgement confirms state. The
                         // OutcomeHandler may resolve a stale flight to a synthetic
                         // success; that terminal resolution must not mark confirmed.
                         if (result instanceof Result.Success<?>) {
                             synchronized (pinLanes) {
-                                lane.confirmedPinned = target.pinned;
-                                lane.confirmedPinnedAt = target.pinnedAtEpochMs;
+                                if (gen == sessionGeneration.get()) {
+                                    lane.confirmedPinned = target.pinned;
+                                    lane.confirmedPinnedAt = target.pinnedAtEpochMs;
+                                }
                             }
                         }
                         return outcomeHandler.onPinNetworkComplete(
@@ -573,20 +607,21 @@ public final class ConversationPreferenceNetworkQueue {
                     })
                     .flatMap(resolved -> afterPinFlight(
                             conversationId, callForState, flightVersion, awaitVersion,
-                            resolved, settled));
+                            gen, resolved, settled));
         }
         return flight.doFinally(() -> settleDisposedPinFlight(
-                conversationId, callForState, flightVersion, settled));
+                conversationId, callForState, flightVersion, gen, settled));
     }
 
     private void settleDisposedPinFlight(
             @NonNull String conversationId,
             @NonNull Function<PinState, Call<Void>> callForState,
             long flightVersion,
+            long gen,
             @NonNull AtomicBoolean settled) {
         Single<Result<Void>> followUp = null;
         synchronized (pinLanes) {
-            if (!settled.compareAndSet(false, true)) {
+            if (!settled.compareAndSet(false, true) || gen != sessionGeneration.get()) {
                 return;
             }
             PinLane lane = pinLane(conversationId);
@@ -596,10 +631,12 @@ public final class ConversationPreferenceNetworkQueue {
                 lane.networkBusy = false;
             }
         }
-        preferenceLanes.finish(
-                conversationId, ConversationPreferenceLanes.Kind.PIN, flightVersion);
-        if (followUp != null) {
-            followUp.subscribeOn(Schedulers.io()).subscribe(ignored -> { }, ignored -> { });
+        if (gen == sessionGeneration.get()) {
+            preferenceLanes.finish(
+                    conversationId, ConversationPreferenceLanes.Kind.PIN, flightVersion);
+            if (followUp != null) {
+                followUp.subscribeOn(Schedulers.io()).subscribe(ignored -> { }, ignored -> { });
+            }
         }
     }
 
@@ -609,10 +646,11 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull Function<PinState, Call<Void>> callForState,
             long flightVersion,
             long awaitVersion,
+            long gen,
             @NonNull Result<Void> resolved,
             @NonNull AtomicBoolean settled) {
         synchronized (pinLanes) {
-            if (!settled.compareAndSet(false, true)) {
+            if (!settled.compareAndSet(false, true) || gen != sessionGeneration.get()) {
                 return Single.just(success());
             }
             PinLane lane = pinLane(conversationId);
@@ -632,12 +670,13 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull Function<PinState, Call<Void>> callForState,
             long awaitVersion,
             long settledVersion,
+            long gen,
             @NonNull AtomicBoolean settled) {
         // The coalesced intent already matches confirmed state, so no request
         // flies; the ticket still settles exactly once here.
         Single<Result<Void>> followUp = null;
         synchronized (pinLanes) {
-            if (!settled.compareAndSet(false, true)) {
+            if (!settled.compareAndSet(false, true) || gen != sessionGeneration.get()) {
                 return Single.just(success());
             }
             PinLane lane = pinLane(conversationId);
@@ -649,8 +688,10 @@ public final class ConversationPreferenceNetworkQueue {
                 lane.networkBusy = false;
             }
         }
-        preferenceLanes.finish(
-                conversationId, ConversationPreferenceLanes.Kind.PIN, settledVersion);
+        if (gen == sessionGeneration.get()) {
+            preferenceLanes.finish(
+                    conversationId, ConversationPreferenceLanes.Kind.PIN, settledVersion);
+        }
         return followUp != null ? followUp : Single.just(success());
     }
 
@@ -670,22 +711,15 @@ public final class ConversationPreferenceNetworkQueue {
     }
 
     void resetForTests() {
-        synchronized (archiveLanes) {
-            archiveLanes.clear();
-        }
-        synchronized (muteLanes) {
-            muteLanes.clear();
-        }
-        synchronized (pinLanes) {
-            pinLanes.clear();
-        }
+        resetForSessionBoundary();
     }
 
     /**
-     * Drops every per-conversation lane so a new account never observes or
-     * blocks on the previous account's in-flight preference writes.
+     * Drops every per-conversation lane and bumps the session generation so a
+     * new account never observes or mutates state from the previous session.
      */
     public void resetForSessionBoundary() {
+        sessionGeneration.incrementAndGet();
         synchronized (archiveLanes) {
             archiveLanes.clear();
         }

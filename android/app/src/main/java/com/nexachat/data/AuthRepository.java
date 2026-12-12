@@ -480,7 +480,7 @@ public final class AuthRepository {
                         .onErrorComplete(), true)
                         .onErrorComplete())
                 .andThen(clearMediaCaches())
-                .andThen(tokenStore.clear().onErrorComplete())
+                .andThen(clearTokensAfterRevocation().onErrorComplete())
                 .andThen(Completable.fromAction(this::markAccountDeletedNotice))
                 .andThen(Completable.fromAction(sessionEvents::emitLoggedOut))
                 .onErrorComplete()

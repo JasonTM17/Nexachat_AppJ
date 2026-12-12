@@ -225,6 +225,12 @@ public final class AccountDataCleaner {
                     return Completable.error(new CancellationException(
                             "A newer account boundary superseded this sign-in"));
                 }
+                if (conversationRepository != null) {
+                    ConversationRepository repo = conversationRepository.get();
+                    if (repo != null) {
+                        repo.resetPreferenceQueuesForSessionBoundary();
+                    }
+                }
                 prior = transitionTail == null
                         ? Completable.complete()
                         : transitionTail.hide().onErrorComplete();

@@ -293,10 +293,27 @@ public final class AppUpdateDialogHost {
                 .setCancelable(!required)
                 .create();
         dialog.setCanceledOnTouchOutside(!required);
+        dialog.setOnCancelListener(ignored -> cancelInFlightDownloadOnDialogClose());
+        dialog.setOnDismissListener(ignored -> cancelInFlightDownloadOnDialogClose());
         activeDialog = dialog;
         currentDialogVersion = metadata.latestVersionCode();
         currentDialogRequired = required;
         dialog.show();
+    }
+
+    private void cancelInFlightDownloadOnDialogClose() {
+        if (downloadInFlight && activeDownload != null && !activeDownload.isDisposed()) {
+            activeDownload.dispose();
+            activeDownload = null;
+        }
+        downloadInFlight = false;
+    }
+
+    private void setDialogCancelable(boolean cancelable) {
+        if (activeDialog != null) {
+            activeDialog.setCancelable(cancelable);
+            activeDialog.setCanceledOnTouchOutside(cancelable);
+        }
     }
 
     private void triggerDirectInstall(@NonNull AppUpdateManager.Metadata metadata) {
@@ -328,6 +345,7 @@ public final class AppUpdateDialogHost {
             return;
         }
         downloadInFlight = true;
+        setDialogCancelable(false);
         if (dialogPrimaryButton != null) {
             dialogPrimaryButton.setEnabled(false);
         }
@@ -363,6 +381,7 @@ public final class AppUpdateDialogHost {
                 .subscribe(
                         apkFile -> {
                             downloadInFlight = false;
+                            setDialogCancelable(!currentDialogRequired);
                             if (dialogProgress != null) {
                                 dialogProgress.setVisibility(View.GONE);
                             }
@@ -389,6 +408,7 @@ public final class AppUpdateDialogHost {
                         },
                         error -> {
                             downloadInFlight = false;
+                            setDialogCancelable(!currentDialogRequired);
                             if (dialogProgress != null) {
                                 dialogProgress.setVisibility(View.GONE);
                             }

@@ -159,7 +159,7 @@ public final class Pass3Phase04RegressionContractTest {
     public void qrFriendSheetGuardsCameraCallbacksAndNavigation() throws Exception {
         String src = read("com/nexachat/feature/contacts/QrFriendSheetFragment.java");
         assertTrue("camera callbacks must be generation-checked",
-                src.contains("private int cameraGeneration;")
+                src.contains("private volatile int cameraGeneration;")
                         && src.contains("final int generation = ++cameraGeneration;")
                         && src.contains("generation != cameraGeneration"));
         assertTrue("preview surface must be tracked and released",

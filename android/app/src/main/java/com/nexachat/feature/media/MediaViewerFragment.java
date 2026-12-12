@@ -252,10 +252,13 @@ public final class MediaViewerFragment extends Fragment {
     }
 
     private void launchSafDocumentFallback(@NonNull File file, @Nullable String displayName) {
+        if (!isAdded() || isStateSaved() || binding == null) {
+            return;
+        }
         pendingExport = file;
         try {
             saveDocument.launch(displayName == null ? file.getName() : displayName);
-        } catch (android.content.ActivityNotFoundException ignored) {
+        } catch (android.content.ActivityNotFoundException | IllegalStateException ignored) {
             pendingExport = null;
             if (binding != null) {
                 Snackbar.make(binding.getRoot(), R.string.error_attachment_open,

@@ -605,6 +605,28 @@ public final class ConversationPreferenceNetworkQueueTest {
         assertTrue(errorQueue.confirmedArchived("c-err"));
     }
 
+    @Test
+    public void staleFlightCompletingAfterSessionResetDoesNotMutateNewSessionState() {
+        io.reactivex.rxjava3.subjects.SingleSubject<Result<Void>> oldFlight =
+                io.reactivex.rxjava3.subjects.SingleSubject.create();
+        ConversationPreferenceNetworkQueue genQueue = new ConversationPreferenceNetworkQueue(
+                call -> oldFlight,
+                outcomeHandler(),
+                lanes);
+        genQueue.seedArchiveIfUnknown("c-reset", false);
+        ConversationPreferenceLanes.Ticket oldTicket =
+                lanes.begin("c-reset", ConversationPreferenceLanes.Kind.ARCHIVE);
+        var observer = genQueue.submitArchive("c-reset", oldTicket, true, ImmediateVoidCall::new)
+                .test();
+
+        genQueue.resetForSessionBoundary();
+        genQueue.seedArchiveIfUnknown("c-reset", false);
+        oldFlight.onSuccess(new Result.Success<>(null));
+
+        observer.assertComplete();
+        assertFalse(genQueue.confirmedArchived("c-reset"));
+    }
+
     private static final class ImmediateVoidCall implements Call<Void> {
         private final boolean archived;
 

@@ -3564,7 +3564,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             return;
         }
         Intent intent = new Intent(context, com.nexachat.MainActivity.class);
-        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
+                | Intent.FLAG_ACTIVITY_SINGLE_TOP
+                | Intent.FLAG_ACTIVITY_CLEAR_TOP);
         if (!conversationId.isBlank()) {
             intent.putExtra(com.nexachat.core.ui.NexaHostActivity.EXTRA_OPEN_CONVERSATION_ID,
                     conversationId);
@@ -3866,6 +3868,17 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 anchoredSnackbar(binding.getRoot(),
                         R.string.live_location_unavailable, Snackbar.LENGTH_LONG).show();
             }
+            return;
+        }
+        if (active.isInFlight() && !conversationId.equals(active.conversationId())) {
+            if (isAdded() && binding != null) {
+                anchoredSnackbar(binding.getRoot(),
+                        R.string.live_location_unavailable, Snackbar.LENGTH_LONG).show();
+            }
+            return;
+        }
+        if (conversationId.equals(active.conversationId())
+                && (active.isSharing() || active.isInFlight())) {
             return;
         }
         liveLocationSender.startSharing(conversationId, durationSeconds, latitude, longitude);

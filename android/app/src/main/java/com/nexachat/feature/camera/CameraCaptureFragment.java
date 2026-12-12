@@ -65,6 +65,7 @@ public final class CameraCaptureFragment extends Fragment {
     private int lensFacing = CameraSelector.LENS_FACING_BACK;
     private boolean videoMode;
     private boolean allowVideo = true;
+    private boolean photoCaptureInFlight;
     private long recordingStartElapsedMs;
     private final Runnable timerTick = new Runnable() {
         @Override
@@ -115,10 +116,17 @@ public final class CameraCaptureFragment extends Fragment {
             }
         });
         binding.cameraSwitchLens.setOnClickListener(ignored -> {
-            if (activeRecording != null) return;
+            if (activeRecording != null || photoCaptureInFlight) return;
             lensFacing = lensFacing == CameraSelector.LENS_FACING_BACK
                     ? CameraSelector.LENS_FACING_FRONT
                     : CameraSelector.LENS_FACING_BACK;
+            FilterPreset currentPreset = filterProcessor != null
+                    ? filterProcessor.getPreset() : FilterPreset.ORIGINAL;
+            if (filterProcessor != null) {
+                filterProcessor.release();
+            }
+            filterProcessor = new GlFilterSurfaceProcessor();
+            filterProcessor.setPreset(currentPreset);
             bindCameraUseCases();
         });
         binding.cameraModePhoto.setOnClickListener(ignored -> {
@@ -227,31 +235,58 @@ public final class CameraCaptureFragment extends Fragment {
         imageCapture = new ImageCapture.Builder()
                 .setCaptureMode(ImageCapture.CAPTURE_MODE_MINIMIZE_LATENCY)
                 .build();
-        Recorder recorder = new Recorder.Builder()
-                .setQualitySelector(QualitySelector.from(Quality.HD))
-                .build();
-        videoCapture = VideoCapture.withOutput(recorder);
+        if (allowVideo) {
+            Recorder recorder = new Recorder.Builder()
+                    .setQualitySelector(QualitySelector.from(Quality.HD))
+                    .build();
+            videoCapture = VideoCapture.withOutput(recorder);
+        } else {
+            videoCapture = null;
+        }
 
         UseCaseGroup.Builder group = new UseCaseGroup.Builder()
                 .addUseCase(preview)
-                .addUseCase(imageCapture)
-                .addUseCase(videoCapture);
+                .addUseCase(imageCapture);
+        if (videoCapture != null) {
+            group.addUseCase(videoCapture);
+        }
         if (filterProcessor != null) {
+            int targets = CameraEffect.PREVIEW | CameraEffect.IMAGE_CAPTURE
+                    | (allowVideo ? CameraEffect.VIDEO_CAPTURE : 0);
             group.addEffect(filterProcessor.createCameraEffect(
-                    CameraEffect.PREVIEW | CameraEffect.VIDEO_CAPTURE | CameraEffect.IMAGE_CAPTURE,
-                    err -> filterProcessor.setPreset(FilterPreset.ORIGINAL)));
+                    targets,
+                    err -> {
+                        if (filterProcessor != null) {
+                            filterProcessor.setPreset(FilterPreset.ORIGINAL);
+                        }
+                    }));
         }
         try {
             cameraProvider.bindToLifecycle(getViewLifecycleOwner(), selector, group.build());
         } catch (IllegalArgumentException unsupportedWithEffect) {
-            // Fallback without CameraEffect if the device HAL cannot satisfy combined SurfaceProcessor targets.
+            // Fallback without CameraEffect (and if needed, without VideoCapture) if the device HAL cannot combine targets.
             cameraProvider.unbindAll();
-            UseCaseGroup fallback = new UseCaseGroup.Builder()
+            UseCaseGroup.Builder fallbackBuilder = new UseCaseGroup.Builder()
                     .addUseCase(preview)
-                    .addUseCase(imageCapture)
-                    .addUseCase(videoCapture)
-                    .build();
-            cameraProvider.bindToLifecycle(getViewLifecycleOwner(), selector, fallback);
+                    .addUseCase(imageCapture);
+            if (videoCapture != null) {
+                fallbackBuilder.addUseCase(videoCapture);
+            }
+            try {
+                cameraProvider.bindToLifecycle(getViewLifecycleOwner(), selector, fallbackBuilder.build());
+            } catch (IllegalArgumentException unsupportedWithVideo) {
+                cameraProvider.unbindAll();
+                videoCapture = null;
+                UseCaseGroup photoOnly = new UseCaseGroup.Builder()
+                        .addUseCase(preview)
+                        .addUseCase(imageCapture)
+                        .build();
+                try {
+                    cameraProvider.bindToLifecycle(getViewLifecycleOwner(), selector, photoOnly);
+                } catch (IllegalArgumentException unbindable) {
+                    showCaptureError();
+                }
+            }
         }
     }
 
@@ -281,7 +316,8 @@ public final class CameraCaptureFragment extends Fragment {
 
     private void takePhoto() {
         ImageCapture capture = imageCapture;
-        if (capture == null || !isAdded()) return;
+        if (capture == null || !isAdded() || photoCaptureInFlight) return;
+        photoCaptureInFlight = true;
         File dir = new File(requireContext().getCacheDir(), "camera-capture");
         if (!dir.exists()) {
             //noinspection ResultOfMethodCallIgnored
@@ -292,14 +328,20 @@ public final class CameraCaptureFragment extends Fragment {
         capture.takePicture(options, captureExecutor, new ImageCapture.OnImageSavedCallback() {
             @Override
             public void onImageSaved(@NonNull ImageCapture.OutputFileResults outputFileResults) {
-                mainHandler.post(() -> deliverResult(Uri.fromFile(outFile), false));
+                mainHandler.post(() -> {
+                    photoCaptureInFlight = false;
+                    deliverResult(Uri.fromFile(outFile), false);
+                });
             }
 
             @Override
             public void onError(@NonNull ImageCaptureException exception) {
                 //noinspection ResultOfMethodCallIgnored
                 outFile.delete();
-                mainHandler.post(CameraCaptureFragment.this::showCaptureError);
+                mainHandler.post(() -> {
+                    photoCaptureInFlight = false;
+                    showCaptureError();
+                });
             }
         });
     }
@@ -346,6 +388,10 @@ public final class CameraCaptureFragment extends Fragment {
     private void deliverResult(@NonNull Uri uri, boolean isVideo) {
         // A capture completing after state save would crash setFragmentResult/navigateUp.
         if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()) {
+            if ("file".equals(uri.getScheme()) && uri.getPath() != null) {
+                //noinspection ResultOfMethodCallIgnored
+                new File(uri.getPath()).delete();
+            }
             return;
         }
         Bundle args = getArguments();
@@ -371,6 +417,7 @@ public final class CameraCaptureFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        photoCaptureInFlight = false;
         mainHandler.removeCallbacks(timerTick);
         if (activeRecording != null) {
             activeRecording.stop();

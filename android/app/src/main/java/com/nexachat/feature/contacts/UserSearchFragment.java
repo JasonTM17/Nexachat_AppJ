@@ -44,6 +44,7 @@ public final class UserSearchFragment extends Fragment {
     private List<ConversationSummary> currentConversationMatches = List.of();
     private boolean rendering;
     @Nullable private ContactDetailBinder detailBinder;
+    @Nullable private String pendingQrUserId;
 
     @Nullable
     @Override
@@ -149,9 +150,18 @@ public final class UserSearchFragment extends Fragment {
         String qrUserId = getArguments() == null ? null : getArguments().getString("qrUserId");
         if (qrUserId != null && !qrUserId.isBlank()) {
             getArguments().remove("qrUserId");
+            pendingQrUserId = qrUserId;
             // Deep links can arrive without a session; the QR sheet would fire contact
             // mutations, so only open it once a valid refresh credential is confirmed.
             openScannedUserSheetIfAuthenticated(qrUserId);
+        }
+    }
+
+    @Override
+    public void onResume() {
+        super.onResume();
+        if (pendingQrUserId != null) {
+            openScannedUserSheetIfAuthenticated(pendingQrUserId);
         }
     }
 
@@ -161,6 +171,7 @@ public final class UserSearchFragment extends Fragment {
             return;
         }
         disposables.add(store.getHasValidRefresh().first(false)
+                .onErrorReturnItem(false)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(hasSession -> {
@@ -168,6 +179,10 @@ public final class UserSearchFragment extends Fragment {
                         return;
                     }
                     if (!Boolean.TRUE.equals(hasSession)) {
+                        if (isStateSaved() || getParentFragmentManager().isStateSaved()) {
+                            return;
+                        }
+                        pendingQrUserId = null;
                         String safeQrUserId = com.nexachat.feature.auth.AuthNav.validatedQrUserId(qrUserId);
                         Bundle loginArgs = null;
                         if (safeQrUserId != null) {
@@ -180,8 +195,12 @@ public final class UserSearchFragment extends Fragment {
                                 this, R.id.searchFragment, R.id.action_global_login, loginArgs);
                         return;
                     }
-                    if (getChildFragmentManager().findFragmentByTag(QrFriendSheetFragment.TAG) == null
-                            && !getChildFragmentManager().isStateSaved()) {
+                    if (getChildFragmentManager().findFragmentByTag(QrFriendSheetFragment.TAG) != null) {
+                        pendingQrUserId = null;
+                        return;
+                    }
+                    if (!getChildFragmentManager().isStateSaved()) {
+                        pendingQrUserId = null;
                         QrFriendSheetFragment.forScannedUser(qrUserId)
                                 .show(getChildFragmentManager(), QrFriendSheetFragment.TAG);
                     }

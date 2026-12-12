@@ -310,6 +310,24 @@ public final class LiveLocationSenderTest {
         subscription.dispose();
     }
 
+    @Test
+    public void staleStartCompletingAfterStopOrResetCancelsServerSessionAndStaysIdle() {
+        io.reactivex.rxjava3.subjects.SingleSubject<ApiResult<LiveLocationDto>> pendingStart =
+                io.reactivex.rxjava3.subjects.SingleSubject.create();
+        when(repository.start(anyString(), anyLong(), anyDouble(), anyDouble()))
+                .thenReturn(pendingStart);
+        org.mockito.Mockito.lenient().when(repository.stop(CONVERSATION, SESSION))
+                .thenReturn(Single.just(new ApiResult.Success<>(new LiveLocationStopDto())));
+
+        sender.startSharing(CONVERSATION, 900L, 10.5, 106.25);
+        sender.stopSharing();
+        assertEquals(LiveLocationSender.Phase.IDLE, sender.current().phase());
+
+        pendingStart.onSuccess(new ApiResult.Success<>(dto(instant(START + 900_000L), "ACTIVE")));
+        assertEquals(LiveLocationSender.Phase.IDLE, sender.current().phase());
+        assertFalse(sender.isSharing());
+    }
+
     private void startSharing() {
         stubStart(new ApiResult.Success<>(dto(instant(START + 900_000L), "ACTIVE")));
         sender.startSharing(CONVERSATION, 900L, 10.5, 106.25);

@@ -57,4 +57,17 @@ public final class ConversationPreferenceLanesTest {
         lanes.finish("c-1", ConversationPreferenceLanes.Kind.ARCHIVE, first.version);
         assertTrue(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.ARCHIVE));
     }
+
+    @Test
+    public void duplicateFinishForSameTicketIsIdempotentAndDoesNotDecrementNewerTicket() {
+        ConversationPreferenceLanes.Ticket first =
+                lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
+        ConversationPreferenceLanes.Ticket second =
+                lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
+        lanes.finish("c-1", ConversationPreferenceLanes.Kind.ARCHIVE, first.version);
+        lanes.finish("c-1", ConversationPreferenceLanes.Kind.ARCHIVE, first.version);
+        assertTrue(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.ARCHIVE));
+        lanes.finish("c-1", ConversationPreferenceLanes.Kind.ARCHIVE, second.version);
+        assertFalse(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.ARCHIVE));
+    }
 }

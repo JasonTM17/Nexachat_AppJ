@@ -243,7 +243,7 @@ android {
             buildConfigField 'boolean', 'E2EE_V1_ACTIVATION_ALLOWED', 'false'
             // Release uses the verified domain for App Links and invite sharing
             buildConfigField 'String', 'INVITE_LINK_HTTPS_HOST', "\"${releaseInviteLinkHttpsHost}\""
-            manifestPlaceholders = [inviteLinkHttpsHost: releaseInviteLinkHttpsHost]
+            manifestPlaceholders = [inviteLinkHttpsHost: releaseInviteLinkHttpsHost, userAppLinkAutoVerify: 'true']
             resValue 'string', 'invite_https_deep_link_pattern', "https://${releaseInviteLinkHttpsHost}/join/{token}"
         }
         debug {
@@ -253,7 +253,7 @@ android {
             // Debug and localSmoke leave INVITE_LINK_HTTPS_HOST empty so developers are not tied to the domain.
             // The nav pattern stays the custom scheme so the graph can inflate without an HTTPS filter.
             buildConfigField 'String', 'INVITE_LINK_HTTPS_HOST', '""'
-            manifestPlaceholders = [inviteLinkHttpsHost: '']
+            manifestPlaceholders = [inviteLinkHttpsHost: '', userAppLinkAutoVerify: 'false']
             resValue 'string', 'invite_https_deep_link_pattern', nonReleaseInviteDeepLinkPattern
         }
         // local-smoke build. The Gradle name has no hyphen; build type names are identifiers.
@@ -265,7 +265,7 @@ android {
             // Same opt-in surface as debug for local smoke deployments.
             buildConfigField 'boolean', 'E2EE_V1_ACTIVATION_ALLOWED', "${e2eeV1ActivationOptIn}"
             buildConfigField 'String', 'INVITE_LINK_HTTPS_HOST', '""'
-            manifestPlaceholders = [inviteLinkHttpsHost: '']
+            manifestPlaceholders = [inviteLinkHttpsHost: '', userAppLinkAutoVerify: 'false']
             resValue 'string', 'invite_https_deep_link_pattern', nonReleaseInviteDeepLinkPattern
         }
     }
