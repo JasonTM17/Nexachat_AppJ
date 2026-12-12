@@ -92,6 +92,10 @@ function resolvePermissionRequestUrl(details) {
   return details?.requestingUrl || details?.securityOrigin || '';
 }
 
+function resolvePermissionCheckOrigin(requestingOrigin, details) {
+  return details?.securityOrigin || requestingOrigin || '';
+}
+
 function handleWillRedirect(
   event,
   targetUrl,
@@ -129,5 +133,6 @@ module.exports = {
   sanitizeExternalUrl,
   parseUnreadCount,
   resolvePermissionRequestUrl,
+  resolvePermissionCheckOrigin,
   handleWillRedirect,
 };

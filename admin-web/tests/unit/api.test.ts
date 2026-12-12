@@ -205,6 +205,24 @@ describe('api', () => {
     expect(fetchMock).toHaveBeenCalledTimes(2);
   });
 
+  it('expires the session on 401 when refreshToken is missing (A4-1)', async () => {
+    sessionStorage.setItem('admin.accessToken', 'stale-access');
+    sessionStorage.removeItem('admin.refreshToken');
+    const events: string[] = [];
+    const onExpired = () => events.push('expired');
+    window.addEventListener('admin:session-expired', onExpired);
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } })));
+    try {
+      await expect(api('/api/v1/admin/me')).rejects.toBeInstanceOf(ApiException);
+      expect(tokenStore.access).toBeNull();
+      expect(tokenStore.refresh).toBeNull();
+      expect(events).toEqual(['expired']);
+      expect(sessionStorage.getItem('admin.sessionExpired')).toBe('1');
+    } finally {
+      window.removeEventListener('admin:session-expired', onExpired);
+    }
+  });
+
   it('treats a failed refresh as an expired session: clears tokens and signals', async () => {
     tokenStore.set('old', 'bad-refresh');
     const events: string[] = [];

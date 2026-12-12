@@ -12,6 +12,7 @@ const {
   sanitizeExternalUrl,
   parseUnreadCount,
   resolvePermissionRequestUrl,
+  resolvePermissionCheckOrigin,
   handleWillRedirect,
 } = require('../security.js');
 
@@ -85,7 +86,26 @@ test('permission request handler fails closed without requestingUrl or securityO
   assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
   const handlerBlock = MAIN_JS.slice(handlerStart, handlerEnd);
   assert.match(handlerBlock, /resolvePermissionRequestUrl\(details\)/);
+  assert.match(handlerBlock, /setPermissionCheckHandler\(\(_webContents,\s*permission,\s*requestingOrigin,\s*details\)/);
+  assert.match(handlerBlock, /resolvePermissionCheckOrigin\(requestingOrigin,\s*details\)/);
   assert.doesNotMatch(handlerBlock, /webContents\.getURL\(\)/);
+});
+
+test('permission check handler honors details.securityOrigin when requestingOrigin is empty and fails closed on untrusted/opaque origins (D4-1)', () => {
+  assert.equal(resolvePermissionCheckOrigin('', { securityOrigin: 'https://nexachat.io.vn' }), 'https://nexachat.io.vn');
+  assert.equal(
+    isAllowedPermission('media', resolvePermissionCheckOrigin('', { securityOrigin: 'https://nexachat.io.vn' }), {}),
+    true,
+  );
+  assert.equal(
+    isAllowedPermission('media', resolvePermissionCheckOrigin('https://nexachat.io.vn', { securityOrigin: 'null' }), {}),
+    false,
+  );
+  assert.equal(
+    isAllowedPermission('media', resolvePermissionCheckOrigin('https://nexachat.io.vn', { securityOrigin: 'https://evil.example.com' }), {}),
+    false,
+  );
+  assert.equal(isAllowedPermission('media', resolvePermissionCheckOrigin('', {}), {}), false);
 });
 
 test('will-redirect blocks disallowed redirects on every frame and uses 4th arg isMainFrame rather than 3rd arg isInPlace (D-M1)', () => {

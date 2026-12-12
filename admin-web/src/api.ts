@@ -144,7 +144,12 @@ async function tryRefresh(generation: number): Promise<RefreshOutcome> {
   if (generation !== sessionGeneration) return 'expired';
   if (refreshing?.generation === generation) return refreshing.result;
   const refresh = tokenStore.refresh;
-  if (!refresh) return 'expired';
+  if (!refresh) {
+    if (tokenStore.access) {
+      expireSession(generation);
+    }
+    return 'expired';
+  }
   // Reserve before dispatch: a reload mid-flight reuses this key instead of
   // letting the server treat the retried refresh as a new attempt.
   const idempotencyKey = idempotencyKeyFor(refresh);

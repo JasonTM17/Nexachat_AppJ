@@ -6,6 +6,7 @@ const {
   isAllowedOrigin,
   isAllowedPermission,
   parseUnreadCount,
+  resolvePermissionCheckOrigin,
   resolvePermissionRequestUrl,
   resolveStartUrl,
   sanitizeExternalUrl,
@@ -285,8 +286,13 @@ function createMainWindow() {
     const requestingUrl = resolvePermissionRequestUrl(details);
     callback(isAllowedPermission(permission, requestingUrl, process.env, securityOptions()));
   });
-  ses.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => (
-    isAllowedPermission(permission, requestingOrigin || '', process.env, securityOptions())
+  ses.setPermissionCheckHandler((_webContents, permission, requestingOrigin, details) => (
+    isAllowedPermission(
+      permission,
+      resolvePermissionCheckOrigin(requestingOrigin, details),
+      process.env,
+      securityOptions(),
+    )
   ));
 
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedUrl, isMainFrame) => {
