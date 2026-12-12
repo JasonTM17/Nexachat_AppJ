@@ -75,6 +75,10 @@ class MessageRecallBoundaryIT {
         jdbcTemplate.update(
                 "UPDATE messages SET created_at = now() - interval '24 hours' + interval '1 second' WHERE id = ?",
                 messageId);
+        // Keep the pre-join mutation fence (B-H3) satisfied: members joined before the message.
+        jdbcTemplate.update(
+                "UPDATE conversation_members SET joined_at = now() - interval '48 hours' WHERE conversation_id = ?",
+                conversationId);
         mockMvc.perform(delete("/api/v1/conversations/{c}/messages/{m}", conversationId, messageId)
                         .header("Authorization", bearer(alice)))
                 .andExpect(status().isNoContent());

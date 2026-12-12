@@ -187,28 +187,51 @@ class AdmissionRealtimeScopeIT {
                 Map.of("userIds", List.of(rejoined.id().toString())))
                 .andExpect(status().isNoContent());
 
+        // The pre-leave reply predates the rejoin: the B-H3 pre-join mutation
+        // fence refuses it with the same MESSAGE_NOT_FOUND a foreign id yields.
+        mockMvc.perform(patch("/api/v1/conversations/{c}/messages/{m}", conversationId, reply)
+                        .header("Authorization", "Bearer " + rejoined.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of("content", "reply edited"))))
+                .andExpect(status().isNotFound());
+
+        // A post-rejoin reply quoting a post-rejoin message is mutable by its
+        // author (the fence passes), and quoting a pre-rejoin message is refused.
+        UUID quotedAfterRejoin = UUID.fromString(
+                sendRest(conversationId, owner, "quoted after rejoin", null).get("id").asText());
+        mockMvc.perform(post("/api/v1/conversations/" + conversationId + "/messages")
+                        .header("Authorization", "Bearer " + rejoined.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(Map.of(
+                                "clientMessageId", UUID.randomUUID().toString(),
+                                "type", "TEXT", "content", "quoting the past",
+                                "replyToId", quoted.toString()))))
+                .andExpect(status().isNotFound());
+        UUID replyAfterRejoin = UUID.fromString(
+                sendRest(conversationId, rejoined, "reply after rejoin", quotedAfterRejoin).get("id").asText());
+
         StompSession watcherSession = connect(watcher);
         try {
             BlockingQueue<String> watcherTopic = subscribeToQueue(
                     watcherSession, watcher, "/topic/conversations." + conversationId);
             JsonNode edited = objectMapper.readTree(mockMvc.perform(patch(
-                                    "/api/v1/conversations/{c}/messages/{m}", conversationId, reply)
+                                    "/api/v1/conversations/{c}/messages/{m}", conversationId, replyAfterRejoin)
                             .header("Authorization", "Bearer " + rejoined.accessToken())
                             .contentType(MediaType.APPLICATION_JSON)
                             .content(objectMapper.writeValueAsString(Map.of("content", "reply edited"))))
                     .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
 
-            // The REST edit response is scoped to the author: the quote predates
-            // their rejoin, so only replyToId survives — history agrees.
-            assertThat(edited.get("replyToId").asText()).isEqualTo(quoted.toString());
-            assertThat(edited.get("replyTo")).isNull();
+            // The author was re-admitted before the quote was sent, so their own
+            // edit response carries the hydrated quote — history agrees.
+            assertThat(edited.get("replyToId").asText()).isEqualTo(quotedAfterRejoin.toString());
+            assertThat(edited.get("replyTo").path("id").asText()).isEqualTo(quotedAfterRejoin.toString());
 
             // The broadcast frame must still carry the full preview; the
             // watcher was admitted when the quoted message was sent.
-            JsonNode frame = nextFrameFor(watcherTopic, "MESSAGE_UPDATED", reply, WS_TIMEOUT_SECONDS * 1000);
+            JsonNode frame = nextFrameFor(watcherTopic, "MESSAGE_UPDATED", replyAfterRejoin, WS_TIMEOUT_SECONDS * 1000);
             assertThat(frame).isNotNull();
             assertThat(frame.path("payload").path("replyTo").path("id").asText())
-                    .isEqualTo(quoted.toString());
+                    .isEqualTo(quotedAfterRejoin.toString());
             assertThat(frame.path("payload").path("content").asText()).isEqualTo("reply edited");
         } finally {
             watcherSession.disconnect();

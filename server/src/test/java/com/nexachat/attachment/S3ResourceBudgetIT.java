@@ -3,6 +3,7 @@ package com.nexachat.attachment;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.message.MessageAttachment;
 import com.sun.net.httpserver.HttpExchange;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.AfterEach;
@@ -28,9 +29,11 @@ import java.net.URI;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Path;
 import java.time.Duration;
+import java.time.Instant;
 import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
+import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.Callable;
 import java.util.concurrent.CopyOnWriteArrayList;
@@ -86,6 +89,18 @@ class S3ResourceBudgetIT {
         client = new S3StorageConfiguration().s3StorageClient(properties);
         storage = new S3StorageService(client, properties);
         attachmentService = Mockito.mock(AttachmentService.class);
+        // B-H1 fail-closed serving requires an attachment row for attachments/ keys;
+        // admit every test key with empty metadata so the sniff/range paths stay intact.
+        Mockito.when(attachmentService.assertStorageKeyReadable(Mockito.anyString(), Mockito.any()))
+                .thenAnswer(invocation -> {
+                    MessageAttachment attachment = Mockito.mock(MessageAttachment.class);
+                    Mockito.when(attachment.getStorageKey()).thenReturn(invocation.getArgument(0));
+                    Mockito.when(attachment.getId()).thenReturn(UUID.randomUUID());
+                    Mockito.when(attachment.getCreatedAt()).thenReturn(Instant.EPOCH);
+                    Mockito.when(attachment.getSizeBytes()).thenReturn(0L);
+                    Mockito.when(attachment.getMimeType()).thenReturn(null);
+                    return Optional.of(attachment);
+                });
         controller = new FileController(storage, attachmentService);
     }
 
