@@ -500,4 +500,35 @@ describe('api', () => {
       window.removeEventListener('admin:session-expired', expired);
     }
   });
+
+  it('parses the post-refresh 401 envelope before expiring the session (AD-H1)', async () => {
+    tokenStore.set('old', 'good-refresh');
+    const events: string[] = [];
+    const onExpired = () => events.push('expired');
+    window.addEventListener('admin:session-expired', onExpired);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+      .mockResolvedValueOnce(jsonResponse(200, { accessToken: 'new-acc', refreshToken: 'new-ref' }))
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_REVOKED', message: 'revoked' } }));
+    vi.stubGlobal('fetch', fetchMock);
+    try {
+      const err = await api('/api/v1/admin/me').catch((e: unknown) => e);
+      // Must be the server's 401 envelope, not a generation-mismatch ABORTED.
+      expect(err).toBeInstanceOf(ApiException);
+      expect(err).toMatchObject({ status: 401, code: 'TOKEN_REVOKED' });
+      expect(events).toEqual(['expired']);
+      expect(tokenStore.access).toBeNull();
+      expect(tokenStore.refresh).toBeNull();
+    } finally {
+      window.removeEventListener('admin:session-expired', onExpired);
+    }
+  });
+
+  it('clears a stale admin.sessionExpired flag when a fresh session is stored (AD-L1)', () => {
+    sessionStorage.setItem('admin.sessionExpired', '1');
+    tokenStore.set('fresh-access', 'fresh-refresh');
+    expect(sessionStorage.getItem('admin.sessionExpired')).toBeNull();
+    expect(tokenStore.access).toBe('fresh-access');
+  });
 });

@@ -141,8 +141,7 @@ test('Desktop loopback OAuth rejects foreign redirectUri and cancels prior in-fl
   await assert.rejects(second, /GOOGLE_CANCELLED/);
 });
 
-test('loopback server rejects malformed request URL with 400 and missing Origin on POST with 403', async () => {
-  const manager = createDesktopGoogleOAuthManager({
+test('loopback server rejects malformed request URL with 400 and missing Origin on POST with 403', async () => {  const manager = createDesktopGoogleOAuthManager({
     openExternal: async () => {},
     focusMainWindow: () => {},
     getLocale: () => 'en',
@@ -213,4 +212,76 @@ test('loopback server rejects malformed request URL with 400 and missing Origin 
     probeManager.cancelActive('GOOGLE_CANCELLED');
     await assert.rejects(flow, /GOOGLE_CANCELLED/);
   }
+});
+
+test('oversized /oauth/complete body gets a readable 413 with Connection: close (D-M2)', async () => {
+  let openedUrl = '';
+  const manager = createDesktopGoogleOAuthManager({
+    openExternal: async (url) => {
+      openedUrl = url;
+    },
+    isAllowedRedirectUri: (uri) => uri === 'https://nexachat.io.vn/social/',
+    getLocale: () => 'en',
+    timeoutMs: 5000,
+  });
+  const flow = manager.acquireGoogleOidcToken({
+    clientId: '12345.apps.googleusercontent.com',
+    nonce: 'd'.repeat(64),
+    redirectUri: 'https://nexachat.io.vn/social/',
+  });
+  try {
+    for (let i = 0; i < 40 && !openedUrl; i += 1) {
+      await new Promise((r) => setTimeout(r, 10));
+    }
+    const state = new URL(openedUrl).searchParams.get('state');
+    const port = Number(STATE_PATTERN.exec(state)[1]);
+    const origin = `http://127.0.0.1:${port}`;
+    const bigPayload = JSON.stringify({ state, idToken: 'x'.repeat(20 * 1024) });
+    const res = await requestJsonOrText(`${origin}/oauth/complete`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json', Origin: origin },
+      body: bigPayload,
+    });
+    // The 413 must be fully readable (the old code destroyed the socket
+    // before the response was flushed, so the client saw a reset).
+    assert.equal(res.status, 413);
+    assert.equal(res.headers.connection, 'close');
+    assert.deepEqual(JSON.parse(res.body), { ok: false });
+  } finally {
+    manager.cancelActive('GOOGLE_CANCELLED');
+    await assert.rejects(flow, /GOOGLE_CANCELLED/);
+  }
+});
+
+test('successful 200 OK completion is fully readable and announces Connection: close (D-M2)', async () => {
+  let openedUrl = '';
+  const manager = createDesktopGoogleOAuthManager({
+    openExternal: async (url) => {
+      openedUrl = url;
+    },
+    isAllowedRedirectUri: (uri) => uri === 'https://nexachat.io.vn/social/',
+    getLocale: () => 'en',
+    timeoutMs: 5000,
+  });
+  const flow = manager.acquireGoogleOidcToken({
+    clientId: '12345.apps.googleusercontent.com',
+    nonce: 'e'.repeat(64),
+    redirectUri: 'https://nexachat.io.vn/social/',
+  });
+  for (let i = 0; i < 40 && !openedUrl; i += 1) {
+    await new Promise((r) => setTimeout(r, 10));
+  }
+  const state = new URL(openedUrl).searchParams.get('state');
+  const port = Number(STATE_PATTERN.exec(state)[1]);
+  const origin = `http://127.0.0.1:${port}`;
+  const res = await requestJsonOrText(`${origin}/oauth/complete`, {
+    method: 'POST',
+    headers: { 'Content-Type': 'application/json', Origin: origin },
+    body: JSON.stringify({ state, idToken: 'token-abc' }),
+  });
+  assert.equal(res.status, 200);
+  assert.equal(res.headers.connection, 'close');
+  assert.deepEqual(JSON.parse(res.body), { ok: true });
+  assert.equal(await flow, 'token-abc');
+  assert.equal(manager.hasActive(), false);
 });

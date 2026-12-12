@@ -15,6 +15,7 @@ import {
   requireCurrentSession,
   tokenStore,
   SESSION_EXPIRED_EVENT,
+  SESSION_EXPIRED_KEY,
   type MeResponse,
 } from './api';
 
@@ -128,6 +129,9 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     const refreshToken = tokenStore.refresh;
     const accessToken = tokenStore.access;
     tokenStore.clear();
+    // A deliberate sign-out must not leave a stale "session expired" notice
+    // behind for the next login screen.
+    sessionStorage.removeItem(SESSION_EXPIRED_KEY);
     setBootError(null);
     setMe(null);
     if (refreshToken && typeof fetch === 'function') {

@@ -166,5 +166,69 @@ class MainTest(unittest.TestCase):
         self.assertNotIn(TOKEN, printed)
 
 
+class SingleLineOutputTest(unittest.TestCase):
+    """I-M2: stdout must stay on one line because it feeds $GITHUB_OUTPUT."""
+
+    def test_single_line_helper_collapses_all_whitespace(self) -> None:
+        self.assertEqual("a b c d", cron_check.single_line("  a\tb\nc\r\n d  "))
+        self.assertEqual("", cron_check.single_line("\n\r\n"))
+
+    def test_evaluate_unexpected_response_is_single_line(self) -> None:
+        class Multiline:
+            def __str__(self) -> str:
+                return "bad\nnewline\r\nhere"
+
+        diagnostic, healthy = cron_check.evaluate(Multiline())
+        self.assertFalse(healthy)
+        self.assertNotIn("\n", diagnostic)
+        self.assertNotIn("\r", diagnostic)
+        self.assertIn("bad newline here", diagnostic)
+
+    def test_http_error_detail_with_newlines_prints_exactly_one_line(self) -> None:
+        import urllib.error
+
+        out = io.StringIO()
+        env = {"SUPABASE_ACCESS_TOKEN": TOKEN, "SUPABASE_PROJECT_REF": REF}
+        body = b'{"error":"line one\nline two\r\nline three"}'
+        error = urllib.error.HTTPError(
+            "https://api.supabase.com/v1/projects/x/database/query", 400, "Bad Request", {}, io.BytesIO(body),
+        )
+        with mock.patch.dict("os.environ", env, clear=True), \
+                mock.patch.object(cron_check, "fetch_rows", side_effect=error), redirect_stdout(out):
+            code = cron_check.main([])
+        printed = out.getvalue()
+        self.assertEqual(1, code)
+        # Only the single trailing newline from print() may remain.
+        self.assertEqual(1, printed.count("\n"))
+        self.assertIn("line one line two line three", printed)
+        self.assertNotIn(TOKEN, printed)
+
+    def test_network_error_reason_with_newlines_prints_one_line(self) -> None:
+        import urllib.error
+
+        out = io.StringIO()
+        env = {"SUPABASE_ACCESS_TOKEN": TOKEN, "SUPABASE_PROJECT_REF": REF}
+        error = urllib.error.URLError("failed\nreason\r\nhere")
+        with mock.patch.dict("os.environ", env, clear=True), \
+                mock.patch.object(cron_check, "fetch_rows", side_effect=error), redirect_stdout(out):
+            code = cron_check.main([])
+        printed = out.getvalue()
+        self.assertEqual(1, code)
+        self.assertEqual(1, printed.count("\n"))
+        self.assertIn("query_failed=failed reason here", printed)
+
+    def test_healthy_diagnostic_stays_single_line(self) -> None:
+        out = io.StringIO()
+        rows = [{"jobname": cron_check.JOB_NAME, "active": True, "lastjobstatus": "succeeded", "age_seconds": 30}]
+        env = {"SUPABASE_ACCESS_TOKEN": TOKEN, "SUPABASE_PROJECT_REF": REF}
+        with mock.patch.dict("os.environ", env, clear=True), \
+                mock.patch.object(cron_check, "fetch_rows", return_value=rows), redirect_stdout(out):
+            code = cron_check.main([])
+        printed = out.getvalue()
+        self.assertEqual(0, code)
+        self.assertEqual(1, printed.count("\n"))
+        self.assertIn("lastjobstatus=succeeded", printed)
+
+
 if __name__ == "__main__":
     unittest.main()

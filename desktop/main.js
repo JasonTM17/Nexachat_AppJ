@@ -229,15 +229,20 @@ function attachNavigationGuards(contents) {
     }
   });
 
-  contents.on('will-redirect', (event, targetUrl) => {
+  contents.on('will-redirect', (event, targetUrl, isMainFrame) => {
     if (isOfflinePageUrl(targetUrl)) {
       return;
     }
     if (!isAllowedOrigin(targetUrl, process.env, securityOptions())) {
+      // Disallowed redirects are blocked on every frame; only a main-frame
+      // navigation is handed to the external browser, so a subframe redirect
+      // can never pop the user out of the app.
       event.preventDefault();
-      const safeExternal = sanitizeExternalUrl(targetUrl);
-      if (safeExternal) {
-        void shell.openExternal(safeExternal).catch(() => {});
+      if (isMainFrame) {
+        const safeExternal = sanitizeExternalUrl(targetUrl);
+        if (safeExternal) {
+          void shell.openExternal(safeExternal).catch(() => {});
+        }
       }
     }
   });
@@ -278,8 +283,13 @@ function createMainWindow() {
   });
 
   const ses = mainWindow.webContents.session;
-  ses.setPermissionRequestHandler((webContents, permission, callback) => {
-    callback(isAllowedPermission(permission, webContents.getURL(), process.env, securityOptions()));
+  ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
+    // Judge the origin that is actually requesting the permission
+    // (details.requestingUrl / securityOrigin), not whatever URL the window
+    // happens to be on right now — a spoofed embedder must not inherit
+    // permissions granted to the top-level page.
+    const requestingUrl = details?.requestingUrl || details?.securityOrigin || webContents.getURL();
+    callback(isAllowedPermission(permission, requestingUrl, process.env, securityOptions()));
   });
   ses.setPermissionCheckHandler((webContents, permission, requestingOrigin) => (
     isAllowedPermission(permission, requestingOrigin || webContents?.getURL(), process.env, securityOptions())

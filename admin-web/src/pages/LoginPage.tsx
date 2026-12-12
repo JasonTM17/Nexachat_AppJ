@@ -1,6 +1,7 @@
 import { useEffect, useState, type FormEvent } from 'react';
 import { useSession } from '../auth';
 import { useI18n } from '../i18n';
+import { SESSION_EXPIRED_KEY } from '../api';
 import { AdminPreferences } from '../components/AdminPreferences';
 import { useApiErrorMessage } from '../components/ui';
 
@@ -13,10 +14,14 @@ export default function LoginPage() {
   const [showPassword, setShowPassword] = useState(false);
   const [error, setError] = useState<unknown>(null);
   const [busy, setBusy] = useState(false);
-  const [sessionExpired, setSessionExpired] = useState(() => Boolean(sessionStorage.getItem('admin.sessionExpired')));
+  const [sessionExpired, setSessionExpired] = useState(() => Boolean(sessionStorage.getItem(SESSION_EXPIRED_KEY)));
   useEffect(() => {
-    if (sessionExpired) sessionStorage.removeItem('admin.sessionExpired');
-  }, [sessionExpired]);
+    // Consume the flag on mount: it is shown once and never lingers into a
+    // later visit or a fresh login.
+    if (sessionStorage.getItem(SESSION_EXPIRED_KEY)) {
+      sessionStorage.removeItem(SESSION_EXPIRED_KEY);
+    }
+  }, []);
   useEffect(() => {
     document.title = `${t('login.title')} · ${t('app.name')}`;
   }, [t]);

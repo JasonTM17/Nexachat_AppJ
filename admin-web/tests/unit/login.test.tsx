@@ -208,4 +208,31 @@ describe('LoginPage', () => {
     expect(await screen.findByText('u-root')).toBeInTheDocument();
     expect(screen.getByTestId('boot-error')).toHaveTextContent('ok');
   });
+
+  it('clears a stale admin.sessionExpired flag on deliberate sign-out (AD-L1)', async () => {
+    vi.stubGlobal('fetch', vi.fn().mockResolvedValue(new Response(null, { status: 204 })));
+    function SignOutProbe() {
+      const { signOut } = useSession();
+      return (
+        <button type="button" onClick={signOut}>
+          Sign out
+        </button>
+      );
+    }
+    render(
+      <MemoryRouter>
+        <I18nProvider>
+          <SessionProvider>
+            <SignOutProbe />
+          </SessionProvider>
+        </I18nProvider>
+      </MemoryRouter>,
+    );
+    tokenStore.set('acc', 'ref');
+    sessionStorage.setItem('admin.sessionExpired', '1');
+    await userEvent.click(screen.getByRole('button', { name: 'Sign out' }));
+    expect(sessionStorage.getItem('admin.sessionExpired')).toBeNull();
+    expect(tokenStore.access).toBeNull();
+    vi.unstubAllGlobals();
+  });
 });

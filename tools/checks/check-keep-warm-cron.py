@@ -23,6 +23,15 @@ import urllib.request
 
 JOB_NAME = "nexachat-keep-warm"
 DEFAULT_MAX_AGE_SECONDS = 900
+
+
+def single_line(text: object) -> str:
+    """Collapse all whitespace runs (incl. CR/LF) so stdout stays one line.
+
+    The keep-warm workflow pipes this output into $GITHUB_OUTPUT, which is
+    line-oriented: a multiline diagnostic would inject extra output keys.
+    """
+    return " ".join(str(text).split())
 QUERY = (
     "select j.jobname, j.schedule, j.active, d.status as lastjobstatus, "
     "floor(extract(epoch from (now() - max(d.start_time))))::int as age_seconds "
@@ -35,7 +44,7 @@ QUERY = (
 def evaluate(rows: object, max_age_seconds: int = DEFAULT_MAX_AGE_SECONDS) -> tuple[str, bool]:
     """Turns Management API rows into (diagnostic, healthy)."""
     if not isinstance(rows, list):
-        return f"unexpected_response={str(rows)[:200]}", False
+        return f"unexpected_response={single_line(str(rows)[:200])}", False
     if not rows:
         return f"job_missing={JOB_NAME}", False
     # Several lastjobstatus groups can exist; judge the freshest run.
@@ -49,12 +58,12 @@ def evaluate(rows: object, max_age_seconds: int = DEFAULT_MAX_AGE_SECONDS) -> tu
         problems.append(f"lastjobstatus={best.get('lastjobstatus')}")
     if age is None or age > max_age_seconds:
         problems.append(f"stale(age_s={age}>max={max_age_seconds})")
-    diagnostic = (
+    diagnostic = single_line(
         f"job={best.get('jobname')} active={best.get('active')} "
         f"lastjobstatus={best.get('lastjobstatus')} age_s={age}"
     )
     if problems:
-        diagnostic += " PROBLEMS=" + ",".join(problems)
+        diagnostic += " PROBLEMS=" + ",".join(single_line(p) for p in problems)
     return diagnostic, not problems
 
 
@@ -118,14 +127,14 @@ def main(argv: list[str] | None = None) -> int:
     except urllib.error.HTTPError as error:
         # The response body carries the SQL/API error; it never echoes the bearer token.
         detail = error.read().decode("utf-8", "replace")[:300]
-        print(f"query_failed=HTTP {error.code} {detail}")
+        print(f"query_failed=HTTP {error.code} {single_line(detail)}")
         return 1
     except (urllib.error.URLError, TimeoutError, ssl.SSLError, ValueError) as error:
         reason = getattr(error, "reason", error)
-        print(f"query_failed={reason}")
+        print(f"query_failed={single_line(reason)}")
         return 1
     diagnostic, healthy = evaluate(rows, args.max_age_seconds)
-    print(diagnostic)
+    print(single_line(diagnostic))
     return 0 if healthy else 1
 
 

@@ -141,6 +141,14 @@ jobs:
           fi
           notes_file="$GITHUB_WORKSPACE/tagged-release/docs/release-notes/${RELEASE_TAG}.md"
           if gh release view "$RELEASE_TAG" >/dev/null 2>&1; then
+            # Fail closed: only a draft may be re-uploaded and published. A
+            # published release is immutable for this workflow — overwriting
+            # it would silently replace artifacts users already downloaded.
+            is_draft="$(gh release view "$RELEASE_TAG" --json isDraft --jq '.isDraft')"
+            if [[ "$is_draft" != "true" ]]; then
+              echo "::error::Release $RELEASE_TAG already exists and is not a draft; refusing to overwrite a published release."
+              exit 1
+            fi
             gh release upload "$RELEASE_TAG" "${files[@]}" --clobber
             gh release edit "$RELEASE_TAG" \
               --draft=false \

@@ -165,5 +165,84 @@ class RestoreNegativeTest(unittest.TestCase):
                 self.assertIn("format_version", str(ctx.exception))
 
 
+class RestoreTraversalTest(unittest.TestCase):
+    """I-M1: manifest-supplied paths must stay inside the backup bundle."""
+
+    def _bundle(self, tmp: str) -> tuple[Path, dict]:
+        backup_dir = Path(tmp) / "bundle"
+        backup_dir.mkdir()
+        dump = backup_dir / manifest.DUMP_NAME
+        dump.write_bytes(b"SELECT 1;\n")
+        payload = {
+            "format_version": manifest.FORMAT_VERSION,
+            "database": {"dump_file": manifest.DUMP_NAME, "sha256": manifest.sha256_file(dump)},
+            "objects": {},
+            "reconciliation": {"referenced": 0, "present": 0, "missing": []},
+        }
+        return backup_dir, payload
+
+    def test_resolve_contained_rejects_unsafe_paths(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "bundle"
+            base.mkdir()
+            for bad in ("../evil.sql", "/etc/passwd", "a\\b.sql", "bad\x00name", "C:\\evil.sql", "..", "."):
+                with self.assertRaises(SystemExit, msg=bad):
+                    restore._resolve_contained(base, bad, "database.dump_file")
+
+    def test_resolve_contained_accepts_a_plain_relative_name(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            base = Path(tmp) / "bundle"
+            base.mkdir()
+            resolved = restore._resolve_contained(base, manifest.DUMP_NAME, "database.dump_file")
+            self.assertEqual(resolved, (base / manifest.DUMP_NAME).resolve())
+
+    def test_dump_file_traversal_blocked_in_verify(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            backup_dir, payload = self._bundle(tmp)
+            payload["database"]["dump_file"] = "../outside.sql"
+            with self.assertRaises(SystemExit) as ctx:
+                restore.verify_manifest_hashes(backup_dir, payload)
+            self.assertIn("dump_file", str(ctx.exception))
+
+    def test_dump_file_absolute_path_blocked_in_verify(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            backup_dir, payload = self._bundle(tmp)
+            payload["database"]["dump_file"] = "/etc/passwd"
+            with self.assertRaises(SystemExit):
+                restore.verify_manifest_hashes(backup_dir, payload)
+
+    def test_object_backup_name_traversal_blocked_in_verify(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            backup_dir, payload = self._bundle(tmp)
+            key = "attachments/22222222-2222-2222-2222-222222222222.txt"
+            payload["objects"][key] = {"backup_name": "../../etc/passwd", "sha256": "0" * 64, "size_bytes": 1}
+            with self.assertRaises(SystemExit) as ctx:
+                restore.verify_manifest_hashes(backup_dir, payload)
+            self.assertIn("backup_name", str(ctx.exception))
+
+    def test_object_backup_name_traversal_blocked_in_restore_objects(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            backup_dir, payload = self._bundle(tmp)
+            key = "attachments/22222222-2222-2222-2222-222222222222.txt"
+            payload["objects"][key] = {"backup_name": "..\\..\\evil.bin", "sha256": "0" * 64, "size_bytes": 1}
+            storage = Path(tmp) / "storage"
+            storage.mkdir()
+            with self.assertRaises(SystemExit):
+                restore.restore_objects(backup_dir, payload, storage)
+            self.assertFalse((storage / "evil.bin").exists())
+
+    def test_dump_file_traversal_blocked_in_restore_database(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            backup_dir, payload = self._bundle(tmp)
+            payload["database"]["dump_file"] = "../outside.sql"
+            env = {"RESTORE_PG_CONTAINER": "nexachat-db-1", "RESTORE_DB_USER": "nexachat"}
+            with mock.patch.dict("os.environ", env, clear=False):
+                with mock.patch("subprocess.run") as run_mock:
+                    with self.assertRaises(SystemExit) as ctx:
+                        restore.restore_database("nexachat_restore_v12", backup_dir, payload, "nexachat")
+            self.assertIn("dump_file", str(ctx.exception))
+            run_mock.assert_not_called()
+
+
 if __name__ == "__main__":
     unittest.main()
