@@ -284,6 +284,32 @@ public final class LiveLocationSenderTest {
         assertFalse(sender.isSharing());
     }
 
+    @Test
+    public void resetForSessionBoundaryDropsInFlightWorkAndReturnsToIdle() {
+        java.util.List<LiveLocationSender.Share> emitted = new java.util.ArrayList<>();
+        io.reactivex.rxjava3.disposables.Disposable subscription =
+                sender.shares().subscribe(emitted::add);
+        // A start call that never completes keeps the sender in flight.
+        when(repository.start(anyString(), anyLong(), anyDouble(), anyDouble()))
+                .thenReturn(Single.never());
+        sender.startSharing(CONVERSATION, 900L, 10.5, 106.25);
+        assertTrue(sender.current().isInFlight());
+
+        sender.resetForSessionBoundary();
+
+        assertFalse(sender.isSharing());
+        assertFalse(sender.current().isInFlight());
+        assertEquals(LiveLocationSender.Phase.IDLE, sender.current().phase());
+        assertEquals(LiveLocationSender.Share.idle(), sender.current());
+        assertEquals(LiveLocationSender.Phase.IDLE, emitted.get(emitted.size() - 1).phase());
+        // A fix after the reset must not publish anything for the old account.
+        int emissions = emitted.size();
+        sender.onFix(10.6, 106.3);
+        assertEquals(emissions, emitted.size());
+        verify(repository, never()).update(anyString(), anyString(), anyDouble(), anyDouble());
+        subscription.dispose();
+    }
+
     private void startSharing() {
         stubStart(new ApiResult.Success<>(dto(instant(START + 900_000L), "ACTIVE")));
         sender.startSharing(CONVERSATION, 900L, 10.5, 106.25);

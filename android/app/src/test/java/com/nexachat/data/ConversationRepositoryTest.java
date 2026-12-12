@@ -129,6 +129,80 @@ public final class ConversationRepositoryTest {
     /** Stand-in for the engine's probe when a test exercises drain suppression. */
     private SyncDrainProbe probe;
 
+    @Test
+    public void clearForSessionBoundaryWipesEveryInMemoryAccountStructure() throws Exception {
+        buildRepository();
+        // Seed the in-memory, per-account state the way a live session would.
+        setOf("announcedRemovalIds").add("c-removed");
+        setOf("voluntaryExitIds").add("c-left");
+        setOf("locallyCreatedIds").add("c-new");
+        setOf("seenInboxCursors").add("cursor-1");
+        setOf("inboxWalkIds").add("c-walked");
+        mapOf("inboxPresenceObservers").put("peer-1", "me-1");
+        setField("nextInboxCursor", "cursor-1");
+        setField("hasMoreInboxPages", true);
+        setField("inboxWalkStartedAtFirstPage", true);
+        setField("oldestInboxSequence", 42L);
+        setField("inFlightNextInboxPage", Single.just(new Result.Success<>(Boolean.TRUE)));
+        Object pending = Class.forName(
+                "com.nexachat.data.ConversationRepository$SelfRemovalNotice")
+                .getConstructor(String.class, String.class)
+                .newInstance("c-removed", "Group");
+        setField("pendingSelfRemoval", pending);
+        long generationBefore = (Long) field("inboxPageGeneration").get(repository);
+        // A preference write still in flight for the old account.
+        ConversationPreferenceLanes lanes = (ConversationPreferenceLanes) field("preferenceLanes").get(repository);
+        ConversationPreferenceNetworkQueue network =
+                (ConversationPreferenceNetworkQueue) field("preferenceNetwork").get(repository);
+        lanes.begin("c-1", ConversationPreferenceLanes.Kind.ARCHIVE);
+        network.seedArchiveIfUnknown("c-1", true);
+        assertTrue(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.ARCHIVE));
+        assertTrue(queueConfirmed(network, "c-1"));
+
+        repository.clearForSessionBoundary();
+
+        assertTrue(setOf("announcedRemovalIds").isEmpty());
+        assertTrue(setOf("voluntaryExitIds").isEmpty());
+        assertTrue(setOf("locallyCreatedIds").isEmpty());
+        assertTrue(setOf("seenInboxCursors").isEmpty());
+        assertTrue(setOf("inboxWalkIds").isEmpty());
+        assertTrue(mapOf("inboxPresenceObservers").isEmpty());
+        assertNull(field("nextInboxCursor").get(repository));
+        assertEquals(Boolean.FALSE, field("hasMoreInboxPages").get(repository));
+        assertEquals(Boolean.FALSE, field("inboxWalkStartedAtFirstPage").get(repository));
+        assertEquals(Long.MAX_VALUE, field("oldestInboxSequence").get(repository));
+        assertNull(field("inFlightNextInboxPage").get(repository));
+        assertNull(field("pendingSelfRemoval").get(repository));
+        assertTrue((Long) field("inboxPageGeneration").get(repository) > generationBefore);
+        // Preference lanes and the network queue belong to the old account too.
+        assertFalse(lanes.preserveLocalOverServer("c-1", ConversationPreferenceLanes.Kind.ARCHIVE));
+        assertFalse(queueConfirmed(network, "c-1"));
+    }
+
+    @SuppressWarnings("unchecked")
+    private java.util.Set<String> setOf(String name) throws Exception {
+        return (java.util.Set<String>) field(name).get(repository);
+    }
+
+    @SuppressWarnings("unchecked")
+    private java.util.Map<String, String> mapOf(String name) throws Exception {
+        return (java.util.Map<String, String>) field(name).get(repository);
+    }
+
+    private java.lang.reflect.Field field(String name) throws Exception {
+        java.lang.reflect.Field declared = ConversationRepository.class.getDeclaredField(name);
+        declared.setAccessible(true);
+        return declared;
+    }
+
+    private void setField(String name, Object value) throws Exception {
+        field(name).set(repository, value);
+    }
+
+    private static boolean queueConfirmed(ConversationPreferenceNetworkQueue network, String id) {
+        return network.confirmedArchived(id);
+    }
+
     @Before
     public void setUp() throws Exception {
         RxJavaPlugins.setIoSchedulerHandler(ignored -> Schedulers.trampoline());

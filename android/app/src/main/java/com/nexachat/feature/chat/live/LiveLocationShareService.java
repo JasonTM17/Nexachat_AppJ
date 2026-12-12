@@ -64,15 +64,28 @@ public class LiveLocationShareService extends Service {
     private boolean foregroundStarted;
     private boolean observing;
 
-    /** Called by the UI once the sender reports an open session. */
+    /**
+     * Called by the UI once the sender reports an open session. On Android 8+
+     * a foreground service must call {@code startForeground} within a few
+     * seconds, but starting one without the location runtime permission is a
+     * fatal background-start crash, so the start is skipped entirely and the
+     * sender simply runs (and expires) in-process.
+     */
     public static void start(@NonNull Context context) {
+        if (!hasLocationPermission(context)) {
+            return;
+        }
         ContextCompat.startForegroundService(context,
                 new Intent(context, LiveLocationShareService.class));
     }
 
-    /** Ends sharing from anywhere, including the notification action. */
+    /**
+     * Ends sharing from anywhere, including the notification action. A plain
+     * {@code stopService} never starts the service from the background, which
+     * is what used to throw on Android 8+ when the process was not foreground.
+     */
     public static void stop(@NonNull Context context) {
-        context.startService(new Intent(context, LiveLocationShareService.class)
+        context.stopService(new Intent(context, LiveLocationShareService.class)
                 .setAction(ACTION_STOP));
     }
 
@@ -80,11 +93,16 @@ public class LiveLocationShareService extends Service {
     public int onStartCommand(@Nullable Intent intent, int flags, int startId) {
         if (intent != null && ACTION_STOP.equals(intent.getAction())) {
             sender.stopSharing();
+            // Started via startForegroundService: the foreground promise must be
+            // kept even on the way out, otherwise the process dies with
+            // ForegroundServiceDidNotStartInTimeException.
+            enterForegroundIfNeeded();
             teardown();
             return START_NOT_STICKY;
         }
         LiveLocationSender.Share share = sender.current();
         if (!hasLocationPermission() || (!share.isSharing() && !share.isInFlight())) {
+            enterForegroundIfNeeded();
             teardown();
             return START_NOT_STICKY;
         }
@@ -161,6 +179,19 @@ public class LiveLocationShareService extends Service {
         }
     }
 
+    /**
+     * Keeps the {@code startForegroundService} promise when the command that
+     * started the service cannot proceed (no permission, no session, or an
+     * explicit stop): a minimal stopping notification is posted first so the
+     * service is never torn down while still owed a foreground call.
+     */
+    private void enterForegroundIfNeeded() {
+        if (foregroundStarted) {
+            return;
+        }
+        enterForeground(LiveLocationSender.Share.idle());
+    }
+
     @SuppressLint("MissingPermission")
     private void beginFixes() {
         if (listener != null) {
@@ -212,9 +243,13 @@ public class LiveLocationShareService extends Service {
     }
 
     private boolean hasLocationPermission() {
-        return ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_FINE_LOCATION)
+        return hasLocationPermission(this);
+    }
+
+    private static boolean hasLocationPermission(@NonNull Context context) {
+        return ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_FINE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED
-                || ContextCompat.checkSelfPermission(this, Manifest.permission.ACCESS_COARSE_LOCATION)
+                || ContextCompat.checkSelfPermission(context, Manifest.permission.ACCESS_COARSE_LOCATION)
                 == PackageManager.PERMISSION_GRANTED;
     }
 

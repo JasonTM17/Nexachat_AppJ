@@ -40,6 +40,26 @@ public final class LiveLocationTrackerTest {
     }
 
     @Test
+    public void clearAllDropsEveryConversationMarkerAcrossAnAccountSwitch() {
+        tracker.onFrame(CONVERSATION, frame(SESSION, USER, 10.5, 106.25, inFuture(60_000L), "ACTIVE"), NOW);
+        tracker.onFrame("conv-2", frame("sess-2", "user-2", 1.0, 2.0, inFuture(60_000L), "ACTIVE"), NOW);
+        java.util.List<List<LiveLocationTracker.LiveSession>> observed = new java.util.ArrayList<>();
+        io.reactivex.rxjava3.disposables.Disposable subscription =
+                tracker.observe(CONVERSATION).subscribe(observed::add);
+        assertTrue(tracker.isSharing(CONVERSATION, USER));
+        assertTrue(tracker.isSharing("conv-2", "user-2"));
+
+        tracker.clearAll();
+
+        assertTrue(tracker.current(CONVERSATION).isEmpty());
+        assertTrue(tracker.current("conv-2").isEmpty());
+        assertFalse(tracker.isSharing(CONVERSATION, USER));
+        assertFalse(tracker.isSharing("conv-2", "user-2"));
+        assertTrue(observed.get(observed.size() - 1).isEmpty());
+        subscription.dispose();
+    }
+
+    @Test
     public void stoppedFrameRemovesTheMarker() {
         tracker.onFrame(CONVERSATION, frame(SESSION, USER, 10.5, 106.25, inFuture(60_000L), "ACTIVE"), NOW);
         tracker.onFrame(CONVERSATION, frame(SESSION, USER, 10.6, 106.3, inFuture(30_000L), "STOPPED"), NOW);

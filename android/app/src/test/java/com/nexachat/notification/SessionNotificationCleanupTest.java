@@ -18,24 +18,32 @@ import org.junit.Before;
 import org.junit.Test;
 
 public final class SessionNotificationCleanupTest {
+    private Context context;
     private NotificationManager manager;
     private SessionEvents events;
     private int messageId;
     private int reminderId;
+    private int socialId;
+    private int missedId;
     private ConversationShortcuts shortcuts;
 
     @Before public void setUp() throws Exception {
-        Context context = mock(Context.class);
+        context = mock(Context.class);
         when(context.getApplicationContext()).thenReturn(context);
         manager = mock(NotificationManager.class);
         when(context.getSystemService(NotificationManager.class)).thenReturn(manager);
+        when(context.getSystemService(org.mockito.ArgumentMatchers.anyString())).thenReturn(manager);
         messageId = MessageNotifications.notificationId("owner", "conversation");
         reminderId = MessageNotifications.stableId(NotificationWorkRequest.reminder(
                 "owner", 1L, "conversation", "reminder", "a".repeat(32)).occurrenceKey());
+        socialId = MessageNotifications.stableId("activity:post-1");
+        missedId = CallNotifications.MISSED_NOTIFICATION_ID;
         StatusBarNotification[] posted = new StatusBarNotification[] {
                 alert("messages", null, messageId),
                 alert("messages", "legacy-message", 42),
                 alert("reminders", null, reminderId),
+                alert("social_activity", null, socialId),
+                alert(CallNotifications.MISSED_CHANNEL_ID, null, missedId),
                 alert(CallNotifications.CHANNEL_ID, null, CallNotifications.INCOMING_NOTIFICATION_ID),
                 alert(CallNotifications.ONGOING_CHANNEL_ID, null, CallNotifications.ONGOING_NOTIFICATION_ID),
                 alert("other", null, 202)
@@ -46,18 +54,19 @@ public final class SessionNotificationCleanupTest {
                 events, mock(TokenRefresher.class), mock(DeviceTokenRegistrationManager.class));
         MessageNotifications messages = new MessageNotifications(context);
         ReminderNotifications reminders = new ReminderNotifications(context);
+        SocialActivityNotifications socialActivity = new SocialActivityNotifications(context);
         shortcuts = mock(ConversationShortcuts.class);
         // Exercise the same method-injection boundary as Hilt, including the baseline
         // where no notification lifecycle observer was registered at all.
         for (var method : AuthRepository.class.getDeclaredMethods()) {
             if (method.isAnnotationPresent(Inject.class)) {
                 method.setAccessible(true);
-                method.invoke(repository, messages, reminders, shortcuts);
+                method.invoke(repository, messages, reminders, shortcuts, socialActivity, context);
             }
         }
     }
 
-    @Test public void logoutDismissesMessageAndReminderIdsButPreservesCalls() {
+    @Test public void logoutDismissesSessionAlertsIncludingSocialAndMissedCalls() {
         events.emitLoggedOut();
         assertOnlySessionAlertsCancelled();
         verify(shortcuts).clear();
@@ -93,8 +102,8 @@ public final class SessionNotificationCleanupTest {
         when(manager.getActiveNotifications()).thenReturn(new StatusBarNotification[0]);
         events.emitSessionClosing();
         events.emitLoggedOut();
-        verify(manager, never()).cancel(org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.anyInt());
+        // Only the fixed missed-call id is cancelled; no posted alert is touched.
+        verify(manager, times(2)).cancel(null, CallNotifications.MISSED_NOTIFICATION_ID);
         verify(manager, never()).cancelAll();
     }
 
@@ -102,6 +111,9 @@ public final class SessionNotificationCleanupTest {
         verify(manager).cancel(null, messageId);
         verify(manager).cancel("legacy-message", 42);
         verify(manager).cancel(null, reminderId);
+        // A-M3: stale social activity and missed-call alerts of the closing account go too.
+        verify(manager).cancel(null, socialId);
+        verify(manager, atLeastOnce()).cancel(null, missedId);
         verify(manager, never()).cancel(null, CallNotifications.INCOMING_NOTIFICATION_ID);
         verify(manager, never()).cancel(null, CallNotifications.ONGOING_NOTIFICATION_ID);
         verify(manager, never()).cancel(null, 202);

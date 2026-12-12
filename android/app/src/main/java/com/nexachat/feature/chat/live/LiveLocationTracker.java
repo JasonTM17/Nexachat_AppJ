@@ -77,6 +77,18 @@ public final class LiveLocationTracker {
         }
     }
 
+    /**
+     * Session boundary (logout or account switch): drops every tracked sharer
+     * of every conversation so the next account never sees stale positions.
+     */
+    public void clearAll() {
+        if (byConversation.isEmpty()) {
+            return;
+        }
+        byConversation.clear();
+        publish();
+    }
+
     /** Emits the live sessions of one conversation, newest state first. */
     @NonNull
     public Flowable<List<LiveSession>> observe(@NonNull String conversationId) {

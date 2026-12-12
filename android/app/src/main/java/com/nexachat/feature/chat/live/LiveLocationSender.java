@@ -186,6 +186,17 @@ public final class LiveLocationSender {
         updateInFlight.set(false);
     }
 
+    /**
+     * Session boundary (logout or account switch): every in-flight call is
+     * dropped, the update gate is released and the published state returns to
+     * idle so no position of the previous account keeps flowing.
+     */
+    public void resetForSessionBoundary() {
+        disposables.clear();
+        updateInFlight.set(false);
+        publish(Share.idle());
+    }
+
     private void onStartResult(
             String conversationId, long durationSeconds, double lat, double lon,
             ApiResult<LiveLocationDto> result) {

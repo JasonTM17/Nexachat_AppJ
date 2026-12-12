@@ -1,5 +1,6 @@
 package com.nexachat.notification;
 
+import android.content.Context;
 import android.content.res.Configuration;
 import android.os.Bundle;
 import android.view.View;
@@ -12,6 +13,7 @@ import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowCompat;
 import androidx.core.view.WindowInsetsCompat;
 import com.nexachat.R;
+import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.network.SettingsRepositoryEntryPoint;
 import com.nexachat.core.ui.ThemeMapper;
 import com.nexachat.data.SettingsRepository;
@@ -33,6 +35,16 @@ public final class ChatBubbleActivity extends AppCompatActivity {
 
     @Inject NotificationAdmission admission;
     @Nullable private Disposable admissionDisposable;
+
+    /**
+     * The bubble runs in its own task with the system locale, so the stored app
+     * language has to be re-applied here or every bubble string falls back to
+     * the device language.
+     */
+    @Override
+    protected void attachBaseContext(@Nullable Context newBase) {
+        super.attachBaseContext(newBase == null ? null : AppLocaleManager.wrapContext(newBase));
+    }
 
     @Override
     protected void onCreate(@Nullable Bundle savedInstanceState) {
@@ -84,12 +96,18 @@ public final class ChatBubbleActivity extends AppCompatActivity {
                                 request.getRecipientId(),
                                 request.getSessionEpoch(),
                                 request.getConversationId(),
-                                conversation -> mountChat(request.getConversationId())))
+                                // No side effect runs inside the session/Room
+                                // locks: the transaction only proves membership.
+                                conversation -> { }))
                         : Single.just(false))
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
-                .subscribe(mounted -> {
-                    if (!Boolean.TRUE.equals(mounted)) {
+                .subscribe(admitted -> {
+                    // The FragmentTransaction happens here, on the main thread and
+                    // outside every admission lock.
+                    if (Boolean.TRUE.equals(admitted)) {
+                        mountChat(request.getConversationId());
+                    } else {
                         finish();
                     }
                 }, ignored -> finish());
