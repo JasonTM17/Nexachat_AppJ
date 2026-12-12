@@ -1,5 +1,7 @@
 package com.nexachat.auth;
 
+import com.nexachat.testutil.ItPhoneRanges;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 
 import java.util.Map;
@@ -14,6 +16,12 @@ import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.
  * register path — is what promotes operator-seeded accounts).
  */
 class AdminPhoneHijackIT extends SecurityITBase {
+
+    @AfterEach
+    void cleanAdminPhoneRows() {
+        // ADMIN_PHONE lives outside this suite's registered range, so pass it explicitly.
+        ItPhoneRanges.clean(jdbcTemplate, AdminPhoneHijackIT.class, ADMIN_PHONE);
+    }
 
     @Test
     void unverifiedRegistrationOfTheConfiguredAdminPhoneStaysUser() throws Exception {

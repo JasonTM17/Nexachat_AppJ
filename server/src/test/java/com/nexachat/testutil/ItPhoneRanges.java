@@ -141,7 +141,11 @@ public final class ItPhoneRanges {
             // Brief 375 owns these two suites. AskApiIT inserts "+849" + 9 digits, and
             // SearchTrigramIndexIT keeps "+8493". Neither file is edited here, so every
             // other suite uses a +848xx range that overlaps neither stem.
-            Map.entry("com.nexachat.message.SearchTrigramIndexIT", "+8493"));
+            Map.entry("com.nexachat.message.SearchTrigramIndexIT", "+8493"),
+            Map.entry("com.nexachat.auth.AccountDeletionScrubIT", "+84768"),
+            Map.entry("com.nexachat.auth.AdminPhoneHijackIT", "+84770"),
+            Map.entry("com.nexachat.message.ReactionEventRepositoryIT", "+84771"),
+            Map.entry("com.nexachat.scheduled.ScheduledMessageLockOrderIT", "+84772"));
 
     private static final Map<String, AtomicInteger> SEQUENCES = new ConcurrentHashMap<>();
     private static final Map<String, String> FIXTURE_PHONES = new ConcurrentHashMap<>();

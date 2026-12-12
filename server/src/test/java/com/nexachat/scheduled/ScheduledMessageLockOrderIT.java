@@ -5,6 +5,7 @@ import com.nexachat.conversation.GroupService;
 import com.nexachat.conversation.dto.CreateGroupRequest;
 import com.nexachat.scheduled.dto.CreateScheduledMessageRequest;
 import com.nexachat.scheduled.dto.UpdateScheduledMessageRequest;
+import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -42,7 +43,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("it")
 class ScheduledMessageLockOrderIT {
 
-    private static final String PHONE_PREFIX = "+84790992";
+    private static final String PHONE_PREFIX = ItPhoneRanges.prefixFor(ScheduledMessageLockOrderIT.class);
 
     @DynamicPropertySource
     static void datasource(DynamicPropertyRegistry registry) {

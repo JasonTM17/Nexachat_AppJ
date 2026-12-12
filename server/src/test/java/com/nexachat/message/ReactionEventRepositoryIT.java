@@ -5,6 +5,7 @@ import com.nexachat.conversation.dto.CreateGroupRequest;
 import com.nexachat.message.dto.MessageResponse;
 import com.nexachat.message.dto.ReactionEventId;
 import com.nexachat.message.dto.SendMessageRequest;
+import com.nexachat.testutil.ItPhoneRanges;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -35,7 +36,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 @ActiveProfiles("it")
 class ReactionEventRepositoryIT {
 
-    private static final String PHONE_PREFIX = "+84790991";
+    private static final String PHONE_PREFIX = ItPhoneRanges.prefixFor(ReactionEventRepositoryIT.class);
 
     @DynamicPropertySource
     static void datasource(DynamicPropertyRegistry registry) {

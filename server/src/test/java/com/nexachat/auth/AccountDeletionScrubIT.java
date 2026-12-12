@@ -1,5 +1,6 @@
 package com.nexachat.auth;
 
+import com.nexachat.testutil.ItPhoneRanges;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.HttpHeaders;
 import org.springframework.http.MediaType;
@@ -22,9 +23,9 @@ class AccountDeletionScrubIT extends SecurityITBase {
     @Test
     void accountDeletionScrubsBioActivityNotificationsAndUserNotices() throws Exception {
         // SecurityITBase truncates users before each test, so fixed phones are safe.
-        String phone = "+84905556901";
+        String phone = ItPhoneRanges.phoneFor(AccountDeletionScrubIT.class, "victim");
         Registered user = register(phone);
-        UUID actorId = register("+84905556902").userId();
+        UUID actorId = register(ItPhoneRanges.phoneFor(AccountDeletionScrubIT.class, "actor")).userId();
 
         patchWithAuth("/api/v1/users/me", Map.of("bio", "private bio text"),
                         user.accessToken())
