@@ -61,7 +61,8 @@ class AccountDeletionScrubTest {
             List<UUID> blockedPeers = support.findBlockedPeerIds(userId);
             assertThat(blockedPeers).containsExactly(peerId);
 
-            support.deleteRemainingUserRecords(userId);
+            List<String> returnedKeys = support.deleteRemainingUserRecords(userId);
+            assertThat(returnedKeys).contains("attachments/gone.png");
 
             assertThat(count(jdbc, "SELECT count(*) FROM activity_notifications WHERE recipient_id = ? OR actor_id = ?",
                     userId, userId)).isZero();

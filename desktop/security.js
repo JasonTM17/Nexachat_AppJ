@@ -88,6 +88,35 @@ function parseUnreadCount(value) {
   return Math.min(999, Math.floor(numeric));
 }
 
+function resolvePermissionRequestUrl(details) {
+  return details?.requestingUrl || details?.securityOrigin || '';
+}
+
+function handleWillRedirect(
+  event,
+  targetUrl,
+  _isInPlace,
+  isMainFrame,
+  { env = process.env, options = {}, isOfflinePageUrl = () => false, openExternal = () => {} } = {},
+) {
+  if (isOfflinePageUrl(targetUrl)) {
+    return;
+  }
+  if (!isAllowedOrigin(targetUrl, env, options)) {
+    // Disallowed redirects are blocked on every frame; only a main-frame
+    // navigation is handed to the external browser, so a subframe redirect
+    // can never pop the user out of the app.
+    event.preventDefault();
+    const mainFrame = Boolean(isMainFrame ?? event?.isMainFrame);
+    if (mainFrame) {
+      const safeExternal = sanitizeExternalUrl(targetUrl);
+      if (safeExternal) {
+        openExternal(safeExternal);
+      }
+    }
+  }
+}
+
 module.exports = {
   DEFAULT_START_ORIGIN,
   DEFAULT_START_PATH,
@@ -99,4 +128,6 @@ module.exports = {
   isAllowedPermission,
   sanitizeExternalUrl,
   parseUnreadCount,
+  resolvePermissionRequestUrl,
+  handleWillRedirect,
 };

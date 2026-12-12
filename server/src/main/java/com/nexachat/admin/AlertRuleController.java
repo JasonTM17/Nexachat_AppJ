@@ -113,7 +113,6 @@ public class AlertRuleController {
     @ResponseStatus(HttpStatus.NO_CONTENT)
     public void delete(@PathVariable UUID ruleId,
                        HttpServletRequest request) throws HttpMediaTypeNotSupportedException {
-        requireJsonWhenBodyPresent(request);
         RuleDeleteRequest body = readOptionalDeleteBody(request);
         JwtPrincipal actor = AdminGuard.requireStaff();
         service.delete(ruleId, body == null ? null : body.reason(),
@@ -131,6 +130,8 @@ public class AlertRuleController {
         return clientIpResolver.rateLimitClientIp(request);
     }
 
+    private static final int MAX_DELETE_BODY_CHARS = 65_536;
+
     /**
      * The DELETE body is optional, so Spring does not reject a body sent with a
      * non-JSON content type on its own (an unreadable optional body resolves to
@@ -140,40 +141,58 @@ public class AlertRuleController {
      * A syntactically invalid {@code Content-Type} value itself throws
      * {@link InvalidMediaTypeException} while parsing — mapped to the same 415.
      */
-    private static void requireJsonWhenBodyPresent(HttpServletRequest request)
+    private static void requireJsonContentType(HttpServletRequest request)
             throws HttpMediaTypeNotSupportedException {
-        if (request.getContentLengthLong() > 0) {
-            String contentType = request.getContentType();
-            final boolean json;
-            try {
-                json = contentType != null
-                        && MediaType.parseMediaType(contentType)
-                                .isCompatibleWith(MediaType.APPLICATION_JSON);
-            } catch (InvalidMediaTypeException invalidMediaType) {
-                throw new HttpMediaTypeNotSupportedException(
-                        contentType, List.of(MediaType.APPLICATION_JSON));
-            }
-            if (!json) {
-                throw new HttpMediaTypeNotSupportedException(contentType, List.of(MediaType.APPLICATION_JSON));
-            }
+        String contentType = request.getContentType();
+        final boolean json;
+        try {
+            json = contentType != null
+                    && MediaType.parseMediaType(contentType)
+                            .isCompatibleWith(MediaType.APPLICATION_JSON);
+        } catch (InvalidMediaTypeException invalidMediaType) {
+            throw new HttpMediaTypeNotSupportedException(
+                    contentType, List.of(MediaType.APPLICATION_JSON));
+        }
+        if (!json) {
+            throw new HttpMediaTypeNotSupportedException(contentType, List.of(MediaType.APPLICATION_JSON));
         }
     }
 
-    /** Reads and validates the optional JSON delete body; {@code null} when absent/blank. */
+    private static String readBoundedBody(HttpServletRequest request) throws IOException {
+        var reader = request.getReader();
+        StringBuilder sb = new StringBuilder();
+        char[] buf = new char[4096];
+        int total = 0;
+        int read;
+        while ((read = reader.read(buf)) != -1) {
+            total += read;
+            if (total > MAX_DELETE_BODY_CHARS) {
+                throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Request body too large");
+            }
+            sb.append(buf, 0, read);
+        }
+        return sb.toString();
+    }
+
+    /** Reads and validates the optional JSON delete body (including chunked requests); {@code null} when absent/blank. */
     private RuleDeleteRequest readOptionalDeleteBody(HttpServletRequest request)
             throws HttpMediaTypeNotSupportedException {
-        if (request.getContentLengthLong() <= 0) {
+        if (request.getContentLengthLong() == 0) {
             return null;
         }
         final String raw;
         try {
-            raw = request.getReader().lines().reduce("", (a, b) -> a + "\n" + b);
+            raw = readBoundedBody(request);
         } catch (IOException failure) {
             throw new ApiException(ApiErrorCode.VALIDATION_FAILED, "Could not read the request body");
         }
         if (raw.isBlank()) {
+            if (request.getContentLengthLong() > 0) {
+                requireJsonContentType(request);
+            }
             return null;
         }
+        requireJsonContentType(request);
         final RuleDeleteRequest parsed;
         try {
             parsed = objectMapper.readValue(raw, RuleDeleteRequest.class);

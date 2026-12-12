@@ -199,6 +199,55 @@ class AlertRuleControllerValidationTest {
         verifyNoInteractions(service);
     }
 
+    @Test
+    void deleteWithChunkedJsonBodyParsesReasonWhenContentLengthIsMinusOne() throws Exception {
+        signInAsAdmin();
+
+        mockMvc.perform(chunkedDelete(ruleId, MediaType.APPLICATION_JSON_VALUE, "{\"reason\":\"chunked transfer reason\"}"))
+                .andExpect(status().isNoContent());
+
+        verify(service).delete(eq(ruleId), eq("chunked transfer reason"), any(), eq(User.Role.ADMIN), any());
+    }
+
+    @Test
+    void deleteWithChunkedNonJsonBodyRejectsWith415() throws Exception {
+        signInAsAdmin();
+
+        mockMvc.perform(chunkedDelete(ruleId, MediaType.TEXT_PLAIN_VALUE, "plain chunked body"))
+                .andExpect(status().isUnsupportedMediaType());
+
+        verifyNoInteractions(service);
+    }
+
+    private static org.springframework.test.web.servlet.RequestBuilder chunkedDelete(
+            UUID ruleId, String contentType, String body) {
+        return servletContext -> {
+            org.springframework.mock.web.MockHttpServletRequest base = delete(RULE_PATH, ruleId)
+                    .contentType(contentType)
+                    .content(body)
+                    .buildRequest(servletContext);
+            org.springframework.mock.web.MockHttpServletRequest req =
+                    new org.springframework.mock.web.MockHttpServletRequest(
+                            servletContext, base.getMethod(), base.getRequestURI()) {
+                        @Override
+                        public int getContentLength() {
+                            return -1;
+                        }
+
+                        @Override
+                        public long getContentLengthLong() {
+                            return -1L;
+                        }
+                    };
+            req.setPathInfo(base.getPathInfo());
+            req.setServletPath(base.getServletPath());
+            req.setContentType(contentType);
+            req.setContent(base.getContentAsByteArray());
+            req.addHeader("Transfer-Encoding", "chunked");
+            return req;
+        };
+    }
+
     private void signInAsAdmin() {
         SecurityContextHolder.getContext().setAuthentication(new UsernamePasswordAuthenticationToken(
                 new com.nexachat.common.dto.JwtPrincipal(UUID.randomUUID()), null,

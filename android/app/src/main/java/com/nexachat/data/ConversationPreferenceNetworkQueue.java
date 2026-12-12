@@ -338,7 +338,7 @@ public final class ConversationPreferenceNetworkQueue {
                             conversationId, callForArchived, flightVersion, awaitVersion,
                             resolved, settled));
         }
-        return flight.doOnDispose(() -> settleDisposedArchiveFlight(
+        return flight.doFinally(() -> settleDisposedArchiveFlight(
                 conversationId, callForArchived, flightVersion, settled));
     }
 
@@ -379,8 +379,10 @@ public final class ConversationPreferenceNetworkQueue {
             long awaitVersion,
             @NonNull Result<Void> resolved,
             @NonNull AtomicBoolean settled) {
-        settled.set(true);
         synchronized (archiveLanes) {
+            if (!settled.compareAndSet(false, true)) {
+                return Single.just(success());
+            }
             ArchiveLane lane = archiveLane(conversationId);
             if (lane.pendingArchived != null) {
                 long nextAwait = lane.pendingVersion;
@@ -401,19 +403,23 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull AtomicBoolean settled) {
         // The coalesced intent already matches confirmed state, so no request
         // flies; the ticket still settles exactly once here.
-        settled.set(true);
-        preferenceLanes.finish(
-                conversationId, ConversationPreferenceLanes.Kind.ARCHIVE, settledVersion);
+        Single<Result<Void>> followUp = null;
         synchronized (archiveLanes) {
+            if (!settled.compareAndSet(false, true)) {
+                return Single.just(success());
+            }
             ArchiveLane lane = archiveLane(conversationId);
             if (lane.pendingArchived != null) {
                 long nextAwait = lane.pendingVersion;
-                return drainArchive(conversationId, callForArchived, nextAwait)
+                followUp = drainArchive(conversationId, callForArchived, nextAwait)
                         .map(ignored -> settledVersion == awaitVersion ? success() : success());
+            } else {
+                lane.networkBusy = false;
             }
-            lane.networkBusy = false;
         }
-        return Single.just(success());
+        preferenceLanes.finish(
+                conversationId, ConversationPreferenceLanes.Kind.ARCHIVE, settledVersion);
+        return followUp != null ? followUp : Single.just(success());
     }
 
     @NonNull
@@ -453,7 +459,7 @@ public final class ConversationPreferenceNetworkQueue {
                             conversationId, callForState, flightVersion, awaitVersion,
                             resolved, settled));
         }
-        return flight.doOnDispose(() -> settleDisposedMuteFlight(
+        return flight.doFinally(() -> settleDisposedMuteFlight(
                 conversationId, callForState, flightVersion, settled));
     }
 
@@ -489,8 +495,10 @@ public final class ConversationPreferenceNetworkQueue {
             long awaitVersion,
             @NonNull Result<Void> resolved,
             @NonNull AtomicBoolean settled) {
-        settled.set(true);
         synchronized (muteLanes) {
+            if (!settled.compareAndSet(false, true)) {
+                return Single.just(success());
+            }
             MuteLane lane = muteLane(conversationId);
             if (lane.pending != null) {
                 long nextAwait = lane.pendingVersion;
@@ -511,19 +519,23 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull AtomicBoolean settled) {
         // The coalesced intent already matches confirmed state, so no request
         // flies; the ticket still settles exactly once here.
-        settled.set(true);
-        preferenceLanes.finish(
-                conversationId, ConversationPreferenceLanes.Kind.MUTE, settledVersion);
+        Single<Result<Void>> followUp = null;
         synchronized (muteLanes) {
+            if (!settled.compareAndSet(false, true)) {
+                return Single.just(success());
+            }
             MuteLane lane = muteLane(conversationId);
             if (lane.pending != null) {
                 long nextAwait = lane.pendingVersion;
-                return drainMute(conversationId, callForState, nextAwait)
+                followUp = drainMute(conversationId, callForState, nextAwait)
                         .map(ignored -> settledVersion == awaitVersion ? success() : success());
+            } else {
+                lane.networkBusy = false;
             }
-            lane.networkBusy = false;
         }
-        return Single.just(success());
+        preferenceLanes.finish(
+                conversationId, ConversationPreferenceLanes.Kind.MUTE, settledVersion);
+        return followUp != null ? followUp : Single.just(success());
     }
 
     @NonNull
@@ -563,7 +575,7 @@ public final class ConversationPreferenceNetworkQueue {
                             conversationId, callForState, flightVersion, awaitVersion,
                             resolved, settled));
         }
-        return flight.doOnDispose(() -> settleDisposedPinFlight(
+        return flight.doFinally(() -> settleDisposedPinFlight(
                 conversationId, callForState, flightVersion, settled));
     }
 
@@ -599,8 +611,10 @@ public final class ConversationPreferenceNetworkQueue {
             long awaitVersion,
             @NonNull Result<Void> resolved,
             @NonNull AtomicBoolean settled) {
-        settled.set(true);
         synchronized (pinLanes) {
+            if (!settled.compareAndSet(false, true)) {
+                return Single.just(success());
+            }
             PinLane lane = pinLane(conversationId);
             if (lane.pending != null) {
                 long nextAwait = lane.pendingVersion;
@@ -621,19 +635,23 @@ public final class ConversationPreferenceNetworkQueue {
             @NonNull AtomicBoolean settled) {
         // The coalesced intent already matches confirmed state, so no request
         // flies; the ticket still settles exactly once here.
-        settled.set(true);
-        preferenceLanes.finish(
-                conversationId, ConversationPreferenceLanes.Kind.PIN, settledVersion);
+        Single<Result<Void>> followUp = null;
         synchronized (pinLanes) {
+            if (!settled.compareAndSet(false, true)) {
+                return Single.just(success());
+            }
             PinLane lane = pinLane(conversationId);
             if (lane.pending != null) {
                 long nextAwait = lane.pendingVersion;
-                return drainPin(conversationId, callForState, nextAwait)
+                followUp = drainPin(conversationId, callForState, nextAwait)
                         .map(ignored -> settledVersion == awaitVersion ? success() : success());
+            } else {
+                lane.networkBusy = false;
             }
-            lane.networkBusy = false;
         }
-        return Single.just(success());
+        preferenceLanes.finish(
+                conversationId, ConversationPreferenceLanes.Kind.PIN, settledVersion);
+        return followUp != null ? followUp : Single.just(success());
     }
 
     @NonNull
@@ -651,20 +669,32 @@ public final class ConversationPreferenceNetworkQueue {
         return pinLanes.computeIfAbsent(conversationId, ignored -> new PinLane());
     }
 
-    synchronized void resetForTests() {
-        archiveLanes.clear();
-        muteLanes.clear();
-        pinLanes.clear();
+    void resetForTests() {
+        synchronized (archiveLanes) {
+            archiveLanes.clear();
+        }
+        synchronized (muteLanes) {
+            muteLanes.clear();
+        }
+        synchronized (pinLanes) {
+            pinLanes.clear();
+        }
     }
 
     /**
      * Drops every per-conversation lane so a new account never observes or
      * blocks on the previous account's in-flight preference writes.
      */
-    public synchronized void resetForSessionBoundary() {
-        archiveLanes.clear();
-        muteLanes.clear();
-        pinLanes.clear();
+    public void resetForSessionBoundary() {
+        synchronized (archiveLanes) {
+            archiveLanes.clear();
+        }
+        synchronized (muteLanes) {
+            muteLanes.clear();
+        }
+        synchronized (pinLanes) {
+            pinLanes.clear();
+        }
     }
 
     @NonNull

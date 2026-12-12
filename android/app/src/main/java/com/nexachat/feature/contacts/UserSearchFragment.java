@@ -164,7 +164,20 @@ public final class UserSearchFragment extends Fragment {
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(hasSession -> {
-                    if (!Boolean.TRUE.equals(hasSession) || !isAdded()) {
+                    if (!isAdded()) {
+                        return;
+                    }
+                    if (!Boolean.TRUE.equals(hasSession)) {
+                        String safeQrUserId = com.nexachat.feature.auth.AuthNav.validatedQrUserId(qrUserId);
+                        Bundle loginArgs = null;
+                        if (safeQrUserId != null) {
+                            loginArgs = new Bundle();
+                            loginArgs.putString(
+                                    com.nexachat.feature.auth.AuthNav.ARG_RETURN_QR_USER_ID,
+                                    safeQrUserId);
+                        }
+                        com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                                this, R.id.searchFragment, R.id.action_global_login, loginArgs);
                         return;
                     }
                     if (getChildFragmentManager().findFragmentByTag(QrFriendSheetFragment.TAG) == null

@@ -2,9 +2,11 @@ const path = require('node:path');
 const { pathToFileURL } = require('node:url');
 const { app, BrowserWindow, Menu, Tray, ipcMain, nativeImage, nativeTheme, shell, dialog } = require('electron');
 const {
+  handleWillRedirect,
   isAllowedOrigin,
   isAllowedPermission,
   parseUnreadCount,
+  resolvePermissionRequestUrl,
   resolveStartUrl,
   sanitizeExternalUrl,
 } = require('./security');
@@ -229,22 +231,15 @@ function attachNavigationGuards(contents) {
     }
   });
 
-  contents.on('will-redirect', (event, targetUrl, isMainFrame) => {
-    if (isOfflinePageUrl(targetUrl)) {
-      return;
-    }
-    if (!isAllowedOrigin(targetUrl, process.env, securityOptions())) {
-      // Disallowed redirects are blocked on every frame; only a main-frame
-      // navigation is handed to the external browser, so a subframe redirect
-      // can never pop the user out of the app.
-      event.preventDefault();
-      if (isMainFrame) {
-        const safeExternal = sanitizeExternalUrl(targetUrl);
-        if (safeExternal) {
-          void shell.openExternal(safeExternal).catch(() => {});
-        }
-      }
-    }
+  contents.on('will-redirect', (event, targetUrl, isInPlace, isMainFrame) => {
+    handleWillRedirect(event, targetUrl, isInPlace, isMainFrame, {
+      env: process.env,
+      options: securityOptions(),
+      isOfflinePageUrl,
+      openExternal: (safeExternal) => {
+        void shell.openExternal(safeExternal).catch(() => {});
+      },
+    });
   });
 
   contents.setWindowOpenHandler(({ url }) => {
@@ -283,16 +278,15 @@ function createMainWindow() {
   });
 
   const ses = mainWindow.webContents.session;
-  ses.setPermissionRequestHandler((webContents, permission, callback, details) => {
+  ses.setPermissionRequestHandler((_webContents, permission, callback, details) => {
     // Judge the origin that is actually requesting the permission
-    // (details.requestingUrl / securityOrigin), not whatever URL the window
-    // happens to be on right now — a spoofed embedder must not inherit
-    // permissions granted to the top-level page.
-    const requestingUrl = details?.requestingUrl || details?.securityOrigin || webContents.getURL();
+    // (details.requestingUrl / securityOrigin), never falling back to the
+    // top-level page URL — an opaque or missing origin must fail closed.
+    const requestingUrl = resolvePermissionRequestUrl(details);
     callback(isAllowedPermission(permission, requestingUrl, process.env, securityOptions()));
   });
-  ses.setPermissionCheckHandler((webContents, permission, requestingOrigin) => (
-    isAllowedPermission(permission, requestingOrigin || webContents?.getURL(), process.env, securityOptions())
+  ses.setPermissionCheckHandler((_webContents, permission, requestingOrigin) => (
+    isAllowedPermission(permission, requestingOrigin || '', process.env, securityOptions())
   ));
 
   mainWindow.webContents.on('did-fail-load', (_event, errorCode, _desc, validatedUrl, isMainFrame) => {

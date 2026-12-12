@@ -3748,11 +3748,18 @@ async function submitPost() {
     els.loginPassword.removeAttribute('aria-invalid');
   }
   updatePostCounter();
-    const isFiltered = Boolean(focusedPostId || authorFilter || searchQuery) || !postMatchesMediaFilter(post);
-    setStatus(els.composerStatus, isFiltered ? 'postPublishedFiltered' : 'postPublished', true);
-    if (!isFiltered) {
+    const isServerFiltered = Boolean(focusedPostId || authorFilter || searchQuery);
+    const isMediaFiltered = !postMatchesMediaFilter(post);
+    setStatus(
+      els.composerStatus,
+      (isServerFiltered || isMediaFiltered) ? 'postPublishedFiltered' : 'postPublished',
+      true,
+    );
+    if (!isServerFiltered) {
       posts = [post].concat(posts.filter((item) => item.id !== post.id));
-      setStatus(els.feedStatus, '');
+      if (!isMediaFiltered) {
+        setStatus(els.feedStatus, '');
+      }
       reconcileFeed();
     }
   } catch (error) {

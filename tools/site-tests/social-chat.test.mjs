@@ -2117,6 +2117,40 @@ test('W-H3: re-clicking Messages keeps the open thread on desktop and collapses 
   assert.equal(mobileWorkspace.dataset.chatView, 'inbox', 'narrow viewport re-click returns to the inbox');
 });
 
+test('W-H3: desktop Messages tab re-click during an in-flight thread load does not abort rendering', async () => {
+  const conv = {
+    id: 'alice', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-alice', displayName: 'Alice' }],
+    lastMessage: { id: 'm-a1', seq: 4, senderId: 'u-alice', type: 'TEXT', contentSnippet: 'Hi', createdAt: '2026-12-01T12:00:00Z' },
+  };
+  let releaseMessages;
+  const env = makeMockChatEnv({
+    conversations: [conv],
+    narrow: false,
+    overrides: {
+      client: {
+        listMessages: () => new Promise((resolve) => {
+          releaseMessages = () => resolve([
+            { id: 'm-a1', conversationId: 'alice', seq: 4, senderId: 'u-alice', senderDisplayName: 'Alice', type: 'TEXT', content: 'Hi from inflight', createdAt: '2026-12-01T12:00:00Z' },
+          ]);
+        }),
+      },
+    },
+  });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+
+  const opening = env.chat.openConversation('alice');
+  env.chat.setActiveView('chat'); // Desktop re-click while message load is still pending
+  releaseMessages?.();
+  await opening;
+  await flush();
+
+  assert.ok(env.doc.getElementById('chat-messages-list').textContent.includes('Hi from inflight'));
+});
+
 test('W-M1: fallback polling discovers new conversations even when the inbox starts empty', async () => {
   const newConv = {
     id: 'c-new', type: 'DIRECT', e2eeEnabled: false, unreadCount: 1,

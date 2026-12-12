@@ -71,8 +71,10 @@ public final class Pass3Phase04RegressionContractTest {
         assertTrue("qrUserId handling must verify a valid refresh credential first",
                 src.contains("openScannedUserSheetIfAuthenticated(qrUserId)")
                         && src.contains("getHasValidRefresh().first(false)"));
-        assertTrue("sheet may only open when a session exists",
-                src.contains("if (!Boolean.TRUE.equals(hasSession) || !isAdded())"));
+        assertTrue("signed-out deep link must redirect to login with returnQrUserId",
+                src.contains("if (!Boolean.TRUE.equals(hasSession))")
+                        && src.contains("ARG_RETURN_QR_USER_ID")
+                        && src.contains("R.id.action_global_login"));
     }
 
     // ---------------------------------------------------------------- A-H9

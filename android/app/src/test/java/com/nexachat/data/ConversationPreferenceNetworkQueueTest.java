@@ -556,6 +556,55 @@ public final class ConversationPreferenceNetworkQueueTest {
                 queue.confirmedPin("c-1"));
     }
 
+    @Test
+    public void flightErrorSettlesTicketAndUnblocksLane() {
+        AtomicInteger calls = new AtomicInteger();
+        ConversationPreferenceNetworkQueue errorQueue = new ConversationPreferenceNetworkQueue(
+                call -> {
+                    if (calls.incrementAndGet() == 1) {
+                        return Single.error(new RuntimeException("unexpected boom"));
+                    }
+                    return Single.just(new Result.Success<>(null));
+                },
+                new ConversationPreferenceNetworkQueue.OutcomeHandler() {
+                    @Override
+                    public Single<Result<Void>> onArchiveNetworkComplete(
+                            String conversationId, long version, boolean attempted, Result<Void> result) {
+                        return resolveLane(conversationId, ConversationPreferenceLanes.Kind.ARCHIVE, version, result);
+                    }
+
+                    @Override
+                    public Single<Result<Void>> onMuteNetworkComplete(
+                            String conversationId, long version,
+                            ConversationPreferenceNetworkQueue.MuteState attempted, Result<Void> result) {
+                        return resolveLane(conversationId, ConversationPreferenceLanes.Kind.MUTE, version, result);
+                    }
+
+                    @Override
+                    public Single<Result<Void>> onPinNetworkComplete(
+                            String conversationId, long version,
+                            ConversationPreferenceNetworkQueue.PinState attempted, Result<Void> result) {
+                        return resolveLane(conversationId, ConversationPreferenceLanes.Kind.PIN, version, result);
+                    }
+                },
+                lanes);
+        ConversationPreferenceLanes.Ticket first =
+                lanes.begin("c-err", ConversationPreferenceLanes.Kind.ARCHIVE);
+        try {
+            errorQueue.submitArchive("c-err", first, true, ImmediateVoidCall::new).blockingGet();
+        } catch (RuntimeException expected) {
+            // expected
+        }
+        assertFalse(lanes.preserveLocalOverServer("c-err", ConversationPreferenceLanes.Kind.ARCHIVE));
+
+        // Subsequent request on the SAME queue must not be wedged behind networkBusy=true.
+        ConversationPreferenceLanes.Ticket second =
+                lanes.begin("c-err", ConversationPreferenceLanes.Kind.ARCHIVE);
+        errorQueue.submitArchive("c-err", second, true, ImmediateVoidCall::new).blockingGet();
+        assertEquals(2, calls.get());
+        assertTrue(errorQueue.confirmedArchived("c-err"));
+    }
+
     private static final class ImmediateVoidCall implements Call<Void> {
         private final boolean archived;
 

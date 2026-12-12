@@ -38,4 +38,14 @@ public class AuthNavTest {
         assertEquals(R.id.nav_main, options.getPopUpToId());
         assertTrue(options.isPopUpToInclusive());
     }
+
+    @Test
+    public void qrReturnAcceptsOnlyValidatedUuids() {
+        String valid = "11111111-2222-3333-4444-555555555555";
+        assertEquals(valid, AuthNav.validatedQrUserId("  " + valid + " "));
+        assertNull(AuthNav.validatedQrUserId(null));
+        assertNull(AuthNav.validatedQrUserId(""));
+        assertNull(AuthNav.validatedQrUserId("not-a-uuid"));
+        assertNull(AuthNav.validatedQrUserId("nexachat://user/" + valid));
+    }
 }

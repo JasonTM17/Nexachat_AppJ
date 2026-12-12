@@ -1576,3 +1576,74 @@ test('W-H4: cancelling or closing the Account dialog during in-flight saves re-e
   assert.equal(phoneSave.disabled, false);
   assert.equal(emailSend.disabled, false);
 });
+
+test('W-H4: stale save completion does not clear the in-flight guard of a newer save', async () => {
+  const releases = [];
+  let putCount = 0;
+  const h = makeHarness({
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: '55555555-5555-5555-5555-555555555555', displayName: 'Minh Anh' },
+          accessToken: 'acc-5', accessTokenExpiresIn: 3600, refreshToken: 'ref-5',
+        });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, {
+          id: '55555555-5555-5555-5555-555555555555',
+          phone: '+84912345678', displayName: 'Minh Anh', email: null, emailVerified: false, passwordSet: true,
+        });
+      }
+      if (url === '/api/social/v1/account/identities') {
+        return jsonRes(200, { identities: [] });
+      }
+      if (url === '/api/social/v1/account/phone' && init.method === 'PUT') {
+        putCount += 1;
+        return new Promise((resolve) => {
+          releases.push(() => resolve(jsonRes(200, {
+            id: '55555555-5555-5555-5555-555555555555',
+            phone: '+84987654321', displayName: 'Minh Anh', email: null, emailVerified: false, passwordSet: true,
+          })));
+        });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = '+84912345678';
+  h.doc.getElementById('login-password').value = 'my-pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  h.doc.getElementById('session-user-pill').click();
+  await flush();
+  const dlg = h.doc.getElementById('account-dialog');
+  const phoneForm = h.doc.getElementById('account-phone-form');
+  const phoneSave = h.doc.getElementById('account-phone-save');
+
+  // Start save #1, then cancel dialog and start save #2.
+  h.doc.getElementById('account-phone-input').value = '+84987654321';
+  h.doc.getElementById('account-phone-password').value = 'my-pass-123';
+  phoneForm.dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(putCount, 1);
+  dlg.dispatchEvent({ type: 'cancel' });
+
+  h.doc.getElementById('session-user-pill').click();
+  await flush();
+  h.doc.getElementById('account-phone-input').value = '+84987654322';
+  h.doc.getElementById('account-phone-password').value = 'my-pass-123';
+  phoneForm.dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(putCount, 2);
+  assert.equal(phoneSave.disabled, true);
+
+  // Settle save #1 while save #2 is still in flight; guard must stay active.
+  releases[0]?.();
+  await flush();
+  phoneForm.dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(putCount, 2, 'stale save #1 must not clear save #2 in-flight guard');
+  assert.equal(phoneSave.disabled, true);
+
+  releases[1]?.();
+  await flush();
+  assert.equal(phoneSave.disabled, false);
+});

@@ -11,6 +11,8 @@ const {
   isAllowedPermission,
   sanitizeExternalUrl,
   parseUnreadCount,
+  resolvePermissionRequestUrl,
+  handleWillRedirect,
 } = require('../security.js');
 
 const MAIN_JS = readFileSync(new URL('../main.js', import.meta.url), 'utf8');
@@ -65,30 +67,83 @@ test('parseUnreadCount bounds negative, NaN, and oversized values cleanly', () =
   assert.equal(parseUnreadCount(5000), 999);
 });
 
-test('permission request handler judges the requesting origin, not the current page URL (D-H1)', () => {
-  // The handler must receive the `details` argument and prefer
-  // details.requestingUrl / details.securityOrigin over webContents.getURL(),
-  // so an embedded frame cannot inherit permissions granted to the top page.
-  assert.match(MAIN_JS, /setPermissionRequestHandler\(\(webContents,\s*permission,\s*callback,\s*details\)\s*=>/);
-  assert.match(MAIN_JS, /details\?\.requestingUrl\s*\|\|\s*details\?\.securityOrigin\s*\|\|\s*webContents\.getURL\(\)/);
+test('permission request handler fails closed without requestingUrl or securityOrigin and main.js avoids webContents.getURL() (D-H1)', () => {
+  assert.equal(resolvePermissionRequestUrl(undefined), '');
+  assert.equal(resolvePermissionRequestUrl({}), '');
+  assert.equal(resolvePermissionRequestUrl({ securityOrigin: 'https://nexachat.io.vn' }), 'https://nexachat.io.vn');
+  assert.equal(
+    resolvePermissionRequestUrl({ requestingUrl: 'https://evil.example.com/frame', securityOrigin: 'https://nexachat.io.vn' }),
+    'https://evil.example.com/frame',
+  );
+  assert.equal(isAllowedPermission('media', resolvePermissionRequestUrl({}), {}), false);
+  assert.equal(isAllowedPermission('notifications', resolvePermissionRequestUrl(null), {}), false);
+  assert.equal(isAllowedPermission('media', resolvePermissionRequestUrl({ requestingUrl: 'https://evil.example.com/' }), {}), false);
+  assert.equal(isAllowedPermission('media', resolvePermissionRequestUrl({ requestingUrl: 'https://nexachat.io.vn/social/' }), {}), true);
+
   const handlerStart = MAIN_JS.indexOf('setPermissionRequestHandler');
-  const handlerEnd = MAIN_JS.indexOf('setPermissionCheckHandler', handlerStart);
+  const handlerEnd = MAIN_JS.indexOf('mainWindow.webContents.on(\'did-fail-load\'', handlerStart);
+  assert.ok(handlerStart >= 0 && handlerEnd > handlerStart);
   const handlerBlock = MAIN_JS.slice(handlerStart, handlerEnd);
-  assert.doesNotMatch(handlerBlock, /isAllowedPermission\(permission,\s*webContents\.getURL\(\)/);
+  assert.match(handlerBlock, /resolvePermissionRequestUrl\(details\)/);
+  assert.doesNotMatch(handlerBlock, /webContents\.getURL\(\)/);
 });
 
-test('will-redirect blocks disallowed redirects on every frame but only opens the browser for the main frame (D-M1)', () => {
-  assert.match(MAIN_JS, /contents\.on\('will-redirect',\s*\(event,\s*targetUrl,\s*isMainFrame\)\s*=>/);
-  const start = MAIN_JS.indexOf("contents.on('will-redirect'");
-  const end = MAIN_JS.indexOf('contents.setWindowOpenHandler', start);
-  assert.ok(start >= 0 && end > start, 'will-redirect handler block must exist');
-  const block = MAIN_JS.slice(start, end);
-  // Disallowed targets are always prevented, regardless of frame.
-  assert.match(block, /if \(!isAllowedOrigin\(targetUrl, process\.env, securityOptions\(\)\)\) \{[\s\S]*?event\.preventDefault\(\);/);
-  // openExternal appears exactly once and only inside the isMainFrame guard.
-  const opens = block.match(/shell\.openExternal/g) || [];
-  assert.equal(opens.length, 1, 'subframe redirects must not open the external browser');
-  assert.match(block, /if \(isMainFrame\) \{\s*const safeExternal = sanitizeExternalUrl\(targetUrl\);[\s\S]*?shell\.openExternal/);
+test('will-redirect blocks disallowed redirects on every frame and uses 4th arg isMainFrame rather than 3rd arg isInPlace (D-M1)', () => {
+  // Main-frame cross-origin redirect (isInPlace=false, isMainFrame=true) must prevent AND openExternal.
+  let prevented = 0;
+  const opened = [];
+  handleWillRedirect(
+    { preventDefault: () => { prevented += 1; } },
+    'https://github.com/JasonTM17/Nexachat_AppJ/releases',
+    false,
+    true,
+    { env: {}, options: {}, isOfflinePageUrl: () => false, openExternal: (u) => opened.push(u) },
+  );
+  assert.equal(prevented, 1);
+  assert.deepEqual(opened, ['https://github.com/JasonTM17/Nexachat_AppJ/releases']);
+
+  // Subframe in-place redirect (isInPlace=true, isMainFrame=false) must prevent and NOT openExternal.
+  let subInPlacePrevented = 0;
+  const subInPlaceOpened = [];
+  handleWillRedirect(
+    { preventDefault: () => { subInPlacePrevented += 1; } },
+    'https://evil.example.com/phish',
+    true,
+    false,
+    { env: {}, options: {}, isOfflinePageUrl: () => false, openExternal: (u) => subInPlaceOpened.push(u) },
+  );
+  assert.equal(subInPlacePrevented, 1);
+  assert.deepEqual(subInPlaceOpened, []);
+
+  // Subframe cross-origin redirect (isInPlace=false, isMainFrame=false) must prevent and NOT openExternal.
+  let subPrevented = 0;
+  const subOpened = [];
+  handleWillRedirect(
+    { preventDefault: () => { subPrevented += 1; } },
+    'https://evil.example.com/phish',
+    false,
+    false,
+    { env: {}, options: {}, isOfflinePageUrl: () => false, openExternal: (u) => subOpened.push(u) },
+  );
+  assert.equal(subPrevented, 1);
+  assert.deepEqual(subOpened, []);
+
+  // Allowed origin redirect does neither preventDefault nor openExternal.
+  let allowedPrevented = 0;
+  const allowedOpened = [];
+  handleWillRedirect(
+    { preventDefault: () => { allowedPrevented += 1; } },
+    'https://nexachat.io.vn/social/',
+    false,
+    true,
+    { env: {}, options: {}, isOfflinePageUrl: () => false, openExternal: (u) => allowedOpened.push(u) },
+  );
+  assert.equal(allowedPrevented, 0);
+  assert.deepEqual(allowedOpened, []);
+
+  // Verify main.js binds 4 args (event, targetUrl, isInPlace, isMainFrame) and delegates to handleWillRedirect.
+  assert.match(MAIN_JS, /contents\.on\('will-redirect',\s*\(event,\s*targetUrl,\s*isInPlace,\s*isMainFrame\)\s*=>/);
+  assert.match(MAIN_JS, /handleWillRedirect\(event,\s*targetUrl,\s*isInPlace,\s*isMainFrame/);
 });
 
 test('BrowserWindow and preload enforce Electron security hardening flags and package includes offline assets', () => {

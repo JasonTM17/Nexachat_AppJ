@@ -276,16 +276,27 @@ class AccountDeletionJdbcSupport {
         jdbcTemplate.update("DELETE FROM translate_request_limits WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?", userId, userId);
         // Social activity pushes and admin notices are the account's own data;
-        // presigned-upload reservations die with the account (their S3 objects
-        // are purged by the retention sweep once expired and unreferenced).
+        // presigned-upload reservations are queried and deleted inside the
+        // account transaction, then their storage keys are returned for
+        // post-commit object cleanup alongside note images.
         jdbcTemplate.update(
                 "DELETE FROM activity_notifications WHERE recipient_id = ? OR actor_id = ?", userId, userId);
         jdbcTemplate.update("DELETE FROM user_notices WHERE user_id = ?", userId);
+        List<String> pendingPresignedKeys = jdbcTemplate.queryForList(
+                "SELECT storage_key FROM pending_presigned_uploads WHERE owner_id = ? AND storage_key IS NOT NULL AND btrim(storage_key) <> '' FOR UPDATE",
+                String.class, userId);
         jdbcTemplate.update("DELETE FROM pending_presigned_uploads WHERE owner_id = ?", userId);
         jdbcTemplate.update("DELETE FROM message_stars WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM request_idempotency WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM user_streaks WHERE user_id = ?", userId);
-        return noteImageKeys == null ? Collections.emptyList() : noteImageKeys;
+        List<String> keysToDelete = new java.util.ArrayList<>();
+        if (noteImageKeys != null) {
+            keysToDelete.addAll(noteImageKeys);
+        }
+        if (pendingPresignedKeys != null) {
+            keysToDelete.addAll(pendingPresignedKeys);
+        }
+        return keysToDelete;
     }
 
     /**

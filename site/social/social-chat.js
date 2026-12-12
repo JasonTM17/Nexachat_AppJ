@@ -2575,11 +2575,11 @@ export function initSocialChat({
     if (activeView === 'chat') {
       ensureStompConnected();
       if (!initialConversationId && previousView === 'chat' && mobileView === 'thread') {
-        threadSelection += 1;
         // Re-clicking Messages only collapses the thread on a narrow (phone)
         // viewport; on desktop the open thread, read acks and optimistic
         // sends must keep working.
         if (isNarrowViewport()) {
+          threadSelection += 1;
           setActiveMobileView('inbox');
         }
       }

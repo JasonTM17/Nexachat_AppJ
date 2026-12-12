@@ -2634,4 +2634,10 @@ test('W-L4: publishing under an active media filter reports postPublishedFiltere
   assert.equal(h.doc.getElementById('composer-status').dataset.statusKey, 'postPublishedFiltered');
   assert.equal(feedList.children.length, 1, 'filtered-out post stays hidden under the photos filter');
   assert.equal(feedList.children[0].dataset.postId, imgPost.id);
+
+  // Switching back to the All filter must reveal the newly published post without reloading.
+  h.doc.getElementById('feed-filter-all').click();
+  assert.equal(feedList.children.length, 2);
+  assert.equal(feedList.children[0].dataset.postId, 'dddddddd-dddd-dddd-dddd-dddddddddddd');
+  assert.equal(feedList.children[1].dataset.postId, imgPost.id);
 });

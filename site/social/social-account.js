@@ -568,10 +568,12 @@ export function initSocialAccount({
       const mapped = extractAuthApiError(error);
       setMsg(els.emailStatus, mapped.key, mapped.values);
     } finally {
-      emailSending = false;
-      if (seq === emailFlowSeq && dlg === dialogSeq && els.emailSendBtn) {
-        els.emailSendBtn.disabled = false;
-        els.emailSendBtn.textContent = t('sendEmailCodeBtn');
+      if (seq === emailFlowSeq && dlg === dialogSeq) {
+        emailSending = false;
+        if (els.emailSendBtn) {
+          els.emailSendBtn.disabled = false;
+          els.emailSendBtn.textContent = t('sendEmailCodeBtn');
+        }
       }
     }
   };
@@ -617,10 +619,12 @@ export function initSocialAccount({
       const mapped = extractAuthApiError(error);
       setMsg(els.emailStatus, mapped.key, mapped.values);
     } finally {
-      emailSending = false;
-      if (seq === emailFlowSeq && dlg === dialogSeq && els.emailVerifyBtn) {
-        els.emailVerifyBtn.disabled = false;
-        els.emailVerifyBtn.textContent = t('verifyCodeBtn');
+      if (seq === emailFlowSeq && dlg === dialogSeq) {
+        emailSending = false;
+        if (els.emailVerifyBtn) {
+          els.emailVerifyBtn.disabled = false;
+          els.emailVerifyBtn.textContent = t('verifyCodeBtn');
+        }
       }
     }
   };
@@ -676,10 +680,12 @@ export function initSocialAccount({
       const mapped = extractAuthApiError(error);
       setMsg(els.phoneStatus, mapped.key, mapped.values);
     } finally {
-      phoneSaving = false;
-      if (epoch === sessionEpoch && seq === dialogSeq && els.phoneSaveBtn) {
-        els.phoneSaveBtn.disabled = false;
-        els.phoneSaveBtn.textContent = t('savePhoneBtn');
+      if (epoch === sessionEpoch && seq === dialogSeq) {
+        phoneSaving = false;
+        if (els.phoneSaveBtn) {
+          els.phoneSaveBtn.disabled = false;
+          els.phoneSaveBtn.textContent = t('savePhoneBtn');
+        }
       }
     }
   };
@@ -848,10 +854,12 @@ export function initSocialAccount({
             : 'errGoogleFailed';
       setMsg(els.googleStatus, key, {}, key === 'errGoogleCancelled' || key === 'errGoogleNotConfigured' ? 'info' : '');
     } finally {
-      googleSaving = false;
-      if (epoch === sessionEpoch && seq === dialogSeq && els.googleSubmitBtn) {
-        els.googleSubmitBtn.disabled = false;
-        renderProfile();
+      if (epoch === sessionEpoch && seq === dialogSeq) {
+        googleSaving = false;
+        if (els.googleSubmitBtn) {
+          els.googleSubmitBtn.disabled = false;
+          renderProfile();
+        }
       }
     }
   };
@@ -897,6 +905,7 @@ export function initSocialAccount({
   });
   const cancelEmailForm = () => {
     emailFlowSeq += 1;
+    emailSending = false;
     emailFormStep = 0;
     if (els.emailCodeInput) els.emailCodeInput.value = '';
     setMsg(els.emailStatus, '');
@@ -969,8 +978,8 @@ export function initSocialAccount({
       }
       setMsg(els.profileStatus, 'errProfileSaveFailed');
     } finally {
-      profileSaving = false;
       if (epoch === sessionEpoch && seq === dialogSeq) {
+        profileSaving = false;
         renderProfile();
       }
     }
