@@ -447,6 +447,8 @@ class BackupCaptureTest(unittest.TestCase):
             "feed/11111111-1111-1111-1111-111111111111.png": ("image/png", b"feed image"),
             "feed/22222222-2222-2222-2222-222222222222.mp4": ("video/mp4", b"feed video"),
         }
+        note_key = "notes/33333333-3333-3333-3333-333333333333.jpg"
+        note_bytes = b"note image"
         inventory = sqlite3.connect(":memory:")
         self.addCleanup(inventory.close)
         inventory.executescript(
@@ -455,12 +457,14 @@ class BackupCaptureTest(unittest.TestCase):
             CREATE TABLE users (avatar_url TEXT);
             CREATE TABLE conversations (avatar_url TEXT);
             CREATE TABLE public_images (storage_key TEXT, mime_type TEXT);
+            CREATE TABLE account_notes (image_key TEXT);
             """
         )
         inventory.executemany(
             "INSERT INTO public_images (storage_key, mime_type) VALUES (?, ?)",
             [(key, mime_type) for key, (mime_type, _) in media.items()],
         )
+        inventory.execute("INSERT INTO account_notes (image_key) VALUES (?)", (note_key,))
 
         def query_inventory(argv: list[str], **_kwargs: object) -> subprocess.CompletedProcess:
             # Execute the SELECT inside PostgreSQL's COPY wrapper against the fixture.
@@ -473,8 +477,10 @@ class BackupCaptureTest(unittest.TestCase):
             storage = Path(tmp) / "uploads"
             restored = Path(tmp) / "restored"
             (storage / "feed").mkdir(parents=True)
+            (storage / "notes").mkdir(parents=True)
             for key, (_, content) in media.items():
                 (storage / key).write_bytes(content)
+            (storage / note_key).write_bytes(note_bytes)
 
             with (
                 mock.patch.dict(os.environ, _backup_env(storage)),
@@ -486,8 +492,9 @@ class BackupCaptureTest(unittest.TestCase):
 
             manifest_file = manifest.manifest_path(output)
             data = manifest.load_manifest(manifest_file)
-            self.assertEqual(set(data["objects"]), set(media))
-            self.assertEqual(data["reconciliation"], {"referenced": 2, "present": 2, "missing": []})
+            expected_objects = set(media) | {note_key}
+            self.assertEqual(set(data["objects"]), expected_objects)
+            self.assertEqual(data["reconciliation"], {"referenced": 3, "present": 3, "missing": []})
 
             with (
                 mock.patch.dict(os.environ, {
@@ -502,6 +509,7 @@ class BackupCaptureTest(unittest.TestCase):
                 )
             for key, (_, content) in media.items():
                 self.assertEqual((restored / key).read_bytes(), content)
+            self.assertEqual((restored / note_key).read_bytes(), note_bytes)
 
     def test_distinct_canonical_keys_do_not_overwrite_backup_objects(self) -> None:
         # Flattening slash to "__" is not injective. Both paths are accepted
@@ -660,6 +668,32 @@ class BackupDbUrlSslTest(unittest.TestCase):
         for token in cmd:
             self.assertNotIn("never-on-argv-pw", token)
 
+    def test_docker_pg_tool_command_mounts_existing_sslrootcert_into_container(self) -> None:
+        with tempfile.NamedTemporaryFile(suffix=".crt") as cert:
+            db = {
+                "host": "h",
+                "port": "5432",
+                "database": "d",
+                "user": "u",
+                "password": "pw",
+                "sslmode": "verify-full",
+                "sslrootcert": cert.name,
+            }
+            env = backup.docker_pg_env(db)
+            cmd = backup.build_docker_pg_tool_command("postgres:18", "psql", db, "h")
+        self.assertEqual(env["PGSSLROOTCERT"], "/run/pg-sslrootcert.crt")
+        self.assertIn(f"{Path(cert.name).resolve()}:/run/pg-sslrootcert.crt:ro", cmd)
+
+    def test_query_referenced_keys_psql_includes_account_notes_image_key(self) -> None:
+        db = {"host": "h", "port": "5432", "database": "d", "user": "u", "password": "pw"}
+        proc = mock.Mock(returncode=0, stdout="notes/11111111-1111-1111-1111-111111111111.jpg\n", stderr="")
+        with mock.patch("subprocess.run", return_value=proc) as run_mock:
+            keys = backup.query_referenced_keys_psql(db)
+        self.assertEqual(keys, {"notes/11111111-1111-1111-1111-111111111111.jpg"})
+        argv = run_mock.call_args[0][0]
+        self.assertIn("account_notes", argv[-1])
+        self.assertIn("image_key", argv[-1])
+
 
 class _FakeClientError(Exception):
     def __init__(self, response: dict) -> None:
@@ -738,13 +772,25 @@ class BackupS3Test(unittest.TestCase):
         self.assertEqual(recorder["config"]["signature_version"], "s3v4")
         self.assertEqual(recorder["config"]["s3"], {"addressing_style": "path"})
 
-    def test_copy_s3_object_defaults_to_auto_region_and_virtual_host_style(self) -> None:
+    def test_copy_s3_object_defaults_to_auto_region_and_path_style(self) -> None:
         recorder: dict = {}
         with _install_fake_boto(recorder):
             with mock.patch.dict(os.environ, self._s3_env(AWS_REGION="us-east-1"), clear=False):
                 with tempfile.TemporaryDirectory() as tmp:
                     backup.copy_s3_object("attachments/22222222-2222-2222-2222-222222222222.txt", Path(tmp) / "obj")
         self.assertEqual(recorder["client_kwargs"]["region_name"], "us-east-1")
+        self.assertEqual(recorder["config"]["s3"], {"addressing_style": "path"})
+
+    def test_copy_s3_object_allows_virtual_host_style_when_explicitly_disabled(self) -> None:
+        recorder: dict = {}
+        with _install_fake_boto(recorder):
+            with mock.patch.dict(
+                os.environ,
+                self._s3_env(NEXACHAT_STORAGE_S3_PATH_STYLE_ACCESS="false"),
+                clear=False,
+            ):
+                with tempfile.TemporaryDirectory() as tmp:
+                    backup.copy_s3_object("attachments/22222222-2222-2222-2222-222222222222.txt", Path(tmp) / "obj")
         self.assertNotIn("s3", recorder["config"])
 
     def test_copy_s3_object_falls_back_to_auto_region(self) -> None:

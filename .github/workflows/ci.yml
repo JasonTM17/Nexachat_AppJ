@@ -159,7 +159,7 @@ jobs:
         run: python -m unittest tools/checks/test_check_release_r8_mapping.py
       - name: Test offline tool unit tests
         run: |
-          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py tools/checks/test_before_migrate_callback.py
+          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py tools/checks/test_before_migrate_callback.py tools/checks/test_check_keep_warm_cron.py
           python -m unittest tools.release.test_verify_release_assets
           python -B tools/demo/test_seed_demo_chat.py
           bash tools/release/test-release-version.sh

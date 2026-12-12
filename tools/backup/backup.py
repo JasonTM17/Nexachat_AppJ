@@ -164,7 +164,8 @@ def docker_pg_env(db: dict[str, str]) -> dict[str, str]:
     if db.get("sslmode"):
         env["PGSSLMODE"] = db["sslmode"]
     if db.get("sslrootcert"):
-        env["PGSSLROOTCERT"] = db["sslrootcert"]
+        rootcert = db["sslrootcert"]
+        env["PGSSLROOTCERT"] = "/run/pg-sslrootcert.crt" if Path(rootcert).is_file() else rootcert
     return env
 
 
@@ -180,6 +181,9 @@ def build_docker_pg_tool_command(image: str, tool: str, db: dict[str, str], host
     if db.get("sslmode"):
         cmd += ["-e", "PGSSLMODE"]
     if db.get("sslrootcert"):
+        cert_path = Path(db["sslrootcert"])
+        if cert_path.is_file():
+            cmd += ["-v", f"{cert_path.resolve()}:/run/pg-sslrootcert.crt:ro"]
         cmd += ["-e", "PGSSLROOTCERT"]
     cmd += [
         image,
@@ -355,6 +359,8 @@ COPY (
   UNION
   SELECT storage_key FROM public_images
   UNION
+  SELECT image_key FROM account_notes WHERE image_key IS NOT NULL AND trim(image_key) <> ''
+  UNION
   SELECT avatar_url FROM users WHERE avatar_url LIKE '%/api/v1/files/%'
   UNION
   SELECT avatar_url FROM conversations WHERE avatar_url LIKE '%/api/v1/files/%'
@@ -465,9 +471,10 @@ def copy_s3_object(storage_key: str, dest: Path) -> int:
         or "auto"
     )
     config_kwargs: dict[str, object] = {"signature_version": "s3v4"}
-    if _env_flag_enabled(os.environ.get("NEXACHAT_STORAGE_S3_PATH_STYLE_ACCESS")):
-        # Path-style addressing is mandatory for MinIO and several S3 clones
-        # that do not support virtual-hosted bucket names.
+    raw_path_style = os.environ.get("NEXACHAT_STORAGE_S3_PATH_STYLE_ACCESS")
+    # Match S3StorageConfiguration.java: path-style addressing is the default
+    # for Supabase Storage / MinIO / R2 unless explicitly opted out.
+    if raw_path_style is None or not raw_path_style.strip() or _env_flag_enabled(raw_path_style):
         config_kwargs["s3"] = {"addressing_style": "path"}
     client = boto3.client(
         "s3",
