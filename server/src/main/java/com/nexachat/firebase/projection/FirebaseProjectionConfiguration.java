@@ -5,11 +5,15 @@ import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.firebase.auth.FirebaseBridgeLock;
 import com.nexachat.firebase.client.FirebaseRtdbClient;
 import com.nexachat.firebase.config.FirebaseRealtimeAvailableCondition;
+import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import io.micrometer.core.instrument.MeterRegistry;
 import org.springframework.context.annotation.Bean;
 import org.springframework.context.annotation.Configuration;
 import org.springframework.context.annotation.Conditional;
+import org.springframework.transaction.PlatformTransactionManager;
+import org.springframework.transaction.TransactionDefinition;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 
@@ -28,10 +32,18 @@ public class FirebaseProjectionConfiguration {
             UserRepository users,
             ConversationRepository conversations,
             ConversationMemberRepository members,
+            UserBlockRepository blocks,
             FirebaseRtdbClient rtdb,
             FirebaseBridgeLock locks,
-            FirebaseProjectionMetrics metrics) {
-        return new FirebaseAuthorizationProjectionService(users, conversations, members, rtdb, locks, metrics);
+            FirebaseProjectionMetrics metrics,
+            PlatformTransactionManager transactionManager) {
+        // A short always-new transaction per projection step: it commits and
+        // releases all row locks + the pooled connection BEFORE the RTDB
+        // HTTP write runs outside it.
+        TransactionTemplate transactionTemplate = new TransactionTemplate(transactionManager);
+        transactionTemplate.setPropagationBehavior(TransactionDefinition.PROPAGATION_REQUIRES_NEW);
+        return new FirebaseAuthorizationProjectionService(
+                users, conversations, members, blocks, rtdb, locks, metrics, transactionTemplate);
     }
 
     @Bean
@@ -50,10 +62,11 @@ public class FirebaseProjectionConfiguration {
     FirebaseAuthorizationBackfillJob firebaseAuthorizationBackfillJob(
             UserRepository users,
             ConversationRepository conversations,
+            UserBlockRepository blocks,
             FirebaseAuthorizationProjectionService projections,
             FirebaseRtdbClient rtdb,
             FirebaseProjectionMetrics metrics) {
-        return new FirebaseAuthorizationBackfillJob(users, conversations, projections, rtdb, metrics);
+        return new FirebaseAuthorizationBackfillJob(users, conversations, blocks, projections, rtdb, metrics);
     }
 
     @Bean

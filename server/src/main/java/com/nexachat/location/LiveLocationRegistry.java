@@ -1,6 +1,7 @@
 package com.nexachat.location;
 
 import java.time.Instant;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Map;
 import java.util.Set;
@@ -48,6 +49,41 @@ public class LiveLocationRegistry {
 
     public void remove(UUID id) {
         sessions.remove(id);
+    }
+
+    /**
+     * Removes every session the given user shares in the given conversation
+     * (membership removal / conversation teardown cleanup).
+     *
+     * @return the removed sessions, so callers can broadcast their terminal frame
+     */
+    public synchronized List<LiveSession> removeByConversationAndUser(UUID conversationId, UUID userId) {
+        List<LiveSession> removed = new ArrayList<>();
+        sessions.values().removeIf(session -> {
+            if (session.conversationId().equals(conversationId) && session.sharerId().equals(userId)) {
+                removed.add(session);
+                return true;
+            }
+            return false;
+        });
+        return removed;
+    }
+
+    /**
+     * Removes every session in the given conversation (conversation deleted).
+     *
+     * @return the removed sessions, so callers can broadcast their terminal frame
+     */
+    public synchronized List<LiveSession> removeByConversation(UUID conversationId) {
+        List<LiveSession> removed = new ArrayList<>();
+        sessions.values().removeIf(session -> {
+            if (session.conversationId().equals(conversationId)) {
+                removed.add(session);
+                return true;
+            }
+            return false;
+        });
+        return removed;
     }
 
     /** Exactly-once remove: true only when the entry still matches {@code expected}. */

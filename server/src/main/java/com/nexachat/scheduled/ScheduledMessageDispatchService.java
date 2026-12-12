@@ -1,5 +1,6 @@
 package com.nexachat.scheduled;
 
+import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.message.MessageService;
 import com.nexachat.message.dto.SendMessageRequest;
 import com.nexachat.observability.ObservabilityMetrics;
@@ -34,17 +35,20 @@ public class ScheduledMessageDispatchService {
     private static final Logger log = LoggerFactory.getLogger(ScheduledMessageDispatchService.class);
 
     private final ScheduledMessageRepository scheduledMessageRepository;
+    private final ConversationRepository conversationRepository;
     private final UserRepository userRepository;
     private final MessageService messageService;
     private final ApplicationEventPublisher eventPublisher;
     private final ObservabilityMetrics metrics;
 
     public ScheduledMessageDispatchService(ScheduledMessageRepository scheduledMessageRepository,
+                                           ConversationRepository conversationRepository,
                                            UserRepository userRepository,
                                            MessageService messageService,
                                            ApplicationEventPublisher eventPublisher,
                                            ObservabilityMetrics metrics) {
         this.scheduledMessageRepository = scheduledMessageRepository;
+        this.conversationRepository = conversationRepository;
         this.userRepository = userRepository;
         this.messageService = messageService;
         this.eventPublisher = eventPublisher;
@@ -55,10 +59,13 @@ public class ScheduledMessageDispatchService {
      * Sends the claimed row's body through the normal send path and marks it
      * SENT, all in one transaction.
      *
-     * <p>Lock order: the sender's {@code FOR KEY SHARE} is taken before the
-     * scheduled row lock, keeping the user -&gt; conversation -&gt; message
-     * parent order — the account-deletion path holds the user lock while it
-     * cancels PENDING rows, so taking the row lock first could deadlock.</p>
+     * <p>Lock order is the canonical {@code users -> conversations ->
+     * scheduled_messages -> messages}: the sender's {@code FOR KEY SHARE}, then
+     * the conversation row {@code FOR UPDATE}, then the scheduled row — the
+     * account-deletion path holds the user lock while it cancels PENDING rows,
+     * and {@code ScheduledMessageService.update/cancel} take user then
+     * conversation, so taking the scheduled row before the conversation row
+     * could complete a lock cycle.</p>
      *
      * <p>Two guards run before the send: the dead-letter horizon (a row
      * claimed more than 24h after {@code send_at} is failed rather than sent
@@ -72,6 +79,10 @@ public class ScheduledMessageDispatchService {
     @Transactional
     public DispatchOutcome sendAndMark(ScheduledMessageDispatch dispatch) {
         userRepository.lockForKeyShareSorted(List.of(dispatch.senderId()));
+        // Conversation row BEFORE the scheduled row: keeps the canonical
+        // users -> conversations -> scheduled_messages order (the send below
+        // re-takes both locks re-entrantly in the same order).
+        conversationRepository.findByIdForUpdate(dispatch.conversationId());
         ScheduledMessage row = scheduledMessageRepository.findByIdForUpdate(dispatch.id())
                 .orElse(null);
         if (row == null

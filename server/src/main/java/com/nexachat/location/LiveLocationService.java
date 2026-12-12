@@ -3,6 +3,7 @@ package com.nexachat.location;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.conversation.Conversation;
 import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.conversation.ConversationMembershipChangedEvent;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
@@ -18,6 +19,8 @@ import java.util.Set;
 import java.util.UUID;
 import org.springframework.scheduling.annotation.Scheduled;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 /**
  * Ephemeral live-location sessions: start/update/stop with membership, E2EE
@@ -149,7 +152,15 @@ public class LiveLocationService {
         LiveLocationRegistry.LiveSession next = new LiveLocationRegistry.LiveSession(
                 session.id(), session.conversationId(), session.sharerId(), session.expiresAt(),
                 lat, lon, LiveLocationRegistry.Status.ACTIVE, now.toEpochMilli());
-        registry.putFor(next, session);
+        // CAS: a lost race means the session was stopped/expired/removed
+        // concurrently — never broadcast "ACTIVE" for a stale update.
+        if (!registry.putFor(next, session)) {
+            LiveLocationRegistry.LiveSession current = registry.get(sessionId);
+            if (current == null) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Live session has ended");
+            }
+            throw ApiException.of(ApiErrorCode.RATE_LIMITED, "Live session was updated concurrently");
+        }
         broadcast(next, "ACTIVE");
         return toPayload(next, "ACTIVE");
     }
@@ -179,6 +190,32 @@ public class LiveLocationService {
             return;
         }
         expireSweep(Instant.now(clock));
+    }
+
+    /**
+     * Membership-removal cleanup: when a user is removed from (or leaves) a
+     * conversation after the membership transaction commits, every live
+     * session they shared there ends immediately and the removed member's
+     * peers receive the terminal {@code STOPPED} frame.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onMembershipChanged(ConversationMembershipChangedEvent event) {
+        for (UUID removedUserId : event.removedUserIds()) {
+            for (LiveLocationRegistry.LiveSession session
+                    : registry.removeByConversationAndUser(event.conversationId(), removedUserId)) {
+                broadcast(session, "STOPPED");
+            }
+        }
+    }
+
+    /**
+     * Conversation-deleted cleanup hook: ends every live session in the
+     * conversation and broadcasts {@code STOPPED} to its subscribers.
+     */
+    public void onConversationDeleted(UUID conversationId) {
+        for (LiveLocationRegistry.LiveSession session : registry.removeByConversation(conversationId)) {
+            broadcast(session, "STOPPED");
+        }
     }
 
     int expireSweep(Instant now) {

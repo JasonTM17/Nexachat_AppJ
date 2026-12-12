@@ -189,6 +189,13 @@ public class ScheduledMessageService {
      */
     @Transactional
     public void cancel(UUID userId, UUID conversationId, UUID scheduledId) {
+        // Canonical lock order users -> conversations -> scheduled_messages:
+        // the user key-share and the conversation row lock are both taken
+        // before the guarded row update, matching the dispatch path.
+        userRepository.lockForKeyShareSorted(List.of(userId));
+        conversationRepository.findByIdForUpdate(conversationId)
+                .orElseThrow(() -> ApiException.of(
+                        ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));
         requireMember(conversationId, userId);
         int updated = scheduledMessageRepository.cancelIfCancelable(
                 scheduledId, userId, conversationId, claimLeaseSeconds);
@@ -245,6 +252,9 @@ public class ScheduledMessageService {
         // The same E2EE refusal as create: a conversation that flipped to
         // E2EE after the row was scheduled may not keep mutating it — the
         // dispatcher will fail the leftover row with FAILED_E2EE instead.
+        // Canonical lock order users -> conversations -> scheduled_messages:
+        // the user key-share comes before the conversation row lock.
+        userRepository.lockForKeyShareSorted(List.of(userId));
         Conversation conversation = conversationRepository.findByIdForUpdate(conversationId)
                 .orElseThrow(() -> ApiException.of(
                         ApiErrorCode.NOT_MEMBER, "Not a member of this conversation"));

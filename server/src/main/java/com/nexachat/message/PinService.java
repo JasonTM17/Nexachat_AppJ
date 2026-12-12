@@ -179,7 +179,16 @@ public class PinService {
 
         if (!pinRepository.existsByConversation_IdAndMessage_Id(conversationId, messageId)) {
             pinRepository.deleteExpiredForConversation(conversationId, java.time.Instant.now());
-            if (pinRepository.countByConversation_Id(conversationId) >= MAX_PINS_PER_CONVERSATION) {
+            // The ceiling is enforced against the pins the pinner can see —
+            // a silently blocked peer's peer_suppressed pins must not consume
+            // the victim's 3-pin budget. Pinning a suppressed message (only
+            // its sender can) counts against the suppressed pins instead, so
+            // both sides stay within the same per-conversation ceiling without
+            // the victim ever learning that hidden pins exist.
+            long currentPins = message.isPeerSuppressed()
+                    ? pinRepository.countSuppressedByConversation(conversationId)
+                    : pinRepository.countVisibleByConversation(conversationId, userId);
+            if (currentPins >= MAX_PINS_PER_CONVERSATION) {
                 throw ApiException.of(ApiErrorCode.PIN_LIMIT,
                         "At most " + MAX_PINS_PER_CONVERSATION + " pins per conversation");
             }

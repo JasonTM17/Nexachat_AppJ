@@ -29,6 +29,7 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.catchThrowableOfType;
 import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.lenient;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.times;
@@ -157,7 +158,7 @@ class PinServiceTest {
         messageFound();
         when(pinRepository.existsByConversation_IdAndMessage_Id(conversationId, messageId))
                 .thenReturn(false);
-        when(pinRepository.countByConversation_Id(conversationId)).thenReturn(1L);
+        when(pinRepository.countVisibleByConversation(conversationId, userId)).thenReturn(1L);
         when(pinRepository.insertIgnoringConflict(conversationId, messageId, userId)).thenReturn(1);
 
         pinService.pin(userId, conversationId, request());
@@ -189,7 +190,7 @@ class PinServiceTest {
         messageFound();
         when(pinRepository.existsByConversation_IdAndMessage_Id(conversationId, messageId))
                 .thenReturn(false);
-        when(pinRepository.countByConversation_Id(conversationId)).thenReturn(0L);
+        when(pinRepository.countVisibleByConversation(conversationId, userId)).thenReturn(0L);
         when(pinRepository.insertIgnoringConflict(conversationId, messageId, userId)).thenReturn(1);
 
         pinService.pin(userId, conversationId, request());
@@ -199,12 +200,12 @@ class PinServiceTest {
     }
 
     @Test
-    void pin_fourthPin_throwsPinLimit() {
+    void pin_fourthVisiblePin_throwsPinLimit() {
         directConversationWith(ConversationMember.Role.MEMBER);
         messageFound();
         when(pinRepository.existsByConversation_IdAndMessage_Id(conversationId, messageId))
                 .thenReturn(false);
-        when(pinRepository.countByConversation_Id(conversationId))
+        when(pinRepository.countVisibleByConversation(conversationId, userId))
                 .thenReturn((long) PinService.MAX_PINS_PER_CONVERSATION);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
@@ -217,6 +218,87 @@ class PinServiceTest {
     }
 
     @Test
+    void pin_suppressedPeerPinsDoNotConsumeTheVictimPinBudget() {
+        // A silently blocked peer pinned 3 of its own peer_suppressed
+        // messages: the victim must still be able to pin 3 visible ones.
+        // Old behavior counted ALL pins (countByConversation_Id = 3) and
+        // rejected with PIN_LIMIT here.
+        directConversationWith(ConversationMember.Role.MEMBER);
+        messageFound();
+        when(pinRepository.existsByConversation_IdAndMessage_Id(conversationId, messageId))
+                .thenReturn(false);
+        // Lenient: the pre-fix code counted ALL pins here (3 suppressed pins
+        // ⇒ PIN_LIMIT); the fixed code never reads the unfiltered count.
+        lenient().when(pinRepository.countByConversation_Id(conversationId))
+                .thenReturn((long) PinService.MAX_PINS_PER_CONVERSATION);
+        // Scenario flavor: the 3 existing pins are the peer's suppressed ones.
+        lenient().when(pinRepository.countSuppressedByConversation(conversationId))
+                .thenReturn((long) PinService.MAX_PINS_PER_CONVERSATION);
+        when(pinRepository.countVisibleByConversation(conversationId, userId)).thenReturn(0L);
+        when(pinRepository.insertIgnoringConflict(conversationId, messageId, userId)).thenReturn(1);
+
+        pinService.pin(userId, conversationId, request());
+
+        verify(pinRepository).countVisibleByConversation(conversationId, userId);
+        verify(pinRepository, never()).countSuppressedByConversation(any());
+        verify(pinRepository).insertIgnoringConflict(conversationId, messageId, userId);
+    }
+
+    @Test
+    void pin_suppressedMessageCountsAgainstTheSuppressedBudget() {
+        // Only the suppressed sender can pin a suppressed row; the ceiling
+        // for that path is the suppressed-pin count, not the visible one.
+        directConversationWith(ConversationMember.Role.MEMBER);
+        Message suppressed = suppressedMessageSentBy(userId);
+        when(messageRepository.findById(messageId)).thenReturn(Optional.of(suppressed));
+        when(memberRepository.existsAdmittedAt(conversationId, userId, suppressed.getCreatedAt()))
+                .thenReturn(true);
+        when(pinRepository.existsByConversation_IdAndMessage_Id(conversationId, messageId))
+                .thenReturn(false);
+        // Lenient: the pre-fix code read the unfiltered count here (0 ⇒ the
+        // pin would be inserted); the fixed code must consult the suppressed
+        // budget instead.
+        lenient().when(pinRepository.countByConversation_Id(conversationId)).thenReturn(0L);
+        when(pinRepository.countSuppressedByConversation(conversationId))
+                .thenReturn((long) PinService.MAX_PINS_PER_CONVERSATION);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> pinService.pin(userId, conversationId, request()));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.PIN_LIMIT);
+        verify(pinRepository).countSuppressedByConversation(conversationId);
+        verify(pinRepository, never()).countVisibleByConversation(any(), any());
+        verify(pinRepository, never()).insertIgnoringConflict(any(), any(), any());
+    }
+
+    @Test
+    void pin_suppressedMessageWithinBudget_pins() {
+        directConversationWith(ConversationMember.Role.MEMBER);
+        Message suppressed = suppressedMessageSentBy(userId);
+        when(messageRepository.findById(messageId)).thenReturn(Optional.of(suppressed));
+        when(memberRepository.existsAdmittedAt(conversationId, userId, suppressed.getCreatedAt()))
+                .thenReturn(true);
+        when(pinRepository.existsByConversation_IdAndMessage_Id(conversationId, messageId))
+                .thenReturn(false);
+        when(pinRepository.countSuppressedByConversation(conversationId)).thenReturn(1L);
+        when(pinRepository.insertIgnoringConflict(conversationId, messageId, userId)).thenReturn(1);
+
+        pinService.pin(userId, conversationId, request());
+
+        verify(pinRepository).insertIgnoringConflict(conversationId, messageId, userId);
+    }
+
+    private Message suppressedMessageSentBy(UUID senderId) {
+        Message message = messageIn(conversationId);
+        User sender = User.create("+84921112233", "hash", "Sender");
+        ReflectionTestUtils.setField(sender, "id", senderId);
+        ReflectionTestUtils.setField(message, "sender", sender);
+        ReflectionTestUtils.setField(message, "peerSuppressed", true);
+        ReflectionTestUtils.setField(message, "createdAt", Instant.parse("2026-12-01T10:00:00Z"));
+        return message;
+    }
+
+    @Test
     void pin_alreadyPinned_isIdempotentNoop() {
         directConversationWith(ConversationMember.Role.MEMBER);
         messageFound();
@@ -226,7 +308,8 @@ class PinServiceTest {
         pinService.pin(userId, conversationId, request());
 
         // No limit check and no write — but the truthful frame still goes out.
-        verify(pinRepository, never()).countByConversation_Id(any());
+        verify(pinRepository, never()).countVisibleByConversation(any(), any());
+        verify(pinRepository, never()).countSuppressedByConversation(any());
         verify(pinRepository, never()).insertIgnoringConflict(any(), any(), any());
         verify(eventPublisher).publishEvent(any(PinUpdatedEvent.class));
     }
@@ -356,7 +439,7 @@ class PinServiceTest {
         messageFound();
         when(pinRepository.existsByConversation_IdAndMessage_Id(conversationId, messageId))
                 .thenReturn(false);
-        when(pinRepository.countByConversation_Id(conversationId)).thenReturn(2L);
+        when(pinRepository.countVisibleByConversation(conversationId, userId)).thenReturn(2L);
         when(pinRepository.insertIgnoringConflict(conversationId, messageId, userId)).thenReturn(1);
 
         pinService.pin(userId, conversationId, request());

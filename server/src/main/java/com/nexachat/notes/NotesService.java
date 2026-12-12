@@ -110,14 +110,19 @@ public class NotesService {
             throw unavailable();
         }
         Instant now = Instant.now();
-        String previousKey = repository.ownImageKey(viewer, now).orElse(null);
-        if (repository.delete(viewer, noteId, now) != 1) {
+        // The image key is captured by the DELETE itself, WITHOUT the
+        // hidden_at IS NULL filter ownImageKey applies: a moderation-hidden
+        // note still has its stored image deleted after commit instead of
+        // leaking the file.
+        var deleted = repository.deleteReturningImageKey(viewer, noteId, now);
+        if (deleted.isEmpty()) {
             throw unavailable();
         }
-        if (previousKey != null && !previousKey.isBlank()) {
+        String imageKey = deleted.get().imageKey();
+        if (imageKey != null && !imageKey.isBlank()) {
             StorageService storage = storageService == null ? null : storageService.getIfAvailable();
             if (storage != null) {
-                registerCommitDelete(storage, previousKey);
+                registerCommitDelete(storage, imageKey);
             }
         }
     }

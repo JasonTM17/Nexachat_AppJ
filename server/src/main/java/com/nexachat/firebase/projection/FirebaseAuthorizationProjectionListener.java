@@ -5,6 +5,7 @@ import com.nexachat.firebase.FirebaseFailures;
 import com.nexachat.firebase.client.FirebaseProviderException;
 import com.nexachat.user.UserAccountDeletedEvent;
 import com.nexachat.user.UserAccountCreatedEvent;
+import com.nexachat.user.UserBlockChangedEvent;
 import com.nexachat.user.UserPresenceVisibilityChangedEvent;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -51,6 +52,19 @@ public class FirebaseAuthorizationProjectionListener {
     public void onAccountDeleted(UserAccountDeletedEvent event) {
         runOrQueue("deleted-account:" + event.userId(),
                 () -> projections.deleteAccount(event), true);
+    }
+
+    /**
+     * Projects the {@code blocked/{blocker}/{blocked}} RTDB edge after a
+     * block or unblock commits. A block denial must land (fail closed), so a
+     * failed projection is retried via the queue and re-thrown; an unblock
+     * is best-effort like the other mirror writes.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onUserBlockChanged(UserBlockChangedEvent event) {
+        runOrQueue("block:" + event.blockerId() + ":" + event.blockedId(),
+                () -> projections.syncBlockEdge(event.blockerId(), event.blockedId()),
+                event.blocked());
     }
 
     private void runOrQueue(String key, Runnable operation, boolean denyMustSucceed) {
