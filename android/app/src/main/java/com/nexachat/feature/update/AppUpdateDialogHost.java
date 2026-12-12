@@ -53,6 +53,8 @@ public final class AppUpdateDialogHost {
     private boolean downloadInFlight;
     private int currentDialogVersion = -1;
     private boolean currentDialogRequired;
+    /** Latest destination seen by the host; async update callbacks must read this, not a captured parameter. */
+    private int latestDestinationId;
 
     public AppUpdateDialogHost(
             @NonNull AppCompatActivity activity,
@@ -81,6 +83,7 @@ public final class AppUpdateDialogHost {
     }
 
     public void checkAndRender(int currentDestinationId) {
+        this.latestDestinationId = currentDestinationId;
         AppUpdateManager.Decision cached = coordinator.cachedDecision();
         if (cached != null) {
             renderDecision(cached, currentDestinationId);
@@ -92,11 +95,16 @@ public final class AppUpdateDialogHost {
                 coordinator.checkForUpdate()
                         .observeOn(AndroidSchedulers.mainThread())
                         .subscribe(
-                                decision -> renderDecision(decision, currentDestinationId),
+                                // The poll can complete after the user has left the splash
+                                // screen; suppressing REQUIRED_BLOCKED on the captured
+                                // parameter would drop the mandatory update, so read the
+                                // latest destination the host actually knows about.
+                                decision -> renderDecision(decision, this.latestDestinationId),
                                 ignored -> { }));
     }
 
     public void onDestinationChanged(int currentDestinationId) {
+        this.latestDestinationId = currentDestinationId;
         if (latestDecision != null) {
             renderDecision(latestDecision, currentDestinationId);
         }
@@ -135,8 +143,13 @@ public final class AppUpdateDialogHost {
     }
 
     public void destroy() {
+        mainHandler.removeCallbacksAndMessages(null);
         disposables.clear();
+        if (activeDownload != null && !activeDownload.isDisposed()) {
+            activeDownload.dispose();
+        }
         activeDownload = null;
+        pendingPermissionMetadata = null;
         downloadInFlight = false;
         dismissDialog();
     }
@@ -335,6 +348,9 @@ public final class AppUpdateDialogHost {
         }
         activeDownload = coordinator.downloadVerifiedApk(metadata, (downloaded, total) ->
                         mainHandler.post(() -> {
+                            if (activity.isFinishing() || activity.isDestroyed()) {
+                                return;
+                            }
                             if (dialogProgress != null && dialogStatus != null && total > 0L) {
                                 int pct = (int) Math.min(100L, (downloaded * 100L) / total);
                                 dialogProgress.setIndeterminate(false);

@@ -202,6 +202,24 @@ public final class CameraCaptureFragment extends Fragment {
     private void bindCameraUseCases() {
         if (cameraProvider == null || binding == null) return;
         cameraProvider.unbindAll();
+        // Probe both lenses: single-camera devices must not crash on bind and the
+        // lens toggle is meaningless without a second lens.
+        boolean hasBack = hasLens(CameraSelector.DEFAULT_BACK_CAMERA);
+        boolean hasFront = hasLens(CameraSelector.DEFAULT_FRONT_CAMERA);
+        if (binding.cameraSwitchLens != null) {
+            boolean twoLenses = hasBack && hasFront;
+            binding.cameraSwitchLens.setVisibility(twoLenses ? View.VISIBLE : View.GONE);
+            binding.cameraSwitchLens.setEnabled(twoLenses);
+        }
+        if (!hasBack && !hasFront) {
+            showCaptureError();
+            return;
+        }
+        if (lensFacing == CameraSelector.LENS_FACING_FRONT && !hasFront) {
+            lensFacing = CameraSelector.LENS_FACING_BACK;
+        } else if (lensFacing == CameraSelector.LENS_FACING_BACK && !hasBack) {
+            lensFacing = CameraSelector.LENS_FACING_FRONT;
+        }
         CameraSelector selector = new CameraSelector.Builder().requireLensFacing(lensFacing).build();
         Preview preview = new Preview.Builder().build();
         preview.setSurfaceProvider(binding.cameraPreview.getSurfaceProvider());
@@ -234,6 +252,18 @@ public final class CameraCaptureFragment extends Fragment {
                     .addUseCase(videoCapture)
                     .build();
             cameraProvider.bindToLifecycle(getViewLifecycleOwner(), selector, fallback);
+        }
+    }
+
+    private boolean hasLens(@NonNull CameraSelector selector) {
+        ProcessCameraProvider provider = cameraProvider;
+        if (provider == null) return false;
+        try {
+            return provider.hasCamera(selector);
+        } catch (androidx.camera.core.CameraInfoUnavailableException
+                | RuntimeException ignored) {
+            // Conservative fallback: assume present so bind behavior is unchanged.
+            return true;
         }
     }
 
@@ -314,7 +344,10 @@ public final class CameraCaptureFragment extends Fragment {
     }
 
     private void deliverResult(@NonNull Uri uri, boolean isVideo) {
-        if (!isAdded()) return;
+        // A capture completing after state save would crash setFragmentResult/navigateUp.
+        if (!isAdded() || isStateSaved() || getParentFragmentManager().isStateSaved()) {
+            return;
+        }
         Bundle args = getArguments();
         String resultKey = args == null
                 ? DEFAULT_RESULT_KEY
@@ -323,7 +356,11 @@ public final class CameraCaptureFragment extends Fragment {
         payload.putString(EXTRA_MEDIA_URI, uri.toString());
         payload.putBoolean(EXTRA_IS_VIDEO, isVideo);
         getParentFragmentManager().setFragmentResult(resultKey, payload);
-        NavHostFragment.findNavController(this).navigateUp();
+        try {
+            NavHostFragment.findNavController(this).navigateUp();
+        } catch (IllegalStateException noNavHost) {
+            // Host without a NavController (e.g. bubble); the result was delivered.
+        }
     }
 
     private void showCaptureError() {

@@ -207,6 +207,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Nullable private String lastProbedBlockPeerId;
     @Nullable private String lastHeaderAvatarKey;
     private String conversationId = "";
+    private boolean bubbleMode;
     private String pulsingMessageId;
     @Nullable private ChatViewModel.CitationJumpResult pendingCitationFocus;
     private final Runnable citationFocusDeadline = this::finishPendingCitationOrRetry;
@@ -341,6 +342,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
         conversationId = getArguments() == null ? "" : getArguments().getString(ARG_CONVERSATION_ID, "");
+        bubbleMode = getArguments() != null && getArguments().getBoolean(ARG_BUBBLE_MODE, false);
         observeLiveLocationBanner();
         viewModel = new ViewModelProvider(this).get(ChatViewModel.class);
         // Fragment scope, not the activity store: a retained instance would keep the
@@ -3536,6 +3538,48 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 current == null ? null : current.getMessages(), state.getMessages(), id);
     }
 
+    /**
+     * NavController lookup that never throws: bubble hosts mount this fragment
+     * without a NavHostFragment, so findNavController would raise IllegalStateException.
+     */
+    @Nullable
+    private NavController safeNavController() {
+        if (bubbleMode || !isAdded()) {
+            return null;
+        }
+        try {
+            return NavHostFragment.findNavController(this);
+        } catch (IllegalStateException noNavHost) {
+            return null;
+        }
+    }
+
+    /**
+     * Bubble Mode has no nav graph, so deep targets (camera, short video) open the
+     * full app window at the same conversation/clip instead of crashing.
+     */
+    private void openInFullApp(@Nullable String clipPostId) {
+        android.content.Context context = getContext();
+        if (context == null) {
+            return;
+        }
+        Intent intent = new Intent(context, com.nexachat.MainActivity.class);
+        intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK);
+        if (!conversationId.isBlank()) {
+            intent.putExtra(com.nexachat.core.ui.NexaHostActivity.EXTRA_OPEN_CONVERSATION_ID,
+                    conversationId);
+        }
+        if (clipPostId != null && !clipPostId.isBlank()) {
+            intent.putExtra(com.nexachat.core.ui.NexaHostActivity.EXTRA_OPEN_CLIP_POST_ID,
+                    clipPostId);
+        }
+        try {
+            startActivity(intent);
+        } catch (RuntimeException ignored) {
+            showComposerSnackbar(R.string.error_generic);
+        }
+    }
+
     @Override public void onMessageTap(@NonNull String messageId) {
         if (searchOpen) {
             setSearchOpen(false);
@@ -3549,9 +3593,20 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         String clip = ShortVideoLinks.messagePostId(message);
         if (clip == null) return;
+        if (bubbleMode) {
+            openInFullApp(clip);
+            return;
+        }
+        NavController nav = safeNavController();
+        if (nav == null) {
+            if (binding != null) {
+                anchoredSnackbar(binding.getRoot(), R.string.error_generic, Snackbar.LENGTH_SHORT).show();
+            }
+            return;
+        }
         Bundle args = new Bundle();
         args.putString(ShortVideoLinks.ARG_POST_ID, clip);
-        NavHostFragment.findNavController(this).navigate(R.id.shortVideoFragment, args);
+        nav.navigate(R.id.shortVideoFragment, args);
     }
     @Override public void onMessageLongPress(@NonNull String messageId) {
         ChatMessage message = resolveOriginal(messageId); if (message == null) return;
@@ -3723,11 +3778,21 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             showComposerSnackbar(R.string.e2ee_composer_unsupported);
             return;
         }
+        if (bubbleMode) {
+            // No nav graph in the bubble host; capture in the full app window instead.
+            openInFullApp(null);
+            return;
+        }
+        NavController nav = safeNavController();
+        if (nav == null) {
+            showComposerSnackbar(R.string.error_generic);
+            return;
+        }
         Bundle args = new Bundle();
         args.putString(com.nexachat.feature.camera.CameraCaptureFragment.ARG_RESULT_KEY,
                 "chat_camera_result");
         args.putBoolean(com.nexachat.feature.camera.CameraCaptureFragment.ARG_ALLOW_VIDEO, true);
-        NavHostFragment.findNavController(this).navigate(R.id.cameraCaptureFragment, args);
+        nav.navigate(R.id.cameraCaptureFragment, args);
     }
     @Override public void onPickDocument() {
         try {
@@ -3793,12 +3858,28 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (conversationId.isEmpty()) {
             return;
         }
+        // One active session at a time: starting in this conversation while another
+        // conversation is already broadcasting would hijack the shared sender.
+        com.nexachat.feature.chat.live.LiveLocationSender.Share active = liveLocationSender.current();
+        if (active.isSharing() && !conversationId.equals(active.conversationId())) {
+            if (isAdded() && binding != null) {
+                anchoredSnackbar(binding.getRoot(),
+                        R.string.live_location_unavailable, Snackbar.LENGTH_LONG).show();
+            }
+            return;
+        }
         liveLocationSender.startSharing(conversationId, durationSeconds, latitude, longitude);
         final io.reactivex.rxjava3.disposables.Disposable[] watch =
                 new io.reactivex.rxjava3.disposables.Disposable[1];
         watch[0] = liveLocationSender.shares()
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(share -> {
+                    // Only this conversation's session may drive the service, the
+                    // transcript pin, and the started snackbar; other conversations'
+                    // emissions are ignored without disposing the watch.
+                    if (!conversationId.equals(share.conversationId())) {
+                        return;
+                    }
                     if (share.isSharing()) {
                         if (isAdded()) {
                             com.nexachat.feature.chat.live.LiveLocationShareService

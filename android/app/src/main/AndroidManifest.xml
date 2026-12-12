@@ -96,10 +96,12 @@
                 <action android:name="android.intent.action.VIEW" />
                 <category android:name="android.intent.category.DEFAULT" />
                 <category android:name="android.intent.category.BROWSABLE" />
+                <!-- Trailing slash: only match real user links (https://nexachat.io.vn/user/<uuid>),
+                     never unrelated paths such as /userland or /users. -->
                 <data
                     android:scheme="https"
                     android:host="nexachat.io.vn"
-                    android:pathPrefix="/user" />
+                    android:pathPrefix="/user/" />
             </intent-filter>
             <!-- Verified HTTPS App Links filter is generated for release builds only:
                  the generateReleaseInviteManifest Gradle task writes it and

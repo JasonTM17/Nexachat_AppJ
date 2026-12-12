@@ -13,6 +13,7 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.core.common.ViewDialogTracker;
 import com.nexachat.databinding.FragmentPollBinding;
 import com.nexachat.feature.ui.FormDialogs;
 import dagger.hilt.android.AndroidEntryPoint;
@@ -41,6 +42,7 @@ public final class PollFragment extends Fragment {
     private FragmentPollBinding binding;
     private PollViewModel viewModel;
     private PollAdapter adapter;
+    private final ViewDialogTracker dialogTracker = new ViewDialogTracker();
     @Nullable private PollRepository.Failure lastRefreshSnackbarError;
 
     public PollFragment() {
@@ -120,6 +122,7 @@ public final class PollFragment extends Fragment {
     @Override
     public void onDestroyView() {
         handler.removeCallbacks(refreshTask);
+        dialogTracker.dismissAll();
         if (binding != null) {
             binding.pollList.setAdapter(null);
         }
@@ -232,7 +235,7 @@ public final class PollFragment extends Fragment {
     }
 
     private void confirmClose(@NonNull Poll poll) {
-        new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setMessage(R.string.poll_close_confirm)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.poll_close, (dialog, which) -> {
@@ -240,11 +243,11 @@ public final class PollFragment extends Fragment {
                         viewModel.closePoll(poll.getId());
                     }
                 })
-                .show();
+                .show());
     }
 
     private void confirmDelete(@NonNull Poll poll) {
-        FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+        dialogTracker.track(FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
                 .setMessage(R.string.poll_delete_confirm)
                 .setNegativeButton(R.string.action_cancel, null)
                 .setPositiveButton(R.string.action_delete, (dialog, which) -> {
@@ -252,7 +255,7 @@ public final class PollFragment extends Fragment {
                         viewModel.deletePoll(poll.getId());
                     }
                 })
-                .show());
+                .show()));
     }
 
     /** Empty, error, and dead-end access failures for the poll board list. */

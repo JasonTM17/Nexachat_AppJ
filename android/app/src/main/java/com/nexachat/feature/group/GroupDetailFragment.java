@@ -59,10 +59,13 @@ public final class GroupDetailFragment extends Fragment {
     @Override
     public void onCreate(@Nullable Bundle savedInstanceState) {
         super.onCreate(savedInstanceState);
+        // The picker callback can fire before onViewCreated assigns the view model on a
+        // fast restore, so the store is created here, ahead of the registration.
+        viewModel = new ViewModelProvider(this).get(GroupDetailViewModel.class);
         ActivityResultLauncher<String> rawPicker = registerForActivityResult(
                 new ActivityResultContracts.GetContent(),
                 uri -> {
-                    if (uri != null) {
+                    if (uri != null && viewModel != null) {
                         viewModel.setGroupAvatar(uri);
                     }
                 });
@@ -178,7 +181,13 @@ public final class GroupDetailFragment extends Fragment {
         binding.groupAvatar.setAvatarUrl(state.getGroupAvatar());
         boolean isAdmin = state.isIAmAdmin();
         if (isAdmin) {
-            binding.groupAvatar.setOnClickListener(v -> avatarPicker.launch("image/*"));
+            // The launcher is registered in onCreate; the null-check keeps a restored
+            // view without it from ever NPE-ing inside the click listener.
+            if (avatarPicker != null) {
+                binding.groupAvatar.setOnClickListener(v -> avatarPicker.launch("image/*"));
+            } else {
+                binding.groupAvatar.setOnClickListener(null);
+            }
             binding.groupTitle.setOnClickListener(v -> viewModel.openRename());
             binding.groupAvatar.setContentDescription(getString(R.string.group_change_avatar));
             binding.groupTitle.setContentDescription(
