@@ -729,6 +729,10 @@ export function initSocialChat({
     els.workspaceSection.dataset.chatView = view;
   }
 
+  function isNarrowViewport() {
+    return Boolean(win?.matchMedia?.('(max-width: 860px)')?.matches);
+  }
+
   function stopSyncPoll() {
     if (syncPollTimer !== null) {
       clearTimer(syncPollTimer);
@@ -742,7 +746,10 @@ export function initSocialChat({
     if (stompClient && stompClient.isConnected()) return;
     syncPollTimer = setTimer(() => {
       syncPollTimer = null;
-      void runDeltaSync().finally(() => {
+      // The poll only runs while STOMP is down (fallback), so also refresh the
+      // inbox: runDeltaSync alone cannot discover brand-new conversations when
+      // the local conversation list is still empty.
+      void Promise.all([runDeltaSync(), refreshInbox()]).finally(() => {
         if (enabled && account && activeView === 'chat' && (!stompClient || !stompClient.isConnected())) {
           scheduleSyncPoll();
         }
@@ -833,10 +840,13 @@ export function initSocialChat({
     const convId = envelope.conversationId;
     const payload = envelope.payload || {};
     switch (envelope.eventType) {
-      case 'MESSAGE_CREATED':
-        applyIncomingMessage(convId, payload, true);
-        announceNewMessage(convId, payload);
+      case 'MESSAGE_CREATED': {
+        const inserted = applyIncomingMessage(convId, payload, true);
+        if (inserted) {
+          announceNewMessage(convId, payload);
+        }
         break;
+      }
       case 'MESSAGE_UPDATED':
         applyIncomingMessage(convId, payload, false);
         break;
@@ -965,9 +975,12 @@ export function initSocialChat({
   }
 
   function applyIncomingMessage(convId, message, isNew) {
-    if (!convId || !message || !message.id) return;
+    if (!convId || !message || !message.id) return false;
     clearTypingState(convId);
     const { inserted } = mergeMessageIntoList(convId, message);
+    // A second delivery of the same MESSAGE_CREATED (queue + topic) must not
+    // re-render, re-count unread, or send a duplicate read acknowledgement.
+    if (isNew && !inserted) return false;
 
     const isOwn = account && message.senderId === account.id;
     const threadOpen = activeView === 'chat' && mobileView === 'thread' && activeConversationId === convId;
@@ -1017,6 +1030,7 @@ export function initSocialChat({
     } else if (!isOwn && Number.isFinite(message.seq)) {
       stompClient?.sendDelivered?.(convId, message.seq);
     }
+    return inserted;
   }
 
   function applyDeletedMessage(convId, payload) {
@@ -2562,7 +2576,12 @@ export function initSocialChat({
       ensureStompConnected();
       if (!initialConversationId && previousView === 'chat' && mobileView === 'thread') {
         threadSelection += 1;
-        setActiveMobileView('inbox');
+        // Re-clicking Messages only collapses the thread on a narrow (phone)
+        // viewport; on desktop the open thread, read acks and optimistic
+        // sends must keep working.
+        if (isNarrowViewport()) {
+          setActiveMobileView('inbox');
+        }
       }
       const openTarget = initialConversationId && (previousView !== 'chat'
         || activeConversationId !== initialConversationId || mobileView !== 'thread');
@@ -2612,6 +2631,9 @@ export function initSocialChat({
     if (account && account.id !== user.id) clear();
     if (!account) sessionEpoch += 1;
     account = user;
+    // clear() detaches the pagehide listener; make sure a fresh sign-in
+    // re-attaches it exactly once.
+    attachPageHideListener();
     if (els.workspaceSection) els.workspaceSection.hidden = !(enabled && activeView === 'chat');
     inboxLoaded = false;
     inboxLoadFailed = false;
@@ -2917,7 +2939,13 @@ export function initSocialChat({
   const pageHideHandler = () => {
     clearActivePresence({ keepalive: true });
   };
-  win?.addEventListener?.('pagehide', pageHideHandler);
+  // Idempotent: re-attaching after a clear() must not stack duplicate listeners.
+  function attachPageHideListener() {
+    if (!win?.addEventListener || !pageHideHandler) return;
+    win.removeEventListener?.('pagehide', pageHideHandler);
+    win.addEventListener('pagehide', pageHideHandler);
+  }
+  attachPageHideListener();
 
   async function requestNotificationPermission() {
     const NotificationImpl = win?.Notification;

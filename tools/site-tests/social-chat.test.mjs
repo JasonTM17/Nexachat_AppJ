@@ -242,7 +242,7 @@ function parseDocument(html) {
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
-function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = {} } = {}) {
+function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = {}, narrow = true, connectOk = true } = {}) {
   const doc = parseDocument(HTML);
   const unreadCounts = [];
   const desktopUnread = [];
@@ -341,6 +341,16 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     location: { hostname: 'nexachat.io.vn', hash: '' },
     nexachatDesktop: { setUnreadCount: (n) => desktopUnread.push(n) },
   };
+  const winListeners = new Map();
+  fakeWin.addEventListener = (type, fn) => {
+    if (!winListeners.has(type)) winListeners.set(type, new Set());
+    winListeners.get(type).add(fn);
+  };
+  fakeWin.removeEventListener = (type, fn) => {
+    winListeners.get(type)?.delete(fn);
+  };
+  // Phone-sized fixture by default; pass narrow:false to model a desktop viewport.
+  fakeWin.matchMedia = (query) => ({ matches: narrow && String(query).includes('860px') });
   const historyReplacements = [];
   fakeWin.history = {
     state: { fixture: true },
@@ -355,6 +365,7 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     let isConn = false;
     return {
       connect: () => {
+        if (!connectOk) return false;
         isConn = true;
         hooks.onConnected?.();
         return true;
@@ -378,6 +389,8 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     client,
     stompFactory,
     makeId: () => 'client-uuid-1',
+    setTimer: overrides.setTimer || ((fn, ms) => setTimeout(fn, ms)),
+    clearTimer: overrides.clearTimer || ((id) => clearTimeout(id)),
     URLImpl: {
       createObjectURL: () => `blob:chat-${++blobSeq}`,
       revokeObjectURL: (u) => revokedUrls.push(u),
@@ -396,6 +409,10 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     desktopUnread,
     revokedUrls,
     getStompHooks: () => stompHooks,
+    winListenerCount: (type) => (winListeners.get(type) || new Set()).size,
+    dispatchWinEvent: (type, event = {}) => {
+      for (const fn of [...(winListeners.get(type) || [])]) fn({ type, ...event });
+    },
   };
 }
 
@@ -2067,4 +2084,126 @@ test('UX-05/UX-06: attach menu Escape/outside/switch lifecycle & geolocation gua
   } finally {
     Object.defineProperty(globalThis, 'navigator', { configurable: true, value: prevNav });
   }
+});
+
+test('W-H3: re-clicking Messages keeps the open thread on desktop and collapses to inbox only on narrow viewports', async () => {
+  const conv = {
+    id: 'alice', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-alice', displayName: 'Alice' }],
+    lastMessage: { id: 'm-a1', seq: 4, senderId: 'u-alice', type: 'TEXT', contentSnippet: 'Hi', createdAt: '2026-12-01T12:00:00Z' },
+  };
+  const msgs = { alice: [{ id: 'm-a1', conversationId: 'alice', seq: 4, senderId: 'u-alice', senderDisplayName: 'Alice', type: 'TEXT', content: 'Hi', createdAt: '2026-12-01T12:00:00Z' }] };
+  const setup = async (narrow) => {
+    const env = makeMockChatEnv({ conversations: [conv], messagesByConv: msgs, narrow });
+    env.chat.setEnabled(true);
+    env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+    env.chat.setActiveView('chat');
+    await flush();
+    await env.chat.openConversation('alice');
+    await flush();
+    return env;
+  };
+
+  const desktop = await setup(false);
+  const workspace = desktop.doc.getElementById('messenger-workspace');
+  assert.equal(workspace.dataset.chatView, 'thread');
+  desktop.chat.setActiveView('chat'); // Messages tab re-click on a >860px viewport
+  assert.equal(workspace.dataset.chatView, 'thread', 'desktop re-click must preserve the open thread');
+
+  const mobile = await setup(true);
+  const mobileWorkspace = mobile.doc.getElementById('messenger-workspace');
+  assert.equal(mobileWorkspace.dataset.chatView, 'thread');
+  mobile.chat.setActiveView('chat'); // Messages tab re-click on a phone
+  assert.equal(mobileWorkspace.dataset.chatView, 'inbox', 'narrow viewport re-click returns to the inbox');
+});
+
+test('W-M1: fallback polling discovers new conversations even when the inbox starts empty', async () => {
+  const newConv = {
+    id: 'c-new', type: 'DIRECT', e2eeEnabled: false, unreadCount: 1,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-new', displayName: 'New Peer' }],
+    lastMessage: { id: 'm-n1', seq: 1, senderId: 'u-new', type: 'TEXT', contentSnippet: 'Hello', createdAt: '2026-12-02T10:00:00Z' },
+  };
+  let inbox = [];
+  let listCalls = 0;
+  const timers = [];
+  const env = makeMockChatEnv({
+    conversations: [],
+    connectOk: false,
+    overrides: {
+      setTimer: (fn, ms) => { const t = { fn, ms, cleared: false }; timers.push(t); return t; },
+      clearTimer: (t) => { if (t) t.cleared = true; },
+      client: {
+        listConversations: async () => { listCalls += 1; return inbox; },
+      },
+    },
+  });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  assert.equal(env.doc.getElementById('chat-inbox-list').querySelectorAll('.chat-inbox-row').length, 0);
+  assert.ok(timers.length >= 1, 'fallback poll timer must be scheduled while STOMP is down');
+  assert.ok(listCalls >= 1);
+
+  inbox = [newConv];
+  const tick = timers.shift();
+  tick.fn(); // poll fires in fallback mode
+  await flush();
+  await flush();
+  const rows = env.doc.getElementById('chat-inbox-list').querySelectorAll('.chat-inbox-row');
+  assert.equal(rows.length, 1, 'poll tick must refresh the inbox and discover the new conversation');
+  assert.equal(rows[0].dataset.conversationId, 'c-new');
+});
+
+test('W-M2: a duplicate MESSAGE_CREATED delivery neither double-counts unread nor re-sends read acks', async () => {
+  const openConv = {
+    id: 'c-open', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-a', displayName: 'A' }],
+    lastMessage: null,
+  };
+  const otherConv = {
+    id: 'c-other', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-b', displayName: 'B' }],
+    lastMessage: null,
+  };
+  const env = makeMockChatEnv({ conversations: [openConv, otherConv], messagesByConv: {} });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await env.chat.openConversation('c-open');
+  await flush();
+  env.calls.markedRead.length = 0;
+  const hooks = env.getStompHooks();
+  assert.ok(hooks);
+
+  const openPayload = { id: 'm-o1', conversationId: 'c-open', seq: 5, senderId: 'u-a', type: 'TEXT', content: 'Ping open', createdAt: '2026-12-02T11:00:00Z' };
+  hooks.onInboxEvent({ eventType: 'MESSAGE_CREATED', conversationId: 'c-open', payload: openPayload });
+  hooks.onTopicEvent({ eventType: 'MESSAGE_CREATED', conversationId: 'c-open', payload: openPayload });
+  await flush();
+  assert.equal(
+    env.calls.markedRead.filter((c) => c.convId === 'c-open').length,
+    1,
+    'second delivery of the same MESSAGE_CREATED must not send a duplicate read ack',
+  );
+
+  const otherPayload = { id: 'm-b1', conversationId: 'c-other', seq: 2, senderId: 'u-b', type: 'TEXT', content: 'Ping other', createdAt: '2026-12-02T11:01:00Z' };
+  hooks.onInboxEvent({ eventType: 'MESSAGE_CREATED', conversationId: 'c-other', payload: otherPayload });
+  hooks.onTopicEvent({ eventType: 'MESSAGE_CREATED', conversationId: 'c-other', payload: otherPayload });
+  await flush();
+  assert.equal(env.chat.getUnreadCount(), 1, 'duplicate delivery must not double-count unread');
+});
+
+test('W-M4: clear() detaches the pagehide listener and a later sign-in re-attaches it exactly once', () => {
+  const env = makeMockChatEnv({ conversations: [] });
+  assert.equal(env.winListenerCount('pagehide'), 1, 'init attaches the pagehide listener');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  assert.equal(env.winListenerCount('pagehide'), 1);
+  env.chat.clear();
+  assert.equal(env.winListenerCount('pagehide'), 0, 'clear() must detach the pagehide listener');
+  env.chat.setSignedIn({ id: 'u-me-2', displayName: 'Me Two' });
+  assert.equal(env.winListenerCount('pagehide'), 1, 'sign-in must re-attach the pagehide listener');
+  env.chat.setSignedIn({ id: 'u-me-3', displayName: 'Me Three' });
+  assert.equal(env.winListenerCount('pagehide'), 1, 're-attach must be idempotent (no stacked listeners)');
 });

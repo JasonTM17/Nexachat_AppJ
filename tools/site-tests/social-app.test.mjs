@@ -357,7 +357,7 @@ function createStorage() {
   };
 }
 
-function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', storage = createStorage(), handler } = {}) {
+function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', storage = createStorage(), handler, opener = null } = {}) {
   const doc = buildDocumentFromHtml(HTML);
   const requests = [];
   const copied = [];
@@ -386,6 +386,8 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     confirm: () => true,
     addEventListener: windowEvents.addEventListener.bind(windowEvents),
     dispatchEvent: windowEvents.dispatchEvent.bind(windowEvents),
+    opener,
+    close: () => {},
   };
 
   const historyStub = {
@@ -2414,4 +2416,222 @@ test('UX-02/UX-08/UX-09/UX-10: focusable post-image trigger, overflow confirm fo
   assert.equal(h.doc.getElementById('feed-media-filters').getAttribute('aria-label'), 'Filter posts');
   assert.equal(h.doc.getElementById('media-lightbox').getAttribute('aria-label'), 'Full-size photo view');
   assert.equal(h.doc.getElementById('media-lightbox-close').getAttribute('aria-label'), 'Close');
+});
+
+test('W-H1: a concurrent sign-in as another account clears the previous session state', async () => {
+  const userA = { id: '11111111-1111-1111-1111-111111111111', displayName: 'User A' };
+  const userB = { id: '22222222-2222-2222-2222-222222222222', displayName: 'User B' };
+  const imgPost = {
+    id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    author: { id: userA.id, displayName: 'User A', avatarUrl: null },
+    body: 'Photo post', image: { url: '/api/v1/feed/images/33333333-3333-3333-3333-333333333333', width: 600, height: 400 }, video: null,
+    createdAt: '2026-12-10T10:00:00Z', commentCount: 0, reactions: [], mine: true,
+  };
+  const textPostB = {
+    id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    author: { id: userB.id, displayName: 'User B', avatarUrl: null },
+    body: 'Text only post', image: null, video: null,
+    createdAt: '2026-12-10T11:00:00Z', commentCount: 0, reactions: [], mine: true,
+  };
+  let loginCount = 0;
+  const h = makeHarness({
+    handler: async (url) => {
+      if (url === '/api/social/v1/session/login') {
+        loginCount += 1;
+        return jsonRes(200, {
+          user: loginCount === 1 ? userA : userB,
+          accessToken: `acc-${loginCount}`, accessTokenExpiresIn: 3600, refreshToken: `ref-${loginCount}`,
+        });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: loginCount === 1 ? [imgPost] : [textPostB], nextCursor: null });
+      }
+      if (url.startsWith('/api/social/v1/images/') || url.startsWith('/api/v1/feed/images/')) {
+        return new Response('pngbytes', { status: 200, headers: { 'Content-Type': 'image/png' } });
+      }
+      if (url.startsWith('/api/social/v1/activity') || url.startsWith('/api/social/v1/notes') || url.startsWith('/api/social/v1/chat/')) {
+        return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  const feedList = h.doc.getElementById('feed-list');
+  const signInAs = async (name) => {
+    h.doc.getElementById('login-identifier').value = `${name}@example.com`;
+    h.doc.getElementById('login-password').value = 'pass-123';
+    h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+    await flush();
+  };
+
+  await signInAs('a');
+  assert.equal(feedList.children.length, 1);
+  h.doc.getElementById('feed-filter-photos').click();
+  assert.equal(h.doc.getElementById('feed-filter-photos').classList.contains('is-active'), true);
+  assert.equal(feedList.children.length, 1);
+
+  await signInAs('b');
+  assert.equal(h.doc.getElementById('session-user').textContent, 'User B');
+  // The previous account's 'photos' filter must not leak into the new session.
+  assert.equal(h.doc.getElementById('feed-filter-all').classList.contains('is-active'), true);
+  assert.equal(h.doc.getElementById('feed-filter-photos').classList.contains('is-active'), false);
+  assert.equal(feedList.children.length, 1);
+  assert.equal(feedList.children[0].dataset.postId, textPostB.id);
+});
+
+test('W-H2: a Google popup callback window aborts config bootstrap and session restore', async () => {
+  const posted = [];
+  const h = makeHarness({
+    hash: '#id_token=popup-id-token&state=web-state-1',
+    opener: { postMessage: (message, origin) => posted.push({ message, origin }) },
+  });
+  await h.ready;
+  await flush();
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].message.type, 'nexachat-google-oidc');
+  assert.equal(posted[0].message.idToken, 'popup-id-token');
+  assert.equal(
+    h.requests.filter((r) => r.url === '/api/social/v1/config' || r.url === '/api/social/v1/session/restore').length,
+    0,
+    'popup callback window must not race its own session restore',
+  );
+});
+
+test('W-M3: a #main skip-to-content hash does not kick the user out of Messages', async () => {
+  const me = { id: '11111111-1111-1111-1111-111111111111', displayName: 'Me' };
+  const h = makeHarness({
+    handler: async (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: me, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: [], nextCursor: null });
+      }
+      if (url.startsWith('/api/social/v1/activity') || url.startsWith('/api/social/v1/notes') || url.startsWith('/api/social/v1/chat/')) {
+        return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = 'me@example.com';
+  h.doc.getElementById('login-password').value = 'pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  h.doc.getElementById('nav-tab-chat').click();
+  await flush();
+  const workspace = h.doc.getElementById('messenger-workspace');
+  assert.equal(workspace.hidden, false);
+
+  h.windowStub.location.hash = '#main';
+  h.windowStub.dispatchEvent(new Event('hashchange'));
+  await flush();
+  assert.equal(workspace.hidden, false, '#main skip link must keep the Messages view active');
+
+  // Control: any other non-chat hash still returns to the Feed.
+  h.windowStub.location.hash = '#feed';
+  h.windowStub.dispatchEvent(new Event('hashchange'));
+  await flush();
+  assert.equal(workspace.hidden, true);
+});
+
+test('W-L1: a pending 150ms image-lightbox timer is cancelled by sign-out', async () => {
+  const me = { id: '11111111-1111-1111-1111-111111111111', displayName: 'Me' };
+  const imgPost = {
+    id: 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb',
+    author: { id: me.id, displayName: 'Me', avatarUrl: null },
+    body: 'Photo post',
+    image: { url: '/api/v1/feed/images/cccccccc-cccc-4ccc-8ccc-cccccccccccc', mimeType: 'image/png', width: 100, height: 100 },
+    video: null,
+    reactions: [], commentCount: 0, mine: true, createdAt: '2026-12-10T10:00:00Z',
+  };
+  const h = makeHarness({
+    handler: async (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: me, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url === '/api/social/v1/session/logout') {
+        return new Response(null, { status: 204 });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: [imgPost], nextCursor: null });
+      }
+      if (url === '/api/social/v1/images/cccccccc-cccc-4ccc-8ccc-cccccccccccc'
+          || url === '/api/v1/feed/images/cccccccc-cccc-4ccc-8ccc-cccccccccccc') {
+        return new Response('pngbytes', { status: 200, headers: { 'Content-Type': 'image/png' } });
+      }
+      if (url.startsWith('/api/social/v1/activity') || url.startsWith('/api/social/v1/notes') || url.startsWith('/api/social/v1/chat/')) {
+        return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = 'me@example.com';
+  h.doc.getElementById('login-password').value = 'pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  const imgBtn = h.doc.getElementById(`post-${imgPost.id}`).querySelector('button.post-image-trigger');
+  assert.ok(imgBtn);
+  imgBtn.click(); // starts the 150ms lightbox timer
+  h.doc.getElementById('logout-button').click(); // clearSocialState must cancel it
+  await flush();
+  await new Promise((resolve) => setTimeout(resolve, 250));
+  const lightbox = h.doc.getElementById('media-lightbox');
+  assert.equal(lightbox.hasAttribute('open'), false, 'stale lightbox timer must not open the lightbox after sign-out');
+  assert.equal(lightbox.open, false);
+});
+
+test('W-L4: publishing under an active media filter reports postPublishedFiltered and keeps the post out of the filtered view', async () => {
+  const me = { id: '11111111-1111-1111-1111-111111111111', displayName: 'Me' };
+  const imgPost = {
+    id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa',
+    author: { id: me.id, displayName: 'Me', avatarUrl: null },
+    body: 'Photo post',
+    image: { url: '/api/v1/feed/images/33333333-3333-3333-3333-333333333333', mimeType: 'image/png', width: 600, height: 400 },
+    video: null,
+    reactions: [], commentCount: 0, mine: true, createdAt: '2026-12-10T10:00:00Z',
+  };
+  const h = makeHarness({
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: me, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: [imgPost], nextCursor: null });
+      }
+      if (url === '/api/social/v1/posts' && init?.method === 'POST') {
+        return jsonRes(201, {
+          id: 'dddddddd-dddd-dddd-dddd-dddddddddddd',
+          author: { id: me.id, displayName: 'Me' },
+          body: 'Text only new post',
+          image: null, video: null,
+          createdAt: '2026-12-10T12:00:00Z', reactions: [], commentCount: 0, mine: true,
+        });
+      }
+      if (url.startsWith('/api/social/v1/activity') || url.startsWith('/api/social/v1/notes') || url.startsWith('/api/social/v1/chat/')) {
+        return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = 'me@example.com';
+  h.doc.getElementById('login-password').value = 'pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  const feedList = h.doc.getElementById('feed-list');
+  h.doc.getElementById('feed-filter-photos').click();
+  assert.equal(feedList.children.length, 1);
+  assert.equal(feedList.children[0].dataset.postId, imgPost.id);
+
+  h.doc.getElementById('post-body').value = 'Text only new post';
+  h.doc.getElementById('post-submit').click();
+  await flush();
+  assert.equal(h.doc.getElementById('composer-status').dataset.statusKey, 'postPublishedFiltered');
+  assert.equal(feedList.children.length, 1, 'filtered-out post stays hidden under the photos filter');
+  assert.equal(feedList.children[0].dataset.postId, imgPost.id);
 });
