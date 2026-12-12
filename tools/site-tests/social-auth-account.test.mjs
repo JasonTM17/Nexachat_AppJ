@@ -1479,3 +1479,100 @@ test('UX-12: clear resets profileSaving so signing back in does not stick profil
   releaseProfile?.();
   await flush();
 });
+
+test('W-H2: initSocialAuth exposes whether the Google popup callback was handled', () => {
+  const doc = buildDocumentFromHtml(HTML);
+  const posted = [];
+  const popupWin = {
+    location: {
+      origin: 'https://nexachat.io.vn', pathname: '/social/', search: '',
+      hash: '#id_token=popup-jwt&state=web-state-9',
+    },
+    history: { replaceState: () => {} },
+    opener: { postMessage: (message, origin) => posted.push({ message, origin }) },
+    close: () => {},
+  };
+  const popupApi = initSocialAuth({ document: doc, window: popupWin, client: {} });
+  assert.equal(popupApi.isGooglePopupCallback(), true);
+  assert.equal(posted.length, 1);
+  assert.equal(posted[0].message.idToken, 'popup-jwt');
+
+  const plainApi = initSocialAuth({
+    document: doc,
+    window: { location: { pathname: '/social/', search: '', hash: '' }, history: { replaceState: () => {} } },
+    client: {},
+  });
+  assert.equal(plainApi.isGooglePopupCallback(), false);
+});
+
+test('W-H4: cancelling or closing the Account dialog during in-flight saves re-enables the submit buttons', async () => {
+  let releasePhone;
+  let releaseEmail;
+  const h = makeHarness({
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: '55555555-5555-5555-5555-555555555555', displayName: 'Minh Anh' },
+          accessToken: 'acc-5', accessTokenExpiresIn: 3600, refreshToken: 'ref-5',
+        });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, {
+          id: '55555555-5555-5555-5555-555555555555',
+          phone: '+84912345678', displayName: 'Minh Anh', email: null, emailVerified: false, passwordSet: true,
+        });
+      }
+      if (url === '/api/social/v1/account/identities') {
+        return jsonRes(200, { identities: [] });
+      }
+      if (url === '/api/social/v1/account/phone' && init.method === 'PUT') {
+        return new Promise((resolve) => {
+          releasePhone = () => resolve(jsonRes(200, {
+            id: '55555555-5555-5555-5555-555555555555',
+            phone: '+84987654321', displayName: 'Minh Anh', email: null, emailVerified: false, passwordSet: true,
+          }));
+        });
+      }
+      if (url === '/api/social/v1/account/email' && init.method === 'PUT') {
+        return new Promise((resolve) => {
+          releaseEmail = () => resolve(jsonRes(200, { ok: true }));
+        });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = '+84912345678';
+  h.doc.getElementById('login-password').value = 'my-pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  h.doc.getElementById('session-user-pill').click();
+  await flush();
+  const dlg = h.doc.getElementById('account-dialog');
+  const phoneSave = h.doc.getElementById('account-phone-save');
+  const emailSend = h.doc.getElementById('account-email-send');
+
+  // Phone save in flight, then the dialog is cancelled (Escape on a native dialog).
+  h.doc.getElementById('account-phone-input').value = '+84987654321';
+  h.doc.getElementById('account-phone-password').value = 'my-pass-123';
+  h.doc.getElementById('account-phone-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(phoneSave.disabled, true);
+  dlg.dispatchEvent({ type: 'cancel' });
+  assert.equal(phoneSave.disabled, false, 'cancel must immediately re-enable the in-flight phone save button');
+
+  // Email link request in flight, then the dialog is closed.
+  h.doc.getElementById('account-email-toggle').click();
+  h.doc.getElementById('account-email-input').value = 'minh.anh@example.com';
+  emailSend.click();
+  assert.equal(emailSend.disabled, true);
+  dlg.dispatchEvent({ type: 'close' });
+  assert.equal(emailSend.disabled, false, 'close must immediately re-enable the in-flight email send button');
+
+  // Late responses from the cancelled requests must not wedge the buttons again.
+  releasePhone?.();
+  releaseEmail?.();
+  await flush();
+  assert.equal(phoneSave.disabled, false);
+  assert.equal(emailSend.disabled, false);
+});

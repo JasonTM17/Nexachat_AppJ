@@ -55,6 +55,7 @@ function resolveActiveLanguage() {
   if (hashId) {
     const target = document.getElementById(hashId);
     if (target && paneFor('en')?.contains(target)) return 'en';
+    if (target && paneFor('vi')?.contains(target)) return 'vi';
   }
   const stored = readStored();
   if (LANGUAGES.has(stored)) return stored;

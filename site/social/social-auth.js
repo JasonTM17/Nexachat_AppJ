@@ -374,7 +374,7 @@ export function initSocialAuth({
   onFeatureDisabled,
   getLoginStatusEl,
 }) {
-  completeGooglePopupCallback(win);
+  const handledPopupCallback = completeGooglePopupCallback(win);
   const $ = (id) => doc.getElementById(id);
 
   let lang = 'vi';
@@ -1126,5 +1126,6 @@ export function initSocialAuth({
     getAuthCopy: (key, values) => t(key, values),
     switchMode,
     syncGoogleVisibility,
+    isGooglePopupCallback: () => handledPopupCallback,
   };
 }

@@ -141,6 +141,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   let visibleReactions = [];
   let visibleCommentCount = 0;
   let heartPending = false;
+  let clipGeneration = 0;
   let commentsOpen = false;
   let commentsItems = [];
   let commentsNextCursor = null;
@@ -405,6 +406,8 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     visibleReactions = [];
     visibleCommentCount = 0;
     heartPending = false;
+    commentSending = false;
+    if (commentInput) commentInput.value = '';
     resetCommentsState({ keepOpen: false });
     captionExpanded = false;
     details.scrollTop = 0;
@@ -422,6 +425,10 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     pending = null;
     queuedDirection = 0;
     active = false;
+    clipGeneration += 1;
+    heartPending = false;
+    commentSending = false;
+    if (commentInput) commentInput.value = '';
     deepLinkAnchor = null;
     alignedBuffer = [];
     clipIds = [];
@@ -509,6 +516,13 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   }
 
   function show(position) {
+    // Every clip switch starts a new generation: in-flight heart/comment
+    // requests from the previous clip must not touch the new one, and a
+    // half-typed comment draft must not carry over.
+    clipGeneration += 1;
+    heartPending = false;
+    commentSending = false;
+    if (commentInput) commentInput.value = '';
     clearShare();
     index = position;
     const id = clipIds[position];
@@ -696,6 +710,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
   heartButton?.addEventListener('click', async () => {
     const clip = visibleClip;
     if (!clip || pending || heartPending || !active) return;
+    const requestGen = clipGeneration;
     const existing = visibleReactions.find((r) => r && r.emoji === '❤️');
     const liked = Boolean(existing && existing.mine);
     heartPending = true;
@@ -704,15 +719,17 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       const res = await client.request(`/posts/${encodeURIComponent(clip.id)}/reactions/${encodeURIComponent('❤️')}`, {
         method: liked ? 'DELETE' : 'PUT',
       });
-      if (active && visibleClip?.id === clip.id && res && Array.isArray(res.reactions)) {
+      if (active && requestGen === clipGeneration && visibleClip?.id === clip.id && res && Array.isArray(res.reactions)) {
         visibleReactions = res.reactions;
         onReactionsChanged?.(clip.id, res.reactions);
       }
     } catch (error) {
-      if (active) onError(error);
+      if (active && requestGen === clipGeneration) onError(error);
     } finally {
-      heartPending = false;
-      render();
+      if (requestGen === clipGeneration && active) {
+        heartPending = false;
+        render();
+      }
     }
   });
   commentsButton?.addEventListener('click', () => {
@@ -739,6 +756,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     const clip = visibleClip;
     const body = (commentInput?.value || '').trim();
     if (!clip || !body || commentSending || !active) return;
+    const requestGen = clipGeneration;
     commentSending = true;
     commentsError = '';
     render();
@@ -748,7 +766,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
         method: 'POST',
         body: { body, clientCommentId },
       });
-      if (!active || visibleClip?.id !== clip.id) return;
+      if (!active || requestGen !== clipGeneration || visibleClip?.id !== clip.id) return;
       if (commentInput) commentInput.value = '';
       if (created?.id && !commentsItems.some((c) => c.id === created.id)) {
         commentsItems = [...commentsItems, created];
@@ -758,13 +776,15 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       commentsLoaded = true;
       renderCommentsList();
     } catch (error) {
-      if (active && visibleClip?.id === clip.id) {
+      if (active && requestGen === clipGeneration && visibleClip?.id === clip.id) {
         commentsError = 'send';
         onError(error);
       }
     } finally {
-      commentSending = false;
-      render();
+      if (requestGen === clipGeneration && active) {
+        commentSending = false;
+        render();
+      }
     }
   });
   const toggleCaption = () => {
@@ -784,6 +804,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
     if (event.target !== details || !visibleClip?.caption) return;
     if (event.key !== 'Enter' && event.key !== ' ') return;
     event.preventDefault();
+    event.stopPropagation?.();
     toggleCaption();
   });
   stage.addEventListener('click', (event) => {
@@ -823,7 +844,7 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
       return;
     }
     if ((event.key === ' ' || event.key === 'k' || event.key === 'K')
-        && !event.target?.closest?.('button, input, textarea, select, a, #shorts-caption')) {
+        && !event.target?.closest?.('button, input, textarea, select, a, #shorts-caption, #shorts-details')) {
       event.preventDefault();
       togglePlay();
       return;

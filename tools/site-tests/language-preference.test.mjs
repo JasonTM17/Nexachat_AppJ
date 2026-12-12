@@ -93,3 +93,47 @@ test('UX-11: 404.html scopes bilingual skip-link and error-card copy via data-la
   assert.match(css, /html\[data-lang='vi'\]\s+\.skip-link \[lang='en'\]/);
   assert.match(css, /html\[data-lang='en'\]\s+\.skip-link \[lang='vi'\]/);
 });
+
+test('W-L5: a deep link into a Vietnamese pane activates vi even when the stored language is en', async () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevLoc = globalThis.location;
+  const prevHist = globalThis.history;
+  const prevStore = globalThis.localStorage;
+  const viTarget = { id: 'tin-tuc' };
+  const viTarget2 = { id: 'gioi-thieu' };
+  const viPane = { contains: (n) => n === viTarget || n === viTarget2 };
+  const enPane = { contains: () => false };
+  const listeners = new Map();
+  const stored = new Map([['nexachat-lang', 'en']]);
+  try {
+    globalThis.location = { hash: '#tin-tuc' };
+    globalThis.history = { replaceState: () => {} };
+    globalThis.localStorage = {
+      getItem: (k) => (stored.has(k) ? stored.get(k) : null),
+      setItem: (k, v) => stored.set(k, v),
+    };
+    globalThis.window = {
+      addEventListener: (t, fn) => listeners.set(t, fn),
+      requestAnimationFrame: () => {},
+      setTimeout: () => {},
+    };
+    globalThis.document = {
+      documentElement: { dataset: {}, lang: 'en' },
+      getElementById: (id) => (id === 'lang-vi' ? viPane : id === 'lang-en' ? enPane : id === 'tin-tuc' ? viTarget : id === 'gioi-thieu' ? viTarget2 : null),
+      addEventListener: (t, fn) => listeners.set(t, fn),
+    };
+    await import(`../../site/lang.js?w-l5=${Date.now()}-${Math.random()}`);
+    assert.equal(globalThis.document.documentElement.dataset.lang, 'vi', 'vi-pane anchor must win over the stored en preference');
+
+    globalThis.location.hash = '#gioi-thieu';
+    listeners.get('hashchange')?.();
+    assert.equal(globalThis.document.documentElement.dataset.lang, 'vi', 'hashchange to another vi anchor keeps vi active');
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.location = prevLoc;
+    globalThis.history = prevHist;
+    globalThis.localStorage = prevStore;
+  }
+});

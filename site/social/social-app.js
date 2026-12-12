@@ -451,6 +451,9 @@ let authorDialogReturnFocus = null;
 let authorDialogProfile = null;
 let authorDialogSeq = 0;
 let uiEpoch = 0;
+// Image-click timers that are still waiting out their 150ms lightbox delay.
+// They are tracked globally so a sign-in/out (clearSocialState) can cancel them.
+const pendingImageClickTimers = new Set();
 // Runtime feature state. 'loading' is the boot value: every interactive
 // panel stays hidden until the public config proves the surface enabled —
 // an unreachable or malformed config fails closed to 'unavailable'.
@@ -938,6 +941,11 @@ function toggleTheme() {
 }
 
 async function bootstrapConfig({ attemptRestore = false } = {}) {
+  // A Google OAuth popup callback window must not race its own session restore:
+  // the opener owns the sign-in, so this window aborts config/restore work.
+  if (typeof socialAuth?.isGooglePopupCallback === 'function' && socialAuth.isGooglePopupCallback()) {
+    return;
+  }
   const request = ++configRequest;
   const config = await fetchSocialConfig(env.fetch).catch(() => null);
   // An earlier refresh can finish after the current tab's config read.
@@ -1406,15 +1414,21 @@ async function loadImage(post, container) {
     let clickTimer = null;
     trigger.addEventListener('click', () => {
       if (clickTimer) return;
-      clickTimer = setTimeout(() => {
+      const clickEpoch = uiEpoch;
+      const timerId = setTimeout(() => {
         clickTimer = null;
+        pendingImageClickTimers.delete(timerId);
+        if (clickEpoch !== uiEpoch || !account || !trigger.isConnected) return;
         openMediaLightbox(objectUrl, post.body || '', trigger);
       }, 150);
+      clickTimer = timerId;
+      pendingImageClickTimers.add(timerId);
     });
     trigger.addEventListener('dblclick', (event) => {
       event.preventDefault();
       if (clickTimer) {
         clearTimeout(clickTimer);
+        pendingImageClickTimers.delete(clickTimer);
         clickTimer = null;
       }
       const card = container.closest('.post-card');
@@ -1610,6 +1624,11 @@ function updateUserIdentityChrome() {
 function setSignedIn(user, options = {}) {
   notesPanel.setEnabled(false);
   shortVideos.setEnabled(false);
+  // A concurrent sign-in for another account must not leak the previous
+  // session's feed/chat/account state into the new one.
+  if (account) {
+    clearSocialState();
+  }
   uiEpoch += 1;
   account = user;
   applySurfaceState();
@@ -1664,6 +1683,10 @@ function clearSocialState() {
   activityItems = [];
   activityRequestSeq += 1;
   closeMediaLightbox();
+  for (const timerId of [...pendingImageClickTimers]) {
+    clearTimeout(timerId);
+  }
+  pendingImageClickTimers.clear();
   renderActivityChrome();
   if (typeof cancelPendingConfirmDialog === 'function') {
     cancelPendingConfirmDialog();
@@ -3725,7 +3748,7 @@ async function submitPost() {
     els.loginPassword.removeAttribute('aria-invalid');
   }
   updatePostCounter();
-    const isFiltered = Boolean(focusedPostId || authorFilter || searchQuery);
+    const isFiltered = Boolean(focusedPostId || authorFilter || searchQuery) || !postMatchesMediaFilter(post);
     setStatus(els.composerStatus, isFiltered ? 'postPublishedFiltered' : 'postPublished', true);
     if (!isFiltered) {
       posts = [post].concat(posts.filter((item) => item.id !== post.id));
@@ -4282,7 +4305,7 @@ export function initSocialApp(overrides = {}) {
         lang = next;
         applyLanguage();
       }
-      if (account && activeWorkspaceView === 'chat' && nextHash !== '#chat') {
+      if (account && activeWorkspaceView === 'chat' && nextHash !== '#chat' && nextHash !== '#main') {
         socialChat?.setActiveView('feed');
       }
     });

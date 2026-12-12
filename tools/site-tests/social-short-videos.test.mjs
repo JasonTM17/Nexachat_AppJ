@@ -1,5 +1,6 @@
 import assert from 'node:assert/strict';
 import test from 'node:test';
+import { readFileSync } from 'node:fs';
 import { clipIdFromPath, clipShareUrl, initShortVideos, shortVideo } from '../../site/social/social-short-videos.js';
 
 const postId = 'c1b21033-0942-4509-aded-231123db8adb';
@@ -942,4 +943,54 @@ test('UX-01/UX-07: m/Arrows inside comments drawer do not mute or switch clip, a
   h.control('dialog').dispatchEvent(downEvt);
   await flush();
   assert.equal(h.control('author').textContent, clipWithComments.author.displayName);
+});
+
+test('W-L2: keyboard activation on #shorts-details toggles the caption without bubbling to play/pause', async () => {
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip], nextCursor: null },
+  });
+  await flush();
+  const details = h.control('details');
+  assert.equal(details.getAttribute('data-expanded'), 'false');
+  let stopped = false;
+  details.dispatchEvent(Object.assign(new Event('keydown'), {
+    key: ' ',
+    stopPropagation: () => { stopped = true; },
+  }));
+  assert.equal(stopped, true, 'details keydown must stop propagation so Space cannot toggle playback');
+  assert.equal(details.getAttribute('data-expanded'), 'true', 'Space on details expands the caption');
+  // The dialog-level play/pause guard must also exclude #shorts-details explicitly.
+  const source = readFileSync(new URL('../../site/social/social-short-videos.js', import.meta.url), 'utf8');
+  assert.match(source, /#shorts-caption, #shorts-details/);
+});
+
+test('W-L3: switching clips resets heart/comment pending state and clears the carried-over comment draft', async () => {
+  let releaseHeart;
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [clip, second], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => second],
+      [`/videos/${secondMedia}`, () => mp4()],
+      [`/posts/${postId}/reactions/${encodeURIComponent('❤️')}`, () => new Promise((resolve) => {
+        releaseHeart = () => resolve({ reactions: [{ emoji: '❤️', count: 1, mine: true }] });
+      })],
+    ]),
+  });
+  await flush();
+  const heartBtn = h.control('heart');
+  const commentInput = h.control('comment-input');
+  commentInput.value = 'draft note';
+  heartBtn.dispatchEvent(new Event('click'));
+  assert.equal(heartBtn.disabled, true, 'heart request in flight disables the heart button');
+
+  h.click('next'); // switch to the second clip while the heart request is still pending
+  await flush();
+  assert.equal(h.control('caption').textContent, second.body);
+  assert.equal(heartBtn.disabled, false, 'clip switch must reset heartPending for the new clip');
+  assert.equal(commentInput.value, '', 'clip switch must clear the carried-over comment draft');
+
+  releaseHeart?.(); // stale response from the previous clip arrives late
+  await flush();
+  assert.equal(heartBtn.disabled, false, 'stale heart finally must not touch the new clip');
+  assert.equal(h.control('caption').textContent, second.body);
 });
