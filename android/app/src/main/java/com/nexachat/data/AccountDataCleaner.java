@@ -1,11 +1,16 @@
 package com.nexachat.data;
 
+import android.content.Context;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import com.nexachat.core.crypto.E2eeSession;
 import com.nexachat.core.database.AppDatabase;
 import com.nexachat.core.media.MediaCacheCleaner;
 import com.nexachat.core.media.VideoThumbnailLoader;
+import com.nexachat.feature.chat.live.LiveLocationSender;
+import com.nexachat.feature.chat.live.LiveLocationShareService;
+import com.nexachat.feature.chat.live.LiveLocationTracker;
+import dagger.hilt.android.qualifiers.ApplicationContext;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import io.reactivex.rxjava3.disposables.Disposable;
@@ -29,6 +34,10 @@ public final class AccountDataCleaner {
     @Nullable private final Provider<InboxReadWatermarkCache> watermarkCache;
     @Nullable private final Provider<MediaCacheCleaner> mediaCacheCleaner;
     @Nullable private final Provider<ContactsRepository> contactsRepository;
+    @Nullable private final Provider<ConversationRepository> conversationRepository;
+    @Nullable private final Context applicationContext;
+    @Nullable private final Provider<LiveLocationSender> liveLocationSender;
+    @Nullable private final Provider<LiveLocationTracker> liveLocationTracker;
     private static final long NO_ATTEMPT = Long.MIN_VALUE;
 
     private final SessionOperationTracker operationTracker;
@@ -52,7 +61,6 @@ public final class AccountDataCleaner {
                 null);
     }
 
-    @Inject
     public AccountDataCleaner(
             @NonNull AppDatabase database,
             @NonNull OfflineOutboxScheduler outboxScheduler,
@@ -62,6 +70,35 @@ public final class AccountDataCleaner {
             @NonNull Provider<InboxReadWatermarkCache> watermarkCache,
             @Nullable Provider<MediaCacheCleaner> mediaCacheCleaner,
             @Nullable Provider<ContactsRepository> contactsRepository) {
+        this(
+                database,
+                outboxScheduler,
+                operationTracker,
+                attachments,
+                e2eeSession,
+                watermarkCache,
+                mediaCacheCleaner,
+                contactsRepository,
+                null,
+                null,
+                null,
+                null);
+    }
+
+    @Inject
+    public AccountDataCleaner(
+            @NonNull AppDatabase database,
+            @NonNull OfflineOutboxScheduler outboxScheduler,
+            @NonNull SessionOperationTracker operationTracker,
+            @NonNull Provider<AttachmentRepository> attachments,
+            @NonNull Provider<E2eeSession> e2eeSession,
+            @NonNull Provider<InboxReadWatermarkCache> watermarkCache,
+            @Nullable Provider<MediaCacheCleaner> mediaCacheCleaner,
+            @Nullable Provider<ContactsRepository> contactsRepository,
+            @Nullable Provider<ConversationRepository> conversationRepository,
+            @Nullable @ApplicationContext Context applicationContext,
+            @Nullable Provider<LiveLocationSender> liveLocationSender,
+            @Nullable Provider<LiveLocationTracker> liveLocationTracker) {
         this.database = Objects.requireNonNull(database, "database");
         OfflineOutboxScheduler scheduler = Objects.requireNonNull(outboxScheduler, "outboxScheduler");
         this.cancelOutbox = scheduler::cancelPending;
@@ -72,6 +109,10 @@ public final class AccountDataCleaner {
         this.watermarkCache = Objects.requireNonNull(watermarkCache, "watermarkCache");
         this.mediaCacheCleaner = mediaCacheCleaner;
         this.contactsRepository = contactsRepository;
+        this.conversationRepository = conversationRepository;
+        this.applicationContext = applicationContext == null ? null : applicationContext.getApplicationContext();
+        this.liveLocationSender = liveLocationSender;
+        this.liveLocationTracker = liveLocationTracker;
     }
 
     AccountDataCleaner(
@@ -87,6 +128,10 @@ public final class AccountDataCleaner {
         this.watermarkCache = null;
         this.mediaCacheCleaner = null;
         this.contactsRepository = null;
+        this.conversationRepository = null;
+        this.applicationContext = null;
+        this.liveLocationSender = null;
+        this.liveLocationTracker = null;
     }
 
     /** Binds ownerless v12 message rows only to the identity of a stored startup session. */
@@ -196,6 +241,10 @@ public final class AccountDataCleaner {
                         }
                         if (watermarkCache != null) watermarkCache.get().clear();
                         if (contactsRepository != null) contactsRepository.get().clearCache();
+                        if (conversationRepository != null) {
+                            conversationRepository.get().clearForSessionBoundary();
+                        }
+                        clearLiveLocationForSessionBoundary();
                         VideoThumbnailLoader.clear();
                         if (mediaCacheCleaner != null) {
                             Completable mediaWipe = clearOutbox
@@ -231,5 +280,22 @@ public final class AccountDataCleaner {
         }
         if (error == null) barrier.onComplete();
         else barrier.onError(error);
+    }
+
+    /**
+     * A session boundary must not leave the previous account's live location
+     * running: the foreground service is stopped and both in-memory
+     * live-location components are reset to idle/empty.
+     */
+    private void clearLiveLocationForSessionBoundary() {
+        if (applicationContext != null) {
+            LiveLocationShareService.stop(applicationContext);
+        }
+        if (liveLocationSender != null) {
+            liveLocationSender.get().resetForSessionBoundary();
+        }
+        if (liveLocationTracker != null) {
+            liveLocationTracker.get().clearAll();
+        }
     }
 }

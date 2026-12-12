@@ -79,6 +79,28 @@ public final class SocialActivityNotifications {
         }
     }
 
+    /**
+     * Session end (logout, account switch, reauthentication): every social
+     * activity alert of the closing account is dismissed, because its ids are
+     * derived per account and would otherwise linger after the session ended.
+     */
+    public void dismissForSessionEnd() {
+        NotificationManager manager = context.getSystemService(NotificationManager.class);
+        if (manager == null) return;
+        try {
+            android.service.notification.StatusBarNotification[] alerts =
+                    manager.getActiveNotifications();
+            if (alerts == null) return;
+            for (android.service.notification.StatusBarNotification alert : alerts) {
+                if (CHANNEL_ID.equals(alert.getNotification().getChannelId())) {
+                    manager.cancel(alert.getTag(), alert.getId());
+                }
+            }
+        } catch (SecurityException ignored) {
+            // Permission unavailable — no-op.
+        }
+    }
+
     private void ensureChannel() {
         if (Build.VERSION.SDK_INT < Build.VERSION_CODES.O) return;
         NotificationManager manager = context.getSystemService(NotificationManager.class);

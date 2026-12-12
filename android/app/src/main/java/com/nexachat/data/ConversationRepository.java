@@ -975,6 +975,36 @@ public final class ConversationRepository implements AutoCloseable {
         subscriptions.dispose();
     }
 
+    /**
+     * Wipes every in-memory, per-account structure so a session boundary
+     * (logout or account switch) can never leak the previous account's state —
+     * removal notices, inbox paging cursors, presence observers and the
+     * preference lanes/network queue — into the new account's RAM.
+     */
+    public void clearForSessionBoundary() {
+        synchronized (selfRemovalNoticeLock) {
+            pendingSelfRemoval = null;
+        }
+        announcedRemovalIds.clear();
+        voluntaryExitIds.clear();
+        locallyCreatedIds.clear();
+        synchronized (inboxPagingLock) {
+            inboxPresenceObservers.clear();
+            seenInboxCursors.clear();
+            inboxWalkIds.clear();
+            nextInboxCursor = null;
+            hasMoreInboxPages = false;
+            inboxWalkStartedAtFirstPage = false;
+            inboxArchivedMode = false;
+            oldestInboxSequence = Long.MAX_VALUE;
+            inFlightNextInboxPage = null;
+            // Invalidate any paging write that is still in flight for the old account.
+            inboxPageGeneration++;
+        }
+        preferenceLanes.resetForTests();
+        preferenceNetwork.resetForSessionBoundary();
+    }
+
     @VisibleForTesting
     int subscriptionCount() {
         return subscriptions.size();

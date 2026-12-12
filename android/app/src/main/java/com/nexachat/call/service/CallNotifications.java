@@ -261,6 +261,27 @@ public final class CallNotifications {
         if (context == null) return;
         Context app = context.getApplicationContext();
         NotificationManagerCompat.from(app).cancel(MISSED_NOTIFICATION_ID);
+        cancelMissedChannel(app);
+    }
+
+    /**
+     * Session end (logout, account switch, reauthentication): every missed-call
+     * alert of the closing account is dismissed so the next account never
+     * inherits them. Resilient to a missing notification side channel.
+     */
+    public static void clearMissedForSessionEnd(Context context) {
+        if (context == null) return;
+        Context app = context.getApplicationContext();
+        cancelMissedChannel(app);
+        try {
+            NotificationManagerCompat.from(app).cancel(MISSED_NOTIFICATION_ID);
+        } catch (RuntimeException sideChannelUnavailable) {
+            // The channel scan above already removed every visible alert.
+        }
+    }
+
+    /** Cancels every currently posted alert of the missed-call channel. */
+    private static void cancelMissedChannel(Context app) {
         NotificationManager manager = app.getSystemService(NotificationManager.class);
         if (manager == null) return;
         try {

@@ -208,4 +208,49 @@ public final class AccountDataCleanerTest {
         verify(watermarks).clear();
         verify(e2ee).wipeCurrent();
     }
+
+    @Test
+    public void sessionBoundaryClearsConversationRepositoryAndLiveLocation() {
+        AppDatabase database = mock(AppDatabase.class);
+        OfflineOutboxScheduler outboxScheduler = mock(OfflineOutboxScheduler.class);
+        when(outboxScheduler.cancelPending()).thenReturn(Completable.complete());
+        AttachmentRepository attachments = mock(AttachmentRepository.class);
+        com.nexachat.core.crypto.E2eeSession e2ee = mock(com.nexachat.core.crypto.E2eeSession.class);
+        InboxReadWatermarkCache watermarks = mock(InboxReadWatermarkCache.class);
+        ConversationRepository conversations = mock(ConversationRepository.class);
+        android.content.Context context = mock(android.content.Context.class);
+        when(context.getApplicationContext()).thenReturn(context);
+        com.nexachat.feature.chat.live.LiveLocationSender sender =
+                mock(com.nexachat.feature.chat.live.LiveLocationSender.class);
+        com.nexachat.feature.chat.live.LiveLocationTracker tracker =
+                mock(com.nexachat.feature.chat.live.LiveLocationTracker.class);
+        AccountDataCleaner cleaner = new AccountDataCleaner(
+                database,
+                outboxScheduler,
+                new SessionOperationTracker(),
+                () -> attachments,
+                () -> e2ee,
+                () -> watermarks,
+                null,
+                null,
+                () -> conversations,
+                context,
+                () -> sender,
+                () -> tracker);
+        // Run the serialized transition on this thread so the static service stop
+        // can be observed with a thread-local static mock.
+        io.reactivex.rxjava3.plugins.RxJavaPlugins.setIoSchedulerHandler(
+                scheduler -> io.reactivex.rxjava3.schedulers.Schedulers.trampoline());
+        try (org.mockito.MockedStatic<com.nexachat.feature.chat.live.LiveLocationShareService> service =
+                org.mockito.Mockito.mockStatic(com.nexachat.feature.chat.live.LiveLocationShareService.class)) {
+            cleaner.clearForSessionBoundary().blockingAwait();
+
+            verify(conversations).clearForSessionBoundary();
+            service.verify(() -> com.nexachat.feature.chat.live.LiveLocationShareService.stop(context));
+            verify(sender).resetForSessionBoundary();
+            verify(tracker).clearAll();
+        } finally {
+            io.reactivex.rxjava3.plugins.RxJavaPlugins.reset();
+        }
+    }
 }

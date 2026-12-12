@@ -25,8 +25,11 @@ import com.nexachat.core.common.AppLocaleManager;
 public final class LiveLocationNotifications {
 
     public static final String CHANNEL_ID = "live_location";
-    /** Above the call ids (4701/4702) so the two never replace each other. */
-    public static final int NOTIFICATION_ID = 4703;
+    /**
+     * Distinct from the call ids (4701/4702/4703): the missed-call id 4703 must
+     * never be reused here or the two alerts would replace each other.
+     */
+    public static final int NOTIFICATION_ID = 4704;
 
     private LiveLocationNotifications() {
     }
