@@ -98,6 +98,10 @@ test('loading documents defer init until DOMContentLoaded', () => {
 
 test('join/index.html places /social/ navigation inside footer nav, outside #app-fallback', () => {
   const html = readFileSync(new URL('../../site/join/index.html', import.meta.url), 'utf8');
+  assert.ok(html.includes('<span lang="vi">Mở ứng dụng</span><span lang="en">Open app</span>'));
+  const css = readFileSync(new URL('../../site/style.css', import.meta.url), 'utf8');
+  assert.match(css, /html:not\(\[data-lang\]\)\s+body:not\(:has\(#lang-en\)\)\s+\.site-footer\s+a\[lang='en'\]/);
+  assert.match(css, /html:not\(\[data-lang\]\)\s+\.skip-link-sep/);
   const fallbackMatch = html.match(/<p\b[^>]*\bid="app-fallback"[^>]*>([\s\S]*?)<\/p>/);
   assert.ok(fallbackMatch, '#app-fallback must exist');
   assert.equal(fallbackMatch[1].includes('/social/'), false, '#app-fallback must not contain /social/ links');

@@ -2742,11 +2742,12 @@ async function toggleReaction(post, emoji, button) {
       method: active ? 'DELETE' : 'PUT',
     });
     if (epoch === uiEpoch && account) {
-      post.reactions = result.reactions || [];
+      const targetPost = posts.find((item) => item.id === post.id) || post;
+      targetPost.reactions = result.reactions || [];
       setCardStatus(post.id, '');
       const card = findCardForPost(post.id);
       if (card) {
-        syncPostCard(card, post);
+        syncPostCard(card, targetPost);
       }
     }
   } catch (error) {
@@ -3750,17 +3751,16 @@ async function submitPost() {
   updatePostCounter();
     const isServerFiltered = Boolean(focusedPostId || authorFilter || searchQuery);
     const isMediaFiltered = !postMatchesMediaFilter(post);
+    const isHiddenShort = featureConfig?.shortVideosVisible === false && shortVideo(post);
     setStatus(
       els.composerStatus,
-      (isServerFiltered || isMediaFiltered) ? 'postPublishedFiltered' : 'postPublished',
+      (isServerFiltered || isMediaFiltered || isHiddenShort) ? 'postPublishedFiltered' : 'postPublished',
       true,
     );
-    if (!isServerFiltered) {
+    if (!isServerFiltered && !isHiddenShort) {
       posts = [post].concat(posts.filter((item) => item.id !== post.id));
-      if (!isMediaFiltered) {
-        setStatus(els.feedStatus, '');
-      }
       reconcileFeed();
+      setStatus(els.feedStatus, visiblePostsStatusKey(), !visiblePostsCount());
     }
   } catch (error) {
     if (epoch === uiEpoch) {

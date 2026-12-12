@@ -220,6 +220,17 @@ html[data-lang='en'] .language-switch a[href='#lang-en'] {
   display: none;
 }
 
+/* Invite states and the JS-disabled hint have no language panes: they follow
+   data-lang and fall back to Vietnamese before lang.js runs. */
+html:not([data-lang]) .state-container [lang='en'],
+html:not([data-lang]) noscript [lang='en'],
+html[data-lang='vi'] .state-container [lang='en'],
+html[data-lang='vi'] noscript [lang='en'],
+html[data-lang='en'] .state-container [lang='vi'],
+html[data-lang='en'] noscript [lang='vi'] {
+  display: none;
+}
+
 .brand {
   font-family: var(--nexa-font-heading, "Segoe UI", sans-serif);
   font-size: clamp(1.75rem, 5vw, 2rem);
@@ -386,6 +397,11 @@ html[data-lang='en'] .language-switch a[href='#lang-en'] {
 
 html:not([data-lang]) body:has(#lang-en) .site-footer a[lang='en'],
 html:not([data-lang]) body:has(#lang-en) .page-actions a[lang='en'],
+html:not([data-lang]) body:not(:has(#lang-en)) .site-footer a[lang='en'],
+html:not([data-lang]) .skip-link [lang='en'],
+html:not([data-lang]) .skip-link-sep,
+html:not([data-lang]) .error-card h2[lang='en'],
+html:not([data-lang]) .error-card p.lead[lang='en'],
 html[data-lang='vi'] .site-footer a[lang='en'],
 html[data-lang='vi'] .page-actions a[lang='en'] {
   display: none;

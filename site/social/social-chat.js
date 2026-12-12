@@ -1667,6 +1667,11 @@ export function initSocialChat({
       doc.body.appendChild(link);
       link.click?.();
       link.remove();
+      setTimer(() => {
+        if (objectUrls.delete(url)) {
+          URLImpl?.revokeObjectURL?.(url);
+        }
+      }, 60_000);
     } catch (error) {
       if (epoch === sessionEpoch && !handleChatError(error)) {
         showStatus(els.composerStatus, tr('downloadFailed'));
@@ -2340,6 +2345,7 @@ export function initSocialChat({
       optimistic: true,
     };
     submitting.add(convId);
+    applyComposerAvailability();
     setComposeActionsDisabled(true);
     messagesByConv.set(convId, [...(messagesByConv.get(convId) || []), optimisticMsg]);
     renderMessages();
@@ -2352,7 +2358,7 @@ export function initSocialChat({
       const list = messagesByConv.get(convId) || [];
       messagesByConv.set(convId, list.filter((m) => m.id !== optimisticId));
       if (activeConversationId === convId) renderMessages({ preserveScroll: true });
-      setComposerStatus('sendFailed');
+      setThreadStatus(convId, 'sendFailed');
     } finally {
       if (epoch === sessionEpoch) {
         submitting.delete(convId);
@@ -2361,6 +2367,16 @@ export function initSocialChat({
           setComposeActionsDisabled(false);
         }
       }
+    }
+  }
+
+  function closeLocationDialog() {
+    if (!els.locationDialog) return;
+    els.locationDialog.__pendingLocation = null;
+    if (els.locationDialog.open && typeof els.locationDialog.close === 'function') {
+      els.locationDialog.close();
+    } else if (typeof els.locationDialog.close === 'function' && els.locationDialog.hasAttribute?.('open')) {
+      els.locationDialog.close();
     }
   }
 
@@ -2563,6 +2579,7 @@ export function initSocialChat({
     activeView = view === 'chat' ? 'chat' : 'feed';
     if (activeView !== 'chat') {
       toggleAttachMenu(false);
+      closeLocationDialog();
       threadSelection += 1;
       clearActivePresence();
     }
@@ -2580,7 +2597,11 @@ export function initSocialChat({
         // sends must keep working.
         if (isNarrowViewport()) {
           threadSelection += 1;
+          clearActivePresence();
           setActiveMobileView('inbox');
+          if (typeof win?.location?.hash === 'string' && win.location.hash.startsWith('#chat/')) {
+            win?.history?.replaceState?.(win.history.state, '', '#chat');
+          }
         }
       }
       const openTarget = initialConversationId && (previousView !== 'chat'
@@ -2599,6 +2620,7 @@ export function initSocialChat({
         if (previousView !== 'chat' && activeConversationId && mobileView === 'thread') {
           renderThreadHeader();
           renderMessages();
+          reportActivePresence(activeConversationId);
           const msgs = messagesByConv.get(activeConversationId) || [];
           const maxSeq = msgs.reduce((max, m) => (Number.isFinite(m.seq) && m.seq > max ? m.seq : max), 0);
           if (maxSeq > 0) void acknowledgeRead(activeConversationId, maxSeq);
@@ -2649,6 +2671,7 @@ export function initSocialChat({
   function setEnabled(nextEnabled) {
     enabled = Boolean(nextEnabled);
     if (!enabled) {
+      closeLocationDialog();
       threadSelection += 1;
       disconnectStomp();
       if (els.workspaceSection) els.workspaceSection.hidden = true;
@@ -2667,6 +2690,7 @@ export function initSocialChat({
 
   function clear() {
     toggleAttachMenu(false);
+    closeLocationDialog();
     locationRenderSeq += 1;
     clearActivePresence();
     liveLocationByConv.clear();

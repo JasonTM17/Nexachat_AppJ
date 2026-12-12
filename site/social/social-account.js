@@ -204,6 +204,8 @@ export function initSocialAccount({
   let bannerVisible = false;
   let fetchSeq = 0;
   let emailFlowSeq = 0;
+  let phoneFlowSeq = 0;
+  let googleFlowSeq = 0;
   let sessionEpoch = 0;
   let dialogSeq = 0;
   let emailSending = false;
@@ -336,6 +338,8 @@ export function initSocialAccount({
     dialogSeq += 1;
     fetchSeq += 1;
     emailFlowSeq += 1;
+    phoneFlowSeq += 1;
+    googleFlowSeq += 1;
     emailSending = false;
     phoneSaving = false;
     googleSaving = false;
@@ -540,6 +544,7 @@ export function initSocialAccount({
   };
 
   const handleSendEmailLink = async () => {
+    if (emailSending) return;
     const seq = ++emailFlowSeq;
     const dlg = dialogSeq;
     setMsg(els.emailStatus, '');
@@ -580,6 +585,7 @@ export function initSocialAccount({
 
   const handleVerifyEmailLink = async (event) => {
     event.preventDefault();
+    if (emailSending) return;
     if (emailFormStep === 1) {
       await handleSendEmailLink();
       return;
@@ -650,12 +656,13 @@ export function initSocialAccount({
 
     const epoch = sessionEpoch;
     const seq = dialogSeq;
+    const formSeq = ++phoneFlowSeq;
     phoneSaving = true;
     els.phoneSaveBtn.disabled = true;
     els.phoneSaveBtn.textContent = t('saving');
     try {
       const updated = await client.linkPhone(phone, needsPassword ? password : null);
-      if (epoch !== sessionEpoch || seq !== dialogSeq) return;
+      if (epoch !== sessionEpoch || seq !== dialogSeq || formSeq !== phoneFlowSeq) return;
       profile = updated;
       phoneFormOpen = false;
       if (els.phoneInput) els.phoneInput.value = '';
@@ -666,7 +673,7 @@ export function initSocialAccount({
       }
       renderProfile();
     } catch (error) {
-      if (epoch !== sessionEpoch || seq !== dialogSeq) return;
+      if (epoch !== sessionEpoch || seq !== dialogSeq || formSeq !== phoneFlowSeq) return;
       if (error instanceof SocialSessionError) {
         closeDialog();
         onSessionExpired?.();
@@ -680,7 +687,7 @@ export function initSocialAccount({
       const mapped = extractAuthApiError(error);
       setMsg(els.phoneStatus, mapped.key, mapped.values);
     } finally {
-      if (epoch === sessionEpoch && seq === dialogSeq) {
+      if (epoch === sessionEpoch && seq === dialogSeq && formSeq === phoneFlowSeq) {
         phoneSaving = false;
         if (els.phoneSaveBtn) {
           els.phoneSaveBtn.disabled = false;
@@ -692,6 +699,7 @@ export function initSocialAccount({
 
   function setSignedIn(user, options = {}) {
     sessionEpoch += 1;
+    resetDialogSaves();
     accountUser = user || null;
     profile = null;
     loadingProfile = false;
@@ -773,6 +781,7 @@ export function initSocialAccount({
     }
     const epoch = sessionEpoch;
     const seq = dialogSeq;
+    const formSeq = ++googleFlowSeq;
     googleSaving = true;
     if (els.googleSubmitBtn) {
       els.googleSubmitBtn.disabled = true;
@@ -781,14 +790,14 @@ export function initSocialAccount({
     try {
       if (isLinked) {
         await client.unlinkGoogle(password);
-        if (epoch !== sessionEpoch || seq !== dialogSeq) return;
+        if (epoch !== sessionEpoch || seq !== dialogSeq || formSeq !== googleFlowSeq) return;
         linkedIdentities = linkedIdentities.filter((row) => !row || row.provider !== 'google');
         googleFormOpen = false;
         if (els.googlePasswordInput) els.googlePasswordInput.value = '';
         setMsg(els.googleStatus, 'googleUnlinkedSuccess', {}, 'success');
       } else {
         const nonceRes = await client.requestGoogleLinkNonce();
-        if (epoch !== sessionEpoch || seq !== dialogSeq) return;
+        if (epoch !== sessionEpoch || seq !== dialogSeq || formSeq !== googleFlowSeq) return;
         const nonce = nonceRes?.nonce;
         if (!nonce) throw new Error('GOOGLE_FAILED');
         const idToken = await acquireGoogleOidcToken({
@@ -798,13 +807,13 @@ export function initSocialAccount({
           clientId: configuredClientId,
           customAcquirer,
         });
-        if (epoch !== sessionEpoch || seq !== dialogSeq) return;
+        if (epoch !== sessionEpoch || seq !== dialogSeq || formSeq !== googleFlowSeq) return;
         await client.linkGoogle(idToken, nonce, password);
-        if (epoch !== sessionEpoch || seq !== dialogSeq) return;
+        if (epoch !== sessionEpoch || seq !== dialogSeq || formSeq !== googleFlowSeq) return;
         const refreshed = typeof client.getLinkedIdentities === 'function'
           ? await client.getLinkedIdentities().catch(() => null)
           : null;
-        if (epoch !== sessionEpoch || seq !== dialogSeq) return;
+        if (epoch !== sessionEpoch || seq !== dialogSeq || formSeq !== googleFlowSeq) return;
         if (Array.isArray(refreshed?.identities)) {
           linkedIdentities = refreshed.identities;
         } else {
@@ -816,7 +825,7 @@ export function initSocialAccount({
       }
       renderProfile();
     } catch (error) {
-      if (epoch !== sessionEpoch || seq !== dialogSeq) return;
+      if (epoch !== sessionEpoch || seq !== dialogSeq || formSeq !== googleFlowSeq) return;
       if (error instanceof SocialSessionError) {
         closeDialog();
         onSessionExpired?.();
@@ -854,7 +863,7 @@ export function initSocialAccount({
             : 'errGoogleFailed';
       setMsg(els.googleStatus, key, {}, key === 'errGoogleCancelled' || key === 'errGoogleNotConfigured' ? 'info' : '');
     } finally {
-      if (epoch === sessionEpoch && seq === dialogSeq) {
+      if (epoch === sessionEpoch && seq === dialogSeq && formSeq === googleFlowSeq) {
         googleSaving = false;
         if (els.googleSubmitBtn) {
           els.googleSubmitBtn.disabled = false;
@@ -897,7 +906,10 @@ export function initSocialAccount({
   els.emailToggleBtn?.addEventListener('click', () => {
     setMsg(els.emailStatus, '');
     emailFormStep = emailFormStep === 0 ? 1 : 0;
-    if (emailFormStep === 1 && profile?.email && els.emailInput && !els.emailInput.value) {
+    if (emailFormStep === 0) {
+      emailFlowSeq += 1;
+      emailSending = false;
+    } else if (profile?.email && els.emailInput && !els.emailInput.value) {
       els.emailInput.value = profile.email;
     }
     renderProfile();
@@ -920,10 +932,16 @@ export function initSocialAccount({
   els.phoneToggleBtn?.addEventListener('click', () => {
     setMsg(els.phoneStatus, '');
     phoneFormOpen = !phoneFormOpen;
+    if (!phoneFormOpen) {
+      phoneFlowSeq += 1;
+      phoneSaving = false;
+    }
     renderProfile();
     if (phoneFormOpen) els.phoneInput?.focus();
   });
   els.phoneCancelBtn?.addEventListener('click', () => {
+    phoneFlowSeq += 1;
+    phoneSaving = false;
     phoneFormOpen = false;
     if (els.phonePasswordInput) els.phonePasswordInput.value = '';
     setMsg(els.phoneStatus, '');
@@ -935,10 +953,16 @@ export function initSocialAccount({
   els.googleToggleBtn?.addEventListener('click', () => {
     setMsg(els.googleStatus, '');
     googleFormOpen = !googleFormOpen;
+    if (!googleFormOpen) {
+      googleFlowSeq += 1;
+      googleSaving = false;
+    }
     renderProfile();
     if (googleFormOpen) els.googlePasswordInput?.focus();
   });
   els.googleCancelBtn?.addEventListener('click', () => {
+    googleFlowSeq += 1;
+    googleSaving = false;
     googleFormOpen = false;
     if (els.googlePasswordInput) els.googlePasswordInput.value = '';
     setMsg(els.googleStatus, '');

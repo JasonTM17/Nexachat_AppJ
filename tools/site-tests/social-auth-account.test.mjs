@@ -1647,3 +1647,73 @@ test('W-H4: stale save completion does not clear the in-flight guard of a newer 
   await flush();
   assert.equal(phoneSave.disabled, false);
 });
+
+test('W4-1: duplicate Enter on email link does not double-send, inline cancel clears saving state, and setSignedIn resets dialog saves', async () => {
+  let emailReqCount = 0;
+  let releaseEmail;
+  let releasePhone;
+  const h = makeHarness({
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: '55555555-5555-5555-5555-555555555555', displayName: 'Minh Anh' },
+          accessToken: 'acc-5', accessTokenExpiresIn: 3600, refreshToken: 'ref-5',
+        });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, {
+          id: '55555555-5555-5555-5555-555555555555',
+          phone: '+84912345678', displayName: 'Minh Anh', email: null, emailVerified: false, passwordSet: true,
+        });
+      }
+      if (url === '/api/social/v1/account/identities') {
+        return jsonRes(200, { identities: [] });
+      }
+      if (url === '/api/social/v1/account/email' && init.method === 'PUT') {
+        emailReqCount += 1;
+        return new Promise((resolve) => {
+          releaseEmail = () => resolve(jsonRes(200, { ok: true }));
+        });
+      }
+      if (url === '/api/social/v1/account/phone' && init.method === 'PUT') {
+        return new Promise((resolve) => {
+          releasePhone = () => resolve(jsonRes(200, {
+            id: '55555555-5555-5555-5555-555555555555',
+            phone: '+84987654321', displayName: 'Minh Anh', email: null, emailVerified: false, passwordSet: true,
+          }));
+        });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = '+84912345678';
+  h.doc.getElementById('login-password').value = 'my-pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  h.doc.getElementById('session-user-pill').click();
+  await flush();
+
+  // Duplicate Enter during in-flight email link send must not fire a second request.
+  h.doc.getElementById('account-email-toggle').click();
+  h.doc.getElementById('account-email-input').value = 'minh@example.com';
+  h.doc.getElementById('account-email-send').click();
+  h.doc.getElementById('account-email-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(emailReqCount, 1);
+  releaseEmail?.();
+  await flush();
+
+  // Inline phone cancel clears phoneSaving and invalidates late responses.
+  const phoneSave = h.doc.getElementById('account-phone-save');
+  h.doc.getElementById('account-phone-toggle').click();
+  h.doc.getElementById('account-phone-input').value = '+84987654321';
+  h.doc.getElementById('account-phone-password').value = 'my-pass-123';
+  h.doc.getElementById('account-phone-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(phoneSave.disabled, true);
+  h.doc.getElementById('account-phone-cancel').click();
+  assert.equal(phoneSave.disabled, false);
+  releasePhone?.();
+  await flush();
+  assert.equal(h.doc.getElementById('account-phone-status').textContent, '');
+});

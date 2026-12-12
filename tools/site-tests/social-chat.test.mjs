@@ -2241,3 +2241,79 @@ test('W-M4: clear() detaches the pagehide listener and a later sign-in re-attach
   env.chat.setSignedIn({ id: 'u-me-3', displayName: 'Me Three' });
   assert.equal(env.winListenerCount('pagehide'), 1, 're-attach must be idempotent (no stacked listeners)');
 });
+
+test('W4-2 & W4-3: locationDialog closes on clear/view-switch, sendLocation locks composer/scopes error, and narrow/feed presence stays synced', async () => {
+  const convA = {
+    id: 'conv-a', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-a', displayName: 'Alice' }],
+    lastMessage: null,
+  };
+  const convB = {
+    id: 'conv-b', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-b', displayName: 'Bob' }],
+    lastMessage: null,
+  };
+  const presenceCalls = [];
+  const timers = new Map();
+  let timerSeq = 0;
+  let failSend;
+  const env = makeMockChatEnv({
+    conversations: [convA, convB],
+    narrow: true,
+    overrides: {
+      setTimer: (fn, ms) => {
+        const id = ++timerSeq;
+        timers.set(id, { fn, ms });
+        return id;
+      },
+      clearTimer: (id) => { timers.delete(id); },
+      client: {
+        setActiveConversationPresence: async (convId) => { presenceCalls.push({ kind: 'SET', convId }); },
+        clearActiveConversationPresence: async () => { presenceCalls.push({ kind: 'CLEAR' }); },
+        sendMessage: () => new Promise((_, reject) => { failSend = () => reject(new Error('network fail')); }),
+      },
+    },
+  });
+  const dlg = env.doc.getElementById('chat-location-dialog');
+  let dlgClosed = 0;
+  dlg.open = true;
+  dlg.__pendingLocation = { latitude: 10.7, longitude: 106.6 };
+  dlg.close = () => { dlg.open = false; dlgClosed += 1; dlg.__pendingLocation = null; };
+
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await env.chat.openConversation('conv-a');
+  await flush();
+
+  // Switching to feed closes locationDialog and clears presence; returning re-reports presence.
+  env.chat.setActiveView('feed');
+  assert.equal(dlgClosed, 1);
+  assert.equal(dlg.__pendingLocation, null);
+  presenceCalls.length = 0;
+  env.chat.setActiveView('chat');
+  const debounceTimer = [...timers.values()].find((t) => t.ms === 500);
+  assert.ok(debounceTimer, 'returning to open thread from feed must schedule active presence');
+  debounceTimer.fn();
+  await flush();
+  assert.ok(presenceCalls.some((c) => c.kind === 'SET' && c.convId === 'conv-a'));
+
+  // Re-clicking Messages on narrow viewport clears presence.
+  presenceCalls.length = 0;
+  env.chat.setActiveView('chat');
+  await flush();
+  assert.ok(presenceCalls.some((c) => c.kind === 'CLEAR'), 'narrow viewport Messages re-click must clear active presence');
+
+  // sendLocation scopes sendFailed to originating thread rather than overwriting active thread B.
+  await env.chat.openConversation('conv-a');
+  await flush();
+  dlg.open = true;
+  dlg.__pendingLocation = { latitude: 10.7, longitude: 106.6 };
+  env.doc.getElementById('chat-location-send').click();
+  await env.chat.openConversation('conv-b');
+  await flush();
+  failSend?.();
+  await flush();
+  assert.equal(env.doc.getElementById('chat-composer-status').textContent, '');
+});

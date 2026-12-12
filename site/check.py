@@ -1487,6 +1487,22 @@ def run_gate_self_tests():
     )
     if not any("/api/v1/:path*" in err for err in catchall_v1_failures):
         failures.append("self-test: catch-all /api/v1/:path* rewrite must fail")
+
+    fixed_invite_join = (
+        '<a class="skip-link" id="join-skip" href="#main"><span lang="vi">Bỏ qua</span>'
+        '<span class="skip-link-sep" aria-hidden="true"> · </span><span lang="en">Skip</span></a>'
+        '<a id="btn-open-app" class="btn" href="#">'
+        '<span lang="vi">Mở ứng dụng</span><span lang="en">Open app</span></a>'
+    )
+    if invite_lang_gating_failures(fixed_invite_join, "\n".join(INVITE_LOCALE_GATING_CSS)):
+        failures.append("self-test: locale-gated invite copy must pass")
+    broken_invite_join = (
+        '<a class="skip-link" id="join-skip" href="#main"><span lang="vi">Bỏ qua</span>'
+        ' · <span lang="en">Skip</span></a>'
+        '<a id="btn-open-app" class="btn" href="#">Mở ứng dụng · Open app</a>'
+    )
+    if not invite_lang_gating_failures(broken_invite_join, ""):
+        failures.append("self-test: combined-locale invite copy without gating must fail")
     _, missing_authors_failures = validate_social_and_files_proxy(
         valid_headers_by_source,
         [r for r in valid_rewrites if r["source"] != "/api/social/v1/authors/:path*"],
@@ -1496,6 +1512,37 @@ def run_gate_self_tests():
 
     if not failures:
         log_pass("Gate helper regression self-tests passed")
+    return failures
+
+
+INVITE_LOCALE_GATING_CSS = (
+    "html:not([data-lang]) .state-container [lang='en']",
+    "html:not([data-lang]) noscript [lang='en']",
+    "html[data-lang='vi'] .state-container [lang='en']",
+    "html[data-lang='vi'] noscript [lang='en']",
+    "html[data-lang='en'] .state-container [lang='vi']",
+    "html[data-lang='en'] noscript [lang='vi']",
+)
+
+
+def invite_lang_gating_failures(join_html: str, css: str) -> list:
+    """Invite states rendered both locales at once; they must follow data-lang."""
+    failures = []
+    cta = re.search(r'<a\b(?=[^>]*\bid="btn-open-app")[^>]*>(.*?)</a>', join_html, re.S)
+    cta_html = cta.group(1) if cta else ""
+    if 'lang="vi"' not in cta_html or 'lang="en"' not in cta_html:
+        failures.append("join/index.html btn-open-app needs locale-gated vi/en label spans")
+    skip = re.search(r'<a\b(?=[^>]*\bclass="skip-link")[^>]*>(.*?)</a>', join_html, re.S)
+    skip_html = skip.group(1) if skip else ""
+    if (
+        'class="skip-link-sep"' not in skip_html
+        or 'lang="vi"' not in skip_html
+        or 'lang="en"' not in skip_html
+    ):
+        failures.append("join/index.html skip link needs locale-gated labels and a hidden separator")
+    for needle in INVITE_LOCALE_GATING_CSS:
+        if needle not in css:
+            failures.append(f"style.css missing invite locale visibility rule: {needle}")
     return failures
 
 
@@ -1527,6 +1574,12 @@ def test_bilingual_user_visible_text():
             failures.append("join/index.html must not direct invitees to an unverified Play listing or package-id search")
         if "App Store" in join_html:
             failures.append("join/index.html must not claim an iOS App Store listing (Android-only client)")
+        css_path = os.path.join(SITE_DIR, "style.css")
+        css_text = ""
+        if os.path.isfile(css_path):
+            with open(css_path, "r", encoding="utf-8") as f:
+                css_text = f.read()
+        failures.extend(invite_lang_gating_failures(join_html, css_text))
 
     if not failures:
         log_pass("Public HTML pages include vi/en text and a release-based invite install path")

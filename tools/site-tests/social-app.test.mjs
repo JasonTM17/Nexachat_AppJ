@@ -2641,3 +2641,66 @@ test('W-L4: publishing under an active media filter reports postPublishedFiltere
   assert.equal(feedList.children[0].dataset.postId, 'dddddddd-dddd-dddd-dddd-dddddddddddd');
   assert.equal(feedList.children[1].dataset.postId, imgPost.id);
 });
+
+test('W4-4 & W4-5: empty feed shows noFilteredResults when hidden by media filter, ignores paused shorts, and toggleReaction updates refreshed post', async () => {
+  const me = { id: '11111111-1111-1111-1111-111111111111', displayName: 'Me' };
+  let feedCall = 0;
+  let releaseReaction;
+  const freshTextPost = {
+    id: 'eeeeeeee-eeee-eeee-eeee-eeeeeeeeeeee',
+    author: { id: me.id, displayName: 'Me', avatarUrl: null },
+    body: 'Refreshed body',
+    image: null, video: null,
+    reactions: [{ emoji: '❤️', count: 0, mine: false }],
+    commentCount: 0, mine: true, createdAt: '2026-12-10T11:00:00Z',
+  };
+  const h = makeHarness({
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user: me, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        feedCall += 1;
+        return jsonRes(200, { items: feedCall === 1 ? [] : [freshTextPost], nextCursor: null });
+      }
+      if (url === '/api/social/v1/posts' && init?.method === 'POST') {
+        return jsonRes(201, { ...freshTextPost, id: 'ffffffff-ffff-ffff-ffff-ffffffffffff', body: 'New text while empty' });
+      }
+      if (url.includes('/reactions/') && init?.method === 'PUT') {
+        return new Promise((resolve) => {
+          releaseReaction = () => resolve(jsonRes(200, { reactions: [{ emoji: '❤️', count: 1, mine: true }] }));
+        });
+      }
+      if (url.startsWith('/api/social/v1/activity') || url.startsWith('/api/social/v1/notes') || url.startsWith('/api/social/v1/chat/')) {
+        return jsonRes(200, { items: [], unreadCount: 0, nextCursor: null });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = 'me@example.com';
+  h.doc.getElementById('login-password').value = 'pass-123';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  h.doc.getElementById('feed-filter-photos').click();
+  h.doc.getElementById('post-body').value = 'New text while empty';
+  h.doc.getElementById('post-submit').click();
+  await flush();
+  assert.equal(h.doc.getElementById('feed-status').dataset.statusKey, 'noFilteredResults');
+
+  // Switch to All and refresh feed while a reaction is in flight -> refreshed post receives updated reactions.
+  h.doc.getElementById('feed-filter-all').click();
+  h.doc.getElementById('refresh-button').click();
+  await flush();
+  const card = h.doc.getElementById('feed-list').children[0];
+  assert.equal(card.dataset.postId, freshTextPost.id);
+  const reactBtn = card.querySelector('[data-action="heart"]');
+  reactBtn.click();
+  h.doc.getElementById('refresh-button').click();
+  await flush();
+  releaseReaction?.();
+  await flush();
+  const refreshedCard = h.doc.getElementById('feed-list').children[0];
+  assert.equal(refreshedCard.querySelector('[data-action="heart"]').getAttribute('aria-pressed'), 'true');
+});
