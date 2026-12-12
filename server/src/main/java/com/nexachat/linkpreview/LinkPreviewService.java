@@ -21,6 +21,7 @@ import java.net.Inet6Address;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
 import java.net.Socket;
+import java.net.SocketTimeoutException;
 import java.net.URI;
 import java.net.URISyntaxException;
 import java.net.UnknownHostException;
@@ -56,6 +57,12 @@ public class LinkPreviewService {
     static final int CONNECT_TIMEOUT_MS = 3000;
     static final int READ_TIMEOUT_MS = 3000;
     static final int MAX_REDIRECTS = 3;
+    /** Hard end-to-end wall-clock budget across connect, handshake, redirects and every body read. */
+    static final int TOTAL_FETCH_TIMEOUT_MS = 8000;
+    /** Cumulative byte budget for chunk size/extension/trailer lines of one chunked body. */
+    static final int MAX_CHUNK_HEADER_BYTES = 16 * 1024;
+    /** Maximum number of chunks accepted in one chunked body. */
+    static final int MAX_CHUNKS = 256;
     private static final long CACHE_TTL_MS = Duration.ofMinutes(15).toMillis();
     private static final int MAX_CACHE_ENTRIES = 256;
 
@@ -117,10 +124,13 @@ public class LinkPreviewService {
 
     private FetchResult fetchWithRedirects(URI current) {
         URI target = current;
+        // One wall-clock deadline spans every redirect hop and every blocking
+        // read, so a Slowloris trickle cannot stretch one fetch indefinitely.
+        final long deadlineNanos = System.nanoTime() + Duration.ofMillis(TOTAL_FETCH_TIMEOUT_MS).toNanos();
         for (int hop = 0; hop <= MAX_REDIRECTS; hop++) {
             InetAddress pinnedIp = resolveAndValidateAddress(target.getHost());
             try {
-                PinnedHttpResponse response = fetchPinned(target, pinnedIp);
+                PinnedHttpResponse response = fetchPinned(target, pinnedIp, deadlineNanos);
                 int status = response.statusCode();
                 if (status == 301 || status == 302 || status == 303 || status == 307 || status == 308) {
                     String location = response.location();
@@ -158,7 +168,7 @@ public class LinkPreviewService {
         return new FetchResult(fallback(target.toString()), false);
     }
 
-    private PinnedHttpResponse fetchPinned(URI target, InetAddress pinnedIp) throws IOException {
+    private PinnedHttpResponse fetchPinned(URI target, InetAddress pinnedIp, long deadlineNanos) throws IOException {
         String scheme = target.getScheme().toLowerCase(Locale.ROOT);
         int port = target.getPort() > 0 ? target.getPort() : ("https".equals(scheme) ? 443 : 80);
         String host = unbracketHost(target.getHost());
@@ -201,7 +211,7 @@ public class LinkPreviewService {
             out.flush();
 
             BufferedInputStream in = new BufferedInputStream(transport.getInputStream(), 8192);
-            return readHttpResponse(in);
+            return readHttpResponse(in, transport, deadlineNanos);
         } finally {
             try {
                 transport.close();
@@ -218,9 +228,10 @@ public class LinkPreviewService {
         }
     }
 
-    private static PinnedHttpResponse readHttpResponse(BufferedInputStream in) throws IOException {
+    private static PinnedHttpResponse readHttpResponse(BufferedInputStream in, Socket transport,
+                                                        long deadlineNanos) throws IOException {
         ByteArrayOutputStream headerCounter = new ByteArrayOutputStream();
-        String statusLine = readHeaderLine(in, headerCounter);
+        String statusLine = readHeaderLine(in, headerCounter, MAX_HEADER_BYTES, transport, deadlineNanos);
         if (statusLine == null || !statusLine.startsWith("HTTP/")) {
             throw new IOException("Malformed HTTP status line");
         }
@@ -236,9 +247,14 @@ public class LinkPreviewService {
         }
 
         Map<String, String> headers = new HashMap<>();
+        boolean sawHeaderTerminator = false;
         for (int i = 0; i < MAX_HEADER_LINES; i++) {
-            String line = readHeaderLine(in, headerCounter);
-            if (line == null || line.isEmpty()) {
+            String line = readHeaderLine(in, headerCounter, MAX_HEADER_BYTES, transport, deadlineNanos);
+            if (line == null) {
+                break;
+            }
+            if (line.isEmpty()) {
+                sawHeaderTerminator = true;
                 break;
             }
             int colon = line.indexOf(':');
@@ -247,6 +263,12 @@ public class LinkPreviewService {
                 String val = line.substring(colon + 1).trim();
                 headers.put(name, val);
             }
+        }
+        // More than MAX_HEADER_LINES header lines (or EOF) without the blank
+        // terminator must never silently truncate: the trailing "headers"
+        // would be fed into the HTML body parser as content.
+        if (!sawHeaderTerminator) {
+            throw new IOException("Too many HTTP response headers");
         }
 
         boolean redirect = statusCode == 301 || statusCode == 302 || statusCode == 303
@@ -257,11 +279,11 @@ public class LinkPreviewService {
         } else {
             String transferEncoding = headers.getOrDefault("transfer-encoding", "");
             if (transferEncoding.toLowerCase(Locale.ROOT).contains("chunked")) {
-                body = readChunkedBounded(in);
+                body = readChunkedBounded(in, transport, deadlineNanos);
             } else {
                 long contentLength = parseContentLength(headers.get("content-length"));
                 int cap = contentLength >= 0 ? (int) Math.min(contentLength, MAX_HTML_BYTES) : MAX_HTML_BYTES;
-                body = readBounded(in, cap);
+                body = readBounded(in, cap, transport, deadlineNanos);
             }
         }
         return new PinnedHttpResponse(
@@ -271,13 +293,33 @@ public class LinkPreviewService {
                 body);
     }
 
-    private static String readHeaderLine(BufferedInputStream in, ByteArrayOutputStream budget) throws IOException {
+    /**
+     * Applies the shared wall-clock deadline before one blocking socket read:
+     * throws {@link SocketTimeoutException} once the budget is spent and
+     * otherwise shrinks the socket timeout to the remaining time.
+     */
+    private static void applyDeadline(Socket transport, long deadlineNanos) throws IOException {
+        long remainingNanos = deadlineNanos - System.nanoTime();
+        if (remainingNanos <= 0) {
+            throw new SocketTimeoutException("Total link-preview fetch deadline exceeded");
+        }
+        long remainingMs = Math.max(1L, remainingNanos / 1_000_000L);
+        transport.setSoTimeout((int) Math.min(READ_TIMEOUT_MS, remainingMs));
+    }
+
+    private static String readHeaderLine(BufferedInputStream in, ByteArrayOutputStream budget, int maxBudget,
+                                         Socket transport, long deadlineNanos) throws IOException {
         ByteArrayOutputStream line = new ByteArrayOutputStream(128);
         int prev = -1;
         int b;
-        while ((b = in.read()) != -1) {
+        while (true) {
+            applyDeadline(transport, deadlineNanos);
+            b = in.read();
+            if (b == -1) {
+                break;
+            }
             budget.write(b);
-            if (budget.size() > MAX_HEADER_BYTES) {
+            if (budget.size() > maxBudget) {
                 throw new IOException("HTTP response headers too large");
             }
             if (b == '\n') {
@@ -291,15 +333,23 @@ public class LinkPreviewService {
         return line.size() == 0 ? null : line.toString(StandardCharsets.ISO_8859_1);
     }
 
-    private static byte[] readChunkedBounded(BufferedInputStream in) throws IOException {
+    private static byte[] readChunkedBounded(BufferedInputStream in, Socket transport, long deadlineNanos)
+            throws IOException {
         ByteArrayOutputStream out = new ByteArrayOutputStream();
-        ByteArrayOutputStream dummyBudget = new ByteArrayOutputStream();
+        // Cumulative budget across ALL chunk size/extension/trailer lines of this
+        // body — never reset per chunk, so an endless stream of tiny chunk
+        // metadata lines is capped too.
+        ByteArrayOutputStream chunkMetaBudget = new ByteArrayOutputStream();
+        int chunkCount = 0;
         while (out.size() < MAX_HTML_BYTES) {
-            String sizeLine = readHeaderLine(in, dummyBudget);
+            if (chunkCount >= MAX_CHUNKS) {
+                throw new IOException("Too many HTTP chunks");
+            }
+            chunkCount++;
+            String sizeLine = readHeaderLine(in, chunkMetaBudget, MAX_CHUNK_HEADER_BYTES, transport, deadlineNanos);
             if (sizeLine == null) {
                 break;
             }
-            dummyBudget.reset();
             int semi = sizeLine.indexOf(';');
             String hex = (semi >= 0 ? sizeLine.substring(0, semi) : sizeLine).trim();
             final int chunkSize;
@@ -317,6 +367,7 @@ public class LinkPreviewService {
             int remainingInChunk = chunkSize;
             byte[] buf = new byte[Math.min(8192, remainingInChunk)];
             while (remainingInChunk > 0) {
+                applyDeadline(transport, deadlineNanos);
                 int toRead = Math.min(buf.length, remainingInChunk);
                 int read = in.read(buf, 0, toRead);
                 if (read == -1) {
@@ -331,7 +382,9 @@ public class LinkPreviewService {
             if (out.size() >= MAX_HTML_BYTES) {
                 break;
             }
+            applyDeadline(transport, deadlineNanos);
             int cr = in.read();
+            applyDeadline(transport, deadlineNanos);
             int lf = in.read();
             if (cr == -1 || lf == -1) {
                 break;
@@ -617,13 +670,19 @@ public class LinkPreviewService {
         return false;
     }
 
-    private static byte[] readBounded(InputStream in, int maxBytes) throws IOException {
+    private static byte[] readBounded(InputStream in, int maxBytes, Socket transport, long deadlineNanos)
+            throws IOException {
         if (in == null || maxBytes <= 0) return new byte[0];
         ByteArrayOutputStream out = new ByteArrayOutputStream();
         byte[] buf = new byte[8192];
         int remaining = maxBytes;
         int read;
-        while (remaining > 0 && (read = in.read(buf, 0, Math.min(buf.length, remaining))) != -1) {
+        while (remaining > 0) {
+            applyDeadline(transport, deadlineNanos);
+            read = in.read(buf, 0, Math.min(buf.length, remaining));
+            if (read == -1) {
+                break;
+            }
             out.write(buf, 0, read);
             remaining -= read;
         }

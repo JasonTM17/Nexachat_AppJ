@@ -350,7 +350,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         List<Route> routes = readMatrix();
         String userPhone = ItPhoneRanges.phoneFor(AuthorizationRouteMatrixIT.class, "+84905551821");
         Registered user = register(userPhone);
-        Registered operator = register(ADMIN_PHONE);
+        Registered operator = registerAdmin(ADMIN_PHONE);
         Registered peer = register(ItPhoneRanges.phoneFor(AuthorizationRouteMatrixIT.class, "+84905551823"));
         var directResult = postJson("/api/v1/conversations/direct",
                         Map.of("userId", peer.userId().toString()), user.accessToken())
@@ -437,7 +437,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
 
     @Test
     void configuredOperatorAndOrdinaryUserHaveDifferentMetricsOutcomes() throws Exception {
-        Registered admin = register(ADMIN_PHONE);
+        Registered admin = registerAdmin(ADMIN_PHONE);
         Registered ordinary = register(ItPhoneRanges.phoneFor(AuthorizationRouteMatrixIT.class, "+84905551822"));
 
         getWithAuth("/actuator/metrics", admin.accessToken()).andExpect(status().isOk());

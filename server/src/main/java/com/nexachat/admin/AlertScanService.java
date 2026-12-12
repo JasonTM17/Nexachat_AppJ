@@ -58,7 +58,15 @@ public class AlertScanService {
             throw new OptedOutSkip();
         }
         List<AlertRuleRow> rules = ruleRepository.enabledRules();
-        List<SensitiveMessageScanner.Match> matches = scanner.scan(task.content(), rules);
+        List<SensitiveMessageScanner.Match> matches;
+        try {
+            matches = scanner.scan(task.content(), rules);
+        } catch (SensitiveMessageScanner.ScanStepBudgetExceededException budgetExceeded) {
+            // The per-rule step budget already catches this inside the scanner;
+            // this outer guard keeps a queued scan bounded no matter what a rule does.
+            log.warn("Alert scan aborted: a rule exceeded the step budget");
+            return 0;
+        }
         if (matches.isEmpty()) {
             return 0;
         }

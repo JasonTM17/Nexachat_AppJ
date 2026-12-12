@@ -79,6 +79,23 @@ class FileControllerTest {
         fileController = new FileController(storageService, attachmentService);
         org.mockito.Mockito.lenient().when(attachmentService.assertStorageKeyReadable(anyString(), any()))
                 .thenAnswer(invocation -> attachmentRepository.findByStorageKey((String) invocation.getArgument(0)));
+        // Default: every attachments/* key has a row (mime/size left null/0 so
+        // the sniffing and extension-fallback paths stay exercised). Tests that
+        // need a row-less key stub findByStorageKey explicitly afterwards.
+        MessageAttachment defaultRow = defaultAttachment();
+        org.mockito.Mockito.lenient()
+                .when(attachmentRepository.findByStorageKey(org.mockito.ArgumentMatchers.argThat(
+                        key -> key != null && key.startsWith("attachments/"))))
+                .thenReturn(Optional.of(defaultRow));
+    }
+
+    /** Attachment metadata stub with a stable identity for ETags. */
+    private static MessageAttachment defaultAttachment() {
+        MessageAttachment metadata = org.mockito.Mockito.mock(MessageAttachment.class);
+        org.mockito.Mockito.lenient().when(metadata.getId()).thenReturn(UUID.randomUUID());
+        org.mockito.Mockito.lenient().when(metadata.getCreatedAt())
+                .thenReturn(Instant.parse("2025-06-01T12:00:00Z"));
+        return metadata;
     }
 
     private static MockHttpServletRequest mappedTo(String pathWithinMapping) {
@@ -393,19 +410,88 @@ class FileControllerTest {
     }
 
     @Test
-    void serve_noAttachmentRowAndUnknownExtension_servesOctetStream() throws Exception {
-        when(storageService.open("attachments/blob.dat")).thenReturn(handle(PNG_BYTES));
+    void serve_noAttachmentRow_failsClosedInsteadOfServingRaw() {
+        // B-H1: an attachments/ key with no message_attachments row must not be
+        // treated as profile-public — it answers FILE_NOT_FOUND and storage is
+        // never opened.
+        when(attachmentRepository.findByStorageKey("attachments/blob.dat"))
+                .thenReturn(Optional.empty());
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> fileController.serve(
+                        mappedTo("/api/v1/files/attachments/blob.dat"), new JwtPrincipal(userId)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.FILE_NOT_FOUND);
+        verify(storageService, never()).open(anyString());
+        verify(storageService, never()).readPrefix(anyString(), anyInt());
+    }
+
+    @Test
+    void serve_feedKeyWithoutPublicImageRow_failsClosed() {
+        // No feed row (and no feed slice wired here): fail closed.
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> fileController.serve(
+                        mappedTo("/api/v1/files/feed/presigned-leak.png"), new JwtPrincipal(userId)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.FILE_NOT_FOUND);
+        verify(storageService, never()).open(anyString());
+    }
+
+    @Test
+    void serve_feedKeyWithRowButAccessRejects_failsClosed() {
+        com.nexachat.feed.FeedImageAccess access = org.mockito.Mockito.mock(com.nexachat.feed.FeedImageAccess.class);
+        com.nexachat.feed.FeedImageService feedService = org.mockito.Mockito.mock(com.nexachat.feed.FeedImageService.class);
+        fileController.setFeedImageAccess(access);
+        fileController.setFeedImageService(feedService);
+        org.mockito.Mockito.doThrow(ApiException.of(ApiErrorCode.FILE_NOT_FOUND))
+                .when(access).assertStorageKeyReadable("feed/hidden.png", userId);
+        org.mockito.Mockito.lenient().when(feedService.hasFeedImageRow("feed/hidden.png")).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> fileController.serve(
+                        mappedTo("/api/v1/files/feed/hidden.png"), new JwtPrincipal(userId)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.FILE_NOT_FOUND);
+        verify(storageService, never()).open(anyString());
+    }
+
+    @Test
+    void serve_feedKeyWithRowAndAccess_servesBytes() throws Exception {
+        com.nexachat.feed.FeedImageAccess access = org.mockito.Mockito.mock(com.nexachat.feed.FeedImageAccess.class);
+        com.nexachat.feed.FeedImageService feedService = org.mockito.Mockito.mock(com.nexachat.feed.FeedImageService.class);
+        fileController.setFeedImageAccess(access);
+        fileController.setFeedImageService(feedService);
+        when(feedService.hasFeedImageRow("feed/x.png")).thenReturn(true);
+        when(storageService.open("feed/x.png")).thenReturn(handle(PNG_BYTES));
 
         ResponseEntity<?> response = fileController.serve(
-                mappedTo("/api/v1/files/attachments/blob.dat"), new JwtPrincipal(userId));
+                mappedTo("/api/v1/files/feed/x.png"), new JwtPrincipal(userId));
+
+        verify(access).assertStorageKeyReadable("feed/x.png", userId);
+        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
+    }
+
+    @Test
+    void serve_unrecognizedPrefix_failsClosedBeforeAnyLookup() {
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> fileController.serve(
+                        mappedTo("/api/v1/files/other/secret.bin"), new JwtPrincipal(userId)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.FILE_NOT_FOUND);
+        verify(attachmentService, never()).assertStorageKeyReadable(anyString(), any());
+        verify(storageService, never()).open(anyString());
+    }
+
+    @Test
+    void serve_avatarKeyStillPublicForAnyAuthenticatedUser() throws Exception {
+        when(storageService.open("avatars/x.png")).thenReturn(handle(PNG_BYTES));
+
+        ResponseEntity<?> response = fileController.serve(
+                mappedTo("/api/v1/files/avatars/x.png"), new JwtPrincipal(userId));
 
         assertThat(response.getStatusCodeValue()).isEqualTo(200);
-        assertThat(response.getHeaders().getContentType().toString())
-                .isEqualTo("application/octet-stream");
-        assertThat(response.getHeaders().getETag()).isNull();
-        assertThat(response.getHeaders().getCacheControl())
-                .contains("no-store")
-                .contains("private");
+        assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
     }
 
     @Test

@@ -19,6 +19,10 @@ import org.springframework.web.filter.OncePerRequestFilter;
  *       URLs to third parties.</li>
  *   <li>{@code Cache-Control: no-store} on {@code /api/v1/auth/**} — token
  *       responses (and their failures) must not be written to any cache.</li>
+ *   <li>{@code Content-Security-Policy: default-src 'none'; sandbox} on every
+ *       untrusted media-content route (raw files, feed/social images and videos,
+ *       notes images, attachment content) — stored user bytes are never allowed
+ *       to run as active content.</li>
  * </ul>
  *
  * <p>Registered after Spring Security's {@code HeaderWriterFilter} so the
@@ -42,6 +46,11 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         response.setHeader("X-Frame-Options", "DENY");
         response.setHeader("Referrer-Policy", "no-referrer");
         String uri = request.getRequestURI();
+        if (uri != null) {
+            // Normalize duplicate slashes so /api//v1//files/... cannot dodge the
+            // prefix checks below.
+            uri = uri.replaceAll("/+", "/");
+        }
         if (uri != null && (uri.startsWith(AUTH_PREFIX) || uri.startsWith(SOCIAL_SESSION_PREFIX))) {
             response.setHeader("Cache-Control", "no-store");
         }
@@ -55,6 +64,10 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         return uri.startsWith("/api/v1/files/")
                 || uri.startsWith("/api/v1/feed/images/")
                 || uri.startsWith("/api/v1/feed/videos/")
+                || uri.startsWith("/api/social/v1/images/")
+                || uri.startsWith("/api/social/v1/videos/")
+                || (uri.startsWith("/api/v1/notes/") && uri.endsWith("/image"))
+                || (uri.startsWith("/api/social/v1/notes/") && uri.endsWith("/image"))
                 || (uri.startsWith("/api/v1/attachments/") && uri.endsWith("/content"));
     }
 }

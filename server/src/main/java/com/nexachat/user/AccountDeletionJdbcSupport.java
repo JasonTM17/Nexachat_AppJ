@@ -275,10 +275,36 @@ class AccountDeletionJdbcSupport {
         jdbcTemplate.update("DELETE FROM conversation_translate_prefs WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM translate_request_limits WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM user_blocks WHERE blocker_id = ? OR blocked_id = ?", userId, userId);
+        // Social activity pushes and admin notices are the account's own data;
+        // presigned-upload reservations die with the account (their S3 objects
+        // are purged by the retention sweep once expired and unreferenced).
+        jdbcTemplate.update(
+                "DELETE FROM activity_notifications WHERE recipient_id = ? OR actor_id = ?", userId, userId);
+        jdbcTemplate.update("DELETE FROM user_notices WHERE user_id = ?", userId);
+        jdbcTemplate.update("DELETE FROM pending_presigned_uploads WHERE owner_id = ?", userId);
         jdbcTemplate.update("DELETE FROM message_stars WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM request_idempotency WHERE user_id = ?", userId);
         jdbcTemplate.update("DELETE FROM user_streaks WHERE user_id = ?", userId);
         return noteImageKeys == null ? Collections.emptyList() : noteImageKeys;
+    }
+
+    /**
+     * The peers this account blocked (both directions, distinct, canonical id
+     * order). Read BEFORE {@link #deleteRemainingUserRecords} removes the
+     * {@code user_blocks} rows, so the deletion event can carry them for RTDB
+     * projection cleanup.
+     */
+    List<UUID> findBlockedPeerIds(UUID userId) {
+        JdbcTemplate jdbcTemplate = jdbc();
+        if (jdbcTemplate == null) {
+            return Collections.emptyList();
+        }
+        List<UUID> peers = jdbcTemplate.queryForList(
+                "SELECT blocked_id FROM user_blocks WHERE blocker_id = ? "
+                        + "UNION SELECT blocker_id FROM user_blocks WHERE blocked_id = ?",
+                UUID.class, userId, userId);
+        return peers == null ? Collections.emptyList()
+                : peers.stream().distinct().sorted().toList();
     }
 
     /**

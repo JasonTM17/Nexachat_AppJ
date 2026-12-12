@@ -211,6 +211,9 @@ public class AccountDeletionService {
         // Tombstoned users never fire the sender FK cascade, so their queued
         // scheduled messages are canceled explicitly (amendment 1).
         jdbcSupport.cancelPendingScheduledMessages(userId);
+        // Capture the blocked peers BEFORE deleteRemainingUserRecords removes the
+        // user_blocks rows, so the deletion event can carry them for RTDB cleanup.
+        List<UUID> blockedPeerIds = jdbcSupport.findBlockedPeerIds(userId);
         unboundKeys.addAll(jdbcSupport.deleteRemainingUserRecords(userId));
 
         tokenService.revokeAllForUser(userId);
@@ -232,7 +235,7 @@ public class AccountDeletionService {
         deleteStorageAfterCommit(avatarStorageKey, unboundKeys);
         eventPublisher.publishEvent(new AccessTokensRevokedEvent(userId));
         eventPublisher.publishEvent(new UserAccountDeletedEvent(
-                userId, firebaseConversationIds, firebaseDirectPeerIds, List.of(), firebaseCallIds));
+                userId, firebaseConversationIds, firebaseDirectPeerIds, blockedPeerIds, firebaseCallIds));
         log.info("Account deleted for user {}", userId);
     }
 

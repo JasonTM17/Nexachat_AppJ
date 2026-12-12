@@ -78,6 +78,7 @@ public class AttachmentService {
     private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
     private final int maxUnboundPerUser;
     private final PresignTokenService presignTokenService;
+    private final PendingPresignStore pendingPresignStore;
 
     public AttachmentService(MessageAttachmentRepository attachmentRepository,
                              ConversationMemberRepository memberRepository,
@@ -87,7 +88,7 @@ public class AttachmentService {
                              ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this(attachmentRepository, memberRepository, storageService, userRepository,
                 uploadAdmission, transactionManagerProvider, DEFAULT_MAX_UNBOUND_PER_USER,
-                (PresignTokenService) null);
+                (PresignTokenService) null, (PendingPresignStore) null);
     }
 
     public AttachmentService(MessageAttachmentRepository attachmentRepository,
@@ -98,7 +99,8 @@ public class AttachmentService {
                              ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
                              @Value("${nexachat.attachments.max-unbound-per-user:20}") int maxUnboundPerUser) {
         this(attachmentRepository, memberRepository, storageService, userRepository,
-                uploadAdmission, transactionManagerProvider, maxUnboundPerUser, (PresignTokenService) null);
+                uploadAdmission, transactionManagerProvider, maxUnboundPerUser,
+                (PresignTokenService) null, (PendingPresignStore) null);
     }
 
     @Autowired
@@ -109,10 +111,12 @@ public class AttachmentService {
                              UploadAdmission uploadAdmission,
                              ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
                              @Value("${nexachat.attachments.max-unbound-per-user:20}") int maxUnboundPerUser,
-                             ObjectProvider<PresignTokenService> presignTokenServiceProvider) {
+                             ObjectProvider<PresignTokenService> presignTokenServiceProvider,
+                             ObjectProvider<PendingPresignStore> pendingPresignStoreProvider) {
         this(attachmentRepository, memberRepository, storageService, userRepository,
                 uploadAdmission, transactionManagerProvider, maxUnboundPerUser,
-                presignTokenServiceProvider == null ? null : presignTokenServiceProvider.getIfAvailable());
+                presignTokenServiceProvider == null ? null : presignTokenServiceProvider.getIfAvailable(),
+                pendingPresignStoreProvider == null ? null : pendingPresignStoreProvider.getIfAvailable());
     }
 
     AttachmentService(MessageAttachmentRepository attachmentRepository,
@@ -123,6 +127,19 @@ public class AttachmentService {
                       ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
                       int maxUnboundPerUser,
                       PresignTokenService presignTokenService) {
+        this(attachmentRepository, memberRepository, storageService, userRepository,
+                uploadAdmission, transactionManagerProvider, maxUnboundPerUser, presignTokenService, null);
+    }
+
+    AttachmentService(MessageAttachmentRepository attachmentRepository,
+                      ConversationMemberRepository memberRepository,
+                      StorageService storageService,
+                      UserRepository userRepository,
+                      UploadAdmission uploadAdmission,
+                      ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
+                      int maxUnboundPerUser,
+                      PresignTokenService presignTokenService,
+                      PendingPresignStore pendingPresignStore) {
         this.attachmentRepository = attachmentRepository;
         this.memberRepository = memberRepository;
         this.storageService = storageService;
@@ -131,6 +148,7 @@ public class AttachmentService {
         this.transactionManagerProvider = transactionManagerProvider;
         this.maxUnboundPerUser = Math.max(1, maxUnboundPerUser);
         this.presignTokenService = presignTokenService;
+        this.pendingPresignStore = pendingPresignStore;
     }
 
     private TransactionTemplate bindTransaction() {
@@ -219,7 +237,7 @@ public class AttachmentService {
                             if (candidate.getDeletedAt() != null) {
                                 throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
                             }
-                            if (attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId) >= maxUnboundPerUser) {
+                            if (unboundUsage(ownerId, null) >= maxUnboundPerUser) {
                                 throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                                         "Too many pending uploads; send or delete existing attachments first");
                             }
@@ -235,7 +253,7 @@ public class AttachmentService {
                 if (owner.getDeletedAt() != null) {
                     throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
                 }
-                if (attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId) >= maxUnboundPerUser) {
+                if (unboundUsage(ownerId, null) >= maxUnboundPerUser) {
                     throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                             "Too many pending uploads; send or delete existing attachments first");
                 }
@@ -280,6 +298,11 @@ public class AttachmentService {
         StorageService.PresignedPutUrl putUrl = storageService.createPresignedPutUrl(
                 STORAGE_SUBDIR, normalizedMime, request.sizeBytes(), ttl);
         UUID uploadId = UUID.randomUUID();
+        // Reserve a pending row under the owner lock BEFORE the URL is handed
+        // out: an unfinalized presigned upload must count against the unbound
+        // quota immediately, and its S3 object is tracked for orphan cleanup.
+        reservePendingPresign(ownerId, PresignTokenService.SCOPE_ATTACHMENT,
+                uploadId, putUrl.storageKey(), putUrl.expiresAt());
         String safeName = sanitizeOriginalName(request.originalName());
         PresignTokenService.UploadClaims claims = new PresignTokenService.UploadClaims(
                 uploadId,
@@ -315,6 +338,7 @@ public class AttachmentService {
                 PresignTokenService.SCOPE_ATTACHMENT);
         Optional<AttachmentResponse> existing = findExistingByStorageKey(ownerId, claims.storageKey());
         if (existing.isPresent()) {
+            deletePendingPresign(uploadId);
             return existing.get();
         }
         StorageContentPolicy.VerifiedStoredUpload verified = StorageContentPolicy.verifyPresignedUpload(
@@ -333,9 +357,10 @@ public class AttachmentService {
         return StorageTransactionCleanup.bind(storageService, claims.storageKey(), bindTransaction(), () -> {
             Optional<AttachmentResponse> replay = findExistingByStorageKey(ownerId, claims.storageKey());
             if (replay.isPresent()) {
+                deletePendingPresign(uploadId);
                 return replay.get();
             }
-            User owner = requireActiveOwnerWithinQuotaForUpdate(ownerId);
+            User owner = requireActiveOwnerWithinQuotaForUpdate(ownerId, uploadId);
             MessageAttachment attachment = MessageAttachment.upload(
                     owner,
                     claims.storageKey(),
@@ -393,22 +418,77 @@ public class AttachmentService {
             if (candidate.getDeletedAt() != null) {
                 throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
             }
-            if (attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId) >= maxUnboundPerUser) {
+            if (unboundUsage(ownerId, null) >= maxUnboundPerUser) {
                 throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                         "Too many pending uploads; send or delete existing attachments first");
             }
         });
     }
 
+    /**
+     * Reserves one pending presigned upload under the owner row lock: the
+     * unbound quota is unbound attachment rows PLUS active pending presigns,
+     * and the reservation row is inserted before the presigned URL is used.
+     */
+    private void reservePendingPresign(UUID ownerId, String scope, UUID uploadId,
+                                        String storageKey, java.time.Instant expiresAt) {
+        if (pendingPresignStore == null) {
+            return;
+        }
+        bindTransaction().executeWithoutResult(status -> {
+            User owner = userRepository.findByIdForUpdate(ownerId)
+                    .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+            if (owner.getDeletedAt() != null) {
+                throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+            }
+            if (unboundUsage(ownerId, null) >= maxUnboundPerUser) {
+                throw ApiException.of(ApiErrorCode.RATE_LIMITED,
+                        "Too many pending uploads; send or delete existing attachments first");
+            }
+            pendingPresignStore.insert(uploadId, ownerId, scope, storageKey, expiresAt);
+        });
+    }
+
+    /** Drops the reservation of a finalized or replayed upload. */
+    private void deletePendingPresign(UUID uploadId) {
+        if (pendingPresignStore == null || uploadId == null) {
+            return;
+        }
+        bindTransaction().executeWithoutResult(status -> pendingPresignStore.deleteByUploadId(uploadId));
+    }
+
+    /** Unbound attachment rows plus active pending presigns (excluding one upload when finalizing). */
+    private long unboundUsage(UUID ownerId, UUID excludedUploadId) {
+        long attachments = attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId);
+        long pending = pendingPresignStore == null ? 0L
+                : excludedUploadId == null
+                        ? pendingPresignStore.countActive(ownerId, PresignTokenService.SCOPE_ATTACHMENT,
+                                java.time.Instant.now())
+                        : pendingPresignStore.countActiveExcluding(ownerId,
+                                PresignTokenService.SCOPE_ATTACHMENT, excludedUploadId,
+                                java.time.Instant.now());
+        return attachments + pending;
+    }
+
     private User requireActiveOwnerWithinQuotaForUpdate(UUID ownerId) {
+        return requireActiveOwnerWithinQuotaForUpdate(ownerId, null);
+    }
+
+    private User requireActiveOwnerWithinQuotaForUpdate(UUID ownerId, UUID finalizingUploadId) {
         User owner = userRepository.findByIdForUpdate(ownerId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (owner.getDeletedAt() != null) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
-        if (attachmentRepository.countByOwner_IdAndMessageIsNull(ownerId) >= maxUnboundPerUser) {
+        // The finalizing upload's own reservation is excluded from the count
+        // (it is about to become an attachment row) and deleted in this same
+        // transaction, inside StorageTransactionCleanup.bind.
+        if (unboundUsage(ownerId, finalizingUploadId) >= maxUnboundPerUser) {
             throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                     "Too many pending uploads; send or delete existing attachments first");
+        }
+        if (pendingPresignStore != null && finalizingUploadId != null) {
+            pendingPresignStore.deleteByUploadId(finalizingUploadId);
         }
         return owner;
     }

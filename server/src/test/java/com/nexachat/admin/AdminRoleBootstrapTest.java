@@ -4,9 +4,12 @@ import com.nexachat.auth.AccessTokenValidityCache;
 import com.nexachat.config.SecurityProperties;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
+import org.junit.jupiter.api.AfterEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.test.util.ReflectionTestUtils;
+import org.springframework.transaction.support.TransactionSynchronization;
+import org.springframework.transaction.support.TransactionSynchronizationManager;
 
 import java.util.List;
 import java.util.UUID;
@@ -20,7 +23,10 @@ import static org.mockito.Mockito.verify;
 /**
  * Login-time admin promotion: the JWT filter reads roles through
  * {@link AccessTokenValidityCache}, so a promotion must drop the stale entry
- * at once or the fresh ADMIN stays locked out until the entry expires.
+ * after the promoting transaction commits (B-L3) — never before. Runtime
+ * promotion is limited to verified emails; configured phones are only covered
+ * by the startup sweep, because a phone is never OTP-verified and an unverified
+ * self-registration must not be able to claim ROLE_ADMIN (B-H2).
  */
 class AdminRoleBootstrapTest {
 
@@ -29,23 +35,34 @@ class AdminRoleBootstrapTest {
     private final UserRepository userRepository = mock(UserRepository.class);
     private final AccessTokenValidityCache validityCache = mock(AccessTokenValidityCache.class);
 
+    @AfterEach
+    void clearSynchronization() {
+        if (TransactionSynchronizationManager.isSynchronizationActive()) {
+            TransactionSynchronizationManager.clearSynchronization();
+        }
+    }
+
     @Test
-    void promotingAConfiguredPhoneEvictsTheCachedValidity() {
+    void aConfiguredPhoneAloneNeverPromotesAtSessionIssue() {
+        // B-H2: phone numbers carry no OTP proof, so promoteIfConfigured must
+        // not match them anymore (the startup sweep still covers operators).
         User user = user(ADMIN_PHONE);
 
         bootstrap(ADMIN_PHONE).promoteIfConfigured(user);
 
-        assertThat(user.getRole()).isEqualTo(User.Role.ADMIN);
-        verify(userRepository).save(user);
-        verify(validityCache).evict(user.getId());
+        assertThat(user.getRole()).isEqualTo(User.Role.USER);
+        verify(userRepository, never()).save(any());
+        verify(validityCache, never()).evict(any());
     }
 
     @Test
-    void unconfiguredAndAlreadyAdminPhonesLeaveTheCacheAlone() {
+    void unconfiguredAndAlreadyAdminAccountsLeaveTheCacheAlone() {
         User other = user("+84977000001");
-        User admin = user(ADMIN_PHONE);
+        User admin = User.createEmailAccount("Owner", "owner@example.com", "x".repeat(60),
+                java.time.Instant.parse("2026-11-17T00:00:00Z"));
+        ReflectionTestUtils.setField(admin, "id", UUID.randomUUID());
         admin.changeRole(User.Role.ADMIN);
-        AdminRoleBootstrap bootstrap = bootstrap(ADMIN_PHONE);
+        AdminRoleBootstrap bootstrap = bootstrapWithEmails("owner@example.com");
 
         bootstrap.promoteIfConfigured(other);
         bootstrap.promoteIfConfigured(admin);
@@ -62,6 +79,7 @@ class AdminRoleBootstrapTest {
         bootstrapWithEmails("Owner@Example.com").promoteIfConfigured(user);
 
         assertThat(user.getRole()).isEqualTo(User.Role.ADMIN);
+        verify(userRepository).save(user);
         verify(validityCache).evict(user.getId());
     }
 
@@ -74,6 +92,30 @@ class AdminRoleBootstrapTest {
 
         assertThat(user.getRole()).isNotEqualTo(User.Role.ADMIN);
         verify(validityCache, never()).evict(any());
+    }
+
+    @Test
+    void promotionInsideATransactionEvictsTheCachedValidityOnlyAfterCommit() {
+        // B-L3: evicting before commit would clear a cached validity entry for a
+        // promotion that might still roll back.
+        User user = User.createEmailAccount("Owner", "owner@example.com", "x".repeat(60),
+                java.time.Instant.parse("2026-11-17T00:00:00Z"));
+        ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
+        TransactionSynchronizationManager.initSynchronization();
+
+        bootstrapWithEmails("owner@example.com").promoteIfConfigured(user);
+
+        assertThat(user.getRole()).isEqualTo(User.Role.ADMIN);
+        verify(userRepository).save(user);
+        // Not yet: the transaction has not committed.
+        verify(validityCache, never()).evict(any());
+
+        for (TransactionSynchronization synchronization
+                : TransactionSynchronizationManager.getSynchronizations()) {
+            synchronization.afterCommit();
+        }
+
+        verify(validityCache).evict(user.getId());
     }
 
     private AdminRoleBootstrap bootstrapWithEmails(String... emails) {

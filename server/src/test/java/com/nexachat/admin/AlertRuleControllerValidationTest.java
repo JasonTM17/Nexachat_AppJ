@@ -174,6 +174,20 @@ class AlertRuleControllerValidationTest {
     }
 
     @Test
+    void deleteRejectsAMalformedContentTypeWith415Not500() throws Exception {
+        // B-L1: a syntactically invalid Content-Type used to blow up during
+        // @RequestBody argument resolution with a 500; it must be a 415.
+        signInAsAdmin();
+
+        mockMvc.perform(delete(RULE_PATH, ruleId)
+                        .contentType("not-a-media-type")
+                        .content("{\"reason\":\"x\"}"))
+                .andExpect(status().isUnsupportedMediaType());
+
+        verifyNoInteractions(service);
+    }
+
+    @Test
     void deleteRejectsAJsonScalarBodyWith400() throws Exception {
         signInAsAdmin();
 

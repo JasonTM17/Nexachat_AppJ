@@ -157,7 +157,9 @@ public class AuthService {
             }
             eventPublisher.publishEvent(new UserAccountCreatedEvent(user.getId()));
             log.info("Registered new account");
-            return issueSession(user, deviceLabel);
+            // An unverified phone registration must never claim ROLE_ADMIN from
+            // the configured admin phone list (B-H2): no promotion here.
+            return issueSession(user, deviceLabel, false);
         });
     }
 
@@ -438,10 +440,17 @@ public class AuthService {
     }
 
     private AuthResponse issueSession(User user, String deviceLabel) {
-        // Configured admin phones promote here (idempotent, inside the caller's
-        // transaction) so admin-web works without a restart after the phone is
-        // added to the allow-list.
-        adminRoleBootstrap.promoteIfConfigured(user);
+        return issueSession(user, deviceLabel, true);
+    }
+
+    private AuthResponse issueSession(User user, String deviceLabel, boolean promoteAdmin) {
+        // Configured admin identities promote here (idempotent, inside the caller's
+        // transaction) so admin-web works without a restart. Unverified phone
+        // registration passes promoteAdmin=false: a phone number carries no OTP
+        // proof, so it must never grant ROLE_ADMIN (B-H2).
+        if (promoteAdmin) {
+            adminRoleBootstrap.promoteIfConfigured(user);
+        }
         String refreshToken = tokenService.issue(user, deviceLabel);
         return responseFactory.create(user, refreshToken);
     }

@@ -5,14 +5,19 @@ import com.nexachat.common.error.ApiException;
 import com.sun.net.httpserver.HttpServer;
 import org.junit.jupiter.api.Test;
 
+import java.io.OutputStream;
 import java.net.InetAddress;
 import java.net.InetSocketAddress;
+import java.net.ServerSocket;
+import java.net.Socket;
 import java.net.URI;
 import java.nio.charset.StandardCharsets;
+import java.time.Duration;
 import java.util.concurrent.atomic.AtomicInteger;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.junit.jupiter.api.Assertions.assertTimeoutPreemptively;
 
 class LinkPreviewServiceTest {
 
@@ -162,6 +167,83 @@ class LinkPreviewServiceTest {
             assertThat(preview.url()).isEqualTo(url);
         } finally {
             server.stop(0);
+        }
+    }
+
+    @Test
+    void moreThanMaxHeaderLinesFailClosedInsteadOfTruncatingIntoTheBody() throws Exception {
+        // B-H4: 200 header lines and no blank terminator inside the first 128 —
+        // the trailing "headers" (here a <title>) must NOT be parsed as body.
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        try (ServerSocket server = new ServerSocket(0, 1, loopback)) {
+            Thread acceptor = new Thread(() -> {
+                try (Socket socket = server.accept();
+                     OutputStream out = socket.getOutputStream()) {
+                    StringBuilder response = new StringBuilder("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n");
+                    for (int i = 0; i < 200; i++) {
+                        response.append("X-Filler-").append(i).append(": v\r\n");
+                    }
+                    response.append("\r\n<html><head><title>INJECTED</title></head></html>");
+                    out.write(response.toString().getBytes(StandardCharsets.ISO_8859_1));
+                    out.flush();
+                    Thread.sleep(2_000);
+                } catch (Exception ignored) {
+                    // The client aborts once the header budget trips.
+                }
+            });
+            acceptor.setDaemon(true);
+            acceptor.start();
+
+            int port = server.getLocalPort();
+            LinkPreviewService service = new LinkPreviewService(host -> new InetAddress[] { loopback }, true);
+            LinkPreviewModels.PreviewResponse preview = assertTimeoutPreemptively(
+                    Duration.ofSeconds(20),
+                    () -> service.preview("http://unresolvable.invalid:" + port + "/article"));
+
+            // Fallback shape: title is the host, never the injected header bytes.
+            assertThat(preview.title()).isEqualTo("unresolvable.invalid");
+            assertThat(preview.title()).doesNotContain("INJECTED");
+        }
+    }
+
+    @Test
+    void slowlorisTrickleChunkAbortsWithinTheTotalDeadline() throws Exception {
+        // B-H4: a chunked body that trickles one byte every 150 ms must be cut
+        // off by the end-to-end wall-clock deadline, not by the per-read timeout.
+        InetAddress loopback = InetAddress.getByName("127.0.0.1");
+        try (ServerSocket server = new ServerSocket(0, 1, loopback)) {
+            Thread acceptor = new Thread(() -> {
+                try (Socket socket = server.accept();
+                     OutputStream out = socket.getOutputStream()) {
+                    out.write(("HTTP/1.1 200 OK\r\nContent-Type: text/html\r\n"
+                            + "Transfer-Encoding: chunked\r\n\r\n5\r\n").getBytes(StandardCharsets.ISO_8859_1));
+                    out.flush();
+                    // Trickle: each byte arrives well inside READ_TIMEOUT_MS, so
+                    // only the TOTAL_FETCH_TIMEOUT_MS deadline can abort this.
+                    for (int i = 0; i < 100_000; i++) {
+                        out.write('a');
+                        out.flush();
+                        Thread.sleep(150);
+                    }
+                } catch (Exception ignored) {
+                    // Client aborted at the deadline.
+                }
+            });
+            acceptor.setDaemon(true);
+            acceptor.start();
+
+            int port = server.getLocalPort();
+            LinkPreviewService service = new LinkPreviewService(host -> new InetAddress[] { loopback }, true);
+            long start = System.nanoTime();
+            LinkPreviewModels.PreviewResponse preview = assertTimeoutPreemptively(
+                    Duration.ofSeconds(30),
+                    () -> service.preview("http://unresolvable.invalid:" + port + "/slow"));
+            long elapsedMs = (System.nanoTime() - start) / 1_000_000L;
+
+            assertThat(preview.title()).isEqualTo("unresolvable.invalid");
+            assertThat(elapsedMs)
+                    .as("fetch aborted by the total deadline, not by the trickle")
+                    .isLessThan(LinkPreviewService.TOTAL_FETCH_TIMEOUT_MS + 10_000L);
         }
     }
 }

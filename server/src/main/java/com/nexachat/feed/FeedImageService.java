@@ -2,6 +2,7 @@ package com.nexachat.feed;
 
 import com.nexachat.attachment.ByteRanges;
 import com.nexachat.attachment.MultipartTempDirectory;
+import com.nexachat.attachment.PendingPresignStore;
 import com.nexachat.attachment.PresignTokenService;
 import com.nexachat.attachment.StorageContentPolicy;
 import com.nexachat.attachment.StorageService;
@@ -90,6 +91,7 @@ public class FeedImageService {
     private final Clock clock;
     private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
     private final PresignTokenService presignTokenService;
+    private final PendingPresignStore pendingPresignStore;
 
     public FeedImageService(FeedStore store,
                             FeedRateLimits rateLimits,
@@ -99,7 +101,7 @@ public class FeedImageService {
                             Clock clock,
                             ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this(store, rateLimits, storageService, uploadAdmission, multipartTempDirectory, clock,
-                transactionManagerProvider, (PresignTokenService) null);
+                transactionManagerProvider, (PresignTokenService) null, (PendingPresignStore) null);
     }
 
     @Autowired
@@ -110,10 +112,12 @@ public class FeedImageService {
                             MultipartTempDirectory multipartTempDirectory,
                             Clock clock,
                             ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
-                            ObjectProvider<PresignTokenService> presignTokenServiceProvider) {
+                            ObjectProvider<PresignTokenService> presignTokenServiceProvider,
+                            ObjectProvider<PendingPresignStore> pendingPresignStoreProvider) {
         this(store, rateLimits, storageService, uploadAdmission, multipartTempDirectory, clock,
                 transactionManagerProvider,
-                presignTokenServiceProvider == null ? null : presignTokenServiceProvider.getIfAvailable());
+                presignTokenServiceProvider == null ? null : presignTokenServiceProvider.getIfAvailable(),
+                pendingPresignStoreProvider == null ? null : pendingPresignStoreProvider.getIfAvailable());
     }
 
     FeedImageService(FeedStore store,
@@ -124,6 +128,19 @@ public class FeedImageService {
                      Clock clock,
                      ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
                      PresignTokenService presignTokenService) {
+        this(store, rateLimits, storageService, uploadAdmission, multipartTempDirectory, clock,
+                transactionManagerProvider, presignTokenService, null);
+    }
+
+    FeedImageService(FeedStore store,
+                     FeedRateLimits rateLimits,
+                     StorageService storageService,
+                     UploadAdmission uploadAdmission,
+                     MultipartTempDirectory multipartTempDirectory,
+                     Clock clock,
+                     ObjectProvider<PlatformTransactionManager> transactionManagerProvider,
+                     PresignTokenService presignTokenService,
+                     PendingPresignStore pendingPresignStore) {
         this.store = store;
         this.rateLimits = rateLimits;
         this.storageService = storageService;
@@ -132,6 +149,7 @@ public class FeedImageService {
         this.clock = clock;
         this.transactionManagerProvider = transactionManagerProvider;
         this.presignTokenService = presignTokenService;
+        this.pendingPresignStore = pendingPresignStore;
     }
 
     private TransactionTemplate bindTransaction() {
@@ -289,6 +307,10 @@ public class FeedImageService {
         StorageService.PresignedPutUrl putUrl = storageService.createPresignedPutUrl(
                 STORAGE_SUBDIR, normalizedMime, request.sizeBytes(), Duration.ofMinutes(5));
         UUID uploadId = UUID.randomUUID();
+        // Reserve a pending row under the per-owner quota lock BEFORE the URL is
+        // used: an unfinalized presigned media upload counts against the unbound
+        // feed quota immediately and its S3 object is tracked for orphan cleanup.
+        reservePendingPresign(ownerId, uploadId, putUrl);
         PresignTokenService.UploadClaims claims = new PresignTokenService.UploadClaims(
                 uploadId,
                 ownerId,
@@ -333,6 +355,7 @@ public class FeedImageService {
             if (!ownerId.equals(row.ownerId())) {
                 throw ApiException.of(ApiErrorCode.FORBIDDEN, "Feed media is owned by another user");
             }
+            deletePendingPresign(uploadId);
             return toFinalizeResponse(row);
         }
         long maxBytes = video ? MAX_VIDEO_BYTES : StorageService.MAX_FILE_SIZE_BYTES;
@@ -353,12 +376,22 @@ public class FeedImageService {
                 if (!ownerId.equals(row.ownerId())) {
                     throw ApiException.of(ApiErrorCode.FORBIDDEN, "Feed media is owned by another user");
                 }
+                deletePendingPresign(uploadId);
                 return toFinalizeResponse(row);
             }
             store.lockUnboundImageQuota(ownerId);
-            if (store.countUnboundImages(ownerId) >= MAX_UNBOUND_IMAGES) {
+            // The finalizing upload's own reservation is excluded from the count
+            // (it is about to become a public_images row) and deleted in this
+            // same transaction, inside StorageTransactionCleanup.bind.
+            long pending = pendingPresignStore == null ? 0L
+                    : pendingPresignStore.countActiveExcluding(ownerId, PresignTokenService.SCOPE_FEED,
+                            uploadId, clock.instant());
+            if (store.countUnboundImages(ownerId) + pending >= MAX_UNBOUND_IMAGES) {
                 throw ApiException.of(ApiErrorCode.RATE_LIMITED,
                         "Too many unattached feed images; bind or let them expire first");
+            }
+            if (pendingPresignStore != null) {
+                pendingPresignStore.deleteByUploadId(uploadId);
             }
             UUID mediaId = UUID.randomUUID();
             store.insertImage(mediaId, ownerId, claims.storageKey(), verified.sniffedMimeType(),
@@ -371,6 +404,45 @@ public class FeedImageService {
                             mediaId, FeedService.IMAGE_PATH + mediaId, width, height,
                             verified.sniffedMimeType());
         });
+    }
+
+    /**
+     * Reserves one pending presigned upload under the per-owner quota lock:
+     * the unbound feed quota is unbound {@code public_images} rows PLUS active
+     * pending presigns, and the reservation row is inserted before the URL is used.
+     */
+    private void reservePendingPresign(UUID ownerId, UUID uploadId, StorageService.PresignedPutUrl putUrl) {
+        if (pendingPresignStore == null) {
+            return;
+        }
+        bindTransaction().executeWithoutResult(status -> {
+            store.lockUnboundImageQuota(ownerId);
+            long pending = pendingPresignStore.countActive(ownerId, PresignTokenService.SCOPE_FEED,
+                    clock.instant());
+            if (store.countUnboundImages(ownerId) + pending >= MAX_UNBOUND_IMAGES) {
+                throw ApiException.of(ApiErrorCode.RATE_LIMITED,
+                        "Too many unattached feed images; bind or let them expire first");
+            }
+            pendingPresignStore.insert(uploadId, ownerId, PresignTokenService.SCOPE_FEED,
+                    putUrl.storageKey(), putUrl.expiresAt());
+        });
+    }
+
+    /** Drops the reservation of a finalized or replayed upload. */
+    private void deletePendingPresign(UUID uploadId) {
+        if (pendingPresignStore == null || uploadId == null) {
+            return;
+        }
+        bindTransaction().executeWithoutResult(status -> pendingPresignStore.deleteByUploadId(uploadId));
+    }
+
+    /**
+     * Whether the storage key is a known feed asset row. The raw
+     * {@code /api/v1/files/**} path fails closed on {@code feed/} keys unless
+     * this returns true (and the feed access rule passed).
+     */
+    public boolean hasFeedImageRow(String storageKey) {
+        return store.findImageByStorageKey(storageKey).isPresent();
     }
 
     private static PresignUploadDto.FeedMediaFinalizeResponse toFinalizeResponse(FeedStore.ImageRow row) {
