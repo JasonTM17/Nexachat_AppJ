@@ -177,20 +177,28 @@ function createDesktopGoogleOAuthManager({
           let totalBytes = 0;
           let tooLarge = false;
           req.on('data', (chunk) => {
+            if (tooLarge) return;
             totalBytes += chunk.length;
             if (totalBytes > MAX_COMPLETE_BODY_BYTES) {
               tooLarge = true;
-              req.destroy();
+              // Pause instead of destroying: the 413 must stay readable by the
+              // caller. The socket is torn down only after the response has
+              // been fully flushed (res.end callback), never before.
+              req.pause();
+              res.writeHead(413, {
+                'Content-Type': 'application/json',
+                'Connection': 'close',
+              });
+              res.end(JSON.stringify({ ok: false }), () => {
+                req.destroy();
+              });
               return;
             }
             chunks.push(chunk);
           });
           req.on('end', () => {
             if (tooLarge) {
-              if (!res.headersSent) {
-                res.writeHead(413, { 'Content-Type': 'application/json' });
-                res.end(JSON.stringify({ ok: false }));
-              }
+              // The 413 was already written and flushed from the data handler.
               return;
             }
             let payload;
@@ -212,6 +220,7 @@ function createDesktopGoogleOAuthManager({
             res.writeHead(200, {
               'Content-Type': 'application/json',
               'Cache-Control': 'no-store',
+              'Connection': 'close',
             });
             res.end(JSON.stringify({ ok: true }), () => {
               try {
@@ -244,11 +253,24 @@ function createDesktopGoogleOAuthManager({
           activeSession = null;
         }
         try {
+          // Stop accepting new connections; existing ones are closed by the
+          // unref()ed cleanup timer below instead of synchronously here, so a
+          // client can still finish reading the 200 OK we just wrote.
           server.close();
-          server.closeAllConnections?.();
         } catch {
           // Ignore server close errors cleanly.
         }
+        // Bound the teardown of idle keep-alive sockets: Connection: close makes
+        // well-behaved clients disconnect immediately, and this timer only
+        // reaps whatever lingers. unref() keeps it from holding the event loop.
+        const cleanup = setTimeout(() => {
+          try {
+            server.closeAllConnections?.();
+          } catch {
+            // Ignore close errors cleanly.
+          }
+        }, 500);
+        if (typeof cleanup.unref === 'function') cleanup.unref();
         if (err) reject(err);
         else resolve(token);
       };

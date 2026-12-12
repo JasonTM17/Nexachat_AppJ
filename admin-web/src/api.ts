@@ -34,6 +34,11 @@ const IDEMPOTENCY_KEY = 'admin.idempotencyKey';
 const REQUEST_TIMEOUT_MS = 15_000;
 const HEALTH_TIMEOUT_MS = 10_000;
 
+// Set when a mid-session refresh fails; LoginPage shows a notice from it once
+// and removes it, and a fresh login or deliberate sign-out clears it too.
+export const SESSION_EXPIRED_EVENT = 'admin:session-expired';
+export const SESSION_EXPIRED_KEY = 'admin.sessionExpired';
+
 let sessionGeneration = 0;
 
 function writeTokens(access: string, refresh: string) {
@@ -54,6 +59,8 @@ export const tokenStore = {
   set(access: string, refresh: string) {
     sessionGeneration += 1;
     sessionStorage.removeItem(IDEMPOTENCY_KEY);
+    // A fresh login invalidates any stale "session expired" notice.
+    sessionStorage.removeItem(SESSION_EXPIRED_KEY);
     writeTokens(access, refresh);
   },
   clear() {
@@ -126,9 +133,6 @@ let refreshing: { generation: number; result: Promise<RefreshOutcome> } | null =
 // A failed refresh means the session is gone, not merely one bad request:
 // clear the tokens and notify the app shell (auth.tsx drops to /login;
 // LoginPage reads the flag and shows a notice).
-export const SESSION_EXPIRED_EVENT = 'admin:session-expired';
-const SESSION_EXPIRED_KEY = 'admin.sessionExpired';
-
 function expireSession(generation: number) {
   if (generation !== sessionGeneration) return;
   tokenStore.clear();
@@ -264,11 +268,18 @@ export async function api<T>(
       if (callerAborted()) throw new ApiException(0, 'ABORTED', 'The request was cancelled');
       requireCurrentSession(generation);
       attempt = await executeFetchWithBody(async (retryRes) => {
-        if (generation !== null) requireCurrentSession(generation);
-        if (retryRes.status === 401) {
-          expireSession(generation);
+        try {
+          // Read (and parse) the retry response first: the 401 error body
+          // must be consumed while generation is still current. Expiring
+          // first would bump the generation and turn the parsed error into
+          // ABORTED, losing the server envelope and the logout rollback.
+          return await readAttempt(retryRes);
+        } catch (err) {
+          if (retryRes.status === 401 && generation !== null) {
+            expireSession(generation);
+          }
+          throw err;
         }
-        return readAttempt(retryRes);
       }, false);
       requireCurrentSession(generation);
     } else if (refreshed === 'transient') {

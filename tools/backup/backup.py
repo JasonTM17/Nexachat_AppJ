@@ -15,7 +15,7 @@ import threading
 import uuid
 from pathlib import Path
 from typing import BinaryIO
-from urllib.parse import urlparse
+from urllib.parse import parse_qs, urlparse
 
 from manifest import (
     COMPLETE_MARKER,
@@ -65,13 +65,22 @@ def parse_db_config() -> dict[str, str]:
     )
     if not user or not password:
         raise SystemExit("Database user/password must come from environment or *_FILE vars.")
-    return {
+    db = {
         "host": host,
         "port": port,
         "database": database,
         "user": user,
         "password": password,
     }
+    # Providers such as Supabase require TLS parameters in the connection URL
+    # (?sslmode=require&sslrootcert=...); keep them instead of silently
+    # dropping the query string.
+    query = parse_qs(parsed.query)
+    for param in ("sslmode", "sslrootcert"):
+        values = query.get(param)
+        if values and values[-1]:
+            db[param] = values[-1]
+    return db
 
 
 def storage_kind() -> str:
@@ -147,20 +156,32 @@ def docker_db_host(db: dict[str, str]) -> str:
     return db["host"]
 
 
-def docker_pg_env(password: str) -> dict[str, str]:
+def docker_pg_env(db: dict[str, str]) -> dict[str, str]:
     env = os.environ.copy()
-    env["PGPASSWORD"] = password
+    env["PGPASSWORD"] = db["password"]
+    # Forward TLS connection parameters (Supabase/Neon style) so the dockerized
+    # pg tools negotiate the same TLS mode the URL asked for.
+    if db.get("sslmode"):
+        env["PGSSLMODE"] = db["sslmode"]
+    if db.get("sslrootcert"):
+        env["PGSSLROOTCERT"] = db["sslrootcert"]
     return env
 
 
 def build_docker_pg_tool_command(image: str, tool: str, db: dict[str, str], host: str) -> list[str]:
     """Build docker argv for pg client tools; password is supplied via subprocess env only."""
-    return [
+    cmd = [
         "docker",
         "run",
         "--rm",
         "-e",
         "PGPASSWORD",
+    ]
+    if db.get("sslmode"):
+        cmd += ["-e", "PGSSLMODE"]
+    if db.get("sslrootcert"):
+        cmd += ["-e", "PGSSLROOTCERT"]
+    cmd += [
         image,
         tool,
         "-h",
@@ -172,6 +193,7 @@ def build_docker_pg_tool_command(image: str, tool: str, db: dict[str, str], host
         "-d",
         db["database"],
     ]
+    return cmd
 
 
 def build_pg_dump_command(db: dict[str, str], image: str | None = None) -> list[str]:
@@ -274,7 +296,7 @@ class StderrCollector:
 def run_pg_dump(db: dict[str, str], dest: Path) -> dict[str, int]:
     image = os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18")
     host = docker_db_host(db)
-    env = docker_pg_env(db["password"])
+    env = docker_pg_env(db)
     client_major = pg_dump_client_major(image, env)
     server_major = pg_server_major(db, image, env, host)
     if client_major < server_major:
@@ -347,7 +369,7 @@ COPY (
             check=False,
         )
     else:
-        env = docker_pg_env(db["password"])
+        env = docker_pg_env(db)
         proc = subprocess.run(
             build_docker_pg_tool_command(
                 os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18"),
@@ -382,7 +404,7 @@ WHERE datname = current_database()
             check=False,
         )
     else:
-        env = docker_pg_env(db["password"])
+        env = docker_pg_env(db)
         proc = subprocess.run(
             build_docker_pg_tool_command(
                 os.environ.get("BACKUP_PGDOCKER_IMAGE", "postgres:18"),
@@ -416,10 +438,15 @@ def copy_local_object(storage_root: Path, storage_key: str, dest: Path) -> int:
     return len(data)
 
 
+def _env_flag_enabled(value: str | None) -> bool:
+    return bool(value and value.strip().lower() in {"1", "true", "yes", "on"})
+
+
 def copy_s3_object(storage_key: str, dest: Path) -> int:
     try:
         import boto3  # type: ignore[import-not-found]
         from botocore.config import Config  # type: ignore[import-not-found]
+        from botocore.exceptions import ClientError  # type: ignore[import-not-found]
     except ImportError as exc:
         raise SystemExit("S3 backup requires boto3 installed in the operator environment.") from exc
     if not is_canonical_storage_key(storage_key):
@@ -430,15 +457,39 @@ def copy_s3_object(storage_key: str, dest: Path) -> int:
     secret = os.environ.get("NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY")
     if not all([endpoint, bucket, access, secret]):
         raise SystemExit("S3 env vars missing for backup.")
+    # Region is required for AWS SigV4 buckets outside the default partition;
+    # "auto" lets S3-compatible providers (Cloudflare R2, MinIO) pick theirs.
+    region = (
+        os.environ.get("NEXACHAT_STORAGE_S3_REGION")
+        or os.environ.get("AWS_REGION")
+        or "auto"
+    )
+    config_kwargs: dict[str, object] = {"signature_version": "s3v4"}
+    if _env_flag_enabled(os.environ.get("NEXACHAT_STORAGE_S3_PATH_STYLE_ACCESS")):
+        # Path-style addressing is mandatory for MinIO and several S3 clones
+        # that do not support virtual-hosted bucket names.
+        config_kwargs["s3"] = {"addressing_style": "path"}
     client = boto3.client(
         "s3",
         endpoint_url=endpoint,
         aws_access_key_id=access,
         aws_secret_access_key=secret,
-        config=Config(signature_version="s3v4"),
+        region_name=region,
+        config=Config(**config_kwargs),  # type: ignore[arg-type]
     )
     dest.parent.mkdir(parents=True, exist_ok=True)
-    response = client.get_object(Bucket=bucket, Key=storage_key)
+    try:
+        response = client.get_object(Bucket=bucket, Key=storage_key)
+    except ClientError as exc:
+        response_meta = getattr(exc, "response", None) or {}
+        error = response_meta.get("Error") or {}
+        code = str(error.get("Code") or "")
+        status = (response_meta.get("ResponseMetadata") or {}).get("HTTPStatusCode")
+        if code in {"NoSuchKey", "404"} or status == 404:
+            raise FileNotFoundError(storage_key) from exc
+        raise SystemExit(
+            f"S3 get_object failed for {storage_key!r}: {code or 'ClientError'} (HTTP {status})"
+        ) from exc
     body = response["Body"].read()
     dest.write_bytes(body)
     return len(body)

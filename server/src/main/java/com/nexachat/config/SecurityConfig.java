@@ -176,7 +176,9 @@ public class SecurityConfig {
         config.setAllowedOrigins(allowedOrigins);
         config.setAllowedMethods(List.of("GET", "POST", "PATCH", "PUT", "DELETE", "OPTIONS"));
         config.setAllowedHeaders(List.of("*"));
-        config.setExposedHeaders(List.of("Authorization"));
+        // Retry-After rides the 429 responses the rate limiter emits; without
+        // exposing it here the admin console cannot read the backoff hint.
+        config.setExposedHeaders(List.of("Authorization", "Retry-After"));
         config.setAllowCredentials(false);
         config.setMaxAge(3600L);
         UrlBasedCorsConfigurationSource source = new UrlBasedCorsConfigurationSource();
@@ -198,7 +200,7 @@ public class SecurityConfig {
             adminConfig.setAllowedOrigins(adminOrigins);
             adminConfig.setAllowedMethods(List.of("GET", "POST", "PUT", "PATCH", "DELETE", "OPTIONS"));
             adminConfig.setAllowedHeaders(List.of("*"));
-            adminConfig.setExposedHeaders(List.of("Authorization"));
+            adminConfig.setExposedHeaders(List.of("Authorization", "Retry-After"));
             adminConfig.setAllowCredentials(false);
             adminConfig.setMaxAge(3600L);
             source.registerCorsConfiguration("/api/v1/admin/**", adminConfig);

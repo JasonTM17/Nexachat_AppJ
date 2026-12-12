@@ -11,6 +11,7 @@ import subprocess
 import sys
 import tempfile
 import threading
+import types
 import unittest
 from pathlib import Path
 from unittest import mock
@@ -596,6 +597,186 @@ def _snapshot(root: Path) -> dict[str, bytes]:
         for path in root.rglob("*")
         if path.is_file()
     }
+
+
+class BackupDbUrlSslTest(unittest.TestCase):
+    """I-H1: TLS query parameters in the DB URL must survive parsing."""
+
+    def test_parse_db_config_keeps_ssl_query_params(self) -> None:
+        env = {
+            "BACKUP_DB_URL": (
+                "jdbc:postgresql://db.example.supabase.co:5432/nexachat"
+                "?sslmode=require&sslrootcert=%2Fetc%2Fssl%2Fca.pem"
+            ),
+            "BACKUP_DB_USER": "u",
+            "BACKUP_DB_PASSWORD": "p",
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            db = backup.parse_db_config()
+        self.assertEqual(db["host"], "db.example.supabase.co")
+        self.assertEqual(db["database"], "nexachat")
+        self.assertEqual(db["sslmode"], "require")
+        self.assertEqual(db["sslrootcert"], "/etc/ssl/ca.pem")
+
+    def test_parse_db_config_without_query_has_no_ssl_keys(self) -> None:
+        env = {
+            "BACKUP_DB_URL": "postgresql://u:p@localhost:5432/nexachat",
+            "BACKUP_DB_USER": "u",
+            "BACKUP_DB_PASSWORD": "p",
+        }
+        with mock.patch.dict(os.environ, env, clear=True):
+            db = backup.parse_db_config()
+        self.assertNotIn("sslmode", db)
+        self.assertNotIn("sslrootcert", db)
+
+    def test_docker_pg_env_carries_sslmode_and_rootcert(self) -> None:
+        db = {"password": "pw", "sslmode": "verify-full", "sslrootcert": "/ca.pem"}
+        env = backup.docker_pg_env(db)
+        self.assertEqual(env["PGPASSWORD"], "pw")
+        self.assertEqual(env["PGSSLMODE"], "verify-full")
+        self.assertEqual(env["PGSSLROOTCERT"], "/ca.pem")
+
+    def test_docker_pg_env_omits_ssl_vars_when_absent(self) -> None:
+        env = backup.docker_pg_env({"password": "pw"})
+        self.assertEqual(env["PGPASSWORD"], "pw")
+        self.assertNotIn("PGSSLMODE", env)
+        self.assertNotIn("PGSSLROOTCERT", env)
+
+    def test_docker_pg_tool_command_forwards_sslmode_env_without_password_on_argv(self) -> None:
+        db = {
+            "host": "h",
+            "port": "5432",
+            "database": "d",
+            "user": "u",
+            "password": "never-on-argv-pw",
+            "sslmode": "require",
+            "sslrootcert": "/ca.pem",
+        }
+        cmd = backup.build_docker_pg_tool_command("postgres:18", "psql", db, "host.docker.internal")
+        flags = [cmd[i + 1] for i, tok in enumerate(cmd) if tok == "-e"]
+        self.assertIn("PGPASSWORD", flags)
+        self.assertIn("PGSSLMODE", flags)
+        self.assertIn("PGSSLROOTCERT", flags)
+        for token in cmd:
+            self.assertNotIn("never-on-argv-pw", token)
+
+
+class _FakeClientError(Exception):
+    def __init__(self, response: dict) -> None:
+        super().__init__(str(response))
+        self.response = response
+
+
+def _install_fake_boto(recorder: dict, get_object_side_effect=None) -> mock._patch:
+    """Install fake boto3/botocore modules so S3 paths are testable offline."""
+    boto3 = types.ModuleType("boto3")
+    botocore = types.ModuleType("botocore")
+    botocore_config = types.ModuleType("botocore.config")
+    botocore_exceptions = types.ModuleType("botocore.exceptions")
+
+    class Config:
+        def __init__(self, **kwargs) -> None:
+            recorder["config"] = kwargs
+
+    botocore_config.Config = Config  # type: ignore[attr-defined]
+    botocore_exceptions.ClientError = _FakeClientError  # type: ignore[attr-defined]
+
+    def client(service, **kwargs):
+        recorder["service"] = service
+        recorder["client_kwargs"] = kwargs
+        fake_client = mock.Mock()
+        if get_object_side_effect is not None:
+            fake_client.get_object.side_effect = get_object_side_effect
+        else:
+            fake_client.get_object.return_value = {"Body": io.BytesIO(b"object-bytes")}
+        return fake_client
+
+    boto3.client = client  # type: ignore[attr-defined]
+    botocore.config = botocore_config  # type: ignore[attr-defined]
+    botocore.exceptions = botocore_exceptions  # type: ignore[attr-defined]
+    return mock.patch.dict(
+        sys.modules,
+        {
+            "boto3": boto3,
+            "botocore": botocore,
+            "botocore.config": botocore_config,
+            "botocore.exceptions": botocore_exceptions,
+        },
+    )
+
+
+class BackupS3Test(unittest.TestCase):
+    """I-H1: S3 copy must honour region, path-style access, and ClientError mapping."""
+
+    def _s3_env(self, **extra: str) -> dict[str, str]:
+        env = {
+            "NEXACHAT_STORAGE_S3_ENDPOINT": "https://s3.example.test",
+            "NEXACHAT_STORAGE_S3_BUCKET": "bucket",
+            "NEXACHAT_STORAGE_S3_ACCESS_KEY_ID": "ak",
+            "NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY": "sk",
+        }
+        env.update(extra)
+        return env
+
+    def test_copy_s3_object_uses_region_and_path_style(self) -> None:
+        recorder: dict = {}
+        with _install_fake_boto(recorder):
+            with mock.patch.dict(
+                os.environ,
+                self._s3_env(
+                    NEXACHAT_STORAGE_S3_REGION="eu-central-1",
+                    NEXACHAT_STORAGE_S3_PATH_STYLE_ACCESS="true",
+                ),
+                clear=False,
+            ):
+                with tempfile.TemporaryDirectory() as tmp:
+                    dest = Path(tmp) / "obj"
+                    size = backup.copy_s3_object("attachments/22222222-2222-2222-2222-222222222222.txt", dest)
+                    self.assertEqual(size, len(b"object-bytes"))
+                    self.assertEqual(dest.read_bytes(), b"object-bytes")
+        self.assertEqual(recorder["client_kwargs"]["region_name"], "eu-central-1")
+        self.assertEqual(recorder["config"]["signature_version"], "s3v4")
+        self.assertEqual(recorder["config"]["s3"], {"addressing_style": "path"})
+
+    def test_copy_s3_object_defaults_to_auto_region_and_virtual_host_style(self) -> None:
+        recorder: dict = {}
+        with _install_fake_boto(recorder):
+            with mock.patch.dict(os.environ, self._s3_env(AWS_REGION="us-east-1"), clear=False):
+                with tempfile.TemporaryDirectory() as tmp:
+                    backup.copy_s3_object("attachments/22222222-2222-2222-2222-222222222222.txt", Path(tmp) / "obj")
+        self.assertEqual(recorder["client_kwargs"]["region_name"], "us-east-1")
+        self.assertNotIn("s3", recorder["config"])
+
+    def test_copy_s3_object_falls_back_to_auto_region(self) -> None:
+        recorder: dict = {}
+        with _install_fake_boto(recorder):
+            with mock.patch.dict(os.environ, self._s3_env(), clear=False):
+                with tempfile.TemporaryDirectory() as tmp:
+                    backup.copy_s3_object("attachments/22222222-2222-2222-2222-222222222222.txt", Path(tmp) / "obj")
+        self.assertEqual(recorder["client_kwargs"]["region_name"], "auto")
+
+    def test_copy_s3_object_maps_404_client_error_to_file_not_found(self) -> None:
+        recorder: dict = {}
+        not_found = _FakeClientError(
+            {"Error": {"Code": "NoSuchKey"}, "ResponseMetadata": {"HTTPStatusCode": 404}}
+        )
+        with _install_fake_boto(recorder, get_object_side_effect=not_found):
+            with mock.patch.dict(os.environ, self._s3_env(), clear=False):
+                with tempfile.TemporaryDirectory() as tmp:
+                    with self.assertRaises(FileNotFoundError):
+                        backup.copy_s3_object("attachments/missing.txt", Path(tmp) / "obj")
+
+    def test_copy_s3_object_maps_other_client_errors_to_system_exit(self) -> None:
+        recorder: dict = {}
+        denied = _FakeClientError(
+            {"Error": {"Code": "AccessDenied"}, "ResponseMetadata": {"HTTPStatusCode": 403}}
+        )
+        with _install_fake_boto(recorder, get_object_side_effect=denied):
+            with mock.patch.dict(os.environ, self._s3_env(), clear=False):
+                with tempfile.TemporaryDirectory() as tmp:
+                    with self.assertRaises(SystemExit) as ctx:
+                        backup.copy_s3_object("attachments/22222222-2222-2222-2222-222222222222.txt", Path(tmp) / "obj")
+        self.assertIn("AccessDenied", str(ctx.exception))
 
 
 if __name__ == "__main__":

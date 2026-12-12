@@ -65,6 +65,32 @@ test('parseUnreadCount bounds negative, NaN, and oversized values cleanly', () =
   assert.equal(parseUnreadCount(5000), 999);
 });
 
+test('permission request handler judges the requesting origin, not the current page URL (D-H1)', () => {
+  // The handler must receive the `details` argument and prefer
+  // details.requestingUrl / details.securityOrigin over webContents.getURL(),
+  // so an embedded frame cannot inherit permissions granted to the top page.
+  assert.match(MAIN_JS, /setPermissionRequestHandler\(\(webContents,\s*permission,\s*callback,\s*details\)\s*=>/);
+  assert.match(MAIN_JS, /details\?\.requestingUrl\s*\|\|\s*details\?\.securityOrigin\s*\|\|\s*webContents\.getURL\(\)/);
+  const handlerStart = MAIN_JS.indexOf('setPermissionRequestHandler');
+  const handlerEnd = MAIN_JS.indexOf('setPermissionCheckHandler', handlerStart);
+  const handlerBlock = MAIN_JS.slice(handlerStart, handlerEnd);
+  assert.doesNotMatch(handlerBlock, /isAllowedPermission\(permission,\s*webContents\.getURL\(\)/);
+});
+
+test('will-redirect blocks disallowed redirects on every frame but only opens the browser for the main frame (D-M1)', () => {
+  assert.match(MAIN_JS, /contents\.on\('will-redirect',\s*\(event,\s*targetUrl,\s*isMainFrame\)\s*=>/);
+  const start = MAIN_JS.indexOf("contents.on('will-redirect'");
+  const end = MAIN_JS.indexOf('contents.setWindowOpenHandler', start);
+  assert.ok(start >= 0 && end > start, 'will-redirect handler block must exist');
+  const block = MAIN_JS.slice(start, end);
+  // Disallowed targets are always prevented, regardless of frame.
+  assert.match(block, /if \(!isAllowedOrigin\(targetUrl, process\.env, securityOptions\(\)\)\) \{[\s\S]*?event\.preventDefault\(\);/);
+  // openExternal appears exactly once and only inside the isMainFrame guard.
+  const opens = block.match(/shell\.openExternal/g) || [];
+  assert.equal(opens.length, 1, 'subframe redirects must not open the external browser');
+  assert.match(block, /if \(isMainFrame\) \{\s*const safeExternal = sanitizeExternalUrl\(targetUrl\);[\s\S]*?shell\.openExternal/);
+});
+
 test('BrowserWindow and preload enforce Electron security hardening flags and package includes offline assets', () => {
   assert.match(MAIN_JS, /contextIsolation:\s*true/);
   assert.match(MAIN_JS, /nodeIntegration:\s*false/);

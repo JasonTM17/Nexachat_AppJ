@@ -21,7 +21,7 @@ jobs:
       contents: read
       issues: write
     steps:
-      - uses: actions/checkout@v4
+      - uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
       - name: Ping readiness
         id: readiness
         run: |
@@ -40,6 +40,9 @@ jobs:
             outcome=http_error
           fi
           diagnostic="outcome=$outcome curl_exit=$rc http=$code dns_s=${dns:-unknown} connect_s=${connect:-unknown} tls_s=${tls:-unknown} ttfb_s=${ttfb:-unknown} total_s=${total:-unknown}"
+          # GITHUB_OUTPUT is line-oriented: fold CR/LF into spaces so a
+          # multiline value can never inject extra output keys.
+          diagnostic="$(printf '%s' "$diagnostic" | tr '\r\n' '  ')"
           printf '%s\n' "$diagnostic"
           printf 'diagnostic=%s\n' "$diagnostic" >> "$GITHUB_OUTPUT"
           test "$outcome" = healthy
@@ -55,6 +58,8 @@ jobs:
           # exits 0 when healthy or when the Supabase secrets are absent.
           status=0
           diagnostic=$(python3 tools/checks/check-keep-warm-cron.py) || status=$?
+          # Single-line only: GITHUB_OUTPUT treats every line as a new key.
+          diagnostic="$(printf '%s' "$diagnostic" | tr '\r\n' '  ')"
           printf '%s\n' "$diagnostic"
           printf 'diagnostic=%s\n' "$diagnostic" >> "$GITHUB_OUTPUT"
           test "$status" -eq 0

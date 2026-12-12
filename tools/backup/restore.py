@@ -30,6 +30,30 @@ LOGGER = logging.getLogger(__name__)
 ALLOWED_DB_PREFIX = "nexachat_restore_"
 
 
+def _resolve_contained(base_dir: Path, rel_path: str, label: str) -> Path:
+    """Resolve a manifest-supplied relative path and keep it inside base_dir.
+
+    Rejects absolute paths, backslashes, NUL bytes, and anything that resolves
+    outside the backup directory, so a hostile manifest cannot make the
+    restore read or write outside the bundle.
+    """
+    base = base_dir.resolve()
+    raw = str(rel_path)
+    if (
+        not raw
+        or "\x00" in raw
+        or "\\" in raw
+        or raw.startswith("/")
+        or Path(raw).is_absolute()
+        or Path(raw).drive
+    ):
+        raise SystemExit(f"Unsafe {label} in backup manifest: {raw!r}")
+    candidate = (base / raw).resolve()
+    if candidate == base or not candidate.is_relative_to(base):
+        raise SystemExit(f"{label} escapes the backup directory: {raw!r}")
+    return candidate
+
+
 def parse_db_target(target: str) -> str:
     """Target label must embed an allowlisted database name."""
     if not target.startswith(ALLOWED_DB_PREFIX):
@@ -97,14 +121,18 @@ def assert_empty_storage(storage_root: Path) -> None:
 
 
 def verify_manifest_hashes(backup_dir: Path, payload: dict) -> None:
-    dump = backup_dir / payload["database"]["dump_file"]
+    dump = _resolve_contained(
+        backup_dir, str(payload["database"]["dump_file"]), "database.dump_file"
+    )
     expected = payload["database"]["sha256"]
     actual = sha256_file(dump)
     if actual != expected:
         raise SystemExit("Database dump hash mismatch.")
     objects_dir = backup_dir / OBJECTS_DIR
     for key, meta in payload.get("objects", {}).items():
-        path = objects_dir / str(meta["backup_name"])
+        path = _resolve_contained(
+            objects_dir, str(meta["backup_name"]), f"objects backup_name for {key!r}"
+        )
         if sha256_file(path) != meta["sha256"]:
             raise SystemExit(f"Object hash mismatch for {key!r}.")
     reconciliation = payload.get("reconciliation") or {}
@@ -117,7 +145,9 @@ def verify_manifest_hashes(backup_dir: Path, payload: dict) -> None:
 
 def restore_database(db_name: str, backup_dir: Path, payload: dict, user: str) -> None:
     container = restore_pg_container()
-    dump = backup_dir / payload["database"]["dump_file"]
+    dump = _resolve_contained(
+        backup_dir, str(payload["database"]["dump_file"]), "database.dump_file"
+    )
     cmd = build_restore_psql_argv(container, user, db_name)
     with dump.open("rb") as dump_handle:
         proc = subprocess.run(
@@ -137,7 +167,9 @@ def restore_objects(backup_dir: Path, payload: dict, storage_root: Path) -> None
         key = canonical_storage_reference(str(raw_key))
         if not is_canonical_storage_key(key):
             raise SystemExit(f"Unresolved local storage reference {raw_key!r}")
-        source = objects_dir / str(meta["backup_name"])
+        source = _resolve_contained(
+            objects_dir, str(meta["backup_name"]), f"objects backup_name for {raw_key!r}"
+        )
         dest = (root / key).resolve()
         if not dest.is_relative_to(root):
             raise SystemExit(f"Traversal blocked for {key!r}")
