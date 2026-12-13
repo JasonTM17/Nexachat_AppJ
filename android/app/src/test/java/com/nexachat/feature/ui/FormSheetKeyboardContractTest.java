@@ -12,13 +12,15 @@ import org.junit.Test;
 public final class FormSheetKeyboardContractTest {
 
     @Test
-    public void pollAndReminderSheetsResizeAboveTheImeWithSystemBarPadding() throws Exception {
+    public void pollReminderAndAskSheetsResizeAboveTheImeWithSystemBarPadding() throws Exception {
         String poll = read("com/nexachat/feature/poll/PollCreateSheet.java");
         String reminder = read("com/nexachat/feature/reminder/ReminderEditorSheet.java");
-        for (String sheet : new String[] {poll, reminder}) {
+        String ask = read("com/nexachat/feature/ask/AskBottomSheetFragment.java");
+        for (String sheet : new String[] {poll, reminder, ask}) {
             assertTrue(sheet.contains("extends NexaBottomSheetFragment"));
             assertTrue(sheet.contains("ImeInsets.applySystemBarBottomPadding"));
             assertFalse(sheet.contains("ImeInsets.applyBottomPadding"));
+            assertFalse(sheet.contains("applySheetInsets("));
         }
         String scaffold = read("com/nexachat/feature/ui/NexaBottomSheetFragment.java");
         assertTrue(scaffold.contains("STATE_EXPANDED"));

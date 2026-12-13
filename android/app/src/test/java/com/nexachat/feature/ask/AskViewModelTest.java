@@ -144,6 +144,24 @@ public final class AskViewModelTest {
     }
 
     @Test
+    public void freshThreadRestoresTemplatesAfterNoAnswerAndPreservesEditedDraft() {
+        FakeAskApi api = new FakeAskApi();
+        AskViewModel viewModel = createViewModel(api, new SessionEvents());
+        viewModel.submitSuggestion("When?");
+        api.lastCall().succeed(response(null, "NOT_FOUND"));
+        assertEquals("When?", viewModel.state().getValue().getDraft());
+        viewModel.clearThread();
+        assertTrue(viewModel.state().getValue().suggestionsVisible());
+
+        viewModel.submitSuggestion("When?");
+        api.lastCall().succeed(response(null, "NOT_FOUND"));
+        viewModel.updateDraft("When is the meeting?");
+        viewModel.clearThread();
+        assertEquals("When is the meeting?", viewModel.state().getValue().getDraft());
+        assertTrue(viewModel.state().getValue().getTurns().isEmpty());
+    }
+
+    @Test
     public void suggestionSubmitsTheChipText() {
         FakeAskApi api = new FakeAskApi();
         AskViewModel viewModel = createViewModel(api, new SessionEvents());

@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyLong;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -44,6 +45,65 @@ import org.junit.Test;
 
 /** Session epoch advances without admission closing must not strand attemptActive. */
 public final class RealtimeSessionEpochAdvanceTest {
+
+    @Test
+    public void newAdmissionWaitsForTokenObserverToFinishClosingTheOldSocket() throws Exception {
+        BehaviorProcessor<Boolean> present = BehaviorProcessor.createDefault(false);
+        BehaviorProcessor<TokenRefresher.SessionSignal> signals = BehaviorProcessor.createDefault(
+                new TokenRefresher.SessionSignal.AdmissionChanged(2L, false));
+        TokenStore store = mock(TokenStore.class);
+        when(store.getHasValidRefresh()).thenReturn(present);
+        when(store.readTokens()).thenReturn(Maybe.just(new Tokens("account-b", Long.MAX_VALUE, "refresh-b")));
+        AtomicBoolean admitted = new AtomicBoolean();
+        TokenRefresher refresher = mock(TokenRefresher.class);
+        when(refresher.sessionSignals()).thenReturn(signals);
+        when(refresher.sessionEpoch()).thenReturn(2L);
+        when(refresher.isSessionCurrent(2L)).thenAnswer(ignored -> admitted.get());
+        when(refresher.runIfSessionCurrent(anyLong(), any())).thenAnswer(invocation -> {
+            if (!admitted.get() || (long) invocation.getArgument(0) != 2L) return false;
+            invocation.<Runnable>getArgument(1).run();
+            return true;
+        });
+
+        StompClient stomp = mock(StompClient.class);
+        when(stomp.getFrames()).thenReturn(Flowable.empty());
+        AtomicBoolean live = new AtomicBoolean();
+        when(stomp.connect(any(), any())).thenAnswer(invocation -> {
+            assertEquals("account-b", invocation.getArgument(0));
+            live.set(true);
+            return Flowable.just(StompClient.State.Open.INSTANCE).concatWith(Flowable.never());
+        });
+        NetworkMonitor monitor = mock(NetworkMonitor.class);
+        when(monitor.getIsOnline()).thenReturn(Flowable.just(false));
+        RealtimeSession session = new RealtimeSession(stomp, store, refresher,
+                new Moshi.Builder().build(), new ReconnectPolicy(() -> 0.0), monitor,
+                () -> Flowable.just(true), new TestScheduler());
+
+        CountDownLatch closing = new CountDownLatch(1);
+        CountDownLatch resume = new CountDownLatch(1);
+        doAnswer(ignored -> {
+            closing.countDown();
+            assertTrue(resume.await(5, TimeUnit.SECONDS));
+            live.set(false);
+            return null;
+        }).when(stomp).close();
+        Thread tokenObserver = new Thread(() -> present.onNext(true));
+        tokenObserver.start();
+        try {
+            assertTrue(closing.await(5, TimeUnit.SECONDS));
+            admitted.set(true);
+            signals.onNext(new TokenRefresher.SessionSignal.AdmissionChanged(2L, true));
+        } finally {
+            resume.countDown();
+            tokenObserver.join(5000);
+        }
+        assertFalse(tokenObserver.isAlive());
+        session.ensureConnected();
+        assertTrue("stale cleanup must not close the newly admitted socket", live.get());
+        assertTrue(session.isCurrentlyOpen());
+        verify(stomp).connect(any(), any());
+        session.dispose();
+    }
 
     @Test
     public void establishedSessionWithOpenSocketRetiresOldAccountAndConnectsNewBearer()
@@ -157,11 +217,21 @@ public final class RealtimeSessionEpochAdvanceTest {
         });
 
         AtomicInteger connects = new AtomicInteger();
+        AtomicBoolean live = new AtomicBoolean();
+        AtomicReference<RealtimeSession> current = new AtomicReference<>();
         StompClient stomp = mock(StompClient.class);
         when(stomp.getFrames()).thenReturn(Flowable.empty());
+        doAnswer(ignored -> {
+            live.set(false);
+            return null;
+        }).when(stomp).close();
         when(stomp.connect(any(), any())).thenAnswer(ignored -> {
-            connects.incrementAndGet();
-            return Flowable.never();
+            if (connects.incrementAndGet() == 1) {
+                // A foreground wake arrives while the old attempt is being retired.
+                return Flowable.never().doOnCancel(() -> current.get().ensureConnected());
+            }
+            live.set(true);
+            return Flowable.just(StompClient.State.Open.INSTANCE).concatWith(Flowable.never());
         });
 
         TokenStore store = mock(TokenStore.class);
@@ -177,10 +247,14 @@ public final class RealtimeSessionEpochAdvanceTest {
         scheduler.triggerActions();
         assertEquals(1, connects.get());
 
+        current.set(session);
         epoch.set(2L);
         session.ensureConnected();
         scheduler.triggerActions();
         assertEquals("epoch advance must clear the stranded attempt gate", 2, connects.get());
+        assertTrue("retiring the old attempt must not close its replacement", live.get());
+        assertTrue(session.isCurrentlyOpen());
+        session.dispose();
     }
 
     @Test

@@ -25,6 +25,8 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nexachat.R;
 import com.nexachat.databinding.BottomSheetAskChatBinding;
+import com.nexachat.feature.ui.ImeInsets;
+import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import com.nexachat.summary.AiConsentRepository;
 import com.nexachat.summary.SummaryError;
 import dagger.hilt.android.AndroidEntryPoint;
@@ -34,7 +36,7 @@ import javax.inject.Inject;
 
 /** Bottom sheet for asking questions about the current conversation. */
 @AndroidEntryPoint
-public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBottomSheetFragment {
+public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
     public interface Listener {
         void onDismissed(@Nullable AskCitationJump target);
     }
@@ -87,7 +89,7 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
     @Override
     public void onViewCreated(@NonNull View view, @Nullable Bundle savedInstanceState) {
         super.onViewCreated(view, savedInstanceState);
-        applySheetInsets(view);
+        ImeInsets.applySystemBarBottomPadding(view);
         viewModel = new ViewModelProvider(this).get(AskViewModel.class);
         consentSession = consentRepository.currentSession();
         configureInput();
@@ -162,9 +164,17 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
                     R.layout.item_ask_suggestion, binding.askSuggestions, false);
             chip.setText(suggestion.label());
             chip.setOnClickListener(ignored -> {
-                if (viewModel != null) {
-                    viewModel.submitSuggestion(getString(suggestion.question()));
-                }
+                if (viewModel == null || binding == null) return;
+                String topic = getString(suggestion.topic());
+                String draft = getString(suggestion.question(), topic);
+                viewModel.updateDraft(draft);
+                var input = binding.askQuestion;
+                if (!draft.contentEquals(input.getText())) return;
+                input.requestFocus();
+                int start = draft.indexOf(topic);
+                if (start >= 0) input.setSelection(start, start + topic.length());
+                InputMethodManager keyboard = requireContext().getSystemService(InputMethodManager.class);
+                if (keyboard != null) keyboard.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
             });
             binding.askSuggestions.addView(chip);
         }
@@ -206,7 +216,7 @@ public final class AskBottomSheetFragment extends com.nexachat.feature.ui.NexaBo
             binding.getRoot().postDelayed(updateRetryWait, (retryWait - 1) % unit + 1);
         }
         boolean suggestions = state.suggestionsVisible();
-        binding.askEmptyHelper.setVisibility(suggestions ? View.VISIBLE : View.GONE);
+        binding.askEmptyHelper.setVisibility(state.getTurns().isEmpty() ? View.VISIBLE : View.GONE);
         binding.askSuggestionsLabel.setVisibility(suggestions ? View.VISIBLE : View.GONE);
         binding.askSuggestions.setVisibility(suggestions ? View.VISIBLE : View.GONE);
         binding.askQuestion.setEnabled(!loading);

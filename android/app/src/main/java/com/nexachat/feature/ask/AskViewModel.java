@@ -232,10 +232,15 @@ public final class AskViewModel extends ViewModel {
         render(false);
     }
 
-    /** Starts a fresh ask thread while keeping the draft and session intact. */
+    /** Starts a fresh thread, retaining unsent edits but dropping the previous retry prompt. */
     public void clearThread() {
         if (!isSessionCurrent()) {
             return;
+        }
+        AskTurn last = lastTurn();
+        if (last != null && last.getStatus() != AskTurn.Status.ANSWER
+                && draft.equals(last.getQuestion())) {
+            draft = "";
         }
         requestGeneration++;
         cancelActiveRequest();

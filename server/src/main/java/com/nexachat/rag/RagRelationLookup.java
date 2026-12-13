@@ -134,8 +134,17 @@ record RagRelationLookup(String searchText, List<Pattern> statements, List<Patte
                 false, EN_NAME_EXCLUSIONS);
     }
 
+    private static final String DESIGN_TYPE = "(?:giao diện|đồ họa|kỹ thuật|kiến trúc|nội thất)";
+    private static final Pattern DESIGN_TASK = Pattern.compile(
+            "((?:.+ )?bản thiết kế )(?!" + DESIGN_TYPE + "(?: |$))(.+)");
+
     private static RagRelationLookup vietnameseAssignment(String subject) {
-        String named = Pattern.quote(subject);
+        // Only an unspecified design type can be filled in. Keep the action and project
+        // literal, and apply the same relation to conflicting and withdrawn assignments.
+        Matcher design = DESIGN_TASK.matcher(subject);
+        String named = design.matches()
+                ? Pattern.quote(design.group(1)) + "(?:" + DESIGN_TYPE + " )?" + Pattern.quote(design.group(2))
+                : Pattern.quote(subject);
         return new RagRelationLookup(subject,
                 List.of(assertion(named + " (?:đã (?:được )?|được )giao cho " + PERSON),
                         assertion(PERSON + " (?:đang )?(?:phụ trách|chịu trách nhiệm(?: về| cho)?) " + named)),

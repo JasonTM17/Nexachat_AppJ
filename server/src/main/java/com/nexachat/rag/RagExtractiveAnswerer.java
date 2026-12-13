@@ -100,6 +100,13 @@ final class RagExtractiveAnswerer {
             + "(?:ở|tại|cạnh|gần|kế bên|bên cạnh|phía sau|đối diện|trong) .+"
             + "|(?:nằm|đặt) sau (?!khi ).+"
             + "|(?:là|chuyển sang) (?:phòng|cổng|quầy|kho|tầng|sảnh|khu|nhà|cửa|trạm|sân|bến|xưởng)\\b.*)";
+    private static final String VI_EVENT_TIME = "(?:lúc (?:[01]?\\d|2[0-3])(?: giờ|h|:[0-5]\\d)"
+            + "(?: (?:thứ (?:hai|ba|tư|năm|sáu|bảy|[2-7])|chủ nhật))? )?";
+    private static final String VI_EVENT_VENUE = "(?:phòng|sảnh|hội trường|quán|nhà hàng|khách sạn|trung tâm)"
+            + " [\\p{L}\\p{N}’'\\p{Pd}]+(?: [\\p{L}\\p{N}’'\\p{Pd}]+){0,9}[.!]?";
+    private static final Pattern VI_LOCATION_PREFIX = Pattern.compile("^(?:(?:nằm |đặt |tọa lạc )?(?:ở|tại)|là) ");
+    private static final Pattern VI_UNCERTAIN_VENUE = Pattern.compile(
+            "(?U)\\b(?:hoặc|hay|chưa|không|có thể|dự kiến|đề xuất|tạm|nếu|chờ|hủy)\\b");
     private static final Pattern LOCATION_ALTERNATIVE = Pattern.compile("(?iuU)\\b(?:or|hoặc)\\b");
     private static final Pattern LOCATION_TERMINATOR = Pattern.compile("[.!?…]+$");
     private static final Pattern UNSET_ATTRIBUTED_FACT = Pattern.compile(
@@ -643,17 +650,40 @@ final class RagExtractiveAnswerer {
         String determiner = english ? "(?:the |a |an )?" : "";
         String relation = english ? EN_SUBJECT_LOCATION : VI_SUBJECT_LOCATION;
         // Match the subject at the start of the assertion and preserve punctuation and accents.
+        String topic = locationText(subject);
+        if (!english && topic.startsWith("cuộc họp ")) {
+            topic = topic.substring("cuộc ".length());
+        }
+        String event = (!english && topic.startsWith("họp ") ? "(?:cuộc )?" : determiner) + Pattern.quote(topic);
         Pattern location = Pattern.compile(
-                determiner + Pattern.quote(locationText(subject)) + " (" + relation + ")",
+                event + " (" + relation + ")",
                 Pattern.UNICODE_CHARACTER_CLASS);
         Pattern conditional = english ? EN_CONDITIONAL_ASSERTION : CONDITIONAL_CUE;
+        Pattern venue = english ? null : Pattern.compile(
+                "(?:địa điểm (?:của )?" + event + " là |" + event
+                        + " diễn ra " + VI_EVENT_TIME + "(?:tại|ở) )(" + VI_EVENT_VENUE + ")");
         return text -> {
-            Matcher match = location.matcher(locationText(text));
-            if (!match.matches() || conditional.matcher(text).find()
-                    || LOCATION_ALTERNATIVE.matcher(match.group(1)).find()) {
+            String statement = locationText(text);
+            if (conditional.matcher(text).find()) {
                 return Set.of();
             }
-            return Set.of(LOCATION_TERMINATOR.matcher(match.group(1)).replaceFirst(""));
+            Matcher match = location.matcher(statement);
+            if (match.matches()) {
+                if (LOCATION_ALTERNATIVE.matcher(match.group(1)).find()) {
+                    return Set.of();
+                }
+            } else {
+                if (venue == null) {
+                    return Set.of();
+                }
+                match = venue.matcher(statement);
+                if (!match.matches() || VI_UNCERTAIN_VENUE.matcher(match.group(1)).find()) {
+                    return Set.of();
+                }
+            }
+            // Keep the source intact. Compare only the location value for equivalent assertions.
+            String value = LOCATION_TERMINATOR.matcher(match.group(1)).replaceFirst("");
+            return Set.of(english ? value : VI_LOCATION_PREFIX.matcher(value).replaceFirst(""));
         };
     }
 

@@ -73,48 +73,43 @@
                 android:gravity="center_vertical"
                 android:orientation="horizontal">
 
-                <com.google.android.material.button.MaterialButton
+                <ImageButton
                     android:id="@+id/askCopyButton"
-                    style="@style/Widget.NexaChat.Button.Text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:minWidth="0dp"
-                    android:minHeight="@dimen/min_touch_target"
-                    android:paddingHorizontal="@dimen/space_xs"
-                    android:text="@string/ask_copy_answer"
-                    android:contentDescription="@string/ask_copy_answer" />
+                    android:layout_width="@dimen/min_touch_target"
+                    android:layout_height="@dimen/min_touch_target"
+                    android:background="?attr/selectableItemBackground"
+                    android:contentDescription="@string/ask_copy_answer"
+                    android:tooltipText="@string/ask_copy_answer"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_content_copy"
+                    app:tint="?attr/colorOnSurfaceVariant" />
 
-                <com.google.android.material.button.MaterialButton
+                <ImageButton
                     android:id="@+id/askShareButton"
-                    style="@style/Widget.NexaChat.Button.Text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/space_xs"
-                    android:minWidth="0dp"
-                    android:minHeight="@dimen/min_touch_target"
-                    android:paddingHorizontal="@dimen/space_xs"
-                    android:text="@string/ask_share_answer"
-                    android:contentDescription="@string/ask_share_answer" />
+                    android:layout_width="@dimen/min_touch_target"
+                    android:layout_height="@dimen/min_touch_target"
+                    android:background="?attr/selectableItemBackground"
+                    android:contentDescription="@string/ask_share_answer"
+                    android:tooltipText="@string/ask_share_answer"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_share"
+                    app:tint="?attr/colorOnSurfaceVariant" />
 
-                <com.google.android.material.button.MaterialButton
+                <ImageButton
                     android:id="@+id/askRegenerateButton"
-                    style="@style/Widget.NexaChat.Button.Text"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginStart="@dimen/space_xs"
-                    android:minWidth="0dp"
-                    android:minHeight="@dimen/min_touch_target"
-                    android:paddingHorizontal="@dimen/space_xs"
-                    android:text="@string/ask_regenerate_answer"
-                    android:contentDescription="@string/ask_regenerate_answer" />
-            </LinearLayout>
+                    android:layout_width="@dimen/min_touch_target"
+                    android:layout_height="@dimen/min_touch_target"
+                    android:background="?attr/selectableItemBackground"
+                    android:contentDescription="@string/ask_regenerate_answer"
+                    android:tooltipText="@string/ask_regenerate_answer"
+                    android:padding="12dp"
+                    android:src="@drawable/ic_refresh"
+                    app:tint="?attr/colorOnSurfaceVariant" />
 
-            <LinearLayout
-                android:id="@+id/askFeedbackRow"
-                android:layout_width="match_parent"
-                android:layout_height="wrap_content"
-                android:gravity="end|center_vertical"
-                android:orientation="horizontal">
+                <Space
+                    android:layout_width="0dp"
+                    android:layout_height="1dp"
+                    android:layout_weight="1" />
 
                 <ImageButton
                     android:id="@+id/askFeedbackUp"
@@ -122,6 +117,7 @@
                     android:layout_height="@dimen/min_touch_target"
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="@string/ask_feedback_helpful"
+                    android:tooltipText="@string/ask_feedback_helpful"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_thumb_up_outline" />
 
@@ -131,6 +127,7 @@
                     android:layout_height="@dimen/min_touch_target"
                     android:background="?attr/selectableItemBackground"
                     android:contentDescription="@string/ask_feedback_not_helpful"
+                    android:tooltipText="@string/ask_feedback_not_helpful"
                     android:scaleType="centerInside"
                     android:src="@drawable/ic_thumb_down_outline" />
             </LinearLayout>

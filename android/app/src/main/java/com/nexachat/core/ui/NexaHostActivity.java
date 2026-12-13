@@ -543,19 +543,19 @@ public class NexaHostActivity extends AppCompatActivity {
             return;
         }
         boolean darkSurface = destinationId == R.id.shortVideoFragment;
-        if (darkSurface) {
-            bottomNav.setBackgroundColor(getColor(R.color.nexa_short_video_surface));
-            ColorStateList onDark = ColorStateList.valueOf(getColor(R.color.nexa_on_media_meta));
-            bottomNav.setItemIconTintList(onDark);
-            bottomNav.setItemTextColor(onDark);
-        } else {
-            bottomNav.setBackgroundColor(MaterialColors.getColor(
-                    bottomNav, com.google.android.material.R.attr.colorSurfaceContainer));
-            ColorStateList navTint = ColorStateList.valueOf(MaterialColors.getColor(
-                    bottomNav, com.google.android.material.R.attr.colorOnSurfaceVariant));
-            bottomNav.setItemIconTintList(navTint);
-            bottomNav.setItemTextColor(navTint);
-        }
+        int surface = darkSurface ? getColor(R.color.nexa_short_video_surface)
+                : MaterialColors.getColor(bottomNav, com.google.android.material.R.attr.colorSurfaceContainer);
+        int foreground = darkSurface ? getColor(R.color.nexa_on_media_meta)
+                : MaterialColors.getColor(bottomNav, com.google.android.material.R.attr.colorOnSurfaceVariant);
+        // The selected glyph sits on the indicator, while its label stays on the bar.
+        int indicator = MaterialColors.getColor(bottomNav, com.google.android.material.R.attr.colorSecondaryContainer);
+        int selected = MaterialColors.getColor(bottomNav, com.google.android.material.R.attr.colorOnSecondaryContainer);
+        bottomNav.setBackgroundColor(surface);
+        bottomNav.setItemActiveIndicatorColor(ColorStateList.valueOf(indicator));
+        bottomNav.setItemIconTintList(new ColorStateList(
+                new int[][] {new int[] {android.R.attr.state_checked}, new int[0]},
+                new int[] {selected, foreground}));
+        bottomNav.setItemTextColor(ColorStateList.valueOf(foreground));
         MenuItem item = bottomNav.getMenu().findItem(destinationId);
         if (item != null && !item.isChecked()) {
             syncingBottomNavSelection = true;

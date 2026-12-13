@@ -1,7 +1,7 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
     <string name="ask_error_timed_out">Ask took too long to respond.</string>
-    <string name="ask_error_temporarily_unavailable">Ask is temporarily unavailable.</string>
+    <string name="ask_error_temporarily_unavailable">Could not answer right now. Try again later or ask about a specific person, place or time.</string>
     <string name="ask_error_context_changed">This chat changed while Ask was looking for an answer.</string>
     <string name="ask_error_external_ai_unavailable">External AI is unavailable for this question with the current permissions.</string>
     <string name="ask_service_unavailable">Ask is unavailable on this server.</string>

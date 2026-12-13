@@ -127,6 +127,8 @@ public final class RealtimeSession {
             PublishProcessor.<EpochPublication<ChatEvent>>create().toSerialized();
     private final FlowableProcessor<EpochPublication<Object>> resyncRequests =
             PublishProcessor.<EpochPublication<Object>>create().toSerialized();
+    private final FlowableProcessor<Runnable> connectionRequests =
+            PublishProcessor.<Runnable>create().toSerialized();
     private final FlowableProcessor<Object> rearmRequests = PublishProcessor.create().toSerialized();
     private final CompositeDisposable subscriptions = new CompositeDisposable();
     private final SerialDisposable connection = new SerialDisposable();
@@ -215,13 +217,20 @@ public final class RealtimeSession {
         scheduledMessageUpdateAdapter = moshi.adapter(ScheduledMessageUpdateDto.class);
         liveLocationAdapter = moshi.adapter(LiveLocationFrameDto.class);
 
-        subscriptions.add(tokenStore.getHasValidRefresh()
+        // DataStore and the session dispatcher can run concurrently. Serialize both transitions
+        // so an old close cannot cancel the next socket, without locking across refresher calls.
+        Flowable<Runnable> tokenChanges = tokenStore.getHasValidRefresh()
                 .distinctUntilChanged()
-                .subscribe(present -> {
+                .map(present -> () -> {
                     tokensPresent = present;
                     applySessionSignals();
-                }));
-        subscriptions.add(tokenRefresher.sessionSignals().subscribe(this::onSessionSignal));
+                });
+        Flowable<Runnable> sessionChanges = tokenRefresher.sessionSignals()
+                .map(signal -> () -> onSessionSignal(signal));
+        // Foreground and retry wakes can arrive even from cancellation callbacks during
+        // retirement. Coalesce redundant wakes and run them after the transition completes.
+        subscriptions.add(Flowable.merge(connectionRequests.onBackpressureLatest(), tokenChanges, sessionChanges)
+                .subscribe(Runnable::run));
         subscriptions.add(foreground.getIsForeground()
                 .distinctUntilChanged()
                 .subscribe(stompClient::setInForeground));
@@ -441,7 +450,7 @@ public final class RealtimeSession {
     /** Starts the loop if needed and wakes it after retry-budget exhaustion. */
     public void ensureConnected() {
         rearmRequests.onNext(new Object());
-        launchConnectionLoop();
+        connectionRequests.onNext(this::launchConnectionLoop);
     }
 
     /** Re-arms a socket that died while the app was backgrounded. */
@@ -637,7 +646,7 @@ public final class RealtimeSession {
                 Disposable timer = reconnectScheduler.scheduleDirect(
                         () -> {
                             if (isAttemptLive(sessionEpoch, attemptId)) {
-                                launchConnectionLoop();
+                                connectionRequests.onNext(this::launchConnectionLoop);
                             }
                         },
                         reconnectPolicy.delayMillis(failures),
@@ -666,7 +675,7 @@ public final class RealtimeSession {
                     .subscribe(
                             ignored -> {
                                 if (isAttemptLive(sessionEpoch, attemptId)) {
-                                    launchConnectionLoop();
+                                    connectionRequests.onNext(this::launchConnectionLoop);
                                 }
                             },
                             ignored -> { });

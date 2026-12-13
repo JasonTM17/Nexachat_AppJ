@@ -119,6 +119,16 @@ class AskServiceTest {
             EN | Who is responsible for packing returns at the Fir depot? | Packing returns at the Fir depot was assigned to Nina Reed. | Nina Reed
             EN | Who was assigned to packing returns at the Fir depot? | Nina Reed is responsible for packing returns at the Fir depot. | Nina Reed
             VI | Ai phụ trách khâu đóng dấu ở xưởng Vừng Đỏ? | Khâu đóng dấu ở xưởng Vừng Đỏ đã giao cho Hà Vy. | Hà Vy
+            VI | Ai phụ trách gửi bản thiết kế Hoa Mai? | Minh phụ trách gửi bản thiết kế giao diện Hoa Mai. | Minh
+            VI | Ai phụ trách gửi bản thiết kế giao diện Hoa Mai? | Minh phụ trách gửi bản thiết kế giao diện Hoa Mai. | Minh
+            VI | Ai phụ trách gửi bản thiết kế Hoa Mai? | Minh phụ trách gửi bản thiết kế giao diện Hoa Đào. | absent
+            VI | Ai phụ trách gửi bản thiết kế Hoa Mai? | Minh phụ trách gửi bản thiết kế giao diện Hoa Mai nếu được duyệt. | absent
+            VI | Ai phụ trách gửi bản thiết kế đồ họa Hoa Mai? | Minh phụ trách gửi bản thiết kế giao diện Hoa Mai. | absent
+            VI | Liên hoan cuối năm ở đâu? | Địa điểm liên hoan cuối năm là quán Cây Xanh. | quán Cây Xanh
+            VI | Họp dự án Hoa Mai ở đâu? | Cuộc họp dự án Hoa Mai diễn ra lúc 14 giờ thứ Sáu tại phòng B302. | phòng B302
+            VI | Họp dự án Hoa Mai ở đâu? | Cuộc họp dự án Hoa Đào diễn ra lúc 14 giờ tại phòng B302. | absent
+            VI | Liên hoan cuối năm ở đâu? | Địa điểm liên hoan cuối năm là quán Cây Xanh hoặc nhà hàng Mây. | absent
+            VI | Liên hoan cuối năm ở đâu? | Địa điểm liên hoan cuối năm là quán Cây Xanh nếu còn chỗ. | absent
             VI | Ai được giao khâu đóng dấu ở xưởng Vừng Đỏ? | Hà Vy đang phụ trách khâu đóng dấu ở xưởng Vừng Đỏ. | Hà Vy
             EN | What is the warranty term for the Alder compass? | The Alder compass has no confirmed warranty. The Alder radio warranty is 18 months. | absent
             EN | What is the warranty term for the Alder compass? | The Alder compass has a 90 day trial. Its warranty term is unconfirmed. | absent
@@ -151,6 +161,42 @@ class AskServiceTest {
             assertThat(sourceText.substring(response.extraction().startOffset(), response.extraction().endOffset()))
                     .contains(expected);
         }
+        verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @ParameterizedTest
+    @ValueSource(strings = {"Họp dự án Hoa Mai tại phòng B302.", "Cuộc họp dự án Hoa Mai ở phòng B302."})
+    void agreeingVenueReferencesAreNotConflicting(String repeated) {
+        var original = addMessage(conversationId, senderId, 1,
+                "Cuộc họp dự án Hoa Mai diễn ra lúc 14 giờ tại phòng B302.");
+        var confirmation = addMessage(conversationId, senderId, 2, repeated);
+        setConsent(true);
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Họp dự án Hoa Mai ở đâu?", SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("phòng B302");
+        assertThat(response.citations()).extracting(RagCitation::messageId)
+                .hasSize(1).isSubsetOf(original.id(), confirmation.id());
+    }
+
+    @ParameterizedTest
+    @CsvSource(delimiter = '|', textBlock = """
+            Ai phụ trách gửi bản thiết kế Hoa Mai? | Minh phụ trách gửi bản thiết kế giao diện Hoa Mai. | Lan phụ trách gửi bản thiết kế đồ họa Hoa Mai.
+            Ai phụ trách gửi bản thiết kế Hoa Mai? | Minh phụ trách gửi bản thiết kế Hoa Mai. | Minh không còn phụ trách gửi bản thiết kế giao diện Hoa Mai.
+            Họp dự án Hoa Mai ở đâu? | Cuộc họp dự án Hoa Mai diễn ra lúc 14 giờ tại phòng B302. | Họp dự án Hoa Mai tại phòng A501.
+            Họp dự án Hoa Mai ở đâu? | Cuộc họp dự án Hoa Mai diễn ra lúc 14 giờ tại phòng B302. | Cuộc họp dự án Hoa Mai tại phòng A501.
+            """)
+    void vietnameseLookupRejectsConflictingOrWithdrawnEvidence(String question, String fact, String change) {
+        addMessage(conversationId, senderId, 1, fact);
+        addMessage(conversationId, senderId, 2, change);
+        setConsent(true);
+
+        AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.citations()).isEmpty();
         verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
