@@ -803,9 +803,9 @@
     <string name="forgot_password_resend_countdown">Resend code (%1$d)</string>
     <string name="forgot_password_code_invalid">Check the 6-digit code or request a new one.</string>
     <string name="forgot_password_changed">Password changed. Sign in again.</string>
-    <string name="forgot_password_password_too_long">Password must be at most 72 bytes</string>
+    <string name="forgot_password_password_too_long">Password must be at most 72 unaccented characters</string>
     <string name="forgot_password_change_phone">Change email or phone number</string>
-    <string name="auth_password_policy_hint">At least 8 characters, max 72 bytes</string>
+    <string name="auth_password_policy_hint">At least 8 characters, up to 72 unaccented characters</string>
     <string name="cd_forgot_phone">Email or phone number for password reset</string>
     <string name="cd_forgot_change_identifier">Change email or phone number</string>
     <string name="cd_forgot_otp">Password reset verification code</string>
