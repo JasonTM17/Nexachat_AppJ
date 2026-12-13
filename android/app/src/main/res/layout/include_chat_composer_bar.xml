@@ -12,14 +12,14 @@
     android:paddingVertical="@dimen/space_xs">
 
     <ImageButton
-        android:id="@+id/stickerButton"
+        android:id="@+id/attachButton"
         android:layout_width="@dimen/min_touch_target"
         android:layout_height="@dimen/min_touch_target"
         android:background="?attr/selectableItemBackground"
-        android:contentDescription="@string/cd_sticker_button"
+        android:contentDescription="@string/cd_attach"
         android:padding="@dimen/list_item_padding_vertical"
-        android:src="@drawable/ic_sticker_24"
-        app:tint="?attr/colorOnSurfaceVariant" />
+        android:src="@drawable/ic_add"
+        app:tint="?attr/colorPrimary" />
 
     <ImageButton
         android:id="@+id/cameraButton"
@@ -29,17 +29,17 @@
         android:contentDescription="@string/cd_camera_capture"
         android:padding="@dimen/list_item_padding_vertical"
         android:src="@drawable/ic_camera_alt"
-        app:tint="?attr/colorOnSurfaceVariant" />
+        app:tint="?attr/colorPrimary" />
 
     <ImageButton
-        android:id="@+id/attachButton"
+        android:id="@+id/stickerButton"
         android:layout_width="@dimen/min_touch_target"
         android:layout_height="@dimen/min_touch_target"
         android:background="?attr/selectableItemBackground"
-        android:contentDescription="@string/cd_attach"
+        android:contentDescription="@string/cd_sticker_button"
         android:padding="@dimen/list_item_padding_vertical"
-        android:src="@drawable/ic_add"
-        app:tint="?attr/colorOnSurfaceVariant" />
+        android:src="@drawable/ic_sticker_24"
+        app:tint="?attr/colorPrimary" />
 
     <com.google.android.material.textfield.TextInputEditText
         android:id="@+id/messageInput"

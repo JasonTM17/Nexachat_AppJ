@@ -25,6 +25,19 @@ public final class ChatJumpFocusContractTest {
     }
 
     @Test
+    public void citationFocusResumesAfterSheetWindowClosesBeforeTheDeadline() throws IOException {
+        String fragment = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        assertTrue(fragment.contains("focusAttachedCitation(binding.messageList, pendingCitationFocus)"));
+        String clear = fragment.substring(fragment.indexOf("private void clearPendingCitationFocus"),
+                fragment.indexOf("private void cancelPendingCitationFocus"));
+        assertTrue(fragment.contains("citationFocusObserver.addOnWindowFocusChangeListener(citationWindowFocus)"));
+        assertTrue(clear.contains("ViewTreeObserver observer = citationFocusObserver;"));
+        assertTrue(clear.contains("citationFocusObserver = null;"));
+        assertTrue(clear.contains("observer.removeOnWindowFocusChangeListener(citationWindowFocus)"));
+        assertTrue(clear.contains("removeCallbacks(citationFocusDeadline)"));
+    }
+
+    @Test
     public void sourceIsDispatchedAfterSheetDismissal() throws IOException {
         String sheet = read("src/main/java/com/nexachat/feature/ask/AskBottomSheetFragment.java");
         String click = sheet.substring(sheet.indexOf("private void handleCitationClick"),

@@ -33,6 +33,7 @@ public final class MessageListItem {
     private final boolean deliveredReceipt;
     private final boolean pulsing;
     private final boolean starred;
+    private final boolean sharedTimestamp;
 
     private MessageListItem(
             @NonNull Kind kind,
@@ -45,7 +46,8 @@ public final class MessageListItem {
             boolean seenReceipt,
             boolean deliveredReceipt,
             boolean pulsing,
-            boolean starred
+            boolean starred,
+            boolean sharedTimestamp
     ) {
         this.kind = kind;
         this.stableId = stableId;
@@ -58,6 +60,7 @@ public final class MessageListItem {
         this.deliveredReceipt = deliveredReceipt;
         this.pulsing = pulsing;
         this.starred = starred;
+        this.sharedTimestamp = sharedTimestamp;
     }
 
     public static MessageListItem dateSeparator(@NonNull String label, long epochMs) {
@@ -69,6 +72,7 @@ public final class MessageListItem {
                 0,
                 null,
                 null,
+                false,
                 false,
                 false,
                 false,
@@ -85,6 +89,7 @@ public final class MessageListItem {
                 unreadCount,
                 null,
                 null,
+                false,
                 false,
                 false,
                 false,
@@ -113,6 +118,20 @@ public final class MessageListItem {
             boolean pulsing,
             boolean starred
     ) {
+        return message(message, groupPosition, showSenderName, seenReceipt, deliveredReceipt,
+                pulsing, starred, false);
+    }
+
+    static MessageListItem message(
+            @NonNull ChatMessage message,
+            @NonNull MessageGroupPosition groupPosition,
+            boolean showSenderName,
+            boolean seenReceipt,
+            boolean deliveredReceipt,
+            boolean pulsing,
+            boolean starred,
+            boolean sharedTimestamp
+    ) {
         return new MessageListItem(
                 Kind.MESSAGE,
                 message.getId(),
@@ -124,7 +143,8 @@ public final class MessageListItem {
                 seenReceipt,
                 deliveredReceipt,
                 pulsing,
-                starred
+                starred,
+                sharedTimestamp
         );
     }
 
@@ -183,6 +203,10 @@ public final class MessageListItem {
         return pulsing;
     }
 
+    public boolean sharesNextTimestamp() {
+        return sharedTimestamp;
+    }
+
     public boolean isStarred() {
         return starred;
     }
@@ -202,7 +226,8 @@ public final class MessageListItem {
                 && seenReceipt == item.seenReceipt
                 && deliveredReceipt == item.deliveredReceipt
                 && pulsing == item.pulsing
-                && starred == item.starred;
+                && starred == item.starred
+                && sharedTimestamp == item.sharedTimestamp;
     }
 
     @Override
@@ -218,7 +243,8 @@ public final class MessageListItem {
                 seenReceipt,
                 deliveredReceipt,
                 pulsing,
-                starred
+                starred,
+                sharedTimestamp
         );
     }
 }

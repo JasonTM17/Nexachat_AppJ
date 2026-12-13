@@ -141,3 +141,47 @@ test('Social header nav stays single-line, isolates blur, and docks bottom bar o
   assert.match(SOCIAL_CSS, /\.shorts-dialog\[data-comments-open="true"\]/);
   assert.match(SOCIAL_CSS, /\.shorts-comments-drawer\[hidden\]\s*\{[^}]*display:\s*none\s*!important;/);
 });
+
+test('settings and activity panels stay on-screen below 42rem (header popover overflow regression)', () => {
+  // Split the stylesheet into @media blocks so assertions can target the
+  // rules that apply at each breakpoint without leaking across blocks.
+  const mediaBlocks = [];
+  const mediaRe = /@media\s+([^\{]+)\{/g;
+  let match;
+  while ((match = mediaRe.exec(SOCIAL_CSS)) !== null) {
+    let depth = 1;
+    let i = mediaRe.lastIndex;
+    while (i < SOCIAL_CSS.length && depth > 0) {
+      if (SOCIAL_CSS[i] === '{') depth += 1;
+      else if (SOCIAL_CSS[i] === '}') depth -= 1;
+      i += 1;
+    }
+    mediaBlocks.push({ query: match[1].trim(), body: SOCIAL_CSS.slice(mediaRe.lastIndex, i - 1) });
+    mediaRe.lastIndex = i;
+  }
+
+  const narrow = mediaBlocks.filter((b) => /max-width:\s*42rem/.test(b.query));
+  assert.ok(narrow.length >= 1, 'expected a @media (max-width: 42rem) block');
+  const narrowBody = narrow.map((b) => b.body).join('\n');
+
+  // At <=42rem the disclosures stop establishing a positioning context so the
+  // panels anchor to the sticky .social-header and stay inside the viewport.
+  assert.match(
+    narrowBody,
+    /\.settings-disclosure\s*,\s*\.activity-disclosure\s*\{\s*position:\s*static;/,
+  );
+  assert.match(
+    narrowBody,
+    /\.settings-panel\s*,\s*\.activity-panel\s*\{\s*inset-inline-end:\s*var\(--gutter\);/,
+  );
+
+  // No breakpoint may re-anchor the disclosures to their trigger (the overflow
+  // regression: panels rendered at negative left offsets on narrow screens).
+  for (const block of mediaBlocks) {
+    assert.doesNotMatch(
+      block.body,
+      /\.(settings|activity)-disclosure[^}]*\{[^}]*position:\s*relative;/,
+      `@media ${block.query} re-anchors header popover to its trigger`,
+    );
+  }
+});

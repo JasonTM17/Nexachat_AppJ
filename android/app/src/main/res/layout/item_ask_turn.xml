@@ -8,10 +8,16 @@
 
     <TextView
         android:id="@+id/askTurnQuestion"
-        android:layout_width="match_parent"
+        android:layout_width="wrap_content"
         android:layout_height="wrap_content"
-        android:textAppearance="?attr/textAppearanceTitleSmall"
-        android:textColor="?attr/colorOnSurface" />
+        android:layout_gravity="end"
+        android:layout_marginStart="@dimen/space_lg"
+        android:background="@drawable/bg_message_bubble_outgoing"
+        android:backgroundTint="?attr/colorPrimary"
+        android:paddingHorizontal="@dimen/space_md"
+        android:paddingVertical="@dimen/bubble_content_inset"
+        android:textAppearance="?attr/textAppearanceBodyLarge"
+        android:textColor="?attr/colorOnPrimary" />
 
     <TextView
         android:id="@+id/askTurnStatus"

@@ -2480,6 +2480,37 @@ class AskServiceTest {
                 any(), any(), any(), any(), any(), any(), any());
     }
 
+    @Test
+    void llmAnswerResolvesSenderPlaceholdersToMemberDisplayNames() {
+        addNamedMessage(conversationId, userId, 1, "Lan",
+                "Chốt lịch họp dự án Hoa Mai vào 9 giờ sáng thứ Năm tại phòng 402 tầng 4 nhé.");
+        RagMessage peer = addNamedMessage(conversationId, senderId, 2, "Minh Anh",
+                "Ok, mình sẽ gửi bản thiết kế giao diện trước 17 giờ thứ Tư.");
+        setConsent(true);
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenAnswer(invocation -> {
+                    List<RagContextItem> promptContext = invocation.getArgument(4);
+                    String peerLabel = promptContext.stream()
+                            .filter(item -> item.messageIds().contains(peer.id()))
+                            .findFirst()
+                            .orElseThrow()
+                            .senderLabel();
+                    return RagLlmOutcome.answer(new RagLlmAnswer(
+                            peerLabel + " cho biết sẽ gửi bản thiết kế giao diện trước 17 giờ thứ Tư.",
+                            List.of(peer.id())), false);
+                });
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Tóm tắt lại ai hứa gửi bản thiết kế giao diện và hạn chót khi nào",
+                        SummaryLanguage.VI));
+
+        assertThat(response.mode()).isEqualTo(AskMode.LLM);
+        assertThat(response.answer()).contains("Minh Anh");
+        assertThat(response.answer()).doesNotContain("U2");
+        verify(llmAnswerService).answerDetailed(
+                eq(userId), eq(conversationId), any(), any(), any(), any(), any(), any());
+    }
+
     private RagMessage addMessage(UUID conversationId, UUID senderId, long seq, String content) {
         return addNamedMessage(conversationId, senderId, seq, "User", content);
     }

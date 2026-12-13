@@ -3011,8 +3011,10 @@ h3 { margin: 0; font-size: 1rem; }
 }
 
 @media (max-width: 42rem) {
-  .settings-disclosure { position: relative; }
-  .settings-panel { inset-inline-end: 0; }
+  .settings-disclosure,
+  .activity-disclosure { position: static; }
+  .settings-panel,
+  .activity-panel { inset-inline-end: var(--gutter); }
 }
 
 @media (max-width: 28rem) {
@@ -4177,16 +4179,6 @@ h3 { margin: 0; font-size: 1rem; }
 
   .social-layout {
     padding-bottom: calc(80px + env(safe-area-inset-bottom, 0px));
-  }
-
-  .settings-disclosure,
-  .activity-disclosure {
-    position: relative;
-  }
-
-  .settings-panel,
-  .activity-panel {
-    inset-inline-end: 0;
   }
 
   .messenger-workspace {

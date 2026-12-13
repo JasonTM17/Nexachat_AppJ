@@ -474,8 +474,9 @@
 
     <string name="ask_action">Hỏi trong trò chuyện</string>
     <string name="ask_title">Hỏi AI</string>
-    <string name="ask_empty_helper">Hỏi về cuộc trò chuyện này. Chạm vào nguồn để đọc tin nhắn gốc.</string>
-    <string name="ask_suggestions_label">Chọn mẫu rồi sửa chủ đề</string>
+    <string name="ask_empty_helper">Tìm thông tin trong đoạn chat này. Chạm vào nguồn để đọc tin nhắn gốc.</string>
+    <string name="ask_draft_helper">Thêm tên hoặc ngày để làm rõ câu hỏi.</string>
+    <string name="ask_suggestions_label">Chọn câu hỏi để chỉnh sửa</string>
     <string name="ask_starter_timing">Thời gian</string>
     <string name="ask_suggestion_timing">%1$s lúc mấy giờ?</string>
     <string name="ask_topic_timing">Họp dự án</string>
@@ -510,7 +511,8 @@
     </plurals>
     <string name="ask_question_counter">Câu hỏi: %1$d/500</string>
     <string name="ask_from_message">Trích từ trò chuyện</string>
-    <string name="ask_citations_label">Nguồn</string>
+    <string name="ask_citations_label">Tin nhắn nguồn</string>
+    <string name="ask_source_number">Nguồn %1$s</string>
     <string name="ask_citation_label">Nguồn %1$s · %2$s</string>
     <string name="ask_citation_accessibility">Nguồn %1$s. Mở tin nhắn: %2$s</string>
     <string name="ask_source_unavailable">Tin nhắn nguồn không còn khả dụng.</string>
@@ -793,9 +795,9 @@
     <string name="forgot_password_resend_countdown">Gửi lại mã (%1$d)</string>
     <string name="forgot_password_code_invalid">Hãy kiểm tra mã 6 chữ số hoặc yêu cầu mã mới.</string>
     <string name="forgot_password_changed">Đã đổi mật khẩu. Hãy đăng nhập lại.</string>
-    <string name="forgot_password_password_too_long">Mật khẩu tối đa 72 byte</string>
+    <string name="forgot_password_password_too_long">Mật khẩu tối đa 72 ký tự không dấu</string>
     <string name="forgot_password_change_phone">Đổi email hoặc số điện thoại</string>
-    <string name="auth_password_policy_hint">Tối thiểu 8 ký tự, tối đa 72 byte</string>
+    <string name="auth_password_policy_hint">Tối thiểu 8 ký tự, tối đa 72 ký tự không dấu</string>
     <string name="cd_forgot_phone">Email hoặc số điện thoại để đặt lại mật khẩu</string>
     <string name="cd_forgot_change_identifier">Đổi email hoặc số điện thoại</string>
     <string name="cd_forgot_otp">Mã xác minh đặt lại mật khẩu</string>
@@ -1023,9 +1025,9 @@
     <string name="notification_snippet_file">Đã gửi tệp đính kèm</string>
     <string name="notification_snippet_encrypted">Tin nhắn được mã hóa</string>
     <!-- Unified social/chat bottom nav, CameraX GLSL, Reels & Feed interactions (1746 P8) -->
-    <string name="nav_tab_chats">Trò chuyện</string>
+    <string name="nav_tab_chats">Tin nhắn</string>
     <string name="nav_tab_feed">Bảng tin</string>
-    <string name="nav_tab_reels">Video ngắn</string>
+    <string name="nav_tab_reels">Clip ngắn</string>
     <string name="cd_camera_capture">Mở máy ảnh</string>
     <string name="media_pick_camera">Máy ảnh</string>
     <string name="camera_capture_title">Máy ảnh</string>

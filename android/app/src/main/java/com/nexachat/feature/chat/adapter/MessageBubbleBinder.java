@@ -433,6 +433,11 @@ public final class MessageBubbleBinder {
         boolean mediaOnly = isMediaOnlyFrame(root, message, mentionedMe);
         bindMetaRow(root, message, item.isSeenReceipt(), item.isDeliveredReceipt(), item.isPulsing(),
                 item.isStarred(), mediaOnly);
+        // Bind time even when grouped so the row description still includes it.
+        if (item.sharesNextTimestamp()) {
+            View meta = root.findViewById(R.id.bubbleMeta);
+            if (meta != null) meta.setVisibility(View.GONE);
+        }
         bindReactions(root, message);
         applyMediaOnlyFrame(bubble, mediaOnly);
         if (!systemMessage) {

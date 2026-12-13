@@ -477,8 +477,9 @@
 
     <string name="ask_action">Ask this chat</string>
     <string name="ask_title">Ask AI</string>
-    <string name="ask_empty_helper">Ask about this conversation. Tap a source to read the original message.</string>
-    <string name="ask_suggestions_label">Choose a template, then edit the topic</string>
+    <string name="ask_empty_helper">Find details in this chat. Tap a source to see the original message.</string>
+    <string name="ask_draft_helper">Add a name or date to make your question more specific.</string>
+    <string name="ask_suggestions_label">Choose a question to edit</string>
     <string name="ask_starter_timing">Time</string>
     <string name="ask_suggestion_timing">What time is %1$s?</string>
     <string name="ask_topic_timing">the project meeting</string>
@@ -491,7 +492,7 @@
     <string name="ask_starter_deadline">Deadline</string>
     <string name="ask_suggestion_deadline">When is %1$s due?</string>
     <string name="ask_topic_deadline">the report</string>
-    <string name="ask_follow_up_hint">Ask a follow-up</string>
+    <string name="ask_follow_up_hint">Follow-up</string>
     <string name="ask_question_hint">Question</string>
     <string name="ask_send">Ask</string>
     <string name="ask_cancel">Cancel</string>
@@ -514,7 +515,8 @@
     </plurals>
     <string name="ask_question_counter">Question: %1$d/500</string>
     <string name="ask_from_message">Quoted from chat</string>
-    <string name="ask_citations_label">Sources</string>
+    <string name="ask_citations_label">Original messages</string>
+    <string name="ask_source_number">Source %1$s</string>
     <string name="ask_citation_label">Source %1$s · %2$s</string>
     <string name="ask_citation_accessibility">Source %1$s. Open message: %2$s</string>
     <string name="ask_source_unavailable">The source message is no longer available.</string>
@@ -801,9 +803,9 @@
     <string name="forgot_password_resend_countdown">Resend code (%1$d)</string>
     <string name="forgot_password_code_invalid">Check the 6-digit code or request a new one.</string>
     <string name="forgot_password_changed">Password changed. Sign in again.</string>
-    <string name="forgot_password_password_too_long">Password must be at most 72 bytes</string>
+    <string name="forgot_password_password_too_long">Password must be at most 72 unaccented characters</string>
     <string name="forgot_password_change_phone">Change email or phone number</string>
-    <string name="auth_password_policy_hint">At least 8 characters, max 72 bytes</string>
+    <string name="auth_password_policy_hint">At least 8 characters, up to 72 unaccented characters</string>
     <string name="cd_forgot_phone">Email or phone number for password reset</string>
     <string name="cd_forgot_change_identifier">Change email or phone number</string>
     <string name="cd_forgot_otp">Password reset verification code</string>

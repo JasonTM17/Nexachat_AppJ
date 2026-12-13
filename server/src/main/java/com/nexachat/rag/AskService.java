@@ -25,6 +25,7 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
@@ -53,6 +54,10 @@ public class AskService {
     private static final int LOOKUP_QUESTION_MAX_CHARS = 120;
     private static final int EXTRACTIVE_ANSWER_MAX_CHARS = 1_000;
     private static final int RETRY_AFTER_TRANSIENT_SECONDS = 1;
+    // Whole-token anonymized sender label (U1, U2, ...). Letter/digit/underscore/hyphen
+    // neighbours disqualify the match so tokens like "UX" or "U23-team" never resolve.
+    private static final Pattern SENDER_LABEL =
+            Pattern.compile("(?<![\\p{L}\\p{N}_-])U(\\d+)(?![\\p{L}\\p{N}_-])");
 
     private final AskRateLimiter rateLimiter;
     private final ConversationRepository conversationRepository;
@@ -578,7 +583,7 @@ public class AskService {
                 });
                 RagQuestionCache.CachedAsk answer = citesNamedSpeaker ? toCachedAsk(
                         outcome.answer(), retrieval.messages(), retrieval.context(), AskMode.LLM, language,
-                        context, question, null, true, outcome.sensitiveContentRedacted()) : null;
+                        context, question, userId, null, true, outcome.sensitiveContentRedacted()) : null;
                 if (answer != null) {
                     saveAnswer(userId, consentSnapshot, conversationId, cacheEmbedding, questionHash, answer);
                     stats.recordLlmCall(retrieval.inputChars(), "fallback".equals(outcome.answer().provider()));
@@ -771,6 +776,7 @@ public class AskService {
             SummaryLanguage language,
             RagQuestionCache.ContextSnapshot contextSnapshot,
             String question,
+            UUID userId,
             AskReason degradation,
             boolean llmAttempted,
             boolean sensitiveContentRedacted) {
@@ -796,7 +802,7 @@ public class AskService {
         AskProvenance provenance = AskProvenance.origin(
                 mode, generationProvider, degradation, llmAttempted);
         return new RagQuestionCache.CachedAsk(
-                llmAnswer.answer(),
+                resolveSenderLabels(llmAnswer.answer(), context, messages, userId, language),
                 citations,
                 mode.name(),
                 citedIds,
@@ -806,6 +812,66 @@ public class AskService {
                 provenance,
                 sensitiveContentRedacted,
                 null);
+    }
+
+    /**
+     * Maps anonymized sender labels (U1, U2, ...) in a validated provider answer back to
+     * the member-visible display names — the same {@code senderName} used for citations
+     * and speaker lookup — or to the localized second person when the label is the
+     * asker. Only labels actually present in this prompt's context resolve; unknown or
+     * non-whole-token lookalikes (UX, U23-team) stay untouched. Runs after
+     * RagOutputValidator and before caching, so cached answers already carry names.
+     */
+    static String resolveSenderLabels(
+            String answer,
+            List<RagContextItem> context,
+            Map<UUID, RagMessage> messages,
+            UUID userId,
+            SummaryLanguage language) {
+        if (answer == null || answer.isEmpty() || context == null || context.isEmpty()
+                || messages == null || messages.isEmpty()) {
+            return answer;
+        }
+        Map<String, RagMessage> senderByLabel = new LinkedHashMap<>();
+        for (RagContextItem item : context) {
+            if (item.senderLabel() == null || senderByLabel.containsKey(item.senderLabel())) {
+                continue;
+            }
+            for (UUID messageId : item.messageIds()) {
+                RagMessage sender = messages.get(messageId);
+                if (sender != null) {
+                    senderByLabel.put(item.senderLabel(), sender);
+                    break;
+                }
+            }
+        }
+        if (senderByLabel.isEmpty()) {
+            return answer;
+        }
+        Matcher matcher = SENDER_LABEL.matcher(answer);
+        StringBuffer resolved = new StringBuffer();
+        while (matcher.find()) {
+            RagMessage sender = senderByLabel.get(matcher.group());
+            if (sender == null) {
+                continue;
+            }
+            String replacement;
+            if (sender.senderId() != null && sender.senderId().equals(userId)) {
+                replacement = language == SummaryLanguage.VI ? "bạn" : "you";
+            } else {
+                String name = sender.senderName();
+                if (name == null || name.isBlank()) {
+                    continue;
+                }
+                replacement = name;
+            }
+            if (answer.substring(0, matcher.start()).isBlank()) {
+                replacement = Character.toUpperCase(replacement.charAt(0)) + replacement.substring(1);
+            }
+            matcher.appendReplacement(resolved, Matcher.quoteReplacement(replacement));
+        }
+        matcher.appendTail(resolved);
+        return resolved.toString();
     }
 
     private RagCitation.Role citationRole(List<RagContextItem> context, UUID citationId) {

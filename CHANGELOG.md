@@ -6,6 +6,15 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.66] - 2026-12-13
+
+- Ask AI names people in answers instead of anonymized sender labels.
+- Tidied Android chat, attachments, notes and Ask AI sources on small screens and with large text.
+- Kept NexaChat Social settings and notification panels on screen on phones, and clarified password and empty-inbox text.
+- Patched vulnerable server dependencies.
+
+See [the release notes](docs/release-notes/v1.2.66.md).
+
 ## [1.2.65] - 2026-12-13
 
 - Made Ask AI templates editable on Android and improved the layout on small screens with large text.
