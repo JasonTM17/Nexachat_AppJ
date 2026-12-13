@@ -5,6 +5,7 @@ import com.nexachat.summary.engine.Mmr;
 import com.nexachat.summary.engine.SummaryCandidate;
 import com.nexachat.summary.engine.SummaryMessage;
 import com.nexachat.summary.engine.SummarySignals;
+import com.nexachat.summary.engine.SummaryWindow;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.context.annotation.Profile;
@@ -29,6 +30,9 @@ import java.util.UUID;
 @Service
 @Profile("!test")
 public class RagRetrievalService {
+
+    /** Recent messages sampled to detect the conversation's language for provider-first asks. */
+    private static final int PROVIDER_CONVERSATION_LANGUAGE_WINDOW = 50;
 
     private final RagMessageIndex index;
     private final RagEmbeddingService embeddings;
@@ -134,6 +138,141 @@ public class RagRetrievalService {
             AskSpeakerLookup.Binding speaker, AskDeadline deadline) {
         return retrieve(conversationId, userId, question, language, consented, speaker.admittedFrom(),
                 true, deadline, speaker.senderId());
+    }
+
+    /**
+     * Provider-first retrieval: open retrieval (no evidence gate, consented) followed by a
+     * bounded answerability pre-check. A question in the conversation's language must share
+     * its salient terms with the admitted pool; a question in a different language skips
+     * that check. Either way the provider receives the union of the fused hits plus the
+     * freshest admitted tail under the same context budget, because paraphrased and
+     * cross-lingual evidence rarely survives lexical ranking while the provider itself
+     * arbitrates answerability. The evidence gate stays off — the not-found score floor
+     * never applies here.
+     */
+    public RetrievalResult retrieveForProvider(
+            UUID conversationId, UUID userId, String question, SummaryLanguage language,
+            Instant admittedFrom, AskDeadline deadline) {
+        RetrievalResult open = retrieve(conversationId, userId, question, language, true,
+                admittedFrom, false, deadline);
+        RagProperties.Retrieval config = properties.getRetrieval();
+        List<RagMessage> recent = index.recentMessages(
+                conversationId, config.getMaxCandidateMessages(), admittedFrom);
+        if (open.isEmpty() && recent.isEmpty()) {
+            return RetrievalResult.providerEmpty(open.optedOutEvidenceOverlap());
+        }
+        int languageWindow = Math.min(recent.size(), PROVIDER_CONVERSATION_LANGUAGE_WINDOW);
+        List<SummaryMessage> languageSample = new ArrayList<>(languageWindow);
+        for (int position = recent.size() - languageWindow; position < recent.size(); position++) {
+            RagMessage message = recent.get(position);
+            languageSample.add(new SummaryMessage(
+                    String.valueOf(message.id()), message.seq(),
+                    String.valueOf(message.senderId()), "", message.content()));
+        }
+        com.nexachat.summary.engine.SummaryLanguage detected = languageSample.isEmpty() ? null
+                : com.nexachat.summary.engine.LanguageDetector.detect(new SummaryWindow(languageSample));
+        SummaryLanguage conversationLanguage = detected == null
+                ? null : SummaryLanguage.valueOf(detected.name());
+        if ((conversationLanguage == null || conversationLanguage == language)
+                && !providerPrefilterAdmits(question, language, recent, open)) {
+            return RetrievalResult.providerEmpty(open.optedOutEvidenceOverlap());
+        }
+        check(deadline);
+        Map<UUID, RagMessage> union = new LinkedHashMap<>();
+        for (ScoredMessage scored : open.ranked()) {
+            RagMessage message = scored.message();
+            if (message != null && message.id() != null) {
+                union.put(message.id(), message);
+            }
+        }
+        int budget = Math.max(1, config.getMaxContextChars());
+        int used = union.values().stream()
+                .mapToInt(message -> codePoints(message.content())).sum();
+        for (int position = recent.size() - 1; position >= 0; position--) {
+            RagMessage message = recent.get(position);
+            if (message == null || union.containsKey(message.id())) {
+                continue;
+            }
+            int chars = codePoints(message.content());
+            if (used + chars > budget) {
+                continue;
+            }
+            union.put(message.id(), message);
+            used += chars;
+        }
+        List<RagMessage> unionRecent = union.values().stream()
+                .sorted(Comparator.comparingLong(RagMessage::seq))
+                .toList();
+        // The context builder only includes primaries and their near neighbors, so the
+        // union tail must be passed as primaries itself: fused hits first in rank order,
+        // then the freshest admitted tail in recency order. The builder budget-caps the
+        // result either way and serializes it chronologically.
+        Set<UUID> hitIds = new HashSet<>();
+        List<ScoredMessage> primaries = new ArrayList<>(open.ranked().size() + unionRecent.size());
+        for (ScoredMessage scored : open.ranked()) {
+            if (scored.message() != null && hitIds.add(scored.message().id())) {
+                primaries.add(scored);
+            }
+        }
+        for (int position = unionRecent.size() - 1; position >= 0; position--) {
+            RagMessage message = unionRecent.get(position);
+            if (hitIds.add(message.id())) {
+                primaries.add(new ScoredMessage(message, 0.0));
+            }
+        }
+        RagContextBuilder.ContextResult contextResult = RagContextBuilder.build(
+                primaries, unionRecent, index, config, admittedFrom);
+        return new RetrievalResult(primaries, open.topMessage() != null ? open.topMessage()
+                : unionRecent.isEmpty() ? null : unionRecent.get(unionRecent.size() - 1),
+                contextResult.context(), open.bestScore(), contextResult.inputChars(),
+                contextResult.messages(), open.optedOutEvidenceOverlap(), List.of(), List.of(), false, true);
+    }
+
+    private static int codePoints(String content) {
+        return content == null ? 0 : content.trim().codePointCount(0, content.trim().length());
+    }
+
+    /**
+     * Salient-term cost gate for same-language provider asks: at least one question term
+     * that could name a fact must appear in the admitted pool, tolerating two misses.
+     * Paraphrased evidence often rewords one or two question terms ("chuyển tiền" in the
+     * question versus "chuyển khoản" in the message), so a single-miss tolerance rejects
+     * answerable questions; the provider itself arbitrates answerability with grounded
+     * abstention, while this gate only keeps clearly out-of-scope questions cheap. An
+     * empty salient set passes — there is nothing lexical to disprove.
+     */
+    static boolean providerPrefilterAdmits(
+            String question, SummaryLanguage language, List<RagMessage> recent,
+            RetrievalResult retrieval) {
+        List<String> salient = RagQuestionTerms.answerTerms(question, language, Integer.MAX_VALUE, false)
+                .stream()
+                .filter(term -> !RagQuestionTerms.PROVIDER_FIRST_QUESTION_WORDS.contains(term))
+                .toList();
+        if (salient.isEmpty()) {
+            return true;
+        }
+        Set<String> pool = new HashSet<>();
+        for (RagMessage message : recent) {
+            pool.addAll(RagQuestionTerms.contentTerms(message.content(), language));
+        }
+        for (ScoredMessage scored : retrieval.ranked()) {
+            if (scored.message() != null) {
+                pool.addAll(RagQuestionTerms.contentTerms(scored.message().content(), language));
+            }
+        }
+        for (RagMessage message : retrieval.messages().values()) {
+            pool.addAll(RagQuestionTerms.contentTerms(message.content(), language));
+        }
+        int present = 0;
+        int absent = 0;
+        for (String term : salient) {
+            if (pool.contains(term)) {
+                present++;
+            } else {
+                absent++;
+            }
+        }
+        return present >= 1 && absent <= 2;
     }
 
     private RetrievalResult retrieve(

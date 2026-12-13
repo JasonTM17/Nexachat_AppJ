@@ -354,6 +354,16 @@ public class RagProperties {
         private long deadlineMs = 110_000L;
         /** Maximum missing message vectors computed synchronously for one retrieval. */
         private int maxInlineEmbeddingComputations = 500;
+        /** Consented asks answer straight from bounded retrieved context via the provider. */
+        private boolean providerFirstEnabled = false;
+
+        public boolean isProviderFirstEnabled() {
+            return providerFirstEnabled;
+        }
+
+        public void setProviderFirstEnabled(boolean providerFirstEnabled) {
+            this.providerFirstEnabled = providerFirstEnabled;
+        }
 
         public long getSingleFlightWaitMs() {
             return singleFlightWaitMs;

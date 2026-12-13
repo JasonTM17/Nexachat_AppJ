@@ -1,0 +1,372 @@
+package com.nexachat.rag;
+
+import com.nexachat.conversation.ConversationMemberRepository;
+import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.summary.SummaryConsentRepository;
+import com.nexachat.summary.SummaryConsentRepository.ConsentSnapshot;
+import com.nexachat.summary.SummaryLanguage;
+import com.nexachat.summary.llm.Redactor;
+import org.junit.jupiter.api.BeforeEach;
+import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
+
+import java.time.Clock;
+import java.util.List;
+import java.util.Map;
+import java.util.UUID;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.times;
+import static org.mockito.Mockito.verify;
+import static org.mockito.Mockito.when;
+
+/**
+ * Provider-first ask route (nexachat.rag.ask.provider-first-enabled): consented,
+ * non-speaker asks skip the local evidence gate and let the provider arbitrate over
+ * bounded retrieved context. The flag is off everywhere else; degrade paths fall back
+ * to the legacy evidence-gated flow with provider calls disabled.
+ */
+class AskProviderFirstTest {
+
+    private final InMemoryRagMessageIndex index = new InMemoryRagMessageIndex();
+    private final RagProperties properties = new RagProperties();
+    private final RagStats stats = new RagStats();
+    private final RagEmbeddingService embeddings = new RagEmbeddingService(
+            new RagEmbeddingProviders(properties), index, new VectorCache(1024), properties,
+            stats, new Redactor());
+    private final RagRetrievalService retrieval = new RagRetrievalService(index, embeddings, properties);
+
+    private final ConversationRepository conversationRepository = mock(ConversationRepository.class);
+    private final ConversationMemberRepository memberRepository = mock(ConversationMemberRepository.class);
+    private final SummaryConsentRepository consentRepository = mock(SummaryConsentRepository.class);
+    private final RagQuestionCache questionCache = mock(RagQuestionCache.class);
+    private final RagLlmAnswerService llmAnswerService = mock(RagLlmAnswerService.class);
+    private final AskRateLimiter rateLimiter = mock(AskRateLimiter.class);
+
+    private final AskService service = new AskService(
+            rateLimiter, conversationRepository, memberRepository, consentRepository,
+            embeddings, retrieval, questionCache, llmAnswerService, properties, stats,
+            Clock.systemUTC());
+
+    private UUID conversationId;
+    private UUID userId;
+    private UUID peerId;
+    private RagMessage meeting;
+    private RagMessage design;
+    private RagMessage report;
+    private RagMessage wifi;
+
+    @BeforeEach
+    void setUp() {
+        conversationId = UUID.randomUUID();
+        userId = UUID.randomUUID();
+        peerId = UUID.randomUUID();
+        when(conversationRepository.existsById(conversationId)).thenReturn(true);
+        when(memberRepository.findJoinedAt(conversationId, userId))
+                .thenReturn(java.util.Optional.of(java.time.Instant.EPOCH));
+        when(questionCache.citationsValid(any(), any())).thenReturn(true);
+        when(questionCache.contextSnapshot(any())).thenReturn(new RagQuestionCache.ContextSnapshot(1, null));
+        when(questionCache.contextUnchanged(any(), any())).thenReturn(true);
+        properties.getAsk().setProviderFirstEnabled(true);
+        setConsent(true);
+        meeting = addMessage(userId, 1,
+                "Chốt lịch họp dự án Hoa Mai vào 9 giờ sáng thứ Năm tại phòng 402 tầng 4 nhé.");
+        design = addMessage(peerId, 2,
+                "Ok, mình sẽ gửi bản thiết kế giao diện trước 17 giờ thứ Tư.");
+        report = addMessage(userId, 3,
+                "Hạn nộp báo cáo tổng kết là ngày 20/12, nhớ gửi qua email cho chị Lan.");
+        wifi = addMessage(peerId, 4, "Mật khẩu wifi phòng họp là HoaMai2026.");
+    }
+
+    @Test
+    void previouslyMissedQuestionsReachTheProvider() {
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(
+                        new RagLlmAnswer("Theo tin nhắn, đây là câu trả lời.", List.of(meeting.id())), false));
+
+        for (String question : List.of(
+                "Phòng họp ở đâu?",
+                "Hạn gửi bản thiết kế giao diện?",
+                "Ai gửi bản thiết kế và hạn khi nào?")) {
+            AskResponse response = service.ask(conversationId, userId, new AskRequest(question, null));
+            assertThat(response.mode()).as(question).isEqualTo(AskMode.LLM);
+        }
+        verify(llmAnswerService, times(3))
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void prefilterRejectsUnrelatedQuestionsWithoutProviderCall() {
+        for (String question : List.of(
+                "Ai là trưởng nhóm marketing?",
+                "Lương tháng này bao nhiêu?")) {
+            AskResponse response = service.ask(conversationId, userId, new AskRequest(question, null));
+            assertThat(response.mode()).as(question).isEqualTo(AskMode.NOT_FOUND);
+            assertThat(response.notFoundReason()).as(question).isEqualTo(AskReason.NO_EVIDENCE);
+        }
+        verify(llmAnswerService, never())
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void crossLingualQuestionSkipsPrefilterAndSendsGoldMessage() {
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(
+                        new RagLlmAnswer("The meeting is in room 402.", List.of(meeting.id())), false));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Which room is the meeting in?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.LLM);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<RagContextItem>> context = ArgumentCaptor.forClass(List.class);
+        verify(llmAnswerService).answerDetailed(any(), any(), any(), any(),
+                context.capture(), any(), any(), any());
+        assertThat(context.getValue()).anySatisfy(item ->
+                assertThat(item.text()).contains("402"));
+    }
+
+    @Test
+    void paraphraseEvidenceInRecentTailReachesProviderWithoutLexicalOverlap() {
+        // Fill the window so the union budget matters, then place disjoint-worded evidence
+        // near the tail: no lexical term of the English question occurs in it.
+        for (int position = 0; position < 30; position++) {
+            addMessage(position % 2 == 0 ? userId : peerId, 10 + position,
+                    "Hôm nay trời đẹp, tối nay đi ăn phở với cả nhà nhé mọi người ơi số " + position + ".");
+        }
+        RagMessage gold = addMessage(peerId, 41, "Anh Dũng phụ trách đồ ăn cho chuyến đi.");
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(
+                        new RagLlmAnswer("Dung covers the food.", List.of(gold.id())), false));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Who is covering the food for the trip?", SummaryLanguage.EN));
+
+        assertThat(response.mode()).isEqualTo(AskMode.LLM);
+        @SuppressWarnings("unchecked")
+        ArgumentCaptor<List<RagContextItem>> context = ArgumentCaptor.forClass(List.class);
+        verify(llmAnswerService).answerDetailed(any(), any(), any(), any(),
+                context.capture(), any(), any(), any());
+        assertThat(context.getValue()).anySatisfy(item ->
+                assertThat(item.text()).contains("Anh Dũng phụ trách đồ ăn"));
+    }
+
+    @Test
+    void providerAbstainMapsToNoEvidence() {
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.abstain());
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Phòng họp ở đâu?", null));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(response.provenance().llmAttempted()).isTrue();
+    }
+
+    @Test
+    void ungroundedNumberIsRejectedWhileGroundedOneAnswers() {
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(
+                        new RagLlmAnswer("Họp lúc 10 giờ.", List.of(meeting.id())), false));
+
+        AskResponse wrong = service.ask(conversationId, userId,
+                new AskRequest("Họp dự án Hoa Mai lúc mấy giờ?", null));
+        assertThat(wrong.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(wrong.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        assertThat(wrong.provenance().llmAttempted()).isTrue();
+
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(
+                        new RagLlmAnswer("Họp lúc 9 giờ sáng thứ Năm.", List.of(meeting.id())), false));
+        AskResponse right = service.ask(conversationId, userId,
+                new AskRequest("Họp dự án Hoa Mai lúc mấy giờ?", null));
+        assertThat(right.mode()).isEqualTo(AskMode.LLM);
+        assertThat(right.answer()).contains("9");
+    }
+
+    @Test
+    void providerErrorDegradesToExtractiveWithReason() {
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.providerError(true));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Hạn nộp báo cáo tổng kết là ngày nào?", null));
+
+        assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(response.answer()).contains("20/12");
+        assertThat(response.provenance().degradationReason()).isEqualTo(AskReason.PROVIDER_ERROR);
+        verify(llmAnswerService, times(1))
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void providerErrorDegradesToNotFoundWithReason() {
+        // "Ai gửi bản thiết kế?" is graded-admitted locally (missing "ai" is an
+        // absent term) but never reaches coverage 1.0, so the local gate has no
+        // extractive to offer and the provider failure surfaces as the reason.
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.providerError(true));
+
+        AskResponse response = service.ask(conversationId, userId,
+                new AskRequest("Ai gửi bản thiết kế?", null));
+
+        assertThat(response.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(response.notFoundReason()).isEqualTo(AskReason.PROVIDER_ERROR);
+        verify(llmAnswerService, times(1))
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void withoutConsentTheLegacyRouteStillApplies() {
+        setConsent(false);
+
+        AskResponse missed = service.ask(conversationId, userId,
+                new AskRequest("Phòng họp ở đâu?", null));
+        assertThat(missed.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(missed.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+
+        AskResponse extractive = service.ask(conversationId, userId,
+                new AskRequest("Hạn nộp báo cáo tổng kết là ngày nào?", null));
+        assertThat(extractive.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        verify(llmAnswerService, never())
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void flagOffKeepsTheLegacyRouteEvenWhenConsented() {
+        properties.getAsk().setProviderFirstEnabled(false);
+
+        AskResponse missed = service.ask(conversationId, userId,
+                new AskRequest("Phòng họp ở đâu?", null));
+        assertThat(missed.mode()).isEqualTo(AskMode.NOT_FOUND);
+        assertThat(missed.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
+        verify(llmAnswerService, never())
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void exactCacheReplaysOnlyLlmEntries() {
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(
+                        new RagLlmAnswer("Phòng họp ở phòng 402 tầng 4.", List.of(meeting.id())), false));
+        RagCitation citation = new RagCitation(meeting.id(), meeting.seq(), "snippet",
+                RagCitation.Role.PRIMARY, "User", java.time.Instant.now());
+
+        RagQuestionCache.CachedAsk extractiveEntry = new RagQuestionCache.CachedAsk(
+                "stale extractive", List.of(citation), AskMode.EXTRACTIVE.name(),
+                List.of(meeting.id()), "hash", SummaryLanguage.VI, 1);
+        when(questionCache.findExact(any(), any(), any())).thenReturn(java.util.Optional.of(extractiveEntry));
+
+        AskResponse ignored = service.ask(conversationId, userId,
+                new AskRequest("Phòng họp ở đâu?", null));
+        assertThat(ignored.mode()).isEqualTo(AskMode.LLM);
+
+        RagQuestionCache.CachedAsk llmEntry = new RagQuestionCache.CachedAsk(
+                "cached llm answer", List.of(citation), AskMode.LLM.name(),
+                List.of(meeting.id()), "hash", SummaryLanguage.VI, 1);
+        when(questionCache.findExact(any(), any(), any())).thenReturn(java.util.Optional.of(llmEntry));
+        org.mockito.Mockito.reset(llmAnswerService);
+
+        AskResponse replayed = service.ask(conversationId, userId,
+                new AskRequest("Phòng họp ở đâu?", null));
+        assertThat(replayed.mode()).isEqualTo(AskMode.CACHE);
+        assertThat(replayed.answer()).isEqualTo("cached llm answer");
+        verify(llmAnswerService, never())
+                .answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
+    }
+
+    @Test
+    void prefilterTermLogic() {
+        RetrievalResult retrieval = new RetrievalResult(
+                List.of(new ScoredMessage(meeting, 0.9)), meeting, List.of(), 0.9, 0,
+                Map.of(meeting.id(), meeting));
+        List<RagMessage> recent = List.of(meeting, design, report, wifi);
+
+        assertThat(RagRetrievalService.providerPrefilterAdmits(
+                "Phòng họp ở đâu?", SummaryLanguage.VI, recent, retrieval)).isTrue();
+        assertThat(RagRetrievalService.providerPrefilterAdmits(
+                "Ai là trưởng nhóm marketing?", SummaryLanguage.VI, recent, retrieval)).isFalse();
+        // Three or more missing salient terms fail even when some terms are present.
+        assertThat(RagRetrievalService.providerPrefilterAdmits(
+                "Bản thiết kế giao diện do bộ phận nào duyệt và khi nào?",
+                SummaryLanguage.VI, recent, retrieval)).isFalse();
+        // Up to two missing salient terms still pass: paraphrased evidence rewords them.
+        assertThat(RagRetrievalService.providerPrefilterAdmits(
+                "Hạn gửi bản thiết kế giao diện?", SummaryLanguage.VI, recent, retrieval)).isTrue();
+        assertThat(RagRetrievalService.providerPrefilterAdmits(
+                "Ai phụ trách thiết kế giao diện?", SummaryLanguage.VI, recent, retrieval)).isTrue();
+        // A salient-free question passes vacuously.
+        assertThat(RagRetrievalService.providerPrefilterAdmits(
+                "Nhỉ?", SummaryLanguage.VI, recent, retrieval)).isTrue();
+    }
+
+    @Test
+    void groundingDigitRuns() {
+        Map<UUID, RagMessage> messages = Map.of(meeting.id(), meeting, design.id(), design);
+
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Họp lúc 9 giờ sáng thứ Năm tại phòng 402.", List.of(meeting.id())),
+                messages, "Họp lúc mấy giờ?")).isTrue();
+        // "10" is not a digit run anywhere in the cited message.
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Họp lúc 10 giờ.", List.of(meeting.id())),
+                messages, "Họp lúc mấy giờ?")).isFalse();
+        // A digit run inside "HoaMai2026" does not ground the bare run "2026"? It does:
+        // the run in wifi is "2026" — but wifi is not cited here, so it must fail.
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Mật khẩu là HoaMai2026.", List.of(meeting.id())),
+                messages, "Mật khẩu wifi là gì?")).isFalse();
+        // The same answer grounds once the wifi message is cited.
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Mật khẩu là HoaMai2026.", List.of(wifi.id())),
+                Map.of(wifi.id(), wifi), "Mật khẩu wifi là gì?")).isTrue();
+        // Digits present in the question itself count as grounded.
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Đúng, họp tầng 4.", List.of(meeting.id())),
+                messages, "Họp tầng 4 đúng không?")).isTrue();
+        // No citation at all never grounds.
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Có.", List.of()), messages, "Có họp không?")).isFalse();
+        // A run must be maximal: "40" inside "402" does not ground the answer "40".
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Tầng 40.", List.of(meeting.id())),
+                messages, "Họp tầng mấy?")).isFalse();
+        // Anonymized sender labels are identifiers, not quantities: their digits are exempt.
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("U2 sẽ gửi bản thiết kế trước 17 giờ thứ Tư.", List.of(design.id())),
+                messages, "Ai gửi bản thiết kế?")).isTrue();
+        // An invented number still fails even next to a sender label.
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("U2 sẽ gửi bản thiết kế trước 18 giờ thứ Tư.", List.of(design.id())),
+                messages, "Ai gửi bản thiết kế?")).isFalse();
+        // Clock zero-padding restating "9 giờ" as "9:00" is formatting, not invention.
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Họp lúc 9:00 sáng thứ Năm.", List.of(meeting.id())),
+                messages, "Họp lúc mấy giờ?")).isTrue();
+        // Leading zeros name the same value on both sides.
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Họp lúc 09 giờ sáng.", List.of(meeting.id())),
+                messages, "Họp lúc mấy giờ?")).isTrue();
+        // A bare zero run is still validated when it is not clock padding.
+        assertThat(RagProviderFirstGrounding.grounded(
+                new RagLlmAnswer("Còn 00 vé.", List.of(meeting.id())),
+                messages, "Còn bao nhiêu vé?")).isFalse();
+    }
+
+    private RagMessage addMessage(UUID senderId, long seq, String content) {
+        RagMessage message = RagTestSupport.message(conversationId, UUID.randomUUID(), seq,
+                senderId, "User", content);
+        index.add(message);
+        return message;
+    }
+
+    private void setConsent(boolean consented) {
+        when(consentRepository.isConsented(userId)).thenReturn(consented);
+        when(consentRepository.snapshot(userId))
+                .thenReturn(new ConsentSnapshot(consented, consented ? 1 : 0));
+    }
+}

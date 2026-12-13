@@ -44,6 +44,18 @@ class LanguageCheckTest {
         assertTrue(LanguageCheck.matches("The team reviewed the budget with Thảo today.", SummaryLanguage.EN));
         assertTrue(LanguageCheck.matches("We ordered phở and confirmed the schedule.", SummaryLanguage.EN));
         assertFalse(LanguageCheck.matches("Phòng họp mới", SummaryLanguage.EN));
+        // Proper names keep native spelling in any language: short capitalized tokens with
+        // Vietnamese diacritics but no Vietnamese function words are language-neutral.
+        assertTrue(LanguageCheck.matches("Homestay Đồi Thông", SummaryLanguage.EN));
+        assertTrue(LanguageCheck.matches("Homestay Đồi Thông", SummaryLanguage.VI));
+        assertTrue(LanguageCheck.matches("Nguyễn Văn An", SummaryLanguage.EN));
+        // Grounded cross-lingual answers quote Vietnamese proper nouns verbatim: marks in
+        // quoted names must not outweigh English function words.
+        assertTrue(LanguageCheck.matches("We are staying at the homestay Đồi Thông.", SummaryLanguage.EN));
+        assertTrue(LanguageCheck.matches("At homestay Đồi Thông (3 rooms, 2 nights).", SummaryLanguage.EN));
+        // Vietnamese prose keeps failing English even when short or partly capitalized.
+        assertFalse(LanguageCheck.matches("Mình sẽ gửi bản thiết kế trước thứ Tư", SummaryLanguage.EN));
+        assertFalse(LanguageCheck.matches("Ừ đừng", SummaryLanguage.EN));
     }
 
     private static SummaryMessage message(String text) {

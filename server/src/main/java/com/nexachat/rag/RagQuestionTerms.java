@@ -40,6 +40,11 @@ public final class RagQuestionTerms {
                     + "liên kết|đường dẫn|điện thoại|số lượng|bao nhiêu|là gì|or|hoặc)\\b|[\\p{N}]");
     private static final Set<String> VI_QUERY_SCAFFOLD_TERMS = Set.of(
             "gi", "nao", "biet", "giup", "xin", "can", "muon");
+    /** Folded interrogatives stripped from provider-first salient terms: they never appear in answer messages. */
+    static final Set<String> PROVIDER_FIRST_QUESTION_WORDS = Set.of(
+            "ai", "khi", "dau", "may", "sao", "vay", "nhi", "nhe", "la", "co", "khong",
+            "who", "what", "when", "where", "which", "why", "whom", "whose",
+            "is", "are", "was", "were", "the", "does", "did", "do");
     private static final List<String> VI_QUERY_SCAFFOLD_PHRASES = List.of(
             "giai thich", "tim kiem", "tim hieu", "tim cach", "bao nhieu", "chi tiet",
             "vui long", "the nao", "khi nao", "goi y");

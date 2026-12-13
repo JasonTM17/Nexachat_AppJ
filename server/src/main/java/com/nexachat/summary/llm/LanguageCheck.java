@@ -52,29 +52,36 @@ public final class LanguageCheck {
         // Only genuinely language-neutral short tokens (containing digits/codes like "Room A302",
         // "14:30 UTC", "v2.4.1", or proper names/acronyms like "Alice", "Nguyen Van A") bypass strict
         // function-word checks; multi-word foreign lowercase prose ("Tomorrow morning", "Phong hop moi") must not.
+        // Proper names keep their native spelling in any language ("Homestay Đồi Thông" is a correct
+        // English answer too), so diacritic marks on capitalized short tokens are orthography, not
+        // language evidence; only function-word hints decide here.
         boolean shortNeutral = signals.wordCount > 0 && signals.wordCount < 4
                 && (signals.digits > 0 || signals.allTokensCapitalizedOrAcronym);
         if (shortNeutral) {
             if (language == SummaryLanguage.VI) {
-                return signals.englishScore == 0 || signals.vietnameseScore >= signals.englishScore;
+                return signals.englishScore == 0 || signals.vietnameseHintScore >= signals.englishScore;
             }
             if (language == SummaryLanguage.EN) {
-                return (signals.vietnameseScore == 0 && signals.vietnameseMarks == 0)
-                        || signals.englishScore > signals.vietnameseScore;
+                return signals.vietnameseHintScore == 0 || signals.englishScore >= signals.vietnameseHintScore;
             }
         }
+        // Function words decide. Diacritic marks only break ties between otherwise
+        // hint-free texts: grounded answers quote proper nouns verbatim from the source
+        // messages ("We are staying at the homestay Đồi Thông."), so their marks are
+        // orthography of the quoted names, not the answer's language.
+        boolean hintless = signals.vietnameseHintScore == 0 && signals.englishScore == 0;
+        int vietnameseEvidence = signals.vietnameseHintScore + (hintless ? signals.vietnameseMarks * 2 : 0);
         if (language == SummaryLanguage.VI) {
-            return signals.vietnameseScore > 0 && signals.vietnameseScore >= signals.englishScore;
+            return vietnameseEvidence > 0 && vietnameseEvidence >= signals.englishScore;
         }
         return language == SummaryLanguage.EN
                 && signals.englishScore > 0
-                && (signals.vietnameseMarks == 0
-                        ? signals.englishScore >= signals.vietnameseScore
-                        : signals.englishScore > signals.vietnameseScore);
+                && signals.englishScore > vietnameseEvidence;
     }
 
     private static final class Signals {
         private int vietnameseScore;
+        private int vietnameseHintScore;
         private int englishScore;
         private int vietnameseMarks;
         private int letters;
@@ -109,6 +116,7 @@ public final class LanguageCheck {
                         .replaceAll("\\p{M}+", "").replace('đ', 'd');
                 if (VIETNAMESE_HINTS.contains(folded)) {
                     vietnameseScore += 2;
+                    vietnameseHintScore += 2;
                 }
                 if (ENGLISH_HINTS.contains(token)) {
                     englishScore += 2;

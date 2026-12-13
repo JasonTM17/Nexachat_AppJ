@@ -465,6 +465,7 @@ nexachat:
       single-flight-wait-ms: ${NEXACHAT_RAG_ASK_SINGLE_FLIGHT_WAIT_MS:110000}
       deadline-ms: ${NEXACHAT_RAG_ASK_DEADLINE_MS:110000}
       max-inline-embedding-computations: ${NEXACHAT_RAG_ASK_MAX_INLINE_EMBEDDING_COMPUTATIONS:500}
+      provider-first-enabled: ${NEXACHAT_RAG_PROVIDER_FIRST_ENABLED:false}
     llm:
       max-concurrent: ${NEXACHAT_RAG_LLM_MAX_CONCURRENT:8}
       bulkhead-wait-ms: ${NEXACHAT_RAG_LLM_BULKHEAD_WAIT_MS:500}

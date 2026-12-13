@@ -86,10 +86,11 @@ public final class RagOutputValidator {
         }
         Set<UUID> citationIds = new LinkedHashSet<>();
         for (JsonNode citation : citationsNode) {
-            if (!citation.isIntegralNumber() || !citation.canConvertToInt()) {
+            Integer citationIndex = citationIndex(citation);
+            if (citationIndex == null) {
                 return Validation.invalid();
             }
-            List<UUID> mapped = prompt.messageIdsByIndex().get(citation.intValue());
+            List<UUID> mapped = prompt.messageIdsByIndex().get(citationIndex);
             if (mapped != null) {
                 citationIds.addAll(mapped);
             }
@@ -103,11 +104,30 @@ public final class RagOutputValidator {
         return Validation.answer(new RagLlmAnswer(answer, List.copyOf(citationIds)), cleaned.sensitiveContentRedacted());
     }
 
+    /**
+     * Reads one citation entry. Providers are instructed to return bare indexes
+     * but some echo the message object instead; an object carrying an integral
+     * {@code i} field unambiguously means that index.
+     */
+    private static Integer citationIndex(JsonNode citation) {
+        if (citation.isIntegralNumber() && citation.canConvertToInt()) {
+            return citation.intValue();
+        }
+        if (citation.isObject()) {
+            JsonNode index = citation.get("i");
+            if (index != null && index.isIntegralNumber() && index.canConvertToInt()) {
+                return index.intValue();
+            }
+        }
+        return null;
+    }
+
     private static boolean isSpeakerQuote(String answer, JsonNode citations, RagPrompt prompt) {
-        if (citations.size() != 1 || !citations.get(0).isIntegralNumber() || !citations.get(0).canConvertToInt()) {
+        Integer firstIndex = citations.size() == 1 ? citationIndex(citations.get(0)) : null;
+        if (firstIndex == null) {
             return false;
         }
-        int index = citations.get(0).asInt();
+        int index = firstIndex;
         String source = prompt.quoteSources().get(index);
         return source != null && prompt.messageIdsByIndex().getOrDefault(index, List.of()).size() == 1
                 && RagExtractiveAnswerer.attributedStatements(source).contains(answer.strip());
