@@ -515,7 +515,10 @@
 
           <div class="chat-thread-active" id="chat-thread-active" hidden>
             <header class="chat-thread-header">
-              <button class="button button-secondary chat-back-btn" id="chat-back-btn" type="button" data-i18n="chatBackToInbox">Hộp thư</button>
+              <button class="button button-secondary chat-back-btn" id="chat-back-btn" type="button">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M20 12H4m7-7-7 7 7 7"/></svg>
+                <span class="sr-only" data-i18n="chatBackToInbox">Hộp thư</span>
+              </button>
               <div class="chat-thread-avatar" id="chat-thread-avatar"></div>
               <div class="chat-thread-identity">
                 <h3 class="chat-thread-title" id="chat-thread-title">NexaChat</h3>
@@ -547,14 +550,20 @@
               <label class="sr-only" for="chat-message-input" data-i18n="chatComposerLabel">Nhập tin nhắn</label>
               <textarea class="text-input chat-message-input" id="chat-message-input" rows="1" maxlength="10000" placeholder="Nhập tin nhắn…" aria-label="Nhập tin nhắn"></textarea>
               <div class="chat-attach-wrap">
-                <button type="button" class="button button-secondary chat-attach-menu-btn" id="chat-attach-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="chat-attach-menu" data-i18n="chatAttach">Đính kèm</button>
+                <button type="button" class="button button-secondary chat-attach-menu-btn" id="chat-attach-menu-btn" aria-haspopup="true" aria-expanded="false" aria-controls="chat-attach-menu">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9"/><path d="M8 12h8m-4-4v8"/></svg>
+                  <span class="sr-only" data-i18n="chatAttach">Đính kèm</span>
+                </button>
                 <div class="chat-attach-menu" id="chat-attach-menu" role="menu" hidden>
                   <button type="button" class="chat-attach-menu-item" id="chat-attach-menu-file" role="menuitem" data-i18n="chatAttachMenuFile">Tệp</button>
                   <button type="button" class="chat-attach-menu-item" id="chat-attach-menu-location" role="menuitem" data-i18n="chatAttachMenuLocation">Vị trí</button>
                 </div>
               </div>
               <input class="chat-file-input-hidden" id="chat-file-input" type="file" aria-describedby="chat-attachment-status">
-              <button class="button button-primary chat-send-btn" id="chat-send-btn" type="submit" data-i18n="chatSend">Gửi</button>
+              <button class="button button-primary chat-send-btn" id="chat-send-btn" type="submit">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m3 4 18 8-18 8 2-8zM5 12h9"/></svg>
+                <span class="sr-only" data-i18n="chatSend">Gửi</span>
+              </button>
             </form>
             <dialog class="chat-location-dialog" id="chat-location-dialog" aria-labelledby="chat-location-dialog-title">
               <div class="chat-location-dialog-body">

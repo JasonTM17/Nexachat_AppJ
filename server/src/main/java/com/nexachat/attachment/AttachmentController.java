@@ -106,7 +106,7 @@ public class AttachmentController {
         if (ifNoneMatch != null && !ifNoneMatch.isBlank()) {
             AttachmentService.LoadedAttachment meta = attachmentService.loadAttachmentMetadata(attachmentId, userId);
             MessageAttachment metaRow = meta.attachment();
-            if (metaRow.getId() != null && metaRow.getCreatedAt() != null) {
+            if (!meta.disappearing() && metaRow.getId() != null && metaRow.getCreatedAt() != null) {
                 String etag = MediaResponseHelper.strongEtag(metaRow.getId(), metaRow.getCreatedAt());
                 if (MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
                     return ResponseEntity.status(HttpStatus.NOT_MODIFIED)
@@ -138,10 +138,14 @@ public class AttachmentController {
                             .filename(AttachmentService.sanitizeOriginalName(
                                     attachment.getOriginalName()), StandardCharsets.UTF_8)
                             .build()
-                            .toString())
-                    .cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS).cachePrivate().immutable());
-            if (attachment.getId() != null && attachment.getCreatedAt() != null) {
-                builder.eTag(MediaResponseHelper.strongEtag(attachment.getId(), attachment.getCreatedAt()));
+                            .toString());
+            if (c.disappearing()) {
+                builder.cacheControl(CacheControl.noStore().cachePrivate());
+            } else {
+                builder.cacheControl(CacheControl.maxAge(1, TimeUnit.DAYS).cachePrivate().immutable());
+                if (attachment.getId() != null && attachment.getCreatedAt() != null) {
+                    builder.eTag(MediaResponseHelper.strongEtag(attachment.getId(), attachment.getCreatedAt()));
+                }
             }
             return builder.contentLength(attachment.getSizeBytes()).body(resource);
         });

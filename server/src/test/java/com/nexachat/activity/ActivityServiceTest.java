@@ -81,4 +81,18 @@ class ActivityServiceTest {
         assertThat(page.unreadCount()).isEqualTo(1L);
         assertThat(page.nextCursor()).isNotBlank();
     }
+
+    @Test
+    void recordTruncatesSnippetWithoutSplittingTrailingSurrogatePair() {
+        UUID recipient = UUID.randomUUID();
+        UUID actor = UUID.randomUUID();
+        UUID target = UUID.randomUUID();
+        String emojiBoundary = "a".repeat(138) + "\uD83D\uDE00" + "trailing";
+
+        service.record(recipient, actor, ActivityKind.NOTE_REPLY, target, null, emojiBoundary);
+
+        verify(repository).insert(any(), eq(recipient), eq(actor),
+                eq(ActivityKind.NOTE_REPLY), eq(target), eq(null),
+                eq("a".repeat(138) + "…"), eq(clock.instant()));
+    }
 }

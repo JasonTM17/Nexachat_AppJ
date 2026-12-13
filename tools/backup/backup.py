@@ -448,15 +448,12 @@ def _env_flag_enabled(value: str | None) -> bool:
     return bool(value and value.strip().lower() in {"1", "true", "yes", "on"})
 
 
-def copy_s3_object(storage_key: str, dest: Path) -> int:
+def _build_s3_client() -> tuple[object, str]:
     try:
         import boto3  # type: ignore[import-not-found]
         from botocore.config import Config  # type: ignore[import-not-found]
-        from botocore.exceptions import ClientError  # type: ignore[import-not-found]
     except ImportError as exc:
         raise SystemExit("S3 backup requires boto3 installed in the operator environment.") from exc
-    if not is_canonical_storage_key(storage_key):
-        raise ValueError(f"refusing unsafe storage key {storage_key!r}")
     endpoint = os.environ.get("NEXACHAT_STORAGE_S3_ENDPOINT")
     bucket = os.environ.get("NEXACHAT_STORAGE_S3_BUCKET")
     access = os.environ.get("NEXACHAT_STORAGE_S3_ACCESS_KEY_ID")
@@ -484,22 +481,68 @@ def copy_s3_object(storage_key: str, dest: Path) -> int:
         region_name=region,
         config=Config(**config_kwargs),  # type: ignore[arg-type]
     )
+    return client, str(bucket)
+
+
+def _close_quietly(resource: object | None) -> None:
+    if resource is None:
+        return
+    closer = getattr(resource, "close", None)
+    if callable(closer):
+        closer()
+
+
+def copy_s3_object(
+    storage_key: str,
+    dest: Path,
+    client: object | None = None,
+    bucket: str | None = None,
+) -> int:
+    try:
+        from botocore.exceptions import ClientError  # type: ignore[import-not-found]
+    except ImportError as exc:
+        raise SystemExit("S3 backup requires boto3 installed in the operator environment.") from exc
+    if not is_canonical_storage_key(storage_key):
+        raise ValueError(f"refusing unsafe storage key {storage_key!r}")
+    owns_client = client is None
+    if client is None or not bucket:
+        created_client, resolved_bucket = _build_s3_client()
+        if client is None:
+            client = created_client
+        else:
+            _close_quietly(created_client)
+        if not bucket:
+            bucket = resolved_bucket
     dest.parent.mkdir(parents=True, exist_ok=True)
     try:
-        response = client.get_object(Bucket=bucket, Key=storage_key)
-    except ClientError as exc:
-        response_meta = getattr(exc, "response", None) or {}
-        error = response_meta.get("Error") or {}
-        code = str(error.get("Code") or "")
-        status = (response_meta.get("ResponseMetadata") or {}).get("HTTPStatusCode")
-        if code in {"NoSuchKey", "404"} or status == 404:
-            raise FileNotFoundError(storage_key) from exc
-        raise SystemExit(
-            f"S3 get_object failed for {storage_key!r}: {code or 'ClientError'} (HTTP {status})"
-        ) from exc
-    body = response["Body"].read()
-    dest.write_bytes(body)
-    return len(body)
+        try:
+            response = client.get_object(Bucket=bucket, Key=storage_key)  # type: ignore[attr-defined]
+        except ClientError as exc:
+            response_meta = getattr(exc, "response", None) or {}
+            error = response_meta.get("Error") or {}
+            code = str(error.get("Code") or "")
+            status = (response_meta.get("ResponseMetadata") or {}).get("HTTPStatusCode")
+            if code in {"NoSuchKey", "404"} or status == 404:
+                raise FileNotFoundError(storage_key) from exc
+            raise SystemExit(
+                f"S3 get_object failed for {storage_key!r}: {code or 'ClientError'} (HTTP {status})"
+            ) from exc
+        body = response["Body"]
+        total_bytes = 0
+        try:
+            with dest.open("wb") as handle:
+                while True:
+                    chunk = body.read(65536)
+                    if not chunk:
+                        break
+                    handle.write(chunk)
+                    total_bytes += len(chunk)
+        finally:
+            _close_quietly(body)
+        return total_bytes
+    finally:
+        if owns_client:
+            _close_quietly(client)
 
 
 def object_backup_name(storage_key: str) -> str:
@@ -524,26 +567,33 @@ def capture_staged(target: str, staging: Path) -> tuple[dict[str, object], int, 
     missing: list[str] = []
     object_entries: dict[str, dict[str, object]] = {}
     root = local_storage_root()
-    for key in referenced:
-        rel = object_backup_name(key)
-        dest = objects_dir / rel
-        if dest.exists():
-            raise SystemExit("Duplicate object backup destination; refusing to overwrite.")
-        try:
-            if kind == "local":
-                size = copy_local_object(root, key, dest)
-            else:
-                size = copy_s3_object(key, dest)
-            present.append(key)
-            object_entries[key] = {
-                "backup_name": rel,
-                "sha256": sha256_file(dest),
-                "size_bytes": size,
-            }
-        except FileNotFoundError:
-            missing.append(key)
-        except ValueError as err:
-            raise SystemExit(str(err)) from err
+    s3_client: object | None = None
+    s3_bucket: str | None = None
+    if kind != "local" and referenced:
+        s3_client, s3_bucket = _build_s3_client()
+    try:
+        for key in referenced:
+            rel = object_backup_name(key)
+            dest = objects_dir / rel
+            if dest.exists():
+                raise SystemExit("Duplicate object backup destination; refusing to overwrite.")
+            try:
+                if kind == "local":
+                    size = copy_local_object(root, key, dest)
+                else:
+                    size = copy_s3_object(key, dest, client=s3_client, bucket=s3_bucket)
+                present.append(key)
+                object_entries[key] = {
+                    "backup_name": rel,
+                    "sha256": sha256_file(dest),
+                    "size_bytes": size,
+                }
+            except FileNotFoundError:
+                missing.append(key)
+            except ValueError as err:
+                raise SystemExit(str(err)) from err
+    finally:
+        _close_quietly(s3_client)
     reconciliation = Reconciliation(len(referenced), len(present), missing)
     if missing:
         raise SystemExit(f"Referenced objects missing from storage: {missing}")

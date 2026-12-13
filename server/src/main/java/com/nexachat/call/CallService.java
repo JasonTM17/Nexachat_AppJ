@@ -294,10 +294,21 @@ public class CallService {
 
     @Transactional
     public void disconnect(UUID userId) {
-        withRegistryMutation(() -> registry.failForUser(userId, registry.now()).ifPresent(transition -> {
-            recordRollback(() -> registry.rollback(transition));
-            finish(transition.session(), "CALL_ENDED", userId);
-        }));
+        disconnectIfCurrent(userId, null);
+    }
+
+    @Transactional
+    public void disconnectIfCurrent(UUID userId, UUID expectedCallId) {
+        withRegistryMutation(() -> {
+            if (expectedCallId != null && registry.activeCallForUser(userId)
+                    .filter(call -> call.callId().equals(expectedCallId)).isEmpty()) {
+                return;
+            }
+            registry.failForUser(userId, registry.now()).ifPresent(transition -> {
+                recordRollback(() -> registry.rollback(transition));
+                finish(transition.session(), "CALL_ENDED", userId);
+            });
+        });
     }
 
     public CallIceConfig iceConfig() {

@@ -679,7 +679,8 @@ export function initSocialAccount({
         onSessionExpired?.();
         return;
       }
-      if (error instanceof SocialApiError && error.payload?.error?.code === 'INVALID_CREDENTIALS') {
+      const phoneErrCode = error instanceof SocialApiError ? error.payload?.error?.code : null;
+      if (phoneErrCode === 'INVALID_CREDENTIALS' || phoneErrCode === 'WRONG_PASSWORD') {
         setMsg(els.phoneStatus, 'errInvalidCredentials');
         els.phonePasswordInput?.focus();
         return;

@@ -113,6 +113,6 @@ public class ActivityService {
         if (normalized.length() <= MAX_SNIPPET_LENGTH) {
             return normalized;
         }
-        return normalized.substring(0, MAX_SNIPPET_LENGTH - 1) + "…";
+        return com.nexachat.common.TextTruncation.truncateUtf16Safe(normalized, MAX_SNIPPET_LENGTH - 1) + "…";
     }
 }

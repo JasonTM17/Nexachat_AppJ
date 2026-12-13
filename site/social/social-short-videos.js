@@ -534,7 +534,8 @@ export function initShortVideos({ document, window, client, openOriginal, onErro
         return;
       }
       const { clip, reactions, commentCount, blob } = result;
-      if (blob.type !== 'video/mp4' || blob.size < 1 || blob.size > 4 * 1024 * 1024) {
+      const mimeType = String(blob.type || '').split(';')[0].trim().toLowerCase();
+      if (mimeType !== 'video/mp4' || blob.size < 1 || blob.size > 4 * 1024 * 1024) {
         message = 'failed';
         retryAction = reload;
         return;

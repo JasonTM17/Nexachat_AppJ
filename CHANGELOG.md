@@ -6,6 +6,13 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.64] - 2026-12-13
+
+- Simplified mobile web conversations and kept drafts, media and location confirmations tied to the correct thread.
+- Fixed Android live sharing and QR navigation during interruption, account recovery and call cleanup.
+
+See [the release notes](docs/release-notes/v1.2.64.md).
+
 ## [1.2.52] - 2026-12-07
 
 See [the release notes](docs/release-notes/v1.2.52.md).

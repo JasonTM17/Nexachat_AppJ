@@ -65,6 +65,26 @@ class RetentionPropertiesTest {
         assertThat(violations).isNotEmpty();
     }
 
+    @Test
+    void presignedUploadsRejectZeroGraceEvenWhenCleanupIsEnabled() {
+        runner.withPropertyValues(
+                "nexachat.retention.jobs.presigned-uploads.enabled=true",
+                "nexachat.retention.jobs.presigned-uploads.grace-hours=0")
+                .run(context -> assertThat(context).hasFailed());
+    }
+
+    @Test
+    void presignedUploadsPropertiesBindGraceHoursAndJobToggle() {
+        runner.withPropertyValues(
+                "nexachat.retention.jobs.presigned-uploads.enabled=true",
+                "nexachat.retention.jobs.presigned-uploads.grace-hours=3")
+                .run(context -> {
+                    RetentionProperties props = context.getBean(RetentionProperties.class);
+                    assertThat(props.getJobs().getPresignedUploads().isEnabled()).isTrue();
+                    assertThat(props.getJobs().getPresignedUploads().getGraceHours()).isEqualTo(3);
+                });
+    }
+
     @Configuration(proxyBeanMethods = false)
     @EnableConfigurationProperties(RetentionProperties.class)
     static class PropertiesConfiguration {

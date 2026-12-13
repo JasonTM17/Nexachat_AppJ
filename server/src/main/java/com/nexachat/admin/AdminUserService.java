@@ -235,6 +235,7 @@ public class AdminUserService {
             userRepository.save(target);
             tokenService.revokeAllForUser(targetId);
             accessTokenRevocationService.revoke(targetId);
+            eventPublisher.publishEvent(new UserAccountSuspendedEvent(targetId));
         } else {
             target.suspend(target.getSuspendedAt(), reason.trim(), actorId);
             userRepository.save(target);

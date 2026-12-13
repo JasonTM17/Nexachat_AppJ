@@ -1,5 +1,6 @@
 package com.nexachat.location;
 
+import com.nexachat.admin.UserAccountSuspendedEvent;
 import com.nexachat.auth.RateLimitService;
 import com.nexachat.conversation.Conversation;
 import com.nexachat.conversation.ConversationMemberRepository;
@@ -225,7 +226,20 @@ public class LiveLocationService {
      */
     @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
     public void onAccountDeleted(UserAccountDeletedEvent event) {
-        for (LiveLocationRegistry.LiveSession session : registry.removeByUser(event.userId())) {
+        stopAllSessionsForUser(event.userId());
+    }
+
+    /**
+     * Account-suspended cleanup hook: ends every live session shared by the
+     * suspended account and broadcasts {@code STOPPED} to subscribers.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onAccountSuspended(UserAccountSuspendedEvent event) {
+        stopAllSessionsForUser(event.userId());
+    }
+
+    private void stopAllSessionsForUser(UUID userId) {
+        for (LiveLocationRegistry.LiveSession session : registry.removeByUser(userId)) {
             broadcast(session, "STOPPED");
         }
     }

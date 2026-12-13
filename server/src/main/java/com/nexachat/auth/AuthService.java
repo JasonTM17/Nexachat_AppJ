@@ -457,16 +457,29 @@ public class AuthService {
         });
     }
 
-    @Transactional
+    /** Encodes a registerable password outside database transactions and row locks. */
+    public String encodePassword(String rawPassword) {
+        PasswordPolicy.requireRegisterable(rawPassword);
+        return passwordEncoder.encode(rawPassword);
+    }
+
     public void resetPassword(UUID userId, String newPassword) {
-        PasswordPolicy.requireRegisterable(newPassword);
+        String encodedHash = encodePassword(newPassword);
+        executeInTx(() -> {
+            resetPasswordWithEncodedHash(userId, encodedHash);
+            return null;
+        });
+    }
+
+    @Transactional
+    public void resetPasswordWithEncodedHash(UUID userId, String encodedPasswordHash) {
         revocationFence.holdWriteUntilTransactionCompletion(userId);
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (user.getDeletedAt() != null) {
             throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
         }
-        user.changePasswordHash(passwordEncoder.encode(newPassword));
+        user.changePasswordHash(encodedPasswordHash);
         userRepository.save(user);
         tokenService.revokeAllForUser(userId);
         accessTokenRevocationService.revoke(userId);

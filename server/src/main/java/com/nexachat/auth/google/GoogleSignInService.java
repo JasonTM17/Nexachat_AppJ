@@ -210,20 +210,21 @@ public class GoogleSignInService {
         if (!hasPassword(initialUser) || !passwordEncoder.matches(request.password(), initialUser.getPasswordHash())) {
             throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
         }
+        String verifiedHash = initialUser.getPasswordHash();
 
         GoogleIdTokenClaims claims = verifier.verify(request.idToken(), request.nonce());
         consumeNonce(request.nonce(), GoogleNonceService.PURPOSE_LINK, userId, accessTokenId);
 
         // The password check above preserves the request contract: a wrong
-        // password does not burn a valid nonce. Recheck after locking because
-        // the password may change while the token is verified.
-        transactionTemplate().executeWithoutResult(status -> linkInTransaction(userId, request, claims));
+        // password does not burn a valid nonce. Recheck after locking without
+        // repeating CPU-heavy BCrypt work under the FOR UPDATE row lock.
+        transactionTemplate().executeWithoutResult(status -> linkInTransaction(userId, verifiedHash, claims));
     }
 
-    private void linkInTransaction(UUID userId, GoogleLinkRequest request, GoogleIdTokenClaims claims) {
+    private void linkInTransaction(UUID userId, String verifiedHash, GoogleIdTokenClaims claims) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
-        if (!hasPassword(user) || !passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        if (!hasPassword(user) || verifiedHash == null || !verifiedHash.equals(user.getPasswordHash())) {
             throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
         }
 
@@ -252,17 +253,30 @@ public class GoogleSignInService {
         }
     }
 
-    @Transactional
     public void unlink(UUID userId, GoogleUnlinkRequest request) {
         requireEnabled();
         enforceAccountRateLimit(userId, "google-unlink");
+        User snapshot = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        String verifiedHash = snapshot.getPasswordHash();
+        if (verifiedHash == null || verifiedHash.isBlank()) {
+            throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
+                    "The last sign-in method cannot be removed");
+        }
+        if (request.password() == null || !passwordEncoder.matches(request.password(), verifiedHash)) {
+            throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+        }
+        transactionTemplate().executeWithoutResult(status -> unlinkInTransaction(userId, verifiedHash));
+    }
+
+    private void unlinkInTransaction(UUID userId, String verifiedHash) {
         User user = userRepository.findByIdForUpdate(userId)
                 .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
         if (user.getPasswordHash() == null || user.getPasswordHash().isBlank()) {
             throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
                     "The last sign-in method cannot be removed");
         }
-        if (!passwordEncoder.matches(request.password(), user.getPasswordHash())) {
+        if (!verifiedHash.equals(user.getPasswordHash())) {
             throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
         }
         UserIdentity identity = identityRepository

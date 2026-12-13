@@ -141,6 +141,81 @@ class AccountRecoveryRateLimitKeyTest {
         verify(otpService).dummyCompare(OtpPurpose.DELETE_ACCOUNT, "123456");
     }
 
+    @Test
+    void invalidResetCodeNeverStartsPasswordHashingForKnownOrUnknownAccounts() {
+        var user = org.mockito.Mockito.mock(com.nexachat.user.User.class);
+        when(user.getId()).thenReturn(java.util.UUID.randomUUID());
+        when(userRepository.findByPhoneAndDeletedAtIsNull(PHONE))
+                .thenReturn(Optional.empty()).thenReturn(Optional.of(user));
+        for (int attempt = 0; attempt < 2; attempt++) {
+            ApiException ex = catchThrowableOfType(ApiException.class,
+                    () -> service.confirmPasswordReset(PHONE, "123456", "new-secret-1"));
+            assertThat(ex.getCode()).isEqualTo(ApiErrorCode.INVALID_OR_EXPIRED_CODE);
+        }
+        verify(authService, never()).encodePassword(any());
+        verify(userRepository, never()).findByIdForUpdate(any());
+        verify(otpService, never()).consume(any(), any(), any());
+    }
+
+    @Test
+    void confirmPasswordReset_enforcesUnifiedUserBucketsAcrossPhoneAndEmail() {
+        java.util.UUID userId = java.util.UUID.randomUUID();
+        com.nexachat.user.User resolved = org.mockito.Mockito.mock(com.nexachat.user.User.class);
+        when(resolved.getId()).thenReturn(userId);
+        when(userRepository.findByPhoneAndDeletedAtIsNull(PHONE)).thenReturn(Optional.of(resolved));
+        when(rateLimitService.tryConsume(
+                eq("public-otp|confirm|account|user|" + userId), eq(10L), any()))
+                .thenReturn(new RateLimitService.Consumption(false, 60));
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> service.confirmPasswordReset(PHONE, null, "123456", "new-secret-1"));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.INVALID_OR_EXPIRED_CODE);
+        verify(authService, never()).encodePassword(any());
+        verify(otpService).dummyCompare(OtpPurpose.RESET_PASSWORD, "123456");
+    }
+
+    @Test
+    @SuppressWarnings("unchecked")
+    void confirmPasswordReset_encodesPasswordOutsideTransactionAndRevocationFence() {
+        java.util.UUID userId = java.util.UUID.randomUUID();
+        com.nexachat.user.User initialUser = org.mockito.Mockito.mock(com.nexachat.user.User.class);
+        com.nexachat.user.User lockedUser = org.mockito.Mockito.mock(com.nexachat.user.User.class);
+        when(initialUser.getId()).thenReturn(userId);
+        when(lockedUser.getId()).thenReturn(userId);
+        when(lockedUser.getPhone()).thenReturn(PHONE);
+        when(lockedUser.getDeletedAt()).thenReturn(null);
+        when(userRepository.findByPhoneAndDeletedAtIsNull(PHONE)).thenReturn(Optional.of(initialUser));
+        when(otpService.matchesResetCode(initialUser, "123456")).thenReturn(true);
+        when(authService.encodePassword("new-secret-1")).thenReturn("$2a$12$encoded");
+        when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(lockedUser));
+        when(otpService.consume(lockedUser, OtpPurpose.RESET_PASSWORD, "123456")).thenReturn(true);
+
+        org.springframework.transaction.PlatformTransactionManager txManager =
+                org.mockito.Mockito.mock(org.springframework.transaction.PlatformTransactionManager.class);
+        when(txManager.getTransaction(any())).thenReturn(new org.springframework.transaction.support.SimpleTransactionStatus());
+        org.springframework.beans.factory.ObjectProvider<org.springframework.transaction.PlatformTransactionManager> txProvider =
+                org.mockito.Mockito.mock(org.springframework.beans.factory.ObjectProvider.class);
+        when(txProvider.getIfAvailable()).thenReturn(txManager);
+
+        AccountRecoveryService txService = new AccountRecoveryService(
+                userRepository, phoneService, otpService, mailDispatcher, mailSender,
+                rateLimitService, accountDeletionService, authService, revocationFence, null, txProvider);
+
+        txService.confirmPasswordReset(PHONE, null, "123456", "new-secret-1");
+
+        var order = org.mockito.Mockito.inOrder(
+                authService, txManager, revocationFence, userRepository, otpService);
+        order.verify(otpService).matchesResetCode(initialUser, "123456");
+        order.verify(authService).encodePassword("new-secret-1");
+        order.verify(txManager).getTransaction(any());
+        order.verify(revocationFence).holdWriteUntilTransactionCompletion(userId);
+        order.verify(userRepository).findByIdForUpdate(userId);
+        order.verify(otpService).consume(lockedUser, OtpPurpose.RESET_PASSWORD, "123456");
+        order.verify(authService).resetPasswordWithEncodedHash(userId, "$2a$12$encoded");
+        order.verify(txManager).commit(any());
+    }
+
     private List<ConsumedKey> consumedKeys() {
         ArgumentCaptor<String> keyCaptor = ArgumentCaptor.forClass(String.class);
         ArgumentCaptor<Long> capacityCaptor = ArgumentCaptor.forClass(Long.class);

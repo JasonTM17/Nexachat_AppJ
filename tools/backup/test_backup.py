@@ -824,6 +824,83 @@ class BackupS3Test(unittest.TestCase):
                         backup.copy_s3_object("attachments/22222222-2222-2222-2222-222222222222.txt", Path(tmp) / "obj")
         self.assertIn("AccessDenied", str(ctx.exception))
 
+    def test_copy_s3_object_streams_chunks_and_closes_body_and_client(self) -> None:
+        recorder: dict = {}
+        payload = b"A" * (65536 + 123)
+
+        class TrackingBody:
+            def __init__(self, data: bytes) -> None:
+                self._buf = io.BytesIO(data)
+                self.read_sizes: list[int | None] = []
+                self.closed = False
+
+            def read(self, amt: int | None = None) -> bytes:
+                self.read_sizes.append(amt)
+                return self._buf.read(amt)
+
+            def close(self) -> None:
+                self.closed = True
+
+        body = TrackingBody(payload)
+        with _install_fake_boto(recorder):
+            original_client_factory = sys.modules["boto3"].client
+            created_clients = []
+
+            def counting_client(service, **kwargs):
+                client = original_client_factory(service, **kwargs)
+                client.get_object.side_effect = None
+                client.get_object.return_value = {"Body": body}
+                created_clients.append(client)
+                return client
+
+            sys.modules["boto3"].client = counting_client  # type: ignore[attr-defined]
+            with mock.patch.dict(os.environ, self._s3_env(), clear=False):
+                with tempfile.TemporaryDirectory() as tmp:
+                    dest = Path(tmp) / "obj"
+                    size = backup.copy_s3_object("attachments/22222222-2222-2222-2222-222222222222.txt", dest)
+                    self.assertEqual(size, len(payload))
+                    self.assertEqual(dest.read_bytes(), payload)
+        self.assertTrue(body.closed)
+        self.assertGreaterEqual(len(body.read_sizes), 2)
+        self.assertTrue(all(s == 65536 for s in body.read_sizes))
+        created_clients[0].close.assert_called_once()
+
+    def test_capture_staged_reuses_single_s3_client_for_all_objects(self) -> None:
+        recorder: dict = {}
+        keys = {
+            "attachments/11111111-1111-1111-1111-111111111111.txt",
+            "attachments/22222222-2222-2222-2222-222222222222.txt",
+        }
+        with _install_fake_boto(recorder):
+            original_client_factory = sys.modules["boto3"].client
+            created_clients = []
+
+            def counting_client(service, **kwargs):
+                client = original_client_factory(service, **kwargs)
+                client.get_object.side_effect = lambda **kw: {"Body": io.BytesIO(kw["Key"].encode("utf-8"))}
+                created_clients.append(client)
+                return client
+
+            sys.modules["boto3"].client = counting_client  # type: ignore[attr-defined]
+            env = {
+                **self._s3_env(),
+                "BACKUP_DB_URL": "jdbc:postgresql://localhost:5433/nexachat_v12_backup_src",
+                "BACKUP_DB_USER": "nexachat",
+                "BACKUP_DB_PASSWORD": "local-only",
+                "NEXACHAT_STORAGE_PROVIDER": "s3",
+            }
+            with mock.patch.dict(os.environ, env, clear=False):
+                with mock.patch.object(backup, "active_writers", return_value=0):
+                    with mock.patch.object(backup, "query_referenced_keys_psql", return_value=keys):
+                        with mock.patch.object(backup, "run_pg_dump", side_effect=lambda db, p: (p.write_bytes(b"dump"), {"pg_dump": "17"})[1]):
+                            with tempfile.TemporaryDirectory() as tmp:
+                                payload, total_bytes, count = backup.capture_staged("test", Path(tmp) / "stage")
+                                self.assertEqual(count, 2)
+                                self.assertEqual(total_bytes, sum(len(k.encode("utf-8")) for k in keys) + len(b"dump"))
+                                self.assertEqual(set(payload["objects"].keys()), keys)
+        self.assertEqual(len(created_clients), 1)
+        created_clients[0].close.assert_called_once()
+
 
 if __name__ == "__main__":
     unittest.main()

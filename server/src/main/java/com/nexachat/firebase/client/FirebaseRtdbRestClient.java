@@ -491,16 +491,19 @@ public final class FirebaseRtdbRestClient implements FirebaseRtdbClient {
         return millis;
     }
 
-    private static void validateSweep(String parentPath, String orderBy, int limit) {
+    static void validateSweep(String parentPath, String orderBy, int limit) {
         String[] parts = parentPath == null ? new String[0] : parentPath.split("/", -1);
-        boolean allowedPath = parts.length == 2
-                && (("members".equals(parts[0]) && UUID_KEY.matcher(parts[1]).matches())
-                || ("typing".equals(parts[0]) && UUID_KEY.matcher(parts[1]).matches())
-                || ("sessions".equals(parts[0]) && UUID_KEY.matcher(parts[1]).matches()));
-        boolean allowedField = ("members".equals(parts.length > 0 ? parts[0] : "") && "$value".equals(orderBy))
-                || ("typing".equals(parts.length > 0 ? parts[0] : "") && "expiresAt".equals(orderBy))
-                || ("sessions".equals(parts.length > 0 ? parts[0] : "") && "until".equals(orderBy));
-        if (!allowedPath || !allowedField || limit < 1 || limit > 500) {
+        // Call IDs are direct children of /calls, unlike conversation and user leases.
+        boolean allowed = "calls".equals(parentPath) && "expiresAt".equals(orderBy);
+        if (parts.length == 2 && UUID_KEY.matcher(parts[1]).matches()) {
+            allowed = switch (parts[0]) {
+                case "members" -> "$value".equals(orderBy);
+                case "typing" -> "expiresAt".equals(orderBy);
+                case "sessions" -> "until".equals(orderBy);
+                default -> false;
+            };
+        }
+        if (!allowed || limit < 1 || limit > 500) {
             throw new IllegalArgumentException("Firebase expiry sweep request is invalid");
         }
     }

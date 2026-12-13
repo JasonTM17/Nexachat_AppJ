@@ -7,11 +7,14 @@ import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
+import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.dao.DataIntegrityViolationException;
 import org.springframework.security.crypto.password.PasswordEncoder;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.time.Clock;
 import java.time.Duration;
@@ -35,13 +38,23 @@ public class EmailOtpService {
     private final OtpAttemptRecorder attemptRecorder;
     private final Clock clock;
     private final PasswordEncoder passwordEncoder;
+    private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
 
     public EmailOtpService(UserRepository userRepository,
                            EmailOtpRepository otpRepository,
                            OtpCodeHasher codeHasher,
                            OtpAttemptRecorder attemptRecorder,
                            Clock clock) {
-        this(userRepository, otpRepository, codeHasher, attemptRecorder, clock, null);
+        this(userRepository, otpRepository, codeHasher, attemptRecorder, clock, null, null);
+    }
+
+    public EmailOtpService(UserRepository userRepository,
+                           EmailOtpRepository otpRepository,
+                           OtpCodeHasher codeHasher,
+                           OtpAttemptRecorder attemptRecorder,
+                           Clock clock,
+                           PasswordEncoder passwordEncoder) {
+        this(userRepository, otpRepository, codeHasher, attemptRecorder, clock, passwordEncoder, null);
     }
 
     @Autowired
@@ -50,13 +63,15 @@ public class EmailOtpService {
                            OtpCodeHasher codeHasher,
                            OtpAttemptRecorder attemptRecorder,
                            Clock clock,
-                           PasswordEncoder passwordEncoder) {
+                           PasswordEncoder passwordEncoder,
+                           ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this.userRepository = userRepository;
         this.otpRepository = otpRepository;
         this.codeHasher = codeHasher;
         this.attemptRecorder = attemptRecorder;
         this.clock = clock;
         this.passwordEncoder = passwordEncoder;
+        this.transactionManagerProvider = transactionManagerProvider;
     }
 
     @Transactional
@@ -172,31 +187,68 @@ public class EmailOtpService {
         return email;
     }
 
-    @Transactional
     public void removeEmail(UUID userId, String currentPassword) {
-        User user = lockActiveUser(userId);
-        if (user.getPhone() == null) {
-            // A password hash is not an identifier: password login still needs a
-            // phone or verified email, so an email-only account would lock itself out.
+        // Phase 1: BCrypt verification outside transaction and FOR UPDATE row lock.
+        User snapshot = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        if (snapshot.getDeletedAt() != null) {
+            throw ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found");
+        }
+        if (snapshot.getPhone() == null) {
             throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
                     "Add a phone number before removing the email");
         }
-        String hash = user.getPasswordHash();
-        if (hash != null && !hash.isBlank()) {
+        String verifiedHash = snapshot.getPasswordHash();
+        if (verifiedHash != null && !verifiedHash.isBlank()) {
             if (passwordEncoder == null) {
                 throw new IllegalStateException("PasswordEncoder is required to verify password");
             }
-            if (currentPassword == null || !passwordEncoder.matches(currentPassword, hash)) {
+            if (currentPassword == null || !passwordEncoder.matches(currentPassword, verifiedHash)) {
                 throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
             }
         }
-        user.removeEmail();
-        userRepository.save(user);
-        otpRepository.invalidateActive(userId, OtpPurpose.VERIFY_EMAIL, clock.instant());
+        // Phase 2: lock row, confirm password hash did not change concurrently, and remove email.
+        executeInTx(() -> {
+            User user = lockActiveUser(userId);
+            if (user.getPhone() == null) {
+                // A password hash is not an identifier: password login still needs a
+                // phone or verified email, so an email-only account would lock itself out.
+                throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
+                        "Add a phone number before removing the email");
+            }
+            String hash = user.getPasswordHash();
+            if (hash != null && !hash.isBlank()) {
+                if (verifiedHash == null || !verifiedHash.equals(hash)) {
+                    throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+                }
+            }
+            user.removeEmail();
+            userRepository.save(user);
+            otpRepository.invalidateActive(userId, OtpPurpose.VERIFY_EMAIL, clock.instant());
+            return null;
+        });
+    }
+
+    private <T> T executeInTx(java.util.function.Supplier<T> work) {
+        PlatformTransactionManager txManager = transactionManagerProvider == null
+                ? null : transactionManagerProvider.getIfAvailable();
+        if (txManager == null) {
+            return work.get();
+        }
+        return new TransactionTemplate(txManager).execute(status -> work.get());
+    }
+
+    /** Cheap rejection only. The caller must recheck and consume under the user lock. */
+    boolean matchesResetCode(User user, String code) {
+        return checkRecoveryCode(user, OtpPurpose.RESET_PASSWORD, code, false);
     }
 
     @Transactional
     public boolean consume(User user, OtpPurpose purpose, String code) {
+        return checkRecoveryCode(user, purpose, code, true);
+    }
+
+    private boolean checkRecoveryCode(User user, OtpPurpose purpose, String code, boolean consume) {
         String email = switch (purpose) {
             case VERIFY_EMAIL, REGISTER_EMAIL -> null;
             case DELETE_ACCOUNT, RESET_PASSWORD -> user.hasVerifiedEmail() ? user.getEmail() : null;
@@ -210,10 +262,14 @@ public class EmailOtpService {
             codeHasher.dummyCompare(purpose, code);
             return false;
         }
-        return consumeCandidate(user, candidate, code);
+        return checkCandidate(user, candidate, code, consume);
     }
 
     private boolean consumeCandidate(User user, EmailOtpRecord candidate, String code) {
+        return checkCandidate(user, candidate, code, true);
+    }
+
+    private boolean checkCandidate(User user, EmailOtpRecord candidate, String code, boolean consume) {
         Instant now = clock.instant();
         if (!candidate.expiresAt().isAfter(now) || candidate.attempts() >= 5) {
             codeHasher.dummyCompare(candidate.purpose(), code);
@@ -223,7 +279,7 @@ public class EmailOtpService {
             attemptRecorder.recordWrongAttempt(candidate.id(), now);
             return false;
         }
-        return otpRepository.consume(candidate.id(), now);
+        return !consume || otpRepository.consume(candidate.id(), now);
     }
 
     @Transactional

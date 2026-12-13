@@ -25,6 +25,7 @@ import com.nexachat.feature.contacts.adapter.UserSearchAdapter;
 import dagger.hilt.android.AndroidEntryPoint;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
+import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.util.ArrayList;
 import java.util.List;
@@ -39,12 +40,12 @@ public final class UserSearchFragment extends Fragment {
     private FragmentUserSearchBinding binding;
     private ContactsViewModel viewModel;
     private final CompositeDisposable disposables = new CompositeDisposable();
+    private final SerialDisposable qrSessionDisposable = new SerialDisposable();
     private UserSearchAdapter adapter;
     private ConversationSearchAdapter conversationAdapter;
     private List<ConversationSummary> currentConversationMatches = List.of();
     private boolean rendering;
     @Nullable private ContactDetailBinder detailBinder;
-    @Nullable private String pendingQrUserId;
 
     @Nullable
     @Override
@@ -147,21 +148,19 @@ public final class UserSearchFragment extends Fragment {
                                 this, R.id.searchFragment, R.id.chatFragment, args);
                     }
                 });
-        String qrUserId = getArguments() == null ? null : getArguments().getString("qrUserId");
-        if (qrUserId != null && !qrUserId.isBlank()) {
-            getArguments().remove("qrUserId");
-            pendingQrUserId = qrUserId;
-            // Deep links can arrive without a session; the QR sheet would fire contact
-            // mutations, so only open it once a valid refresh credential is confirmed.
-            openScannedUserSheetIfAuthenticated(qrUserId);
-        }
     }
 
     @Override
     public void onResume() {
         super.onResume();
-        if (pendingQrUserId != null) {
-            openScannedUserSheetIfAuthenticated(pendingQrUserId);
+        // Fragment arguments survive recreation while the credential check is
+        // outstanding. Consume the link only after the UI accepts the handoff.
+        String qrUserId = com.nexachat.feature.auth.AuthNav.validatedQrUserId(
+                getArguments() == null ? null : getArguments().getString("qrUserId"));
+        if (qrUserId != null) {
+            // Deep links can arrive without a session; the QR sheet would fire contact
+            // mutations, so only open it once a valid refresh credential is confirmed.
+            openScannedUserSheetIfAuthenticated(qrUserId);
         }
     }
 
@@ -170,39 +169,36 @@ public final class UserSearchFragment extends Fragment {
         if (store == null) {
             return;
         }
-        disposables.add(store.getHasValidRefresh().first(false)
+        qrSessionDisposable.set(store.getHasValidRefresh().first(false)
                 .onErrorReturnItem(false)
                 .subscribeOn(Schedulers.io())
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(hasSession -> {
-                    if (!isAdded()) {
+                    Bundle args = getArguments();
+                    if (!isAdded() || !isResumed() || isStateSaved() || args == null) {
                         return;
                     }
                     if (!Boolean.TRUE.equals(hasSession)) {
-                        if (isStateSaved() || getParentFragmentManager().isStateSaved()) {
+                        if (getParentFragmentManager().isStateSaved()) {
                             return;
                         }
-                        pendingQrUserId = null;
-                        String safeQrUserId = com.nexachat.feature.auth.AuthNav.validatedQrUserId(qrUserId);
-                        Bundle loginArgs = null;
-                        if (safeQrUserId != null) {
-                            loginArgs = new Bundle();
-                            loginArgs.putString(
-                                    com.nexachat.feature.auth.AuthNav.ARG_RETURN_QR_USER_ID,
-                                    safeQrUserId);
+                        Bundle loginArgs = new Bundle();
+                        loginArgs.putString(
+                                com.nexachat.feature.auth.AuthNav.ARG_RETURN_QR_USER_ID, qrUserId);
+                        if (com.nexachat.core.common.SafeNavigation.navigateIfAt(
+                                this, R.id.searchFragment, R.id.action_global_login, loginArgs)) {
+                            args.remove("qrUserId");
                         }
-                        com.nexachat.core.common.SafeNavigation.navigateIfAt(
-                                this, R.id.searchFragment, R.id.action_global_login, loginArgs);
                         return;
                     }
                     if (getChildFragmentManager().findFragmentByTag(QrFriendSheetFragment.TAG) != null) {
-                        pendingQrUserId = null;
+                        args.remove("qrUserId");
                         return;
                     }
                     if (!getChildFragmentManager().isStateSaved()) {
-                        pendingQrUserId = null;
                         QrFriendSheetFragment.forScannedUser(qrUserId)
                                 .show(getChildFragmentManager(), QrFriendSheetFragment.TAG);
+                        args.remove("qrUserId");
                     }
                 }, ignored -> { }));
     }
@@ -287,6 +283,7 @@ public final class UserSearchFragment extends Fragment {
     @Override
     public void onDestroyView() {
         disposables.clear();
+        qrSessionDisposable.set(null);
         if (detailBinder != null) {
             detailBinder.releaseForViewDestroy();
             detailBinder = null;

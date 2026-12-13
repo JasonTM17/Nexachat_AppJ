@@ -111,6 +111,8 @@ class DomNode {
     else this._attrs.delete('hidden');
   }
   get disabled() { return this._attrs.has('disabled'); }
+  get src() { return this.getAttribute('src') || ''; }
+  set src(value) { this.setAttribute('src', value); }
   set disabled(v) {
     if (v) this._attrs.set('disabled', '');
     else this._attrs.delete('disabled');
@@ -783,6 +785,21 @@ async function openMessengerFixture(client, { aliceUnread = 0 } = {}) {
   await flush();
   return { ...env, aliceMessage, get: (id) => env.doc.getElementById(id) };
 }
+
+test('thread shows a day separator, local time and a collapsed, labelled action menu', async () => {
+  const { chat, get, aliceMessage } = await openMessengerFixture();
+  await chat.openConversation('alice');
+  const list = get('chat-messages-list');
+  assert.equal(list.querySelectorAll('.chat-day').length, 1);
+  assert.equal(list.querySelector('.chat-msg-time').dateTime, new Date(aliceMessage.createdAt).toISOString());
+  const options = list.querySelector('.chat-msg-options');
+  assert.equal(options.open, false);
+  assert.equal(options.querySelector('.chat-msg-more').getAttribute('aria-label'), 'Message options');
+  assert.equal(options.querySelectorAll('.chat-msg-action').length, 4);
+  chat.setLanguage('vi');
+  assert.equal(list.querySelector('.chat-msg-more').getAttribute('aria-label'), 'Tùy chọn tin nhắn');
+  chat.clear();
+});
 
 test('thread isolation keeps each draft, reply and attachment with its own conversation', async () => {
   const { chat, get } = await openMessengerFixture();
@@ -2242,7 +2259,121 @@ test('W-M4: clear() detaches the pagehide listener and a later sign-in re-attach
   assert.equal(env.winListenerCount('pagehide'), 1, 're-attach must be idempotent (no stacked listeners)');
 });
 
-test('W4-2 & W4-3: locationDialog closes on clear/view-switch, sendLocation locks composer/scopes error, and narrow/feed presence stays synced', async () => {
+function mockPositionRequests(t, doc) {
+  const previous = Object.getOwnPropertyDescriptor(globalThis, 'navigator');
+  const requests = [];
+  Object.defineProperty(globalThis, 'navigator', {
+    configurable: true,
+    value: { geolocation: { getCurrentPosition(ok, fail) { requests.push({ ok, fail }); } } },
+  });
+  t.after(() => {
+    if (previous) Object.defineProperty(globalThis, 'navigator', previous);
+    else delete globalThis.navigator;
+  });
+  const dialog = doc.getElementById('chat-location-dialog');
+  dialog.open = false;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => {
+    dialog.open = false;
+    dialog.dispatchEvent({ type: 'close' });
+  };
+  return () => {
+    doc.getElementById('chat-attach-menu-location').click();
+    assert.equal(requests.length, 1);
+    return requests.shift();
+  };
+}
+
+test('location callbacks and confirmations stay bound to the original visible thread and request', async (t) => {
+  const { doc, chat, calls } = makeMockChatEnv({
+    conversations: ['alice', 'bob'].map((id) => ({
+      id, type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+      members: [{ userId: 'u-me', displayName: 'Me' }, { userId: id, displayName: id }],
+    })),
+  });
+  t.after(() => chat.clear());
+  const request = mockPositionRequests(t, doc);
+  const position = { coords: { latitude: 10.7, longitude: 106.6 } };
+  const dialog = doc.getElementById('chat-location-dialog');
+  const send = doc.getElementById('chat-location-send');
+  const input = doc.getElementById('chat-message-input');
+  const status = doc.getElementById('chat-composer-status');
+  chat.setEnabled(true);
+  chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  chat.setActiveView('chat');
+  await flush();
+  await chat.openConversation('alice');
+  input.value = 'draft for Alice';
+  const fromFeed = request();
+  chat.setActiveView('feed');
+  fromFeed.ok(position);
+  assert.equal(dialog.open, false, 'a delayed callback must not open a dialog over the feed');
+  chat.setActiveView('chat');
+  for (const leave of [
+    () => doc.getElementById('chat-back-btn').click(),
+    () => chat.setActiveView('chat'),
+    () => chat.openConversation('bob'),
+  ]) {
+    const stale = request();
+    await leave();
+    await chat.openConversation('alice');
+    stale.ok(position);
+    assert.equal(dialog.open, false, 'returning to the same thread cannot revive a location request');
+    assert.equal(input.value, 'draft for Alice');
+    assert.equal(status.textContent, '');
+  }
+  const superseded = request();
+  const latest = request();
+  superseded.fail({ code: 1 });
+  assert.match(status.textContent, /Locating|Đang xác định/i);
+  latest.ok(position);
+  assert.equal(dialog.open, true);
+  doc.getElementById('chat-location-label').value = 'Alice only';
+  await chat.openConversation('bob');
+  assert.equal(dialog.open, false);
+  assert.equal(doc.getElementById('chat-location-label').value, '');
+  assert.equal(doc.getElementById('chat-location-coords').textContent, '');
+  send.click();
+  assert.equal(calls.sentMessages.length, 0);
+  request().ok(position);
+  send.click();
+  await flush();
+  assert.deepEqual(calls.sentMessages.map((m) => m.convId), ['bob']);
+  dialog.showModal = undefined;
+  request().ok(position);
+  send.click();
+  assert.equal(calls.sentMessages.length, 1, 'a missing confirmation UI must never auto-send coordinates');
+});
+
+test('location sharing works in the desktop thread after mobile Back without reviving old requests', async (t) => {
+  const { doc, win, chat, calls } = makeMockChatEnv({
+    conversations: [{
+      id: 'alice', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+      members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'alice', displayName: 'Alice' }],
+    }],
+  });
+  t.after(() => chat.clear());
+  const request = mockPositionRequests(t, doc);
+  const position = { coords: { latitude: 10.7, longitude: 106.6 } };
+  const dialog = doc.getElementById('chat-location-dialog');
+  chat.setEnabled(true);
+  chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  chat.setActiveView('chat');
+  await flush();
+  await chat.openConversation('alice');
+  const stale = request();
+  doc.getElementById('chat-back-btn').click();
+  win.matchMedia = () => ({ matches: false });
+  stale.ok(position);
+  assert.equal(dialog.open, false);
+  request().ok(position);
+  assert.equal(dialog.open, true);
+  doc.getElementById('chat-location-send').click();
+  await flush();
+  assert.deepEqual(calls.sentMessages.map((m) => m.convId), ['alice']);
+});
+
+test('W4-2 & W4-3: locationDialog closes on clear/view-switch, sendLocation locks composer/scopes error, and narrow/feed presence stays synced', async (t) => {
   const convA = {
     id: 'conv-a', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
     members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-a', displayName: 'Alice' }],
@@ -2275,10 +2406,7 @@ test('W4-2 & W4-3: locationDialog closes on clear/view-switch, sendLocation lock
     },
   });
   const dlg = env.doc.getElementById('chat-location-dialog');
-  let dlgClosed = 0;
-  dlg.open = true;
-  dlg.__pendingLocation = { latitude: 10.7, longitude: 106.6 };
-  dlg.close = () => { dlg.open = false; dlgClosed += 1; dlg.__pendingLocation = null; };
+  const request = mockPositionRequests(t, env.doc);
 
   env.chat.setEnabled(true);
   env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
@@ -2288,8 +2416,10 @@ test('W4-2 & W4-3: locationDialog closes on clear/view-switch, sendLocation lock
   await flush();
 
   // Switching to feed closes locationDialog and clears presence; returning re-reports presence.
+  request().ok({ coords: { latitude: 10.7, longitude: 106.6 } });
+  assert.equal(dlg.open, true);
   env.chat.setActiveView('feed');
-  assert.equal(dlgClosed, 1);
+  assert.equal(dlg.open, false);
   assert.equal(dlg.__pendingLocation, null);
   presenceCalls.length = 0;
   env.chat.setActiveView('chat');
@@ -2308,12 +2438,75 @@ test('W4-2 & W4-3: locationDialog closes on clear/view-switch, sendLocation lock
   // sendLocation scopes sendFailed to originating thread rather than overwriting active thread B.
   await env.chat.openConversation('conv-a');
   await flush();
-  dlg.open = true;
-  dlg.__pendingLocation = { latitude: 10.7, longitude: 106.6 };
+  request().ok({ coords: { latitude: 10.7, longitude: 106.6 } });
   env.doc.getElementById('chat-location-send').click();
+  assert.equal(typeof failSend, 'function');
   await env.chat.openConversation('conv-b');
   await flush();
   failSend?.();
   await flush();
   assert.equal(env.doc.getElementById('chat-composer-status').textContent, '');
+});
+
+test('social-chat evicts and revokes oldest unused attachment object URLs past the LRU cache limit', async () => {
+  const mkImageMsg = (idx, convId, uuidPrefix) => ({
+    id: `m-${convId}-${idx}`,
+    conversationId: convId,
+    senderId: 'u-alice',
+    senderDisplayName: 'Alice',
+    type: 'IMAGE',
+    content: '',
+    seq: idx + 1,
+    createdAt: '2026-12-01T10:00:00Z',
+    attachments: [{
+      id: `a-${convId}-${idx}`,
+      url: `/api/v1/attachments/${uuidPrefix}-0000-0000-0000-${String(idx).padStart(12, '0')}/content`,
+      mimeType: 'image/png',
+      originalName: `img-${idx}.png`,
+    }],
+  });
+  const c1Messages = Array.from({ length: 50 }, (_, idx) => mkImageMsg(idx, 'c-1', '00000000'));
+  const c2Messages = Array.from({ length: 10 }, (_, idx) => mkImageMsg(idx, 'c-2', '11111111'));
+  const messagesByConv = { 'c-1': c1Messages, 'c-2': c2Messages };
+  const env = makeMockChatEnv({
+    conversations: [{
+      id: 'c-1',
+      type: 'DIRECT',
+      e2eeEnabled: false,
+      unreadCount: 0,
+      members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-alice', displayName: 'Alice' }],
+      lastMessage: c1Messages.at(-1),
+    }, {
+      id: 'c-2',
+      type: 'DIRECT',
+      e2eeEnabled: false,
+      unreadCount: 0,
+      members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-bob', displayName: 'Bob' }],
+      lastMessage: c2Messages.at(-1),
+    }],
+    messagesByConv,
+  });
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+
+  await env.chat.openConversation('c-1');
+  await flush();
+  await flush();
+  const images = env.doc.getElementById('chat-messages-list').querySelectorAll('img.chat-msg-image[src]');
+  assert.equal(images.length, 50);
+  env.chat.setLanguage('en');
+  await flush();
+  const rerendered = env.doc.getElementById('chat-messages-list').querySelectorAll('img.chat-msg-image[src]');
+  assert.equal(rerendered.length, 50, 'cached images must remain visible on rerender');
+  assert.deepEqual(rerendered.map((img) => img.src), images.map((img) => img.src));
+  assert.deepEqual(env.revokedUrls, [], 'visible images must keep their blob URLs even over the cache limit');
+  await env.chat.openConversation('c-2');
+  await flush();
+  await flush();
+
+  assert.deepEqual(env.revokedUrls, Array.from({ length: 12 }, (_, i) => `blob:chat-${i + 1}`));
+  env.chat.clear();
+  assert.equal(new Set(env.revokedUrls).size, 60);
 });

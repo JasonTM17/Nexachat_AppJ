@@ -1072,3 +1072,59 @@ test('a restore superseded while waiting for the session lock never makes a cook
     restoreNavigator();
   }
 });
+
+test('refresh retries after rate limits and server errors but clears invalid or expired sessions', async () => {
+  for (const status of [429, 500, 502, 503, 504]) {
+    let phase = 'fail_refresh';
+    let refreshCount = 0;
+    const fetchImpl = async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonResponse(200, authPayload('access-1', 'refresh-1'));
+      }
+      if (url === '/api/social/v1/session/refresh') {
+        refreshCount += 1;
+        if (phase === 'fail_refresh') {
+          return jsonResponse(status, { error: { code: 'TEMPORARY_UNAVAILABLE', message: 'retry later' } });
+        }
+        return jsonResponse(200, authPayload('access-2', 'refresh-2'));
+      }
+      if (url === '/api/social/v1/posts') {
+        if (init?.headers?.Authorization !== 'Bearer access-2') {
+          return jsonResponse(401, { error: { code: 'UNAUTHORIZED' } });
+        }
+        return jsonResponse(200, { items: [], nextCursor: null });
+      }
+      throw new Error(`unexpected URL ${url}`);
+    };
+
+    const client = await signedInClient(fetchImpl);
+    await assert.rejects(() => client.request('/posts'), (err) => err instanceof SocialApiError && err.status === status);
+    assert.equal(client.getAccessToken(), 'access-1', `status ${status} must keep the session intact`);
+
+    phase = 'recover';
+    const recovered = await client.request('/posts');
+    assert.deepEqual(recovered, { items: [], nextCursor: null });
+    assert.equal(client.getAccessToken(), 'access-2');
+    assert.equal(refreshCount, 2);
+  }
+
+  for (const terminalStatus of [400, 401, 403]) {
+    const fetchImpl = async (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonResponse(200, authPayload('access-1', 'refresh-1'));
+      }
+      if (url === '/api/social/v1/session/refresh') {
+        const code = terminalStatus === 400 ? 'VALIDATION_FAILED' : 'UNAUTHORIZED';
+        return jsonResponse(terminalStatus, { error: { code } });
+      }
+      if (url === '/api/social/v1/posts') {
+        return jsonResponse(401, { error: { code: 'UNAUTHORIZED' } });
+      }
+      throw new Error(`unexpected URL ${url}`);
+    };
+
+    const client = await signedInClient(fetchImpl);
+    await assert.rejects(() => client.request('/posts'), SocialSessionError);
+    assert.equal(client.getAccessToken(), null, `status ${terminalStatus} must clear the session`);
+  }
+});

@@ -1716,4 +1716,44 @@ test('W4-1: duplicate Enter on email link does not double-send, inline cancel cl
   releasePhone?.();
   await flush();
   assert.equal(h.doc.getElementById('account-phone-status').textContent, '');
+
+  // WRONG_PASSWORD on phone change focuses account-phone-password.
+  const hWrong = makeHarness({
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: '55555555-5555-5555-5555-555555555555', displayName: 'Minh Anh' },
+          accessToken: 'acc-5', accessTokenExpiresIn: 3600, refreshToken: 'ref-5',
+        });
+      }
+      if (url === '/api/social/v1/account/me') {
+        return jsonRes(200, {
+          id: '55555555-5555-5555-5555-555555555555',
+          phone: '+84912345678', displayName: 'Minh Anh', email: null, emailVerified: false, passwordSet: true,
+        });
+      }
+      if (url === '/api/social/v1/account/identities') {
+        return jsonRes(200, { identities: [] });
+      }
+      if (url === '/api/social/v1/account/phone' && init.method === 'PUT') {
+        return jsonRes(400, { error: { code: 'WRONG_PASSWORD', message: 'Current password is incorrect' } });
+      }
+      return null;
+    },
+  });
+  await hWrong.ready;
+  hWrong.doc.getElementById('login-identifier').value = '+84912345678';
+  hWrong.doc.getElementById('login-password').value = 'my-pass-123';
+  hWrong.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  hWrong.doc.getElementById('session-user-pill').click();
+  await flush();
+  hWrong.doc.getElementById('account-phone-toggle').click();
+  hWrong.doc.getElementById('account-phone-input').value = '+84987654321';
+  hWrong.doc.getElementById('account-phone-password').value = 'wrong';
+  let focused = false;
+  hWrong.doc.getElementById('account-phone-password').focus = () => { focused = true; };
+  hWrong.doc.getElementById('account-phone-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+  assert.equal(focused, true, 'WRONG_PASSWORD must focus #account-phone-password');
 });

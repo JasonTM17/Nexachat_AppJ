@@ -75,5 +75,7 @@ public class FirebaseAuthorizationLeaseSweepJob {
         if (userPage.size() < PAGE_SIZE) {
             userCursor = null;
         }
+        metrics.expiredRows("calls", rtdb.deleteExpiredChildren(
+                "calls", "expiresAt", now, CHILD_BATCH_SIZE));
     }
 }

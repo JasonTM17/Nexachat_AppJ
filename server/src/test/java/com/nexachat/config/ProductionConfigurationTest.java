@@ -173,6 +173,21 @@ class ProductionConfigurationTest {
         });
     }
 
+    @Test
+    void renderProfileEnforcesProductionJwtSecretAndDataSourceGuards() {
+        productionContext(Map.of(
+                "DATABASE_URL", "jdbc:postgresql://db:5432/nexachat",
+                "DATABASE_USER", "test-user",
+                "JWT_SECRET", "short-secret",
+                "STORAGE_ROOT", "/var/lib/nexachat"))
+                .withPropertyValues("spring.profiles.active=render")
+                .run(context -> {
+                    assertThat(context).hasFailed();
+                    assertThat(context.getStartupFailure().toString())
+                            .contains("must be at least 32 bytes (256-bit) for HS256");
+                });
+    }
+
     private static ApplicationContextRunner productionContext(Map<String, Object> variables) {
         return new ApplicationContextRunner()
                 .withInitializer(new ConfigDataApplicationContextInitializer())

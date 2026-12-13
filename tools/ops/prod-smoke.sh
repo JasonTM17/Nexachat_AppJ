@@ -346,7 +346,7 @@ check_transport_security() {
             hsts="$(header_value "$WORK_DIR/health.headers" "Strict-Transport-Security")"
             if [ -n "$hsts" ]; then
                 max_age="$(printf '%s\n' "$hsts" | tr ';' '\n' \
-                    | awk -F= 'tolower($1) == "max-age" { gsub(/[^0-9]/, "", $2); print $2; exit }')"
+                    | awk -F= '{ gsub(/^[ \t]+|[ \t]+$/, "", $1) } tolower($1) == "max-age" { gsub(/[^0-9]/, "", $2); print $2; exit }')"
                 if [ -n "$max_age" ] && [ "$max_age" -gt 0 ]; then
                     log_pass "HSTS: max-age=$max_age"
                 else

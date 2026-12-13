@@ -60,6 +60,8 @@ import javax.inject.Inject;
 public class NexaHostActivity extends AppCompatActivity {
 
     private static final long RECONNECT_BANNER_DELAY_MS = 1500L;
+    private static final String STATE_PENDING_OPEN_CONVERSATION_ID = "nexachat.state.PENDING_OPEN_CONVERSATION_ID";
+    private static final String STATE_PENDING_OPEN_CLIP_POST_ID = "nexachat.state.PENDING_OPEN_CLIP_POST_ID";
 
     /** Launch extra carrying a conversation id to open (set by the bubble host). */
     public static final String EXTRA_OPEN_CONVERSATION_ID = "com.nexachat.extra.OPEN_CONVERSATION_ID";
@@ -117,6 +119,10 @@ public class NexaHostActivity extends AppCompatActivity {
         SplashScreen.installSplashScreen(this);
         EdgeToEdge.enable(this);
         super.onCreate(savedInstanceState);
+        if (savedInstanceState != null) {
+            pendingOpenConversationId = savedInstanceState.getString(STATE_PENDING_OPEN_CONVERSATION_ID);
+            pendingOpenClipPostId = savedInstanceState.getString(STATE_PENDING_OPEN_CLIP_POST_ID);
+        }
         SettingsRepository settingsRepository =
                 EntryPointAccessors.fromApplication(
                                 getApplicationContext(), SettingsRepositoryEntryPoint.class)
@@ -316,11 +322,24 @@ public class NexaHostActivity extends AppCompatActivity {
     }
 
     @Override
+    protected void onSaveInstanceState(@NonNull Bundle outState) {
+        super.onSaveInstanceState(outState);
+        if (pendingOpenConversationId != null) {
+            outState.putString(STATE_PENDING_OPEN_CONVERSATION_ID, pendingOpenConversationId);
+        }
+        if (pendingOpenClipPostId != null) {
+            outState.putString(STATE_PENDING_OPEN_CLIP_POST_ID, pendingOpenClipPostId);
+        }
+    }
+
+    @Override
     protected void onResume() {
         super.onResume();
         updateSystemBarAppearance();
         if (pendingLogoutNavigation) {
             navigateToLoginIfPossible(pendingSessionExpired);
+        } else {
+            dispatchPendingLaunchExtrasIfReady();
         }
         refreshNetworkSnapshot();
         renderConnectivityBanner();

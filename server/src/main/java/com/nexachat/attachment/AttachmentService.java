@@ -159,8 +159,15 @@ public class AttachmentService {
      * A stored attachment's metadata plus an open stream over its bytes. The
      * caller owns the handle; closing it releases the underlying file.
      */
-    public record AttachmentContent(MessageAttachment attachment, StorageService.StreamHandle content)
+    public record AttachmentContent(
+            MessageAttachment attachment,
+            StorageService.StreamHandle content,
+            boolean disappearing)
             implements AutoCloseable {
+
+        public AttachmentContent(MessageAttachment attachment, StorageService.StreamHandle content) {
+            this(attachment, content, false);
+        }
 
         @Override
         public void close() throws java.io.IOException {
@@ -537,7 +544,8 @@ public class AttachmentService {
      */
     public AttachmentContent loadContent(UUID attachmentId, UUID requesterId) {
         LoadedAttachment loaded = loadAttachmentMetadata(attachmentId, requesterId);
-        return new AttachmentContent(loaded.attachment(), storageService.open(loaded.storageKey()));
+        return new AttachmentContent(
+                loaded.attachment(), storageService.open(loaded.storageKey()), loaded.disappearing());
     }
 
     public LoadedAttachment loadAttachmentMetadata(UUID attachmentId, UUID requesterId) {
@@ -548,11 +556,23 @@ public class AttachmentService {
                     .orElseThrow(() -> ApiException.of(
                             ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found"));
             assertReadable(attachment, requesterId);
-            return new LoadedAttachment(attachment, attachment.getStorageKey());
+            return new LoadedAttachment(attachment, attachment.getStorageKey(), isDisappearing(attachment));
         });
     }
 
-    public record LoadedAttachment(MessageAttachment attachment, String storageKey) {
+    public static boolean isDisappearing(MessageAttachment attachment) {
+        Message bound = attachment == null ? null : attachment.getMessage();
+        return bound != null && bound.getExpiresAt() != null;
+    }
+
+    public record LoadedAttachment(
+            MessageAttachment attachment,
+            String storageKey,
+            boolean disappearing) {
+
+        public LoadedAttachment(MessageAttachment attachment, String storageKey) {
+            this(attachment, storageKey, false);
+        }
     }
 
     /**

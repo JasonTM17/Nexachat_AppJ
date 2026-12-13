@@ -5,9 +5,13 @@ import com.nexachat.common.error.ApiException;
 import com.nexachat.contact.ContactRepository;
 import com.nexachat.recovery.EmailOtpService;
 import com.nexachat.user.dto.UserResponse;
+import org.springframework.beans.factory.ObjectProvider;
+import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
+import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.annotation.Transactional;
+import org.springframework.transaction.support.TransactionTemplate;
 
 import java.util.HashSet;
 import java.util.List;
@@ -30,6 +34,7 @@ public class UserService {
     private final UserBlockRepository blockRepository;
     private final java.util.Set<String> operatorPhones;
     private final org.springframework.security.crypto.password.PasswordEncoder passwordEncoder;
+    private final ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
 
     public UserService(UserRepository userRepository,
                        PhoneService phoneService,
@@ -37,11 +42,24 @@ public class UserService {
                        UserBlockRepository blockRepository,
                        com.nexachat.config.SecurityProperties securityProperties,
                        org.springframework.security.crypto.password.PasswordEncoder passwordEncoder) {
+        this(userRepository, phoneService, contactRepository, blockRepository,
+                securityProperties, passwordEncoder, null);
+    }
+
+    @Autowired
+    public UserService(UserRepository userRepository,
+                       PhoneService phoneService,
+                       ContactRepository contactRepository,
+                       UserBlockRepository blockRepository,
+                       com.nexachat.config.SecurityProperties securityProperties,
+                       org.springframework.security.crypto.password.PasswordEncoder passwordEncoder,
+                       ObjectProvider<PlatformTransactionManager> transactionManagerProvider) {
         this.userRepository = userRepository;
         this.phoneService = phoneService;
         this.contactRepository = contactRepository;
         this.blockRepository = blockRepository;
         this.passwordEncoder = passwordEncoder;
+        this.transactionManagerProvider = transactionManagerProvider;
         this.operatorPhones = securityProperties.adminPhones().stream()
                 .map(configured -> {
                     try {
@@ -70,7 +88,6 @@ public class UserService {
      * a phone that is already linked needs the current password, like the other
      * changes to how a person signs in.
      */
-    @Transactional
     public User linkPhone(UUID userId, String rawPhone, String currentPassword) {
         String phone;
         try {
@@ -78,52 +95,89 @@ public class UserService {
         } catch (IllegalArgumentException e) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Phone number is not valid");
         }
-        User user = ActiveUserSupport.requireActiveForUpdate(userRepository, userId);
-        if (phone.equals(user.getPhone())) {
+        String verifiedHash = preVerifyPasswordForPhoneChange(userId, currentPassword, phone);
+        return executeInTx(() -> {
+            User user = ActiveUserSupport.requireActiveForUpdate(userRepository, userId);
+            if (phone.equals(user.getPhone())) {
+                return user;
+            }
+            verifyHashUnderLock(user, verifiedHash);
+            // A linked number is not verified, so a number that grants operator access must never be claimable.
+            if (operatorPhones.contains(phone)) {
+                throw ApiException.of(ApiErrorCode.PHONE_EXISTS, "Phone number is already registered");
+            }
+            if (userRepository.existsByPhoneAndDeletedAtIsNull(phone)) {
+                throw ApiException.of(ApiErrorCode.PHONE_EXISTS, "Phone number is already registered");
+            }
+            user.changePhone(phone);
+            try {
+                userRepository.saveAndFlush(user);
+            } catch (org.springframework.dao.DataIntegrityViolationException e) {
+                throw ApiException.of(ApiErrorCode.PHONE_EXISTS, "Phone number is already registered");
+            }
             return user;
-        }
-        requirePasswordToReplacePhone(user, currentPassword);
-        // A linked number is not verified, so a number that grants operator access must never be claimable.
-        if (operatorPhones.contains(phone)) {
-            throw ApiException.of(ApiErrorCode.PHONE_EXISTS, "Phone number is already registered");
-        }
-        if (userRepository.existsByPhoneAndDeletedAtIsNull(phone)) {
-            throw ApiException.of(ApiErrorCode.PHONE_EXISTS, "Phone number is already registered");
-        }
-        user.changePhone(phone);
-        try {
-            userRepository.saveAndFlush(user);
-        } catch (org.springframework.dao.DataIntegrityViolationException e) {
-            throw ApiException.of(ApiErrorCode.PHONE_EXISTS, "Phone number is already registered");
-        }
-        return user;
+        });
     }
 
-    private void requirePasswordToReplacePhone(User user, String currentPassword) {
+    private String preVerifyPasswordForPhoneChange(UUID userId, String currentPassword, String targetPhone) {
+        User snapshot = userRepository.findById(userId)
+                .orElseThrow(() -> ApiException.of(ApiErrorCode.USER_NOT_FOUND, "User not found"));
+        ActiveUserSupport.assertActive(snapshot);
+        // A retry of the same number is a no-op. The locked read below still
+        // requires proof if a concurrent edit turns that retry into a replacement.
+        if (snapshot.getPhone() == null || snapshot.getPhone().equals(targetPhone)) {
+            return null;
+        }
+        if (targetPhone == null && !snapshot.hasVerifiedEmail()) {
+            throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
+                    "The last sign-in method cannot be removed");
+        }
+        String hash = snapshot.getPasswordHash();
+        if (hash == null || hash.isBlank()) {
+            return null;
+        }
+        if (currentPassword == null || !passwordEncoder.matches(currentPassword, hash)) {
+            throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
+        }
+        return hash;
+    }
+
+    private static void verifyHashUnderLock(User user, String verifiedHash) {
         String hash = user.getPasswordHash();
         if (user.getPhone() == null || hash == null || hash.isBlank()) {
             return;
         }
-        if (currentPassword == null || !passwordEncoder.matches(currentPassword, hash)) {
+        if (verifiedHash == null || !verifiedHash.equals(hash)) {
             throw ApiException.of(ApiErrorCode.WRONG_PASSWORD, "Current password is incorrect");
         }
     }
 
     /** Removes the phone number; a verified email must remain and passworded accounts must confirm. */
-    @Transactional
     public User removePhone(UUID userId, String currentPassword) {
-        User user = ActiveUserSupport.requireActiveForUpdate(userRepository, userId);
-        if (user.getPhone() == null) {
+        String verifiedHash = preVerifyPasswordForPhoneChange(userId, currentPassword, null);
+        return executeInTx(() -> {
+            User user = ActiveUserSupport.requireActiveForUpdate(userRepository, userId);
+            if (user.getPhone() == null) {
+                return user;
+            }
+            if (!user.hasVerifiedEmail()) {
+                throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
+                        "The last sign-in method cannot be removed");
+            }
+            verifyHashUnderLock(user, verifiedHash);
+            user.removePhone();
+            userRepository.save(user);
             return user;
+        });
+    }
+
+    private <T> T executeInTx(java.util.function.Supplier<T> work) {
+        PlatformTransactionManager txManager = transactionManagerProvider == null
+                ? null : transactionManagerProvider.getIfAvailable();
+        if (txManager == null) {
+            return work.get();
         }
-        if (!user.hasVerifiedEmail()) {
-            throw ApiException.of(ApiErrorCode.LAST_SIGN_IN_METHOD,
-                    "The last sign-in method cannot be removed");
-        }
-        requirePasswordToReplacePhone(user, currentPassword);
-        user.removePhone();
-        userRepository.save(user);
-        return user;
+        return new TransactionTemplate(txManager).execute(status -> work.get());
     }
 
     /**

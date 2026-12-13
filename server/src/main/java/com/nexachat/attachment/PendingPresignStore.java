@@ -3,6 +3,8 @@ package com.nexachat.attachment;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.namedparam.MapSqlParameterSource;
+import org.springframework.jdbc.core.namedparam.NamedParameterJdbcTemplate;
 import org.springframework.stereotype.Component;
 
 import java.sql.Timestamp;
@@ -85,6 +87,43 @@ public class PendingPresignStore {
             return 0;
         }
         return jdbc.update("DELETE FROM pending_presigned_uploads WHERE upload_id = ?", uploadId);
+    }
+
+    public record ExpiredReservation(UUID uploadId, String storageKey) {
+    }
+
+    /**
+     * Lists bounded expired reservations so S3 object deletion can happen
+     * outside any DB lock before removing the rows.
+     */
+    public List<ExpiredReservation> findExpired(OffsetDateTime cutoff, int limit) {
+        JdbcTemplate jdbc = jdbc();
+        if (jdbc == null) {
+            return List.of();
+        }
+        List<ExpiredReservation> rows = jdbc.query("""
+                SELECT upload_id, storage_key
+                FROM pending_presigned_uploads
+                WHERE expires_at < ?
+                ORDER BY expires_at, upload_id
+                LIMIT ?
+                """,
+                (rs, rowNum) -> new ExpiredReservation(
+                        rs.getObject("upload_id", UUID.class),
+                        rs.getString("storage_key")),
+                cutoff, limit);
+        return rows == null ? List.of() : rows;
+    }
+
+    /** Deletes expired reservations whose S3 cleanup already succeeded or is skipped. */
+    public int deleteByIds(List<UUID> uploadIds) {
+        JdbcTemplate jdbc = jdbc();
+        if (jdbc == null || uploadIds == null || uploadIds.isEmpty()) {
+            return 0;
+        }
+        return new NamedParameterJdbcTemplate(jdbc).update(
+                "DELETE FROM pending_presigned_uploads WHERE upload_id IN (:ids)",
+                new MapSqlParameterSource("ids", uploadIds));
     }
 
     /**
