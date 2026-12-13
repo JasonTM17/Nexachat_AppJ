@@ -432,8 +432,13 @@ public class AskService {
             int[] retrievedChunks) {
         AskResponse completed = null;
         try {
-            completed = computeWithin(scope, question, language, questionHash, contextOmitted,
-                    history, deadline, speaker, retrievedChunks);
+            boolean providerFirst = properties.getAsk().isProviderFirstEnabled()
+                    && scope.consent().consented() && speaker == null;
+            completed = providerFirst
+                    ? computeProviderFirst(scope, question, language, questionHash, contextOmitted,
+                            history, deadline, retrievedChunks)
+                    : computeWithin(scope, question, language, questionHash, contextOmitted,
+                            history, deadline, speaker, retrievedChunks, true, null);
             if (deadline != null) {
                 deadline.check();
             }
@@ -445,6 +450,111 @@ public class AskService {
         }
     }
 
+    /**
+     * Provider-first route for consented asks without a named speaker: open retrieval
+     * with a salient-term pre-check, then the provider reads the bounded context and
+     * answers or abstains. Every non-answer, non-abstain outcome degrades into the
+     * local evidence-gated flow with provider calls disabled, carrying the provider's
+     * failure reason so the response stays honest (and retryable when transient).
+     */
+    private AskResponse computeProviderFirst(
+            Scope scope,
+            String question,
+            SummaryLanguage language,
+            String questionHash,
+            boolean contextOmitted,
+            VerifiedHistory history,
+            AskDeadline deadline,
+            int[] retrievedChunks) {
+        check(deadline);
+        UUID conversationId = scope.conversationId();
+        UUID userId = scope.userId();
+        Instant admittedFrom = scope.admittedFrom();
+        var context = scope.context();
+        var consentSnapshot = scope.consent();
+        stats.recordProviderFirstRequest();
+        // Cached answers are shared per conversation; only a fresh LLM answer may be
+        // replayed here so a stale extractive entry never masks the provider route.
+        boolean sharedCacheVisible = history.isEmpty()
+                && !retrievalService.hasContentBeforeAdmission(conversationId, admittedFrom);
+        String retrievalQuestion = p5Properties.isCoverageGate() && !history.isEmpty()
+                ? RagQueryRewriter.rewrite(question, history.turns(), language)
+                : question;
+        RagEmbeddingService.EmbeddingOutcome questionEmbedding =
+                embeddingService.embedQuestion(userId, retrievalQuestion, true, deadline);
+        RagEmbeddingService.EmbeddingOutcome cacheEmbedding = sharedCacheVisible ? questionEmbedding : null;
+        if (sharedCacheVisible) {
+            Optional<RagQuestionCache.CachedAsk> exact = questionCache.findExact(
+                    conversationId, questionEmbedding.model(), questionHash);
+            if (exact.isPresent()
+                    && AskMode.LLM.name().equals(exact.get().mode())
+                    && exact.get().expectedContentVersion() == context.revision()
+                    && exact.get().language() == language
+                    && questionCache.citationsValid(exact.get().citedIds(), exact.get().citedHash())) {
+                stats.recordCacheHit();
+                return cachedResponse(exact.get(), contextOmitted, "exact");
+            }
+        }
+
+        check(deadline);
+        RetrievalResult retrieval = retrievalService.retrieveForProvider(
+                conversationId, userId, retrievalQuestion, language, admittedFrom, deadline);
+        if (retrievedChunks != null && retrievedChunks.length > 0 && retrieval.context() != null) {
+            retrievedChunks[0] += retrieval.context().size();
+        }
+        boolean evidenceOmitted = contextOmitted && retrieval.optedOutEvidenceOverlap();
+        if (retrieval.isEmpty()) {
+            stats.recordProviderFirstRejected();
+            stats.recordNotFound();
+            return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
+                    false, null, evidenceOmitted, false);
+        }
+
+        check(deadline);
+        RagLlmOutcome outcome;
+        if (history.isEmpty()) {
+            outcome = llmAnswerService.answerDetailed(userId, conversationId, question,
+                    language, retrieval.context(), retrieval.messages(), List.of(), deadline);
+        } else {
+            outcome = llmAnswerService.answerVerifiedHistory(userId, conversationId, question,
+                    language, retrieval.context(), retrieval.messages(), history.turns(), deadline,
+                    () -> historyService.currentBeforeSend(scope, history));
+            if (outcome.contextSuppressed()) {
+                stats.recordNotFound();
+                return contextChangedResponse(contextOmitted, outcome.llmAttempted());
+            }
+        }
+        if (outcome.status() == RagLlmOutcome.Status.ANSWER && outcome.answer() != null) {
+            if (!RagProviderFirstGrounding.grounded(
+                    outcome.answer(), retrieval.messages(), question)) {
+                stats.recordProviderFirstGroundingRejected();
+                stats.recordNotFound();
+                return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
+                        false, null, evidenceOmitted, outcome.llmAttempted());
+            }
+            RagQuestionCache.CachedAsk answer = toCachedAsk(
+                    outcome.answer(), retrieval.messages(), retrieval.context(), AskMode.LLM, language,
+                    context, question, userId, null, true, outcome.sensitiveContentRedacted());
+            if (answer != null) {
+                saveAnswer(userId, consentSnapshot, conversationId, cacheEmbedding, questionHash, answer);
+                stats.recordLlmCall(retrieval.inputChars(), "fallback".equals(outcome.answer().provider()));
+                return toResponse(answer, AskMode.LLM, 1, retrieval.inputChars(), false,
+                        outcome.answer().provider(), contextOmitted, evidenceOmitted);
+            }
+            outcome = RagLlmOutcome.providerError(true);
+        }
+        if (outcome.status() == RagLlmOutcome.Status.ABSTAIN) {
+            stats.recordProviderFirstAbstained();
+            stats.recordNotFound();
+            return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
+                    false, null, evidenceOmitted, outcome.llmAttempted());
+        }
+
+        stats.recordProviderFirstDegraded();
+        return computeWithin(scope, question, language, questionHash, contextOmitted, history,
+                deadline, null, retrievedChunks, false, outcome);
+    }
+
     private AskResponse computeWithin(
             Scope scope,
             String question,
@@ -454,7 +564,9 @@ public class AskService {
             VerifiedHistory history,
             AskDeadline deadline,
             AskSpeakerLookup.Binding speaker,
-            int[] retrievedChunks) {
+            int[] retrievedChunks,
+            boolean allowProvider,
+            RagLlmOutcome degradedOutcome) {
         check(deadline);
         UUID conversationId = scope.conversationId();
         UUID userId = scope.userId();
@@ -513,15 +625,16 @@ public class AskService {
             retrievedChunks[0] += retrieval.context().size();
         }
         boolean evidenceOmitted = contextOmitted && retrieval.optedOutEvidenceOverlap();
+        boolean degradedAttempted = degradedOutcome != null && degradedOutcome.llmAttempted();
         if (retrieval.isEmpty()) {
             stats.recordNotFound();
             return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
-                    false, null, evidenceOmitted, false);
+                    false, null, evidenceOmitted, degradedAttempted);
         }
         if (retrieval.bestScore() < properties.getRetrieval().getNotFoundThreshold()) {
             stats.recordNotFound();
             return AskResponse.notFound(contextOmitted, AskReason.LOW_SCORE,
-                    false, null, evidenceOmitted, false);
+                    false, null, evidenceOmitted, degradedAttempted);
         }
 
         if (requiresAnswerEvidence && RagExtractiveAnswerer.hasConflictingClaims(
@@ -543,7 +656,8 @@ public class AskService {
                 && canAnswerDirectly(extractive, lookupLike)) {
             return answerExtractive(conversationId, cacheEmbedding, questionHash, language, retrieval,
                     extractive, userId, consentSnapshot, contextOmitted, evidenceOmitted, context,
-                    null, false);
+                    degradedOutcome == null ? null : reasonForOutcome(degradedOutcome),
+                    degradedOutcome != null && degradedOutcome.llmAttempted());
         }
 
         if (retrieval.localOnly() || closedRelation
@@ -555,7 +669,7 @@ public class AskService {
         }
 
         RagLlmOutcome outcome = null;
-        if (consented) {
+        if (consented && allowProvider) {
             if (speaker != null && !retrievalService.speakerUnchanged(conversationId, speaker)) {
                 stats.recordNotFound();
                 return contextChangedResponse(contextOmitted, false);
@@ -592,6 +706,11 @@ public class AskService {
                 }
                 outcome = RagLlmOutcome.providerError(true);
             }
+        }
+        if (outcome == null && degradedOutcome != null) {
+            // Provider-first degrade: replay the provider outcome through the local
+            // flow so the extractive fallback and the failure reason stay intact.
+            outcome = degradedOutcome;
         }
 
         boolean llmAttempted = outcome != null && outcome.llmAttempted();

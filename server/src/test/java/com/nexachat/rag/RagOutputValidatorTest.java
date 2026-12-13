@@ -31,6 +31,25 @@ class RagOutputValidatorTest {
     }
 
     @Test
+    void acceptsCitationObjectsEchoedByTheProvider() {
+        RagLlmAnswer answer = validator.validate(
+                "{\"answer\":\"The migration is on March 14.\",\"citations\":[{\"i\":1,\"sender\":\"U2\",\"text\":\"echo\"}]}",
+                prompt);
+
+        assertThat(answer).isNotNull();
+        assertThat(answer.citationIds()).containsExactly(messageId);
+    }
+
+    @Test
+    void rejectsCitationObjectsWithoutAnIntegralIndex() {
+        RagLlmAnswer answer = validator.validate(
+                "{\"answer\":\"The migration is on March 14.\",\"citations\":[{\"sender\":\"U2\"}]}",
+                prompt);
+
+        assertThat(answer).isNull();
+    }
+
+    @Test
     void rejectsAnAnswerLeftWithoutAnyValidCitation() {
         RagLlmAnswer answer = validator.validate(
                 "{\"answer\":\"I cannot answer.\",\"citations\":[9]}", prompt);

@@ -27,6 +27,11 @@ public class RagStats {
     private final LongAdder completionTokens = new LongAdder();
     private final LongAdder totalLatencyMs = new LongAdder();
     private final LongAdder totalChunksRetrieved = new LongAdder();
+    private final LongAdder providerFirstRequests = new LongAdder();
+    private final LongAdder providerFirstRejected = new LongAdder();
+    private final LongAdder providerFirstAbstained = new LongAdder();
+    private final LongAdder providerFirstGroundingRejected = new LongAdder();
+    private final LongAdder providerFirstDegraded = new LongAdder();
 
     public void recordRequest() {
         requests.increment();
@@ -94,6 +99,26 @@ public class RagStats {
         }
     }
 
+    public void recordProviderFirstRequest() {
+        providerFirstRequests.increment();
+    }
+
+    public void recordProviderFirstRejected() {
+        providerFirstRejected.increment();
+    }
+
+    public void recordProviderFirstAbstained() {
+        providerFirstAbstained.increment();
+    }
+
+    public void recordProviderFirstGroundingRejected() {
+        providerFirstGroundingRejected.increment();
+    }
+
+    public void recordProviderFirstDegraded() {
+        providerFirstDegraded.increment();
+    }
+
     public Snapshot snapshot() {
         long totalRequests = requests.sum();
         long calls = llmCalls.sum();
@@ -124,7 +149,12 @@ public class RagStats {
                 latencySum,
                 meanLatencyMs,
                 chunksSum,
-                meanChunksRetrieved);
+                meanChunksRetrieved,
+                providerFirstRequests.sum(),
+                providerFirstRejected.sum(),
+                providerFirstAbstained.sum(),
+                providerFirstGroundingRejected.sum(),
+                providerFirstDegraded.sum());
     }
 
     public void reset() {
@@ -144,6 +174,11 @@ public class RagStats {
         completionTokens.reset();
         totalLatencyMs.reset();
         totalChunksRetrieved.reset();
+        providerFirstRequests.reset();
+        providerFirstRejected.reset();
+        providerFirstAbstained.reset();
+        providerFirstGroundingRejected.reset();
+        providerFirstDegraded.reset();
     }
 
     public record Snapshot(
@@ -166,7 +201,12 @@ public class RagStats {
             long totalLatencyMs,
             double meanLatencyMs,
             long totalChunksRetrieved,
-            double meanChunksRetrieved) {
+            double meanChunksRetrieved,
+            long providerFirstRequests,
+            long providerFirstRejected,
+            long providerFirstAbstained,
+            long providerFirstGroundingRejected,
+            long providerFirstDegraded) {
 
         public Snapshot(
                 long requests,
@@ -188,7 +228,8 @@ public class RagStats {
             this(requests, cacheHits, notFound, extractive, llmCalls, llmFallbackCalls,
                     llmFailures, llmBulkheadRejections, inputChars, meanInputChars,
                     embeddingCalls, embeddingFailures, indexedMessages,
-                    promptTokens, completionTokens, totalTokens, 0L, 0.0, 0L, 0.0);
+                    promptTokens, completionTokens, totalTokens, 0L, 0.0, 0L, 0.0,
+                    0L, 0L, 0L, 0L, 0L);
         }
 
         public Snapshot(
@@ -207,7 +248,8 @@ public class RagStats {
                 long indexedMessages) {
             this(requests, cacheHits, notFound, extractive, llmCalls, llmFallbackCalls,
                     llmFailures, llmBulkheadRejections, inputChars, meanInputChars,
-                    embeddingCalls, embeddingFailures, indexedMessages, 0L, 0L, 0L, 0L, 0.0, 0L, 0.0);
+                    embeddingCalls, embeddingFailures, indexedMessages, 0L, 0L, 0L, 0L, 0.0, 0L, 0.0,
+                    0L, 0L, 0L, 0L, 0L);
         }
     }
 }
