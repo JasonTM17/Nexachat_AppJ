@@ -1107,6 +1107,44 @@ class WiringDecisionTest(unittest.TestCase):
             for command in flat))
         self.assertTrue(any("DECLINE_INCOMING_CALL" in command for command in flat))
 
+    @staticmethod
+    def _notification_records():
+        return (
+            "NotificationRecord(0x1: pkg=com.nexachat.debug Notification(channel=messages_v2 "
+            "vis=PRIVATE publicVersion=Notification(channel=messages_v2 vis=PRIVATE)))\n"
+            "  android.template=String (android.app.Notification$MessagingStyle)\n"
+            "  android.text=String (example-body)\n"
+            "  publicNotification=\n  android.text=String (You have a new message)\n"
+            "NotificationRecord(0x2: pkg=com.nexachat.debug Notification(channel=reminders vis=PRIVATE))\n"
+            "  android.text=String (A reminder is due)\n"
+        )
+
+    def test_notification_privacy_separates_private_conversation_from_public_copy(self):
+        dump = self._notification_records()
+        self.assertTrue(journeys._generic_public_notifications(dump, ("example-body", "example-title")))
+        for invalid in (
+                dump.replace("vis=PRIVATE", "vis=PUBLIC", 1),
+                dump.replace("publicNotification=", "other="),
+                dump.replace("You have a new message", "example-body"),
+                dump.replace("publicNotification=", "publicNotification=\n  tickerText=example-body"),
+                dump.replace("A reminder is due", "A reminder is due)\n  tickerText=example-title"),
+                dump.replace("pkg=com.nexachat.debug", "pkg=other.app", 1)):
+            with self.subTest(invalid=invalid):
+                with self.assertRaises(journeys.ProductFailure):
+                    journeys._generic_public_notifications(invalid, ("example-body", "example-title"))
+
+    def test_vietnamese_titles_alone_do_not_prove_generic_public_body(self):
+        dump = self._notification_records().replace(
+            "android.text=String (You have a new message)",
+            "android.title=String (Tin nhắn mới)\n  android.text=String (Bạn có tin nhắn mới)").replace(
+            "android.text=String (A reminder is due)",
+            "android.title=String (Nhắc nhở)\n  android.text=String (Đến giờ nhắc)")
+        self.assertTrue(journeys._generic_public_notifications(dump, ()))
+        for marker in ("Bạn có tin nhắn mới", "Đến giờ nhắc", "publicNotification="):
+            with self.subTest(marker=marker):
+                with self.assertRaises(journeys.ProductFailure):
+                    journeys._generic_public_notifications(dump.replace(marker, "other" + marker), ())
+
     def test_message_executor_uses_inject_push_for_both_kinds(self):
         row = journeys.ROW_BY_ID["injected-notifications"]
         adb_calls = []
@@ -1122,10 +1160,7 @@ class WiringDecisionTest(unittest.TestCase):
                         for call in adb_calls for arg in call)
                     if cleared:
                         return ""
-                    return (
-                        "NotificationRecord key=0|com.nexachat.debug|7|null|1000\n"
-                        "You have a new message\nA reminder is due\n"
-                    )
+                    return WiringDecisionTest._notification_records()
                 return ""
 
         class Api:
@@ -1188,7 +1223,7 @@ class WiringDecisionTest(unittest.TestCase):
                 "ui_timeout": 1,
             })
         self.assertEqual(result["label"], "INJECTED")
-        self.assertFalse(result["payload_body_in_shade"])
+        self.assertFalse(result["payload_body_in_public_copy"])
         kinds = [argv[argv.index(kind)] for argv in injected for kind in ("message", "reminder") if kind in argv]
         self.assertEqual(kinds, ["message", "reminder"])
         self.assertTrue(all(argv[1] == "emulator-5554" for argv in injected))
@@ -2586,8 +2621,10 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
                     nodes.append(N(text=f"{entry['emoji']} {entry['count']}",
                                    desc=f"{entry['emoji']}, {entry['count']}, {suffix}"))
                 if msg["senderId"] == "user-an":
-                    nodes.append(N(desc="Read" if msg["seq"] <= self.read_upto else "Sent",
-                                   rid="deliveryIcon"))
+                    seen = msg["seq"] <= self.read_upto
+                    state = "Seen" if seen else "Sent"
+                    nodes.append(N(desc=f"{msg['content']}, 12:00, {state}"))
+                    nodes.append(N(desc=state, rid="seenAvatar1" if seen else "deliveryIcon"))
             if self.banner:
                 kind, _target, quoted = self.banner
                 prefix = "An" if kind == "reply" else "Edit"
@@ -2862,6 +2899,14 @@ class ChatInteractionsExecutorTest(unittest.TestCase):
         client = self.Client(store, world, direct_id, group_id)
         reader = self.Reader(store)
         return store, world, client, reader, direct_id, group_id
+
+    def test_receipt_requires_the_target_bubble_and_a_read_state(self):
+        for label in ("Seen", "Read", "Đã xem"):
+            node = self.Node(desc=f"sj-id-current, 13:45, {label}")
+            self.assertTrue(journeys._bubble_is_read(node, "sj-id-current"))
+        for desc in ("sj-id-other, 13:45, Seen", "sj-id-current, 13:45, Delivered",
+                     "sj-id-current, 13:45, Sent", "Seen", "sj-id-current-extra, 13:45, Read"):
+            self.assertFalse(journeys._bubble_is_read(self.Node(desc=desc), "sj-id-current"))
 
     def test_executor_drives_react_reply_edit_recall_forward_and_receipt(self):
         store, world, client, reader, direct_id, group_id = self._world_fixture()
@@ -4454,7 +4499,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
             nodes = []
             if self.screen == "inbox":
                 nodes.append(N(rid="inboxUserAvatar"))
-                nodes.append(N(rid="inboxContactsButton"))
+                nodes.append(N(rid="contactsFragment"))
                 nodes.append(N(rid="conversationList", box=(0, 300, 320, 620)))
                 if "user-an" in s.members:
                     nodes.append(N(text=s.title, box=(76, 360, 300, 390)))
@@ -4638,7 +4683,7 @@ class GroupsContactsExecutorTest(unittest.TestCase):
                     w.add_sheet = True  # tapped elsewhere: sheet stays
                 return
             if w.screen == "inbox":
-                if rid.endswith("inboxContactsButton"):
+                if rid.endswith("contactsFragment"):
                     w.go("contacts")
                 elif text == w.store.title and node.box and node.box[1] >= 300:
                     w.go("chat")

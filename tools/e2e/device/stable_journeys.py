@@ -638,7 +638,7 @@ HELPER_CALLS = {
         {"helper": "adb_ui.Device.tap_node", "target": "confirm Delete; forwardSend; sendButton desc Save changes"},
         {"helper": "e2e_common.history", "actor": "Binh", "assert": "reactions/replyToId/editedAt/deletedAt/forwarded copy"},
         {"helper": "e2e_common.Client.post", "path": "/api/v1/conversations/{id}/read", "actor": "Binh",
-         "assert": "device deliveryIcon desc Read"},
+         "assert": "target bubble announces Read or Seen"},
         {"helper": "realtime_probe.FrameReader", "actor": "Binh",
          "assert": "REACTION_UPDATED/MESSAGE_CREATED/MESSAGE_UPDATED/MESSAGE_DELETED/MESSAGE_READ"},
     ),
@@ -705,7 +705,7 @@ HELPER_CALLS = {
          "actor": "Binh", "assert": "ask drops the fact citation and reports contextOmitted"},
     ),
     "groups-contacts": (
-        {"helper": "adb_ui.Device.tap_node", "target": "resource-id inboxContactsButton",
+        {"helper": "adb_ui.Device.tap_node", "target": "resource-id contactsFragment",
          "assert": "contactList renders Binh/Chi/Dung and agrees with GET /contacts"},
         {"helper": "adb_ui.Device.tap_node + type_text",
          "target": "createGroupEntry -> groupNameInput, memberPickerList rows, createButton",
@@ -909,7 +909,7 @@ UI_MARKERS = {
               "resource-id:pickDocumentRow", "text:unique media fixture name",
               "text:voice duration"),
     "groups-contacts": (
-        "resource-id:inboxContactsButton", "resource-id:contactList",
+        "resource-id:contactsFragment", "resource-id:contactList",
         "resource-id:createGroupEntry", "resource-id:groupNameInput",
         "resource-id:memberPickerList", "resource-id:createButton",
         "resource-id:chatToolbar", "resource-id:groupTitle",
@@ -1556,11 +1556,18 @@ _CHAT_REACTION_EMOJI = "👍"
 _CHAT_DELETE_CONFIRM = ("Delete", "Xóa")
 _CHAT_EDITED_MARKERS = ("Edited", "Đã chỉnh sửa")
 _CHAT_TOMBSTONE_MARKERS = ("This message was deleted", "Tin nhắn đã bị xóa")
-_CHAT_READ_MARKERS = ("Read", "Đã xem")
+_CHAT_READ_MARKERS = ("Read", "Seen", "Đã xem")
 _CHAT_SAVE_DESC = ("Save changes", "Lưu thay đổi")
 _CHAT_SEND_DESC = ("Send", "Gửi")
 _CHAT_FORWARD_TITLE = ("Forward message", "Chuyển tiếp tin nhắn")
 _CHAT_FORWARD_TARGET_TITLE = "NexaChat Team"
+
+
+def _bubble_is_read(node: Any, marker: str) -> bool:
+    # MessageBubbleBinder announces both the peer avatar and the fallback eye
+    # on the bubble. An older message's read indicator must not satisfy this probe.
+    parts = (node.desc or "").split(", ")
+    return node.clickable and marker in parts and any(label in parts for label in _CHAT_READ_MARKERS)
 
 
 def _rid_ends(node: Any, suffix: str) -> bool:
@@ -2175,8 +2182,7 @@ def run_chat_interactions(row: JourneyRow, context: dict[str, Any]) -> dict[str,
             raise ProductFailure(f"peer read receipt returned HTTP {read.status}")
         _wait_ui_node(
             context,
-            lambda node: _rid_ends(node, "deliveryIcon")
-                         and (node.desc or "").strip() in _CHAT_READ_MARKERS,
+            lambda node: _bubble_is_read(node, msg_d),
             "the device did not render the peer Read receipt",
         )
         ui.screenshot(str(row_dir / "chat-interactions-read.png"))
@@ -4749,10 +4755,10 @@ def run_groups_contacts(row: JourneyRow, context: dict[str, Any]) -> dict[str, A
 
         # === contacts surface ==============================================
         _wait_ui_node(
-            context, lambda node: _rid_ends(node, "inboxContactsButton"),
-            "the inbox contacts entry point was not visible")
+            context, lambda node: _rid_ends(node, "contactsFragment"),
+            "the Contacts tab was not visible")
         ui.tap_node(next(node for node in _ui_nodes(context)
-                         if _rid_ends(node, "inboxContactsButton")))
+                         if _rid_ends(node, "contactsFragment")))
         _wait_ui_node(
             context, lambda node: _rid_ends(node, "contactList"),
             "the contacts screen did not render contactList")
@@ -8608,15 +8614,43 @@ def run_calls_injected_notification(row: JourneyRow, context: dict[str, Any]) ->
                 raise HarnessError("injected call cleanup failed")
 
 
+def _generic_public_notifications(dump: str, forbidden: tuple[str, ...]) -> bool:
+    """API 36 dumpsys --noredact includes both private history and the public copy."""
+    message_ok = reminder_ok = False
+    for record in re.split(r"(?m)^[ \t]*NotificationRecord\(", dump)[1:]:
+        header = record.partition("\n")[0]
+        if f"pkg={PACKAGE} " not in header:
+            continue
+        if "Notification(channel=reminders " in header:
+            public = record
+            reminder_ok |= bool(re.search(
+                r"(?m)^[ \t]*android\.text=String \((?:A reminder is due|Đến giờ nhắc)\)[ \t]*$", record))
+        elif re.search(r"Notification\(channel=messages(?:_v2)? ", header):
+            parts = re.split(r"(?m)^[ \t]*publicNotification=[ \t]*$", record, maxsplit=1)
+            private = parts[0]
+            if ("vis=PRIVATE" not in header.partition(" publicVersion=")[0]
+                    or len(parts) != 2 or "Notification$MessagingStyle" not in private):
+                raise ProductFailure("message notification lacks a private conversation and public copy")
+            public = parts[1]
+            message_ok |= bool(re.search(
+                r"(?m)^[ \t]*android\.text=String \((?:You have a new message|Bạn có tin nhắn mới)\)[ \t]*$",
+                public))
+        else:
+            continue
+        if any(secret and secret in public for secret in forbidden):
+            raise ProductFailure("public notification contained the payload body")
+    if not message_ok or not reminder_ok:
+        raise ProductFailure("missing generic message or reminder notification")
+    return True
+
+
 def _wait_for_generic_shade(adb: Adb, forbidden: tuple[str, ...], timeout: float) -> str:
     deadline = time.monotonic() + timeout
     while True:
         dump = _notification_dump(adb)
-        message_ok = any(marker in dump for marker in MESSAGE_SHADE)
-        reminder_ok = any(marker in dump for marker in REMINDER_SHADE)
-        if message_ok and reminder_ok:
-            if any(secret and secret in dump for secret in forbidden):
-                raise ProductFailure("notification shade contained the payload body")
+        if any(marker in dump for marker in MESSAGE_SHADE) and any(
+                marker in dump for marker in REMINDER_SHADE):
+            _generic_public_notifications(dump, forbidden)
             return dump
         if time.monotonic() >= deadline:
             raise ProductFailure("notification shade did not show the injected generic text")
@@ -8624,10 +8658,10 @@ def _wait_for_generic_shade(adb: Adb, forbidden: tuple[str, ...], timeout: float
 
 
 def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict[str, Any]:
-    """Inject NEW_MESSAGE and REMINDER through inject_push and read the generic shade.
+    """Verify the generic public message and reminder copies after debug injection.
 
-    The notification copy is the generic string, not the message or reminder
-    body. Evidence is labeled INJECTED. This does not claim a live provider push.
+    The private MessagingStyle history is intentionally visible when unlocked.
+    This does not claim a live provider push or a particular lockscreen setting.
     """
     serial = _campaign_serial(context)
     _campaign_base_url(context)
@@ -8681,7 +8715,7 @@ def run_injected_notifications(row: JourneyRow, context: dict[str, Any]) -> dict
             "label": "INJECTED",
             "message_shade": True,
             "reminder_shade": True,
-            "payload_body_in_shade": False,
+            "payload_body_in_public_copy": False,
         }
     except Exception as error:
         primary_error = error
@@ -9419,7 +9453,7 @@ def _a11y_open_screen(context: dict[str, Any], screen: str, group_title: str) ->
     if screen == "contacts":
         entry = _wait_ui_node(
             context,
-            lambda node: _rid_ends(node, "inboxContactsButton"),
+            lambda node: _rid_ends(node, "contactsFragment"),
             "the inbox contacts button was not exposed")
         ui.tap_node(entry)
         _wait_ui_node(

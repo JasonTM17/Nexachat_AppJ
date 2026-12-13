@@ -12,5 +12,9 @@
     android:paddingHorizontal="@dimen/space_md"
     android:textAlignment="viewStart"
     android:textColor="?attr/colorOnSurface"
-    android:maxLines="2"
+    android:singleLine="false"
+    android:maxLines="3"
+    app:icon="@drawable/ic_keyboard_arrow_right"
+    app:iconGravity="end"
+    app:iconTint="?attr/colorPrimary"
     app:backgroundTint="?attr/colorSurfaceContainerLow" />

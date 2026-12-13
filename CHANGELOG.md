@@ -6,6 +6,14 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.65] - 2026-12-13
+
+- Made Ask AI templates editable on Android and improved the layout on small screens with large text.
+- Improved Vietnamese answers about event locations and task assignments.
+- Fixed a connection issue that could delay new messages after switching Android accounts.
+
+See [the release notes](docs/release-notes/v1.2.65.md).
+
 ## [1.2.64] - 2026-12-13
 
 - Simplified mobile web conversations and kept drafts, media and location confirmations tied to the correct thread.
