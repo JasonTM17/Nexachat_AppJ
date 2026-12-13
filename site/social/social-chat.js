@@ -2978,6 +2978,20 @@ export function initSocialChat({
     clearPendingAttachment();
     if (wasFocused) els.messageInput?.focus?.();
   });
+  // The keyboard and a growing draft shrink the message pane. Follow only a pinned thread.
+  if (els.messagesScroll && win?.ResizeObserver) {
+    const pane = els.messagesScroll;
+    let previousHeight = 0;
+    new win.ResizeObserver(() => {
+      const height = pane.clientHeight;
+      if (height > 0 && height < previousHeight
+          && pane.scrollHeight - pane.scrollTop - previousHeight <= 2) {
+        pane.scrollTop = pane.scrollHeight;
+      }
+      previousHeight = height;
+    }).observe(pane);
+  }
+
   els.messageInput?.addEventListener('input', handleComposerInput);
   els.messageInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {

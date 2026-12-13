@@ -3626,6 +3626,9 @@ h3 { margin: 0; font-size: 1rem; }
 }
 
 .chat-messages-scroll {
+  /* Keep composited scrolling inside sRGB on Android GPUs that wrap out-of-gamut channels. */
+  background: var(--surface);
+  background: rgb(from var(--surface) clamp(0, r, 255) clamp(0, g, 255) clamp(0, b, 255));
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;

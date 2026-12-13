@@ -340,6 +340,7 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
   }
 
   const fakeWin = {
+    ResizeObserver: overrides.ResizeObserver,
     location: { hostname: 'nexachat.io.vn', hash: '' },
     nexachatDesktop: { setUnreadCount: (n) => desktopUnread.push(n) },
   };
@@ -785,6 +786,31 @@ async function openMessengerFixture(client, { aliceUnread = 0 } = {}) {
   await flush();
   return { ...env, aliceMessage, get: (id) => env.doc.getElementById(id) };
 }
+
+test('keyboard resize keeps the newest message visible without pulling readers out of history', () => {
+  let resized;
+  let observed;
+  class ResizeObserver {
+    constructor(callback) { resized = callback; }
+    observe(target) { observed = target; }
+  }
+  const { doc, chat } = makeMockChatEnv({ overrides: { ResizeObserver } });
+  const scroll = doc.getElementById('chat-messages-scroll');
+  assert.equal(observed === scroll, true);
+  scroll.scrollHeight = 1000;
+  scroll.clientHeight = 500;
+  scroll.scrollTop = 500;
+  resized();
+  scroll.clientHeight = 240;
+  resized();
+  assert.ok(scroll.scrollTop >= 760);
+  scroll.scrollTop = 80;
+  scroll.clientHeight = 200;
+  resized();
+  assert.equal(scroll.scrollTop, 80);
+  chat.clear();
+  assert.match(HTML, /<meta name="viewport"[^>]*interactive-widget=resizes-content/);
+});
 
 test('thread shows a day separator, local time and a collapsed, labelled action menu', async () => {
   const { chat, get, aliceMessage } = await openMessengerFixture();
