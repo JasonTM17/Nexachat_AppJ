@@ -617,11 +617,18 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
             }));
             payload = await readPayload(response, false);
             if (!response.ok) {
-              clearMatching(refreshGeneration);
+              // Missing or expired protected cookies return 400 and are cleared
+              // by the server. Only retry explicit throttling or server errors.
+              if (response.status === 429 || response.status >= 500) {
+                throw apiError(response, payload);
+              }
               throw new SocialSessionError();
             }
             refreshedProof = readLogoutProof(response);
           } catch (error) {
+            if (error instanceof SocialApiError) {
+              throw error;
+            }
             clearMatching(refreshGeneration);
             if (error instanceof SocialSessionError) {
               throw error;

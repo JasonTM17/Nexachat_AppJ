@@ -112,4 +112,54 @@ class FileControllerRangeTest {
         verify(storage).openRange("attachments/clip.mp4", 10L, 10L);
     }
 
+    @Test
+    void disappearingMessageAttachmentUsesNoStoreOmitsEtagAndSkipsNotModified() {
+        UUID userId = UUID.randomUUID();
+        UUID attId = UUID.randomUUID();
+        Instant created = Instant.parse("2026-12-01T00:00:00Z");
+
+        StorageService storage = mock(StorageService.class);
+        AttachmentService attachmentService = mock(AttachmentService.class);
+        FileController fileController = new FileController(storage, attachmentService);
+        AttachmentController attachmentController = new AttachmentController(attachmentService);
+
+        com.nexachat.message.Message disappearingMessage = mock(com.nexachat.message.Message.class);
+        when(disappearingMessage.getExpiresAt()).thenReturn(created.plusSeconds(3600));
+        MessageAttachment row = MessageAttachment.upload(
+                null, "attachments/ephemeral.png", "ephemeral.png", "image/png", 8L, null, null, null, null);
+        ReflectionTestUtils.setField(row, "id", attId);
+        ReflectionTestUtils.setField(row, "createdAt", created);
+        ReflectionTestUtils.setField(row, "message", disappearingMessage);
+
+        when(attachmentService.assertStorageKeyReadable("attachments/ephemeral.png", userId))
+                .thenReturn(Optional.of(row));
+        when(storage.open("attachments/ephemeral.png"))
+                .thenReturn(new StorageService.StreamHandle(new ByteArrayInputStream(new byte[8]), 8L));
+
+        MockHttpServletRequest req = new MockHttpServletRequest();
+        req.setAttribute(HandlerMapping.PATH_WITHIN_HANDLER_MAPPING_ATTRIBUTE,
+                "/api/v1/files/attachments/ephemeral.png");
+        String wouldMatchEtag = MediaResponseHelper.strongEtag(attId, created);
+        req.addHeader("If-None-Match", wouldMatchEtag);
+
+        ResponseEntity<?> fileResp = fileController.serve(req, new JwtPrincipal(userId));
+        assertThat(fileResp.getStatusCode().value()).isEqualTo(200);
+        assertThat(fileResp.getHeaders().getETag()).isNull();
+        assertThat(fileResp.getHeaders().getCacheControl()).contains("no-store");
+
+        when(attachmentService.loadAttachmentMetadata(attId, userId))
+                .thenReturn(new AttachmentService.LoadedAttachment(row, "attachments/ephemeral.png", true));
+        when(attachmentService.loadContent(attId, userId))
+                .thenReturn(new AttachmentService.AttachmentContent(
+                        row,
+                        new StorageService.StreamHandle(new ByteArrayInputStream(new byte[8]), 8L),
+                        true));
+
+        ResponseEntity<?> contentResp = attachmentController.content(
+                new JwtPrincipal(userId), attId, wouldMatchEtag);
+        assertThat(contentResp.getStatusCode().value()).isEqualTo(200);
+        assertThat(contentResp.getHeaders().getETag()).isNull();
+        assertThat(contentResp.getHeaders().getCacheControl()).contains("no-store");
+    }
+
 }

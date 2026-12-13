@@ -79,7 +79,8 @@ class EmailOtpClockBoundaryTest {
         when(user.getDeletedAt()).thenReturn(null);
         when(user.getPhone()).thenReturn("+84905551122");
         when(user.getPasswordHash()).thenReturn("$2a$10$hash");
-        when(users.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
+        when(users.findById(USER_ID)).thenReturn(Optional.of(user));
+        org.mockito.Mockito.lenient().when(users.findByIdForUpdate(USER_ID)).thenReturn(Optional.of(user));
         EmailOtpService service = service(users, otps, hasher, attempts);
 
         assertThatThrownBy(() -> service.removeEmail(USER_ID, "secret123"))

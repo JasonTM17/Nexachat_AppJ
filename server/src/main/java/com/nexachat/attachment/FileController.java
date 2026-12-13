@@ -168,7 +168,8 @@ public class FileController {
      * response unopened.
      */
     private ResponseEntity<?> serveWhole(String storageKey, MessageAttachment attachment, String ifNoneMatch) {
-        String etag = attachment == null ? null : etagOf(attachment);
+        boolean disappearing = AttachmentService.isDisappearing(attachment);
+        String etag = (attachment == null || disappearing) ? null : etagOf(attachment);
         if (etag != null && MediaResponseHelper.ifNoneMatchMatches(ifNoneMatch, etag)) {
             return notModified(etag);
         }

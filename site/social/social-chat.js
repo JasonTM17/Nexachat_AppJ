@@ -13,6 +13,7 @@ const MAX_CHAT_ATTACHMENT_BYTES = 4 * 1024 * 1024;
 const PRESENCE_DEBOUNCE_MS = 500;
 const PRESENCE_HEARTBEAT_MS = 60000;
 const LOCATION_TILE_CACHE_LIMIT = 40;
+const ATTACHMENT_URL_CACHE_LIMIT = 48;
 
 export function parseCallSystemMessage(raw) {
   if (typeof raw !== 'string' || !raw.startsWith('CALL|')) return null;
@@ -88,6 +89,7 @@ const LABELS = {
     replyingTo: 'Đang trả lời {name}',
     editingMessage: 'Đang sửa tin nhắn',
     replyAction: 'Trả lời',
+    messageActions: 'Tùy chọn tin nhắn',
     editAction: 'Sửa',
     recallAction: 'Thu hồi',
     reactAction: 'Thả cảm xúc',
@@ -205,6 +207,7 @@ const LABELS = {
     replyingTo: 'Replying to {name}',
     editingMessage: 'Editing message',
     replyAction: 'Reply',
+    messageActions: 'Message options',
     editAction: 'Edit',
     recallAction: 'Recall',
     reactAction: 'React',
@@ -392,6 +395,7 @@ export function initSocialChat({
   let conversations = [];
   let activeConversationId = null;
   let threadSelection = 0;
+  let locationRequestSeq = 0;
   let filterMode = 'all'; // 'all' | 'unread'
   let searchTerm = '';
   let messagesByConv = new Map();
@@ -432,6 +436,7 @@ export function initSocialChat({
   let newDmStatusKey = null;
 
   const attachmentUrls = new Map(); // attachmentPath -> { promise, objectUrl }
+  const displayedAttachmentPaths = new Set();
   const objectUrls = new Set();
   const locationTileBlobs = new Map(); // "z/x/y" -> Promise<Blob>
   const locationObjectUrls = new Set();
@@ -657,6 +662,7 @@ export function initSocialChat({
     }
     objectUrls.clear();
     attachmentUrls.clear();
+    displayedAttachmentPaths.clear();
   }
 
   function clearPresenceTimers() {
@@ -724,6 +730,7 @@ export function initSocialChat({
   }
 
   function setActiveMobileView(view) {
+    if (view !== 'thread') closeLocationDialog();
     mobileView = view;
     if (!els.workspaceSection) return;
     els.workspaceSection.dataset.chatView = view;
@@ -1331,6 +1338,7 @@ export function initSocialChat({
     if (els.threadEmpty) els.threadEmpty.hidden = true;
     if (els.threadActive) els.threadActive.hidden = false;
     if (prevId !== convId) {
+      closeLocationDialog();
       const previousDraft = getDraft(prevId);
       activeConversationId = convId;
       if (prevId) setDraft(prevId, previousDraft);
@@ -1599,39 +1607,65 @@ export function initSocialChat({
     if (els.fileInput) els.fileInput.disabled = locked;
     if (els.sendBtn) {
       els.sendBtn.disabled = locked || Boolean(pendingFileRejection && contextMode?.kind !== 'edit');
-      els.sendBtn.textContent = sending ? tr('sending') : tr('send');
+      const label = els.sendBtn.querySelector('.sr-only') || els.sendBtn;
+      label.textContent = sending ? tr('sending') : tr('send');
+      els.sendBtn.setAttribute('aria-busy', String(sending));
     }
     if (els.attachMenuBtn) els.attachMenuBtn.disabled = locked;
   }
 
+  function touchAttachmentUrl(path, entry) {
+    attachmentUrls.delete(path);
+    attachmentUrls.set(path, entry);
+  }
+
+  function evictOldestAttachmentUrls() {
+    if (attachmentUrls.size <= ATTACHMENT_URL_CACHE_LIMIT) return;
+    for (const [key, entry] of attachmentUrls) {
+      if (attachmentUrls.size <= ATTACHMENT_URL_CACHE_LIMIT) break;
+      if (!entry.objectUrl || displayedAttachmentPaths.has(key)) continue;
+      attachmentUrls.delete(key);
+      if (objectUrls.delete(entry.objectUrl)) {
+        try {
+          URLImpl?.revokeObjectURL?.(entry.objectUrl);
+        } catch {
+          // Ignore mock URL errors.
+        }
+      }
+    }
+  }
+
   async function populateAuthenticatedImage(path, mediaEl, containerEl = null) {
+    // Pin during render, before the blob resolves and before the element has a src.
+    displayedAttachmentPaths.add(path);
     const epoch = sessionEpoch;
     let entry = attachmentUrls.get(path);
     try {
-      let url = entry?.objectUrl;
-      if (!url) {
-        if (!entry) {
-          entry = { promise: null, objectUrl: null };
-          entry.promise = client.fetchChatAttachmentBlob(path)
-            .then((blob) => {
-              if (attachmentUrls.get(path) !== entry) {
-                throw new Error('stale attachment');
-              }
-              const objUrl = URLImpl.createObjectURL(blob);
-              objectUrls.add(objUrl);
-              entry.objectUrl = objUrl;
-              return objUrl;
-            })
-            .catch((err) => {
-              if (attachmentUrls.get(path) === entry) {
-                attachmentUrls.delete(path);
-              }
-              throw err;
-            });
-          attachmentUrls.set(path, entry);
-        }
-        url = await entry.promise;
+      if (entry) {
+        touchAttachmentUrl(path, entry);
+      } else {
+        entry = { promise: null, objectUrl: null };
+        entry.promise = client.fetchChatAttachmentBlob(path)
+          .then((blob) => {
+            if (attachmentUrls.get(path) !== entry) {
+              throw new Error('stale attachment');
+            }
+            const objUrl = URLImpl.createObjectURL(blob);
+            objectUrls.add(objUrl);
+            entry.objectUrl = objUrl;
+            evictOldestAttachmentUrls();
+            return objUrl;
+          })
+          .catch((err) => {
+            if (attachmentUrls.get(path) === entry) {
+              attachmentUrls.delete(path);
+            }
+            throw err;
+          });
+        attachmentUrls.set(path, entry);
       }
+      // Even a cache hit must yield until renderMessages attaches the new row.
+      const url = await entry.promise;
       if (epoch === sessionEpoch && mediaEl.isConnected && url) {
         mediaEl.src = url;
       }
@@ -1845,6 +1879,7 @@ export function initSocialChat({
     locationRenderSeq += 1;
     const renderEpoch = locationRenderSeq;
     revokeLocationUrls();
+    displayedAttachmentPaths.clear();
     els.messagesList.replaceChildren();
     if (failedHistory.has(activeConversationId)) {
       const convId = activeConversationId;
@@ -1856,6 +1891,7 @@ export function initSocialChat({
       els.messagesList.append(el('p', 'status-message', tr('historyError')), retry);
     }
     if (!msgs.length) {
+      evictOldestAttachmentUrls();
       if (!failedHistory.has(activeConversationId)) {
         const emptyEl = el('p', 'status-message info', tr('noMessages'));
         emptyEl.setAttribute('role', 'status');
@@ -1868,8 +1904,20 @@ export function initSocialChat({
     const convReadSeq = Math.max(readReceiptByConv.get(activeConversationId) || 0);
     const convDeliveredSeq = Math.max(deliveredReceiptByConv.get(activeConversationId) || 0);
     const composingLocked = submitting.has(activeConversationId);
+    const locale = lang === 'vi' ? 'vi-VN' : 'en-US';
+    const dayFormat = new Intl.DateTimeFormat(locale, { dateStyle: 'medium' });
+    const timeFormat = new Intl.DateTimeFormat(locale, { timeStyle: 'short' });
+    let previousDay = '';
 
     for (const msg of msgs) {
+      const timestamp = safeTimestampMs(msg.createdAt);
+      if (timestamp) {
+        const day = dayFormat.format(timestamp);
+        if (day !== previousDay) {
+          els.messagesList.append(el('div', 'chat-day', day));
+          previousDay = day;
+        }
+      }
       if (msg.type === 'SYSTEM') {
         const sysRow = el('div', 'chat-msg-system', formatCallSystemText(msg.content || ''));
         sysRow.dataset.messageId = msg.id;
@@ -1933,8 +1981,10 @@ export function initSocialChat({
       }
 
       const meta = el('div', 'chat-msg-meta');
-      if (msg.createdAt) {
-        meta.append(el('span', 'chat-msg-time', formatRelativeTime(msg.createdAt)));
+      if (timestamp) {
+        const time = el('time', 'chat-msg-time', timeFormat.format(timestamp));
+        time.dateTime = new Date(timestamp).toISOString();
+        meta.append(time);
       }
       if (msg.editedAt && !msg.deletedAt) {
         meta.append(el('span', 'chat-msg-edited', tr('editedTag')));
@@ -1945,8 +1995,8 @@ export function initSocialChat({
             : 'sentTag';
         meta.append(el('span', 'chat-msg-receipt', tr(receiptKey)));
       }
-      bubble.append(meta);
       row.append(bubble);
+      if (meta.children.length) row.append(meta);
 
       const reactions = normalizeReactions(msg.reactions, account?.id);
       if (reactions.length > 0 && !msg.deletedAt) {
@@ -1963,7 +2013,36 @@ export function initSocialChat({
       }
 
       if (!msg.deletedAt && !msg.optimistic && !isEncryptedConversation(conv)) {
+        const options = el('details', 'chat-msg-options');
+        const trigger = el('summary', 'chat-msg-more', '•••');
+        trigger.setAttribute('aria-label', tr('messageActions'));
+        trigger.title = tr('messageActions');
+        options.open = openReactionMessageId === msg.id;
         const actions = el('div', 'chat-msg-actions');
+        options.append(trigger, actions);
+        options.addEventListener('toggle', () => {
+          if (!options.isConnected) return;
+          if (!options.open) {
+            if (openReactionMessageId === msg.id) {
+              openReactionMessageId = null;
+              options.querySelector('.chat-reaction-picker')?.remove();
+              reactBtn.setAttribute('aria-expanded', 'false');
+            }
+            return;
+          }
+          for (const other of els.messagesList.querySelectorAll('.chat-msg-options')) {
+            if (other !== options) other.open = false;
+          }
+          actions.scrollIntoView?.({ block: 'nearest' });
+        });
+        options.addEventListener('keydown', (event) => {
+          if (event.key === 'Escape' && options.open) {
+            event.preventDefault();
+            options.open = false;
+            trigger.focus();
+          }
+        });
+        actions.addEventListener('click', () => { options.open = false; });
         const replyBtn = el('button', 'chat-msg-action', tr('replyAction'));
         replyBtn.type = 'button';
         replyBtn.setAttribute('data-compose-action', '');
@@ -1984,7 +2063,7 @@ export function initSocialChat({
           if (opening) {
             targetRow?.querySelector?.('.chat-reaction-choice')?.focus?.();
           } else {
-            targetRow?.querySelector?.('[data-react-trigger-for]')?.focus?.();
+            targetRow?.querySelector?.('.chat-msg-more')?.focus?.();
           }
         });
         actions.append(reactBtn);
@@ -2003,7 +2082,7 @@ export function initSocialChat({
           recallBtn.addEventListener('click', () => void recallMessage(msg));
           actions.append(recallBtn);
         }
-        row.append(actions);
+        row.append(options);
 
         if (openReactionMessageId === msg.id) {
           const picker = el('div', 'chat-reaction-picker');
@@ -2016,7 +2095,7 @@ export function initSocialChat({
               renderMessages({ preserveScroll: true });
               const targetRow = Array.from(els.messagesList?.children || [])
                 .find((item) => item.dataset?.messageId === msg.id);
-              targetRow?.querySelector?.('[data-react-trigger-for]')?.focus?.();
+              targetRow?.querySelector?.('.chat-msg-more')?.focus?.();
             }
           });
           for (const emoji of REACTION_EMOJIS) {
@@ -2031,13 +2110,14 @@ export function initSocialChat({
             });
             picker.append(eBtn);
           }
-          row.append(picker);
+          options.append(picker);
         }
       }
 
       els.messagesList.append(row);
     }
 
+    evictOldestAttachmentUrls();
     if (preserveScroll) {
       const nextHeight = scrollBox.scrollHeight || 0;
       scrollBox.scrollTop = prevScrollTop + Math.max(0, nextHeight - prevScrollHeight);
@@ -2320,9 +2400,19 @@ export function initSocialChat({
     }
   }
 
-  async function sendLocation(latitude, longitude, label) {
-    const convId = activeConversationId;
-    if (!enabled || !account || !convId || submitting.has(convId)) return;
+  function isLocationThreadVisible() {
+    return enabled && account && activeView === 'chat' && activeConversationId
+      && (mobileView === 'thread' || !isNarrowViewport());
+  }
+
+  function isCurrentLocationRequest(request) {
+    return isLocationThreadVisible()
+      && request.epoch === sessionEpoch && request.seq === locationRequestSeq
+      && request.convId === activeConversationId;
+  }
+
+  async function sendLocation({ convId, latitude, longitude }, label) {
+    if (!enabled || !account || convId !== activeConversationId || submitting.has(convId)) return;
     const conv = conversations.find((c) => c.id === convId);
     if (!conv || isEncryptedConversation(conv)) return;
     const epoch = sessionEpoch;
@@ -2370,29 +2460,34 @@ export function initSocialChat({
     }
   }
 
-  function closeLocationDialog() {
-    if (!els.locationDialog) return;
-    els.locationDialog.__pendingLocation = null;
-    if (els.locationDialog.open && typeof els.locationDialog.close === 'function') {
-      els.locationDialog.close();
-    } else if (typeof els.locationDialog.close === 'function' && els.locationDialog.hasAttribute?.('open')) {
-      els.locationDialog.close();
-    }
+  function resetLocationFields() {
+    if (els.locationDialog) els.locationDialog.__pendingLocation = null;
+    if (els.locationCoords) els.locationCoords.textContent = '';
+    if (els.locationLabelInput) els.locationLabelInput.value = '';
   }
 
-  function openLocationDialog(latitude, longitude) {
-    if (!els.locationDialog) {
-      void sendLocation(latitude, longitude, null);
+  function closeLocationDialog() {
+    locationRequestSeq += 1;
+    if (composerStatusKey === 'locationFetching') setComposerStatus();
+    resetLocationFields();
+    if (els.locationDialog?.open) els.locationDialog.close?.();
+  }
+
+  function openLocationDialog(request, latitude, longitude) {
+    if (typeof els.locationDialog?.showModal !== 'function') {
+      setComposerStatus('locationUnsupported');
       return;
     }
     if (els.locationCoords) els.locationCoords.textContent = `${formatCoordinate(latitude)}, ${formatCoordinate(longitude)}`;
     if (els.locationLabelInput) els.locationLabelInput.value = '';
-    els.locationDialog.__pendingLocation = { latitude, longitude };
-    if (typeof els.locationDialog.showModal === 'function') els.locationDialog.showModal();
+    els.locationDialog.__pendingLocation = { ...request, latitude, longitude };
+    els.locationDialog.showModal();
     (els.locationLabelInput || els.locationCancelBtn)?.focus?.();
   }
 
   function startLocationShare() {
+    if (!isLocationThreadVisible()) return;
+    closeLocationDialog();
     setComposerStatus();
     const conv = conversations.find((c) => c.id === activeConversationId);
     if (!conv || isEncryptedConversation(conv)) return;
@@ -2401,22 +2496,21 @@ export function initSocialChat({
       setComposerStatus('locationUnsupported');
       return;
     }
-    const epoch = sessionEpoch;
-    const targetConvId = activeConversationId;
+    const request = { epoch: sessionEpoch, seq: locationRequestSeq, convId: activeConversationId };
     setComposerStatus('locationFetching');
     geo.getCurrentPosition(
       (pos) => {
-        if (epoch !== sessionEpoch || targetConvId !== activeConversationId || !account || !enabled) return;
+        if (!isCurrentLocationRequest(request)) return;
         setComposerStatus();
         const c = pos && pos.coords;
         if (!c || !Number.isFinite(c.latitude) || !Number.isFinite(c.longitude)) {
           setComposerStatus('locationUnavailable');
           return;
         }
-        openLocationDialog(c.latitude, c.longitude);
+        openLocationDialog(request, c.latitude, c.longitude);
       },
       (err) => {
-        if (epoch !== sessionEpoch || targetConvId !== activeConversationId || !account || !enabled) return;
+        if (!isCurrentLocationRequest(request)) return;
         setComposerStatus(err && err.code === 1 ? 'locationDenied' : 'locationUnavailable');
       },
       { timeout: 10000, maximumAge: 60000 },
@@ -2884,6 +2978,20 @@ export function initSocialChat({
     clearPendingAttachment();
     if (wasFocused) els.messageInput?.focus?.();
   });
+  // The keyboard and a growing draft shrink the message pane. Follow only a pinned thread.
+  if (els.messagesScroll && win?.ResizeObserver) {
+    const pane = els.messagesScroll;
+    let previousHeight = 0;
+    new win.ResizeObserver(() => {
+      const height = pane.clientHeight;
+      if (height > 0 && height < previousHeight
+          && pane.scrollHeight - pane.scrollTop - previousHeight <= 2) {
+        pane.scrollTop = pane.scrollHeight;
+      }
+      previousHeight = height;
+    }).observe(pane);
+  }
+
   els.messageInput?.addEventListener('input', handleComposerInput);
   els.messageInput?.addEventListener('keydown', (e) => {
     if (e.key === 'Enter' && !e.shiftKey && !e.isComposing) {
@@ -2919,20 +3027,21 @@ export function initSocialChat({
     }
   });
   els.locationDialog?.addEventListener('close', () => {
-    els.locationDialog.__pendingLocation = null;
-    if (els.attachMenuBtn && !els.attachMenuBtn.disabled) {
+    if (els.locationDialog.open) return;
+    resetLocationFields();
+    if (isLocationThreadVisible() && els.attachMenuBtn && !els.attachMenuBtn.disabled) {
       els.attachMenuBtn.focus?.();
     }
   });
   els.locationSendBtn?.addEventListener('click', () => {
     const pending = els.locationDialog?.__pendingLocation;
-    if (!pending) return;
+    if (!pending || !els.locationDialog.open || !isCurrentLocationRequest(pending)) return;
     const label = els.locationLabelInput?.value || null;
-    if (typeof els.locationDialog.close === 'function') els.locationDialog.close();
-    void sendLocation(pending.latitude, pending.longitude, label);
+    closeLocationDialog();
+    void sendLocation(pending, label);
   });
   els.locationCancelBtn?.addEventListener('click', () => {
-    if (typeof els.locationDialog?.close === 'function') els.locationDialog.close();
+    closeLocationDialog();
   });
 
   updateSyncBadge();

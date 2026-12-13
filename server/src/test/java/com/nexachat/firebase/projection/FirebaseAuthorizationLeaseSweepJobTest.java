@@ -43,7 +43,8 @@ class FirebaseAuthorizationLeaseSweepJobTest {
                 new Sweep("members/" + CONVERSATION_ID, "$value", NOW.toEpochMilli(), 100),
                 new Sweep("typing/" + CONVERSATION_ID, "expiresAt", NOW.toEpochMilli(), 100),
                 new Sweep("sessions/" + USER_ID, "until", NOW.toEpochMilli(), 100),
-                new Sweep("presence/" + USER_ID, "leaseUntil", NOW.toEpochMilli(), 100));
+                new Sweep("presence/" + USER_ID, "leaseUntil", NOW.toEpochMilli(), 100),
+                new Sweep("calls", "expiresAt", NOW.toEpochMilli(), 100));
     }
 
 

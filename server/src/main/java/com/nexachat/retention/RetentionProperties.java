@@ -259,7 +259,7 @@ public class RetentionProperties {
      * racing the sweep can never lose its object.
      */
     public static class PresignedUploads extends SwitchJob {
-        @Min(0) @Max(8_760)
+        @Min(1) @Max(8_760)
         private int graceHours = 1;
 
         public int getGraceHours() { return graceHours; }

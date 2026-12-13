@@ -1,6 +1,7 @@
 package com.nexachat.feed;
 
 import com.fasterxml.jackson.databind.ObjectMapper;
+import com.nexachat.attachment.PendingPresignStore;
 import com.nexachat.attachment.PresignTokenService;
 import com.nexachat.attachment.StorageService;
 import com.nexachat.attachment.MultipartTempDirectory;
@@ -27,7 +28,11 @@ import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
+import static org.mockito.ArgumentMatchers.any;
+import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.mock;
+import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
 
 class FeedImageServiceTest {
@@ -169,6 +174,59 @@ class FeedImageServiceTest {
                 ownerId, new PresignUploadDto.PresignFeedMediaRequest("image/png", 512L, 100, 100), true);
         assertThat(resp.directUploadSupported()).isTrue();
         assertThat(resp.uploadToken()).isNotBlank();
+    }
+
+    @Test
+    void finalizePresignedMediaWhenVideoDisabledPreservesAlreadyPublishedVideoAndDeletesRejectedPendingRow() {
+        FeedStore store = mock(FeedStore.class);
+        FeedRateLimits rateLimits = mock(FeedRateLimits.class);
+        StorageService storageService = mock(StorageService.class);
+        PendingPresignStore pendingPresigns = mock(PendingPresignStore.class);
+        @SuppressWarnings("unchecked")
+        ObjectProvider<PlatformTransactionManager> provider = mock(ObjectProvider.class);
+        when(provider.getObject()).thenReturn(new StubTransactionManager());
+        PresignTokenService tokens = new PresignTokenService(
+                new JwtProperties("01234567890123456789012345678901", 900, 14),
+                new ObjectMapper().findAndRegisterModules(),
+                Clock.fixed(NOW, ZoneOffset.UTC));
+        FeedImageService service = new FeedImageService(
+                store, rateLimits, storageService, new UploadAdmission(2, 100),
+                new MultipartTempDirectory(""), Clock.fixed(NOW, ZoneOffset.UTC),
+                provider, tokens, pendingPresigns);
+
+        UUID ownerId = UUID.randomUUID();
+        UUID publishedUploadId = UUID.randomUUID();
+        UUID publishedImageId = UUID.randomUUID();
+        PresignTokenService.UploadClaims publishedClaims = new PresignTokenService.UploadClaims(
+                publishedUploadId, ownerId, PresignTokenService.SCOPE_FEED,
+                "feed/published.mp4", "video/mp4", 4096L, "clip.mp4",
+                640, 360, 12000, null, NOW.plusSeconds(300).getEpochSecond());
+        String publishedToken = tokens.issue(publishedClaims);
+        FeedStore.ImageRow publishedRow = new FeedStore.ImageRow(
+                publishedImageId, ownerId, "feed/published.mp4", "video/mp4", 4096L, 640, 360, NOW);
+        when(store.findImageByStorageKey("feed/published.mp4")).thenReturn(Optional.of(publishedRow));
+
+        PresignUploadDto.FeedMediaFinalizeResponse idempotent = service.finalizePresignedMedia(
+                ownerId, publishedUploadId, new PresignUploadDto.FinalizeUploadRequest(publishedToken), false);
+        assertThat(idempotent.mediaId()).isEqualTo(publishedImageId);
+        verify(pendingPresigns).deleteByUploadId(publishedUploadId);
+        verify(storageService, never()).deleteIfExists("feed/published.mp4");
+
+        UUID unfinalizedUploadId = UUID.randomUUID();
+        PresignTokenService.UploadClaims unfinalizedClaims = new PresignTokenService.UploadClaims(
+                unfinalizedUploadId, ownerId, PresignTokenService.SCOPE_FEED,
+                "feed/pending.mp4", "video/mp4", 4096L, "pending.mp4",
+                640, 360, 12000, null, NOW.plusSeconds(300).getEpochSecond());
+        String unfinalizedToken = tokens.issue(unfinalizedClaims);
+        when(store.findImageByStorageKey("feed/pending.mp4")).thenReturn(Optional.empty());
+
+        assertThatThrownBy(() -> service.finalizePresignedMedia(
+                ownerId, unfinalizedUploadId, new PresignUploadDto.FinalizeUploadRequest(unfinalizedToken), false))
+                .isInstanceOf(ApiException.class)
+                .satisfies(ex -> assertThat(((ApiException) ex).getCode())
+                        .isEqualTo(ApiErrorCode.SOCIAL_FEATURE_DISABLED));
+        verify(storageService).deleteIfExists("feed/pending.mp4");
+        verify(pendingPresigns).deleteByUploadId(unfinalizedUploadId);
     }
 
     private static final class StubTransactionManager extends AbstractPlatformTransactionManager {

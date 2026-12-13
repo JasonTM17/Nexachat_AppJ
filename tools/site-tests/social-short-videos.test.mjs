@@ -994,3 +994,17 @@ test('W-L3: switching clips resets heart/comment pending state and clears the ca
   assert.equal(heartBtn.disabled, false, 'stale heart finally must not touch the new clip');
   assert.equal(h.control('caption').textContent, second.body);
 });
+
+test('short videos accept video/mp4 responses carrying codec MIME parameters', async () => {
+  const h = viewer(undefined, undefined, undefined, undefined, {
+    firstPage: { items: [second], nextCursor: null },
+    routes: new Map([
+      [`/posts/${secondId}`, () => second],
+      [`/videos/${secondMedia}`, () => new Blob(['clip'], { type: 'video/mp4; codecs="avc1.42E01E, mp4a.40.2"' })],
+    ]),
+  });
+  await flush();
+  await flush();
+  assert.equal(h.created.length, 1);
+  assert.equal(h.control('caption').textContent, second.body);
+});

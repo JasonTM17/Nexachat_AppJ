@@ -16,6 +16,7 @@ import static org.mockito.Mockito.when;
 
 import com.nexachat.core.network.ApiResult;
 import io.reactivex.rxjava3.core.Single;
+import io.reactivex.rxjava3.subjects.SingleSubject;
 import java.io.IOException;
 import java.time.Instant;
 import org.junit.Before;
@@ -311,7 +312,7 @@ public final class LiveLocationSenderTest {
     }
 
     @Test
-    public void staleStartCompletingAfterStopOrResetCancelsServerSessionAndStaysIdle() {
+    public void staleStartCompletingAfterStopCancelsServerSessionAndStaysIdle() {
         io.reactivex.rxjava3.subjects.SingleSubject<ApiResult<LiveLocationDto>> pendingStart =
                 io.reactivex.rxjava3.subjects.SingleSubject.create();
         when(repository.start(anyString(), anyLong(), anyDouble(), anyDouble()))
@@ -326,6 +327,108 @@ public final class LiveLocationSenderTest {
         pendingStart.onSuccess(new ApiResult.Success<>(dto(instant(START + 900_000L), "ACTIVE")));
         assertEquals(LiveLocationSender.Phase.IDLE, sender.current().phase());
         assertFalse(sender.isSharing());
+        verify(repository).stop(CONVERSATION, SESSION);
+    }
+
+    @Test
+    public void stopFromSharingObserverCannotLeaveTheSenderStuckStopping() {
+        stubStart(new ApiResult.Success<>(dto(instant(START + 900_000L), "ACTIVE")));
+        stubStop();
+        var listener = sender.shares().filter(LiveLocationSender.Share::isSharing)
+                .subscribe(ignored -> sender.stopSharing());
+        sender.startSharing(CONVERSATION, 900L, 10.5, 106.25);
+        listener.dispose();
+
+        verify(repository).stop(CONVERSATION, SESSION);
+        assertEquals(LiveLocationSender.Phase.IDLE, sender.current().phase());
+    }
+
+    @Test
+    public void cancelledStartIsCleanedUpEvenIfReplacementInSameChatStartsFirst() {
+        SingleSubject<ApiResult<LiveLocationDto>> first = SingleSubject.create();
+        SingleSubject<ApiResult<LiveLocationDto>> second = SingleSubject.create();
+        when(repository.start(anyString(), anyLong(), anyDouble(), anyDouble()))
+                .thenReturn(first).thenReturn(second);
+        stubStop();
+        sender.startSharing(CONVERSATION, 900L, 10.5, 106.25);
+        sender.stopSharing();
+        sender.startSharing(CONVERSATION, 900L, 10.6, 106.3);
+        second.onSuccess(new ApiResult.Success<>(replacement()));
+        first.onSuccess(new ApiResult.Success<>(dto(instant(START + 900_000L), "ACTIVE")));
+
+        verify(repository).stop(CONVERSATION, SESSION);
+        verify(repository, never()).stop(CONVERSATION, "sess-2");
+        assertEquals("sess-2", sender.current().sessionId());
+    }
+
+    @Test
+    public void resetDisposesCancelledStartsBeforeAnotherAccountShares() {
+        SingleSubject<ApiResult<LiveLocationDto>> first = SingleSubject.create();
+        when(repository.start(anyString(), anyLong(), anyDouble(), anyDouble())).thenReturn(first);
+        sender.startSharing(CONVERSATION, 900L, 10.5, 106.25);
+        sender.stopSharing();
+        sender.resetForSessionBoundary();
+        assertFalse(first.hasObservers());
+        startReplacement();
+        first.onSuccess(new ApiResult.Success<>(dto(instant(START + 900_000L), "ACTIVE")));
+        verify(repository, never()).stop(anyString(), anyString());
+        assertEquals("sess-2", sender.current().sessionId());
+    }
+
+    @Test
+    public void lateStoppedReplyCannotEndReplacement() {
+        SingleSubject<ApiResult<LiveLocationDto>> pending = replaceWithUpdatePending();
+        pending.onSuccess(new ApiResult.Success<>(dto(instant(START + 900_000L), "STOPPED")));
+        assertEquals("sess-2", sender.current().sessionId());
+    }
+
+    @Test
+    public void lateDenialCannotEndReplacement() {
+        SingleSubject<ApiResult<LiveLocationDto>> pending = replaceWithUpdatePending();
+        pending.onSuccess(new ApiResult.HttpError<>(403, "BLOCKED"));
+        assertEquals("sess-2", sender.current().sessionId());
+    }
+
+    @Test
+    public void pendingUpdateNeitherBlocksNorUnlocksTheNextSession() {
+        SingleSubject<ApiResult<LiveLocationDto>> pending = replaceWithUpdatePending();
+        when(repository.update(eq(CONVERSATION), eq("sess-2"), anyDouble(), anyDouble()))
+                .thenReturn(Single.never());
+        now += LiveLocationRules.UPDATE_MIN_INTERVAL_MILLIS;
+        sender.onFix(10.7, 106.4);
+        verify(repository).update(CONVERSATION, "sess-2", 10.7, 106.4);
+        pending.onError(new IOException("offline"));
+        now += LiveLocationRules.UPDATE_MIN_INTERVAL_MILLIS;
+        sender.onFix(10.8, 106.5);
+        verify(repository, times(1)).update(eq(CONVERSATION), eq("sess-2"), anyDouble(), anyDouble());
+    }
+
+    private SingleSubject<ApiResult<LiveLocationDto>> replaceWithUpdatePending() {
+        startSharing();
+        SingleSubject<ApiResult<LiveLocationDto>> pending = SingleSubject.create();
+        when(repository.update(eq(CONVERSATION), eq(SESSION), anyDouble(), anyDouble()))
+                .thenReturn(pending);
+        now += LiveLocationRules.UPDATE_MIN_INTERVAL_MILLIS;
+        sender.onFix(10.6, 106.3);
+        stubStop();
+        sender.stopSharing();
+        startReplacement();
+        return pending;
+    }
+
+    private void stubStop() {
+        when(repository.stop(CONVERSATION, SESSION))
+                .thenReturn(Single.just(new ApiResult.Success<>(new LiveLocationStopDto())));
+    }
+
+    private void startReplacement() {
+        stubStart(new ApiResult.Success<>(replacement()));
+        sender.startSharing(CONVERSATION, 900L, 10.6, 106.3);
+        assertEquals("sess-2", sender.current().sessionId());
+    }
+
+    private LiveLocationDto replacement() {
+        return new LiveLocationDto("sess-2", "user-1", 10.6, 106.3, instant(now + 900_000L), "ACTIVE");
     }
 
     private void startSharing() {

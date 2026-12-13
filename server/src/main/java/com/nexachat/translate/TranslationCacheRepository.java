@@ -96,7 +96,7 @@ public class TranslationCacheRepository {
                         WHERE m.id = ?
                           AND m.change_version = ?
                           AND m.deleted_at IS NULL
-                          AND NOT m.peer_suppressed
+                          AND (NOT m.peer_suppressed OR m.sender_id = u.id)
                           AND m.encryption IS NULL
                           AND NOT c.e2ee_enabled
                           AND u.ai_summary_consent = TRUE

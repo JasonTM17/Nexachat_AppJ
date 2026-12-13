@@ -6,11 +6,8 @@ import com.nexachat.core.network.ApiResult;
 import com.nexachat.data.TimeAndJwt;
 import io.reactivex.rxjava3.core.Flowable;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
-import io.reactivex.rxjava3.disposables.SerialDisposable;
 import io.reactivex.rxjava3.processors.BehaviorProcessor;
 import io.reactivex.rxjava3.processors.FlowableProcessor;
-import java.util.concurrent.atomic.AtomicBoolean;
-import java.util.concurrent.atomic.AtomicLong;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 
@@ -74,11 +71,10 @@ public final class LiveLocationSender {
     private final LiveLocationRepository repository;
     private final Clock clock;
     private final CompositeDisposable disposables = new CompositeDisposable();
-    private final SerialDisposable startDisposable = new SerialDisposable();
-    private final AtomicLong startGeneration = new AtomicLong();
-    private final BehaviorProcessor<Share> rawShares = BehaviorProcessor.createDefault(Share.idle());
-    private final FlowableProcessor<Share> shares = rawShares.toSerialized();
-    private final AtomicBoolean updateInFlight = new AtomicBoolean(false);
+    private long accountGeneration;
+    private volatile Share state = Share.idle();
+    private final FlowableProcessor<Share> shares = BehaviorProcessor.createDefault(state).toSerialized();
+    @Nullable private Share updateInFlight;
 
     @Inject
     public LiveLocationSender(@NonNull LiveLocationRepository repository) {
@@ -98,8 +94,7 @@ public final class LiveLocationSender {
 
     @NonNull
     public Share current() {
-        Share value = rawShares.getValue();
-        return value == null ? Share.idle() : value;
+        return state;
     }
 
     public boolean isSharing() {
@@ -110,7 +105,7 @@ public final class LiveLocationSender {
      * Opens a session carrying the first fix. A duration outside the server
      * allow-list or an unusable coordinate is rejected locally, before any call.
      */
-    public void startSharing(
+    public synchronized void startSharing(
             @NonNull String conversationId, long durationSeconds, double lat, double lon) {
         Share current = current();
         if (current.isInFlight() || current.isSharing()) {
@@ -126,16 +121,16 @@ public final class LiveLocationSender {
                     lat, lon, FAILURE_COORDINATE));
             return;
         }
-        long generation = startGeneration.incrementAndGet();
-        publish(new Share(Phase.STARTING, conversationId, null, durationSeconds, 0L,
-                clock.nowMillis(), lat, lon, null));
-        startDisposable.set(repository.start(conversationId, durationSeconds, lat, lon)
-                .subscribe(result -> onStartResult(conversationId, durationSeconds, lat, lon, generation, result),
-                        ignored -> {
-                            if (generation == startGeneration.get()) {
-                                publish(Share.idle());
-                            }
-                        }));
+        long account = accountGeneration;
+        Share starting = new Share(Phase.STARTING, conversationId, null, durationSeconds, 0L,
+                clock.nowMillis(), lat, lon, null);
+        publish(starting);
+        if (current() != starting) return;
+        // A cancelled start may already have created a server session. Keep its
+        // reply until we know which session to stop, even if a new start follows.
+        repository.start(conversationId, durationSeconds, lat, lon)
+                .subscribe(result -> onStartResult(starting, account, result),
+                        ignored -> finishIfCurrent(starting), disposables);
     }
 
     /**
@@ -143,7 +138,7 @@ public final class LiveLocationSender {
      * has not elapsed or another update is still in flight, and a session past
      * its absolute expiry ends here without a round-trip.
      */
-    public void onFix(double lat, double lon) {
+    public synchronized void onFix(double lat, double lon) {
         Share share = current();
         if (!share.isSharing()) {
             return;
@@ -157,38 +152,42 @@ public final class LiveLocationSender {
             return;
         }
         if (!LiveLocationRules.canSendUpdate(share.lastUpdateMillis(), now)
-                || !updateInFlight.compareAndSet(false, true)) {
+                || updateInFlight == share) {
             return;
         }
+        updateInFlight = share;
         String conversationId = share.conversationId();
         String sessionId = share.sessionId();
-        disposables.add(repository.update(conversationId, sessionId, lat, lon)
+        repository.update(conversationId, sessionId, lat, lon)
                 .subscribe(result -> onUpdateResult(share, lat, lon, result),
-                        ignored -> onUpdateFailure(share)));
+                        ignored -> onUpdateFailure(share), disposables);
     }
 
     /** Ends the session on the server and locally; safe to call twice. */
-    public void stopSharing() {
+    public synchronized void stopSharing() {
         Share share = current();
         if (!share.isSharing() || share.conversationId() == null || share.sessionId() == null) {
             if (share.phase() == Phase.STARTING) {
-                startGeneration.incrementAndGet();
-                startDisposable.set(null);
                 publish(Share.idle());
             }
             return;
         }
-        startGeneration.incrementAndGet();
-        startDisposable.set(null);
-        publish(new Share(Phase.STOPPING, share.conversationId(), share.sessionId(),
+        Share stopping = new Share(Phase.STOPPING, share.conversationId(), share.sessionId(),
                 share.durationSeconds(), share.expiresAtEpochMillis(), share.lastUpdateMillis(),
-                share.lat(), share.lon(), null));
-        disposables.add(repository.stop(share.conversationId(), share.sessionId())
-                .subscribe(ignored -> publish(Share.idle()), ignored -> publish(Share.idle())));
+                share.lat(), share.lon(), null);
+        publish(stopping);
+        if (current() != stopping) return;
+        repository.stop(share.conversationId(), share.sessionId())
+                .subscribe(ignored -> finishIfCurrent(stopping),
+                        ignored -> finishIfCurrent(stopping), disposables);
+    }
+
+    private synchronized void finishIfCurrent(Share expected) {
+        if (current() == expected) publish(Share.idle());
     }
 
     /** Lets a periodic ticker finalize a session whose expiry has passed. */
-    public void expireIfDue() {
+    public synchronized void expireIfDue() {
         Share share = current();
         if (share.isSharing()
                 && LiveLocationRules.isExpired(share.expiresAtEpochMillis(), clock.nowMillis())) {
@@ -197,10 +196,7 @@ public final class LiveLocationSender {
     }
 
     public void close() {
-        startGeneration.incrementAndGet();
-        startDisposable.dispose();
-        disposables.clear();
-        updateInFlight.set(false);
+        resetForSessionBoundary();
     }
 
     /**
@@ -208,27 +204,29 @@ public final class LiveLocationSender {
      * dropped, the update gate is released and the published state returns to
      * idle so no position of the previous account keeps flowing.
      */
-    public void resetForSessionBoundary() {
-        startGeneration.incrementAndGet();
-        startDisposable.set(null);
+    public synchronized void resetForSessionBoundary() {
+        accountGeneration++;
         disposables.clear();
-        updateInFlight.set(false);
         publish(Share.idle());
     }
 
-    private void onStartResult(
-            String conversationId, long durationSeconds, double lat, double lon,
-            long generation, ApiResult<LiveLocationDto> result) {
-        if (generation != startGeneration.get()) {
+    private synchronized void onStartResult(
+            Share starting, long account, ApiResult<LiveLocationDto> result) {
+        if (account != accountGeneration) return;
+        String conversationId = starting.conversationId();
+        if (current() != starting) {
             if (result instanceof ApiResult.Success<LiveLocationDto> staleSuccess
                     && staleSuccess.getBody() != null
                     && staleSuccess.getBody().getSessionId() != null
                     && !staleSuccess.getBody().getSessionId().isBlank()) {
                 repository.stop(conversationId, staleSuccess.getBody().getSessionId())
-                        .subscribe(ignored -> { }, ignored -> { });
+                        .subscribe(ignored -> { }, ignored -> { }, disposables);
             }
             return;
         }
+        long durationSeconds = starting.durationSeconds();
+        double lat = starting.lat();
+        double lon = starting.lon();
         if (!(result instanceof ApiResult.Success<LiveLocationDto> success)) {
             publish(rejected(conversationId, durationSeconds, lat, lon, result));
             return;
@@ -252,17 +250,14 @@ public final class LiveLocationSender {
                 null));
     }
 
-    private void onUpdateResult(Share share, double lat, double lon,
-                                ApiResult<LiveLocationDto> result) {
-        updateInFlight.set(false);
+    private synchronized void onUpdateResult(Share share, double lat, double lon,
+                                             ApiResult<LiveLocationDto> result) {
+        if (updateInFlight != share) return;
         long now = clock.nowMillis();
         if (result instanceof ApiResult.Success<LiveLocationDto> success) {
             LiveLocationDto body = success.getBody();
             if (body != null && LiveLocationRules.endsSession(body.getStatus())) {
                 publish(ended(share));
-                return;
-            }
-            if (!current().isSharing() || !sessionMatches(share)) {
                 return;
             }
             publish(new Share(Phase.SHARING, share.conversationId(), share.sessionId(),
@@ -278,23 +273,13 @@ public final class LiveLocationSender {
         onUpdateFailure(share);
     }
 
-    private void onUpdateFailure(Share share) {
-        updateInFlight.set(false);
-        if (!current().isSharing() || !sessionMatches(share)) {
-            return;
-        }
+    private synchronized void onUpdateFailure(Share share) {
+        if (updateInFlight != share) return;
         // Keep the session: a dropped update is retried at the next fix, and only
         // the absolute expiry or an explicit stop ends sharing.
         publish(new Share(Phase.SHARING, share.conversationId(), share.sessionId(),
                 share.durationSeconds(), share.expiresAtEpochMillis(), clock.nowMillis(),
                 share.lat(), share.lon(), null));
-    }
-
-    private boolean sessionMatches(Share share) {
-        Share current = current();
-        return LiveLocationRules.matchesSession(share.sessionId(), current.sessionId())
-                && share.conversationId() != null
-                && share.conversationId().equals(current.conversationId());
     }
 
     /**
@@ -331,6 +316,12 @@ public final class LiveLocationSender {
     }
 
     private void publish(Share next) {
+        // Each immutable snapshot owns its update. A late reply must neither
+        // release another snapshot's request nor end a replacement session.
+        updateInFlight = null;
+        // A subscriber may stop immediately. Serialized delivery queues nested
+        // emissions, so the current state must advance before notifying it.
+        state = next;
         shares.onNext(next);
     }
 }

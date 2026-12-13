@@ -714,4 +714,30 @@ class CallServiceTest {
         assertThat(registry.findOffer(callId)).isEmpty();
         verify(systemMessageWriter).write(ended);
     }
+
+    @Test
+    void accountCleanupEndsOnlyTheCallCapturedAtCommit() {
+        UUID suspendCallId = UUID.randomUUID();
+        service.signal(conversationId, callerId,
+                new CallSignal(CallSignal.Type.INVITE, suspendCallId, null, null));
+        service.signal(conversationId, calleeId,
+                new CallSignal(CallSignal.Type.ACCEPT, suspendCallId, null, null));
+
+        service.disconnectIfCurrent(callerId, suspendCallId);
+
+        assertThat(registry.find(suspendCallId).orElseThrow().state()).isEqualTo(CallState.ENDED);
+        assertThat(registry.activeCallForUser(callerId)).isEmpty();
+        assertThat(registry.activeCallForUser(calleeId)).isEmpty();
+
+        UUID deleteCallId = UUID.randomUUID();
+        service.signal(conversationId, callerId,
+                new CallSignal(CallSignal.Type.INVITE, deleteCallId, null, null));
+        service.disconnectIfCurrent(callerId, suspendCallId);
+        assertThat(registry.activeCallForUser(calleeId).orElseThrow().callId()).isEqualTo(deleteCallId);
+        service.disconnectIfCurrent(calleeId, deleteCallId);
+
+        assertThat(registry.find(deleteCallId).orElseThrow().state()).isEqualTo(CallState.ENDED);
+        assertThat(registry.activeCallForUser(callerId)).isEmpty();
+        assertThat(registry.activeCallForUser(calleeId)).isEmpty();
+    }
 }

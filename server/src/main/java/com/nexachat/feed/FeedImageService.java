@@ -344,11 +344,6 @@ public class FeedImageService {
                 uploadId,
                 PresignTokenService.SCOPE_FEED);
         boolean video = VIDEO_MIME.equals(claims.mimeType());
-        if (video && !videoUploadsEnabled) {
-            storageService.deleteIfExists(claims.storageKey());
-            throw ApiException.of(ApiErrorCode.SOCIAL_FEATURE_DISABLED,
-                    "Video uploads are currently disabled");
-        }
         Optional<FeedStore.ImageRow> existing = store.findImageByStorageKey(claims.storageKey());
         if (existing.isPresent()) {
             FeedStore.ImageRow row = existing.get();
@@ -357,6 +352,12 @@ public class FeedImageService {
             }
             deletePendingPresign(uploadId);
             return toFinalizeResponse(row);
+        }
+        if (video && !videoUploadsEnabled) {
+            storageService.deleteIfExists(claims.storageKey());
+            deletePendingPresign(uploadId);
+            throw ApiException.of(ApiErrorCode.SOCIAL_FEATURE_DISABLED,
+                    "Video uploads are currently disabled");
         }
         long maxBytes = video ? MAX_VIDEO_BYTES : StorageService.MAX_FILE_SIZE_BYTES;
         Set<String> allowed = video ? Set.of(VIDEO_MIME) : ALLOWED_MIME_TYPES;

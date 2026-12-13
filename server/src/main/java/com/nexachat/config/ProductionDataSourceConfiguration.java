@@ -9,7 +9,7 @@ import org.springframework.util.StringUtils;
 
 /** Fails before bean creation if required production coordinates are absent. */
 @Configuration(proxyBeanMethods = false)
-@Profile("prod")
+@Profile({"prod", "render"})
 public class ProductionDataSourceConfiguration {
 
     @Bean

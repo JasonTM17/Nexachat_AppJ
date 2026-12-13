@@ -355,6 +355,22 @@ class LiveLocationServiceTest {
         verify(messaging, times(4)).convertAndSend(anyString(), any(Object.class));
     }
 
+    @Test
+    void onAccountSuspendedStopsAllUserSessionsAndBroadcastsStopped() {
+        var s1 = service.start(userId, convId, 900, 1, 1);
+        UUID conv2 = UUID.randomUUID();
+        Conversation secondConv = conversation(Conversation.Type.GROUP, false, null);
+        when(conversations.findById(conv2)).thenReturn(Optional.of(secondConv));
+        when(members.existsByConversation_IdAndUser_Id(conv2, userId)).thenReturn(true);
+        var s2 = service.start(userId, conv2, 900, 2, 2);
+
+        service.onAccountSuspended(new com.nexachat.admin.UserAccountSuspendedEvent(userId));
+
+        assertThat(registry.get(s1.sessionId())).isNull();
+        assertThat(registry.get(s2.sessionId())).isNull();
+        verify(messaging, times(4)).convertAndSend(anyString(), any(Object.class));
+    }
+
     /** Registry whose CAS always loses, optionally simulating the session vanishing. */
     private static final class CasLosingRegistry extends LiveLocationRegistry {
         private final boolean vanish;

@@ -51,6 +51,36 @@ class UserServiceTest {
     }
 
     @Test
+    void retryOfAlreadyLinkedPhoneNeedsNoPasswordOrWrite() {
+        User user = userWithId("Lan");
+        when(phoneService.toE164("0912345678")).thenReturn(user.getPhone());
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenReturn(Optional.of(user));
+
+        assertThat(userService.linkPhone(user.getId(), "0912345678", null)).isSameAs(user);
+        verify(userRepository, never()).saveAndFlush(any());
+        verify(passwordEncoder, never()).matches(any(), any());
+    }
+
+    @Test
+    void retryCannotReplaceAConcurrentlyChangedPhoneWithoutPassword() {
+        User user = userWithId("Lan");
+        String original = user.getPhone();
+        when(phoneService.toE164(original)).thenReturn(original);
+        when(userRepository.findById(user.getId())).thenReturn(Optional.of(user));
+        when(userRepository.findByIdForUpdate(user.getId())).thenAnswer(invocation -> {
+            user.changePhone("+84987654321");
+            return Optional.of(user);
+        });
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> userService.linkPhone(user.getId(), original, null));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.WRONG_PASSWORD);
+        assertThat(user.getPhone()).isEqualTo("+84987654321");
+        verify(userRepository, never()).saveAndFlush(any());
+    }
+
+    @Test
     void getById_missingUser_throwsUserNotFound404() {
         UUID id = UUID.randomUUID();
         when(userRepository.findById(id)).thenReturn(Optional.empty());

@@ -225,13 +225,22 @@
                         android:saveEnabled="false" />
                 </com.google.android.material.textfield.TextInputLayout>
 
+                <TextView
+                    android:id="@+id/confirmPasswordLabel"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content"
+                    android:layout_marginTop="@dimen/space_md"
+                    android:labelFor="@id/confirmPasswordInput"
+                    android:text="@string/auth_confirm_password_label"
+                    android:textAppearance="@style/TextAppearance.NexaChat.BodySmall" />
+
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/confirmPasswordLayout"
                     style="@style/Widget.NexaChat.TextInputLayout.Auth"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_md"
-                    android:hint="@string/auth_confirm_password_label"
+                    android:layout_marginTop="@dimen/space_xs"
+                    app:hintEnabled="false"
                     app:endIconContentDescription="@string/cd_password_visibility"
                     app:endIconDrawable="@drawable/ic_visibility"
                     app:endIconMode="password_toggle"
