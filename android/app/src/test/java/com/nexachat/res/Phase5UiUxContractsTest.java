@@ -44,6 +44,23 @@ public final class Phase5UiUxContractsTest {
     }
 
     @Test
+    public void longAuthLabelsCanWrapAtLargeFontSizes() throws Exception {
+        for (String[] field : List.of(
+                new String[] {"register", "confirmPassword", "auth_confirm_password_label"},
+                new String[] {"forgot_password", "forgotPhone", "auth_login_identifier_label"},
+                new String[] {"forgot_password", "forgotConfirmPassword", "auth_confirm_password_label"})) {
+            Document doc = parse("layout/fragment_" + field[0] + ".xml");
+            Element label = findById(doc, field[1] + "Label");
+            assertNotNull(field[1] + " must have a separate label", label);
+            assertEquals("@id/" + field[1] + "Input", label.getAttributeNS(NS_ANDROID, "labelFor"));
+            assertEquals("@string/" + field[2], label.getAttributeNS(NS_ANDROID, "text"));
+            assertEquals("wrap_content", label.getAttributeNS(NS_ANDROID, "layout_height"));
+            assertEquals("", label.getAttributeNS(NS_ANDROID, "maxLines"));
+            assertEquals("false", findById(doc, field[1] + "Layout").getAttributeNS(NS_APP, "hintEnabled"));
+        }
+    }
+
+    @Test
     public void authFormsEnforceTabletMaxWidthViaConstraintLayout() throws Exception {
         List<String[]> forms = List.of(
                 new String[] {"layout/fragment_login.xml", "contentColumn"},
