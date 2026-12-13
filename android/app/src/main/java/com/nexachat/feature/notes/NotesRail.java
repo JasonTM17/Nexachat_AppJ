@@ -155,7 +155,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
         }
         handler.removeCallbacks(expire);
         view.getRoot().setVisibility(View.VISIBLE);
-        view.notesScroll.setVisibility(View.VISIBLE);
+        view.notesWrite.setOnClickListener(ignored -> edit(null));
         view.notesRetry.setVisibility(View.GONE);
         int scrollX = view.notesScroll.getScrollX();
         view.noteCards.removeAllViews();
@@ -194,7 +194,11 @@ public final class NotesRail implements DefaultLifecycleObserver {
         if (next != Long.MAX_VALUE) {
             handler.postDelayed(expire, Math.max(1, next - now));
         }
-        view.notesScroll.post(() -> view.notesScroll.scrollTo(scrollX, 0));
+        boolean empty = own == null && view.noteCards.getChildCount() == 1;
+        view.notesWrite.setVisibility(empty ? View.VISIBLE : View.GONE);
+        view.notesHeading.setVisibility(empty ? View.GONE : View.VISIBLE);
+        view.notesScroll.setVisibility(empty ? View.GONE : View.VISIBLE);
+        if (!empty) view.notesScroll.post(() -> view.notesScroll.scrollTo(scrollX, 0));
         if (pendingComposerReopen && dialog == null) {
             pendingComposerReopen = false;
             edit(own);
@@ -841,6 +845,8 @@ public final class NotesRail implements DefaultLifecycleObserver {
         view.noteCards.removeAllViews();
         view.getRoot().setVisibility(View.VISIBLE);
         view.notesScroll.setVisibility(View.GONE);
+        view.notesHeading.setVisibility(View.VISIBLE);
+        view.notesWrite.setVisibility(View.GONE);
         view.notesRetry.setVisibility(View.VISIBLE);
     }
 

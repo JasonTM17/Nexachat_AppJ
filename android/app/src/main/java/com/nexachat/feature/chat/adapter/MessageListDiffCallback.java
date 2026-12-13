@@ -44,6 +44,7 @@ public final class MessageListDiffCallback extends DiffUtil.ItemCallback<Message
             return false;
         }
         return Objects.equals(oldItem.getGroupPosition(), newItem.getGroupPosition())
+                && oldItem.sharesNextTimestamp() == newItem.sharesNextTimestamp()
                 && oldItem.shouldShowSenderName() == newItem.shouldShowSenderName()
                 && oldItem.isSeenReceipt() == newItem.isSeenReceipt()
                 && oldItem.isDeliveredReceipt() == newItem.isDeliveredReceipt()

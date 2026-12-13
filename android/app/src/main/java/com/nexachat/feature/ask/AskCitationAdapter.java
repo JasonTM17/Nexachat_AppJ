@@ -2,6 +2,7 @@ package com.nexachat.feature.ask;
 
 import android.content.Context;
 import android.view.LayoutInflater;
+import android.view.View;
 import android.view.ViewGroup;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
@@ -36,6 +37,8 @@ public final class AskCitationAdapter
                         @NonNull AskCitation newItem) {
                     return Objects.equals(oldItem.getMessageId(), newItem.getMessageId())
                             && Objects.equals(oldItem.getSeq(), newItem.getSeq())
+                            && Objects.equals(oldItem.getSenderName(), newItem.getSenderName())
+                            && Objects.equals(oldItem.getSentAt(), newItem.getSentAt())
                             && Objects.equals(oldItem.getSnippet(), newItem.getSnippet());
                 }
             };
@@ -66,18 +69,22 @@ public final class AskCitationAdapter
         String sentAt = formatSentAt(context, citation.getSentAt());
         String detail = sender.isEmpty() ? sentAt
                 : sentAt.isEmpty() ? sender : sender + " · " + sentAt;
-        String body = detail.isEmpty() ? snippet : detail + " — " + snippet;
-        holder.binding.citationButton.setText(context.getString(
-                R.string.ask_citation_label, sourceNumber, body));
-        holder.binding.citationButton.setContentDescription(
-                context.getString(
-                        R.string.ask_citation_accessibility, sourceNumber, snippet));
-        holder.binding.citationButton.setEnabled(target != null);
-        holder.binding.citationButton.setOnClickListener(view -> {
-            if (target != null) {
-                listener.onCitationClick(target);
-            }
-        });
+        String label = detail.isEmpty()
+                ? context.getString(R.string.ask_source_number, sourceNumber)
+                : context.getString(R.string.ask_citation_label, sourceNumber, detail);
+        holder.binding.citationOpen.setVisibility(target == null ? View.GONE : View.VISIBLE);
+        holder.binding.citationDetail.setText(target == null
+                ? context.getString(R.string.ask_source_unavailable) : label);
+        holder.binding.citationSnippet.setText(snippet);
+        holder.binding.citationSnippet.setVisibility(snippet.isBlank()
+                ? View.GONE : View.VISIBLE);
+        holder.binding.getRoot().setContentDescription(target == null
+                ? context.getString(R.string.ask_source_unavailable) + " " + snippet
+                : context.getString(R.string.ask_citation_accessibility, sourceNumber,
+                        detail.isEmpty() ? snippet : detail + ". " + snippet));
+        holder.binding.getRoot().setEnabled(target != null);
+        holder.binding.getRoot().setOnClickListener(target == null ? null : view -> listener.onCitationClick(target));
+        holder.binding.getRoot().setClickable(target != null);
     }
 
     @Nullable

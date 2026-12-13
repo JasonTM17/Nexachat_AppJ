@@ -21,10 +21,10 @@ import androidx.core.widget.NestedScrollView;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import com.google.android.material.bottomsheet.BottomSheetDialog;
-import com.google.android.material.chip.Chip;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.nexachat.R;
 import com.nexachat.databinding.BottomSheetAskChatBinding;
+import com.nexachat.databinding.ItemAskSuggestionBinding;
 import com.nexachat.feature.ui.ImeInsets;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import com.nexachat.summary.AiConsentRepository;
@@ -160,13 +160,16 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         suggestionsBound = true;
         LayoutInflater inflater = LayoutInflater.from(requireContext());
         for (AskSuggestions.Suggestion suggestion : AskSuggestions.STARTERS) {
-            Chip chip = (Chip) inflater.inflate(
-                    R.layout.item_ask_suggestion, binding.askSuggestions, false);
-            chip.setText(suggestion.label());
-            chip.setOnClickListener(ignored -> {
+            ItemAskSuggestionBinding row = ItemAskSuggestionBinding.inflate(
+                    inflater, binding.askSuggestions, false);
+            String topic = getString(suggestion.topic());
+            String draft = getString(suggestion.question(), topic);
+            row.suggestionTitle.setText(suggestion.label());
+            row.suggestionExample.setText(draft);
+            row.suggestionIcon.setImageResource(suggestion.icon());
+            row.getRoot().setContentDescription(getString(suggestion.label()) + ". " + draft);
+            row.getRoot().setOnClickListener(ignored -> {
                 if (viewModel == null || binding == null) return;
-                String topic = getString(suggestion.topic());
-                String draft = getString(suggestion.question(), topic);
                 viewModel.updateDraft(draft);
                 var input = binding.askQuestion;
                 if (!draft.contentEquals(input.getText())) return;
@@ -176,7 +179,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
                 InputMethodManager keyboard = requireContext().getSystemService(InputMethodManager.class);
                 if (keyboard != null) keyboard.showSoftInput(input, InputMethodManager.SHOW_IMPLICIT);
             });
-            binding.askSuggestions.addView(chip);
+            binding.askSuggestions.addView(row.getRoot());
         }
     }
 
@@ -203,7 +206,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             updatingDraft = false;
         }
         updateCounter(state.getDraft().length());
-        binding.askQuestionLayout.setHint(state.getTurns().isEmpty()
+        binding.askQuestion.setHint(state.getTurns().isEmpty()
                 ? getString(R.string.ask_question_hint)
                 : getString(R.string.ask_follow_up_hint));
 
@@ -216,7 +219,11 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             binding.getRoot().postDelayed(updateRetryWait, (retryWait - 1) % unit + 1);
         }
         boolean suggestions = state.suggestionsVisible();
-        binding.askEmptyHelper.setVisibility(state.getTurns().isEmpty() ? View.VISIBLE : View.GONE);
+        binding.askEmptyHelper.setVisibility(state.getTurns().isEmpty() && !loading ? View.VISIBLE : View.GONE);
+        int helper = state.getDraft().isBlank() ? R.string.ask_empty_helper : R.string.ask_draft_helper;
+        if (!getString(helper).contentEquals(binding.askEmptyHelper.getText())) {
+            binding.askEmptyHelper.setText(helper);
+        }
         binding.askSuggestionsLabel.setVisibility(suggestions ? View.VISIBLE : View.GONE);
         binding.askSuggestions.setVisibility(suggestions ? View.VISIBLE : View.GONE);
         binding.askQuestion.setEnabled(!loading);

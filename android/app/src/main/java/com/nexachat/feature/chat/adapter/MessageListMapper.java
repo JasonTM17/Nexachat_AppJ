@@ -5,7 +5,9 @@ import androidx.annotation.Nullable;
 import com.nexachat.core.ui.components.ChatUiRules;
 import com.nexachat.core.ui.components.DateSeparatorLabels;
 import com.nexachat.core.ui.components.MessageGroupPosition;
+import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.data.ChatMessage;
+import com.nexachat.data.DeliveryStatus;
 import com.nexachat.feature.chat.ChatBubbleRules;
 import java.util.ArrayList;
 import java.util.Collections;
@@ -126,8 +128,20 @@ public final class MessageListMapper {
             );
             boolean pulsing = pulsingMessageId != null && pulsingMessageId.equals(message.getId());
             boolean starred = starredIds.contains(message.getId());
+            // The final bubble carries the time for a same-minute run. Never hide a
+            // delivery receipt or cross the unread boundary.
+            boolean sharedTime = (groupPosition == MessageGroupPosition.FIRST
+                    || groupPosition == MessageGroupPosition.MIDDLE)
+                    && index + 1 != unreadDividerBeforeMessageIndex
+                    && !starred && !pulsing && !message.getMine()
+                    && message.getStatus() == DeliveryStatus.SENT
+                    && MessageDto.TYPE_TEXT.equals(message.getType())
+                    && !message.isDeleted()
+                    && !message.isExpiring() && message.getEditedAtEpochMs() == null
+                    && message.getCreatedAtEpochMs() / 60_000L
+                    == chronological.get(index + 1).getCreatedAtEpochMs() / 60_000L;
             rows.add(MessageListItem.message(
-                    message, groupPosition, showSender, seen, delivered, pulsing, starred));
+                    message, groupPosition, showSender, seen, delivered, pulsing, starred, sharedTime));
         }
         return rows;
     }

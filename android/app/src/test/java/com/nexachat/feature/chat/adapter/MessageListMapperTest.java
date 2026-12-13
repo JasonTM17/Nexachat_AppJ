@@ -38,6 +38,29 @@ public final class MessageListMapperTest {
     }
 
     @Test
+    public void groupsOnlyRedundantIncomingTimestampsAndRebindsWhenMinuteChanges() {
+        long start = 1_704_067_200_000L;
+        DateSeparatorLabels labels = new DateSeparatorLabels("Today", "Yesterday");
+        ChatMessage first = msg("one", 1L, start, false);
+        ChatMessage second = msg("two", 2L, start + 1_000, false);
+        List<MessageListItem> run = MessageListMapper.buildDisplayItems(
+                List.of(first, second), false, 0L, null, labels, start);
+        assertTrue(run.get(1).sharesNextTimestamp());
+        assertEquals(false, run.get(2).sharesNextTimestamp());
+        List<MessageListItem> later = MessageListMapper.buildDisplayItems(
+                List.of(first, msg("two", 2L, start + 60_000, false)), false, 0L, null, labels, start);
+        assertEquals(false, later.get(1).sharesNextTimestamp());
+        assertEquals(false, new MessageListDiffCallback().areContentsTheSame(run.get(1), later.get(1)));
+        List<MessageListItem> unread = MessageListMapper.buildDisplayItems(
+                List.of(first, second), false, 0L, 0L, null, labels, start, 1, 1, Collections.emptySet());
+        assertEquals(false, unread.get(1).sharesNextTimestamp());
+        List<MessageListItem> mine = MessageListMapper.buildDisplayItems(
+                List.of(msg("a", 1L, start, true), msg("b", 2L, start, true)),
+                false, 0L, null, labels, start);
+        assertEquals(false, mine.get(1).sharesNextTimestamp());
+    }
+
+    @Test
     public void marksOnlyStarredMessages() {
         long day = 1_704_067_200_000L;
         ChatMessage plain = msg("plain", 1L, day, false);

@@ -23,6 +23,10 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
+            android:drawablePadding="@dimen/space_sm"
+            app:drawableStartCompat="@drawable/ic_ask"
+            app:drawableTint="?attr/colorPrimary"
+            android:gravity="center_vertical"
             android:text="@string/ask_title"
             android:textAppearance="?attr/textAppearanceTitleLarge"
             android:textColor="?attr/colorOnSurface"
@@ -81,18 +85,19 @@
                 android:id="@+id/askSuggestionsLabel"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
-                android:paddingBottom="@dimen/space_xs"
+                android:paddingTop="@dimen/space_md"
+                android:paddingBottom="@dimen/space_sm"
+                android:textStyle="bold"
                 android:text="@string/ask_suggestions_label"
                 android:textAppearance="?attr/textAppearanceTitleSmall"
                 android:textColor="?attr/colorOnSurface" />
 
-            <com.google.android.material.chip.ChipGroup
+            <LinearLayout
                 android:id="@+id/askSuggestions"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:paddingBottom="@dimen/space_sm"
-                app:chipSpacingHorizontal="@dimen/space_xs"
-                app:chipSpacingVertical="@dimen/space_xs" />
+                android:orientation="vertical" />
 
             <androidx.recyclerview.widget.RecyclerView
                 android:id="@+id/askThread"
@@ -193,6 +198,7 @@
     <LinearLayout
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
+        android:baselineAligned="false"
         android:gravity="bottom"
         android:orientation="horizontal"
         android:paddingStart="@dimen/space_md"
@@ -204,22 +210,31 @@
             android:layout_width="0dp"
             android:layout_height="wrap_content"
             android:layout_weight="1"
-            android:hint="@string/ask_question_hint">
+            app:boxBackgroundMode="outline"
+            app:boxCornerRadiusTopStart="@dimen/corner_xl"
+            app:boxCornerRadiusTopEnd="@dimen/corner_xl"
+            app:boxCornerRadiusBottomStart="@dimen/corner_xl"
+            app:boxCornerRadiusBottomEnd="@dimen/corner_xl"
+            app:hintEnabled="false">
 
             <com.google.android.material.textfield.TextInputEditText
                 android:id="@+id/askQuestion"
+                android:hint="@string/ask_question_hint"
                 android:layout_width="match_parent"
                 android:layout_height="wrap_content"
                 android:gravity="start|top"
                 android:imeOptions="actionSend|flagNoExtractUi"
                 android:inputType="textCapSentences|textMultiLine"
                 android:maxLength="500"
-                android:maxLines="5"
+                android:maxLines="3"
                 android:minLines="1" />
         </com.google.android.material.textfield.TextInputLayout>
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/askSend"
+            style="@style/Widget.NexaChat.Button"
+            android:paddingHorizontal="@dimen/space_md"
+            android:layout_marginBottom="@dimen/space_xs"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/space_sm"

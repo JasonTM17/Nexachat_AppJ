@@ -210,7 +210,15 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private boolean bubbleMode;
     private String pulsingMessageId;
     @Nullable private ChatViewModel.CitationJumpResult pendingCitationFocus;
+    @Nullable private ViewTreeObserver citationFocusObserver;
     private final Runnable citationFocusDeadline = this::finishPendingCitationOrRetry;
+    // The first draw can run while the closing Ask sheet still owns window focus.
+    // Finish as soon as the chat regains it, before opening the IME can recycle the row.
+    private final ViewTreeObserver.OnWindowFocusChangeListener citationWindowFocus = hasFocus -> {
+        if (hasFocus && binding != null && pendingCitationFocus != null) {
+            focusAttachedCitation(binding.messageList, pendingCitationFocus);
+        }
+    };
     @Nullable private Snackbar jumpProgressSnackbar;
     private MentionDraft composerMentionDraft = MentionDraft.empty("");
     private MentionDraft.Query mentionQuery;
@@ -907,8 +915,26 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         return ContextCompat.getColor(requireContext(), R.color.colorPrimary);
     }
 
+    /** Keep the input stable as the draft grows. All shortcuts also live under Add. */
+    private void updateComposerShortcuts(boolean composing) {
+        // The HUD is hidden before the recorder finishes stopping on release.
+        boolean recording = binding.composerBar.recordingOverlay.getVisibility() == View.VISIBLE;
+        boolean tools = !recording && !viewModel.isEditing();
+        boolean compact = composing || windowWidthDp() < 380
+                || getResources().getConfiguration().fontScale >= 1.3f;
+        binding.composerBar.attachButton.setVisibility(tools ? View.VISIBLE : View.GONE);
+        binding.composerBar.cameraButton.setVisibility(tools && !compact ? View.VISIBLE : View.GONE);
+        binding.composerBar.stickerButton.setVisibility(tools && !compact ? View.VISIBLE : View.GONE);
+    }
+
+    @Override
+    public void onPickSticker() {
+        if (binding != null && !viewModel.isEditing()) toggleStickerPanel();
+    }
+
     private void updateComposerButtons(boolean showSend) {
         if (binding == null) return;
+        updateComposerShortcuts(showSend);
         binding.composerBar.sendButton.setVisibility(showSend ? View.VISIBLE : View.GONE);
         binding.composerBar.sendButton.setEnabled(showSend);
         binding.composerBar.micButton.setVisibility(showSend ? View.GONE : View.VISIBLE);
@@ -1442,6 +1468,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private void showVoiceRecordingOverlay() {
         binding.composerBar.attachButton.setVisibility(View.GONE);
         binding.composerBar.cameraButton.setVisibility(View.GONE);
+        binding.composerBar.stickerButton.setVisibility(View.GONE);
         binding.composerBar.messageInput.setVisibility(View.GONE);
         binding.composerBar.recordingOverlay.setVisibility(View.VISIBLE);
         binding.composerBar.recordingDuration.setText(R.string.voice_recording_duration_zero);
@@ -1526,9 +1553,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     private void restoreComposerAfterRecording() {
         if (binding == null) return;
         binding.composerBar.recordingOverlay.setVisibility(View.GONE);
-        int mediaVis = viewModel.isEditing() ? View.GONE : View.VISIBLE;
-        binding.composerBar.attachButton.setVisibility(mediaVis);
-        binding.composerBar.cameraButton.setVisibility(mediaVis);
+        updateComposerShortcuts(binding.composerBar.messageInput.length() > 0);
         binding.composerBar.messageInput.setVisibility(View.VISIBLE);
         binding.composerBar.recordingDot.setAlpha(1f);
     }
@@ -1742,12 +1767,6 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         applyMentionSpans(binding.composerBar.messageInput, editing == null
                 ? composerMentionDraft : editing.getDraft());
         updateMentionPicker(input, binding.composerBar.messageInput.getSelectionStart());
-        boolean voiceBusy = voiceStartPending
-                || viewModel.isVoiceRecordingActive()
-                || accessibleVoiceRecordingActive;
-        boolean mediaVis = editing == null && !voiceBusy;
-        binding.composerBar.attachButton.setVisibility(mediaVis ? View.VISIBLE : View.GONE);
-        binding.composerBar.cameraButton.setVisibility(mediaVis ? View.VISIBLE : View.GONE);
         applyE2eeChrome();
         applyDisappearingChrome();
         boolean hasText = input != null && !input.isBlank();
@@ -2398,6 +2417,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
         pendingCitationFocus = jump;
         pulsingMessageId = jump.messageId();
+        citationFocusObserver = binding.messageList.getViewTreeObserver();
+        citationFocusObserver.addOnWindowFocusChangeListener(citationWindowFocus);
         binding.messageList.postDelayed(citationFocusDeadline, 2500L);
         if (searchOpen) {
             setSearchOpen(false);
@@ -2458,6 +2479,12 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void clearPendingCitationFocus() {
         if (binding != null) binding.messageList.removeCallbacks(citationFocusDeadline);
+        // After detachment the list can already return a different observer.
+        ViewTreeObserver observer = citationFocusObserver;
+        citationFocusObserver = null;
+        if (observer != null && observer.isAlive()) {
+            observer.removeOnWindowFocusChangeListener(citationWindowFocus);
+        }
         pendingCitationFocus = null;
     }
 
