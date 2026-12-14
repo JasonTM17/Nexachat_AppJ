@@ -14,6 +14,9 @@ const copy = {
     redacted: 'Đã ẩn nội dung nhạy cảm.', sources: 'Tin nhắn nguồn',
     LLM: 'Câu trả lời của AI', EXTRACTIVE: 'Trích từ tin nhắn', CACHE: 'Câu trả lời đã lưu',
     message: 'Tin nhắn', context: 'Ngữ cảnh', jump: 'Đến tin nhắn',
+    loadError: 'Chưa tải được tin nhắn. Chọn lại nguồn để thử lại.',
+    load: 'Tải và xem tin nhắn', finding: 'Đang tải tin nhắn cũ…',
+    more: 'Chưa tới tin nhắn này. Chọn lại nguồn để tải thêm.',
     outside: 'Tin nhắn chưa được tải', changed: 'Tin nhắn đã thay đổi. Hãy hỏi lại để xem kết quả mới.',
   },
   en: {
@@ -31,13 +34,16 @@ const copy = {
     redacted: 'Sensitive content was hidden.', sources: 'Source messages',
     LLM: 'AI answer', EXTRACTIVE: 'From messages', CACHE: 'Saved answer',
     message: 'Message', context: 'Context', jump: 'Go to message',
+    loadError: 'Couldn’t load the message. Select the source to retry.',
+    load: 'Load and view message', finding: 'Loading earlier messages…',
+    more: 'Message not loaded yet. Select the source again to load more.',
     outside: 'Message not loaded', changed: 'Messages changed. Ask again for an updated answer.',
   },
 };
 
 // The dialog owns just one question. Never restore an answer into a new dialog,
 // even if the user returns to the same conversation before the response arrives.
-export function initChatAsk({ doc, client, currentChat, sourceRow, onError }) {
+export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavailable, canLoadSource, loadSource, onError }) {
   const get = (id) => doc.getElementById(`chat-ask${id ? '-' + id : ''}`);
   const dialog = get('');
   const trigger = get('open');
@@ -50,9 +56,12 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, onError }) {
   let text = copy.vi;
   let scope = null;
   let pending = null;
-  let cited = new Set();
+  let lookup = null;
+  const cited = new Set();
 
   function clearResult() {
+    lookup = null;
+    result.removeAttribute('aria-busy');
     result.replaceChildren();
     cited.clear();
     status.textContent = '';
@@ -137,10 +146,32 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, onError }) {
   function source(citation) {
     const { messageId, senderName, snippet, sentAt, role } = citation;
     const loaded = sourceRow(messageId);
-    const item = loaded ? button('', () => {
-      const row = sourceRow(messageId);
+    const available = loaded || canLoadSource(citation.seq);
+    const item = available ? button('', async () => {
+      let row = sourceRow(messageId);
+      if (!row && canLoadSource(citation.seq)) {
+        if (lookup || !dialog.open || !scope || !cited.has(messageId)) return;
+        lookup = item;
+        const isCurrent = () => lookup === item && currentChat()?.id === scope?.id;
+        result.setAttribute('aria-busy', 'true');
+        status.textContent = text.finding;
+        try {
+          const success = await loadSource(citation.seq, isCurrent);
+          if (!isCurrent()) return;
+          if (!success) {
+            status.textContent = text.loadError;
+            return;
+          }
+        } finally {
+          if (lookup === item) {
+            lookup = null;
+            result.removeAttribute('aria-busy');
+          }
+        }
+        row = sourceRow(messageId);
+      }
       if (!row) {
-        status.textContent = text.outside;
+        status.textContent = canLoadSource(citation.seq) ? text.more : text.outside;
         return;
       }
       close();
@@ -154,7 +185,7 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, onError }) {
       ? new Intl.DateTimeFormat(text === copy.vi ? 'vi-VN' : 'en-US', { dateStyle: 'short', timeStyle: 'short' }).format(time) : '';
     append(item, 'strong', [senderName || text.message, date, role === 'CONTEXT' && text.context].filter(Boolean).join(' · '));
     append(item, 'span', snippet);
-    append(item, 'small', loaded ? text.jump + ' →' : text.outside);
+    append(item, 'small', loaded ? text.jump + ' →' : available ? text.load : text.outside);
     result.append(item);
   }
 
@@ -169,6 +200,11 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, onError }) {
       else status.textContent = data.retryable ? text.error : text.none;
     } else if (['LLM', 'EXTRACTIVE', 'CACHE'].includes(data?.mode)
         && typeof data.answer === 'string' && data.answer.trim() && citations.length) {
+      if (citations.some((c) => sourceUnavailable(c.messageId))) {
+        status.textContent = text.changed;
+        submit.textContent = text.retry;
+        return;
+      }
       status.textContent = text[data.mode];
       append(result, 'p', data.answer).className = 'chat-ask-answer';
       append(result, 'h4', text.sources);
@@ -177,7 +213,6 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, onError }) {
         cited.add(citation.messageId);
         source(citation);
       }
-      result.append(button(text.again, () => fill('')));
       submit.textContent = text.again;
     } else {
       status.textContent = text.error;
@@ -250,5 +285,16 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, onError }) {
   get('close').addEventListener('click', close);
   dialog.addEventListener('cancel', close);
   dialog.addEventListener('close', () => { if (!dialog.open) close(); });
-  return { sync, close, invalidate };
+  // A history page can reveal a recall missed while offline. Only invalidate
+  // displayed evidence here. A pending response checks its own citations in show().
+  function checkSources() {
+    for (const id of cited) {
+      if (sourceUnavailable(id)) {
+        invalidate(id);
+        break;
+      }
+    }
+  }
+
+  return { sync, close, invalidate, checkSources };
 }

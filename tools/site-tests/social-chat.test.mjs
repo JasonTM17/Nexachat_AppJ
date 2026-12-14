@@ -2703,3 +2703,135 @@ test('Ask clears recalled sources and cancels a request when encryption is enabl
   await flush();
   assert.equal(result.textContent, '');
 });
+
+test('signing out removes private thread header and new chat lookup from the DOM', async (t) => {
+  const { chat, get } = await askFixture(t, async () => citedAnswer);
+  assert.equal(get('chat-thread-title').textContent, 'alice');
+  get('chat-new-search-input').value = 'private search';
+  chat.clear();
+  assert.equal(get('chat-thread-title').textContent, '');
+  assert.equal(get('chat-thread-status').textContent, '');
+  assert.equal(get('chat-thread-avatar').children.length, 0);
+  assert.equal(get('chat-new-search-input').value, '');
+});
+
+function historySource(t, older) {
+  return askFixture(t, async () => ({
+    mode: 'EXTRACTIVE', answer: 'Friday',
+    citations: [{ messageId: 'm-old', seq: 2, snippet: 'on Friday' }],
+  }), {
+    listMessages: async (id, { beforeSeq }) => beforeSeq ? older(id, beforeSeq) : {
+      items: [{ id: 'm-latest', conversationId: id, seq: 5, type: 'TEXT', content: 'Now' }],
+      hasMore: true, nextBeforeSeq: 5,
+    },
+  });
+}
+
+const olderPage = { items: [{ id: 'm-old', conversationId: 'alice', seq: 2, type: 'TEXT', content: 'Friday' }], hasMore: false };
+
+test('Ask can open an older citation via the thread cursor and preserves the composer', async (t) => {
+  const calls = [];
+  const { ask, result, doc, dialog, get } = await historySource(t, (id, cursor) => {
+    calls.push([id, cursor]);
+    return olderPage;
+  });
+  get('chat-message-input').value = 'draft';
+  ask();
+  await flush();
+  const row = result.querySelector('.chat-ask-source');
+  assert.match(row.textContent, /Load/);
+  row.click();
+  await flush();
+  assert.deepEqual(calls, [['alice', 5]]);
+  assert.equal(dialog.open, false);
+  assert.equal(doc.activeElement.dataset.messageId, 'm-old');
+  assert.equal(get('chat-message-input').value, 'draft');
+});
+
+test('a delayed citation lookup cannot steal focus when another chat is open', async (t) => {
+  const wait = deferred();
+  const { chat, ask, result, doc, dialog, trigger } = await historySource(t, () => wait.promise);
+  ask();
+  await flush();
+  result.querySelector('.chat-ask-source').click();
+  await chat.openConversation('bob');
+  trigger.click();
+  const focused = doc.activeElement;
+  wait.resolve(olderPage);
+  await flush();
+  assert.equal(dialog.open, true);
+  assert.equal(doc.activeElement, focused);
+  assert.equal(result.textContent, '');
+});
+
+test('Ask stops a stalled history cursor and keeps the answer available', async (t) => {
+  let requests = 0;
+  const { ask, result, status, dialog } = await historySource(t, () => {
+    requests++;
+    return { items: [], hasMore: true, nextBeforeSeq: 5 };
+  });
+  ask();
+  await flush();
+  result.querySelector('.chat-ask-source').click();
+  await flush();
+  assert.equal(requests, 1);
+  assert.equal(dialog.open, true);
+  assert.match(status.textContent, /not loaded/);
+  assert.match(result.textContent, /Friday/);
+});
+
+test('failed source lookup is retryable in the dialog without changing composer status', async (t) => {
+  let requests = 0;
+  const { ask, get, result, status, dialog } = await historySource(t, async () => {
+    if (++requests === 1) throw new Error('offline');
+    return olderPage;
+  });
+  ask();
+  await flush();
+  const row = result.querySelector('.chat-ask-source');
+  row.click();
+  row.click();
+  await flush();
+  assert.equal(requests, 1);
+  assert.match(status.textContent, /retry/);
+  assert.equal(get('chat-composer-status').textContent, '');
+  assert.equal(result.getAttribute('aria-busy'), null);
+  row.click();
+  await flush();
+  assert.equal(dialog.open, false);
+});
+
+test('history invalidates a recalled source even without a live delete event', async (t) => {
+  const { ask, get, result, status, dialog } = await historySource(t, () => ({
+    items: [{ ...olderPage.items[0], deletedAt: '2026-12-14T01:00:00Z', content: null }],
+    hasMore: false,
+  }));
+  get('chat-message-input').value = 'draft';
+  ask();
+  await flush();
+  result.querySelector('.chat-ask-source').click();
+  await flush();
+  assert.equal(dialog.open, true);
+  assert.equal(result.textContent, '');
+  assert.equal(result.getAttribute('aria-busy'), null);
+  assert.match(status.textContent, /changed/);
+  assert.equal(get('chat-message-input').value, 'draft');
+  // A stale response arriving after the history refresh must stay hidden as well.
+  ask();
+  await flush();
+  assert.equal(result.textContent, '');
+  assert.match(status.textContent, /changed/);
+});
+
+test('a different deleted message on the same page does not hide a valid source', async (t) => {
+  const { ask, result, dialog, doc } = await historySource(t, () => ({
+    items: [...olderPage.items, { id: 'other', seq: 3, deletedAt: '2026-12-14T01:00:00Z' }],
+    hasMore: false,
+  }));
+  ask();
+  await flush();
+  result.querySelector('.chat-ask-source').click();
+  await flush();
+  assert.equal(dialog.open, false);
+  assert.equal(doc.activeElement.dataset.messageId, 'm-old');
+});

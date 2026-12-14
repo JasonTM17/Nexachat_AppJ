@@ -34,6 +34,17 @@ public final class SummarySheetFooterContractTest {
     }
 
     @Test
+    public void recentScopeActionCanWrapAtLargeTextSizes() throws Exception {
+        var factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        Element root = factory.newDocumentBuilder().parse(
+                new File("src/main/res/layout/include_summary_error.xml")).getDocumentElement();
+        Element retry = find(root, "summaryRetry");
+        assertEquals("false", retry.getAttributeNS(ANDROID, "singleLine"));
+        assertTrue(Integer.parseInt(retry.getAttributeNS(ANDROID, "maxLines")) >= 2);
+    }
+
+    @Test
     public void actionsStayOutsideTheScrollAndTheBodyIsConstrainedAboveThem() throws Exception {
         File root = new File("src/main/res/layout/bottom_sheet_summary.xml");
         if (!root.isFile()) root = new File("app/src/main/res/layout/bottom_sheet_summary.xml");

@@ -508,6 +508,26 @@ export function initSocialChat({
       if (!conv || isEncryptedConversation(conv) || failedHistory.has(conv.id)) return null;
       return { id: conv.id, title: conversationTitle(conv), optedOut: Boolean(conv.aiOptOut) };
     },
+    canLoadSource(seq) {
+      const cursor = nextBeforeSeqByConv.get(activeConversationId);
+      return Number.isSafeInteger(seq) && seq > 0 && seq < cursor && hasOlderByConv.get(activeConversationId);
+    },
+    async loadSource(seq, isCurrent) {
+      const id = activeConversationId;
+      // Keep pages contiguous so scrolling back from the source never skips messages.
+      // A very old citation can be reached with another explicit click.
+      for (let page = 0; page < 3 && isCurrent() && id === activeConversationId; page++) {
+        const cursor = nextBeforeSeqByConv.get(id);
+        if (!hasOlderByConv.get(id) || !(seq < cursor) || threadLoads.has(id)) break;
+        if (!await loadThreadMessages(id, { beforeSeq: cursor, fromAsk: true })) return false;
+        if (!(nextBeforeSeqByConv.get(id) < cursor)) break;
+      }
+      return true;
+    },
+    sourceUnavailable(id) {
+      const msg = messagesByConv.get(activeConversationId)?.find((m) => m.id === id);
+      return Boolean(msg && (msg.deletedAt || isEncryptedMessage(msg)));
+    },
     sourceRow(id) {
       const msg = messagesByConv.get(activeConversationId)?.find((m) => m.id === id);
       if (!msg || msg.deletedAt || isEncryptedMessage(msg)) return null;
@@ -1403,7 +1423,7 @@ export function initSocialChat({
     }
   }
 
-  async function loadThreadMessages(convId, { beforeSeq = null } = {}) {
+  async function loadThreadMessages(convId, { beforeSeq = null, fromAsk = false } = {}) {
     if (!convId || !enabled || !account) return false;
     const epoch = sessionEpoch;
     const request = Symbol();
@@ -1465,6 +1485,7 @@ export function initSocialChat({
       }
 
       if (convId === activeConversationId) {
+        ask.checkSources();
         renderMessages({ preserveScroll: Boolean(beforeSeq) });
       }
       return true;
@@ -1474,7 +1495,7 @@ export function initSocialChat({
       if (!beforeSeq) {
         failedHistory.add(convId);
         if (convId === activeConversationId) renderMessages();
-      } else if (convId === activeConversationId) {
+      } else if (!fromAsk && convId === activeConversationId) {
         setComposerStatus('historyError');
       }
       return false;
@@ -2866,6 +2887,13 @@ export function initSocialChat({
     setDraft(null);
     openReactionMessageId = null;
     toggleNewDmPanel(false);
+    if (els.newSearchInput) els.newSearchInput.value = '';
+    if (els.threadTitle) els.threadTitle.textContent = '';
+    if (els.threadStatus) {
+      els.threadStatus.textContent = '';
+      delete els.threadStatus.dataset.online;
+    }
+    els.threadAvatar?.replaceChildren();
     if (els.inboxList) els.inboxList.replaceChildren();
     if (els.messagesList) els.messagesList.replaceChildren();
     if (els.threadActive) els.threadActive.hidden = true;

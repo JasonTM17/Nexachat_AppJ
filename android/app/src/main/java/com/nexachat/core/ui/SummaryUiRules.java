@@ -101,6 +101,10 @@ public final class SummaryUiRules {
         public final boolean copyEnabled;
         public final boolean shareEnabled;
 
+        public boolean hasActions() {
+            return regenerateEnabled || copyEnabled || shareEnabled;
+        }
+
         FooterButtonState(boolean regenerateEnabled, boolean copyEnabled, boolean shareEnabled) {
             this.regenerateEnabled = regenerateEnabled;
             this.copyEnabled = copyEnabled;

@@ -12,6 +12,7 @@ import android.view.View;
 import android.view.ViewGroup;
 import android.view.View.MeasureSpec;
 import androidx.core.graphics.Insets;
+import androidx.core.view.OneShotPreDrawListener;
 import androidx.core.view.ViewCompat;
 import androidx.core.view.WindowInsetsCompat;
 import android.widget.LinearLayout;
@@ -352,6 +353,13 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
 
     private void applyFooterInsets() {
         if (binding == null) return;
+        // Material's single-line ellipsis can conceal the selected range or share target.
+        for (android.widget.Button button : new android.widget.Button[] {
+                binding.summaryError.summaryRetry, binding.summaryShare }) {
+            button.setSingleLine(false);
+            button.setMaxLines(3);
+            button.setEllipsize(null);
+        }
         final int baseBottom = binding.summaryActions.getPaddingBottom();
         ViewCompat.setOnApplyWindowInsetsListener(binding.getRoot(), (view, windowInsets) -> {
             if (binding == null) {
@@ -496,6 +504,7 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
 
         binding.summarySkeleton.getRoot().setVisibility(loading ? View.VISIBLE : View.GONE);
         binding.summaryContent.setVisibility(ready ? View.VISIBLE : View.GONE);
+        boolean newResult = binding.summaryResultHeader.getVisibility() != View.VISIBLE;
         binding.summaryResultHeader.setVisibility(
                 ready && state.getSummary() != null ? View.VISIBLE : View.GONE);
 
@@ -510,8 +519,25 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
                     (messageId, seq) -> handleCitationClick(messageId, seq)
             );
             binder.bind(binding.summaryContent, state.getSummary());
+            if (newResult) revealIfBelowFold(binding.summaryResultHeader);
         }
         renderRetryAvailability();
+    }
+
+    // Wrapped scope chips can push the entire response below the viewport. Reveal
+    // it once after layout, without taking focus or scrolling on countdown ticks.
+    private void revealIfBelowFold(@NonNull View target) {
+        OneShotPreDrawListener.add(target, () -> {
+            if (binding == null || !target.isShown() || binding.summaryConsentCard.isShown()) return;
+            var scroll = binding.summarySheetScroll;
+            if (scroll.hasFocus() && !scroll.isInTouchMode()) return;
+            Rect bounds = new Rect();
+            target.getDrawingRect(bounds);
+            scroll.offsetDescendantRectToMyCoords(target, bounds);
+            if (bounds.bottom > scroll.getScrollY() + scroll.getHeight()) {
+                scroll.scrollTo(0, bounds.top);
+            }
+        });
     }
 
     private void renderRetryAvailability() {
@@ -549,8 +575,10 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         } else if (waiting) {
             showedRetryWait = true;
         }
+        boolean newNotice = binding.summaryError.getRoot().getVisibility() != View.VISIBLE;
         binding.summaryError.getRoot().setVisibility(notice != null ? View.VISIBLE : View.GONE);
         if (notice != null) {
+            if (newNotice) revealIfBelowFold(binding.summaryError.getRoot());
             // Widen the scope only when the user explicitly requests the labelled range.
             boolean offerRecent = notice == SummaryError.TOO_FEW && state.getScope() != SummaryScope.LAST_N;
             SummaryErrorViewHelper.bind(
@@ -565,6 +593,11 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         }
         SummaryUiRules.FooterButtonState footer = SummaryUiRules.footerButtonState(
                 loading, failure, waiting, state.getStatus(), state.getSummary());
+        // Keep the inset padding, but don't cover the notice with three inert rows at large type.
+        int visibility = footer.hasActions() ? View.VISIBLE : View.GONE;
+        binding.summaryRegenerate.setVisibility(visibility);
+        binding.summaryCopy.setVisibility(visibility);
+        binding.summaryShare.setVisibility(visibility);
         binding.summaryRegenerate.setEnabled(footer.regenerateEnabled);
         binding.summaryCopy.setEnabled(footer.copyEnabled);
         binding.summaryShare.setEnabled(footer.shareEnabled);

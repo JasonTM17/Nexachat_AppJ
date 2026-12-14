@@ -248,8 +248,7 @@ public final class InboxFragment extends Fragment {
             if (ALL_LABEL_FILTER.equals(tag)) labelViewModel.selectFilter(null);
             else if (tag instanceof String labelId) labelViewModel.selectFilter(labelId);
         });
-        binding.createGroupFab.setOnClickListener(
-                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.groupCreateFragment));
+        configureGroupAction();
         binding.inboxRefreshRetry.setOnClickListener(v -> {
             if (selectedLabelFilterError() != LabelUiState.Error.NONE) {
                 labelViewModel.retrySelectedFilter();
@@ -284,17 +283,11 @@ public final class InboxFragment extends Fragment {
                 return;
             }
             if (event instanceof InboxErrorEvent failure) {
-                Snackbar.make(binding.getRoot(),
-                                ChatErrorIds.messageId(failure.getError()),
-                                Snackbar.LENGTH_LONG)
-                        .setAnchorView(binding.createGroupFab)
-                        .show();
+                inboxSnackbar(getText(ChatErrorIds.messageId(failure.getError()))).show();
                 return;
             }
             if (event instanceof InboxPreferenceSuccess success) {
-                Snackbar snackbar = Snackbar.make(
-                        binding.getRoot(), success.getMessageId(), Snackbar.LENGTH_LONG)
-                        .setAnchorView(binding.createGroupFab);
+                Snackbar snackbar = inboxSnackbar(getText(success.getMessageId()));
                 if (success.getUndo() != null) {
                     snackbar.setDuration(SnackbarDurations.UNDO_MS);
                     snackbar.setAction(R.string.action_undo, ignored -> success.getUndo().run());
@@ -304,13 +297,9 @@ public final class InboxFragment extends Fragment {
             }
             if (event instanceof InboxGroupRemovalEvent removal) {
                 String groupTitle = removal.getGroupTitle();
-                Snackbar.make(binding.getRoot(),
-                                groupTitle == null || groupTitle.isBlank()
-                                        ? getString(R.string.inbox_removed_from_group)
-                                        : getString(R.string.inbox_removed_from_group_named, groupTitle),
-                                Snackbar.LENGTH_LONG)
-                        .setAnchorView(binding.createGroupFab)
-                        .show();
+                inboxSnackbar(groupTitle == null || groupTitle.isBlank()
+                        ? getString(R.string.inbox_removed_from_group)
+                        : getString(R.string.inbox_removed_from_group_named, groupTitle)).show();
             }
         });
         viewModel.getPinError().observe(getViewLifecycleOwner(), error -> {
@@ -739,10 +728,32 @@ public final class InboxFragment extends Fragment {
         int messageId = ChatErrorIds.messageId(error);
         if (lastPaginationErrorMessageId == messageId || binding == null) return;
         lastPaginationErrorMessageId = messageId;
-        Snackbar.make(binding.getRoot(), messageId, Snackbar.LENGTH_LONG)
-                .setAnchorView(binding.createGroupFab)
+        inboxSnackbar(getText(messageId))
                 .setAction(R.string.action_retry, ignored -> viewModel.loadNextPage())
                 .show();
+    }
+
+    private void configureGroupAction() {
+        // A wrapped preview can sit directly below the floating action at large font sizes.
+        boolean inline = InboxFilterChipLayoutRules.chipsWrapOntoMultipleRows(
+                getResources().getConfiguration().fontScale);
+        binding.createGroupFab.setVisibility(inline ? View.GONE : View.VISIBLE);
+        binding.createGroupInline.setVisibility(inline ? View.VISIBLE : View.GONE);
+        if (inline) {
+            binding.inboxSearchPill.setNextFocusForwardId(R.id.createGroupInline);
+            binding.conversationList.setPaddingRelative(binding.conversationList.getPaddingStart(),
+                    binding.conversationList.getPaddingTop(), binding.conversationList.getPaddingEnd(),
+                    getResources().getDimensionPixelSize(R.dimen.space_md));
+        }
+        View action = inline ? binding.createGroupInline : binding.createGroupFab;
+        action.setOnClickListener(
+                v -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.groupCreateFragment));
+    }
+
+    private Snackbar inboxSnackbar(CharSequence message) {
+        Snackbar snackbar = Snackbar.make(binding.getRoot(), message, Snackbar.LENGTH_LONG);
+        return binding.createGroupFab.getVisibility() == View.VISIBLE
+                ? snackbar.setAnchorView(binding.createGroupFab) : snackbar;
     }
 
     private void updateFilterChipsUi(int totalUnread) {
@@ -863,6 +874,7 @@ public final class InboxFragment extends Fragment {
         };
         binding.moreButton.setOnKeyListener(forwardTab);
         binding.inboxSearchPill.setOnKeyListener(forwardTab);
+        binding.createGroupInline.setOnKeyListener(forwardTab);
         binding.activeNowViewAll.setOnKeyListener(forwardTab);
         binding.filterArchivedChip.setOnKeyListener(forwardTab);
         ViewCompat.addOnUnhandledKeyEventListener(binding.conversationList,
