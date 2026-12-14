@@ -12,7 +12,7 @@ A separate staff console for system and account management:
 - **Audit** — append-only `admin_audit_log` browsable by actor, action, target, time.
 - **System** — KPIs (signups, DAU/WAU, messages, calls, DB/uploads size, 5xx rate), 7, 30 or 90 day series, service health, scan-queue depth.
 
-Two staff roles: `ADMIN` (all mutations) and `MODERATOR` (reads, triage, and suspend, revoke sessions or warn on plain accounts). Configured `nexachat.security.admin-phones` accounts are promoted to `ADMIN` at startup and login (`AdminRoleBootstrap`); promotion is never auto-revoked by config removal.
+Two staff roles: `ADMIN` (all mutations) and `MODERATOR` (reads, triage, and suspend, revoke sessions or warn on plain accounts). Operator-seeded accounts holding a configured `nexachat.security.admin-phones` number are promoted to `ADMIN` at startup (`AdminRoleBootstrap`); unverified self-registration and phone linking refuse configured operator numbers, and configured verified emails promote at session issue. Promotion is never auto-revoked by config removal.
 
 ## Architecture
 

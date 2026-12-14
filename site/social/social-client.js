@@ -606,6 +606,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     if (!refreshInFlight) {
       const refreshGeneration = generation;
       const { logoutProof } = session;
+      const expectedUserId = session.user && typeof session.user.id === 'string' ? session.user.id : null;
       refreshInFlight = (async () => {
         try {
           let payload;
@@ -650,6 +651,13 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
           }
           if (generation !== refreshGeneration || !session) {
             throw new SocialSessionError();
+          }
+          // The refresh cookie is shared by every tab in this origin. Another
+          // tab signing in must not silently turn this tab's retried request
+          // into a different account's session.
+          if (expectedUserId && payload.user?.id !== expectedUserId) {
+            clearMatching(refreshGeneration);
+            throw new SocialSessionError('Refresh response switched accounts');
           }
           storeSession(payload, refreshedProof);
           return payload.accessToken;

@@ -3,6 +3,7 @@ package com.nexachat.auth;
 import com.fasterxml.jackson.databind.ObjectMapper;
 import com.nexachat.common.dto.ErrorResponse;
 import com.nexachat.common.error.ApiErrorCode;
+import com.nexachat.config.RequestPaths;
 import com.nexachat.social.SocialSessionController;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -41,7 +42,7 @@ public class AuthSecurityErrorHandler implements AuthenticationEntryPoint, Acces
         if (code == ApiErrorCode.TOKEN_EXPIRED) {
             // Legacy local sign-out when the bearer expires before the controller is reached.
             if ("POST".equalsIgnoreCase(request.getMethod())
-                    && "/api/social/v1/session/logout".equals(request.getRequestURI())
+                    && "/api/social/v1/session/logout".equals(RequestPaths.normalizedPath(request))
                     && SocialSessionController.CLIENT_HEADER_VALUE.equals(
                             request.getHeader(SocialSessionController.CLIENT_HEADER))
                     && !SocialSessionController.hasProtectedRefreshCookie(request)

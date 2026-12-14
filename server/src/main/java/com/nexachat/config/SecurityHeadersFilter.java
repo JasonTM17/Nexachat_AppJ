@@ -45,7 +45,7 @@ public class SecurityHeadersFilter extends OncePerRequestFilter {
         response.setHeader("X-Content-Type-Options", "nosniff");
         response.setHeader("X-Frame-Options", "DENY");
         response.setHeader("Referrer-Policy", "no-referrer");
-        String uri = request.getRequestURI();
+        String uri = RequestPaths.normalizedPath(request);
         if (uri != null) {
             // Normalize duplicate slashes so /api//v1//files/... cannot dodge the
             // prefix checks below.

@@ -40,7 +40,7 @@ public class OperationalRateLimitInterceptor implements HandlerInterceptor {
     public boolean preHandle(@NonNull HttpServletRequest request,
                              @NonNull HttpServletResponse response,
                              @NonNull Object handler) {
-        Rule rule = matchRule(request.getMethod(), request.getRequestURI());
+        Rule rule = matchRule(request.getMethod(), RequestPaths.normalizedPath(request));
         if (rule == null) {
             return true;
         }

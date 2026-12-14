@@ -14,6 +14,7 @@ import com.nexachat.auth.google.dto.GoogleSignInRequest;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.config.RequestPaths;
 import jakarta.servlet.http.Cookie;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
@@ -208,7 +209,7 @@ public class SocialSessionController {
 
     public static boolean isProtectedLogout(HttpServletRequest request) {
         return "POST".equals(request.getMethod())
-                && (COOKIE_PATH + "/logout").equals(request.getRequestURI())
+                && (COOKIE_PATH + "/logout").equals(RequestPaths.normalizedPath(request))
                 && ProtectedSocialCookie.isProof(request.getHeader(LOGOUT_PROOF_HEADER))
                 && CLIENT_HEADER_VALUE.equals(request.getHeader(CLIENT_HEADER))
                 && isSecureRequest(request) && hasProtectedRefreshCookie(request);

@@ -4,6 +4,7 @@ import com.nexachat.auth.RateLimitService;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.config.RequestPaths;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.beans.factory.annotation.Value;
@@ -64,7 +65,7 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
                              @NonNull HttpServletResponse response,
                              @NonNull Object handler) {
         String method = request.getMethod();
-        String path = request.getRequestURI();
+        String path = RequestPaths.normalizedPath(request);
         String bucket;
         long capacity;
         Duration refillPeriod;

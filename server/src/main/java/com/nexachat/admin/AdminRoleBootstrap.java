@@ -124,6 +124,24 @@ public class AdminRoleBootstrap {
         log.info("Promoted a configured admin email to ADMIN role at session issue");
     }
 
+    /**
+     * True when {@code phone} is one of the operator phone numbers configured
+     * for {@code ROLE_ADMIN} bootstrap. Unverified self-registration and phone
+     * linking must refuse such a number: a phone carries no ownership proof, so
+     * allowing a new account to claim it would let the next startup sweep
+     * promote that caller to ADMIN.
+     */
+    public boolean isConfiguredAdminPhone(String phone) {
+        if (phone == null || phone.isBlank()) {
+            return false;
+        }
+        try {
+            return adminPhones.contains(PhoneNormalizer.toE164(phone));
+        } catch (IllegalArgumentException invalid) {
+            return false;
+        }
+    }
+
     private void evictValidityAfterCommit(UUID userId) {
         if (TransactionSynchronizationManager.isSynchronizationActive()) {
             TransactionSynchronizationManager.registerSynchronization(new TransactionSynchronization() {

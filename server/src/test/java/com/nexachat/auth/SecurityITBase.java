@@ -231,9 +231,18 @@ abstract class SecurityITBase {
      * promotion of {@link #ADMIN_PHONE}.
      */
     protected Registered registerAdmin(String phone) throws Exception {
-        Registered registered = register(phone);
+        Registered registered;
+        if (ADMIN_PHONE.equals(phone)) {
+            // Operator-seeded admin: create the account under a staging number,
+            // then move it to the configured operator phone and grant the role.
+            // Direct registration of ADMIN_PHONE is refused by AuthService.
+            String stagingPhone = com.nexachat.testutil.ItPhoneRanges.nextPhone(SecurityITBase.class);
+            registered = register(stagingPhone);
+        } else {
+            registered = register(phone);
+        }
         int updated = jdbcTemplate.update(
-                "UPDATE users SET role = 'ADMIN' WHERE id = ?", registered.userId());
+                "UPDATE users SET phone = ?, role = 'ADMIN' WHERE id = ?", phone, registered.userId());
         if (updated != 1) {
             throw new IllegalStateException("Could not seed the admin role for the test account");
         }

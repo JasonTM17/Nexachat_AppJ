@@ -2,6 +2,7 @@ package com.nexachat.auth;
 
 import com.nexachat.auth.google.GoogleSignInProperties;
 import com.nexachat.config.ClientIpResolver;
+import com.nexachat.config.RequestPaths;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
 import jakarta.servlet.http.HttpServletRequest;
@@ -106,7 +107,7 @@ public class RateLimitInterceptor implements HandlerInterceptor {
     public boolean preHandle(@NonNull HttpServletRequest request,
                              @NonNull HttpServletResponse response,
                              @NonNull Object handler) {
-        String uri = request.getRequestURI();
+        String uri = RequestPaths.normalizedPath(request);
         List<Rule> rules = googleEnabled()
                 ? java.util.stream.Stream.concat(RULES.stream(), GOOGLE_RULES.stream()).toList()
                 : RULES;
