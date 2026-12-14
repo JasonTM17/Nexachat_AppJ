@@ -50,7 +50,10 @@ nexachat:
     max-idle-ms: 1800000
   firebase:
     projection:
-      # RTDB rules enforce lease expiry; this sweep only garbage-collects.
+      # Presence reads do not enforce per-bridge lease expiry; the sweeper removes
+      # expired rows. Render keeps a longer interval to let Neon sleep, so an
+      # abnormally disconnected device can leave an online row readable for up to
+      # 30 minutes (Android ignores expired bridge leases client-side).
       lease-sweep-interval-ms: 1800000
   rag:
     ask:

@@ -995,6 +995,9 @@
     <string name="qr_share_link">Share link</string>
     <string name="qr_link_copied">Profile link copied</string>
     <string name="qr_add_friend_failed">Couldn\'t add this person right now</string>
+    <string name="qr_confirm_add_title">Add this person?</string>
+    <string name="qr_confirm_add_message">This external link asks to add a NexaChat account to your contacts. Only continue if you trust the sender.</string>
+    <string name="qr_confirm_add_button">Add contact</string>
     <string name="cd_my_qr_image">Your NexaChat QR code</string>
     <string name="cd_qr_viewfinder">QR camera viewfinder</string>
     <!-- Production hardening & global status (2309 P1 + 1746 P2) -->

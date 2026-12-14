@@ -104,6 +104,11 @@ services:
       # to the Cloudflare edge IP on Render, not to the client.
       - key: NEXACHAT_CLIENT_IP_HEADER
         value: CF-Connecting-IP
+      # Shared with the Vercel project (site/vercel.json routes transform). When
+      # present, Vercel-proxied /api requests use the visitor IP instead of
+      # Vercel egress for per-IP rate-limit buckets.
+      - key: NEXACHAT_VERCEL_ORIGIN_SECRET
+        sync: false
 
       # ---- Storage ---------------------------------------------------------
       # Kept for the diskSpace health probe (application.yml:80-81). With the s3

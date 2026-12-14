@@ -74,6 +74,18 @@ python tools/backup/restore.py \
 
 Omit `--verify` only after a successful verify pass. There is no flag to target production.
 
+### Integrity is not authenticity
+
+`manifest.json` and its SHA-256 values detect accidental corruption only; the
+manifest is not signed or MACed. Anyone who can modify the backup directory
+can replace the dump/objects and recompute the hashes, and restore pipes the
+dump into PostgreSQL. Treat every bundle as a trusted artifact produced by an
+operator you trust. If bundles cross trust domains (email, shared storage,
+third-party retention), sign or HMAC `manifest.json` with an operator key and
+verify it before restore, or use a least-privilege restore role. The restore
+tool still refuses production targets, requires an empty `nexachat_restore_*`
+database and rejects path traversal/symlink escapes.
+
 ## Local rehearsal
 
 Strict fixture (matches JAR Flyway HEAD):

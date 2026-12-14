@@ -40,6 +40,7 @@ import androidx.core.content.ContextCompat;
 import androidx.navigation.NavController;
 import androidx.navigation.fragment.NavHostFragment;
 import com.google.android.material.color.MaterialColors;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.common.ApiError;
@@ -218,8 +219,30 @@ public final class QrFriendSheetFragment extends NexaBottomSheetFragment {
         }
 
         if (preScanned != null && !preScanned.isBlank()) {
-            handleDecodedPayload(preScanned);
+            confirmExternalScan(preScanned);
         }
+    }
+
+    /**
+     * External links can launch the app with a chosen profile id while the
+     * owner is signed in. Require an explicit confirmation before turning that
+     * launch into a contact mutation.
+     */
+    private void confirmExternalScan(@NonNull String payload) {
+        if (QrFriendCodec.extractUserId(payload) == null) {
+            handleDecodedPayload(payload);
+            return;
+        }
+        if (!isAdded()) {
+            return;
+        }
+        new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.qr_confirm_add_title)
+                .setMessage(R.string.qr_confirm_add_message)
+                .setNegativeButton(R.string.action_cancel, (dialog, which) -> { })
+                .setPositiveButton(R.string.qr_confirm_add_button,
+                        (dialog, which) -> handleDecodedPayload(payload))
+                .show();
     }
 
     @Override

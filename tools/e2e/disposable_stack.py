@@ -265,10 +265,19 @@ def save_state(run_dir: str, state: Dict[str, Any]) -> None:
     """Atomically writes the state file so dropdb always sees a full record."""
     path = state_file_path(run_dir)
     tmp_path = path + ".tmp"
-    with open(tmp_path, "w", encoding="utf-8", newline="\n") as handle:
-        json.dump(state, handle, indent=2, sort_keys=True)
-        handle.write("\n")
+    _write_private(tmp_path, json.dumps(state, indent=2, sort_keys=True) + "\n", 0o600)
     os.replace(tmp_path, path)
+
+
+def _write_private(path: str, text: str, mode: int = 0o600) -> None:
+    """Writes a generated-secret-bearing file with owner-only permissions."""
+    fd = os.open(path, os.O_WRONLY | os.O_CREAT | os.O_TRUNC, mode)
+    try:
+        os.chmod(path, mode)
+    except OSError:
+        pass
+    with os.fdopen(fd, "w", encoding="utf-8", newline="\n") as handle:
+        handle.write(text)
 
 
 def load_state(run_dir: str) -> Optional[Dict[str, Any]]:
@@ -302,8 +311,7 @@ def read_pid_file(run_dir: str) -> Optional[int]:
 
 
 def write_pid_file(run_dir: str, pid: int) -> None:
-    with open(pid_file_path(run_dir), "w", encoding="ascii") as handle:
-        handle.write(f"{int(pid)}\n")
+    _write_private(pid_file_path(run_dir), f"{int(pid)}\n", 0o600)
 
 
 def remove_pid_file(run_dir: str) -> None:
@@ -382,8 +390,7 @@ def render_env_sh(state: Dict[str, Any]) -> str:
 
 def write_env_file(state: Dict[str, Any]) -> None:
     path = state.get("env_file") or env_file_path(state["run_dir"])
-    with open(path, "w", encoding="utf-8", newline="\n") as handle:
-        handle.write(render_env_sh(state))
+    _write_private(path, render_env_sh(state), 0o600)
 
 
 # --- Port picking (18xxx scan). ---

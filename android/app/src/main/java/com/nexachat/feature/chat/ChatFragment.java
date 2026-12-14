@@ -3605,6 +3605,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        intent.putExtra(com.nexachat.core.ui.InternalLaunchHandoff.EXTRA_NONCE,
+                com.nexachat.core.ui.InternalLaunchHandoff.prepare(
+                        conversationId, clipPostId));
         if (!conversationId.isBlank()) {
             intent.putExtra(com.nexachat.core.ui.NexaHostActivity.EXTRA_OPEN_CONVERSATION_ID,
                     conversationId);

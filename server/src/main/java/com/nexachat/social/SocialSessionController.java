@@ -350,6 +350,11 @@ public class SocialSessionController {
         return cookie == null ? null : cookie.getValue();
     }
 
+    /** Presented legacy refresh-cookie value, or null when absent/not a web request. */
+    public static String legacyRefreshCookieValue(HttpServletRequest request) {
+        return readLegacyBrowserCookie(request);
+    }
+
     private static Cookie findCookie(HttpServletRequest request, String name) {
         Cookie[] cookies = request.getCookies();
         if (cookies == null) {

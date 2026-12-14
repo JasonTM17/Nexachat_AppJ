@@ -244,8 +244,15 @@ public class NexaHostActivity extends AppCompatActivity {
         }
         String clipPostId = intent.getStringExtra(EXTRA_OPEN_CLIP_POST_ID);
         String conversationId = intent.getStringExtra(EXTRA_OPEN_CONVERSATION_ID);
+        String nonce = intent.getStringExtra(InternalLaunchHandoff.EXTRA_NONCE);
         intent.removeExtra(EXTRA_OPEN_CLIP_POST_ID);
         intent.removeExtra(EXTRA_OPEN_CONVERSATION_ID);
+        intent.removeExtra(InternalLaunchHandoff.EXTRA_NONCE);
+        // Activity is exported for launcher/deep links; only an in-app handoff
+        // with a matching one-shot nonce may force a conversation or clip open.
+        if (!InternalLaunchHandoff.consume(nonce, conversationId, clipPostId)) {
+            return;
+        }
         if (clipPostId != null && !clipPostId.isBlank()) {
             pendingOpenClipPostId = clipPostId;
             pendingOpenConversationId = null;

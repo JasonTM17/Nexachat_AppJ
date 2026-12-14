@@ -564,6 +564,34 @@ Read Render's HTTP request log for the two `429` sequences: the status codes and
 timestamps must line up. The application deliberately logs no client IPs, so the
 bucket behaviour above is the confirmation.
 
+### Vercel same-origin proxy
+
+Browser Social calls use `https://nexachat.io.vn/api/social/v1/...`, which
+`site/vercel.json` rewrites to `api.nexachat.io.vn`. In that path Cloudflare
+sees Vercel's egress as `CF-Connecting-IP`, so direct-origin header rules alone
+would collapse every Social web user into the same per-IP bucket. To recover
+the browser address:
+
+1. Generate one random value of at least 32 bytes (for example
+   `openssl rand -hex 32`).
+2. Set the same value as `NEXACHAT_VERCEL_ORIGIN_SECRET` in the Vercel project
+   (Production) and on the Render service. For a rotation, comma-separate the
+   new and previous values in `NEXACHAT_VERCEL_ORIGIN_SECRET` on Render; the
+   Vercel project uses the new value only.
+3. `site/vercel.json`'s `routes` transform deletes any visitor-supplied
+   `X-NexaChat-Origin-Secret` and sets the configured one on `/api/*` rewrites.
+   `ClientIpResolver` accepts `X-Real-IP` (or the first `X-Forwarded-For` hop)
+   only when that secret matches; without a match it keeps the direct-origin
+   `CF-Connecting-IP` behavior.
+
+The secret is a rate-limit attribution key, not an authentication credential:
+a leak degrades to today's shared-egress bucket, while a missing or mismatched
+secret never blocks requests. The existing direct-origin probe above still
+applies to `https://api.nexachat.io.vn`; for the browser path, verify two
+different networks receive independent login/refresh buckets via
+`https://nexachat.io.vn/api/social/v1/session/*` and that spoofing
+`X-Real-IP`/`X-Forwarded-For` without the secret does not change the bucket.
+
 ## 9. Repairing applied-migration drift
 
 Applied migrations must never change, but three of them did before this was
@@ -645,4 +673,3 @@ run yet and fails on `CREATE TABLE google_signin_nonces` /
 forward migration instead. The repo-hygiene CI gate
 (`tools/checks/check-migrations-immutable.py`) enforces this on every PR,
 renames included.
-

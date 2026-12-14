@@ -608,12 +608,18 @@ Within their rate-limit allowance, password-reset and account-deletion request r
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
 | `GET /contacts` | Bearer | — | `200` `ContactResponse[]` | `UNAUTHORIZED` 401 |
-| `POST /contacts` | Bearer | `{phone}` **or** `{email}` — exactly one; phone accepts local/international format; email is trimmed, lowercased, and must match an active user with verified email | `201` `ContactResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 · `ALREADY_CONTACT` 409 · `RATE_LIMITED` 429 (30/min) |
+| `POST /contacts` | Bearer | `{phone}`, `{email}`, or `{userId}` — exactly one; phone accepts local/international format; email is trimmed, lowercased, and must match an active user with verified email; `userId` is the QR/feed/profile add path | `201` `ContactResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 · `ALREADY_CONTACT` 409 · `RATE_LIMITED` 429 (30/min) |
 | `PATCH /contacts/{userId}` | Bearer | `{aliasName?}` — ≤60 chars; JSON `null` clears the alias | `200` `ContactResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `USER_NOT_FOUND` 404 |
 | `DELETE /contacts/{userId}` | Bearer | — | `204` empty (idempotent: deleting a non-contact is still 204) | `UNAUTHORIZED` 401 |
 
 `ContactResponse` = `{contactUserId, phone, displayName, aliasName, avatarUrl, createdAt}`;
 `aliasName` is the owner's override, `null` means render `displayName`.
+Adding a contact is unilateral (the target is not asked to accept). Once the
+edge exists, the target's phone is visible through `ContactResponse`, the
+contacts list and `GET /users/{id}`; `{userId}` adds must therefore only be
+triggered from intentional QR/profile flows. The Android deep-link path
+confirms before adding; blocking does not remove an existing contact row or
+hide its phone.
 
 ## E2EE — `/api/v1/e2ee` and `/api/v1/conversations/{id}/e2ee`
 

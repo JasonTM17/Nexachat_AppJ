@@ -151,10 +151,10 @@ Follow the verified sequence:
   ```bash
   git push origin main
   ```
-- [ ] **2. CI 9/9** — Verify all 9 GitHub Actions CI jobs pass green on `main`
+- [ ] **2. CI 10/10** — Verify all 10 GitHub Actions CI jobs pass green on `main`
   (`.github/workflows/ci.yml`): `server-test`, `android-test`, `repo-hygiene`,
-  `site-js-test`, `firebase-rules`, `admin-web`, `secret-scan`, `desktop-test`
-  and `publish-container`.
+  `site-js-test`, `firebase-rules`, `admin-web`, `secret-scan`, `desktop-test`,
+  `dependency-audit` and `publish-container`.
 - [ ] **3. Env diff against `render.yaml`** — Compare the production service
   environment variables against `render.yaml`. Apply each added or changed value
   (for example `JAVA_OPTS`, `NEXACHAT_MULTIPART_TEMP_DIR`) with one call per key,

@@ -29,9 +29,11 @@ import java.io.IOException;
 public class AuthSecurityErrorHandler implements AuthenticationEntryPoint, AccessDeniedHandler {
 
     private final ObjectMapper objectMapper;
+    private final TokenService tokenService;
 
-    public AuthSecurityErrorHandler(ObjectMapper objectMapper) {
+    public AuthSecurityErrorHandler(ObjectMapper objectMapper, TokenService tokenService) {
         this.objectMapper = objectMapper;
+        this.tokenService = tokenService;
     }
 
     @Override
@@ -46,7 +48,8 @@ public class AuthSecurityErrorHandler implements AuthenticationEntryPoint, Acces
                     && SocialSessionController.CLIENT_HEADER_VALUE.equals(
                             request.getHeader(SocialSessionController.CLIENT_HEADER))
                     && !SocialSessionController.hasProtectedRefreshCookie(request)
-                    && request.getHeader(SocialSessionController.LOGOUT_PROOF_HEADER) == null) {
+                    && request.getHeader(SocialSessionController.LOGOUT_PROOF_HEADER) == null
+                    && expiredTokenOwnsLegacyCookie(request)) {
                 response.setHeader(HttpHeaders.SET_COOKIE, SocialSessionController.clearRefreshCookieHeader(request));
             }
             write(response, HttpServletResponse.SC_UNAUTHORIZED,
@@ -76,5 +79,20 @@ public class AuthSecurityErrorHandler implements AuthenticationEntryPoint, Acces
         response.setContentType(MediaType.APPLICATION_JSON_VALUE);
         response.setCharacterEncoding("UTF-8");
         objectMapper.writeValue(response.getWriter(), ErrorResponse.of(code, message));
+    }
+
+    /**
+     * A stale tab's expired bearer may coexist with a refresh cookie that was
+     * replaced by another account's sign-in in the same browser profile. Only
+     * clear the legacy cookie when the signed expired token's subject owns it.
+     */
+    private boolean expiredTokenOwnsLegacyCookie(HttpServletRequest request) {
+        Object subject = request.getAttribute(JwtAuthFilter.EXPIRED_TOKEN_SUBJECT_ATTRIBUTE);
+        if (!(subject instanceof java.util.UUID ownerId)) {
+            return false;
+        }
+        String cookie = SocialSessionController.legacyRefreshCookieValue(request);
+        return cookie != null && !cookie.isBlank()
+                && tokenService.findRefreshOwner(cookie).filter(ownerId::equals).isPresent();
     }
 }
