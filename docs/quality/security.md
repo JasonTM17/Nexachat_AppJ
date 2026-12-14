@@ -252,10 +252,12 @@ the implementing source file.
 - V12–V20 feature writes add per-user buckets: labels 30/min (shared),
   polls 10/min create / 120/min vote / 30/min manage, invite resolve 60/min and
   join 20/min (also keyed per client IP to blunt token guessing), reminders
-  30/min create, and message edit/delete 30/min plus search 60/min. REST
-  message reactions 60/min, read/delivered receipts 120/10 s (shared with the
-  STOMP ack budget) and conversation pin/unpin 30/min are registered on both
-  `/api/v1/conversations/**` and `/api/v1/messages/**`
+  30/min create, and message edit/delete 30/min plus search 60/min; notes writes
+  (create/update/delete, close-friends selection, image upload and clear) 30/min.
+  REST message reactions 60/min, message stars 60/min, read/delivered receipts
+  120/10 s (shared with the STOMP ack budget) and conversation pin/unpin 30/min
+  are registered on the message and conversation routes
+  (`/api/v1/messages/**`, `/api/v1/conversations/**`)
   (MessageRateLimitInterceptor.java). Keys and
   defaults are in [`docs/architecture/api-contract.md`](../architecture/api-contract.md#operational-notes).
 - STOMP SEND is per-user as well, with independent buckets: 30 messages /

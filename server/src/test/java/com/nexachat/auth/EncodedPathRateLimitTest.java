@@ -64,7 +64,7 @@ class EncodedPathRateLimitTest {
     @Test
     void messageAndLinkPreviewRateLimitCannotBeBypassedByEncodingPathLetters() {
         MessageRateLimitInterceptor interceptor = new MessageRateLimitInterceptor(
-                new RateLimitService(100, Duration.ofMinutes(10)), 1, 10, 1, 1, 60, 30, 120, 10);
+                new RateLimitService(100, Duration.ofMinutes(10)), 1, 10, 1, 1, 60, 60, 30, 120, 10);
         consumeThenLimit(
                 () -> interceptor.preHandle(
                         new MockHttpServletRequest("POST", "/api/v1/links/%70review"),

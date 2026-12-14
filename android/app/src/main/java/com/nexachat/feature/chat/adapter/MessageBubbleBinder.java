@@ -1178,9 +1178,10 @@ public final class MessageBubbleBinder {
         coords.setTextColor(palette[2]);
         card.setContentDescription(titleText + ", " + SharedContent.coordinates(location));
         ImageView thumb = card.findViewById(R.id.sharedLocationThumb);
+        boolean encrypted = e2eeEnabled || message.isEncrypted();
         if (thumb != null) {
             if (!com.nexachat.feature.chat.map.LocationPrivacyRules
-                    .shouldLoadNetworkTiles(e2eeEnabled || message.isEncrypted())) {
+                    .shouldLoadNetworkTiles(e2eeEnabled, message.isEncrypted())) {
                 // An E2EE coordinate must never reach OpenStreetMap from bubble rendering.
                 thumb.setTag(null);
                 thumb.setImageDrawable(null);
@@ -1201,7 +1202,7 @@ public final class MessageBubbleBinder {
         View open = card.findViewById(R.id.sharedLocationOpen);
         View.OnClickListener openListener = v -> {
             if (actionListener != null) {
-                actionListener.onOpenMap(location);
+                actionListener.onOpenMap(location, encrypted);
             }
         };
         card.setOnClickListener(openListener);

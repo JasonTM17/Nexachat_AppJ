@@ -23,7 +23,7 @@ public interface MessageActionListener {
 
     void onReactionTap(@NonNull String messageId, @NonNull String emoji);
 
-    void onOpenMap(@NonNull SharedContent.Location location);
+    void onOpenMap(@NonNull SharedContent.Location location, boolean encrypted);
 
     void onMessageContact(@NonNull SharedContent.Contact contact);
 

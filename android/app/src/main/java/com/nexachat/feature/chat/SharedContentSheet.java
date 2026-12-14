@@ -27,6 +27,7 @@ public final class SharedContentSheet extends NexaBottomSheetFragment {
     private static final String ARG_NAME = "name";
     private static final String ARG_PHONE = "phone";
     private static final String ARG_LABEL = "label";
+    private static final String ARG_E2EE = "e2ee";
     private static final int KIND_LOCATION = 1;
     private static final int KIND_CONTACT = 2;
 
@@ -48,12 +49,22 @@ public final class SharedContentSheet extends NexaBottomSheetFragment {
     @NonNull
     public static SharedContentSheet forLocation(
             double latitude, double longitude, @Nullable String presetLabel) {
+        return forLocation(latitude, longitude, presetLabel, false);
+    }
+
+    @NonNull
+    public static SharedContentSheet forLocation(
+            double latitude, double longitude, @Nullable String presetLabel,
+            boolean endToEndEncrypted) {
         Bundle args = new Bundle();
         args.putInt(ARG_KIND, KIND_LOCATION);
         args.putDouble(ARG_LAT, latitude);
         args.putDouble(ARG_LON, longitude);
         if (presetLabel != null && !presetLabel.isBlank()) {
             args.putString(ARG_LABEL, presetLabel);
+        }
+        if (endToEndEncrypted) {
+            args.putBoolean(ARG_E2EE, true);
         }
         SharedContentSheet sheet = new SharedContentSheet();
         sheet.setArguments(args);
@@ -131,16 +142,18 @@ public final class SharedContentSheet extends NexaBottomSheetFragment {
                 host.onShareLocationConfirmed(latitude, longitude, clean.isEmpty() ? null : clean);
             }
         });
-        binding.sharedLiveLayout.setVisibility(View.VISIBLE);
-        binding.sharedLiveDurations.check(R.id.sharedLiveDuration15);
-        binding.sharedSendLive.setOnClickListener(v -> {
-            long durationSeconds = durationFor(binding.sharedLiveDurations.getCheckedButtonId());
-            dismiss();
-            Host host = host();
-            if (host != null) {
-                host.onShareLiveLocationRequested(latitude, longitude, durationSeconds);
-            }
-        });
+        if (!args.getBoolean(ARG_E2EE, false)) {
+            binding.sharedLiveLayout.setVisibility(View.VISIBLE);
+            binding.sharedLiveDurations.check(R.id.sharedLiveDuration15);
+            binding.sharedSendLive.setOnClickListener(v -> {
+                long durationSeconds = durationFor(binding.sharedLiveDurations.getCheckedButtonId());
+                dismiss();
+                Host host = host();
+                if (host != null) {
+                    host.onShareLiveLocationRequested(latitude, longitude, durationSeconds);
+                }
+            });
+        }
     }
 
     /** The three durations the server allow-lists; anything else falls back to the shortest. */

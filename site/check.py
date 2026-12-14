@@ -1474,6 +1474,10 @@ def run_gate_self_tests():
         {"source": "/api/social/v1/chat/attachments/:path*", "destination": "https://api.nexachat.io.vn/api/v1/attachments/:path*"},
         {"source": "/api/social/v1/chat/users/search", "destination": "https://api.nexachat.io.vn/api/v1/users/search"},
         {"source": "/api/social/v1/chat/contacts", "destination": "https://api.nexachat.io.vn/api/v1/contacts"},
+        {"source": "/api/social/v1/chat/maps/:path*", "destination": "https://api.nexachat.io.vn/api/v1/maps/:path*"},
+        {"source": "/api/social/v1/presence/active-conversation", "destination": "https://api.nexachat.io.vn/api/v1/presence/active-conversation"},
+        {"source": "/api/social/v1/activity", "destination": "https://api.nexachat.io.vn/api/social/v1/activity"},
+        {"source": "/api/social/v1/activity/:path*", "destination": "https://api.nexachat.io.vn/api/social/v1/activity/:path*"},
         {"source": "/api/v1/files/:path*", "destination": "https://api.nexachat.io.vn/api/v1/files/:path*"},
     ]
     _, ok_proxy_failures = validate_social_and_files_proxy(valid_headers_by_source, valid_rewrites)
