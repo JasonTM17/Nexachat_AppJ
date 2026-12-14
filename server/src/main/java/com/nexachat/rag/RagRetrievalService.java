@@ -220,7 +220,7 @@ public class RagRetrievalService {
                 primaries.add(new ScoredMessage(message, 0.0));
             }
         }
-        RagContextBuilder.ContextResult contextResult = RagContextBuilder.build(
+        RagContextBuilder.ContextResult contextResult = RagContextBuilder.buildProviderContext(
                 primaries, unionRecent, index, config, admittedFrom);
         return new RetrievalResult(primaries, open.topMessage() != null ? open.topMessage()
                 : unionRecent.isEmpty() ? null : unionRecent.get(unionRecent.size() - 1),

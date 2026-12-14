@@ -6,6 +6,14 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.67] - 2026-12-14
+
+- Ask AI can now cite individual messages when the same person sends several in a row, including older messages in long chats.
+- On Android, opening an Ask AI citation leaves room above the original message so the toolbar doesn't hide its first line.
+- Updated OpenTelemetry on the server and the tools used to build the Admin Console, package the desktop app and test Firebase rules. The Firebase rules tests now require Node.js 22 or later.
+
+See [the release notes](docs/release-notes/v1.2.67.md).
+
 ## [1.2.66] - 2026-12-13
 
 - Ask AI names people in answers instead of anonymized sender labels.
@@ -1821,7 +1829,8 @@ First tagged release (`v1.0.0`).
 - Architecture diagrams, REST/STOMP contracts, security notes, operations
   guide and UI design documentation.
 
-[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.41...HEAD
+[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.67...HEAD
+[1.2.67]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.66...v1.2.67
 [1.2.41]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.40...v1.2.41
 [1.2.40]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.39...v1.2.40
 [1.2.39]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.38...v1.2.39
