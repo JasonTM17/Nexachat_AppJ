@@ -208,8 +208,8 @@ npm test
 ```
 
 A failed assertion makes `firebase emulators:exec` exit non-zero. The isolated
-CI job `firebase-rules` runs the same command. Scope, data model and the two
-MEDIUM known rule gaps are documented in
+CI job `firebase-rules` runs the same command. Scope, data model and the
+residual trust boundaries are documented in
 [docs/architecture/firebase-realtime.md](../architecture/firebase-realtime.md).
 
 ## Live end-to-end scripts

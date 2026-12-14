@@ -73,10 +73,15 @@ jobs:
         run: |
           set -euo pipefail
           # Dedup: don't open a new issue every 10 min while prod stays down.
-          open=$(gh issue list --state open --search "prod liveness failing (keep-warm) in:title" --limit 1 --json number -q 'length')
+          # Only issues carrying the ops-alert label count: an external user on
+          # this public repository cannot label an issue, so a decoy title cannot
+          # suppress the paging alert.
+          gh label create ops-alert --color "B60205" --description "Automated production alert" >/dev/null 2>&1 || true
+          open=$(gh issue list --state open --label ops-alert --search "prod liveness failing (keep-warm) in:title" --limit 1 --json number -q 'length')
           if [ "$open" = "0" ]; then
             gh issue create \
               --title "prod liveness failing (keep-warm)" \
+              --label ops-alert \
               --body "Keep-warm checks failed in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}. Readiness: ${READINESS_DIAGNOSTIC:-diagnostics unavailable}. Supabase cron: ${CRON_DIAGNOSTIC:-not checked}. Provider logs are required to establish root cause."
           fi
       - name: Close alert on recovery
@@ -86,7 +91,7 @@ jobs:
           GH_REPO: ${{ github.repository }}
         run: |
           set -euo pipefail
-          open_number=$(gh issue list --state open --search "prod liveness failing (keep-warm) in:title" --limit 1 --json number -q '.[0].number // empty')
+          open_number=$(gh issue list --state open --label ops-alert --search "prod liveness failing (keep-warm) in:title" --limit 1 --json number -q '.[0].number // empty')
           if [ -n "$open_number" ]; then
             gh issue close "$open_number" \
               --comment "Prod liveness recovered (HTTP 200) in ${{ github.server_url }}/${{ github.repository }}/actions/runs/${{ github.run_id }}."

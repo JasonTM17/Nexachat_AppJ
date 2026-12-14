@@ -48,6 +48,7 @@ public class JwtAuthFilter extends OncePerRequestFilter {
 
     public static final String AUTH_ERROR_ATTRIBUTE = "nexachat.authErrorCode";
     public static final String ACCESS_TOKEN_ID_ATTRIBUTE = "nexachat.accessTokenId";
+    public static final String EXPIRED_TOKEN_SUBJECT_ATTRIBUTE = "nexachat.expiredTokenSubject";
     private static final String BEARER_PREFIX = "Bearer ";
 
     private final JwtService jwtService;
@@ -94,6 +95,10 @@ public class JwtAuthFilter extends OncePerRequestFilter {
                 }
             } catch (ExpiredJwtException e) {
                 request.setAttribute(AUTH_ERROR_ATTRIBUTE, ApiErrorCode.TOKEN_EXPIRED);
+                UUID expiredSubject = expiredSubject(e);
+                if (expiredSubject != null) {
+                    request.setAttribute(EXPIRED_TOKEN_SUBJECT_ATTRIBUTE, expiredSubject);
+                }
             } catch (JwtException | IllegalArgumentException e) {
                 request.setAttribute(AUTH_ERROR_ATTRIBUTE, ApiErrorCode.TOKEN_INVALID);
             }
@@ -129,5 +134,15 @@ public class JwtAuthFilter extends OncePerRequestFilter {
             return List.of();
         }
         return List.of(new SimpleGrantedAuthority("ROLE_" + role));
+    }
+
+    /** Verified subject of a correctly signed but expired token; null when unusable. */
+    private static UUID expiredSubject(ExpiredJwtException exception) {
+        try {
+            String subject = exception.getClaims() == null ? null : exception.getClaims().getSubject();
+            return subject == null ? null : UUID.fromString(subject);
+        } catch (RuntimeException ignored) {
+            return null;
+        }
     }
 }

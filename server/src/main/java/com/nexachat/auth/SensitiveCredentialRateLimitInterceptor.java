@@ -3,6 +3,7 @@ package com.nexachat.auth;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.config.RequestPaths;
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletResponse;
 import org.springframework.http.HttpMethod;
@@ -38,7 +39,7 @@ public class SensitiveCredentialRateLimitInterceptor implements HandlerIntercept
     public boolean preHandle(@NonNull HttpServletRequest request,
                              @NonNull HttpServletResponse response,
                              @NonNull Object handler) {
-        String uri = request.getRequestURI();
+        String uri = RequestPaths.normalizedPath(request);
         String method = request.getMethod();
         boolean passwordChange = HttpMethod.PATCH.matches(method)
                 && "/api/v1/auth/password".equals(uri);

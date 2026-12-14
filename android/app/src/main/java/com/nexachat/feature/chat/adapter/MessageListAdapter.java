@@ -36,6 +36,7 @@ public final class MessageListAdapter extends ListAdapter<MessageListItem, Recyc
     @Nullable private String peerSeenAvatarUrl;
     private boolean groupChat;
     private boolean wallpaperActive;
+    private boolean e2eeEnabled;
 
     public MessageListAdapter(
             @NonNull DateFormat timeFormat,
@@ -85,6 +86,14 @@ public final class MessageListAdapter extends ListAdapter<MessageListItem, Recyc
         if (wallpaperActive == active) return;
         wallpaperActive = active;
         binder.setWallpaperActive(active);
+        notifyItemRangeChanged(0, getItemCount(), PAYLOAD_REPAINT);
+    }
+
+    /** Repaints location bubbles when the conversation's E2EE state changes. */
+    public void setE2eeEnabled(boolean enabled) {
+        if (e2eeEnabled == enabled) return;
+        e2eeEnabled = enabled;
+        binder.setE2eeEnabled(enabled);
         notifyItemRangeChanged(0, getItemCount(), PAYLOAD_REPAINT);
     }
 

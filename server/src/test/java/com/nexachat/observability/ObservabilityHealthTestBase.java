@@ -157,6 +157,7 @@ abstract class ObservabilityHealthTestBase {
                 .thenReturn(Optional.of(new UserAuthValidity(userId, null)));
         User user = mock(User.class);
         when(user.getId()).thenReturn(userId);
+        when(user.getRole()).thenReturn(User.Role.ADMIN);
         when(user.getPhone()).thenReturn(ADMIN_PHONE);
         when(userRepository.findById(userId)).thenReturn(Optional.of(user));
         return jwtService.generateAccessToken(user);

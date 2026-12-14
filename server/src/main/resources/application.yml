@@ -164,6 +164,10 @@ nexachat:
     # X-Forwarded-For is walked right-to-left; a single-value header such as
     # CF-Connecting-IP is used only when the edge overwrites it.
     client-ip-header: ${NEXACHAT_CLIENT_IP_HEADER:X-Forwarded-For}
+    # Shared 32+ byte secret that Vercel routes add as X-NexaChat-Origin-Secret
+    # to same-origin /api rewrites. When it matches, the forwarded X-Real-IP or
+    # first X-Forwarded-For hop is the browser visitor rather than Vercel egress.
+    vercel-origin-secret: ${NEXACHAT_VERCEL_ORIGIN_SECRET:}
   admin:
     # Exact browser origins of the deployed admin console. Empty admits no
     # cross-origin admin caller; the native app and same-origin proxies need
@@ -216,6 +220,8 @@ nexachat:
     messages:
       edit-delete-per-minute: 30
       search-per-minute: 60
+      reaction-per-minute: 60
+      pin-per-minute: 30
       # Dispatch-side throttle for scheduled sends: the HTTP message rate
       # limit never sees a scheduled dispatch, so a burst of due rows from one
       # account is smoothed per sender instead of spamming MessageService.

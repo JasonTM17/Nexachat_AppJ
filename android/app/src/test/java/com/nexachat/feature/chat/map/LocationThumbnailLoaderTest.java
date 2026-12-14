@@ -86,4 +86,38 @@ public final class LocationThumbnailLoaderTest {
         verify(second).setImageBitmap(rendered);
         verify(second).setVisibility(View.VISIBLE);
     }
+
+    @Test
+    public void clearDropsCachedAndInFlightThumbnails() {
+        ImageView first = mock(ImageView.class);
+        when(first.getTag()).thenReturn("msg-1|clear");
+        Bitmap rendered = mock(Bitmap.class);
+        List<Runnable> workers = new ArrayList<>();
+        List<Runnable> mains = new ArrayList<>();
+
+        LocationThumbnailLoader.bind(first, "11.000000,106.000000@16", "msg-1|clear",
+                () -> rendered, workers::add, mains::add);
+        workers.get(0).run();
+        mains.get(0).run();
+        verify(first).setImageBitmap(rendered);
+
+        ImageView inflight = mock(ImageView.class);
+        when(inflight.getTag()).thenReturn("msg-2|clear");
+        List<Runnable> inflightWorkers = new ArrayList<>();
+        LocationThumbnailLoader.bind(inflight, "12.000000,106.000000@16", "msg-2|clear",
+                () -> rendered, inflightWorkers::add, mains::add);
+
+        LocationThumbnailLoader.clear();
+        inflightWorkers.get(0).run();
+
+        assertEquals(1, mains.size());
+        verify(inflight, never()).setImageBitmap(any());
+
+        ImageView again = mock(ImageView.class);
+        when(again.getTag()).thenReturn("msg-1|clear");
+        List<Runnable> againWorkers = new ArrayList<>();
+        LocationThumbnailLoader.bind(again, "11.000000,106.000000@16", "msg-1|clear",
+                () -> null, againWorkers::add, mains::add);
+        assertEquals(1, againWorkers.size());
+    }
 }

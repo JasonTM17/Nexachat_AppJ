@@ -137,6 +137,13 @@ class ComposeEnvContractTests(unittest.TestCase):
         self.assertIn('"127.0.0.1:5433:5432"', compose_text)
         self.assertIn('"${APP_BIND_ADDR:-127.0.0.1}:8080:8080"', compose_text)
 
+    def test_lan_up_exposes_loopback_default_app_for_lan_phones(self) -> None:
+        script = (REPO_ROOT / "demo" / "lan-up.sh").read_text(encoding="utf-8")
+        self.assertIn(
+            'APP_BIND_ADDR="${APP_BIND_ADDR:-0.0.0.0}" docker compose up -d db app',
+            script,
+        )
+
 
 if __name__ == "__main__":
     unittest.main()

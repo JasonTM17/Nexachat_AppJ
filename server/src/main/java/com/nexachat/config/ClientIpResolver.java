@@ -2,10 +2,14 @@ package com.nexachat.config;
 
 import jakarta.servlet.http.HttpServletRequest;
 import jakarta.servlet.http.HttpServletRequestWrapper;
+import org.springframework.beans.factory.annotation.Autowired;
+import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.net.InetAddress;
 import java.net.UnknownHostException;
+import java.nio.charset.StandardCharsets;
+import java.security.MessageDigest;
 import java.util.ArrayList;
 import java.util.Enumeration;
 import java.util.List;
@@ -33,6 +37,8 @@ public class ClientIpResolver {
     public static final String SOCKET_REMOTE_ADDR_ATTRIBUTE = "nexachat.socketRemoteAddr";
 
     static final String DEFAULT_CLIENT_IP_HEADER = "X-Forwarded-For";
+    static final String VERCEL_ORIGIN_SECRET_HEADER = "X-NexaChat-Origin-Secret";
+    private static final int MIN_ORIGIN_SECRET_BYTES = 32;
 
     private static final Pattern IPV4_LITERAL = Pattern.compile(
             "(25[0-5]|2[0-4]\\d|1\\d\\d|[1-9]?\\d)"
@@ -41,8 +47,22 @@ public class ClientIpResolver {
 
     private final List<TrustedNetwork> trustedProxies;
     private final String clientIpHeader;
+    private final List<byte[]> vercelOriginSecrets;
 
     public ClientIpResolver(SecurityProperties securityProperties) {
+        this(securityProperties, "");
+    }
+
+    /**
+     * Vercel same-origin rewrites replace the browser's TCP path, so Cloudflare
+     * sees Vercel egress as CF-Connecting-IP. When Vercel adds the configured
+     * shared secret to the rewritten request, the visitor address it forwards
+     * in {@code X-Real-IP}/{@code X-Forwarded-For} is authoritative. Requests
+     * without a matching secret keep the direct-origin behavior.
+     */
+    @Autowired
+    public ClientIpResolver(SecurityProperties securityProperties,
+                            @Value("${nexachat.security.vercel-origin-secret:}") String originSecrets) {
         List<TrustedNetwork> matchers = new ArrayList<>();
         for (String entry : securityProperties.trustedProxyCidrs()) {
             TrustedNetwork parsed = TrustedNetwork.parse(entry);
@@ -55,6 +75,22 @@ public class ClientIpResolver {
         this.clientIpHeader = configured == null || configured.isBlank()
                 ? DEFAULT_CLIENT_IP_HEADER
                 : configured.strip();
+        List<byte[]> secrets = new ArrayList<>();
+        if (originSecrets != null) {
+            for (String part : originSecrets.split(",")) {
+                String value = part.strip();
+                if (value.isEmpty()) {
+                    continue;
+                }
+                byte[] bytes = value.getBytes(StandardCharsets.UTF_8);
+                if (bytes.length < MIN_ORIGIN_SECRET_BYTES) {
+                    throw new IllegalStateException(
+                            "nexachat.security.vercel-origin-secret must be at least 32 bytes");
+                }
+                secrets.add(bytes);
+            }
+        }
+        this.vercelOriginSecrets = List.copyOf(secrets);
     }
 
     /** IP string used as the per-IP rate-limit key for this request. */
@@ -63,6 +99,13 @@ public class ClientIpResolver {
         InetAddress peerAddress = parseLiteral(peer);
         if (peerAddress == null || !isTrusted(peerAddress)) {
             return peer;
+        }
+
+        if (hasValidVercelOriginSecret(request)) {
+            String visitor = vercelVisitorIp(request);
+            if (visitor != null) {
+                return visitor;
+            }
         }
 
         List<String> values = headerValues(unwrap(request), clientIpHeader);
@@ -74,6 +117,53 @@ public class ClientIpResolver {
         }
         String address = singleAddress(values);
         return address != null ? address : peer;
+    }
+
+    private boolean hasValidVercelOriginSecret(HttpServletRequest request) {
+        if (vercelOriginSecrets.isEmpty()) {
+            return false;
+        }
+        List<String> values = headerValues(unwrap(request), VERCEL_ORIGIN_SECRET_HEADER);
+        if (values.size() != 1) {
+            return false;
+        }
+        byte[] presented = values.get(0).getBytes(StandardCharsets.UTF_8);
+        boolean matched = false;
+        for (byte[] expected : vercelOriginSecrets) {
+            matched |= MessageDigest.isEqual(presented, expected);
+        }
+        return matched;
+    }
+
+    /** Visitor address forwarded by Vercel; only used after the origin secret matched. */
+    private String vercelVisitorIp(HttpServletRequest request) {
+        HttpServletRequest raw = unwrap(request);
+        List<String> realIp = headerValues(raw, "X-Real-IP");
+        if (realIp.size() == 1) {
+            String candidate = untrustedLiteral(realIp.get(0));
+            if (candidate != null) {
+                return candidate;
+            }
+        }
+        List<String> forwarded = headerValues(raw, "X-Forwarded-For");
+        if (!forwarded.isEmpty()) {
+            String first = forwarded.get(0);
+            int comma = first.indexOf(',');
+            String head = comma >= 0 ? first.substring(0, comma) : first;
+            String candidate = untrustedLiteral(head);
+            if (candidate != null) {
+                return candidate;
+            }
+        }
+        return null;
+    }
+
+    private String untrustedLiteral(String raw) {
+        InetAddress address = parseLiteral(raw);
+        if (address == null || isTrusted(address)) {
+            return null;
+        }
+        return address.getHostAddress();
     }
 
     private boolean isTrusted(InetAddress address) {

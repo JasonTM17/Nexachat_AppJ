@@ -6,14 +6,16 @@ import org.junit.jupiter.api.Test;
 
 import java.util.Map;
 
+import static org.assertj.core.api.Assertions.assertThat;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
 
 /**
- * B-H2: registering the configured {@code NEXACHAT_ADMIN_PHONES} number
- * without any OTP proof must NOT yield {@code ROLE_ADMIN}. The account stays
- * USER and admin routes answer 403 for it (the startup sweep — not the
- * register path — is what promotes operator-seeded accounts).
+ * B-H2: an unverified caller must not be able to claim the configured
+ * {@code NEXACHAT_ADMIN_PHONES} number, because the next startup sweep would
+ * promote that account to {@code ROLE_ADMIN}. Registration refuses the number;
+ * operator-seeded accounts are created directly and still reach admin routes
+ * once seeded.
  */
 class AdminPhoneHijackIT extends SecurityITBase {
 
@@ -24,25 +26,23 @@ class AdminPhoneHijackIT extends SecurityITBase {
     }
 
     @Test
-    void unverifiedRegistrationOfTheConfiguredAdminPhoneStaysUser() throws Exception {
-        Registered attacker = register(ADMIN_PHONE);
+    void registrationOfTheConfiguredAdminPhoneIsRefused() throws Exception {
+        postJson("/api/v1/auth/register", Map.of(
+                        "phone", ADMIN_PHONE,
+                        "password", "secret123",
+                        "displayName", "Claimant"))
+                .andExpect(status().isConflict())
+                .andExpect(jsonPath("$.error.code").value("PHONE_EXISTS"));
 
-        // The account exists and can authenticate, but holds no staff role.
-        login(ADMIN_PHONE);
-
-        getWithAuth("/api/v1/admin/overview", attacker.accessToken())
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
-
-        getWithAuth("/api/v1/admin/rules", attacker.accessToken())
-                .andExpect(status().isForbidden())
-                .andExpect(jsonPath("$.error.code").value("FORBIDDEN"));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM users WHERE phone = ?", Integer.class, ADMIN_PHONE)).isZero();
     }
 
     @Test
     void seededOperatorPhoneStillReachesAdminRoutes() throws Exception {
         // Operator-seeded (startup-sweep equivalent) admin: register then set the
-        // role directly, exactly like promoteConfiguredAdminsOnStartup does.
+        // role directly under the configured operator phone, exactly like
+        // promoteConfiguredAdminsOnStartup does.
         Registered operator = registerAdmin(ADMIN_PHONE);
 
         getWithAuth("/api/v1/admin/overview", operator.accessToken())

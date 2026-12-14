@@ -987,6 +987,9 @@
     <string name="qr_share_link">Chia sẻ liên kết</string>
     <string name="qr_link_copied">Đã sao chép liên kết hồ sơ</string>
     <string name="qr_add_friend_failed">Không thể thêm người này lúc này</string>
+    <string name="qr_confirm_add_title">Thêm người này?</string>
+    <string name="qr_confirm_add_message">Liên kết bên ngoài yêu cầu thêm một tài khoản NexaChat vào danh bạ. Chỉ tiếp tục nếu bạn tin tưởng người gửi.</string>
+    <string name="qr_confirm_add_button">Thêm liên hệ</string>
     <string name="cd_my_qr_image">Mã QR NexaChat của bạn</string>
     <string name="cd_qr_viewfinder">Khung camera quét mã QR</string>
     <!-- Production hardening & global status (2309 P1 + 1746 P2) -->

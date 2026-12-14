@@ -5,6 +5,7 @@ import android.os.Handler;
 import android.os.Looper;
 import androidx.annotation.NonNull;
 import com.bumptech.glide.Glide;
+import com.nexachat.feature.chat.map.LocationThumbnailLoader;
 import dagger.hilt.android.qualifiers.ApplicationContext;
 import io.reactivex.rxjava3.core.Completable;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -90,6 +91,10 @@ public final class MediaCacheCleaner {
         }
         deleteTree(new File(cacheDir, "feed-media-cache"));
         deleteTree(new File(cacheDir, "camera-capture"));
+        // Location tiles and thumbnails reveal viewed or shared coordinates;
+        // they follow the same session-boundary wipe as the other media caches.
+        deleteTree(new File(cacheDir, MediaCacheConfig.OSM_TILE_DIRECTORY_NAME));
+        LocationThumbnailLoader.clear();
         if (clearQueuedUploads) {
             deleteTree(new File(cacheDir, MEDIA_UPLOADS_DIR));
         }

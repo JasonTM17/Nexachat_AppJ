@@ -199,10 +199,28 @@ http() {
     : > "$HDR"
     : > "$BODY"
     : > "$CURL_ERR"
+    # Keep disposable bearer headers out of curl argv (visible in process lists).
+    local auth_config="$WORK_DIR/curl-auth.conf"
+    : > "$auth_config"
+    chmod 600 "$auth_config" 2>/dev/null || true
+    local -a curl_args=()
+    while [ "$#" -gt 0 ]; do
+        if [ "$1" = "-H" ] && [ "$#" -ge 2 ] && [[ "$2" == Authorization:\ Bearer\ * ]]; then
+            printf 'header = "%s"\n' "$2" >> "$auth_config"
+            shift 2
+        else
+            curl_args+=("$1")
+            shift
+        fi
+    done
+    local -a auth_args=()
+    if [ -s "$auth_config" ]; then
+        auth_args=(-K "$(curl_path "$auth_config")")
+    fi
     HTTP_CODE=""
     HTTP_RC=0
     HTTP_CODE="$(curl -sS --max-time "$HTTP_TIMEOUT" -o "$BODY" -D "$HDR" \
-        -w '%{http_code}' -X "$method" "$@" "$url" 2>"$CURL_ERR")" || HTTP_RC=$?
+        -w '%{http_code}' -X "$method" "${auth_args[@]}" "${curl_args[@]}" "$url" 2>"$CURL_ERR")" || HTTP_RC=$?
 }
 
 header_value() { # headers file, header name (case-insensitive, last one wins)
@@ -259,7 +277,8 @@ PY
 
 body_snippet() {
     if [ -s "$BODY" ]; then
-        head -c 240 "$BODY" | tr '\n' ' '
+        head -c 240 "$BODY" | tr '\n' ' ' \
+            | sed -E 's/("(accessToken|refreshToken|idToken|token|password|code)"[[:space:]]*:[[:space:]]*")[^"]*/\1[redacted]/g'
     else
         printf '<empty>'
     fi

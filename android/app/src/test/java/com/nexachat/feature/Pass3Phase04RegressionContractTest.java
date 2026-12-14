@@ -50,6 +50,19 @@ public final class Pass3Phase04RegressionContractTest {
         assertTrue("Extras must navigate to chat or short video",
                 host.contains("nav.navigate(R.id.chatFragment, args)")
                         && host.contains("nav.navigate(R.id.shortVideoFragment, args)"));
+        assertTrue("Launch extras must require the in-app handoff nonce",
+                host.contains("InternalLaunchHandoff.consume(nonce, conversationId, clipPostId)"));
+    }
+
+    @Test
+    public void qrSheetConfirmsExternalDeepLinkBeforeAddingAContact() throws Exception {
+        String qr = read("com/nexachat/feature/contacts/QrFriendSheetFragment.java");
+        assertTrue("pre-scanned deep links must ask for confirmation first",
+                qr.contains("confirmExternalScan(preScanned)")
+                        && qr.contains("MaterialAlertDialogBuilder"));
+        assertTrue("confirmation must guard the contact mutation",
+                qr.contains("setPositiveButton(R.string.qr_confirm_add_button")
+                        && qr.contains("handleDecodedPayload(payload)"));
     }
 
     // ---------------------------------------------------------------- A-H8

@@ -59,14 +59,18 @@ shortcuts; these are proxy mappings, not extra Spring controller prefixes:
 | `/api/social/v1/chat/attachments/:path*` | `/api/v1/attachments/:path*` |
 | `/api/social/v1/chat/users/search` | `/api/v1/users/search` |
 | `/api/social/v1/chat/contacts` | `/api/v1/contacts` |
+| `/api/social/v1/chat/maps/:path*` | `/api/v1/maps/:path*` |
+| `/api/social/v1/presence/active-conversation` | `/api/v1/presence/active-conversation` |
+| `/api/social/v1/activity` | `/api/social/v1/activity` |
+| `/api/social/v1/activity/:path*` | `/api/social/v1/activity/:path*` |
 | `/api/v1/files/:path*` | `/api/v1/files/:path*` |
 
 The browser Messenger view also connects over STOMP 1.2 WebSocket to `wss://api.nexachat.io.vn/ws` using the in-memory `Authorization: Bearer <accessToken>` STOMP `CONNECT` frame header (never a URL query parameter), backed by REST delta sync (`POST /api/social/v1/chat/sync`) and inbox reads. Conversations with end-to-end encryption (`e2eeEnabled: true`) display a clear lock notice directing the user to Android because device identity keys stay on-device.
 
 The proxy deliberately does **not** expose a catch-all
 `/api/social/v1/:path*` or `/api/v1/:path*` rewrite. It is limited to the public
-config route, those auth/report/file routes, and the posts, comments, authors,
-images, videos and [Notes](notes.md) subtrees. Browser requests use
+config route, those auth/report/file/chat/maps/presence routes, and the posts,
+comments, authors, images, videos, activity and [Notes](notes.md) subtrees. Browser requests use
 `credentials: 'omit'`, `cache: 'no-store'`, `redirect: 'error'`, relative
 same-origin URLs, and an explicit bearer only on authenticated calls. The
 proxy adds `Cache-Control: private, no-store` plus CDN no-store headers to both

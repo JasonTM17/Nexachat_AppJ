@@ -626,10 +626,13 @@ def capture_staged(target: str, staging: Path) -> tuple[dict[str, object], int, 
 def run_backup(target: str, output_dir: Path, quiesced: bool) -> dict[str, object]:
     if not quiesced:
         raise SystemExit("Refusing backup without --quiesced acknowledgement.")
-    refuse_existing_destination(output_dir)
+    # A bundle holds the full database dump and media; keep every created file
+    # and directory owner-only instead of the process default umask.
+    previous_umask = os.umask(0o077)
     token: str | None = None
     staging: Path | None = None
     try:
+        refuse_existing_destination(output_dir)
         token = acquire_lock(output_dir, target)
         staging = Path(tempfile.mkdtemp(prefix=f".{output_dir.name}.staging-", dir=output_dir.parent))
         payload, total_bytes, object_count = capture_staged(target, staging)
@@ -646,6 +649,7 @@ def run_backup(target: str, output_dir: Path, quiesced: bool) -> dict[str, objec
             shutil.rmtree(staging, ignore_errors=True)
         if token is not None:
             release_lock(output_dir, token)
+        os.umask(previous_umask)
 
 
 def build_parser() -> argparse.ArgumentParser:

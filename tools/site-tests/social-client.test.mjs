@@ -165,6 +165,41 @@ test('simultaneous and delayed 401s share one refresh and replay each request on
   assert.deepEqual(JSON.parse(refresh.init.body), {});
 });
 
+test('a refresh that adopts another account from the shared cookie fails closed', async () => {
+  const calls = [];
+  const userPayload = (id, accessToken, refreshToken) => ({
+    ...authPayload(accessToken, refreshToken),
+    user: { id, displayName: id === 'user-a' ? 'Account A' : 'Account B' },
+  });
+  let postsCalls = 0;
+  const client = createSocialClient(async (url, init) => {
+    calls.push({ url, init });
+    if (url === '/api/social/v1/session/login') {
+      return jsonResponse(200, userPayload('user-a', 'access-a', 'refresh-a'));
+    }
+    if (url === '/api/social/v1/session/refresh') {
+      // Another tab signed in as B, so the shared HttpOnly cookie now rotates
+      // into B's session.
+      return jsonResponse(200, userPayload('user-b', 'access-b', 'refresh-b'));
+    }
+    if (url.startsWith('/api/social/v1/posts')) {
+      postsCalls += 1;
+      return jsonResponse(401, { error: { code: 'UNAUTHORIZED' } });
+    }
+    throw new Error(`unexpected URL ${url}`);
+  });
+
+  await client.login('a@example.com', 'secret');
+  await assert.rejects(
+    () => client.request('/posts?limit=20'),
+    SocialSessionError,
+  );
+
+  assert.equal(postsCalls, 1, 'the request must not be replayed with the other account token');
+  assert.equal(calls.some((call) => call.init?.headers?.Authorization === 'Bearer access-b'), false);
+  assert.equal(await client.getAccessToken(), null);
+});
+
 test('logout during a deferred refresh signs out locally and prevents request resurrection', async () => {
   const calls = [];
   const refreshGate = deferred();

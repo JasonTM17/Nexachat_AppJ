@@ -257,6 +257,28 @@ class LinkPreviewServiceTest {
     }
 
     @Test
+    void malformedTitleBodyAndAttributesStayLinear() {
+        String titleBody = "<title>" + "<".repeat(120_000) + "</title>";
+        String malformedMeta = "<meta " + "a".repeat(8_000) + ">";
+        String adversarial = malformedMeta.repeat(60) + titleBody;
+        LinkPreviewModels.PreviewResponse parsed = assertTimeoutPreemptively(
+                Duration.ofSeconds(2),
+                () -> LinkPreviewService.parseOpenGraph(new URI("https://nexachat.example/x"), adversarial));
+        assertThat(parsed.title()).isNotNull();
+    }
+
+    @Test
+    void unicodeTitleCaseChangesDoNotShiftExtractionIndices() {
+        LinkPreviewModels.PreviewResponse parsed = LinkPreviewService.parseOpenGraph(
+                URI.create("https://nexachat.example/x"), "<title>İstanbul</title>");
+        assertThat(parsed.title()).isEqualTo("İstanbul");
+
+        LinkPreviewModels.PreviewResponse repeated = LinkPreviewService.parseOpenGraph(
+                URI.create("https://nexachat.example/x"), "<title>" + "İ".repeat(9) + "</title>");
+        assertThat(repeated.title()).isEqualTo("İ".repeat(9));
+    }
+
+    @Test
     void oversizedSingleChunkStopsReadingWithoutDrainingWholeBody() throws Exception {
         InetAddress loopback = InetAddress.getByName("127.0.0.1");
         try (ServerSocket server = new ServerSocket(0, 1, loopback)) {

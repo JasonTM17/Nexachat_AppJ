@@ -56,6 +56,16 @@ class AdminRoleBootstrapTest {
     }
 
     @Test
+    void configuredAdminPhoneIsRecognizedSoSelfRegistrationCanBeRefused() {
+        AdminRoleBootstrap bootstrap = bootstrap(ADMIN_PHONE);
+
+        assertThat(bootstrap.isConfiguredAdminPhone(ADMIN_PHONE)).isTrue();
+        assertThat(bootstrap.isConfiguredAdminPhone("+84977000001")).isFalse();
+        assertThat(bootstrap.isConfiguredAdminPhone("not-a-phone")).isFalse();
+        assertThat(bootstrap.isConfiguredAdminPhone(null)).isFalse();
+    }
+
+    @Test
     void unconfiguredAndAlreadyAdminAccountsLeaveTheCacheAlone() {
         User other = user("+84977000001");
         User admin = User.createEmailAccount("Owner", "owner@example.com", "x".repeat(60),

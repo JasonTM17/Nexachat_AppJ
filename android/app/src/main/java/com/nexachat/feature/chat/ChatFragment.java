@@ -1711,6 +1711,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         applyChatTitleWrapping();
         if (adapter != null) {
             adapter.setPeerSeenProfile(peerTitle, state.getPeerAvatar(), state.isGroup());
+            adapter.setE2eeEnabled(state.isE2eeEnabled());
         }
         if (binding.chatHeaderAvatar != null) {
             if (!TextUtils.equals(binding.chatHeaderAvatar.getContentDescription(), peerTitle)) {
@@ -3605,6 +3606,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         intent.addFlags(Intent.FLAG_ACTIVITY_NEW_TASK
                 | Intent.FLAG_ACTIVITY_SINGLE_TOP
                 | Intent.FLAG_ACTIVITY_CLEAR_TOP);
+        intent.putExtra(com.nexachat.core.ui.InternalLaunchHandoff.EXTRA_NONCE,
+                com.nexachat.core.ui.InternalLaunchHandoff.prepare(
+                        conversationId, clipPostId));
         if (!conversationId.isBlank()) {
             intent.putExtra(com.nexachat.core.ui.NexaHostActivity.EXTRA_OPEN_CONVERSATION_ID,
                     conversationId);
@@ -4045,7 +4049,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
             return;
         }
         com.nexachat.feature.chat.map.LocationViewerDialog.newInstance(
-                        location, conversationId.isEmpty() ? null : conversationId)
+                        location, conversationId.isEmpty() ? null : conversationId,
+                        state != null && state.isE2eeEnabled())
                 .show(getChildFragmentManager(),
                         com.nexachat.feature.chat.map.LocationViewerDialog.TAG);
     }

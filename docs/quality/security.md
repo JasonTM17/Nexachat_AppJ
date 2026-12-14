@@ -115,9 +115,10 @@ the implementing source file.
   Firebase remains disabled by default; install and verify the complete RTDB rules and server-side
   account/membership projections before enabling clients. The S1 bridge does not include those
   projections. The rules candidate has an offline emulator contract suite and a credential-free CI
-  job (`tools/firebase-rules`, `firebase-rules`); review the two MEDIUM rule gaps it records
-  (multi-device last-seen exposure and the DIRECT-only reader-edge invariant) in
-  `docs/architecture/firebase-realtime.md`. Projection correctness, real Firebase Auth/IAM exchange and device
+  job (`tools/firebase-rules`, `firebase-rules`). The previously recorded MEDIUM rule gaps are
+  closed or mitigated at the rules/projection layer (zeroed offline timestamps, privacy version 2,
+  explicit DIRECT reader edges); the remaining trust boundaries and stale-presence sweep window are
+  recorded in `docs/architecture/firebase-realtime.md`. Projection correctness, real Firebase Auth/IAM exchange and device
   behavior remain rollout gates.
 
 ## 3. Transport authorization
@@ -234,6 +235,12 @@ the implementing source file.
   (`X-Forwarded-For` right to left, skipping trusted hops, or a single-value header
   such as `CF-Connecting-IP` on Render) for invite and other IP-keyed buckets.
   The socket peer is captured by `ClientIpCaptureThenForwardedHeaderFilter`.
+  Same-origin Social web calls pass through Vercel before reaching Render, so
+  `NEXACHAT_VERCEL_ORIGIN_SECRET` (shared with the `site/vercel.json` route
+  transform) lets the resolver use the Vercel-forwarded visitor address only
+  when the request carries the matching `X-NexaChat-Origin-Secret`; without it
+  all web users share the Vercel-egress bucket (documented in
+  `docs/operations/deploy-render.md` §8).
 - Body bounds: JSON request bodies are bounded by `nexachat.security.max-json-body-bytes`
   (`NEXACHAT_MAX_JSON_BODY_BYTES`, default 1 MiB); oversized payloads are rejected
   with `413 PAYLOAD_TOO_LARGE` before Jackson deserialization (RequestBodySizeLimitFilter.java).
@@ -245,7 +252,11 @@ the implementing source file.
 - V12–V20 feature writes add per-user buckets: labels 30/min (shared),
   polls 10/min create / 120/min vote / 30/min manage, invite resolve 60/min and
   join 20/min (also keyed per client IP to blunt token guessing), reminders
-  30/min create, and message edit/delete 30/min plus search 60/min. Keys and
+  30/min create, and message edit/delete 30/min plus search 60/min. REST
+  message reactions 60/min, read/delivered receipts 120/10 s (shared with the
+  STOMP ack budget) and conversation pin/unpin 30/min are registered on both
+  `/api/v1/conversations/**` and `/api/v1/messages/**`
+  (MessageRateLimitInterceptor.java). Keys and
   defaults are in [`docs/architecture/api-contract.md`](../architecture/api-contract.md#operational-notes).
 - STOMP SEND is per-user as well, with independent buckets: 30 messages /
   10 s (`stomp:messages:<userId>`), 60 typing frames / 10 s
@@ -494,3 +505,12 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   removal, self-leave, and an authorized SUBSCRIBE held until after removal.
 - CORS and WebSocket handshake origins default to an empty allow-list (admitting no
   cross-origin browser callers), configurable via `NEXACHAT_CORS_ALLOWED_ORIGINS`.
+- CI security gates: `secret-scan` runs a pinned gitleaks full-history scan plus
+  the legacy pattern grep; `dependency-audit` runs `npm audit --audit-level=high`
+  on the committed npm lockfiles and `tools/checks/check-dependency-cves.py`
+  against OSV for Maven runtime dependencies. The three current Spring 6.2.19
+  advisories are reviewed as unreachable (JSON-only REST, no SSE, no XSLT/views)
+  and pinned by package/version in `tools/checks/dependency-cve-allowlist.json`;
+  any new advisory or version bump fails until re-reviewed. Dependabot version
+  updates are configured in `.github/dependabot.yml`; the Spring Boot 4.2 /
+  Spring 7.1 migration remains the durable fix for the 6.2.x advisories.

@@ -67,7 +67,7 @@ public class LinkPreviewService {
     private static final int MAX_CACHE_ENTRIES = 256;
 
     private static final int MAX_META_TAG_CHARS = 8 * 1024;
-    private static final Pattern ATTR_PAIR = Pattern.compile("([a-zA-Z_:.-]+)\\s*=\\s*(?:\"([^\"]*)\"|'([^']*)'|([^\\s\"'>]+))");
+    private static final int MAX_TITLE_BODY_CHARS = 16 * 1024;
     private static final Pattern CHARSET_PATTERN = Pattern.compile("charset\\s*=\\s*([a-zA-Z0-9._-]+)", Pattern.CASE_INSENSITIVE);
     private static final Pattern IPV4_LITERAL = Pattern.compile("^\\d{1,3}(?:\\.\\d{1,3}){3}$");
     private static final Pattern IPV6_LITERAL = Pattern.compile("^\\[?[0-9a-fA-F:]+(?:%[a-zA-Z0-9._-]+)?\\]?$");
@@ -557,16 +557,15 @@ public class LinkPreviewService {
         String ogSite = null;
         String metaDesc = null;
         if (html != null && !html.isEmpty()) {
-            String lower = html.toLowerCase(Locale.ROOT);
             int len = html.length();
             int pos = 0;
             while (pos < len) {
-                int idx = lower.indexOf("<meta", pos);
+                int idx = indexOfAsciiIgnoreCase(html, "<meta", pos);
                 if (idx < 0) {
                     break;
                 }
                 int afterName = idx + 5;
-                if (afterName >= len || !isAsciiWhitespace(lower.charAt(afterName))) {
+                if (afterName >= len || !isAsciiWhitespace(html.charAt(afterName))) {
                     pos = afterName;
                     continue;
                 }
@@ -610,19 +609,9 @@ public class LinkPreviewService {
                 }
                 if (attrEnd > attrStart) {
                     String attrsText = html.substring(attrStart, attrEnd);
-                    String key = null;
-                    String content = null;
-                    Matcher attrMatcher = ATTR_PAIR.matcher(attrsText);
-                    while (attrMatcher.find()) {
-                        String attrName = attrMatcher.group(1).toLowerCase(Locale.ROOT);
-                        String attrVal = attrMatcher.group(2) != null ? attrMatcher.group(2)
-                                : (attrMatcher.group(3) != null ? attrMatcher.group(3) : attrMatcher.group(4));
-                        if ("property".equals(attrName) || "name".equals(attrName)) {
-                            key = attrVal == null ? null : attrVal.toLowerCase(Locale.ROOT).trim();
-                        } else if ("content".equals(attrName)) {
-                            content = attrVal;
-                        }
-                    }
+                    MetaAttributes attrs = parseMetaAttributes(attrsText);
+                    String key = attrs.key();
+                    String content = attrs.content();
                     if (key != null && content != null && !content.isBlank()) {
                         switch (key) {
                             case "og:title", "twitter:title" -> {
@@ -649,7 +638,7 @@ public class LinkPreviewService {
             if (ogTitle == null) {
                 int searchFrom = 0;
                 while (searchFrom < len) {
-                    int titleStart = lower.indexOf("<title", searchFrom);
+                    int titleStart = indexOfAsciiIgnoreCase(html, "<title", searchFrom);
                     if (titleStart < 0) {
                         break;
                     }
@@ -657,7 +646,7 @@ public class LinkPreviewService {
                     if (afterTag >= len) {
                         break;
                     }
-                    char next = lower.charAt(afterTag);
+                    char next = html.charAt(afterTag);
                     if (next != '>' && !isAsciiWhitespace(next)) {
                         searchFrom = afterTag;
                         continue;
@@ -666,9 +655,12 @@ public class LinkPreviewService {
                     if (openEnd < 0) {
                         break;
                     }
-                    int closeStart = lower.indexOf("</title>", openEnd + 1);
+                    int closeStart = indexOfAsciiIgnoreCase(html, "</title>", openEnd + 1);
                     if (closeStart > openEnd) {
-                        ogTitle = cleanText(html.substring(openEnd + 1, closeStart), 240);
+                        // The rendered title is capped at 240 characters; never feed an
+                        // unbounded body into the text cleanup pass.
+                        int bodyEnd = Math.min(closeStart, openEnd + 1 + MAX_TITLE_BODY_CHARS);
+                        ogTitle = cleanText(html.substring(openEnd + 1, bodyEnd), 240);
                     }
                     break;
                 }
@@ -681,6 +673,95 @@ public class LinkPreviewService {
                 ogDesc != null ? ogDesc : metaDesc,
                 ogSite != null ? ogSite : host,
                 ogImage);
+    }
+
+    private record MetaAttributes(String key, String content) {
+    }
+
+    /**
+     * Linear attribute scanner for one {@code <meta>} tag. The previous regex
+     * matcher was quadratic on malformed attribute text; this single pass never
+     * backtracks.
+     */
+    private static MetaAttributes parseMetaAttributes(String attrsText) {
+        String key = null;
+        String content = null;
+        int i = 0;
+        int n = attrsText.length();
+        while (i < n) {
+            while (i < n && isAsciiWhitespace(attrsText.charAt(i))) {
+                i++;
+            }
+            if (i >= n) {
+                break;
+            }
+            int nameStart = i;
+            while (i < n && isAttrNameChar(attrsText.charAt(i))) {
+                i++;
+            }
+            if (i == nameStart) {
+                i++;
+                continue;
+            }
+            String name = attrsText.substring(nameStart, i).toLowerCase(Locale.ROOT);
+            while (i < n && isAsciiWhitespace(attrsText.charAt(i))) {
+                i++;
+            }
+            if (i >= n || attrsText.charAt(i) != '=') {
+                continue;
+            }
+            i++;
+            while (i < n && isAsciiWhitespace(attrsText.charAt(i))) {
+                i++;
+            }
+            if (i >= n) {
+                break;
+            }
+            String value;
+            char quote = attrsText.charAt(i);
+            if (quote == '"' || quote == '\'') {
+                int start = ++i;
+                int close = attrsText.indexOf(quote, start);
+                if (close < 0) {
+                    value = attrsText.substring(start);
+                    i = n;
+                } else {
+                    value = attrsText.substring(start, close);
+                    i = close + 1;
+                }
+            } else {
+                int start = i;
+                while (i < n && !isAsciiWhitespace(attrsText.charAt(i))
+                        && attrsText.charAt(i) != '"' && attrsText.charAt(i) != '\''
+                        && attrsText.charAt(i) != '>' && attrsText.charAt(i) != '<') {
+                    i++;
+                }
+                value = attrsText.substring(start, i);
+            }
+            if ("property".equals(name) || "name".equals(name)) {
+                key = value.toLowerCase(Locale.ROOT).trim();
+            } else if ("content".equals(name)) {
+                content = value;
+            }
+        }
+        return new MetaAttributes(key, content);
+    }
+
+    private static boolean isAttrNameChar(char ch) {
+        return (ch >= 'a' && ch <= 'z') || (ch >= 'A' && ch <= 'Z')
+                || ch == '_' || ch == ':' || ch == '.' || ch == '-';
+    }
+
+    /** ASCII case-insensitive search that keeps indices aligned with the original string. */
+    private static int indexOfAsciiIgnoreCase(String haystack, String needle, int from) {
+        int start = Math.max(0, from);
+        int max = haystack.length() - needle.length();
+        for (int i = start; i <= max; i++) {
+            if (haystack.regionMatches(true, i, needle, 0, needle.length())) {
+                return i;
+            }
+        }
+        return -1;
     }
 
     private static boolean isAsciiWhitespace(char ch) {
@@ -790,19 +871,41 @@ public class LinkPreviewService {
     }
 
     private static String cleanText(String raw, int maxLen) {
-        String unescaped = raw
+        String unescaped = stripTags(raw
                 .replace("&amp;", "&")
                 .replace("&lt;", "<")
                 .replace("&gt;", ">")
                 .replace("&quot;", "\"")
                 .replace("&#39;", "'")
-                .replace("&apos;", "'")
-                .replaceAll("<[^>]+>", " ")
+                .replace("&apos;", "'"))
                 .replaceAll("[\\p{Cntrl}&&[^\r\n\t]]", "")
                 .replaceAll("\\s+", " ")
                 .strip();
         if (unescaped.isEmpty()) return null;
         return unescaped.length() <= maxLen ? unescaped : unescaped.substring(0, maxLen - 1) + "…";
+    }
+
+    /** Removes HTML-like tags in one linear pass; no regex backtracking. */
+    private static String stripTags(String raw) {
+        int n = raw.length();
+        StringBuilder out = new StringBuilder(n);
+        int i = 0;
+        while (i < n) {
+            char ch = raw.charAt(i);
+            if (ch == '<') {
+                int end = raw.indexOf('>', i + 1);
+                if (end < 0) {
+                    out.append(raw, i, n);
+                    break;
+                }
+                out.append(' ');
+                i = end + 1;
+            } else {
+                out.append(ch);
+                i++;
+            }
+        }
+        return out.toString();
     }
 
     private static PreviewResponse fallback(String url) {

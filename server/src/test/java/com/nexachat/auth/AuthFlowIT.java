@@ -410,6 +410,28 @@ class AuthFlowIT {
                 .andExpect(status().isOk());
     }
 
+    @Test
+    void expiredBearerLogoutLeavesAnotherAccountsLegacyCookieAlone() throws Exception {
+        JsonNode own = registerSocialLogoutFixture("+84815009997");
+        JsonNode other = registerSocialLogoutFixture("+84815009998");
+        Cookie otherCookie = new Cookie(SocialSessionController.REFRESH_COOKIE_NAME,
+                other.get("refreshToken").asText());
+        String expired = TestAccessTokens.accessTokenIssuedAt(jwtProperties,
+                UUID.fromString(own.get("user").get("id").asText()),
+                Instant.now().minusSeconds(jwtProperties.accessTtlSeconds() + 60));
+
+        mockMvc.perform(post("/api/social/v1/session/logout")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + expired)
+                        .header(SocialSessionController.CLIENT_HEADER, SocialSessionController.CLIENT_HEADER_VALUE)
+                        .cookie(otherCookie))
+                .andExpect(status().isUnauthorized())
+                .andExpect(jsonPath("$.error.code").value("TOKEN_EXPIRED"))
+                .andExpect(header().doesNotExist(HttpHeaders.SET_COOKIE));
+
+        postJson("/api/v1/auth/refresh", Map.of("refreshToken", other.get("refreshToken").asText()))
+                .andExpect(status().isOk());
+    }
+
     private JsonNode registerSocialLogoutFixture(String phone) throws Exception {
         return objectMapper.readTree(postJson("/api/v1/auth/register",
                         Map.of("phone", phone, "password", "secret123", "displayName", "Social session fixture"))

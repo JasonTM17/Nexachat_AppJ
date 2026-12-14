@@ -134,6 +134,12 @@ public class AuthService {
         final String phone = normalizeForRegister(request.phone());
         PasswordPolicy.requireRegisterable(request.password());
         enforcePhoneRateLimit("register", phone);
+        // A configured operator phone is never OTP-verified. Refuse to let an
+        // unverified self-registration claim it, otherwise the next startup sweep
+        // would promote that account to ROLE_ADMIN.
+        if (adminRoleBootstrap != null && adminRoleBootstrap.isConfiguredAdminPhone(phone)) {
+            throw ApiException.of(ApiErrorCode.PHONE_EXISTS, "Phone number is already registered");
+        }
         // Hash outside the database transaction so CPU-heavy BCrypt work never pins a connection.
         final String passwordHash = passwordEncoder.encode(request.password());
         final String displayName = request.displayName().trim();

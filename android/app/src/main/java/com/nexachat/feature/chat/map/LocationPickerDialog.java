@@ -126,7 +126,9 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
         binding.pickerCurrentButton.setOnClickListener(ignored -> centerOnUser(true));
         binding.pickerCancel.setOnClickListener(ignored -> dismiss());
         binding.pickerShare.setOnClickListener(ignored -> sharePicked());
-        centerOnUser(false);
+        if (LocationPrivacyRules.shouldAutoCenterOnOpen(endToEndEncrypted)) {
+            centerOnUser(false);
+        }
     }
 
     @Override

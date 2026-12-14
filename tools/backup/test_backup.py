@@ -7,6 +7,7 @@ import json
 import logging
 import os
 import sqlite3
+import stat
 import subprocess
 import sys
 import tempfile
@@ -396,6 +397,36 @@ class BackupCaptureTest(unittest.TestCase):
             self.assertEqual(data["reconciliation"]["present"], 1)
             obj_path = output / manifest.OBJECTS_DIR / backup.object_backup_name(key)
             self.assertEqual(manifest.sha256_bytes(payload_bytes), manifest.sha256_file(obj_path))
+
+    @unittest.skipUnless(os.name == "posix", "file mode bits are POSIX-only")
+    def test_capture_creates_owner_only_bundle_files(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            output = Path(tmp) / "backup"
+            storage = Path(tmp) / "uploads"
+            (storage / "attachments").mkdir(parents=True)
+            key = "attachments/11111111-1111-1111-1111-111111111111.txt"
+            (storage / key).write_bytes(b"owner-only")
+            env = {
+                "BACKUP_DB_URL": "jdbc:postgresql://localhost:5433/nexachat_v12_backup_src",
+                "BACKUP_DB_USER": "nexachat",
+                "BACKUP_DB_PASSWORD": "local-only",
+                "NEXACHAT_STORAGE_PROVIDER": "local",
+                "NEXACHAT_STORAGE_ROOT": str(storage),
+                "BACKUP_PG_CONTAINER": "fake-db",
+            }
+            with mock.patch.dict(os.environ, env, clear=False):
+                with mock.patch.object(backup, "active_writers", return_value=0):
+                    with mock.patch.object(backup, "query_referenced_keys_psql", return_value={key}):
+                        def _fake_dump(_db: dict[str, str], dest: Path) -> dict[str, int]:
+                            dest.write_bytes(b"-- synthetic dump\n")
+                            return {"pg_dump_client_major": 18, "pg_server_major": 16}
+
+                        with mock.patch.object(backup, "run_pg_dump", side_effect=_fake_dump):
+                            with mock.patch("subprocess.run") as run_mock:
+                                run_mock.return_value = mock.Mock(returncode=0, stdout="", stderr="")
+                                backup.run_backup("fixture", output, quiesced=True)
+            self.assertEqual(stat.S_IMODE(output.stat().st_mode), 0o700)
+            self.assertEqual(stat.S_IMODE((output / manifest.DUMP_NAME).stat().st_mode), 0o600)
 
     def test_query_and_encoded_avatars_are_inventoried_once_and_restored(self) -> None:
         avatar_id = "550e8400-e29b-41d4-a716-446655440000"

@@ -1,0 +1,26 @@
+package com.nexachat.feature.chat.map;
+
+/**
+ * Privacy boundary for map surfaces backed by a third-party tile server.
+ * Coordinates protected by E2EE must never leave the device to OpenStreetMap,
+ * neither as a bubble thumbnail, an auto-centered picker, nor an opened viewer.
+ */
+public final class LocationPrivacyRules {
+
+    private LocationPrivacyRules() {
+    }
+
+    /** E2EE coordinates must not trigger third-party map tile requests. */
+    public static boolean shouldLoadNetworkTiles(boolean endToEndEncrypted) {
+        return !endToEndEncrypted;
+    }
+
+    /**
+     * Opening the E2EE picker must not auto-center on the device's real position;
+     * that would fetch street-zoom tiles for the user's GPS fix from OpenStreetMap
+     * before they chose anything.
+     */
+    public static boolean shouldAutoCenterOnOpen(boolean endToEndEncrypted) {
+        return !endToEndEncrypted;
+    }
+}

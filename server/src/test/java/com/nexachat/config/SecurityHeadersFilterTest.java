@@ -15,7 +15,9 @@ class SecurityHeadersFilterTest {
     void setsSandboxedCspOnlyOnUntrustedMediaContentPaths() throws Exception {
         for (String mediaUri : new String[] {
                 "/api/v1/files/attachments/a.png",
+                "/api/v1/%66iles/attachments/a.png",
                 "/api/v1/attachments/11111111-1111-1111-1111-111111111111/content",
+                "/api/v1/attachments/11111111-1111-1111-1111-111111111111/%63ontent",
                 "/api/v1/feed/images/11111111-1111-1111-1111-111111111111",
                 "/api/v1/feed/videos/11111111-1111-1111-1111-111111111111",
                 // B-M2: social media mirrors and notes image endpoints.
@@ -49,5 +51,13 @@ class SecurityHeadersFilterTest {
                     .as("no CSP on %s", nonMediaUri)
                     .isNull();
         }
+    }
+
+    @Test
+    void encodedAuthPathStillGetsNoStore() throws Exception {
+        MockHttpServletRequest req = new MockHttpServletRequest("POST", "/api/v1/%61uth/login");
+        MockHttpServletResponse res = new MockHttpServletResponse();
+        filter.doFilter(req, res, new MockFilterChain());
+        assertThat(res.getHeader("Cache-Control")).isEqualTo("no-store");
     }
 }
