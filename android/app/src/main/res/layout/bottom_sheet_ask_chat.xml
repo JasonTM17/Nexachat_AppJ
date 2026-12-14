@@ -234,11 +234,10 @@
             android:id="@+id/askSend"
             style="@style/Widget.NexaChat.Button"
             android:paddingHorizontal="@dimen/space_md"
-            android:layout_marginBottom="@dimen/space_xs"
             android:layout_width="wrap_content"
             android:layout_height="wrap_content"
             android:layout_marginStart="@dimen/space_sm"
-            android:minHeight="@dimen/min_touch_target"
+            android:minHeight="56dp"
             android:text="@string/ask_send" />
     </LinearLayout>
 

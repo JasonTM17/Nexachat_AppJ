@@ -102,6 +102,24 @@ class AskProviderFirstTest {
     }
 
     @Test
+    void crossLanguageLookupKeepsOlderDistinctSourcesAlongsideTheLatestUpdate() {
+        RagMessage original = addMessage(peerId, 5, "Hương phụ trách sửa máy in ở tầng ba.");
+        RagMessage other = addMessage(peerId, 6, "Thợ sửa máy in ở tầng hai là Bảo.");
+        for (int i = 0; i < 225; i++) {
+            addMessage(userId, i + 7, "Mình đã kiểm tra kiện hàng số " + i + ", mọi thứ vẫn ổn.");
+        }
+        RagMessage newest = addMessage(peerId, 232, "Hôm nay mình sẽ đến muộn nhé.");
+
+        RetrievalResult result = retrieval.retrieveForProvider(conversationId, userId,
+                "Who is responsible for fixing the printer on the third floor?",
+                SummaryLanguage.EN, java.time.Instant.EPOCH, null);
+
+        assertThat(result.context()).flatExtracting(RagContextItem::messageIds)
+                .contains(original.id(), other.id(), newest.id());
+        assertThat(result.inputChars()).isLessThanOrEqualTo(properties.getRetrieval().getMaxContextChars());
+    }
+
+    @Test
     void previouslyMissedQuestionsReachTheProvider() {
         when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(RagLlmOutcome.answer(
@@ -279,7 +297,7 @@ class AskProviderFirstTest {
         RagQuestionCache.CachedAsk extractiveEntry = new RagQuestionCache.CachedAsk(
                 "stale extractive", List.of(citation), AskMode.EXTRACTIVE.name(),
                 List.of(meeting.id()), "hash", SummaryLanguage.VI, 1);
-        when(questionCache.findExact(any(), any(), any())).thenReturn(java.util.Optional.of(extractiveEntry));
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(java.util.Optional.of(extractiveEntry));
 
         AskResponse ignored = service.ask(conversationId, userId,
                 new AskRequest("Phòng họp ở đâu?", null));
@@ -288,7 +306,7 @@ class AskProviderFirstTest {
         RagQuestionCache.CachedAsk llmEntry = new RagQuestionCache.CachedAsk(
                 "cached llm answer", List.of(citation), AskMode.LLM.name(),
                 List.of(meeting.id()), "hash", SummaryLanguage.VI, 1);
-        when(questionCache.findExact(any(), any(), any())).thenReturn(java.util.Optional.of(llmEntry));
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(java.util.Optional.of(llmEntry));
         org.mockito.Mockito.reset(llmAnswerService);
 
         AskResponse replayed = service.ask(conversationId, userId,

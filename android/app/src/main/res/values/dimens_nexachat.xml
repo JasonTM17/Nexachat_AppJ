@@ -17,6 +17,7 @@
     <dimen name="corner_xl">16dp</dimen>
     <dimen name="corner_full">999dp</dimen>
     <dimen name="auth_form_max_width">440dp</dimen>
+    <dimen name="bubble_vertical_inset">6dp</dimen>
     <dimen name="bubble_max_width">280dp</dimen>
     <dimen name="bubble_quote_min_width">192dp</dimen>
     <dimen name="shared_card_width">232dp</dimen>

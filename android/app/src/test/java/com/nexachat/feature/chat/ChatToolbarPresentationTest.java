@@ -7,6 +7,14 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public final class ChatToolbarPresentationTest {
+    @Test public void largeTypeOnlyCompactsPassivePresenceOnNarrowScreens() {
+        int offline = com.nexachat.R.string.presence_offline;
+        assertTrue(ChatFragment.ChatToolbarPolicy.compactPresence(320, 2f, offline));
+        assertFalse(ChatFragment.ChatToolbarPolicy.compactPresence(412, 2f, offline));
+        assertFalse(ChatFragment.ChatToolbarPolicy.compactPresence(320, 1f, offline));
+        assertFalse(ChatFragment.ChatToolbarPolicy.compactPresence(320, 2f, com.nexachat.R.string.chat_offline));
+    }
+
 
     @Test
     public void directChatKeepsCallAndHidesGroupInfo() {

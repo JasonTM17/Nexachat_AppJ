@@ -164,6 +164,18 @@ class RagContextRaceIT extends FeatureItSupport {
     }
 
     @Test
+    void viewerRelativeAnswersCannotReplayToAnotherConsentingMember() {
+        jdbcTemplate.update("UPDATE users SET ai_summary_consent = TRUE WHERE id = ?", peer.getId());
+        assertThat(save(cache.contextSnapshot(conversationId))).isTrue();
+
+        assertAll(
+                () -> assertThat(cache.findExact(conversationId, "lexical", "fixture", peer.getId())).isEmpty(),
+                () -> assertThat(cache.findCandidates(conversationId, "lexical", peer.getId())).isEmpty(),
+                () -> assertThat(cache.findExact(conversationId, "lexical", "fixture", caller.getId())).isPresent(),
+                () -> assertThat(cache.findCandidates(conversationId, "lexical", caller.getId())).hasSize(1));
+    }
+
+    @Test
     void replayIgnoresRowsFromThePreviousAnswerPolicy() {
         RagQuestionCache.ContextSnapshot snapshot = cache.contextSnapshot(conversationId);
         assertThat(save(snapshot)).isTrue();
@@ -172,12 +184,12 @@ class RagContextRaceIT extends FeatureItSupport {
                 conversationId)).isEqualTo(1);
 
         assertAll(
-                () -> assertThat(cache.findExact(conversationId, "lexical", "fixture")).isEmpty(),
-                () -> assertThat(cache.findCandidates(conversationId, "lexical")).isEmpty());
+                () -> assertThat(cache.findExact(conversationId, "lexical", "fixture", caller.getId())).isEmpty(),
+                () -> assertThat(cache.findCandidates(conversationId, "lexical", caller.getId())).isEmpty());
 
         assertThat(save(snapshot)).isTrue();
-        assertThat(cache.findExact(conversationId, "lexical", "fixture")).isPresent();
-        assertThat(cache.findCandidates(conversationId, "lexical")).hasSize(1);
+        assertThat(cache.findExact(conversationId, "lexical", "fixture", caller.getId())).isPresent();
+        assertThat(cache.findCandidates(conversationId, "lexical", caller.getId())).hasSize(1);
         assertThat(cacheRows()).isEqualTo(2);
     }
 
@@ -193,11 +205,11 @@ class RagContextRaceIT extends FeatureItSupport {
         assertThat(cache.contextSnapshot(conversationId)).isEqualTo(before);
         jdbcTemplate.update("UPDATE messages SET content = content WHERE id = ?", secretId);
         assertThat(cache.contextSnapshot(conversationId)).isEqualTo(before);
-        assertThat(cache.findExact(conversationId, "lexical", "fixture")).isPresent();
+        assertThat(cache.findExact(conversationId, "lexical", "fixture", caller.getId())).isPresent();
         message(peer, "A new decision changes all derived answers.");
         assertThat(cache.contextSnapshot(conversationId).revision()).isGreaterThan(before.revision());
-        assertThat(cache.findExact(conversationId, "lexical", "fixture")).isEmpty();
-        assertThat(cache.findCandidates(conversationId, "lexical")).isEmpty();
+        assertThat(cache.findExact(conversationId, "lexical", "fixture", caller.getId())).isEmpty();
+        assertThat(cache.findCandidates(conversationId, "lexical", caller.getId())).isEmpty();
         assertThat(save(before)).isFalse();
     }
 

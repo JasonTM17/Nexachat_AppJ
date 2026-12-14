@@ -277,7 +277,7 @@ class AskServiceTest {
                 .satisfies(throwable -> assertThat(((ApiException) throwable).getCode())
                         .isEqualTo(ApiErrorCode.E2EE_AI_UNAVAILABLE));
         verify(provider, never()).embedQuestion(any(), any(), anyBoolean());
-        verify(questionCache, never()).findExact(any(), any(), any());
+        verify(questionCache, never()).findExact(any(), any(), any(), any());
         verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
@@ -2114,7 +2114,7 @@ class AskServiceTest {
         assertThat(answer.mode()).isEqualTo(AskMode.NOT_FOUND);
         assertThat(answer.notFoundReason()).isEqualTo(AskReason.NO_EVIDENCE);
         assertThat(answer.citations()).isEmpty();
-        verify(questionCache, never()).findExact(any(), any(), any());
+        verify(questionCache, never()).findExact(any(), any(), any(), any());
     }
 
     @Test
@@ -2160,7 +2160,7 @@ class AskServiceTest {
         assertThat(good.citations()).extracting(RagCitation::messageId).containsExactly(fact.id());
         assertThat(unsupported.mode()).isEqualTo(AskMode.NOT_FOUND);
         assertThat(unsupported.citations()).isEmpty();
-        verify(questionCache, never()).findExact(any(), any(), any());
+        verify(questionCache, never()).findExact(any(), any(), any(), any());
         verify(questionCache, never()).saveIfConsentSnapshotMatches(any(), any(), any(), any(), any(), any(), any());
     }
 
@@ -2184,7 +2184,7 @@ class AskServiceTest {
                 "24", List.of(new RagCitation(unrelated.id(), unrelated.seq(), unrelated.content())),
                 "EXTRACTIVE", List.of(unrelated.id()), "hash", SummaryLanguage.EN, 1);
         RagEmbeddingService.EmbeddingOutcome similar = embeddings.embedQuestion(question, false);
-        when(questionCache.findCandidates(any(), any())).thenReturn(List.of(
+        when(questionCache.findCandidates(any(), any(), any())).thenReturn(List.of(
                 new RagQuestionCache.CachedQuestion(cached, similar.vector(), "different-question")));
 
         AskResponse response = service.ask(conversationId, userId, new AskRequest(question, SummaryLanguage.EN));
@@ -2297,9 +2297,9 @@ class AskServiceTest {
         modelAwareService.ask(conversationId, userId, new AskRequest("Summarize the venue handover.", SummaryLanguage.EN));
 
         verify(questionCache).findExact(eq(conversationId),
-                eq("openai-compatible:gemini-embedding-001"), any());
+                eq("openai-compatible:gemini-embedding-001"), any(), eq(userId));
         verify(questionCache).findCandidates(eq(conversationId),
-                eq("openai-compatible:gemini-embedding-001"));
+                eq("openai-compatible:gemini-embedding-001"), eq(userId));
     }
 
     @Test
@@ -2310,7 +2310,7 @@ class AskServiceTest {
                 List.of(new RagCitation(fact.id(), 1, "The budget is 1,200 dollars.")),
                 "EXTRACTIVE", List.of(fact.id()), "hash", SummaryLanguage.EN, 1);
         setConsent(true);
-        when(questionCache.findExact(any(), any(), any())).thenReturn(Optional.of(cached));
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(cached));
 
         AskResponse response = service.ask(conversationId, userId,
                 new AskRequest("How much budget was approved?", null));
@@ -2327,7 +2327,7 @@ class AskServiceTest {
                 "The migration date is March 14 and the rollout review is complete.");
         setConsent(true);
         AtomicReference<RagQuestionCache.CachedAsk> stored = new AtomicReference<>();
-        when(questionCache.findExact(any(), any(), any()))
+        when(questionCache.findExact(any(), any(), any(), any()))
                 .thenAnswer(invocation -> Optional.ofNullable(stored.get()));
         when(questionCache.saveIfConsentSnapshotMatches(any(), any(), any(), any(), any(), any(), any()))
                 .thenAnswer(invocation -> {
@@ -2362,7 +2362,7 @@ class AskServiceTest {
                 "Provider answer from another member's consented request.",
                 List.of(new RagCitation(fact.id(), fact.seq(), fact.content())),
                 "LLM", List.of(fact.id()), "hash", SummaryLanguage.EN, 1);
-        when(questionCache.findExact(any(), any(), any())).thenReturn(Optional.of(cached));
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(cached));
 
         AskResponse response = service.ask(conversationId, userId,
                 new AskRequest("When is the server migration scheduled?", SummaryLanguage.EN));
@@ -2370,8 +2370,8 @@ class AskServiceTest {
         assertThat(response.mode()).isEqualTo(AskMode.EXTRACTIVE);
         assertThat(response.answer()).contains("March 14");
         assertThat(response.answer()).doesNotContain("Provider answer");
-        verify(questionCache, never()).findExact(any(), any(), any());
-        verify(questionCache, never()).findCandidates(any(), any());
+        verify(questionCache, never()).findExact(any(), any(), any(), any());
+        verify(questionCache, never()).findCandidates(any(), any(), any());
         verify(llmAnswerService, never()).answerDetailed(any(), any(), any(), any(), any(), any(), any(), any());
     }
 
@@ -2384,7 +2384,7 @@ class AskServiceTest {
                 List.of(new RagCitation(fact.id(), 1, fact.content())),
                 "EXTRACTIVE", List.of(fact.id()), "hash", SummaryLanguage.VI, 1);
         setConsent(true);
-        when(questionCache.findExact(any(), any(), any())).thenReturn(Optional.of(cached));
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(cached));
 
         AskResponse response = service.ask(conversationId, userId,
                 new AskRequest("When is the server migration scheduled?", SummaryLanguage.EN));
@@ -2404,8 +2404,8 @@ class AskServiceTest {
                 "LLM", List.of(fact.id()), "hash", SummaryLanguage.VI, 1);
         setConsent(true);
         RagEmbeddingService.EmbeddingOutcome embedding = embeddings.embedQuestion(question, false);
-        when(questionCache.findExact(any(), any(), any())).thenReturn(Optional.empty());
-        when(questionCache.findCandidates(any(), any())).thenReturn(List.of(
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.empty());
+        when(questionCache.findCandidates(any(), any(), any())).thenReturn(List.of(
                 new RagQuestionCache.CachedQuestion(cached, embedding.vector(), "other-question")));
         when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(RagLlmOutcome.providerError(false));
@@ -2414,7 +2414,7 @@ class AskServiceTest {
                 new AskRequest(question, SummaryLanguage.EN));
 
         assertThat(response.mode()).isNotEqualTo(AskMode.CACHE);
-        verify(questionCache).findCandidates(eq(conversationId), any());
+        verify(questionCache).findCandidates(eq(conversationId), any(), any());
     }
 
     @Test
@@ -2439,8 +2439,8 @@ class AskServiceTest {
         addMessage(conversationId, senderId, 1,
                 "The server migration is scheduled for March 14 at 02:00.");
         setConsent(true);
-        when(questionCache.findExact(any(), any(), any())).thenReturn(Optional.empty());
-        when(questionCache.findCandidates(any(), any())).thenReturn(List.of());
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.empty());
+        when(questionCache.findCandidates(any(), any(), any())).thenReturn(List.of());
         when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(RagLlmOutcome.providerError(false));
 
@@ -2449,8 +2449,8 @@ class AskServiceTest {
                         List.of(new AskPriorTurn("When is the migration?", "March 14."))));
 
         assertThat(response.mode()).isNotEqualTo(AskMode.CACHE);
-        verify(questionCache).findCandidates(any(), any());
-        verify(questionCache).findExact(any(), any(), eq(RagHashes.questionHash(AskService.hashInput(question))));
+        verify(questionCache).findCandidates(any(), any(), any());
+        verify(questionCache).findExact(any(), any(), eq(RagHashes.questionHash(AskService.hashInput(question))), any());
         verify(llmAnswerService).answerDetailed(any(), any(), any(), any(), any(), any(), eq(List.of()), any());
     }
 

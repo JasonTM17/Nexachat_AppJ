@@ -112,6 +112,7 @@ public final class ForgotPasswordFragment extends Fragment {
         binding.forgotPhoneInput.setEnabled(!state.isCodeRequested() && !state.isSending());
 
         boolean afterSend = state.isCodeRequested();
+        binding.forgotTitle.setVisibility(afterSend ? View.GONE : View.VISIBLE);
         binding.forgotSendCode.setVisibility(afterSend ? View.GONE : View.VISIBLE);
         binding.forgotSendCode.setEnabled(!state.isSending());
         binding.forgotNeutralMessage.setVisibility(afterSend ? View.VISIBLE : View.GONE);

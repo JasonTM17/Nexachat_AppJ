@@ -1919,6 +1919,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         } else if (state.isGroup() && !groupMembers.isEmpty()) {
             subtitle = com.nexachat.res.QuantityStrings.memberCount(getResources(), groupMembers.size());
         }
+        boolean compact = ChatToolbarPolicy.compactPresence(
+                windowWidthDp(), getResources().getConfiguration().fontScale, subtitleRes);
+        if (!state.isGroup()) {
+            CharSequence title = binding.chatToolbar.getTitle();
+            binding.chatToolbar.setContentDescription(compact ? title + ", " + subtitle : null);
+        }
+        if (compact) subtitle = "";
         if (!TextUtils.equals(binding.chatToolbar.getSubtitle(), subtitle)) {
             binding.chatToolbar.setSubtitle(subtitle);
         }
@@ -4223,6 +4230,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
 
         /** Title start inset in dp; matches {@code fragment_chat.xml} {@code titleMarginStart}. */
+        // Keep connection warnings and typing indicators visible. Only passive
+        // presence moves to the spoken label when two call targets leave no room.
+        static boolean compactPresence(int widthDp, float scale, int subtitle) {
+            return widthDp > 0 && widthDp < 380 && scale >= 1.5f
+                    && (subtitle == R.string.presence_offline || subtitle == R.string.presence_active_now);
+        }
+
         static int titleMarginStartDp(boolean hideAvatar) {
             return hideAvatar ? 16 : 48;
         }

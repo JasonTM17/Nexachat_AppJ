@@ -188,17 +188,38 @@ public class RagRetrievalService {
         int budget = Math.max(1, config.getMaxContextChars());
         int used = union.values().stream()
                 .mapToInt(message -> codePoints(message.content())).sum();
-        for (int position = recent.size() - 1; position >= 0; position--) {
+        // When query and messages use different languages, lexical matches can
+        // be scarce. Keep the newest half of the remaining budget and prefer
+        // distinct topics over repeated status templates for the rest.
+        boolean crossLanguage = conversationLanguage != null && conversationLanguage != language;
+        int freshBudget = used + Math.max(0, budget - used) / 2;
+        Set<List<String>> seen = new HashSet<>();
+        List<RagMessage> deferred = new ArrayList<>();
+        for (int position = recent.size() - 1; position >= 0 && used < budget; position--) {
             RagMessage message = recent.get(position);
-            if (message == null || union.containsKey(message.id())) {
-                continue;
-            }
+            if (message == null || union.containsKey(message.id())) continue;
             int chars = codePoints(message.content());
-            if (used + chars > budget) {
-                continue;
+            if (used + chars > budget) continue;
+            if (crossLanguage) {
+                if (position % 64 == 0) check(deadline);
+                List<String> terms = RagQuestionTerms.contentTerms(message.content(), conversationLanguage);
+                boolean distinct = !terms.isEmpty() && seen.add(terms);
+                if (!distinct && used >= freshBudget) {
+                    deferred.add(message);
+                    continue;
+                }
             }
             union.put(message.id(), message);
             used += chars;
+        }
+        // Numeric variations and short updates may still matter. Fill any
+        // remaining room in recency order, retaining original content and IDs.
+        for (RagMessage message : deferred) {
+            int chars = codePoints(message.content());
+            if (used + chars <= budget) {
+                union.put(message.id(), message);
+                used += chars;
+            }
         }
         List<RagMessage> unionRecent = union.values().stream()
                 .sorted(Comparator.comparingLong(RagMessage::seq))

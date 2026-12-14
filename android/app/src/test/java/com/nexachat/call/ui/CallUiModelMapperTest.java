@@ -14,6 +14,13 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public class CallUiModelMapperTest {
+    @Test public void outgoingVideoIsIdentifiedBeforeAnswer() {
+        CallSession video = new CallSession("call", "chat", "peer", "Binh",
+                CallSession.Direction.OUTGOING, CallState.OUTGOING_RINGING, null,
+                1L, null, false, false, com.nexachat.call.core.CallMediaType.VIDEO, true);
+        assertEquals(R.string.call_state_calling_video, CallUiModelMapper.map(video).getTitleRes());
+    }
+
     @Test public void outgoingRingingOffersCancelWithoutMediaControls() {
         CallUiModel model = CallUiModelMapper.map(session(CallState.OUTGOING_RINGING, null));
         assertEquals(R.string.call_state_calling, model.getTitleRes());

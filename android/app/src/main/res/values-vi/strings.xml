@@ -408,8 +408,8 @@
     <string name="forward_search_placeholder">Tìm cuộc trò chuyện…</string>
     <string name="forward_send">Gửi</string>
     <!-- Presence -->
-    <string name="presence_active_now">Đang hoạt động</string>
-    <string name="presence_offline">Không hoạt động</string>
+    <string name="presence_active_now">Trực tuyến</string>
+    <string name="presence_offline">Ngoại tuyến</string>
     <string name="cd_online_status">Đang hoạt động</string>
 
     <!-- Settings: Appearance & Privacy -->
@@ -787,6 +787,7 @@
     <!-- Forgot password (brief 306 E4) -->
     <string name="action_forgot_password">Quên mật khẩu?</string>
     <string name="forgot_password_title">Đặt lại mật khẩu</string>
+    <string name="forgot_password_help">Nhập email hoặc số điện thoại của tài khoản. Mã 6 chữ số sẽ được gửi đến email đã xác minh.</string>
     <string name="forgot_password_send_code">Gửi mã</string>
     <string name="forgot_password_neutral_sent">Nếu tài khoản có email đã xác minh, hãy kiểm tra hộp thư để lấy mã mới nhất.</string>
     <string name="forgot_password_code_label">Mã xác minh</string>

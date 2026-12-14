@@ -43,7 +43,7 @@ public final class CallUiModelMapper {
         boolean video = session.getMediaType() == CallMediaType.VIDEO;
         switch (session.getState()) {
             case OUTGOING_RINGING:
-                return model(R.string.call_state_calling, 0,
+                return model(video ? R.string.call_state_calling_video : R.string.call_state_calling, 0,
                         R.string.call_cancel, false, false, false, true);
             case INCOMING_RINGING:
                 return model(video ? R.string.call_state_incoming_video

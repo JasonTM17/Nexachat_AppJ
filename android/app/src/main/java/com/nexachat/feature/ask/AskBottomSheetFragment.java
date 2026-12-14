@@ -130,7 +130,30 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
                 ignored -> onConsentError(consentRepository.visibleUpdateError(consentSession)));
     }
 
+    // Follow the newest source as the keyboard opens or the draft grows,
+    // without taking focus or moving a reader who scrolled up to older turns.
+    static boolean keepLatestVisible(int oldHeight, int height, int contentBottom, int scrollY) {
+        return oldHeight > height && height > 0 && scrollY + oldHeight >= contentBottom;
+    }
+
     private void configureInput() {
+        NestedScrollView scroll = binding.askContentScroll;
+        // ListAdapter may commit the answer after the loading-state scroll.
+        // Follow growth only if the previous content was already at the end.
+        scroll.getChildAt(0).addOnLayoutChangeListener((view, l, top, r, bottom, ol, ot, or, ob) -> {
+            if (binding != null && renderedTurnCount > 0 && bottom > ob
+                    && scroll.getHeight() + scroll.getScrollY() >= ob + scroll.getPaddingBottom()) {
+                scroll.scrollTo(0, Math.max(0, bottom + scroll.getPaddingBottom() - scroll.getHeight()));
+            }
+        });
+        scroll.addOnLayoutChangeListener((view, l, top, r, bottom, ol, ot, or, ob) -> {
+            if (binding == null || renderedTurnCount == 0 || !binding.askQuestion.hasFocus()
+                    || scroll.getChildCount() == 0) return;
+            int contentBottom = scroll.getChildAt(0).getBottom() + scroll.getPaddingBottom();
+            if (keepLatestVisible(ob - ot, bottom - top, contentBottom, scroll.getScrollY())) {
+                scroll.scrollTo(0, Math.max(0, contentBottom - scroll.getHeight()));
+            }
+        });
         binding.askQuestion.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
 

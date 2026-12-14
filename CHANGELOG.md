@@ -6,6 +6,15 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.68] - 2026-12-14
+
+- Fixed a group chat issue where Ask AI could reuse another member’s answer and address the wrong person as “you”.
+- Improved retrieval of older messages when the question and chat use different languages.
+- On Android, kept the latest Ask AI source in view when typing a follow-up and clarified outgoing video calls on screen and in notifications.
+- Refined Android message spacing, large-text chat headers, profile actions and password reset instructions.
+
+See [the release notes](docs/release-notes/v1.2.68.md).
+
 ## [1.2.67] - 2026-12-14
 
 - Ask AI can now cite individual messages when the same person sends several in a row, including older messages in long chats.
@@ -1829,7 +1838,8 @@ First tagged release (`v1.0.0`).
 - Architecture diagrams, REST/STOMP contracts, security notes, operations
   guide and UI design documentation.
 
-[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.67...HEAD
+[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.68...HEAD
+[1.2.68]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.67...v1.2.68
 [1.2.67]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.66...v1.2.67
 [1.2.41]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.40...v1.2.41
 [1.2.40]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.39...v1.2.40

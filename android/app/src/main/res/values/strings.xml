@@ -411,7 +411,7 @@
     <string name="forward_search_placeholder">Search conversations…</string>
     <string name="forward_send">Send</string>
     <!-- Presence -->
-    <string name="presence_active_now">Active now</string>
+    <string name="presence_active_now">Online</string>
     <string name="presence_offline">Offline</string>
     <string name="cd_online_status">Online</string>
 
@@ -795,6 +795,7 @@
     <!-- Forgot password (brief 306 E4) -->
     <string name="action_forgot_password">Forgot password?</string>
     <string name="forgot_password_title">Reset password</string>
+    <string name="forgot_password_help">Enter your account email or phone number. We’ll send a 6-digit code to your verified email.</string>
     <string name="forgot_password_send_code">Send code</string>
     <string name="forgot_password_neutral_sent">If this account has a verified email address, check its inbox for the latest code.</string>
     <string name="forgot_password_code_label">Verification code</string>

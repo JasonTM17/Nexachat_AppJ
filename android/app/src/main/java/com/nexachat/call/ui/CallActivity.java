@@ -635,7 +635,8 @@ public class CallActivity extends ComponentActivity {
             peerName.setText(requestedName);
             peerInitials.setText(MessageUiRules.extractInitials(
                     peerName.getText() == null ? null : peerName.getText().toString()));
-            status.setText(R.string.call_state_calling);
+            status.setText(requestedMediaType == CallMediaType.VIDEO
+                    ? R.string.call_state_calling_video : R.string.call_state_calling);
             status.setContentDescription(status.getText());
             updatePulseAnimation(true);
             return;

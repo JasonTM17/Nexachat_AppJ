@@ -113,9 +113,9 @@ class AskServiceStampedeTest {
             }
             return retrieval;
         });
-        when(questionCache.findExact(any(), any(), any())).thenAnswer(invocation ->
+        when(questionCache.findExact(any(), any(), any(), any())).thenAnswer(invocation ->
                 Optional.ofNullable(cachedByQuestionHash.get(invocation.getArgument(2))));
-        when(questionCache.findCandidates(any(), any())).thenReturn(List.of());
+        when(questionCache.findCandidates(any(), any(), any())).thenReturn(List.of());
         when(questionCache.citationsValid(any(), any())).thenReturn(true);
         when(questionCache.contextSnapshot(any())).thenAnswer(invocation -> context.get());
         when(questionCache.contextUnchanged(any(), any())).thenAnswer(invocation ->
