@@ -1088,7 +1088,10 @@ public final class SummaryViewModelTest {
             releaseConsent.countDown();
             assertTrue(callDone.await(3, java.util.concurrent.TimeUnit.SECONDS));
             long deadline = System.currentTimeMillis() + 3000;
-            while (viewModel.isConsentSavePending() && System.currentTimeMillis() < deadline) {
+            while ((viewModel.isConsentSavePending()
+                    || viewModel.isAwaitingAiConsent()
+                    || api.calls.isEmpty())
+                    && System.currentTimeMillis() < deadline) {
                 main.drain();
                 Thread.sleep(10);
             }
