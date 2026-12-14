@@ -137,3 +137,53 @@ test('W-L5: a deep link into a Vietnamese pane activates vi even when the stored
     globalThis.localStorage = prevStore;
   }
 });
+
+test('hashchange resets scroll to top only for #lang-vi/#lang-en and not deep-link anchors', async () => {
+  const prevDoc = globalThis.document;
+  const prevWin = globalThis.window;
+  const prevLoc = globalThis.location;
+  const prevHist = globalThis.history;
+  const prevStore = globalThis.localStorage;
+  const listeners = new Map();
+  const scrollCalls = [];
+  const viTarget = { id: 'tin-tuc' };
+  const viPane = { contains: (n) => n === viTarget };
+  const enPane = { contains: () => false };
+  const stored = new Map();
+  try {
+    globalThis.location = { hash: '#lang-vi' };
+    globalThis.history = { replaceState: () => {} };
+    globalThis.localStorage = {
+      getItem: (k) => (stored.has(k) ? stored.get(k) : null),
+      setItem: (k, v) => stored.set(k, v),
+    };
+    globalThis.window = {
+      addEventListener: (t, fn) => listeners.set(t, fn),
+      requestAnimationFrame: (fn) => fn(),
+      setTimeout: (fn) => fn(),
+      scrollTo: (x, y) => scrollCalls.push([x, y]),
+    };
+    globalThis.document = {
+      documentElement: { dataset: {}, lang: 'vi' },
+      getElementById: (id) => (id === 'lang-vi' ? viPane : id === 'lang-en' ? enPane : id === 'tin-tuc' ? viTarget : null),
+      addEventListener: (t, fn) => listeners.set(t, fn),
+    };
+    await import(`../../site/lang.js?hash-scroll=${Date.now()}-${Math.random()}`);
+    scrollCalls.length = 0;
+
+    globalThis.location.hash = '#tin-tuc';
+    listeners.get('hashchange')?.();
+    assert.equal(scrollCalls.length, 0, 'non-language deep link must not reset scroll');
+
+    globalThis.location.hash = '#lang-en';
+    listeners.get('hashchange')?.();
+    assert.equal(globalThis.document.documentElement.dataset.lang, 'en');
+    assert.ok(scrollCalls.length >= 1 && scrollCalls.every(([x, y]) => x === 0 && y === 0), 'language hashchange must scroll to top');
+  } finally {
+    globalThis.document = prevDoc;
+    globalThis.window = prevWin;
+    globalThis.location = prevLoc;
+    globalThis.history = prevHist;
+    globalThis.localStorage = prevStore;
+  }
+});

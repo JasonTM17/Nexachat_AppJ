@@ -27,7 +27,7 @@ integrations (both off by default).
 
 ### Web, Social, Download & Admin Console
 
-| Landing (`nexachat.io.vn`) | Multi-Platform Download (`v1.2.52`) |
+| Landing (`nexachat.io.vn`) | Multi-Platform Download |
 | :---: | :---: |
 | ![NexaChat web landing](docs/media/screens/web-landing-dark.png) | ![NexaChat multi-platform download](docs/media/screens/web-download.png) |
 

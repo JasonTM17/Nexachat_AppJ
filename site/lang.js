@@ -87,8 +87,14 @@ if (typeof document !== 'undefined') {
 
   window.addEventListener('hashchange', () => {
     const next = resolveActiveLanguage();
-    if (languageFromHash(location.hash)) store(next);
+    const isLangHash = Boolean(languageFromHash(location.hash));
+    if (isLangHash) store(next);
     applyDocumentLanguage(next);
+    if (isLangHash && typeof window !== 'undefined') {
+      const resetTop = () => window.scrollTo?.(0, 0);
+      window.requestAnimationFrame?.(resetTop);
+      window.setTimeout?.(resetTop, 0);
+    }
   });
 
   document.addEventListener('click', (event) => {
