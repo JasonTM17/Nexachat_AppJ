@@ -15,4 +15,12 @@ public final class LocationPrivacyRulesTest {
         assertTrue(LocationPrivacyRules.shouldAutoCenterOnOpen(false));
         assertFalse(LocationPrivacyRules.shouldAutoCenterOnOpen(true));
     }
+
+    @Test
+    public void previouslyEncryptedMessagesKeepNetworkTilesOffAfterDowngrade() {
+        assertTrue(LocationPrivacyRules.shouldLoadNetworkTiles(false, false));
+        assertFalse(LocationPrivacyRules.shouldLoadNetworkTiles(false, true));
+        assertFalse(LocationPrivacyRules.shouldLoadNetworkTiles(true, false));
+        assertFalse(LocationPrivacyRules.shouldLoadNetworkTiles(true, true));
+    }
 }

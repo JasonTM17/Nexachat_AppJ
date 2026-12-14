@@ -41,6 +41,8 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             Pattern.compile("^/api/v1/conversations/[^/]+/messages/[^/]+$");
     private static final Pattern MESSAGE_REACTION =
             Pattern.compile("^/api/v1/messages/[^/]+/reactions(?:/[^/]+)?$");
+    private static final Pattern MESSAGE_STAR =
+            Pattern.compile("^/api/v1/messages/[^/]+/star$");
     private static final Pattern MESSAGE_ACK =
             Pattern.compile("^/api/v1/conversations/[^/]+/(?:read|delivered)$");
     private static final Pattern PIN_MUTATION =
@@ -53,6 +55,7 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
     private final long editDeletePerMinute;
     private final long searchPerMinute;
     private final long reactionPerMinute;
+    private final long starPerMinute;
     private final long pinPerMinute;
     private final long acksPerWindow;
     private final long ackWindowSeconds;
@@ -64,6 +67,7 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             @Value("${nexachat.rate-limit.messages.edit-delete-per-minute:30}") long editDeletePerMinute,
             @Value("${nexachat.rate-limit.messages.search-per-minute:60}") long searchPerMinute,
             @Value("${nexachat.rate-limit.messages.reaction-per-minute:60}") long reactionPerMinute,
+            @Value("${nexachat.rate-limit.messages.star-per-minute:60}") long starPerMinute,
             @Value("${nexachat.rate-limit.messages.pin-per-minute:30}") long pinPerMinute,
             @Value("${nexachat.rate-limit.stomp.acks-per-window:120}") long acksPerWindow,
             @Value("${nexachat.rate-limit.stomp.ack-window-seconds:10}") long ackWindowSeconds) {
@@ -73,6 +77,7 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
         this.editDeletePerMinute = editDeletePerMinute;
         this.searchPerMinute = searchPerMinute;
         this.reactionPerMinute = reactionPerMinute;
+        this.starPerMinute = starPerMinute;
         this.pinPerMinute = pinPerMinute;
         this.acksPerWindow = acksPerWindow;
         this.ackWindowSeconds = ackWindowSeconds;
@@ -101,6 +106,11 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             bucket = "message-reaction|";
             capacity = reactionPerMinute;
             refillPeriod = Duration.ofMinutes(1);
+        } else if (("PUT".equals(method) || "DELETE".equals(method))
+                && MESSAGE_STAR.matcher(path).matches()) {
+            bucket = "message-star|";
+            capacity = starPerMinute;
+            refillPeriod = Duration.ofMinutes(1);
         } else if ("POST".equals(method) && MESSAGE_ACK.matcher(path).matches()) {
             bucket = "message-ack|";
             capacity = acksPerWindow;
@@ -110,9 +120,10 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             bucket = "message-pin|";
             capacity = pinPerMinute;
             refillPeriod = Duration.ofMinutes(1);
-        } else if (("PUT".equals(method) || "DELETE".equals(method))
-                && NOTE_MUTATION.matcher(path).matches()
-                || "POST".equals(method) && NOTE_IMAGE_UPLOAD.matcher(path).matches()) {
+        } else if ((("PUT".equals(method) || "DELETE".equals(method))
+                && NOTE_MUTATION.matcher(path).matches())
+                || (("POST".equals(method) || "DELETE".equals(method))
+                && NOTE_IMAGE_UPLOAD.matcher(path).matches())) {
             bucket = "notes-write|";
             capacity = editDeletePerMinute;
             refillPeriod = Duration.ofMinutes(1);

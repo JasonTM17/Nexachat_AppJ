@@ -16,6 +16,15 @@ public final class LocationPrivacyRules {
     }
 
     /**
+     * Coordinates are protected when either the conversation is E2EE now or the
+     * message was sent encrypted before encryption was turned off.
+     */
+    public static boolean shouldLoadNetworkTiles(
+            boolean conversationEndToEndEncrypted, boolean messageEncrypted) {
+        return shouldLoadNetworkTiles(conversationEndToEndEncrypted || messageEncrypted);
+    }
+
+    /**
      * Opening the E2EE picker must not auto-center on the device's real position;
      * that would fetch street-zoom tiles for the user's GPS fix from OpenStreetMap
      * before they chose anything.

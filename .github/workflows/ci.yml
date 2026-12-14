@@ -152,7 +152,9 @@ jobs:
       - name: Check Markdown links
         run: python tools/checks/check-markdown-links.py
       - name: Check static site
-        run: python site/check.py
+        run: |
+          python site/check.py --self-test
+          python site/check.py
       - name: Check Android string resources
         run: |
           python tools/checks/check-android-strings.py --self-test
@@ -161,7 +163,7 @@ jobs:
         run: python -m unittest tools/checks/test_check_release_r8_mapping.py
       - name: Test offline tool unit tests
         run: |
-          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py tools/checks/test_before_migrate_callback.py tools/checks/test_check_keep_warm_cron.py
+          python -m unittest tools/checks/test_check_android_a11y.py tools/checks/test_commit_identity.py tools/checks/test_before_migrate_callback.py tools/checks/test_check_keep_warm_cron.py tools/checks/test_check_dependency_cves.py
           python -m unittest tools.release.test_verify_release_assets
           python -B tools/demo/test_seed_demo_chat.py
           bash tools/release/test-release-version.sh

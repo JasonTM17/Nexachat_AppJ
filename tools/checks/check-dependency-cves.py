@@ -23,7 +23,10 @@ import urllib.request
 from pathlib import Path
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
-DEPENDENCY_PATTERN = re.compile(r"^\s+([^:\s]+):([^:\s]+):jar:([^:\s]+):")
+# group:artifact:type[:classifier]:version:scope — the classifier is optional.
+DEPENDENCY_PATTERN = re.compile(
+    r"^\s+([^:\s]+):([^:\s]+):[^:\s]+(?::[^:\s]+)?:([^:\s]+):[^:\s]+"
+)
 ALLOWLIST_NAME = "dependency-cve-allowlist.json"
 
 
@@ -71,6 +74,21 @@ def maven_dependencies(root: Path, dependency_file: Path | None) -> list[tuple[s
     return dependencies
 
 
+def parse_osv_response(payload: object, expected: int) -> list[dict]:
+    if not isinstance(payload, dict):
+        raise ValueError("OSV response was not a JSON object")
+    batch_results = payload.get("results")
+    if not isinstance(batch_results, list):
+        raise ValueError(f"OSV response is missing results for {expected} queries")
+    if len(batch_results) != expected:
+        raise ValueError(
+            f"OSV response returned {len(batch_results)} results for {expected} queries"
+        )
+    if not all(isinstance(item, dict) for item in batch_results):
+        raise ValueError("OSV response contained a non-object result entry")
+    return batch_results
+
+
 def query_osv(dependencies: list[tuple[str, str, str]]) -> list[dict]:
     queries = [
         {"package": {"ecosystem": "Maven", "name": f"{group}:{artifact}"}, "version": version}
@@ -90,7 +108,8 @@ def query_osv(dependencies: list[tuple[str, str, str]]) -> list[dict]:
                     method="POST",
                 )
                 with urllib.request.urlopen(request, timeout=60) as response:
-                    results.extend(json.load(response).get("results", []))
+                    batch_results = parse_osv_response(json.load(response), len(batch))
+                results.extend(batch_results)
                 last_error = None
                 break
             except (OSError, urllib.error.URLError, ValueError) as error:
@@ -135,7 +154,15 @@ def main() -> int:
     root = args.repo_root.resolve() if args.repo_root else repo_root()
 
     dependencies = maven_dependencies(root, args.deps_file)
+    if not dependencies:
+        print("No Maven runtime dependencies found; refusing to report a clean scan.",
+              file=sys.stderr)
+        return 2
     results = query_osv(dependencies)
+    if len(results) != len(dependencies):
+        print(f"OSV response returned {len(results)} results for {len(dependencies)} dependencies",
+              file=sys.stderr)
+        return 2
     allowlist = load_allowlist(root, args.allowlist)
 
     failures: list[str] = []

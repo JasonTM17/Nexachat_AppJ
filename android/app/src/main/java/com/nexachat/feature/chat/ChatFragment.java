@@ -1288,7 +1288,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                     if (location != null && getChildFragmentManager()
                             .findFragmentByTag(SharedContentSheet.TAG) == null) {
                         SharedContentSheet.forLocation(
-                                        location.getLatitude(), location.getLongitude())
+                                        location.getLatitude(), location.getLongitude(),
+                                        null, state != null && state.isE2eeEnabled())
                                 .show(getChildFragmentManager(), SharedContentSheet.TAG);
                     }
                 }
@@ -3849,13 +3850,19 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (!ensureLocationPermission()) {
             return;
         }
+        if (state != null && state.isE2eeEnabled()) {
+            // An E2EE coordinate must never reach OpenStreetMap; share the current
+            // fix through the confirmation sheet without opening the tile map.
+            beginLocationFetch();
+            return;
+        }
         // A map beats a bare "use my current position": the user can send any spot.
         if (isStateSaved() || getChildFragmentManager()
                 .findFragmentByTag(com.nexachat.feature.chat.map.LocationPickerDialog.TAG) != null) {
             beginLocationFetch();
             return;
         }
-        com.nexachat.feature.chat.map.LocationPickerDialog.newInstance(state.isE2eeEnabled())
+        com.nexachat.feature.chat.map.LocationPickerDialog.newInstance(false)
                 .show(getChildFragmentManager(),
                         com.nexachat.feature.chat.map.LocationPickerDialog.TAG);
     }
@@ -3867,7 +3874,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 .findFragmentByTag(SharedContentSheet.TAG) != null) {
             return;
         }
-        SharedContentSheet.forLocation(latitude, longitude, label)
+        SharedContentSheet.forLocation(latitude, longitude, label,
+                        state != null && state.isE2eeEnabled())
                 .show(getChildFragmentManager(), SharedContentSheet.TAG);
     }
     @Override public void onPickContact() {
@@ -3900,6 +3908,13 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
     @Override public void onShareLiveLocationRequested(
             double latitude, double longitude, long durationSeconds) {
         if (conversationId.isEmpty()) {
+            return;
+        }
+        if (state != null && state.isE2eeEnabled()) {
+            if (isAdded() && binding != null) {
+                anchoredSnackbar(binding.getRoot(),
+                        R.string.live_location_unavailable, Snackbar.LENGTH_LONG).show();
+            }
             return;
         }
         // One active session at a time: starting in this conversation while another
@@ -4040,7 +4055,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         binding.liveLocationBannerText.setText(text);
         binding.liveLocationStopButton.setVisibility(stoppable ? View.VISIBLE : View.GONE);
     }
-    @Override public void onOpenMap(@NonNull SharedContent.Location location) {
+    @Override public void onOpenMap(@NonNull SharedContent.Location location, boolean encrypted) {
         if (!isAdded()) {
             return;
         }
@@ -4048,9 +4063,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 com.nexachat.feature.chat.map.LocationViewerDialog.TAG) != null) {
             return;
         }
+        boolean endToEndEncrypted = encrypted || (state != null && state.isE2eeEnabled());
         com.nexachat.feature.chat.map.LocationViewerDialog.newInstance(
                         location, conversationId.isEmpty() ? null : conversationId,
-                        state != null && state.isE2eeEnabled())
+                        endToEndEncrypted)
                 .show(getChildFragmentManager(),
                         com.nexachat.feature.chat.map.LocationViewerDialog.TAG);
     }

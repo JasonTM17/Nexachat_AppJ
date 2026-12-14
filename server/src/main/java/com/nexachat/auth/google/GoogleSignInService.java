@@ -166,6 +166,7 @@ public class GoogleSignInService {
                 UserIdentity.link(user, UserIdentity.PROVIDER_GOOGLE, claims.subject(),
                         normalizedEmail));
         eventPublisher.publishEvent(new UserAccountCreatedEvent(user.getId()));
+        adminRoleBootstrap.promoteIfConfigured(user);
         log.info("Registered new account from Google sign-in");
         String refreshToken = tokenService.issue(user, deviceLabel);
         return new GoogleSignInResult(responseFactory.create(user, refreshToken, true), true);

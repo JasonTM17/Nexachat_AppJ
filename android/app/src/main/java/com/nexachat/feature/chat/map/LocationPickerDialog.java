@@ -91,28 +91,37 @@ public final class LocationPickerDialog extends NexaBottomSheetFragment {
         Bundle args = getArguments();
         endToEndEncrypted = args != null && args.getBoolean(ARG_E2EE, false);
         applySheetInsets(view);
-        binding.pickerMap.setTileSource(TileSourceFactory.MAPNIK);
-        binding.pickerMap.setMultiTouchControls(true);
-        binding.pickerMap.setClickable(true);
-        binding.pickerMap.getController().setZoom(WORLD_ZOOM);
-        binding.pickerMap.setMapListener(new MapListener() {
-            @Override
-            public boolean onScroll(ScrollEvent event) {
-                onMapMoved();
-                return true;
-            }
+        boolean mapTilesAllowed = LocationPrivacyRules.shouldLoadNetworkTiles(endToEndEncrypted);
+        if (mapTilesAllowed) {
+            binding.pickerMap.setTileSource(TileSourceFactory.MAPNIK);
+            binding.pickerMap.setMultiTouchControls(true);
+            binding.pickerMap.setClickable(true);
+            binding.pickerMap.getController().setZoom(WORLD_ZOOM);
+            binding.pickerMap.setMapListener(new MapListener() {
+                @Override
+                public boolean onScroll(ScrollEvent event) {
+                    onMapMoved();
+                    return true;
+                }
 
-            @Override
-            public boolean onZoom(ZoomEvent event) {
-                onMapMoved();
-                return true;
-            }
-        });
+                @Override
+                public boolean onZoom(ZoomEvent event) {
+                    onMapMoved();
+                    return true;
+                }
+            });
+        } else {
+            // Defense in depth: no OSM tile fetches even if an E2EE picker is opened.
+            binding.pickerMap.setUseDataConnection(false);
+            binding.pickerMap.setMultiTouchControls(false);
+            binding.pickerMap.setClickable(false);
+        }
         binding.pickerAddress.setText(R.string.picker_center_hint);
         if (endToEndEncrypted) {
             // Never reveal that a position is being looked up in an encrypted chat.
             binding.pickerSearchLayout.setVisibility(View.GONE);
             binding.pickerSearchButton.setVisibility(View.GONE);
+            binding.pickerCurrentButton.setVisibility(View.GONE);
             geocoderAvailable = false;
         }
         binding.pickerSearchButton.setOnClickListener(ignored -> submitSearch());

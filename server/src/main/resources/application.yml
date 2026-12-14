@@ -221,6 +221,7 @@ nexachat:
       edit-delete-per-minute: 30
       search-per-minute: 60
       reaction-per-minute: 60
+      star-per-minute: 60
       pin-per-minute: 30
       # Dispatch-side throttle for scheduled sends: the HTTP message rate
       # limit never sees a scheduled dispatch, so a burst of due rows from one
