@@ -4559,3 +4559,126 @@ h3 { margin: 0; font-size: 1rem; }
   object-fit: contain;
   border-radius: 6px;
 }
+
+/* Conversation-scoped Ask, shared by Messenger and Desktop. */
+.chat-thread-status {
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+.chat-ask-open {
+  flex: none;
+  gap: 6px;
+  padding: 8px 12px;
+  min-height: 44px;
+  background: var(--primary-tonal);
+  color: var(--primary-tonal-text);
+  border-radius: 24px;
+  font-size: .875rem;
+}
+.chat-ask-open:hover { background: var(--secondary-container); }
+.chat-ask-open svg, #chat-ask-close svg {
+  width: 20px;
+  height: 20px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+  stroke-linejoin: round;
+}
+.chat-ask {
+  width: min(34rem, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--hairline);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--popover-shadow);
+  overflow-wrap: anywhere;
+  overscroll-behavior: contain;
+}
+.chat-ask::backdrop { background: rgb(20 10 20 / 50%); }
+.chat-ask-head, .chat-ask-actions {
+  display: flex;
+  justify-content: space-between;
+  align-items: center;
+  gap: 12px;
+}
+.chat-ask-head {
+  position: sticky;
+  top: 0;
+  z-index: 1;
+  background: var(--surface);
+  padding: 16px 20px;
+  border-bottom: 1px solid var(--hairline);
+}
+.chat-ask-head > div { min-width: 0; }
+.chat-ask h3, .chat-ask h4, .chat-ask p { margin: 0; }
+.chat-ask h3 { font-size: 1.125rem; }
+#chat-ask-thread { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; color: var(--primary); font-weight: 600; }
+#chat-ask-close { border-radius: 50%; width: 44px; min-height: 44px; padding: 0; flex: none; }
+.chat-ask-body { padding: 16px 20px 20px; }
+#chat-ask-privacy, #chat-ask-count, #chat-ask-thread {
+  font-size: .875rem;
+  line-height: 1.5;
+  color: var(--muted);
+}
+#chat-ask-examples { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 14px; }
+#chat-ask-examples button, #chat-ask-result > button:not(.chat-ask-source) {
+  color: var(--primary);
+  background: var(--surface-nested);
+  padding: 8px 12px;
+  min-height: 44px;
+  border: 1px solid var(--hairline);
+  border-radius: 16px;
+  font-size: .875rem;
+  font-weight: 600;
+  text-align: start;
+}
+#chat-ask-form { margin-top: 16px; }
+#chat-ask-input { display: block; width: 100%; min-height: 5rem; resize: vertical; font-size: 1rem; line-height: 1.5; }
+.chat-ask-actions { margin-top: 8px; }
+.chat-ask-actions .button { margin: 0; min-height: 44px; }
+#chat-ask-count { flex: none; font-variant-numeric: tabular-nums; }
+#chat-ask-status:not(:empty) {
+  border-top: 1px solid var(--hairline);
+  margin-top: 16px;
+  padding-top: 16px;
+  scroll-margin-top: 7rem;
+  font-size: .9rem;
+  font-weight: 600;
+  line-height: 1.5;
+  color: var(--primary);
+}
+#chat-ask-result:not(:empty) { display: grid; gap: 10px; margin-top: 8px; }
+.chat-ask-answer { line-height: 1.55; white-space: pre-wrap; }
+.chat-ask h4 { font-size: .875rem; margin-top: 6px; }
+.chat-ask-source {
+  display: grid;
+  gap: 5px;
+  padding: 12px;
+  border-radius: var(--card-radius);
+  border: 1px solid var(--hairline);
+  width: 100%;
+  background: var(--surface-nested);
+  color: var(--ink);
+  text-align: start;
+  font-size: .9375rem;
+  line-height: 1.45;
+  overflow-wrap: anywhere;
+}
+.chat-ask-source :is(strong, small) { font-size: .8125rem; color: var(--muted); }
+button.chat-ask-source small { color: var(--primary); font-weight: 600; }
+#chat-ask-examples button:hover, #chat-ask-result button:hover { border-color: var(--primary); }
+.chat-msg-row[tabindex="-1"]:focus .chat-msg-bubble { outline: 3px solid var(--primary); outline-offset: 3px; }
+@media (max-width: 420px) {
+  .chat-ask-head { padding: 12px 14px; }
+  .chat-ask-body { padding: 14px; }
+  .chat-ask-open { padding-inline: 9px; }
+}
+@media (max-height: 440px) {
+  .chat-ask-head { position: static; }
+}

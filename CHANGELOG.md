@@ -6,6 +6,15 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.70] - 2026-12-14
+
+- Added conversation-scoped Ask AI in Web Social and Desktop with per-message source cards, jump-to-message focus, and live invalidation on message edits or deletions.
+- Added an in-sheet summary language picker (`Auto`, `English`, `Vietnamese`), wrapping scope chips, and one-tap recent-20 fallback on Android, and kept the newest Ask AI answer visible above long citation lists.
+- Strengthened server cross-language summary prompts so requested output languages are honored reliably.
+- Added direct x64 Windows/Linux installer buttons on `/download.html` and improved mobile Admin Console active-tab reveal, 200%-text RAG counter wrapping, and skip-link placement.
+
+See [the release notes](docs/release-notes/v1.2.70.md).
+
 ## [1.2.69] - 2026-12-14
 
 - On Android, translating a message that is already in your chosen language now says so instead of repeating the same text.

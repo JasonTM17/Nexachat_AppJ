@@ -7,6 +7,15 @@
     <string name="summary_title">Tóm tắt trò chuyện</string>
     <string name="summary_badge_local">Cục bộ</string>
     <string name="summary_badge_ai">AI</string>
+    <string name="summary_language_title">Ngôn ngữ tóm tắt</string>
+    <string name="summary_language_auto">Tự động</string>
+    <string name="summary_language_follow_chat">Theo cuộc trò chuyện</string>
+    <string name="summary_language_selection">Ngôn ngữ tóm tắt, %1$s</string>
+    <string name="summary_language_fallback">Chưa thể tóm tắt bằng ngôn ngữ đã chọn. Ngôn ngữ hiện có · %1$s</string>
+    <string name="summary_language_unknown">Chưa xác định được ngôn ngữ của bản tóm tắt.</string>
+    <plurals name="summary_action_recent">
+        <item quantity="other">Tóm tắt %1$d tin gần nhất</item>
+    </plurals>
     <string name="summary_note_cached">Tóm tắt đã lưu</string>
     <string name="summary_note_fallback_model">Viết bằng mô hình AI dự phòng.</string>
     <string name="summary_note_no_consent">AI bên ngoài đang tắt, nên tóm tắt này được lấy từ tin nhắn.</string>
@@ -34,7 +43,7 @@
     <string name="summary_action_change_scope">Đổi phạm vi</string>
     <string name="summary_action_retry">Thử lại</string>
     <string name="summary_error_too_few">Chưa đủ tin nhắn</string>
-    <string name="summary_error_too_few_desc">Cần ít nhất 5 tin nhắn để tóm tắt.</string>
+    <string name="summary_error_too_few_desc">Phạm vi đã chọn cần có ít nhất 5 tin nhắn để tóm tắt.</string>
     <string name="summary_error_rate_limited">Thử quá nhiều lần</string>
     <string name="summary_error_rate_limited_desc">Hãy thử lại sau.</string>
     <plurals name="summary_error_retry_seconds">

@@ -1128,3 +1128,27 @@ test('refresh retries after rate limits and server errors but clears invalid or 
     assert.equal(client.getAccessToken(), null, `status ${terminalStatus} must clear the session`);
   }
 });
+
+test('Ask posts only a bounded question to the selected chat using the session and caller cancellation', async () => {
+  const sent = [];
+  const client = await signedInClient(async (url, init) => {
+    if (url.endsWith('/session/login')) return jsonResponse(200, authPayload('access-chat', 'refresh-chat'));
+    sent.push({ url, init });
+    return jsonResponse(200, { mode: 'NOT_FOUND' });
+  });
+  const { signal } = new AbortController();
+  await assert.rejects(client.askConversation('../other', 'when?'), TypeError);
+  await assert.rejects(client.askConversation('alice', ' '), TypeError);
+  await assert.rejects(client.askConversation('alice', 'x'.repeat(501)), TypeError);
+  const response = await client.askConversation('alice', '  Họp lúc nào?  ', { signal });
+  assert.equal(response.mode, 'NOT_FOUND');
+  assert.equal(sent.length, 1);
+  const [{ url, init }] = sent;
+  assert.equal(url, '/api/social/v1/chat/conversations/alice/ask');
+  assert.equal(init.method, 'POST');
+  assert.equal(init.headers.Authorization, 'Bearer access-chat');
+  assert.equal(init.cache, 'no-store');
+  assert.equal(init.credentials, 'omit');
+  assert.equal(init.signal, signal);
+  assert.deepEqual(JSON.parse(init.body), { question: 'Họp lúc nào?', language: 'AUTO' });
+});

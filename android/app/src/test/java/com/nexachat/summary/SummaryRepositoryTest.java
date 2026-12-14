@@ -539,16 +539,19 @@ public final class SummaryRepositoryTest {
 
     static final class ControlledApi implements SummaryApi {
         final List<ControlledCall> calls = new ArrayList<>();
+        final List<SummaryRequest> requests = new ArrayList<>();
         final List<Boolean> localCalls = new ArrayList<>();
         private boolean enqueueFailure;
 
         @Override
         public Call<SummaryResponse> summarize(String id, SummaryRequest request) {
+            requests.add(request);
             return recordCall(false);
         }
 
         @Override
         public Call<SummaryResponse> summarizeLocally(String id, SummaryRequest request) {
+            requests.add(request);
             return recordCall(true);
         }
 

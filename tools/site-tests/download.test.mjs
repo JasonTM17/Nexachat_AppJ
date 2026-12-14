@@ -30,11 +30,11 @@ function stableRelease(tag, names = [APK, CHECKSUM]) {
 
 async function runDownloadPage(fetchRelease, scheduleTimeout = setTimeout, navigator) {
   const script = readFileSync(new URL('download.js', SITE), 'utf8');
-  const locales = ['vi', 'en'].map(() => ({
+  const locales = ['vi', 'en'].map((lang) => ({
     version: { textContent: '' },
     label: { hidden: true },
     webAppLink: { hidden: true },
-    desktopOptionsLink: { hidden: true },
+    desktopOptionsLink: { hidden: true, href: '#desktop-electron-' + lang, closest: () => ({ lang }) },
     desktopAndroidLink: {
       dataset: { releaseReadyLabel: 'Direct APK' },
       href: FALLBACK.apk,
@@ -155,6 +155,26 @@ test('Android and undetected devices retain the primary Android release link', a
       assert.equal(desktopAndroidLink.hidden, true);
       assert.equal(links[0].hidden, false);
       assert.equal(links[0].href, `${RELEASES}/download/${tag}/${APK}`);
+    }
+  }
+});
+
+test('the desktop shortcut requires a matching x64 platform, version and checksum asset', async () => {
+  const tag = 'v1.2.70';
+  for (const [ua, suffix] of [['Windows NT 10.0; Win64; x64', 'win-x64.exe'], ['Linux x86_64', 'linux-x86_64.AppImage']]) {
+    const file = 'NexaChat-1.2.70-' + suffix;
+    const pair = [file, file + '.sha256'];
+    const { locales } = await runDownloadPage(() => response(stableRelease(tag, pair)), setTimeout, { userAgent: ua });
+    for (const { desktopOptionsLink: link } of locales) {
+      assert.equal(link.href, RELEASES + '/download/' + tag + '/' + file);
+      assert.match(link.textContent, /x64/);
+    }
+    assert.match(locales[0].desktopOptionsLink.textContent, /^Tải/);
+    assert.match(locales[1].desktopOptionsLink.textContent, /^Download/);
+    for (const [agent, names] of [[ua, [file]], [ua, pair.map(n => n.replace('1.2.70', '1.2.69'))],
+      ['Linux aarch64', pair], ['Macintosh', pair]]) {
+      const result = await runDownloadPage(() => response(stableRelease(tag, names)), setTimeout, { userAgent: agent });
+      assert.equal(result.locales[0].desktopOptionsLink.href, '#desktop-electron-vi');
     }
   }
 });

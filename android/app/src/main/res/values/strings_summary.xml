@@ -8,6 +8,16 @@
     <string name="summary_title">Conversation summary</string>
     <string name="summary_badge_local">Local</string>
     <string name="summary_badge_ai">AI</string>
+    <string name="summary_language_title">Summary language</string>
+    <string name="summary_language_auto">Auto</string>
+    <string name="summary_language_follow_chat">Match the conversation</string>
+    <string name="summary_language_selection">Summary language, %1$s</string>
+    <string name="summary_language_fallback">The selected language was unavailable. Showing the summary in %1$s.</string>
+    <string name="summary_language_unknown">The summary language could not be verified.</string>
+    <plurals name="summary_action_recent">
+        <item quantity="one">Summarize the last %1$d message</item>
+        <item quantity="other">Summarize the last %1$d messages</item>
+    </plurals>
     <string name="summary_note_cached">Saved summary</string>
     <string name="summary_note_fallback_model">Written by the backup AI model.</string>
     <string name="summary_note_no_consent">External AI is off, so this summary was built from the messages.</string>
@@ -36,7 +46,7 @@
     <string name="summary_action_change_scope">Change scope</string>
     <string name="summary_action_retry">Retry</string>
     <string name="summary_error_too_few">Not enough messages</string>
-    <string name="summary_error_too_few_desc">At least 5 messages are required to generate a summary.</string>
+    <string name="summary_error_too_few_desc">The selected range needs at least 5 messages for a summary.</string>
     <string name="summary_error_rate_limited">Too many requests</string>
     <string name="summary_error_rate_limited_desc">Try again later.</string>
     <plurals name="summary_error_retry_seconds">

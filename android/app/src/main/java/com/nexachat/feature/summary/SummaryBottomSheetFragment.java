@@ -21,6 +21,7 @@ import androidx.lifecycle.ViewModelProvider;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.core.ui.SummaryUiRules;
@@ -28,6 +29,7 @@ import com.nexachat.databinding.BottomSheetSummaryBinding;
 import com.nexachat.summary.AiConsentRepository;
 import com.nexachat.summary.SummaryError;
 import com.nexachat.summary.SummaryHeaderText;
+import com.nexachat.summary.SummaryLanguage;
 import com.nexachat.summary.SummaryPeriod;
 import com.nexachat.summary.SummaryProvenance;
 import com.nexachat.summary.SummaryResponse;
@@ -70,11 +72,13 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
             Map<String, Long> times
     ) {}
     private static final int[] LAST_N_CHOICES = {20, 50, 100};
+    private static final int RECENT_SCOPE_LIMIT = LAST_N_CHOICES[0];
 
     @Inject
     AiConsentRepository consentRepository;
 
     private BottomSheetSummaryBinding binding;
+    @Nullable private DialogInterface languageDialog;
     private SummaryViewModel viewModel;
     @Nullable
     private Listener listener;
@@ -405,6 +409,7 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
             return;
         }
         binding.summaryClose.setOnClickListener(v -> dismissSheet());
+        binding.summaryLanguage.setOnClickListener(v -> chooseLanguage());
         binding.summaryRegenerate.setOnClickListener(v -> {
             if (viewModel.mode() == Mode.AI) {
                 selectMode(Mode.AI);
@@ -417,7 +422,7 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
             if (state == null || state.getSummary() == null) {
                 return;
             }
-            String text = SummaryTextFormatter.toShareText(state.getSummary(), Locale.getDefault());
+            String text = shareText(state.getSummary());
             ClipboardManager clipboard = (ClipboardManager) requireContext()
                     .getSystemService(Context.CLIPBOARD_SERVICE);
             if (clipboard != null) {
@@ -432,12 +437,45 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
             if (state == null || state.getSummary() == null) {
                 return;
             }
-            String text = SummaryTextFormatter.toShareText(state.getSummary(), Locale.getDefault());
+            String text = shareText(state.getSummary());
             dismissSheet();
             if (listener != null) {
                 listener.onShareIntoChat(text);
             }
         });
+    }
+
+    private String shareText(SummaryResponse summary) {
+        // Explicit choices use the actual result language for headings, including local fallback.
+        boolean followApp = viewModel.language() == SummaryLanguage.AUTO
+                || summary.getLanguage() == SummaryLanguage.AUTO;
+        return SummaryTextFormatter.toShareText(summary, followApp ? Locale.getDefault() : null);
+    }
+
+    private String languageName(SummaryLanguage language) {
+        return getString(switch (language) {
+            case AUTO -> R.string.summary_language_follow_chat;
+            case EN -> R.string.lang_en;
+            case VI -> R.string.lang_vi;
+        });
+    }
+
+    private void chooseLanguage() {
+        if (languageDialog != null) return;
+        SummaryLanguage[] options = SummaryLanguage.values();
+        String[] labels = new String[options.length];
+        for (int i = 0; i < options.length; i++) labels[i] = languageName(options[i]);
+        languageDialog = new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.summary_language_title)
+                .setSingleChoiceItems(labels, viewModel.language().ordinal(), (dialog, which) -> {
+                    dialog.dismiss();
+                    if (binding != null && binding.summaryLanguage.isEnabled()) {
+                        viewModel.selectLanguage(options[which]);
+                    }
+                })
+                .setNegativeButton(R.string.action_cancel, null)
+                .setOnDismissListener(dialog -> languageDialog = null)
+                .show();
     }
 
     private void render(@Nullable SummaryUiState state) {
@@ -446,6 +484,11 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         }
         updateScopeSelection(state.getScope(), state.getLimit());
         updateModeSelection();
+        SummaryLanguage language = viewModel.language();
+        binding.summaryLanguage.setText(language == SummaryLanguage.AUTO
+                ? getString(R.string.summary_language_auto) : languageName(language));
+        binding.summaryLanguage.setContentDescription(
+                getString(R.string.summary_language_selection, languageName(language)));
         boolean loading = state.getStatus() == SummaryUiState.Status.LOADING
                 || (state.getStatus() == SummaryUiState.Status.IDLE
                 && !SummaryUiRules.restoredSummaryMissing(state.getStatus(), state.getLastSummaryId()));
@@ -493,6 +536,7 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         setOptionsEnabled(binding.summaryScopeChips, scopeOptions);
         setOptionsEnabled(binding.summaryLimitChips, scopeOptions);
         boolean modeOptions = !waiting && !permanentlyIneligible && failure != SummaryError.TOO_FEW;
+        binding.summaryLanguage.setEnabled(scopeOptions && modeOptions);
         binding.summaryModeAi.setEnabled(modeOptions);
         binding.summaryModeLocal.setEnabled(
                 modeOptions && failure != SummaryError.LOCAL_MODE_UNAVAILABLE);
@@ -507,10 +551,17 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
         }
         binding.summaryError.getRoot().setVisibility(notice != null ? View.VISIBLE : View.GONE);
         if (notice != null) {
-            // A short scope is reported as-is: the user picks another scope.
+            // Widen the scope only when the user explicitly requests the labelled range.
+            boolean offerRecent = notice == SummaryError.TOO_FEW && state.getScope() != SummaryScope.LAST_N;
             SummaryErrorViewHelper.bind(
                     binding.summaryError.getRoot(), notice, retryWait, showedRetryWait && !waiting,
-                    viewModel::retry, this::focusScopeChips);
+                    viewModel::retry, offerRecent
+                            ? () -> requestScope(SummaryScope.LAST_N, RECENT_SCOPE_LIMIT)
+                            : this::focusScopeChips);
+            if (offerRecent) {
+                binding.summaryError.summaryRetry.setText(getResources().getQuantityString(
+                        R.plurals.summary_action_recent, RECENT_SCOPE_LIMIT, RECENT_SCOPE_LIMIT));
+            }
         }
         SummaryUiRules.FooterButtonState footer = SummaryUiRules.footerButtonState(
                 loading, failure, waiting, state.getStatus(), state.getSummary());
@@ -545,6 +596,14 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
                     : R.string.summary_badge_local);
         }
         String header = SummaryHeaderText.format(scopeLabel, dateLabel, zone, processor);
+        SummaryLanguage requested = viewModel.language();
+        SummaryLanguage actual = summary.getLanguage();
+        if (requested != SummaryLanguage.AUTO && requested != actual) {
+            String notice = actual == SummaryLanguage.AUTO
+                    ? getString(R.string.summary_language_unknown)
+                    : getString(R.string.summary_language_fallback, languageName(actual));
+            header += "\n" + notice;
+        }
         int noteRes = provenanceNote(summary);
         if (noteRes == 0) {
             return header;
@@ -663,6 +722,10 @@ public final class SummaryBottomSheetFragment extends NexaBottomSheetFragment {
 
     @Override
     public void onDestroyView() {
+        if (languageDialog != null) {
+            languageDialog.dismiss();
+            languageDialog = null;
+        }
         if (binding != null) {
             binding.getRoot().removeCallbacks(updateRetryWait);
         }

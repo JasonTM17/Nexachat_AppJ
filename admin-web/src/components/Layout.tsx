@@ -1,4 +1,4 @@
-import { useEffect } from 'react';
+import { useEffect, useLayoutEffect, useRef } from 'react';
 import { NavLink, Outlet, useLocation, useNavigate } from 'react-router-dom';
 import { useSession } from '../auth';
 import { ROLE_KEYS, labelFromMap, useI18n, type StringKey } from '../i18n';
@@ -44,6 +44,7 @@ export default function Layout() {
   const { signOut, me, isAdmin } = useSession();
   const navigate = useNavigate();
   const location = useLocation();
+  const navRef = useRef<HTMLElement>(null);
 
   const title = TITLES[location.pathname] ?? 'app.name';
   const blurb = BLURBS[location.pathname];
@@ -53,6 +54,30 @@ export default function Layout() {
     document.title = `${t(title)} · ${t('app.name')}`;
   }, [title, t]);
 
+  // Deep links and a larger font can put the selected page outside the
+  // horizontal strip. Move just the strip, never page scroll or focus.
+  useLayoutEffect(() => {
+    const nav = navRef.current;
+    const active = nav?.querySelector<HTMLElement>('[aria-current="page"]');
+    if (!nav || !active) return;
+    const reveal = () => {
+      if (nav.scrollWidth <= nav.clientWidth) return;
+      const target = nav.contains(document.activeElement) ? document.activeElement : active;
+      if (!target) return;
+      const bounds = nav.getBoundingClientRect();
+      const link = target.getBoundingClientRect();
+      if (link.left < bounds.left || link.right > bounds.right) {
+        nav.scrollLeft += link.left - bounds.left - (bounds.width - link.width) / 2;
+      }
+    };
+    reveal();
+    if (typeof ResizeObserver === 'undefined') return;
+    const observer = new ResizeObserver(reveal);
+    observer.observe(nav);
+    observer.observe(active);
+    return () => observer.disconnect();
+  }, [location.pathname, t, isAdmin]);
+
   return (
     <div className="shell">
       <a className="skip-link" href="#main">
@@ -60,7 +85,7 @@ export default function Layout() {
       </a>
       <aside className="sidebar">
         <div className="brand">{t('app.name')}</div>
-        <nav aria-label={t('nav.primary')}>
+        <nav ref={navRef} aria-label={t('nav.primary')}>
           {NAV.filter((item) => !item.adminOnly || isAdmin).map((item) => (
             <NavLink
               key={item.to}
