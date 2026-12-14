@@ -57,6 +57,7 @@ class GoogleSignInServiceTest {
     @Mock private PlatformTransactionManager transactionManager;
     @Mock private ObjectProvider<PlatformTransactionManager> transactionManagerProvider;
     @Mock private ApplicationEventPublisher eventPublisher;
+    @Mock private com.nexachat.admin.AdminRoleBootstrap adminRoleBootstrap;
 
     private GoogleSignInService service;
 
@@ -76,8 +77,7 @@ class GoogleSignInServiceTest {
         lenient().when(nonceService.consume(any(), any(), any(), any())).thenReturn(true);
         service = new GoogleSignInService(properties, verifier, nonceService, identityRepository,
                 userRepository, passwordEncoder, tokenService, responseFactory, rateLimitService,
-                transactionManagerProvider, eventPublisher,
-                org.mockito.Mockito.mock(com.nexachat.admin.AdminRoleBootstrap.class));
+                transactionManagerProvider, eventPublisher, adminRoleBootstrap);
     }
 
     @Test
@@ -88,8 +88,7 @@ class GoogleSignInServiceTest {
         service = new GoogleSignInService(off, verifier, nonceService, identityRepository,
                 userRepository, passwordEncoder, tokenService,
                 new AuthResponseFactory(jwtService, new MessageRecallProperties()),
-                rateLimitService, transactionManagerProvider, eventPublisher,
-                org.mockito.Mockito.mock(com.nexachat.admin.AdminRoleBootstrap.class));
+                rateLimitService, transactionManagerProvider, eventPublisher, adminRoleBootstrap);
         when(verifier.verify("token", "nonce")).thenReturn(
                 new GoogleIdTokenClaims(SUBJECT, EMAIL, true, "New User"));
         when(identityRepository.findByProviderAndSubject(UserIdentity.PROVIDER_GOOGLE, SUBJECT))
@@ -121,6 +120,36 @@ class GoogleSignInServiceTest {
         assertThat(result.response().newAccount()).isTrue();
         assertThat(result.response().user().phone()).isNull();
         verify(eventPublisher).publishEvent(any(UserAccountCreatedEvent.class));
+    }
+
+    @Test
+    void createAccount_promotesConfiguredAdminBeforeIssuingSession() {
+        when(verifier.verify("token", "nonce")).thenReturn(
+                new GoogleIdTokenClaims(SUBJECT, EMAIL, true, "Owner"));
+        when(identityRepository.findByProviderAndSubject(UserIdentity.PROVIDER_GOOGLE, SUBJECT))
+                .thenReturn(Optional.empty());
+        when(userRepository.existsByEmailAndEmailVerifiedAtIsNotNullAndDeletedAtIsNull(EMAIL))
+                .thenReturn(false);
+        User[] created = new User[1];
+        when(userRepository.saveAndFlush(any())).thenAnswer(inv -> {
+            User user = inv.getArgument(0);
+            org.springframework.test.util.ReflectionTestUtils.setField(user, "id", UUID.randomUUID());
+            created[0] = user;
+            return user;
+        });
+        org.mockito.Mockito.doAnswer(inv -> {
+            User user = inv.getArgument(0);
+            user.changeRole(User.Role.ADMIN);
+            return null;
+        }).when(adminRoleBootstrap).promoteIfConfigured(any());
+
+        service.signIn(new GoogleSignInRequest("token", "nonce"), "device");
+
+        assertThat(created[0].getRole()).isEqualTo(User.Role.ADMIN);
+        var order = inOrder(adminRoleBootstrap, tokenService, jwtService);
+        order.verify(adminRoleBootstrap).promoteIfConfigured(created[0]);
+        order.verify(tokenService).issue(created[0], "device");
+        order.verify(jwtService).generateAccessToken(created[0]);
     }
 
     @Test

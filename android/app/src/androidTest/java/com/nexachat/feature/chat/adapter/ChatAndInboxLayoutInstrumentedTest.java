@@ -242,7 +242,7 @@ public final class ChatAndInboxLayoutInstrumentedTest {
         @Override public void onOpenMedia(@NonNull String messageId, @NonNull AttachmentDto attachment) {}
         @Override public void onOpenFile(@NonNull String messageId, @NonNull AttachmentDto attachment) {}
         @Override public void onReactionTap(@NonNull String messageId, @NonNull String emoji) {}
-        @Override public void onOpenMap(@NonNull SharedContent.Location location) { map = location; }
+        @Override public void onOpenMap(@NonNull SharedContent.Location location, boolean encrypted) { map = location; }
         @Override public void onMessageContact(@NonNull SharedContent.Contact contact) { message = contact; }
         @Override public void onAddContact(@NonNull SharedContent.Contact contact) { added = contact; }
     }
