@@ -11,6 +11,16 @@ import org.junit.Test;
 /** Guards Java focus wiring. The device journey independently checks the visible destination. */
 public final class ChatJumpFocusContractTest {
     @Test
+    public void citationJumpKeepsRoomAboveTheFirstLineOnCompactScreens() throws IOException {
+        String fragment = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
+        String scroll = fragment.substring(fragment.indexOf("private void scrollToPendingCitation"),
+                fragment.indexOf("private int citationPosition"));
+        assertTrue(scroll.contains("list.getHeight() - list.getPaddingTop() - list.getPaddingBottom()"));
+        assertTrue(scroll.contains("Math.min(viewport / 6,"));
+        assertTrue(scroll.contains("manager.scrollToPositionWithOffset(position, contextOffset)"));
+    }
+
+    @Test
     public void chatResolvesTheCurrentSourceRowAfterScrollingAndBeforeFocusing() throws IOException {
         String fragment = read("src/main/java/com/nexachat/feature/chat/ChatFragment.java");
         assertTrue(fragment.contains("viewModel.getCitationJumps().observe(getViewLifecycleOwner()"));

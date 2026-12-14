@@ -2437,7 +2437,11 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         if (!(list.getLayoutManager() instanceof LinearLayoutManager manager)) return;
 
         list.stopScroll();
-        manager.scrollToPositionWithOffset(position, 0);
+        // Leave a little context above the source. Removing the pulse can regroup
+        // adjacent bubbles and otherwise push the first line under the toolbar.
+        int viewport = Math.max(0, list.getHeight() - list.getPaddingTop() - list.getPaddingBottom());
+        int contextOffset = Math.min(viewport / 6, Math.round(72 * list.getResources().getDisplayMetrics().density));
+        manager.scrollToPositionWithOffset(position, contextOffset);
         OneShotPreDrawListener.add(list, () -> focusAttachedCitation(list, jump));
     }
 

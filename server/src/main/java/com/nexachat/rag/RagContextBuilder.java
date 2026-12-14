@@ -24,6 +24,8 @@ public final class RagContextBuilder {
     private static final int MERGE_CHAR_BUDGET = 400;
     private static final long MERGE_GAP_MILLIS = 120_000;
 
+    private enum Format { MERGED, PER_MESSAGE, COMPLETE_QUOTES }
+
     private RagContextBuilder() {
     }
 
@@ -42,17 +44,25 @@ public final class RagContextBuilder {
             RagMessageIndex index,
             RagProperties.Retrieval config,
             Instant admittedFrom) {
-        return build(ranked, recentMessages, index, config, admittedFrom, false);
+        return build(ranked, recentMessages, index, config, admittedFrom, Format.MERGED);
+    }
+
+    // Each provider citation must identify one message, even for consecutive texts
+    // from the same author. Keep the ranked budget and reply-parent lookup intact.
+    static ContextResult buildProviderContext(List<ScoredMessage> ranked, List<RagMessage> recentMessages,
+                                              RagMessageIndex index, RagProperties.Retrieval config,
+                                              Instant admittedFrom) {
+        return build(ranked, recentMessages, index, config, admittedFrom, Format.PER_MESSAGE);
     }
 
     static ContextResult buildSpeakerContext(List<ScoredMessage> ranked, List<RagMessage> recentMessages,
                                              RagProperties.Retrieval config, Instant admittedFrom) {
-        return build(ranked, recentMessages, null, config, admittedFrom, true);
+        return build(ranked, recentMessages, null, config, admittedFrom, Format.COMPLETE_QUOTES);
     }
 
     private static ContextResult build(List<ScoredMessage> ranked, List<RagMessage> recentMessages,
                                        RagMessageIndex index, RagProperties.Retrieval config,
-                                       Instant admittedFrom, boolean completeMessages) {
+                                       Instant admittedFrom, Format format) {
         if (ranked == null || ranked.isEmpty()) {
             return new ContextResult(List.of(), 0, Map.of());
         }
@@ -152,8 +162,8 @@ public final class RagContextBuilder {
                 .sorted(Comparator.comparingLong(RagMessage::seq))
                 .toList();
 
-        List<List<RagMessage>> groups = completeMessages ? ordered.stream().map(List::of).toList()
-                : groupConsecutive(ordered);
+        List<List<RagMessage>> groups = format == Format.MERGED ? groupConsecutive(ordered)
+                : ordered.stream().map(List::of).toList();
         Map<UUID, String> senderLabels = new LinkedHashMap<>();
         List<RagContextItem> items = new ArrayList<>();
         int used = 0;
@@ -161,7 +171,7 @@ public final class RagContextBuilder {
         Set<UUID> serializedIds = new LinkedHashSet<>();
         for (List<RagMessage> group : groups) {
             SerializedGroup serialized = serializeGroup(group, budget - used);
-            if (completeMessages && serialized.truncated()) {
+            if (format == Format.COMPLETE_QUOTES && serialized.truncated()) {
                 continue;
             }
             if (serialized.messageIds().isEmpty()) {

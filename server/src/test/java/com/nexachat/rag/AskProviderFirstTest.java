@@ -82,6 +82,26 @@ class AskProviderFirstTest {
     }
 
     @Test
+    void providerCanCiteAnOlderFactWithoutIncludingTheSameSendersAdjacentChatter() {
+        addMessage(peerId, 5, "Tuyệt vời!");
+        RagMessage fact = addMessage(peerId, 6, "Chốt mã dự án Sen Trắng là ST482.");
+        addMessage(peerId, 7, "Mọi người ăn trưa chưa?");
+        for (int position = 0; position < 200; position++) {
+            addMessage(userId, 8 + position, "Thực đơn căn tin hôm nay có món số " + position);
+        }
+
+        RetrievalResult result = retrieval.retrieveForProvider(conversationId, userId,
+                "Mã dự án Sen Trắng là gì?", SummaryLanguage.VI, java.time.Instant.EPOCH, null);
+
+        assertThat(result.context()).anySatisfy(item -> {
+            assertThat(item.messageIds()).containsExactly(fact.id());
+            assertThat(item.text()).isEqualTo(fact.content());
+        });
+        assertThat(result.context()).allSatisfy(item -> assertThat(item.messageIds()).hasSize(1));
+        assertThat(result.inputChars()).isLessThanOrEqualTo(properties.getRetrieval().getMaxContextChars());
+    }
+
+    @Test
     void previouslyMissedQuestionsReachTheProvider() {
         when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
                 .thenReturn(RagLlmOutcome.answer(
