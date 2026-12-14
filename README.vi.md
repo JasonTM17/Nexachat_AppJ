@@ -27,7 +27,7 @@ và nhà cung cấp AI tùy chọn (mặc định đều tắt).
 
 ### Web, Social, Trang tải & Admin Console
 
-| Trang chủ (`nexachat.io.vn`) | Trang tải đa nền tảng (`v1.2.52`) |
+| Trang chủ (`nexachat.io.vn`) | Trang tải đa nền tảng |
 | :---: | :---: |
 | ![Trang chủ web NexaChat](docs/media/screens/web-landing-dark.png) | ![Trang tải đa nền tảng NexaChat](docs/media/screens/web-download.png) |
 

@@ -894,6 +894,12 @@ function updateWelcomePreviewImage() {
   if (els.welcomeSocialPreview.getAttribute('src') !== nextSrc) {
     els.welcomeSocialPreview.setAttribute('src', nextSrc);
   }
+  const nextAlt = localePart === 'en'
+    ? 'NexaChat Social feed preview'
+    : 'Xem trước bảng tin NexaChat Social';
+  if (els.welcomeSocialPreview.getAttribute('alt') !== nextAlt) {
+    els.welcomeSocialPreview.setAttribute('alt', nextAlt);
+  }
 }
 
 function updateThemeToggleUi() {

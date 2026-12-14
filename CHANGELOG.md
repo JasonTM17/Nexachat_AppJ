@@ -55,6 +55,86 @@ See [the release notes](docs/release-notes/v1.2.65.md).
 
 See [the release notes](docs/release-notes/v1.2.64.md).
 
+## [1.2.63] - 2026-12-12
+
+- Eliminated a presigned-upload finalization race and prevented account-deletion lock-order deadlocks; moved note storage I/O and BCrypt hashing outside DB transactions and bounded `LinkPreviewService` TCP/TLS deadlines.
+- Hardened Android splash/bubble deep-link routing, Camera2/OpenGL teardown, live-location serialization, and session-fenced preference queues.
+- Guarded duplicate email-link and location-dialog state in Web Social, resolved Electron permission origins strictly, and updated backup/CI hygiene gates.
+
+See [the release notes](docs/release-notes/v1.2.63.md).
+
+## [1.2.62] - 2026-12-12
+
+- Enforced fail-closed `/api/v1/files/**` authorization, verified-email-only admin elevation, ReDoS-safe alert regexes, and group admission fences across message edits/deletes.
+- Isolated Android conversation caches and background services by account session and routed signed-out `/user/` QR deep links cleanly through login.
+- Cleared prior session state on Web Social account switches and skipped session restore in Google OAuth popups.
+
+See [the release notes](docs/release-notes/v1.2.62.md).
+
+## [1.2.61] - 2026-12-12
+
+- Enforced 48dp touch targets on Android feed reaction pills and ensured TalkBack labels stay synchronized on the feed activity bell.
+
+See [the release notes](docs/release-notes/v1.2.61.md).
+
+## [1.2.60] - 2026-12-11
+
+- Eliminated N+1 per-conversation query fan-out on multi-watermark `POST /api/v1/sync` and blocked raw `notes/*` paths on `/api/v1/files/**` with `403`.
+- Scoped bilingual copy on `site/404.html` via `html[data-lang]`.
+
+See [the release notes](docs/release-notes/v1.2.60.md).
+
+## [1.2.59] - 2026-12-11
+
+- Extended rate limiting across attachment, feed, link preview, and Firebase routes, tightened input validation, and sorted multi-image lock acquisition order in `FeedService`.
+- Hardened Android view teardown safety, added sheet insets/retry states, and prevented action-button clipping on `320dp` screens.
+- Guarded Shorts keyboard shortcuts, restored focus on post action dialogs, and wrapped narrow-viewport Web Social headers cleanly.
+
+See [the release notes](docs/release-notes/v1.2.59.md).
+
+## [1.2.58] - 2026-12-11
+
+- Added `RagReranker`, full-candidate BM25 scoring, fallback LLM cascade, and BCP-47 tag parsing in `SummaryLanguage`.
+- Normalized Android Ask AI language requests to `"AUTO"` and added Regenerate and Helpful/Not helpful feedback actions.
+- Fixed `#lang-en` footer link visibility in `site/style.css` and `Escape` handling in Web Social Shorts comments.
+
+See [the release notes](docs/release-notes/v1.2.58.md).
+
+## [1.2.57] - 2026-12-11
+
+- Updated `RetentionFeedCleaner` for carousel attachments, improved LLM `json_object` fallback formatting, and bounded `ActivityController.markRead`.
+- Improved Android in-app APK downloads, MIME inference fallbacks, and Shorts author chat navigation.
+
+See [the release notes](docs/release-notes/v1.2.57.md).
+
+## [1.2.56] - 2026-12-11
+
+- Fixed Public Feed toolbar activity bell tinting and stacked Shorts right-rail actions cleanly on Android.
+
+See [the release notes](docs/release-notes/v1.2.56.md).
+
+## [1.2.55] - 2026-12-10
+
+- Preserved EXIF orientation for Android chat wallpapers and refined image/video bubble timestamps and duration badges.
+- Redesigned Web Social navigation (desktop underline tabs + mobile bottom bar), feed filters, and TikTok-style Shorts player.
+- Enforced structured output schemas for LLM conversation summaries.
+
+See [the release notes](docs/release-notes/v1.2.55.md).
+
+## [1.2.54] - 2026-12-10
+
+- Shipped Activity Center, 24-hour Note Stories with `CLOSE_FRIENDS` support, multi-photo feed carousels, 10-photo chat albums, 720p video compression, stickers, and chat bubbles.
+- Upgraded Ask AI with hybrid FTS + vector RRF retrieval, sender/time citations, and authenticated WebRTC TURN support.
+
+See [the release notes](docs/release-notes/v1.2.54.md).
+
+## [1.2.53] - 2026-12-09
+
+- Added Zalo-style location sharing across Android, Web, and Desktop with OpenStreetMap picker, static map thumbnails, and ephemeral live-location sharing.
+- Added authenticated OSM tile/Nominatim proxies and memory-only live-location fan-out on the server.
+
+See [the release notes](docs/release-notes/v1.2.53.md).
+
 ## [1.2.52] - 2026-12-07
 
 See [the release notes](docs/release-notes/v1.2.52.md).

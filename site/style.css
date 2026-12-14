@@ -935,6 +935,15 @@ html[data-lang='en'] #lang-vi {
 
 .hero__visual .hero__phone img { border-radius: 0.875rem; }
 
+@media (max-width: 34rem) {
+  .hero__social-preview {
+    margin-inline-end: 26%;
+  }
+  .hero__visual .hero__phone {
+    max-width: 6.25rem;
+  }
+}
+
 @media (min-width: 56rem) {
   .hero {
     grid-template-columns: minmax(0, 0.96fr) minmax(0, 1.04fr);

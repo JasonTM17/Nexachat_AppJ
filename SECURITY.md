@@ -2,14 +2,15 @@
 
 ## Supported versions / Phiên bản được hỗ trợ
 
-Only the latest release receives security fixes. The latest release in this
-repository is `v1.2.15`; earlier releases are unsupported. / Chỉ bản phát hành
-mới nhất được nhận bản vá bảo mật. Bản mới nhất trong kho mã này là `v1.2.15`;
-các bản cũ hơn không còn được hỗ trợ.
+Only the latest release receives security fixes; earlier releases are
+unsupported. See [GitHub Releases](https://github.com/JasonTM17/Nexachat_AppJ/releases/latest)
+for the current release. / Chỉ bản phát hành mới nhất được nhận bản vá bảo mật;
+các bản cũ hơn không còn được hỗ trợ. Xem [GitHub Releases](https://github.com/JasonTM17/Nexachat_AppJ/releases/latest)
+để biết phiên bản hiện tại.
 
 | Version / Phiên bản | Support / Hỗ trợ |
 |---|---|
-| Latest release (`v1.2.15`) | Supported / Có hỗ trợ |
+| [Latest release](https://github.com/JasonTM17/Nexachat_AppJ/releases/latest) | Supported / Có hỗ trợ |
 | Earlier releases / Các bản cũ hơn | Unsupported; upgrade to the latest release / Không hỗ trợ; hãy nâng cấp lên bản mới nhất |
 
 ## Report a vulnerability / Báo cáo lỗ hổng
