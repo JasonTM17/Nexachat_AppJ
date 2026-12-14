@@ -5,6 +5,7 @@ import android.animation.ValueAnimator;
 import android.app.Dialog;
 import android.content.Context;
 import android.content.DialogInterface;
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextUtils;
@@ -136,13 +137,35 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         return oldHeight > height && height > 0 && scrollY + oldHeight >= contentBottom;
     }
 
+    // Follow the newest turn, but do not scroll its answer offscreen to show long citations.
+    static int answerScrollY(int contentBottom, int height, int answerTop) {
+        return Math.max(0, Math.min(contentBottom - height, answerTop));
+    }
+
+    private boolean revealLatestAnswer(NestedScrollView scroll) {
+        if (binding == null || binding.askContentScroll != scroll || renderedTurnCount == 0
+                || renderingLoading || scroll.getHeight() == 0) return false;
+        var holder = binding.askThread.findViewHolderForAdapterPosition(renderedTurnCount - 1);
+        if (holder == null) return false;
+        View card = holder.itemView.findViewById(R.id.askTurnAnswerCard);
+        if (card == null || card.getVisibility() != View.VISIBLE || card.getHeight() == 0) return false;
+        Rect bounds = new Rect();
+        card.getDrawingRect(bounds);
+        scroll.offsetDescendantRectToMyCoords(card, bounds);
+        int contentBottom = scroll.getChildAt(0).getBottom() + scroll.getPaddingBottom();
+        scroll.scrollTo(0, answerScrollY(contentBottom, scroll.getHeight(),
+                bounds.top - scroll.getPaddingTop()));
+        return true;
+    }
+
     private void configureInput() {
         NestedScrollView scroll = binding.askContentScroll;
         // ListAdapter may commit the answer after the loading-state scroll.
         // Follow growth only if the previous content was already at the end.
         scroll.getChildAt(0).addOnLayoutChangeListener((view, l, top, r, bottom, ol, ot, or, ob) -> {
             if (binding != null && renderedTurnCount > 0 && bottom > ob
-                    && scroll.getHeight() + scroll.getScrollY() >= ob + scroll.getPaddingBottom()) {
+                    && scroll.getHeight() + scroll.getScrollY() >= ob + scroll.getPaddingBottom()
+                    && !revealLatestAnswer(scroll)) {
                 scroll.scrollTo(0, Math.max(0, bottom + scroll.getPaddingBottom() - scroll.getHeight()));
             }
         });
@@ -261,10 +284,11 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         int previousTurnCount = renderedTurnCount;
         renderTurns(state.getTurns());
         renderedTurnCount = state.getTurns().size();
-        if (renderedTurnCount > previousTurnCount || (loading && !renderingLoading)) {
+        if (renderedTurnCount > previousTurnCount || (loading && !renderingLoading)
+                || (renderingLoading && state.getStatus() == AskUiState.Status.ANSWER)) {
             NestedScrollView scroll = binding.askContentScroll;
             scroll.post(() -> {
-                if (binding != null) {
+                if (binding != null && !revealLatestAnswer(scroll)) {
                     scroll.fullScroll(View.FOCUS_DOWN);
                 }
             });

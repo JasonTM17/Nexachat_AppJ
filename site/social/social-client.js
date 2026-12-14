@@ -419,6 +419,15 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     });
   }
 
+  async function askConversation(conversationId, question, { signal } = {}) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const text = typeof question === 'string' ? question.trim() : '';
+    if (!text || text.length > 500) throw new TypeError('Expected a question of 1–500 characters');
+    return request(`/chat/conversations/${conv}/ask`, {
+      method: 'POST', body: { question: text, language: 'AUTO' }, signal,
+    });
+  }
+
   async function listMessages(conversationId, { beforeSeq, afterSeq, limit } = {}) {
     const conv = safeSegment(conversationId, 'conversationId');
     const params = new URLSearchParams();
@@ -786,6 +795,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     getAccessToken,
     listConversations,
     openDirectConversation,
+    askConversation,
     listMessages,
     sendMessage,
     editMessage,

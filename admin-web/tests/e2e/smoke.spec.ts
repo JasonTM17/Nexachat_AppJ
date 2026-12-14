@@ -293,3 +293,62 @@ for (const requested of ['/feed/', '/Feed', '/%66eed']) {
     await expect(page.locator('nav a[aria-current=page]')).toHaveAttribute('href', '/feed');
   });
 }
+
+test.describe('mobile staff dashboard', () => {
+  test.use({ viewport: { width: 320, height: 720 }, locale: 'vi-VN', colorScheme: 'dark' });
+
+  test.beforeEach(async ({ page }) => {
+    await mockStaffSignIn(page);
+    await page.addInitScript(() => {
+      sessionStorage.setItem('admin.accessToken', 'test-access');
+      sessionStorage.setItem('admin.refreshToken', 'test-refresh');
+    });
+    await page.route('**/api/v1/admin/system/health', (route) => route.fulfill({
+      json: { status: 'UP', uptimeSeconds: 300, checkedAt: '2026-09-15T08:00:00Z', services: [] },
+    }));
+    await page.route('**/api/v1/admin/rag/stats', (route) => route.fulfill({
+      json: {
+        requests: 200000, cacheHits: 400, notFound: 2, extractive: 300, llmCalls: 199000,
+        llmFallbackCalls: 1, llmFailures: 1, llmBulkheadRejections: 2, inputChars: 987654321,
+        meanInputChars: 4963, embeddingCalls: 7, embeddingFailures: 0, indexedMessages: 42,
+      },
+    }));
+    await page.goto('/system');
+    await expect(page.getByRole('heading', { name: 'Hệ thống' })).toBeVisible();
+    await page.addStyleTag({ content: 'html { font-size: 200% !important; }' });
+    await page.evaluate(() => document.fonts.ready);
+  });
+
+  test('keeps the active tab visible on direct entry, translation and keyboard navigation', async ({ page }) => {
+    const current = page.locator('nav a[aria-current=page]');
+    await expect(current).toHaveText('Hệ thống');
+    await expect(current).toBeInViewport({ ratio: 1 });
+    const english = page.getByRole('radio', { name: 'English' });
+    await english.click();
+    await expect(english).toBeFocused();
+    await expect(current).toHaveText('System');
+    await expect(current).toBeInViewport({ ratio: 1 });
+    await page.getByRole('link', { name: 'Audit' }).press('Enter');
+    await expect(current).toHaveText('Audit');
+    await expect(current).toBeFocused();
+    await expect(current).toBeInViewport({ ratio: 1 });
+  });
+
+  test('keeps the large-text skip link offscreen until Tab then jumps to main', async ({ page }) => {
+    const skip = page.locator('.skip-link');
+    await expect(skip).not.toBeInViewport();
+    await page.keyboard.press('Tab');
+    await expect(skip).toBeFocused();
+    await expect(skip).toBeInViewport({ ratio: 1 });
+    await page.keyboard.press('Enter');
+    await expect(page.getByRole('main')).toBeFocused();
+  });
+
+  test('keeps large RAG counters within their card at 200% text', async ({ page }) => {
+    const count = page.getByText('987.654.321', { exact: true });
+    await expect(count).toBeVisible();
+    expect(await count.evaluate((el) => el.getBoundingClientRect().right
+      <= el.closest('dl')!.getBoundingClientRect().right + 1)).toBe(true);
+    expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBe(320);
+  });
+});

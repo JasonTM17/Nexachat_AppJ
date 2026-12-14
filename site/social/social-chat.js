@@ -1,4 +1,5 @@
 import { SocialApiError, SocialSessionError } from './social-client.js';
+import { initChatAsk } from './social-ask.js';
 import { createStompClient, resolveDefaultStompUrl } from './social-stomp.js';
 import { parseShared, encodeLocation, previewText, coordinates, formatCoordinate, isStructuredWireToken } from './social-location.js';
 import { tileFor } from './social-map.js';
@@ -499,6 +500,21 @@ export function initSocialChat({
     attachMenuLocation: $('chat-attach-menu-location'),
   };
 
+  const ask = initChatAsk({
+    doc, client, onError: handleChatError,
+    currentChat() {
+      if (!isThreadVisible()) return null;
+      const conv = conversations.find((c) => c.id === activeConversationId);
+      if (!conv || isEncryptedConversation(conv) || failedHistory.has(conv.id)) return null;
+      return { id: conv.id, title: conversationTitle(conv), optedOut: Boolean(conv.aiOptOut) };
+    },
+    sourceRow(id) {
+      const msg = messagesByConv.get(activeConversationId)?.find((m) => m.id === id);
+      if (!msg || msg.deletedAt || isEncryptedMessage(msg)) return null;
+      return [...els.messagesList.children].find((row) => row.dataset.messageId === id);
+    },
+  });
+
   function tr(key, vars) {
     const dict = LABELS[lang] || LABELS.vi;
     return formatTemplate(dict[key] || LABELS.en[key] || key, vars);
@@ -730,7 +746,10 @@ export function initSocialChat({
   }
 
   function setActiveMobileView(view) {
-    if (view !== 'thread') closeLocationDialog();
+    if (view !== 'thread') {
+      ask.close();
+      closeLocationDialog();
+    }
     mobileView = view;
     if (!els.workspaceSection) return;
     els.workspaceSection.dataset.chatView = view;
@@ -971,6 +990,9 @@ export function initSocialChat({
     let inserted = false;
     if (idx !== -1) {
       next = [...list];
+      if (convId === activeConversationId && (message.deletedAt || message.content !== list[idx].content)) {
+        ask.invalidate(message.id);
+      }
       next[idx] = { ...list[idx], ...message, optimistic: false, failed: false };
       next = sortMessages(next);
     } else {
@@ -1043,6 +1065,7 @@ export function initSocialChat({
   function applyDeletedMessage(convId, payload) {
     const messageId = payload.messageId || payload.id;
     if (!convId || !messageId) return { resolvedSeq: false };
+    if (convId === activeConversationId) ask.invalidate(messageId);
     const deletedAt = payload.deletedAt || new Date().toISOString();
     const list = messagesByConv.get(convId);
     const existing = list ? list.find((m) => m.id === messageId) : null;
@@ -1338,6 +1361,7 @@ export function initSocialChat({
     if (els.threadEmpty) els.threadEmpty.hidden = true;
     if (els.threadActive) els.threadActive.hidden = false;
     if (prevId !== convId) {
+      ask.close();
       closeLocationDialog();
       const previousDraft = getDraft(prevId);
       activeConversationId = convId;
@@ -1360,6 +1384,7 @@ export function initSocialChat({
     applyComposerAvailability();
     const loaded = await loadThreadMessages(convId);
     if (epoch !== sessionEpoch || selection !== threadSelection || !enabled) return;
+    ask.sync(lang);
     const conv = conversations.find((c) => c.id === convId);
     const msgs = messagesByConv.get(convId) || [];
     const maxSeq = Math.max(
@@ -1557,6 +1582,7 @@ export function initSocialChat({
   }
 
   function renderThreadHeader() {
+    ask.sync(lang);
     const conv = conversations.find((c) => c.id === activeConversationId);
     if (!conv) return;
     if (els.threadAvatar) {
@@ -2400,13 +2426,13 @@ export function initSocialChat({
     }
   }
 
-  function isLocationThreadVisible() {
+  function isThreadVisible() {
     return enabled && account && activeView === 'chat' && activeConversationId
       && (mobileView === 'thread' || !isNarrowViewport());
   }
 
   function isCurrentLocationRequest(request) {
-    return isLocationThreadVisible()
+    return isThreadVisible()
       && request.epoch === sessionEpoch && request.seq === locationRequestSeq
       && request.convId === activeConversationId;
   }
@@ -2486,7 +2512,7 @@ export function initSocialChat({
   }
 
   function startLocationShare() {
-    if (!isLocationThreadVisible()) return;
+    if (!isThreadVisible()) return;
     closeLocationDialog();
     setComposerStatus();
     const conv = conversations.find((c) => c.id === activeConversationId);
@@ -2672,6 +2698,7 @@ export function initSocialChat({
     const previousView = activeView;
     activeView = view === 'chat' ? 'chat' : 'feed';
     if (activeView !== 'chat') {
+      ask.close();
       toggleAttachMenu(false);
       closeLocationDialog();
       threadSelection += 1;
@@ -2764,6 +2791,7 @@ export function initSocialChat({
 
   function setEnabled(nextEnabled) {
     enabled = Boolean(nextEnabled);
+    ask.sync(lang);
     if (!enabled) {
       closeLocationDialog();
       threadSelection += 1;
@@ -2783,6 +2811,7 @@ export function initSocialChat({
   }
 
   function clear() {
+    ask.close();
     toggleAttachMenu(false);
     closeLocationDialog();
     locationRenderSeq += 1;
@@ -2849,6 +2878,7 @@ export function initSocialChat({
 
   function setLanguage(nextLang) {
     lang = nextLang === 'en' ? 'en' : 'vi';
+    ask.sync(lang);
     updateSyncBadge();
     els.filterTabs?.setAttribute('aria-label', tr('filterLabel'));
     if (els.searchInput) {
@@ -3029,7 +3059,7 @@ export function initSocialChat({
   els.locationDialog?.addEventListener('close', () => {
     if (els.locationDialog.open) return;
     resetLocationFields();
-    if (isLocationThreadVisible() && els.attachMenuBtn && !els.attachMenuBtn.disabled) {
+    if (isThreadVisible() && els.attachMenuBtn && !els.attachMenuBtn.disabled) {
       els.attachMenuBtn.focus?.();
     }
   });
@@ -3070,6 +3100,7 @@ export function initSocialChat({
   }
 
   const pageHideHandler = () => {
+    ask.close();
     clearActivePresence({ keepalive: true });
   };
   // Idempotent: re-attaching after a clear() must not stack duplicate listeners.

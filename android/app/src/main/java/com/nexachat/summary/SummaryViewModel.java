@@ -20,7 +20,7 @@ import java.util.function.LongSupplier;
 import javax.inject.Inject;
 import javax.inject.Named;
 
-/** Rotation-safe request state; saves the selected mode, scope, count and summary id. */
+/** Rotation-safe request state for the selected mode, language, scope, count and summary id. */
 @HiltViewModel
 public final class SummaryViewModel extends ViewModel {
     public enum Mode { AUTOMATIC, LOCAL, AI }
@@ -31,6 +31,7 @@ public final class SummaryViewModel extends ViewModel {
     private static final String KEY_LIMIT = "summary_limit";
     private static final String KEY_SUMMARY_ID = "summary_last_id";
     private static final String KEY_MODE = "summary_mode";
+    private static final String KEY_LANGUAGE = "summary_language";
 
     private final SavedStateHandle savedStateHandle;
     private final SummaryRepository repository;
@@ -41,6 +42,7 @@ public final class SummaryViewModel extends ViewModel {
     private SummaryScope lastScope;
     private Integer lastLimit;
     private Mode mode;
+    private SummaryLanguage language;
     private String boundConversationId;
     // Checkbox state of the rendered action items, keyed by action key. Living on the
     // ViewModel keeps it across rebinds and rotation; the sheet's death drops it, so a
@@ -82,6 +84,7 @@ public final class SummaryViewModel extends ViewModel {
         this.lastScope = restoredScope();
         this.lastLimit = restoredLimit(this.lastScope);
         this.mode = restoredMode();
+        this.language = restoredLanguage();
         this.boundConversationId = savedStateHandle.get(ARG_CONVERSATION_ID);
         this.boundCacheEpoch = repository.cacheEpoch();
         this.state = new MutableLiveData<>(restoreState());
@@ -153,6 +156,21 @@ public final class SummaryViewModel extends ViewModel {
 
     public Mode mode() {
         return mode;
+    }
+
+    public SummaryLanguage language() {
+        return language;
+    }
+
+    public void selectLanguage(@NonNull SummaryLanguage selection) {
+        Objects.requireNonNull(selection, "selection");
+        if (language == selection || blockForRateLimit()) return;
+        language = selection;
+        savedStateHandle.set(KEY_LANGUAGE, selection.name());
+        savedStateHandle.remove(KEY_SUMMARY_ID);
+        // Language is already part of the repository cache key. Keep the current mode
+        // and never enable a provider merely because the user chose another language.
+        start(lastScope, lastLimit, false);
     }
 
     public long remainingRetryMillis() {
@@ -389,9 +407,9 @@ public final class SummaryViewModel extends ViewModel {
         if (zoneFallback) {
             // The fallback repeats the same request minus the rejected zone: an
             // explicit refresh keeps forcing a fresh generation.
-            return SummaryRequest.withoutTimeZone(scope, limit, SummaryLanguage.AUTO, refresh);
+            return SummaryRequest.withoutTimeZone(scope, limit, language, refresh);
         }
-        return new SummaryRequest(scope, limit, SummaryLanguage.AUTO, refresh,
+        return new SummaryRequest(scope, limit, language, refresh,
                 ZoneId.systemDefault().getId());
     }
 
@@ -479,6 +497,14 @@ public final class SummaryViewModel extends ViewModel {
         } catch (IllegalArgumentException ignored) {
             return SummaryScope.UNREAD;
         }
+    }
+
+    private SummaryLanguage restoredLanguage() {
+        String value = savedStateHandle.get(KEY_LANGUAGE);
+        for (SummaryLanguage candidate : SummaryLanguage.values()) {
+            if (candidate.name().equals(value)) return candidate;
+        }
+        return SummaryLanguage.AUTO;
     }
 
     private Mode restoredMode() {

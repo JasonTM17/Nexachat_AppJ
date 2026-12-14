@@ -17,6 +17,23 @@ public final class SummarySheetFooterContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
 
     @Test
+    public void languageMenuCannotClearTheModeAndScopeChipsWrapOnNarrowScreens() throws Exception {
+        File file = new File("src/main/res/layout/bottom_sheet_summary.xml");
+        var factory = DocumentBuilderFactory.newInstance();
+        factory.setNamespaceAware(true);
+        Element doc = factory.newDocumentBuilder().parse(file).getDocumentElement();
+        Element language = find(doc, "summaryLanguage");
+        assertTrue(isAncestor(find(doc, "summarySheetScroll"), language));
+        assertEquals("false", language.getAttributeNS(ANDROID, "checkable"));
+        assertEquals("@string/summary_language_title", language.getAttributeNS(ANDROID, "contentDescription"));
+        Element scopes = find(doc, "summaryScopeChips");
+        assertEquals("match_parent", scopes.getAttributeNS(ANDROID, "layout_width"));
+        assertFalse("HorizontalScrollView".equals(scopes.getParentNode().getNodeName()));
+        assertEquals("polite", find(doc, "summaryResultHeader")
+                .getAttributeNS(ANDROID, "accessibilityLiveRegion"));
+    }
+
+    @Test
     public void actionsStayOutsideTheScrollAndTheBodyIsConstrainedAboveThem() throws Exception {
         File root = new File("src/main/res/layout/bottom_sheet_summary.xml");
         if (!root.isFile()) root = new File("app/src/main/res/layout/bottom_sheet_summary.xml");

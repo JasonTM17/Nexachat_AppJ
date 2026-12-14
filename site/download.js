@@ -125,7 +125,9 @@
     }
   }
 
-  applyDetectedPlatform(detectClientPlatform(typeof navigator !== 'undefined' ? navigator : null));
+  const client = typeof navigator !== 'undefined' ? navigator : null;
+  const detected = detectClientPlatform(client);
+  applyDetectedPlatform(detected);
 
   const controller = new AbortController();
   const timeout = setTimeout(() => controller.abort(), 6000);
@@ -165,6 +167,20 @@
     && Number.isInteger(asset.size) && asset.size > 0
     && asset.browser_download_url === assetBase + name
   );
+  // Keep the installer chooser for ambiguous architectures and partial releases.
+  if ((detected === 'windows' || detected === 'linux')
+      && /\b(?:x64|x86_64|amd64)\b/i.test(client.userAgent)) {
+    const windows = detected === 'windows';
+    const suffix = windows ? 'win-x64.exe' : 'linux-x86_64.AppImage';
+    const installer = `NexaChat-${tag.slice(1)}-${suffix}`;
+    if (hasAsset(installer) && hasAsset(installer + '.sha256')) {
+      const label = windows ? 'Windows x64 (.exe)' : 'Linux x64 (.AppImage)';
+      for (const link of document.querySelectorAll('[data-desktop-options]')) {
+        link.href = assetBase + installer;
+        link.textContent = link.closest?.('[lang]')?.lang === 'vi' ? 'Tải cho ' + label : 'Download for ' + label;
+      }
+    }
+  }
   const apkName = ['nexachat-latest.apk', `nexachat-${tag}.apk`].find((name) =>
     hasAsset(name) && hasAsset(name + '.sha256')
   );

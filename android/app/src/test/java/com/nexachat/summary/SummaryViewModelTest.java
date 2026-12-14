@@ -30,6 +30,60 @@ import org.junit.Test;
 
 public final class SummaryViewModelTest {
     @Test
+    public void summaryLanguageSurvivesZoneFallbackRetryAndRestoreWithoutChangingMode() throws Exception {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            SummaryRepositoryTest.ControlledApi api = new SummaryRepositoryTest.ControlledApi();
+            SummaryRepository repository = new SummaryRepository(api);
+            SavedStateHandle saved = conversationHandle();
+            saved.set("summary_language", "unknown");
+            SummaryViewModel vm = new SummaryViewModel(saved, repository);
+            vm.request(SummaryScope.LAST_N, 20);
+            assertEquals(SummaryLanguage.AUTO, api.requests.get(0).getLanguage());
+            vm.selectLanguage(SummaryLanguage.EN);
+            vm.selectLanguage(SummaryLanguage.EN);
+            assertEquals(2, api.calls.size());
+            assertTrue(api.calls.get(0).isCanceled());
+            api.calls.get(0).succeed(summaryResponse("obsolete"));
+            assertEquals(SummaryUiState.Status.LOADING, vm.state().getValue().getStatus());
+            api.calls.get(1).error(400, "{\"error\":{\"code\":\"INVALID_TIME_ZONE\"}}");
+            api.calls.get(2).error(503, "{}");
+            vm.retry();
+            api.calls.get(3).succeed(summaryResponse("source-language-fallback"));
+            assertEquals(SummaryLanguage.VI, vm.state().getValue().getSummary().getLanguage());
+            SummaryViewModel restored = new SummaryViewModel(saved, repository);
+            assertEquals(SummaryLanguage.EN, restored.language());
+            assertEquals("source-language-fallback", restored.state().getValue().getSummary().getSummaryId());
+            restored.refreshWithMode(SummaryViewModel.Mode.LOCAL);
+            for (SummaryRequest request : api.requests.subList(1, 5)) {
+                assertEquals(SummaryLanguage.EN, request.getLanguage());
+                assertEquals(SummaryScope.LAST_N, request.getScope());
+                assertEquals(Integer.valueOf(20), request.getLimit());
+            }
+            restored.selectLanguage(SummaryLanguage.VI);
+            assertEquals(SummaryLanguage.VI, api.requests.get(5).getLanguage());
+            assertTrue(api.localCalls.get(5));
+            assertNull(saved.get("summary_last_id"));
+        }
+    }
+
+    @Test
+    public void languageSwitchUsesOnlyTheMatchingCachedSummary() throws Exception {
+        try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
+            SummaryRepositoryTest.ControlledApi api = new SummaryRepositoryTest.ControlledApi();
+            SummaryViewModel vm = new SummaryViewModel(conversationHandle(), new SummaryRepository(api));
+            vm.request(SummaryScope.UNREAD, null);
+            api.calls.get(0).succeed(summaryResponse("auto"));
+            vm.selectLanguage(SummaryLanguage.VI);
+            assertEquals(SummaryUiState.Status.LOADING, vm.state().getValue().getStatus());
+            assertNull(vm.state().getValue().getLastSummaryId());
+            api.calls.get(1).succeed(summaryResponse("explicit"));
+            vm.selectLanguage(SummaryLanguage.AUTO);
+            assertEquals("auto", vm.state().getValue().getSummary().getSummaryId());
+            assertEquals(2, api.calls.size());
+        }
+    }
+
+    @Test
     public void rateLimitSurvivesReopeningAndKeepsScopeAndModeUntilManualRetry() {
         try (LiveDataTestExecutor ignored = new LiveDataTestExecutor()) {
             SummaryRepositoryTest.ControlledApi api = new SummaryRepositoryTest.ControlledApi();
@@ -53,6 +107,8 @@ public final class SummaryViewModelTest {
             reopened.retry();
             reopened.refresh();
             reopened.refreshWithMode(SummaryViewModel.Mode.LOCAL);
+            reopened.selectLanguage(SummaryLanguage.EN);
+            assertEquals(SummaryLanguage.AUTO, reopened.language());
             assertEquals(1, reopened.remainingRetryMillis());
             assertEquals(SummaryScope.LAST_N, reopened.state().getValue().getScope());
             assertEquals(Integer.valueOf(20), reopened.state().getValue().getLimit());

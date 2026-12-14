@@ -33,6 +33,7 @@
   <link rel="stylesheet" href="/assets/fonts/nexa-fonts.css">
   <link rel="stylesheet" href="/social/social.css">
   <link rel="modulepreload" href="/social/social-account.js">
+  <link rel="modulepreload" href="/social/social-ask.js">
   <link rel="modulepreload" href="/social/social-auth.js">
   <link rel="modulepreload" href="/social/social-chat.js">
   <link rel="modulepreload" href="/social/social-client.js">
@@ -525,7 +526,37 @@
                 <p class="chat-thread-status" id="chat-thread-status"></p>
               </div>
               <span class="chat-e2ee-badge" id="chat-e2ee-badge" hidden>E2EE</span>
+              <button id="chat-ask-open" class="button chat-ask-open" type="button" aria-haspopup="dialog" aria-controls="chat-ask" hidden>
+                <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4ZM19 2v6m-3-3h6"/></svg>
+                <span id="chat-ask-label">Hỏi AI</span>
+              </button>
             </header>
+
+            <dialog class="chat-ask" id="chat-ask" aria-labelledby="chat-ask-title" aria-describedby="chat-ask-thread chat-ask-privacy">
+              <header class="chat-ask-head">
+                <div>
+                  <h3 id="chat-ask-title">Hỏi AI</h3>
+                  <p id="chat-ask-thread" dir="auto"></p>
+                </div>
+                <button id="chat-ask-close" class="button button-secondary" type="button" aria-label="Đóng">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+                </button>
+              </header>
+              <div class="chat-ask-body">
+                <p id="chat-ask-privacy"></p>
+                <div id="chat-ask-examples"></div>
+                <form id="chat-ask-form" autocomplete="off">
+                  <textarea class="text-input" id="chat-ask-input" rows="2" maxlength="500" required aria-label="Câu hỏi" aria-describedby="chat-ask-count"></textarea>
+                  <div class="chat-ask-actions">
+                    <span id="chat-ask-count"></span>
+                    <button type="submit" id="chat-ask-submit" class="button button-primary" disabled>Hỏi AI</button>
+                    <button type="button" id="chat-ask-stop" class="button button-secondary" hidden>Dừng</button>
+                  </div>
+                </form>
+                <p id="chat-ask-status" role="status" aria-live="polite" aria-atomic="true"></p>
+                <div id="chat-ask-result"></div>
+              </div>
+            </dialog>
 
             <div class="chat-e2ee-notice" id="chat-e2ee-notice" hidden></div>
 

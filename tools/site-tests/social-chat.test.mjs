@@ -2536,3 +2536,170 @@ test('social-chat evicts and revokes oldest unused attachment object URLs past t
   env.chat.clear();
   assert.equal(new Set(env.revokedUrls).size, 60);
 });
+
+async function askFixture(t, askConversation, overrides = {}) {
+  const env = await openMessengerFixture({ askConversation, ...overrides });
+  const { get, chat } = env;
+  t.after(() => chat.clear());
+  const dialog = get('chat-ask');
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => {
+    dialog.open = false;
+    dialog.dispatchEvent({ type: 'close' });
+  };
+  await chat.openConversation('alice');
+  const trigger = get('chat-ask-open');
+  trigger.click();
+  const input = get('chat-ask-input');
+  const submit = () => get('chat-ask-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const ask = (question = 'When?') => {
+    input.value = question;
+    input.dispatchEvent({ type: 'input' });
+    submit();
+  };
+  return { ...env, dialog, input, ask, trigger, submit, result: get('chat-ask-result'), status: get('chat-ask-status') };
+}
+
+const citedAnswer = {
+  mode: 'LLM', answer: 'At 7 <img>', contextOmitted: true,
+  citations: [
+    { messageId: 'm-alice', senderName: 'Me', snippet: '7 <script>' },
+    { messageId: 'm-before', senderName: 'Me', snippet: 'Details', role: 'CONTEXT' },
+  ],
+};
+
+test('Ask renders text-only sources individually and jumps to a loaded message without changing the draft', async (t) => {
+  const calls = [];
+  const { get, ask, input, result, status, dialog, doc, submit } = await askFixture(t, async (id, q) => {
+    calls.push([id, q]);
+    return citedAnswer;
+  });
+  assert.equal(dialog.open, true);
+  assert.equal(doc.activeElement, input);
+  get('chat-message-input').value = 'unsent';
+  ask(' ');
+  ask('x'.repeat(501));
+  assert.equal(calls.length, 0);
+  get('chat-ask-examples').children[0].click();
+  assert.match(input.value, /meeting/);
+  assert.equal(calls.length, 0);
+  ask(' When? ');
+  submit();
+  await flush();
+  assert.deepEqual(calls, [['alice', 'When?']]);
+  assert.match(status.textContent, /excluded/);
+  assert.match(result.textContent, /At 7 <img>/);
+  assert.equal(result.querySelector('img'), null);
+  const sources = result.querySelectorAll('.chat-ask-source');
+  assert.equal(sources.length, 2);
+  assert.match(sources[0].textContent, /7 <script>/);
+  assert.match(sources[1].textContent, /Context.*not loaded/);
+  sources[0].click();
+  assert.equal(dialog.open, false);
+  assert.equal(doc.activeElement.dataset.messageId, 'm-alice');
+  assert.equal(input.value + result.textContent + status.textContent, '');
+  assert.equal(get('chat-message-input').value, 'unsent');
+});
+
+test('Ask cancels pending requests on every scope exit and suppresses stale replies after reopening', async (t) => {
+  const requests = [];
+  const env = await askFixture(t, (id, q, { signal }) => {
+    const wait = deferred();
+    requests.push({ signal, ...wait });
+    return wait.promise;
+  });
+  const { chat, get, ask, result, dialog, trigger, input, status } = env;
+  for (const leave of [
+    () => get('chat-ask-close').click(),
+    () => dialog.dispatchEvent({ type: 'cancel' }),
+    () => env.dispatchWinEvent('pagehide'),
+    () => get('chat-back-btn').click(),
+    () => chat.openConversation('bob'),
+    () => chat.setActiveView('feed'),
+    () => chat.setEnabled(false),
+    () => chat.setSignedIn({ id: 'another-user' }),
+    () => chat.clear(),
+  ]) {
+    assert.equal(dialog.open, true);
+    ask();
+    const request = requests.at(-1);
+    await leave();
+    assert.equal(request.signal.aborted, true);
+    assert.equal(dialog.open, false);
+    chat.setEnabled(true);
+    chat.setSignedIn({ id: 'u-me' });
+    chat.setActiveView('chat');
+    await flush();
+    await chat.openConversation('alice');
+    trigger.click();
+    request.resolve(citedAnswer);
+    await flush();
+    assert.equal(result.textContent + input.value + status.textContent, '');
+  }
+});
+
+test('Ask handles provider, privacy, malformed and empty answers without leaking details, and recovers in Vietnamese', async (t) => {
+  const outcomes = [
+    new SocialApiError(403, { error: { code: 'AI_CONSENT_REQUIRED' } }, 'internal'),
+    new SocialApiError(429, {}, 'internal'),
+    { mode: 'NOT_FOUND', notFoundReason: 'NO_EVIDENCE', answer: 'internal', citations: citedAnswer.citations },
+    { mode: 'LLM', answer: 'internal', citations: [] },
+    { ...citedAnswer, mode: 'EXTRACTIVE' },
+  ];
+  const { chat, get, trigger, status, result, ask, submit } = await askFixture(t, async () => {
+    const data = outcomes.shift();
+    if (data instanceof Error) throw data;
+    return data;
+  });
+  chat.setLanguage('vi');
+  trigger.click();
+  assert.equal(get('chat-ask-label').textContent, 'Hỏi AI');
+  ask();
+  for (const pattern of [/quyền riêng tư/, /quá nhanh/, /Chưa tìm thấy/, /Chưa nhận/]) {
+    await flush();
+    assert.match(status.textContent, pattern);
+    assert.doesNotMatch(status.textContent + result.textContent, /internal/);
+    assert.equal(result.textContent, '');
+    submit();
+  }
+  await flush();
+  assert.match(status.textContent, /Trích từ/);
+  assert.match(result.textContent, /At 7/);
+});
+
+test('Ask clears recalled sources and cancels a request when encryption is enabled', async (t) => {
+  let signal;
+  let encrypted = false;
+  const wait = deferred();
+  const env = await askFixture(t, async (id, q, options) => {
+    if (!signal) {
+      signal = options.signal;
+      return citedAnswer;
+    }
+    signal = options.signal;
+    return wait.promise;
+  }, { listConversations: async () => [{ id: 'alice', type: 'DIRECT', aiOptOut: true, e2eeEnabled: encrypted }] });
+  const { get, ask, result, status, chat, trigger, dialog } = env;
+  assert.match(get('chat-ask-privacy').textContent, /Your messages are excluded/);
+  ask();
+  await flush();
+  assert.match(result.textContent, /At 7/);
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_DELETED', conversationId: 'alice', payload: { messageId: 'm-alice' },
+  });
+  assert.equal(result.textContent, '');
+  assert.match(status.textContent, /changed/);
+  ask();
+  get('chat-ask-stop').click();
+  assert.equal(signal.aborted, true);
+  ask();
+  encrypted = true;
+  await chat.refreshInbox();
+  assert.equal(signal.aborted, true);
+  assert.equal(trigger.hidden, true);
+  trigger.click();
+  assert.equal(dialog.open, false);
+  wait.resolve(citedAnswer);
+  await flush();
+  assert.equal(result.textContent, '');
+});
