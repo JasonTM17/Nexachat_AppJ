@@ -166,4 +166,38 @@ class LlmOutputValidatorTest {
         String unknownActionField = omittedOptional.replace("\"citations\":[1]", "\"citations\":[1],\"extra\":true");
         assertBadOutput(() -> validator.validate(unknownActionField, prompt, "deepseek-chat"));
     }
+
+    @Test
+    void capsValidOverLimitArraysWhileRejectingMalformedOrAbusiveArrays() {
+        UUID msgId = UUID.randomUUID();
+        Prompt prompt = prompt(msgId, UUID.randomUUID(), SummaryLanguage.EN);
+        String overCapValid = """
+                {"overview":"The team agreed on delivery milestones and topics.",
+                 "keyPoints":[
+                   {"text":"First fact with citations.","citations":[1]},
+                   {"text":"Second fact with citations.","citations":[1]},
+                   {"text":"Third fact with citations.","citations":[1]},
+                   {"text":"Fourth fact beyond cap.","citations":[1]}
+                 ],
+                 "decisions":[],
+                 "actionItems":[],
+                 "questions":[],
+                 "topics":["One","Two","Three","Four","Five","Six"]}
+                """;
+
+        ProviderResult result = validator.validate(overCapValid, prompt, "deepseek-chat");
+        assertThat(result.content().keyPoints())
+                .extracting(com.nexachat.summary.SummaryItem::text)
+                .containsExactly("First fact with citations.", "Second fact with citations.", "Third fact with citations.");
+        assertThat(result.content().topics())
+                .containsExactly("One", "Two", "Three", "Four", "Five");
+
+        String malformedBeyondCap = overCapValid.replace("\"Six\"", "123");
+        assertBadOutput(() -> validator.validate(malformedBeyondCap, prompt, "deepseek-chat"));
+
+        String tooManyTopics = "\"topics\":[" + java.util.Collections.nCopies(21, "\"Topic\"").stream()
+                .collect(java.util.stream.Collectors.joining(",")) + "]";
+        String abusiveArray = validEnglishJson().replace("\"topics\":[]", tooManyTopics);
+        assertBadOutput(() -> validator.validate(abusiveArray, prompt, "deepseek-chat"));
+    }
 }
