@@ -39,4 +39,11 @@ describe('admin-web responsive & scaling CSS invariants', () => {
     expect(css).toMatch(/\.check-row\s*\{[^}]*align-items:\s*flex-start/);
     expect(css).toContain('.responsive-cards td.col-time { white-space: normal; overflow-wrap: anywhere; }');
   });
+
+  it('keeps mobile nav links at intrinsic width inside the scrolling strip', () => {
+    const mediaBlocks = css.match(/@media \(max-width: 720px\) \{[\s\S]*?\n\}/g) ?? [];
+    const navBlock = mediaBlocks.find((block) => block.includes('.navlink'));
+    expect(navBlock).toBeDefined();
+    expect(navBlock).toMatch(/\.navlink\s*\{[^}]*width:\s*auto/);
+  });
 });

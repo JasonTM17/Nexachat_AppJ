@@ -764,10 +764,19 @@ const LangContext = createContext<{
   t: (key: StringKey, vars?: Record<string, string | number>) => string;
 }>({ lang: 'en', setLang: () => {}, t: (key) => key });
 
+// Explicit choice (admin.lang) wins; otherwise follow the browser's primary
+// language. Auto-detected values are not persisted — only setLang writes
+// localStorage.
+function initialLang(stored: string | null): Lang {
+  if (stored === 'vi' || stored === 'en') return stored;
+  const primary =
+    (navigator.languages && navigator.languages[0]) || navigator.language || '';
+  return primary.toLowerCase().startsWith('vi') ? 'vi' : 'en';
+}
+
 export function I18nProvider({ children }: { children: ReactNode }) {
   const [lang, setLangState] = useState<Lang>(() => {
-    const stored = localStorage.getItem('admin.lang');
-    const initial: Lang = stored === 'vi' ? 'vi' : 'en';
+    const initial = initialLang(localStorage.getItem('admin.lang'));
     setTimeLang(initial);
     return initial;
   });

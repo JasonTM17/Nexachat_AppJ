@@ -24,6 +24,24 @@ public final class MessageBubbleBinderTranslationTest {
     }
 
     @Test
+    public void sameLanguageResultUsesSingleCaptionAndHidesDuplicateText() {
+        assertTrue(MessageBubbleBinder.isSameLanguageTranslation("vi", "vi"));
+        assertTrue(MessageBubbleBinder.isSameLanguageTranslation("VI", "vi"));
+        assertEquals(R.string.translation_same_language,
+                MessageBubbleBinder.readyCaptionRes("vi", "vi"));
+    }
+
+    @Test
+    public void differentLanguageResultKeepsTranslatedCaptionAndVisibleText() {
+        assertFalse(MessageBubbleBinder.isSameLanguageTranslation("vi", "en"));
+        assertFalse(MessageBubbleBinder.isSameLanguageTranslation(null, "en"));
+        assertEquals(R.string.translation_caption,
+                MessageBubbleBinder.readyCaptionRes("vi", "en"));
+        assertEquals(R.string.translation_caption,
+                MessageBubbleBinder.readyCaptionRes(null, "en"));
+    }
+
+    @Test
     public void permanentRefusalCodesMapToDistinctUserMessages() {
         assertEquals(R.string.translation_error_opted_out,
                 MessageBubbleBinder.permanentTranslationErrorRes("AI_OPTED_OUT"));

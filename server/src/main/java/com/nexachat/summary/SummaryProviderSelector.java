@@ -64,15 +64,49 @@ public class SummaryProviderSelector {
      * the primary cloud model is escalated to only when a window is complex or an explicit refresh is requested.
      */
     public PreparedSummaryProvider prepare(boolean consented, SummaryWindow window, boolean refresh) {
+        return prepare(consented, window, refresh, SummaryLanguage.AUTO);
+    }
+
+    /**
+     * Same routing as {@link #prepare(boolean, SummaryWindow, boolean)}, but a
+     * concrete requested language that differs from the window's detected
+     * language escalates like a complex window: the local extractive engine
+     * returns verbatim extracts and cannot translate.
+     */
+    public PreparedSummaryProvider prepare(boolean consented, SummaryWindow window, boolean refresh,
+            SummaryLanguage requestedLanguage) {
         PreparedSummaryProvider base = prepare(consented);
         if (base.provider().id().equals("LLM")) {
-            boolean isComplex = complexityAssessor.isComplex(window, refresh);
+            boolean isComplex = complexityAssessor.isComplex(window, refresh)
+                    || requiresTranslation(window, requestedLanguage);
             if (!localLlmEnabled && !isComplex) {
                 return prepareLocal();
             }
             return new PreparedSummaryProvider(base.provider(), base.cacheProvider(), base.fallbackReason(), refresh);
         }
         return base;
+    }
+
+    private static boolean requiresTranslation(SummaryWindow window, SummaryLanguage requestedLanguage) {
+        if (requestedLanguage == null || requestedLanguage == SummaryLanguage.AUTO) {
+            return false;
+        }
+        return !requestedLanguage.name().equals(detectedLanguage(window).name());
+    }
+
+    private static com.nexachat.summary.engine.SummaryLanguage detectedLanguage(SummaryWindow window) {
+        List<com.nexachat.summary.engine.SummaryMessage> messages = window == null
+                ? List.of()
+                : window.messages().stream()
+                        .map(message -> new com.nexachat.summary.engine.SummaryMessage(
+                                message.id() == null ? null : message.id().toString(),
+                                message.seq(),
+                                message.senderId() == null ? null : message.senderId().toString(),
+                                message.senderName(),
+                                message.text()))
+                        .toList();
+        return com.nexachat.summary.engine.LanguageDetector.detect(
+                new com.nexachat.summary.engine.SummaryWindow(messages));
     }
 
     public PreparedSummaryProvider prepare(boolean consented) {

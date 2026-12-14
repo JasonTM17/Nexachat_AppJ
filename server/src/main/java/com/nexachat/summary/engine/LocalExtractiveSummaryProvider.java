@@ -69,9 +69,10 @@ public final class LocalExtractiveSummaryProvider implements com.nexachat.summar
 
     public LocalSummary summarize(SummaryWindow window, SummaryLanguage requestedLanguage) {
         List<SummaryMessage> orderedMessages = orderedUsableMessages(window);
-        SummaryLanguage language = requestedLanguage == null || requestedLanguage == SummaryLanguage.AUTO
-                ? LanguageDetector.detect(new SummaryWindow(orderedMessages))
-                : requestedLanguage;
+        // Extracts are verbatim message text: the engine cannot translate, so
+        // scoring and the reported language always follow the window's own
+        // detected language rather than the requested one.
+        SummaryLanguage language = LanguageDetector.detect(new SummaryWindow(orderedMessages));
         List<SummaryMessage> candidates = orderedMessages.stream()
                 .filter(message -> !NoiseFilter.isNoise(message.text()))
                 .toList();

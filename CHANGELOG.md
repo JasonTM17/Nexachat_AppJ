@@ -6,6 +6,14 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.69] - 2026-12-14
+
+- On Android, translating a message that is already in your chosen language now says so instead of repeating the same text.
+- Summaries requested in a language different from the chat are written by AI in that language when AI is enabled; local summaries report the language of the quoted lines.
+- The Admin Console navigation shows every page on phones, and the console opens in Vietnamese when the browser uses Vietnamese.
+
+See [the release notes](docs/release-notes/v1.2.69.md).
+
 ## [1.2.68] - 2026-12-14
 
 - Fixed a group chat issue where Ask AI could reuse another member’s answer and address the wrong person as “you”.

@@ -207,10 +207,12 @@ public class SummaryService {
         Set<UUID> optedOut = Set.copyOf(aiOptOuts.optedOutUserIds(conversationId));
         PreparedSummaryProvider prepared = localOnly
                 ? providerSelector.prepareLocal()
-                : providerSelector.prepare(readContext.aiSummaryConsent(), window, request.refresh());
+                : providerSelector.prepare(readContext.aiSummaryConsent(), window, request.refresh(),
+                        request.language());
         if (request.refresh()) {
             // An explicit refresh always regenerates: it neither replays nor waits on a flight.
-            GeneratePreparation gen = preparedForGenerate(userId, readContext, prepared, window, true);
+            GeneratePreparation gen = preparedForGenerate(userId, readContext, prepared, window, true,
+                    request.language());
             SummaryGeneration generated = generate(userId, readContext, gen.prepared(), request.language(), optedOut);
             return generateAndStore(userId, conversationId, window, request, readContext, gen, generated, optedOut);
         }
@@ -241,7 +243,7 @@ public class SummaryService {
                     SummaryExecution winner = replayIfCached(userId, conversationId, window, request, readContext, prepared, optedOut);
                     if (winner == null) {
                         GeneratePreparation gen = preparedForGenerate(
-                                userId, readContext, prepared, window, false);
+                                userId, readContext, prepared, window, false, request.language());
                         SummaryGeneration generated = generate(userId, readContext, gen.prepared(), request.language(), optedOut);
                         winner = generateAndStore(userId, conversationId, window, request, readContext, gen,
                                 generated, optedOut);
@@ -273,7 +275,8 @@ public class SummaryService {
         }
         // No usable winner after the bounded rounds or once the shared wait
         // deadline ran out: answer on our own.
-        GeneratePreparation gen = preparedForGenerate(userId, readContext, prepared, window, false);
+        GeneratePreparation gen = preparedForGenerate(userId, readContext, prepared, window, false,
+                request.language());
         SummaryGeneration generated = generate(userId, readContext, gen.prepared(), request.language(), optedOut);
         return generateAndStore(userId, conversationId, window, request, readContext, gen, generated, optedOut);
     }
@@ -303,7 +306,8 @@ public class SummaryService {
      * entirely: they never transmit anyway.
      */
     private GeneratePreparation preparedForGenerate(UUID userId, SummaryReadContext readContext,
-            PreparedSummaryProvider prepared, SummaryWindow window, boolean refresh) {
+            PreparedSummaryProvider prepared, SummaryWindow window, boolean refresh,
+            SummaryLanguage language) {
         SummaryConsentRepository.ConsentSnapshot atRead = new SummaryConsentRepository.ConsentSnapshot(
                 readContext.aiSummaryConsent(), readContext.consentEpoch());
         if (consentRepository == null || !"LLM".equals(prepared.cacheProvider())
@@ -315,7 +319,7 @@ public class SummaryService {
             return new GeneratePreparation(prepared, atRead);
         }
         return new GeneratePreparation(
-                providerSelector.prepare(current.consented(), window, refresh), current);
+                providerSelector.prepare(current.consented(), window, refresh, language), current);
     }
 
     /**

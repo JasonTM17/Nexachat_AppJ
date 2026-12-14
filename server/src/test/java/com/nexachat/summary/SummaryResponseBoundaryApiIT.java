@@ -133,7 +133,7 @@ class SummaryResponseBoundaryApiIT {
             @Override public String id() { return "LLM"; }
         };
         doReturn(new PreparedSummaryProvider(synthetic, "LLM", null)).when(providerSelector)
-                .prepare(anyBoolean(), any(), anyBoolean());
+                .prepare(anyBoolean(), any(), anyBoolean(), any());
     }
 
     @AfterEach
@@ -190,7 +190,7 @@ class SummaryResponseBoundaryApiIT {
     @EnumSource(Lane.class)
     void unchangedJsonShapeAndLocalReplayRemainCompatible(Lane lane) throws Exception {
         if (lane == Lane.LOCAL) {
-            doCallRealMethod().when(providerSelector).prepare(anyBoolean(), any(), anyBoolean());
+            doCallRealMethod().when(providerSelector).prepare(anyBoolean(), any(), anyBoolean(), any());
         }
         SummaryExecution execution = summaryService.summarizeForResponse(conversationId, caller.getId(), request());
         var expectedJson = objectMapper.readTree(objectMapper.writeValueAsString(execution.response()));

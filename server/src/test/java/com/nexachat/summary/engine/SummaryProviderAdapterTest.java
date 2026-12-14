@@ -52,6 +52,31 @@ class SummaryProviderAdapterTest {
         assertTrue(result.content().actionItems().stream().anyMatch(item -> item.messageIds().contains(secondId)));
     }
 
+    @Test
+    void requestedLanguageNeverOverridesTheDetectedLanguageOfVerbatimExtracts() {
+        LocalExtractiveSummaryProvider provider = new LocalExtractiveSummaryProvider();
+        UUID senderA = UUID.randomUUID();
+        com.nexachat.summary.SummaryWindow window = new com.nexachat.summary.SummaryWindow(
+                UUID.randomUUID(),
+                1,
+                3,
+                List.of(
+                        new com.nexachat.summary.SummaryMessage(UUID.randomUUID(), 1, senderA, "Người A",
+                                "Mọi người thống nhất dùng bảng màu xanh.", null, null),
+                        new com.nexachat.summary.SummaryMessage(UUID.randomUUID(), 2, senderA, "Người A",
+                                "Nhớ gửi ảnh trước thứ 6.", null, null),
+                        new com.nexachat.summary.SummaryMessage(UUID.randomUUID(), 3, senderA, "Người A",
+                                "Ai sẽ kiểm tra phần tương phản?", null, null)));
+
+        com.nexachat.summary.ProviderResult result = provider.summarize(
+                window, com.nexachat.summary.SummaryLanguage.EN);
+
+        assertEquals(com.nexachat.summary.SummaryLanguage.VI, result.language());
+        assertTrue(result.content().overview().contains("Mọi người thống nhất")
+                || result.content().keyPoints().stream()
+                        .anyMatch(item -> item.text().contains("Mọi người thống nhất")));
+    }
+
     @ParameterizedTest
     @CsvSource(delimiter = '|', value = {
             "EN | The launch room for Thursday is %s. | Please print badges for volunteers.",

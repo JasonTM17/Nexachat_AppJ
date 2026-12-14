@@ -898,6 +898,7 @@
     <string name="action_show_original_desc">Hide the translation</string>
     <string name="translation_loading">Translating…</string>
     <string name="translation_caption">Translated from %1$s</string>
+    <string name="translation_same_language">Already written in %1$s</string>
     <string name="translation_failed">Translation failed</string>
     <string name="translation_failed_retry_cd">Translation failed. Activate to retry.</string>
     <string name="translation_error_generic">Could not translate. Try again.</string>

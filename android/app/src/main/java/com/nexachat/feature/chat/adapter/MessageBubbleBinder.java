@@ -266,17 +266,21 @@ public final class MessageBubbleBinder {
                         context.getString(R.string.translation_loading));
             }
             case READY -> {
-                caption.setText(context.getString(
-                        R.string.translation_caption,
-                        languageName(context, state.getSourceLang())));
+                boolean sameLanguage =
+                        isSameLanguageTranslation(state.getSourceLang(), state.getTargetLang());
+                String captionText = context.getString(
+                        readyCaptionRes(state.getSourceLang(), state.getTargetLang()),
+                        languageName(context,
+                                sameLanguage ? state.getTargetLang() : state.getSourceLang()));
+                caption.setText(captionText);
                 progress.setVisibility(View.GONE);
-                text.setVisibility(View.VISIBLE);
-                text.setText(state.getText());
+                text.setVisibility(sameLanguage ? View.GONE : View.VISIBLE);
+                if (!sameLanguage) {
+                    text.setText(state.getText());
+                }
                 errorRow.setVisibility(View.GONE);
                 if (announcedTranslationIds.add(message.getId())) {
-                    block.announceForAccessibility(context.getString(
-                            R.string.translation_caption,
-                            languageName(context, state.getSourceLang())));
+                    block.announceForAccessibility(captionText);
                 }
             }
             case ERROR -> {
@@ -309,6 +313,22 @@ public final class MessageBubbleBinder {
                 errorRow.setFocusable(canRetry);
             }
         }
+    }
+
+    /**
+     * Same-language results carry the source text back verbatim, so the block
+     * shows only the "already written in" caption without the duplicated text.
+     */
+    static boolean isSameLanguageTranslation(@Nullable String sourceLang,
+            @NonNull String targetLang) {
+        return sourceLang != null && sourceLang.equalsIgnoreCase(targetLang);
+    }
+
+    @StringRes
+    static int readyCaptionRes(@Nullable String sourceLang, @NonNull String targetLang) {
+        return isSameLanguageTranslation(sourceLang, targetLang)
+                ? R.string.translation_same_language
+                : R.string.translation_caption;
     }
 
     static boolean isRetryableTranslationError(@Nullable String code) {

@@ -890,6 +890,7 @@
     <string name="action_show_original_desc">Ẩn bản dịch</string>
     <string name="translation_loading">Đang dịch…</string>
     <string name="translation_caption">Đã dịch từ %1$s</string>
+    <string name="translation_same_language">Tin nhắn đã viết bằng %1$s</string>
     <string name="translation_failed">Dịch thất bại</string>
     <string name="translation_failed_retry_cd">Dịch thất bại. Chạm để thử lại.</string>
     <string name="translation_error_consent">Để dịch, hãy bật “%1$s” trong hồ sơ của bạn.</string>

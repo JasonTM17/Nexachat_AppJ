@@ -250,7 +250,7 @@ class SummaryCacheWinnerOptOutTest {
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
         PreparedSummaryProvider prepared = new PreparedSummaryProvider(new StubProvider(), "LLM", null);
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         return prepared;
     }
 
@@ -303,7 +303,7 @@ class SummaryCacheWinnerOptOutTest {
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
         when(aiOptOuts.optedOutUserIds(conversationId)).thenReturn(Set.of(optedOutSender));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(eq(conversationId), eq(window.fromSeq()), eq(window.toSeq()),
                 eq(scopedHash(request, Set.of(optedOutSender))), eq("LLM"), eq(SummaryLanguage.EN)))
                 .thenReturn(Optional.empty());
