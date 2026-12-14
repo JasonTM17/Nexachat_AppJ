@@ -29,6 +29,7 @@ public final class LlmOutputValidator {
 
     private static final int MAX_OUTPUT_CHARS = 64_000;
     private static final int MAX_TEXT_CHARS = 1_000;
+    private static final int MAX_RAW_ARRAY_ITEMS = 20;
     private static final Pattern MARKDOWN_LINK = Pattern.compile("\\[([^\\]]+)]\\([^)]*\\)");
     public static final Pattern URL = Pattern.compile(
             "\\b(?i:(?:https?|ftp)://[^\\s<>]+|www\\.[^\\s<>]+)"
@@ -82,13 +83,13 @@ public final class LlmOutputValidator {
     }
 
     private static List<SummaryItem> readItems(JsonNode node, int maxItems, Prompt prompt) {
-        requireArray(node, maxItems);
+        requireArray(node, MAX_RAW_ARRAY_ITEMS);
         List<SummaryItem> items = new ArrayList<>();
         for (JsonNode item : node) {
             requireObjectFields(item, Set.of("text", "citations"));
             String text = cleanText(requiredText(item, "text"), 280);
             List<UUID> citations = citations(item.get("citations"), prompt);
-            if (!text.isBlank() && !citations.isEmpty()) {
+            if (!text.isBlank() && !citations.isEmpty() && items.size() < maxItems) {
                 items.add(new SummaryItem(text, citations));
             }
         }
@@ -96,7 +97,7 @@ public final class LlmOutputValidator {
     }
 
     private static List<SummaryActionItem> readActionItems(JsonNode node, int maxItems, Prompt prompt) {
-        requireArray(node, maxItems);
+        requireArray(node, MAX_RAW_ARRAY_ITEMS);
         List<SummaryActionItem> items = new ArrayList<>();
         Set<String> requiredFields = Set.of("text", "citations");
         Set<String> allowedFields = Set.of("text", "owner", "dueHint", "citations");
@@ -116,7 +117,7 @@ public final class LlmOutputValidator {
             }
             JsonNode dueHintNode = item.get("dueHint");
             String dueHint = dueHintNode == null ? null : nullableText(dueHintNode, 80);
-            if (!text.isBlank() && !citations.isEmpty()) {
+            if (!text.isBlank() && !citations.isEmpty() && items.size() < maxItems) {
                 items.add(new SummaryActionItem(text, owner, dueHint, citations));
             }
         }
@@ -124,14 +125,14 @@ public final class LlmOutputValidator {
     }
 
     private static List<String> readTopics(JsonNode node, int maxItems) {
-        requireArray(node, maxItems);
+        requireArray(node, MAX_RAW_ARRAY_ITEMS);
         List<String> topics = new ArrayList<>();
         for (JsonNode item : node) {
             if (!item.isTextual()) {
                 throw badOutput();
             }
             String topic = cleanText(item.textValue(), 80);
-            if (!topic.isBlank()) {
+            if (!topic.isBlank() && topics.size() < maxItems) {
                 topics.add(topic);
             }
         }
