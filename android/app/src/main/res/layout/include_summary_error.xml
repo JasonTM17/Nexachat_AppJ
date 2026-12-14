@@ -49,6 +49,8 @@
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_md"
         android:minHeight="@dimen/min_touch_target"
+        android:singleLine="false"
+        android:maxLines="3"
         android:text="@string/summary_action_retry"
         android:visibility="gone"
         app:icon="@drawable/ic_refresh" />

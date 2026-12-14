@@ -121,6 +121,16 @@ public class SummaryUiRulesTest {
     }
 
     @Test
+    public void footerYieldsSpaceToTheScopePromptButKeepsUsableActions() {
+        assertFalse(SummaryUiRules.footerButtonState(
+                false, SummaryError.TOO_FEW, false, SummaryUiState.Status.ERROR, null).hasActions());
+        assertTrue(SummaryUiRules.footerButtonState(
+                false, SummaryError.NETWORK, false, SummaryUiState.Status.ERROR, null).hasActions());
+        assertTrue(SummaryUiRules.footerButtonState(
+                false, null, true, SummaryUiState.Status.READY, minimalSummary("Ready")).hasActions());
+    }
+
+    @Test
     public void footerButtonState_disablesAllActionsWhileLoading() {
         SummaryUiRules.FooterButtonState state = SummaryUiRules.footerButtonState(
                 true, null, false, SummaryUiState.Status.READY, minimalSummary("Overview"));

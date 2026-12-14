@@ -149,12 +149,20 @@ public final class LoginFragment extends Fragment {
 
     private void submit() {
         String identifier = AuthFieldValidators.normalizeLoginIdentifier(binding.phoneInput.getText().toString());
-        boolean valid = AuthFieldValidators.isLoginIdentifier(identifier);
-        invalidIdentifierDisplayed = !valid;
-        binding.phoneLayout.setError(valid ? null : getString(R.string.error_login_identifier_invalid));
-        if (!valid) return;
+        invalidIdentifierDisplayed = !identifier.isEmpty() && !AuthFieldValidators.isLoginIdentifier(identifier);
+        if (invalidIdentifierDisplayed) {
+            binding.phoneLayout.setError(getString(R.string.error_login_identifier_invalid));
+            binding.phoneInput.requestFocus();
+            return;
+        }
+        // Let the shared form validation report both required fields on an empty submission.
         viewModel.onPhoneChange(identifier);
         viewModel.login();
+        if (identifier.isEmpty()) {
+            binding.phoneInput.requestFocus();
+        } else if (binding.passwordInput.length() < AuthViewModel.MIN_PASSWORD_LENGTH) {
+            binding.passwordInput.requestFocus();
+        }
     }
 
 

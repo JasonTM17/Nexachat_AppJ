@@ -56,6 +56,17 @@ public final class InboxBrandBarLayoutTest {
         assertEquals("false", list.getAttributeNS(ANDROID, "clipToPadding"));
     }
 
+    @Test
+    public void largeTextGroupShortcutSitsBesideSearchOutsideConversationRows() throws Exception {
+        Element action = requireId("fragment_inbox.xml", "createGroupInline");
+        Element row = (Element) action.getParentNode();
+        assertEquals("horizontal", row.getAttributeNS(ANDROID, "orientation"));
+        assertEquals("@+id/appBar", ((Element) row.getParentNode()).getAttributeNS(ANDROID, "id"));
+        assertEquals("@dimen/min_touch_target", action.getAttributeNS(ANDROID, "layout_width"));
+        assertEquals("@string/inbox_new_group", action.getAttributeNS(ANDROID, "contentDescription"));
+        assertEquals("@id/filterAllChip", action.getAttributeNS(ANDROID, "nextFocusForward"));
+    }
+
     private static Element requireId(String file, String id) throws Exception {
         Document document = parse("layout/" + file);
         NodeList nodes = document.getElementsByTagName("*");

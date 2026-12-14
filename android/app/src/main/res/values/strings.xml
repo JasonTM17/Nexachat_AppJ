@@ -12,7 +12,7 @@
     <string name="signup_change_email">Change email</string>
     <string name="cd_signup_code">Sign-up verification code</string>
     <string name="error_login_identifier_required">Enter your email or phone number</string>
-    <string name="error_login_identifier_invalid">Enter a valid email or international phone number</string>
+    <string name="error_login_identifier_invalid">Check your email address or phone number</string>
     <string name="auth_phone_placeholder" translatable="false">+84 901 234 567</string>
     <string name="auth_password_label">Password</string>
     <string name="auth_display_name_label">Display name</string>

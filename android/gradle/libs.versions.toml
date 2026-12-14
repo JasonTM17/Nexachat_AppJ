@@ -23,7 +23,7 @@ camerax = "1.7.0"
 viewpager2 = "1.1.0"
 desugar-jdk-libs = "2.1.5"
 stream-webrtc = "1.3.10"
-libphonenumber = "8.13.45"
+libphonenumber = "9.0.45"
 rxjava = "3.1.9"
 # osmdroid 6.1.20 is the current release on Maven Central (verified 2026-06 via
 # maven-metadata.xml latest/release), well past the 7-day pin window.
