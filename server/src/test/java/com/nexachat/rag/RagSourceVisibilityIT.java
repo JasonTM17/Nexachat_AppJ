@@ -174,8 +174,8 @@ class RagSourceVisibilityIT extends FeatureItSupport {
                 RagHashes.sha256("ask-grounding-v5:" + EMBEDDING_MODEL), conversationId)).isEqualTo(1);
 
         assertAll(
-                () -> assertThat(cache.findExact(conversationId, EMBEDDING_MODEL, "question-fixture")).isEmpty(),
-                () -> assertThat(cache.findCandidates(conversationId, EMBEDDING_MODEL)).isEmpty());
+                () -> assertThat(cache.findExact(conversationId, EMBEDDING_MODEL, "question-fixture", recipient.getId())).isEmpty(),
+                () -> assertThat(cache.findCandidates(conversationId, EMBEDDING_MODEL, recipient.getId())).isEmpty());
     }
 
     @Test

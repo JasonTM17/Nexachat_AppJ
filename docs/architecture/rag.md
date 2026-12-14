@@ -144,7 +144,15 @@ recent context is their subject. Narrow composite lookups do not bypass it merel
 as imperatives. These thresholds are operator-tunable and
 require labeled evaluation before being treated as production calibration.
 
-Answer cache keys include the grounding policy and embedding identity. After a
+When the question and conversation languages differ, provider context keeps
+retrieval hits and uses roughly half the remaining character budget for recent
+messages. Older messages with distinct content terms take priority over
+repeated templates. Deferred messages can fill unused space in recency order.
+The original text, source IDs, eligibility and context limits still apply.
+
+Exact and semantic answer caches partition by requester as well as conversation,
+grounding policy and embedding identity. This prevents a personalized “you”
+from being replayed to another member. After a
 policy change, old rows expire through normal retention and are skipped by both
 exact and semantic replay. Stored message vectors retain their embedding identity.
 
@@ -177,7 +185,7 @@ rename can leave the message revision unchanged.
   prepared request without recording a provider failure.
 - Without consent, retrieval and extractive answers still work using the
   offline lexical provider; no external call is made.
-- The requester’s consent is checked before reading the shared ask-answer cache
+- The requester’s consent is checked before reading that member’s ask-answer cache
   or joining an in-flight ask. Without consent, the request skips cache reads
   and computes locally so a member cannot receive an answer produced by an
   external-model request made under another member’s consent.

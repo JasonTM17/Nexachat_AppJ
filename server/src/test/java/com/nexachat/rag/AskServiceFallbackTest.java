@@ -130,7 +130,7 @@ class AskServiceFallbackTest {
                 "The budget is 1,200 dollars.",
                 List.of(new RagCitation(fact.id(), 1, "The budget is 1,200 dollars.")),
                 "EXTRACTIVE", List.of(fact.id()), "hash", SummaryLanguage.EN, 1);
-        when(questionCache.findExact(any(), any(), any())).thenReturn(Optional.of(cached));
+        when(questionCache.findExact(any(), any(), any(), any())).thenReturn(Optional.of(cached));
         setConsent(true);
 
         AskResponse response = service.ask(conversationId, userId,

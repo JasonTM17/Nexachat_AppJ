@@ -354,7 +354,7 @@ class AskApiIT {
     @ParameterizedTest
     @ValueSource(strings = {"ask-grounding-v2:", "ask-grounding-v3:", "ask-grounding-v5:", "ask-grounding-v6:",
             "ask-grounding-v7:", "ask-grounding-v8:", "ask-grounding-v9:", "ask-grounding-v10:", "ask-grounding-v11:",
-            "ask-grounding-v12:", "ask-grounding-v13:", "ask-grounding-v14:", "ask-grounding-v15:", "ask-grounding-v16:"})
+            "ask-grounding-v12:", "ask-grounding-v13:", "ask-grounding-v14:", "ask-grounding-v15:", "ask-grounding-v16:", "ask-grounding-v17:"})
     void olderPolicyCacheCannotReplayOneSideOfAConflictingCount(String policy) throws Exception {
         grantAiConsent(caller);
         String firstClaim = "The Juniper hall can seat 48 people.";
@@ -371,12 +371,12 @@ class AskApiIT {
                 citedHash, SummaryLanguage.EN, context.revision(), context.expiresAt());
         assertThat(questionCache.saveIfConsentSnapshotMatches(caller.getId(), consentRepository.snapshot(caller.getId()),
                 conversationId, embedding.id(), key, embedding.embed(question), cached)).isTrue();
-        assertThat(questionCache.findExact(conversationId, embedding.id(), key)).isPresent();
+        assertThat(questionCache.findExact(conversationId, embedding.id(), key, caller.getId())).isPresent();
         String previousPolicy = RagHashes.sha256(policy + embedding.id());
         assertThat(jdbcTemplate.update("UPDATE rag_ask_cache SET model = ? WHERE conversation_id = ? AND question_hash = ?",
                 previousPolicy, conversationId, key)).isEqualTo(1);
-        assertThat(questionCache.findExact(conversationId, embedding.id(), key)).isEmpty();
-        assertThat(questionCache.findCandidates(conversationId, embedding.id())).isEmpty();
+        assertThat(questionCache.findExact(conversationId, embedding.id(), key, caller.getId())).isEmpty();
+        assertThat(questionCache.findCandidates(conversationId, embedding.id(), caller.getId())).isEmpty();
 
         String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.EN));
         for (int attempt = 0; attempt < 2; attempt++) {
@@ -460,7 +460,7 @@ class AskApiIT {
                 citedHash, SummaryLanguage.EN, context.revision(), context.expiresAt());
         assertThat(questionCache.saveIfConsentSnapshotMatches(caller.getId(), consentRepository.snapshot(caller.getId()),
                 conversationId, embedding.id(), legacyKey, embedding.embed(question), cached)).isTrue();
-        assertThat(questionCache.findExact(conversationId, embedding.id(), legacyKey)).contains(cached);
+        assertThat(questionCache.findExact(conversationId, embedding.id(), legacyKey, caller.getId())).contains(cached);
 
         String request = objectMapper.writeValueAsString(new AskRequest(question, SummaryLanguage.EN));
         for (String mode : List.of("EXTRACTIVE", "CACHE")) {
@@ -680,7 +680,7 @@ class AskApiIT {
                 List.of(new RagCitation(fact.id(), fact.seq(), "The server migration is scheduled.")),
                 "LLM", List.of(fact.id()), "valid-for-this-fixture", com.nexachat.summary.SummaryLanguage.EN);
         doReturn(Optional.of(cached)).when(questionCache)
-                .findExact(eq(conversationId), any(String.class), any(String.class));
+                .findExact(eq(conversationId), any(String.class), any(String.class), any());
         doReturn(true).when(questionCache).citationsValid(any(), any());
 
         MvcResult result = postAsk(caller,
@@ -692,7 +692,7 @@ class AskApiIT {
         assertThat(body.path("mode").asText()).isEqualTo("EXTRACTIVE");
         assertThat(body.path("answer").asText()).contains("March 14");
         assertThat(body.path("answer").asText()).doesNotContain(providerAnswer);
-        verify(questionCache, never()).findExact(eq(conversationId), any(String.class), any(String.class));
+        verify(questionCache, never()).findExact(eq(conversationId), any(String.class), any(String.class), any());
     }
 
     @Test

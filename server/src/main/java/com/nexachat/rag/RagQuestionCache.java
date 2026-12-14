@@ -32,7 +32,7 @@ public class RagQuestionCache {
 
     private static final int SEMANTIC_SCAN_LIMIT = 200;
     private static final String CONVERSATION_LOCK_PREFIX = "rag-question-cache:";
-    private static final String ANSWER_POLICY = "ask-grounding-v17:";
+    private static final String ANSWER_POLICY = "ask-grounding-v18:";
 
     private final JdbcTemplate jdbcTemplate;
     private final ObjectMapper objectMapper;
@@ -53,7 +53,7 @@ public class RagQuestionCache {
         this.properties = properties;
     }
 
-    public Optional<CachedAsk> findExact(UUID conversationId, String model, String questionHash) {
+    public Optional<CachedAsk> findExact(UUID conversationId, String model, String questionHash, UUID userId) {
         List<CachedAsk> entries = jdbcTemplate.query(
                 """
                 SELECT a.payload_json::text AS payload_json, a.cited_message_ids, a.cited_content_hash,
@@ -65,7 +65,7 @@ public class RagQuestionCache {
                 """,
                 statement -> {
                     statement.setObject(1, conversationId);
-                    statement.setString(2, storageModel(model));
+                    statement.setString(2, storageModel(model, userId));
                     statement.setString(3, questionHash);
                     statement.setObject(4, now());
                 },
@@ -73,7 +73,7 @@ public class RagQuestionCache {
         return entries.stream().findFirst();
     }
 
-    public List<CachedQuestion> findCandidates(UUID conversationId, String model) {
+    public List<CachedQuestion> findCandidates(UUID conversationId, String model, UUID userId) {
         return jdbcTemplate.query(
                 """
                 SELECT a.payload_json::text AS payload_json, a.cited_message_ids, a.cited_content_hash,
@@ -88,7 +88,7 @@ public class RagQuestionCache {
                 """,
                 statement -> {
                     statement.setObject(1, conversationId);
-                    statement.setString(2, storageModel(model));
+                    statement.setString(2, storageModel(model, userId));
                     statement.setObject(3, now());
                     statement.setInt(4, SEMANTIC_SCAN_LIMIT);
                 },
@@ -237,7 +237,7 @@ public class RagQuestionCache {
                 """,
                 statement -> {
                     statement.setObject(1, conversationId);
-                    statement.setString(2, storageModel(model));
+                    statement.setString(2, storageModel(model, userId));
                     statement.setString(3, questionHash);
                     statement.setBytes(4, VectorCodec.encode(questionVector));
                     statement.setString(5, ask.language().name());
@@ -320,9 +320,11 @@ public class RagQuestionCache {
                 payload.extraction());
     }
 
-    private static String storageModel(String embeddingModel) {
-        // Version answer replay independently of the embedding store and fit the existing 64-character key.
-        return RagHashes.sha256(ANSWER_POLICY + embeddingModel);
+    private static String storageModel(String embeddingModel, UUID userId) {
+        // Both exact and semantic replay use this partition. Answers can contain
+        // viewer-relative labels ("you") even when the cited messages are shared.
+        // Keep embedding identities unchanged and fit the existing 64-character key.
+        return RagHashes.sha256(ANSWER_POLICY + userId + ":" + embeddingModel);
     }
 
     public record CachedAsk(

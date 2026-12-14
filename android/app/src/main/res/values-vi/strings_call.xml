@@ -1,5 +1,6 @@
 <?xml version="1.0" encoding="utf-8"?>
 <resources>
+    <string name="call_state_calling_video">Đang gọi video…</string>
     <string name="call_state_calling">Đang gọi…</string>
     <string name="call_state_incoming">Cuộc gọi đến</string>
     <string name="call_state_connecting">Đang kết nối…</string>

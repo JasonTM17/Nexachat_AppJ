@@ -84,28 +84,44 @@
                 android:padding="@dimen/space_md">
 
                 <FrameLayout
-                    android:layout_width="108dp"
-                    android:layout_height="108dp">
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content">
 
-                    <com.nexachat.core.ui.components.AvatarView
-                        android:id="@+id/profileAvatar"
-                        android:layout_width="96dp"
-                        android:layout_height="96dp"
-                        android:layout_gravity="top|start"
-                        android:importantForAccessibility="no" />
+                    <FrameLayout
+                        android:layout_gravity="center"
+                        android:layout_width="108dp"
+                        android:layout_height="108dp">
 
-                    <ImageButton
-                        android:id="@+id/cameraBadge"
+                        <com.nexachat.core.ui.components.AvatarView
+                            android:id="@+id/profileAvatar"
+                            android:layout_width="96dp"
+                            android:layout_height="96dp"
+                            android:layout_gravity="top|start"
+                            android:importantForAccessibility="no" />
+
+                        <ImageButton
+                            android:id="@+id/cameraBadge"
+                            android:layout_width="@dimen/min_touch_target"
+                            android:layout_height="@dimen/min_touch_target"
+                            android:layout_gravity="bottom|end"
+                            android:background="@drawable/bg_camera_badge"
+                            android:contentDescription="@string/profile_change_avatar"
+                            android:focusable="true"
+                            android:foreground="?attr/selectableItemBackground"
+                            android:padding="15dp"
+                            android:src="@drawable/ic_camera_alt"
+                            app:tint="@color/brand_on_fill" />
+                    </FrameLayout>
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/myQrButton"
+                        style="@style/Widget.NexaChat.Button.Icon"
                         android:layout_width="@dimen/min_touch_target"
                         android:layout_height="@dimen/min_touch_target"
-                        android:layout_gravity="bottom|end"
-                        android:background="@drawable/bg_camera_badge"
-                        android:contentDescription="@string/profile_change_avatar"
-                        android:focusable="true"
-                        android:foreground="?attr/selectableItemBackground"
-                        android:padding="15dp"
-                        android:src="@drawable/ic_camera_alt"
-                        app:tint="@color/brand_on_fill" />
+                        android:layout_gravity="end|top"
+                        android:contentDescription="@string/qr_my_code_title"
+                        android:visibility="gone"
+                        app:icon="@drawable/ic_qr_code" />
                 </FrameLayout>
 
                 <TextView
@@ -135,31 +151,46 @@
                     android:textColor="?attr/colorOnSurfaceVariant"
                     android:visibility="gone" />
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/editBio"
-                    style="@style/Widget.NexaChat.Button.Tonal"
-                    android:layout_width="wrap_content"
+                <androidx.constraintlayout.widget.ConstraintLayout
+                    android:layout_width="match_parent"
                     android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_xs"
-                    android:minHeight="@dimen/min_touch_target"
-                    android:text="@string/cd_edit_bio"
-                    android:visibility="gone"
-                    app:icon="@drawable/ic_edit"
-                    app:iconPadding="@dimen/space_sm"
-                    app:iconSize="18dp" />
+                    android:layout_marginTop="@dimen/space_inset">
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/myQrButton"
-                    style="@style/Widget.NexaChat.Button.Outlined"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_xs"
-                    android:minHeight="@dimen/min_touch_target"
-                    android:text="@string/qr_my_code_title"
-                    android:visibility="gone"
-                    app:icon="@drawable/ic_qr_code"
-                    app:iconPadding="@dimen/space_sm"
-                    app:iconSize="18dp" />
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/editName"
+                        style="@style/Widget.NexaChat.Button.Tonal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="@dimen/min_touch_target"
+                        android:text="@string/cd_edit_name"
+                        app:icon="@drawable/ic_edit"
+                        app:iconPadding="@dimen/space_sm"
+                        app:iconSize="18dp" />
+
+                    <com.google.android.material.button.MaterialButton
+                        android:id="@+id/editBio"
+                        style="@style/Widget.NexaChat.Button.Tonal"
+                        android:layout_width="wrap_content"
+                        android:layout_height="wrap_content"
+                        android:minHeight="@dimen/min_touch_target"
+                        android:text="@string/cd_edit_bio"
+                        android:visibility="gone"
+                        app:icon="@drawable/ic_edit"
+                        app:iconPadding="@dimen/space_sm"
+                        app:iconSize="18dp" />
+
+                    <androidx.constraintlayout.helper.widget.Flow
+                        android:layout_width="0dp"
+                        android:layout_height="wrap_content"
+                        app:constraint_referenced_ids="editName,editBio"
+                        app:flow_horizontalGap="@dimen/space_sm"
+                        app:flow_horizontalStyle="packed"
+                        app:flow_verticalGap="@dimen/space_sm"
+                        app:flow_wrapMode="chain"
+                        app:layout_constraintStart_toStartOf="parent"
+                        app:layout_constraintEnd_toEndOf="parent"
+                        app:layout_constraintTop_toTopOf="parent" />
+                </androidx.constraintlayout.widget.ConstraintLayout>
 
                 <com.google.android.material.textfield.TextInputLayout
                     android:id="@+id/bioLayout"
@@ -242,18 +273,7 @@
                         android:text="@string/action_save" />
                 </LinearLayout>
 
-                <com.google.android.material.button.MaterialButton
-                    android:id="@+id/editName"
-                    style="@style/Widget.NexaChat.Button.Tonal"
-                    android:layout_width="wrap_content"
-                    android:layout_height="wrap_content"
-                    android:layout_marginTop="@dimen/space_sm"
-                    android:minHeight="@dimen/min_touch_target"
-                    android:text="@string/cd_edit_name"
-                    app:icon="@drawable/ic_edit"
-                    app:iconPadding="@dimen/space_sm"
-                    app:iconSize="18dp" />
-            </LinearLayout>
+           </LinearLayout>
         </com.google.android.material.card.MaterialCardView>
 
         <!-- Appearance: language and theme selection -->

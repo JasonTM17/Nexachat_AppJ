@@ -470,7 +470,8 @@ public final class CallNotifications {
         if (session == null) return context.getString(R.string.call_notification_ongoing);
         boolean video = session.getMediaType() == CallMediaType.VIDEO;
         switch (session.getState()) {
-            case OUTGOING_RINGING: return context.getString(R.string.call_state_calling);
+            case OUTGOING_RINGING: return context.getString(video
+                    ? R.string.call_state_calling_video : R.string.call_state_calling);
             case CONNECTING: return context.getString(R.string.call_state_connecting);
             case ACTIVE: return context.getString(video
                     ? R.string.call_state_connected_video

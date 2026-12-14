@@ -473,19 +473,19 @@ public class AskService {
         var context = scope.context();
         var consentSnapshot = scope.consent();
         stats.recordProviderFirstRequest();
-        // Cached answers are shared per conversation; only a fresh LLM answer may be
+        // Only a fresh LLM answer belonging to this viewer may be
         // replayed here so a stale extractive entry never masks the provider route.
-        boolean sharedCacheVisible = history.isEmpty()
+        boolean canReplay = history.isEmpty()
                 && !retrievalService.hasContentBeforeAdmission(conversationId, admittedFrom);
         String retrievalQuestion = p5Properties.isCoverageGate() && !history.isEmpty()
                 ? RagQueryRewriter.rewrite(question, history.turns(), language)
                 : question;
         RagEmbeddingService.EmbeddingOutcome questionEmbedding =
                 embeddingService.embedQuestion(userId, retrievalQuestion, true, deadline);
-        RagEmbeddingService.EmbeddingOutcome cacheEmbedding = sharedCacheVisible ? questionEmbedding : null;
-        if (sharedCacheVisible) {
+        RagEmbeddingService.EmbeddingOutcome cacheEmbedding = canReplay ? questionEmbedding : null;
+        if (canReplay) {
             Optional<RagQuestionCache.CachedAsk> exact = questionCache.findExact(
-                    conversationId, questionEmbedding.model(), questionHash);
+                    conversationId, questionEmbedding.model(), questionHash, userId);
             if (exact.isPresent()
                     && AskMode.LLM.name().equals(exact.get().mode())
                     && exact.get().expectedContentVersion() == context.revision()
@@ -574,23 +574,23 @@ public class AskService {
         var context = scope.context();
         var consentSnapshot = scope.consent();
         boolean consented = consentSnapshot.consented();
-        // Cached answers are shared per conversation and may cite or paraphrase content from
+        // An earlier session of this viewer may have cited or paraphrased content from
         // before this member's admission, so a late or returning member always recomputes.
         // Profile renames are outside the message revision. Skip answer replay and storage for named lookups.
-        boolean sharedCacheVisible = history.isEmpty() && speaker == null
+        boolean canReplay = history.isEmpty() && speaker == null
                 && !retrievalService.hasContentBeforeAdmission(conversationId, admittedFrom);
         String retrievalQuestion = p5Properties.isCoverageGate() && speaker == null && !history.isEmpty()
                 ? RagQueryRewriter.rewrite(question, history.turns(), language)
                 : question;
         RagEmbeddingService.EmbeddingOutcome questionEmbedding = speaker == null
                 ? embeddingService.embedQuestion(userId, retrievalQuestion, consented, deadline) : null;
-        RagEmbeddingService.EmbeddingOutcome cacheEmbedding = sharedCacheVisible ? questionEmbedding : null;
+        RagEmbeddingService.EmbeddingOutcome cacheEmbedding = canReplay ? questionEmbedding : null;
         boolean closedRelation = RagRelationLookup.parse(question, language) != null;
         boolean requiresAnswerEvidence = closedRelation || speaker != null || !isBroadAggregationQuestion(question);
 
-        if (consented && sharedCacheVisible) {
+        if (consented && canReplay) {
             Optional<RagQuestionCache.CachedAsk> exact = questionCache.findExact(
-                    conversationId, questionEmbedding.model(), questionHash);
+                    conversationId, questionEmbedding.model(), questionHash, userId);
             if (exact.isPresent()
                     && exact.get().expectedContentVersion() == context.revision()
                     && exact.get().language() == language
@@ -602,7 +602,7 @@ public class AskService {
             double semanticThreshold = properties.getRetrieval().getSemanticCacheThreshold();
             if (!requiresAnswerEvidence) {
                 for (RagQuestionCache.CachedQuestion candidate : questionCache.findCandidates(
-                        conversationId, questionEmbedding.model())) {
+                        conversationId, questionEmbedding.model(), userId)) {
                     if (AskMode.LLM.name().equals(candidate.ask().mode())
                             && VectorCodec.cosine(questionEmbedding.vector(), candidate.vector()) >= semanticThreshold
                             && candidate.ask().expectedContentVersion() == context.revision()

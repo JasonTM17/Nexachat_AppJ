@@ -665,7 +665,8 @@ public final class MessageBubbleBinder {
             boolean tombstone
     ) {
         float radius = bubble.getResources().getDimension(R.dimen.corner_xl);
-        float tailRadius = bubble.getResources().getDimension(R.dimen.corner_xs);
+        float tailRadius = bubble.getResources().getDimension(position == MessageGroupPosition.SINGLE
+                ? R.dimen.corner_md : R.dimen.corner_xs);
         boolean tailOnRight = mine != (bubble.getLayoutDirection() == View.LAYOUT_DIRECTION_RTL);
         boolean[] merged = ChatBubbleRules.bubbleMergedCorners(position, tailOnRight);
         float[] radii = new float[8];
