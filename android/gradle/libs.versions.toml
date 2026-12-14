@@ -15,7 +15,7 @@ room = "2.6.1"
 # >7 days before pinning); its .so files use p_align 0x4000 (16KB). Pinned, never "latest".
 sqlcipher = "4.20.0"
 retrofit = "2.11.0"
-okhttp = "4.12.0"
+okhttp = "5.5.1"
 moshi = "1.15.1"
 datastore = "1.1.1"
 media3 = "1.5.1"
