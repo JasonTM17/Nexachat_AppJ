@@ -1,4 +1,4 @@
-import { beforeEach, describe, expect, it } from 'vitest';
+import { beforeEach, describe, expect, it, vi, afterEach } from 'vitest';
 import { renderHook, act } from '@testing-library/react';
 import { I18nProvider, STRINGS, useI18n } from '../../src/i18n';
 import { timeLocale } from '../../src/lib/locale';
@@ -10,8 +10,28 @@ const wrapper = ({ children }: { children: ReactNode }) => (
 
 describe('i18n', () => {
   beforeEach(() => localStorage.clear());
+  afterEach(() => vi.restoreAllMocks());
+
+  const stubNavigatorLang = (tags: string[]) => {
+    vi.spyOn(navigator, 'languages', 'get').mockReturnValue(tags);
+    vi.spyOn(navigator, 'language', 'get').mockReturnValue(tags[0] ?? 'en-US');
+  };
 
   it('defaults to English strings', () => {
+    const { result } = renderHook(() => useI18n(), { wrapper });
+    expect(result.current.t('nav.users')).toBe('Users');
+  });
+
+  it('follows the browser language when nothing is stored', () => {
+    stubNavigatorLang(['vi-VN']);
+    const { result } = renderHook(() => useI18n(), { wrapper });
+    expect(result.current.t('nav.users')).toBe('Tài khoản');
+    expect(localStorage.getItem('admin.lang')).toBeNull();
+  });
+
+  it('prefers the stored language over the browser language', () => {
+    stubNavigatorLang(['vi-VN']);
+    localStorage.setItem('admin.lang', 'en');
     const { result } = renderHook(() => useI18n(), { wrapper });
     expect(result.current.t('nav.users')).toBe('Users');
   });

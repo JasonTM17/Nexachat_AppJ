@@ -141,7 +141,7 @@ class SummaryServiceTest {
         SummaryCacheEntry entry = cacheEntry(generated, "LLM");
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(true), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(true), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).thenReturn(prepared);
         when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(generated);
         when(cacheRepository.replace(eq(userId), eq(conversationId), eq(window), eq(hash("LLM")),
                 eq("LLM"), eq(SummaryLanguage.EN), eq(generated))).thenReturn(entry);
@@ -162,7 +162,7 @@ class SummaryServiceTest {
         PreparedSummaryProvider prepared = new PreparedSummaryProvider(new StubProvider("LLM"), "LLM", null);
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(eq(true), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(eq(true), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN))
                 .thenReturn(Optional.of(cacheEntry(generation("LLM", "Cached external", null), "LLM")));
@@ -182,7 +182,7 @@ class SummaryServiceTest {
         PreparedSummaryProvider prepared = new PreparedSummaryProvider(new StubProvider("LLM"), "LLM", null);
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(eq(true), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(eq(true), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN))
                 .thenReturn(Optional.of(cacheEntry(generation("LLM", "Cached external", null), "LLM")));
@@ -210,7 +210,7 @@ class SummaryServiceTest {
         CountDownLatch waiterProbed = new CountDownLatch(1);
         when(windowService.load(eq(conversationId), any(), eq(request)))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(eq(true), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(eq(true), any(), anyBoolean(), any())).thenReturn(prepared);
         when(consentRepository.lockForResponse(waiterId)).thenAnswer(invocation -> waiterConsent.get());
         when(cacheRepository.findValid(eq(conversationId), anyLong(), anyLong(), eq(hash("LLM")),
                 eq("LLM"), eq(SummaryLanguage.EN))).thenAnswer(invocation -> {
@@ -278,7 +278,7 @@ class SummaryServiceTest {
                 new SummaryConsentRecheck(consentRepository, transactionManager));
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, false, 0L, null));
-        when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(false), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(false), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LOCAL"), "LOCAL", SummaryLanguage.EN))
                 .thenReturn(Optional.of(entry));
@@ -312,7 +312,7 @@ class SummaryServiceTest {
                 new SummaryConsentRepository.ConsentSnapshot(true, 0L));
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(eq(true), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(eq(true), any(), anyBoolean(), any())).thenReturn(prepared);
         when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(generated);
         when(consentRepository.lockForResponse(userId)).thenAnswer(invocation -> consent.get());
         if (refresh) {
@@ -342,7 +342,7 @@ class SummaryServiceTest {
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
         when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(true), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(prepared);
+                org.mockito.ArgumentMatchers.anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
         when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(generated);
@@ -370,7 +370,7 @@ class SummaryServiceTest {
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
         when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(true), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(prepared);
+                org.mockito.ArgumentMatchers.anyBoolean(), any())).thenReturn(prepared);
         when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(generated);
         when(consentRepository.lockForResponse(userId))
                 .thenReturn(new SummaryConsentRepository.ConsentSnapshot(false, 1L));
@@ -394,7 +394,7 @@ class SummaryServiceTest {
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
         when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(true), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(prepared);
+                org.mockito.ArgumentMatchers.anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
         when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(generated);
@@ -422,7 +422,7 @@ class SummaryServiceTest {
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
         when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(true), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(prepared);
+                org.mockito.ArgumentMatchers.anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
         when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(generated);
@@ -451,14 +451,14 @@ class SummaryServiceTest {
         SummaryCacheEntry entry = cacheEntry(generated, "LOCAL");
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(eq(true), any(), anyBoolean())).thenReturn(external);
+        when(providerSelector.prepare(eq(true), any(), anyBoolean(), any())).thenReturn(external);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
         // The revoke landed before the provider call: the unlocked re-read sees
         // it and re-prepares on the local tier instead of transmitting.
         when(consentRepository.snapshot(userId))
                 .thenReturn(new SummaryConsentRepository.ConsentSnapshot(false, 1L));
-        when(providerSelector.prepare(eq(false), any(), anyBoolean())).thenReturn(local);
+        when(providerSelector.prepare(eq(false), any(), anyBoolean(), any())).thenReturn(local);
         when(providerSelector.generate(local, window, SummaryLanguage.EN)).thenReturn(generated);
         when(cacheRepository.saveIfAbsent(eq(userId), eq(conversationId), eq(window), eq(hash("LOCAL")),
                 eq("LOCAL"), eq(SummaryLanguage.EN), eq(generated)))
@@ -481,7 +481,7 @@ class SummaryServiceTest {
         SummaryCacheEntry entry = cacheEntry(generated, "LLM");
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(eq(true), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(eq(true), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
         // A revoke-and-regrant landed before the provider call: the window read
@@ -516,7 +516,7 @@ class SummaryServiceTest {
         SummaryCacheEntry entry = cacheEntry(generated, "LOCAL");
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, false, 0L, null));
-        when(providerSelector.prepare(eq(false), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(eq(false), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LOCAL"), "LOCAL", SummaryLanguage.EN)).thenReturn(Optional.empty());
         when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(generated);
@@ -544,7 +544,7 @@ class SummaryServiceTest {
         SummaryCacheEntry entry = cacheEntry(generated, "LOCAL");
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(eq(true), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(eq(true), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
         when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(generated);
@@ -572,7 +572,7 @@ class SummaryServiceTest {
         SummaryCacheEntry entry = cacheEntry(generated, "LOCAL");
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(true), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(true), org.mockito.ArgumentMatchers.any(), org.mockito.ArgumentMatchers.anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN))
                 .thenReturn(Optional.empty());
@@ -658,7 +658,7 @@ class SummaryServiceTest {
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, false, 0L, null));
         when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(false), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(prepared);
+                org.mockito.ArgumentMatchers.anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LOCAL"), "LOCAL", SummaryLanguage.EN))
                 .thenReturn(Optional.of(cacheEntry(poisoned, "LOCAL")))
@@ -687,7 +687,7 @@ class SummaryServiceTest {
         String hash = SummaryService.contentHash(window, request, period, 4L);
         when(windowService.load(conversationId, userId, request)).thenReturn(context);
         when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(true), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(prepared);
+                org.mockito.ArgumentMatchers.anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(), hash, "LLM",
                 SummaryLanguage.EN)).thenReturn(Optional.empty());
         when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(generated);
@@ -713,7 +713,7 @@ class SummaryServiceTest {
         String hash = SummaryService.contentHash(window, request, null, -1L);
         when(windowService.load(conversationId, userId, request)).thenReturn(new SummaryReadContext(window, false, 0L, null));
         when(providerSelector.prepare(org.mockito.ArgumentMatchers.eq(false), org.mockito.ArgumentMatchers.any(),
-                org.mockito.ArgumentMatchers.anyBoolean())).thenReturn(prepared);
+                org.mockito.ArgumentMatchers.anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(), hash, "LOCAL",
                 SummaryLanguage.EN)).thenReturn(Optional.empty());
         when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(generated);
@@ -739,7 +739,7 @@ class SummaryServiceTest {
         CountDownLatch releaseProvider = new CountDownLatch(1);
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(eq(conversationId), eq(window.fromSeq()), eq(window.toSeq()),
                 eq(hash("LLM")), eq("LLM"), eq(SummaryLanguage.EN))).thenAnswer(invocation -> stored.get());
         when(providerSelector.generate(any(PreparedSummaryProvider.class), any(SummaryWindow.class),
@@ -797,7 +797,7 @@ class SummaryServiceTest {
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
         when(windowService.load(conversationId, userId, secondRequest))
                 .thenReturn(new SummaryReadContext(otherWindow, true, 0L, null));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(any(UUID.class), anyLong(), anyLong(), anyString(), anyString(),
                 any(SummaryLanguage.class))).thenReturn(Optional.empty());
         when(providerSelector.generate(any(PreparedSummaryProvider.class), any(SummaryWindow.class),
@@ -864,7 +864,7 @@ class SummaryServiceTest {
         AtomicInteger maxGenerating = new AtomicInteger();
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(eq(conversationId), eq(window.fromSeq()), eq(window.toSeq()),
                 eq(hash("LLM")), eq("LLM"), eq(SummaryLanguage.EN))).thenAnswer(invocation -> {
                     // Every waiter probes once before joining the flight; when the last
@@ -959,7 +959,7 @@ class SummaryServiceTest {
         AtomicInteger generateCalls = new AtomicInteger();
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(eq(conversationId), eq(window.fromSeq()), eq(window.toSeq()),
                 eq(hash("LLM")), eq("LLM"), eq(SummaryLanguage.EN))).thenReturn(Optional.empty());
         when(providerSelector.generate(any(PreparedSummaryProvider.class), any(SummaryWindow.class),
@@ -1042,7 +1042,7 @@ class SummaryServiceTest {
         AtomicInteger waiterProbes = new AtomicInteger();
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(eq(conversationId), eq(window.fromSeq()), eq(window.toSeq()),
                 eq(hash("LLM")), eq("LLM"), eq(SummaryLanguage.EN))).thenAnswer(invocation -> {
                     if (providerStarted.getCount() == 0 && stored.get().isEmpty()
@@ -1113,7 +1113,7 @@ class SummaryServiceTest {
         CountDownLatch waiterProbed = new CountDownLatch(1);
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(eq(conversationId), eq(window.fromSeq()), eq(window.toSeq()),
                 eq(hash("LLM")), eq("LLM"), eq(SummaryLanguage.EN))).thenAnswer(invocation -> {
                     // The first probe after the provider started is the waiter
@@ -1194,7 +1194,7 @@ class SummaryServiceTest {
         SummaryCacheEntry entry = cacheEntry(fallback, "LOCAL", now);
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
@@ -1230,7 +1230,7 @@ class SummaryServiceTest {
         SummaryCacheEntry winnerEntry = cacheEntry(winner, "LOCAL");
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
         when(providerSelector.generate(prepared, window, SummaryLanguage.EN)).thenReturn(ownFallback);
@@ -1260,7 +1260,7 @@ class SummaryServiceTest {
         SummaryGeneration fresh = generation("LLM", "Fresh external output", null);
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
@@ -1304,7 +1304,7 @@ class SummaryServiceTest {
                 SummaryLanguage.EN, "LOCAL", null, SummaryFallbackReason.LLM_TIMEOUT, null);
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
@@ -1336,7 +1336,7 @@ class SummaryServiceTest {
         SummaryGeneration fresh = generation("LLM", "Fresh external output", null);
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
         // The row is young enough to replay; only its recorded reason keeps it out.
@@ -1367,7 +1367,7 @@ class SummaryServiceTest {
         SummaryGeneration fresh = generation("LLM", "Fresh external output", null);
         when(windowService.load(conversationId, userId, request))
                 .thenReturn(new SummaryReadContext(window, true, 0L, null));
-        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean())).thenReturn(prepared);
+        when(providerSelector.prepare(anyBoolean(), any(), anyBoolean(), any())).thenReturn(prepared);
         when(cacheRepository.findValid(conversationId, window.fromSeq(), window.toSeq(),
                 hash("LLM"), "LLM", SummaryLanguage.EN)).thenReturn(Optional.empty());
         // The row is young enough to replay; only its missing reason keeps it out.
