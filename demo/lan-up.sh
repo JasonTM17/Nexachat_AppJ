@@ -120,7 +120,9 @@ fi
 
 if [ "${APP_IMAGE_BUILT}" -eq 1 ]; then
   echo "==> Starting db + app (image nexachat-app:1.0.0 found)"
-  docker compose up -d db app
+  # Compose defaults the app port to loopback; the LAN demo needs phones on the
+  # network to reach it. Set APP_BIND_ADDR to override the interface explicitly.
+  APP_BIND_ADDR="${APP_BIND_ADDR:-0.0.0.0}" docker compose up -d db app
 else
   echo "==> Starting db only — app image not built yet."
   echo "    Build once with:  docker compose build app   (then re-run this script)"

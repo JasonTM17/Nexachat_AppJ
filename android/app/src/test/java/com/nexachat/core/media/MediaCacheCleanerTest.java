@@ -92,15 +92,18 @@ public final class MediaCacheCleanerTest {
         File attachmentsDir = MediaCacheConfig.attachmentDirectory(cacheDir);
         File transientDir = MediaCacheConfig.transientAttachmentDirectory(cacheDir);
         File uploadsDir = new File(cacheDir, "media-uploads");
+        File osmTilesDir = new File(cacheDir, MediaCacheConfig.OSM_TILE_DIRECTORY_NAME);
         assertTrue(glideDir.mkdirs());
         assertTrue(okhttpDir.mkdirs());
         assertTrue(attachmentsDir.mkdirs());
         assertTrue(transientDir.mkdirs());
         assertTrue(uploadsDir.mkdirs());
+        assertTrue(osmTilesDir.mkdirs());
         File queuedUpload = new File(uploadsDir, "queued.bin");
         assertTrue(queuedUpload.createNewFile());
         assertTrue(new File(attachmentsDir, "att-1-pic.png").createNewFile());
         assertTrue(new File(transientDir, "voice_1.m4a").createNewFile());
+        assertTrue(new File(osmTilesDir, "tile.png").createNewFile());
 
         String hash = "LEHV6nWB2yk8pyo0adR*.7kCMdnj";
         AttachmentBlurHashRegistry.remember("att-cache-1", hash);
@@ -118,6 +121,7 @@ public final class MediaCacheCleanerTest {
         assertFalse(attachmentsDir.exists());
         assertFalse(transientDir.exists());
         assertFalse(glideDir.exists());
+        assertFalse("location tile cache must be wiped at session boundaries", osmTilesDir.exists());
         assertNullOrEmpty(AttachmentBlurHashRegistry.get("att-cache-1"));
     }
 

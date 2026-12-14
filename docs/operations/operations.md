@@ -779,7 +779,9 @@ docker compose start db app
 ```
 
 Use `http://10.0.2.2:8080` from the Android emulator. A physical phone needs
-the LAN URL printed by `demo/lan-up.sh`; the script refuses
+the LAN URL printed by `demo/lan-up.sh`; the script binds the app to
+`0.0.0.0:8080` for that LAN exposure (override with `APP_BIND_ADDR`; a plain
+`docker compose up` keeps the loopback default) and refuses
 to start if a non-NexaChat process is listening on host port `8080` or `5433`.
 
 ## Production smoke test

@@ -39,6 +39,8 @@ public final class MediaCacheConfig {
     public static final String ATTACHMENTS_DIR_NAME = "attachments";
     /** Transient decrypted working copies handed to viewers; wiped on app start. */
     public static final String ATTACHMENTS_TRANSIENT_DIR_NAME = "attachments-open";
+    /** osmdroid tile cache; wiped at session boundaries since tiles reveal viewed areas. */
+    public static final String OSM_TILE_DIRECTORY_NAME = "osm-tiles";
 
     private MediaCacheConfig() { }
 

@@ -51,6 +51,7 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
     private static final String ARG_LON = "lon";
     private static final String ARG_LABEL = "label";
     private static final String ARG_LIVE_MODE = "live_mode";
+    private static final String ARG_E2EE = "e2ee";
     private static final int STREET_ZOOM = 16;
     private static final int STATIC_PIN_COLOR = 0xFFD93025;
     private static final int LIVE_PIN_COLOR = 0xFF1A73E8;
@@ -69,11 +70,20 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
     @Nullable private String staticLabel;
     @Nullable private SharedContent.Location externalTarget;
     private boolean centeredOnLive;
+    private boolean endToEndEncrypted;
 
     @NonNull
     public static LocationViewerDialog newInstance(
             @NonNull SharedContent.Location location,
             @Nullable String conversationId) {
+        return newInstance(location, conversationId, false);
+    }
+
+    @NonNull
+    public static LocationViewerDialog newInstance(
+            @NonNull SharedContent.Location location,
+            @Nullable String conversationId,
+            boolean endToEndEncrypted) {
         Bundle args = new Bundle();
         args.putString(ARG_CONVERSATION_ID, conversationId);
         args.putBoolean(ARG_HAS_STATIC, true);
@@ -81,6 +91,7 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
         args.putDouble(ARG_LON, location.getLongitude());
         args.putString(ARG_LABEL, location.getLabel());
         args.putBoolean(ARG_LIVE_MODE, false);
+        args.putBoolean(ARG_E2EE, endToEndEncrypted);
         LocationViewerDialog dialog = new LocationViewerDialog();
         dialog.setArguments(args);
         return dialog;
@@ -118,11 +129,19 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
         staticLat = args == null ? 0.0 : args.getDouble(ARG_LAT, 0.0);
         staticLon = args == null ? 0.0 : args.getDouble(ARG_LON, 0.0);
         staticLabel = args == null ? null : args.getString(ARG_LABEL);
-
-        binding.viewerMap.setTileSource(TileSourceFactory.MAPNIK);
-        binding.viewerMap.setMultiTouchControls(true);
-        binding.viewerMap.setClickable(true);
-        binding.viewerMap.getController().setZoom((double) STREET_ZOOM);
+        endToEndEncrypted = args != null && args.getBoolean(ARG_E2EE, false);
+        boolean mapEnabled = LocationPrivacyRules.shouldLoadNetworkTiles(endToEndEncrypted);
+        if (mapEnabled) {
+            binding.viewerMap.setTileSource(TileSourceFactory.MAPNIK);
+            binding.viewerMap.setMultiTouchControls(true);
+            binding.viewerMap.setClickable(true);
+            binding.viewerMap.getController().setZoom((double) STREET_ZOOM);
+        } else {
+            View mapContainer = binding.viewerMap.getParent() instanceof View parent
+                    ? parent
+                    : binding.viewerMap;
+            mapContainer.setVisibility(View.GONE);
+        }
 
         if (hasStatic) {
             SharedContent.Location location = new SharedContent.Location(
@@ -133,8 +152,10 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
                     : getString(R.string.shared_location_title);
             binding.viewerTitle.setText(title);
             binding.viewerDetails.setText(SharedContent.coordinates(location));
-            placeStaticMarker(location, title);
-            binding.viewerMap.getController().setCenter(new GeoPoint(staticLat, staticLon));
+            if (mapEnabled) {
+                placeStaticMarker(location, title);
+                binding.viewerMap.getController().setCenter(new GeoPoint(staticLat, staticLon));
+            }
         } else {
             binding.viewerTitle.setText(R.string.live_location_channel);
             binding.viewerDetails.setText(R.string.viewer_live_waiting);

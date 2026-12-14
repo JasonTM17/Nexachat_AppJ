@@ -111,6 +111,7 @@ public final class MessageBubbleBinder {
     @Nullable private String peerSeenAvatarUrl;
     private boolean groupChat;
     private boolean wallpaperActive;
+    private boolean e2eeEnabled;
     @Nullable
     private final Function<String, ChatMessage> resolveOriginal;
     @Nullable
@@ -150,6 +151,9 @@ public final class MessageBubbleBinder {
 
     /** Tracks whether the chat currently displays a custom or preset wallpaper behind borderless rows. */
     public void setWallpaperActive(boolean active) { wallpaperActive = active; }
+
+    /** Tracks the conversation E2EE state so pending outbox rows stay off third-party map tiles. */
+    public void setE2eeEnabled(boolean enabled) { e2eeEnabled = enabled; }
 
     /** Sets the failure reason shown on FAILED rows while sends are paused, or 0. */
     public void setPausedFailReason(@StringRes int reasonRes) {
@@ -1175,16 +1179,24 @@ public final class MessageBubbleBinder {
         card.setContentDescription(titleText + ", " + SharedContent.coordinates(location));
         ImageView thumb = card.findViewById(R.id.sharedLocationThumb);
         if (thumb != null) {
-            String messageKey = message.getId() != null
-                    ? message.getId()
-                    : (message.getClientMessageId() != null
-                            ? message.getClientMessageId()
-                            : String.valueOf(System.identityHashCode(message)));
-            com.nexachat.feature.chat.map.LocationThumbnailLoader.bind(
-                    thumb,
-                    location.getLatitude(),
-                    location.getLongitude(),
-                    messageKey + "|" + location.getLatitude() + "," + location.getLongitude());
+            if (!com.nexachat.feature.chat.map.LocationPrivacyRules
+                    .shouldLoadNetworkTiles(e2eeEnabled || message.isEncrypted())) {
+                // An E2EE coordinate must never reach OpenStreetMap from bubble rendering.
+                thumb.setTag(null);
+                thumb.setImageDrawable(null);
+                thumb.setVisibility(View.GONE);
+            } else {
+                String messageKey = message.getId() != null
+                        ? message.getId()
+                        : (message.getClientMessageId() != null
+                                ? message.getClientMessageId()
+                                : String.valueOf(System.identityHashCode(message)));
+                com.nexachat.feature.chat.map.LocationThumbnailLoader.bind(
+                        thumb,
+                        location.getLatitude(),
+                        location.getLongitude(),
+                        messageKey + "|" + location.getLatitude() + "," + location.getLongitude());
+            }
         }
         View open = card.findViewById(R.id.sharedLocationOpen);
         View.OnClickListener openListener = v -> {

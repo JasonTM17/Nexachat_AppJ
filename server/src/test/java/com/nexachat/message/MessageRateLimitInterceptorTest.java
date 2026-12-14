@@ -24,7 +24,7 @@ class MessageRateLimitInterceptorTest {
 
     private final RateLimitService rateLimitService = mock(RateLimitService.class);
     private final MessageRateLimitInterceptor interceptor =
-            new MessageRateLimitInterceptor(rateLimitService, 30, 10, 30, 60);
+            new MessageRateLimitInterceptor(rateLimitService, 30, 10, 30, 60, 60, 30, 120, 10);
     private final UUID userId = UUID.randomUUID();
 
     @AfterEach
@@ -62,7 +62,7 @@ class MessageRateLimitInterceptorTest {
     void restMessageSendAllowsThirtiethRejectsThirtyFirstAndSeparatesPrincipals() {
         RateLimitService realRateLimitService = new RateLimitService();
         MessageRateLimitInterceptor sendInterceptor =
-                new MessageRateLimitInterceptor(realRateLimitService, 30, 10, 30, 60);
+                new MessageRateLimitInterceptor(realRateLimitService, 30, 10, 30, 60, 60, 30, 120, 10);
         UUID firstUserId = UUID.randomUUID();
         UUID secondUserId = UUID.randomUUID();
         authenticate(firstUserId);
@@ -88,12 +88,44 @@ class MessageRateLimitInterceptorTest {
 
         assertThat(preHandle("GET", "/api/v1/conversations/room/messages")).isTrue();
         assertThat(preHandle("PATCH", "/api/v1/conversations/room/messages")).isTrue();
-        assertThat(preHandle("POST", "/api/v1/conversations/room/read")).isTrue();
-        assertThat(preHandle("POST", "/api/v1/messages/message/reactions")).isTrue();
         assertThat(preHandle("POST", "/api/v1/conversations/room/messages/message/reactions")).isTrue();
         assertThat(preHandle("GET", "/api/v1/notes")).isTrue();
         assertThat(preHandle("GET", "/api/v1/notes/close-friends")).isTrue();
         org.mockito.Mockito.verifyNoInteractions(rateLimitService);
+    }
+
+    @Test
+    void reactionsReadDeliveredAndPinsUseDedicatedUserBuckets() {
+        authenticate();
+        when(rateLimitService.tryConsume("message-reaction|user:" + userId, 60, Duration.ofMinutes(1)))
+                .thenReturn(new RateLimitService.Consumption(true, 0))
+                .thenReturn(new RateLimitService.Consumption(true, 0))
+                .thenReturn(new RateLimitService.Consumption(false, 5));
+        when(rateLimitService.tryConsume("message-ack|user:" + userId, 120, Duration.ofSeconds(10)))
+                .thenReturn(new RateLimitService.Consumption(true, 0))
+                .thenReturn(new RateLimitService.Consumption(true, 0));
+        when(rateLimitService.tryConsume("message-pin|user:" + userId, 30, Duration.ofMinutes(1)))
+                .thenReturn(new RateLimitService.Consumption(true, 0))
+                .thenReturn(new RateLimitService.Consumption(true, 0));
+
+        String messageId = UUID.randomUUID().toString();
+        assertThat(preHandle("POST", "/api/v1/messages/" + messageId + "/reactions")).isTrue();
+        assertThat(preHandle("PUT", "/api/v1/messages/" + messageId + "/reactions/x")).isTrue();
+        ApiException reactionLimited = catchThrowableOfType(ApiException.class,
+                () -> preHandle("DELETE", "/api/v1/messages/" + messageId + "/reactions/x"));
+        assertThat(reactionLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+
+        assertThat(preHandle("POST", "/api/v1/conversations/room/read")).isTrue();
+        assertThat(preHandle("POST", "/api/v1/conversations/room/delivered")).isTrue();
+        assertThat(preHandle("POST", "/api/v1/conversations/room/pins")).isTrue();
+        assertThat(preHandle("DELETE", "/api/v1/conversations/room/pins/" + messageId)).isTrue();
+
+        verify(rateLimitService, org.mockito.Mockito.times(3))
+                .tryConsume("message-reaction|user:" + userId, 60, Duration.ofMinutes(1));
+        verify(rateLimitService, org.mockito.Mockito.times(2))
+                .tryConsume("message-ack|user:" + userId, 120, Duration.ofSeconds(10));
+        verify(rateLimitService, org.mockito.Mockito.times(2))
+                .tryConsume("message-pin|user:" + userId, 30, Duration.ofMinutes(1));
     }
 
     @Test

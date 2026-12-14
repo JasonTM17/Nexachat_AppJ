@@ -504,7 +504,10 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
         ("/api/social/v1/chat/attachments/:path*", "https://api.nexachat.io.vn/api/v1/attachments/:path*"),
         ("/api/social/v1/chat/users/search", "https://api.nexachat.io.vn/api/v1/users/search"),
         ("/api/social/v1/chat/contacts", "https://api.nexachat.io.vn/api/v1/contacts"),
+        ("/api/social/v1/chat/maps/:path*", "https://api.nexachat.io.vn/api/v1/maps/:path*"),
         ("/api/social/v1/presence/active-conversation", "https://api.nexachat.io.vn/api/v1/presence/active-conversation"),
+        ("/api/social/v1/activity", "https://api.nexachat.io.vn/api/social/v1/activity"),
+        ("/api/social/v1/activity/:path*", "https://api.nexachat.io.vn/api/social/v1/activity/:path*"),
     }
     expected_files_rewrite = (
         "/api/v1/files/:path*",
@@ -521,7 +524,7 @@ def validate_social_and_files_proxy(headers_by_source, rewrites):
         failures.append("API proxy must not expose arbitrary /api/v1/:path* backend paths")
     if not failures:
         passes.append(
-            "Social API proxy is restricted to auth, reports, posts, comments, authors, images, videos and /api/v1/files"
+            "Social API proxy is restricted to auth, reports, posts, comments, authors, images, videos, notes, chat, maps, activity, presence and /api/v1/files"
         )
     return passes, failures
 

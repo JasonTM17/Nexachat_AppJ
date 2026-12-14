@@ -27,6 +27,7 @@ import java.net.URL;
 import java.util.concurrent.Executor;
 import java.util.concurrent.ExecutorService;
 import java.util.concurrent.Executors;
+import java.util.concurrent.atomic.AtomicLong;
 import java.util.function.Consumer;
 import java.util.function.Supplier;
 import org.osmdroid.config.Configuration;
@@ -54,6 +55,7 @@ public final class LocationThumbnailLoader {
 
     private static final BoundedLruCache<String, Bitmap> CACHE =
             new BoundedLruCache<>(MAX_CACHED_THUMBNAILS);
+    private static final AtomicLong GENERATION = new AtomicLong();
     private static final ExecutorService EXECUTOR = Executors.newFixedThreadPool(2, runnable -> {
         Thread thread = new Thread(runnable, "location-thumbnail");
         thread.setDaemon(true);
@@ -65,6 +67,9 @@ public final class LocationThumbnailLoader {
     }
 
     public static void clear() {
+        // Bumping the generation also invalidates loads already in flight, so a
+        // thumbnail fetched before a logout cannot repopulate the cache after it.
+        GENERATION.incrementAndGet();
         synchronized (CACHE) {
             CACHE.clear();
         }
@@ -101,6 +106,7 @@ public final class LocationThumbnailLoader {
             @NonNull Supplier<Bitmap> loader,
             @NonNull Executor worker,
             @NonNull Consumer<Runnable> postToMain) {
+        long generation = GENERATION.get();
         synchronized (CACHE) {
             Bitmap cached = CACHE.get(cacheKey);
             if (cached != null) {
@@ -112,18 +118,21 @@ public final class LocationThumbnailLoader {
         target.setImageDrawable(null);
         target.setVisibility(View.GONE);
         worker.execute(() -> {
-            if (!tagKey.equals(target.getTag())) {
+            if (generation != GENERATION.get() || !tagKey.equals(target.getTag())) {
                 return;
             }
             Bitmap rendered = loader.get();
-            if (rendered == null) {
+            if (rendered == null || generation != GENERATION.get()) {
                 return;
             }
             synchronized (CACHE) {
+                if (generation != GENERATION.get()) {
+                    return;
+                }
                 CACHE.put(cacheKey, rendered);
             }
             postToMain.accept(() -> {
-                if (tagKey.equals(target.getTag())) {
+                if (generation == GENERATION.get() && tagKey.equals(target.getTag())) {
                     target.setImageBitmap(rendered);
                     target.setVisibility(View.VISIBLE);
                 }

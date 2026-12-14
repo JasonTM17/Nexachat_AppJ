@@ -102,7 +102,8 @@ public final class NexaChatApp extends Application {
         var config = Configuration.getInstance();
         config.load(getApplicationContext(), getSharedPreferences("osmdroid", MODE_PRIVATE));
         config.setOsmdroidBasePath(getCacheDir());
-        config.setOsmdroidTileCache(new File(getCacheDir(), "osm-tiles"));
+        config.setOsmdroidTileCache(new File(getCacheDir(),
+                com.nexachat.core.media.MediaCacheConfig.OSM_TILE_DIRECTORY_NAME));
         config.setTileFileSystemCacheMaxBytes(48L * 1024 * 1024);
         config.setTileFileSystemCacheTrimBytes(40L * 1024 * 1024);
         config.setUserAgentValue(BuildConfig.APPLICATION_ID + "/" + BuildConfig.VERSION_NAME
