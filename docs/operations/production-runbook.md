@@ -23,7 +23,7 @@ Operational runbook for the NexaChat production deployment on free-tier infrastr
 1. **Trigger**: Push to production deployment branch or trigger manual deploy in Render Dashboard.
 2. **Build**: Render builds the container using `server/Dockerfile` (multi-stage Maven build with Eclipse Temurin 21 JRE noble runtime).
 3. **Startup & Migrations**:
-   - JVM flags configure cgroup memory allocation: the `render.yaml` `JAVA_OPTS` block (`render.yaml:46-56`) is the source of truth for production (`-XX:MaxRAMPercentage=60.0`, `-XX:+UseSerialGC`, `-Xss512k`, `-XX:TieredStopAtLevel=1`, `-XX:+ExitOnOutOfMemoryError`, and AppCDS archive `-XX:SharedArchiveFile=/app/application.jsa`), overriding the container image default at `server/Dockerfile:99`. Readiness is locally measured at 120–185 s with the archive and 167–328 s without, at 0.1 CPU / 512 MB (readiness on Render not yet measured).
+   - JVM flags configure cgroup memory allocation: the `render.yaml` `JAVA_OPTS` block (`render.yaml:46-56`) is the source of truth for production (`-XX:MaxRAMPercentage=50.0`, `-XX:+UseSerialGC`, `-Xss512k`, `-XX:MaxMetaspaceSize=192m`, `-XX:TieredStopAtLevel=1`, `-XX:+ExitOnOutOfMemoryError`, and AppCDS archive `-XX:SharedArchiveFile=/app/application.jsa`), overriding the container image default at `server/Dockerfile:99`. Readiness is locally measured at 120–185 s with the archive and 167–328 s without, at 0.1 CPU / 512 MB (readiness on Render not yet measured).
    - `ProductionDataSourceConfiguration` validates that required credentials (`spring.datasource.url`, `spring.datasource.username`, `spring.datasource.password`, and `STORAGE_ROOT` when provider is `local`) are present and non-empty (`server/src/main/java/com/nexachat/config/ProductionDataSourceConfiguration.java:18-30`).
    - `ProductionJwtSecretGuard` validates that `JWT_SECRET` is not the development default and has at least 8 distinct characters (`server/src/main/java/com/nexachat/config/ProductionJwtSecretGuard.java:48`).
    - Flyway executes forward migrations (`V1`–`V20`, `V22`, and `V24`–`V56`; `V21` and `V23` are reserved and have no files) with validation enabled (`validate-on-migrate: true`, `server/src/main/resources/application-prod.yml:47`).
@@ -199,7 +199,7 @@ If client abuse, leaked credentials, or an RTDB loop occurs:
   - Monthly Free Hours: 750 free instance hours per month per account.
   - Egress Bandwidth: 100 GB/month.
 - **What to Watch**:
-  - JVM Out-Of-Memory (OOM) kills: Look for container exit code 137 or `ExitOnOutOfMemoryError` in Render logs. `JAVA_OPTS` limits heap to 75% (~384 MB), leaving ~128 MB for native memory and thread stacks.
+  - JVM Out-Of-Memory (OOM): a JVM OOM exits with code 3 and logs `Terminating due to java.lang.OutOfMemoryError: <pool>`; a cgroup kill is exit code 137. Production reserves 50% (~256 MB) for heap and caps metaspace at 192 MB inside the 512 MB box. On 2026-12-15 the old 128 MB metaspace cap caused repeated `Metaspace` OOM restarts (~2 min each) at 03:35, 05:44, 07:32 and 07:58 UTC. Watch Render's memory metric; if OOM repeats or RSS approaches 512 MB, lower heap-dependent concurrency or move to a larger plan.
   - Free instance hours exhaustion: If multiple services share the account, services suspend upon reaching 750 hours.
   - Cold-start user complaints: 50–75s delay on first connection.
 - **Operator Actions & Mitigation**:
