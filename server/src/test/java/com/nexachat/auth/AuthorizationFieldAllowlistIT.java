@@ -64,9 +64,10 @@ class AuthorizationFieldAllowlistIT extends SecurityITBase {
                 .andExpect(status().isOk()).andReturn().getResponse().getContentAsString());
         JsonNode inboxGroup = findById(inbox, groupId);
         assertKeys(inboxGroup, Set.of("id", "type", "title", "avatarUrl", "members", "lastMessage",
-                "unreadCount", "lastReadSeq", "peerPresence", "muted", "mutedUntil", "archived",
-                "aiOptOut", "pinned", "pinnedAt", "labels", "e2eeEnabled", "lastMessageEncrypted",
-                "disappearingSeconds", "streakCount", "streakAtRisk", "wallpaperKey", "wallpaperDim"));
+                "unreadCount", "lastReadSeq", "peerReadSeq", "peerDeliveredSeq", "peerPresence",
+                "muted", "mutedUntil", "archived", "aiOptOut", "pinned", "pinnedAt", "labels",
+                "e2eeEnabled", "lastMessageEncrypted", "disappearingSeconds", "streakCount",
+                "streakAtRisk", "wallpaperKey", "wallpaperDim"));
         for (JsonNode inboxMember : inboxGroup.path("members")) {
             assertKeys(inboxMember, Set.of("userId", "displayName", "phone", "avatarUrl", "role"));
         }
