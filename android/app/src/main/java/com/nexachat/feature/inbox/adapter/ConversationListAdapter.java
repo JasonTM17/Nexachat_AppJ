@@ -232,6 +232,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                 streakBadge.setStreak(conversation.getStreakCount(), conversation.isStreakAtRisk());
             }
             bindMuteIndicator(conversation);
+            applyTitleVerticalAlignment();
 
             if (labelChips != null) {
                 labelChips.removeAllViews();
@@ -275,6 +276,7 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
             boundConversation = conversation;
             bindPreview(conversation, currentUserId, composerDraft);
             bindMuteIndicator(conversation);
+            applyTitleVerticalAlignment();
             itemView.setContentDescription(rowAccessibilityDescription());
         }
 
@@ -300,7 +302,6 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                 preview.setVisibility(View.GONE);
                 preview.setText("");
             }
-            applyTitleVerticalAlignment(hasPreviewLine);
             InboxRowTypography.applyPreviewStyle(preview, unread, deletedPreview, hasDraft);
             boolean missedCall = ConversationPreviewHelper.isMissedCall(conversation, currentUserId);
             int previewColor = resolveThemeColor(
@@ -399,10 +400,15 @@ public final class ConversationListAdapter extends ListAdapter<ConversationSumma
                     displayTitle + ", " + itemView.getContext().getString(presenceRes));
         }
 
-        private void applyTitleVerticalAlignment(boolean hasPreviewLine) {
+        private void applyTitleVerticalAlignment() {
+            boolean hasPreviewLine = preview.getVisibility() == View.VISIBLE;
+            boolean hasTrailingBadges = (unreadBadge != null && unreadBadge.getVisibility() == View.VISIBLE)
+                    || (pinIndicator != null && pinIndicator.getVisibility() == View.VISIBLE)
+                    || (muteIcon != null && muteIcon.getVisibility() == View.VISIBLE)
+                    || (streakBadge != null && streakBadge.getVisibility() == View.VISIBLE);
             ConstraintLayout.LayoutParams titleParams = (ConstraintLayout.LayoutParams) title.getLayoutParams();
             titleParams.topToTop = R.id.avatar;
-            if (hasPreviewLine) {
+            if (hasPreviewLine || hasTrailingBadges) {
                 titleParams.bottomToBottom = ConstraintLayout.LayoutParams.UNSET;
             } else {
                 titleParams.bottomToBottom = R.id.avatar;

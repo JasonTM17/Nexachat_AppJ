@@ -1119,6 +1119,9 @@ public final class ConversationRepository implements AutoCloseable {
                             .subscribeOn(Schedulers.io())
                             .subscribe(() -> { }, RxJavaPlugins::onError);
                 }
+                if (!updated.isRemovalEvent()) {
+                    applyRealtimeConversationMetadata(updated);
+                }
             }
             if (updated.isRemovalEvent()) {
                 // One-shot: a completed Disposable must not accumulate in subscriptions.
@@ -1129,8 +1132,37 @@ public final class ConversationRepository implements AutoCloseable {
                 return;
             }
             refreshRequests.onNext(Boolean.TRUE);
-        } else if (event instanceof ChatEvent.MessageCreated) {
+        } else if (event instanceof ChatEvent.MessageCreated
+                || event instanceof ChatEvent.MessageUpdated
+                || event instanceof ChatEvent.MessageDeleted
+                || event instanceof ChatEvent.MessageRead) {
             refreshRequests.onNext(Boolean.TRUE);
+        }
+    }
+
+    private void applyRealtimeConversationMetadata(@NonNull ChatEvent.ConversationUpdated update) {
+        String conversationId = update.getConversationId();
+        if (conversationId == null) return;
+        String change = update.getChange();
+        if (e2eeSession != null
+                && (update.isRemovalEvent()
+                        || "MEMBERS_ADDED".equals(change)
+                        || "E2EE_CHANGED".equals(change)
+                        || update.getE2eeEnabled() != null)) {
+            e2eeSession.invalidateDevices(conversationId);
+        }
+        Boolean e2ee = update.getE2eeEnabled();
+        if (e2ee != null) {
+            Disposable ignored = conversationDao.updateE2eeEnabled(conversationId, e2ee)
+                    .subscribeOn(Schedulers.io())
+                    .subscribe(() -> { }, RxJavaPlugins::onError);
+        }
+        Integer disappearing = update.getDisappearingSeconds();
+        if (disappearing != null) {
+            Disposable ignored = conversationDao
+                    .updateDisappearingSeconds(conversationId, disappearing)
+                    .subscribeOn(Schedulers.io())
+                    .subscribe(() -> { }, RxJavaPlugins::onError);
         }
     }
 
@@ -1143,21 +1175,7 @@ public final class ConversationRepository implements AutoCloseable {
     Single<Boolean> handleConversationUpdate(ChatEvent.ConversationUpdated update) {
         String conversationId = update.getConversationId();
         if (conversationId == null) return Single.just(Boolean.FALSE);
-        if (e2eeSession != null) {
-            e2eeSession.invalidateDevices(conversationId);
-            Boolean e2ee = update.getE2eeEnabled();
-            if (e2ee != null) {
-                conversationDao.updateE2eeEnabled(conversationId, e2ee)
-                        .subscribeOn(Schedulers.io()).subscribe(
-                                () -> { }, RxJavaPlugins::onError);
-            }
-        }
-        Integer disappearing = update.getDisappearingSeconds();
-        if (disappearing != null) {
-            conversationDao.updateDisappearingSeconds(conversationId, disappearing)
-                    .subscribeOn(Schedulers.io()).subscribe(
-                            () -> { }, RxJavaPlugins::onError);
-        }
+        applyRealtimeConversationMetadata(update);
         return operationTracker.track(currentUserIdOptional().flatMap(myId -> {
             String ownerUserId = myId.orElse(null);
             if (ownerUserId == null || !update.isSelfRemoval(ownerUserId)) {
@@ -2093,7 +2111,7 @@ public final class ConversationRepository implements AutoCloseable {
                     row.getOtherUserName(),
                     row.getOtherUserAvatar(),
                     row.getAvatarUrl(),
-                    old != null ? old.getPeerReadSeq() : 0L,
+                    Math.max(old != null ? old.getPeerReadSeq() : 0L, row.getPeerReadSeq()),
                     row.getMyRole() != null ? row.getMyRole() : old != null ? old.getMyRole() : null,
                     row.getOtherUserId() != null
                             ? row.getOtherUserId()
@@ -2101,7 +2119,8 @@ public final class ConversationRepository implements AutoCloseable {
                     keepNewerLocalActivity
                             ? old.getLastMessageDeleted()
                             : row.getLastMessageDeleted(),
-                    old != null ? old.getPeerDeliveredSeq() : 0L,
+                    Math.max(old != null ? old.getPeerDeliveredSeq() : 0L,
+                            row.getPeerDeliveredSeq()),
                     preservePreferenceMuted(old, row, row.getId()),
                     preservePreferenceMutedUntil(old, row, row.getId()),
                     preservePreferenceArchived(old, row, row.getId()),
@@ -2169,11 +2188,11 @@ public final class ConversationRepository implements AutoCloseable {
                 dto.resolvedOtherName(myId),
                 dto.resolvedOtherAvatar(myId),
                 dto.getAvatarUrl(),
-                0L,
+                dto.resolvedPeerReadSeq(),
                 myRole,
                 dto.resolvedOtherId(myId),
                 dto.getLastMessage() != null && dto.getLastMessage().getDeletedAt() != null,
-                0L,
+                dto.resolvedPeerDeliveredSeq(),
                 Boolean.TRUE.equals(dto.getMuted()),
                 dto.getMutedUntil() == null
                         ? null

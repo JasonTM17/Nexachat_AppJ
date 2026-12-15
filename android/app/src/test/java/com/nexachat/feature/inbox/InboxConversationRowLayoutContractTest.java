@@ -31,6 +31,14 @@ public final class InboxConversationRowLayoutContractTest {
         assertEquals("0dp", topPadding.isEmpty() ? "0dp" : topPadding);
     }
 
+    @Test
+    public void trailingBadgesStayBelowTimestampToAvoidOverlapWhenPreviewGone() throws Exception {
+        Element badges = requireId("item_inbox_conversation.xml", "trailingBadges");
+        assertEquals("@id/time", badges.getAttributeNS(APP, "layout_constraintTop_toBottomOf"));
+        assertEquals("", badges.getAttributeNS(APP, "layout_constraintTop_toTopOf"));
+        assertEquals("", badges.getAttributeNS(APP, "layout_constraintBottom_toBottomOf"));
+    }
+
     private static Element requireId(String file, String id) throws Exception {
         Document document = parse("layout/" + file);
         NodeList nodes = document.getElementsByTagName("*");

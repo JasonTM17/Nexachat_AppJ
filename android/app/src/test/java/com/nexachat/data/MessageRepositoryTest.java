@@ -256,6 +256,15 @@ public class MessageRepositoryTest {
                     row.getPeerReadSeq(), 0, row.getLastMessageDeleted()));
             return Completable.complete();
         });
+        when(conversationDao.clearUnreadIfReadUpTo(anyString(), anyLong())).thenAnswer(call -> {
+            ConversationEntity row = conversations.get(call.getArgument(0));
+            long seq = call.getArgument(1);
+            if (row != null && row.getUnreadCount() > 0 && row.getLastMessageSeq() <= seq) {
+                conversations.put(row.getId(), conversationCopy(row, row.getLastMessageContent(),
+                        row.getPeerReadSeq(), 0, row.getLastMessageDeleted()));
+            }
+            return Completable.complete();
+        });
         when(conversationDao.updateLastMessage(anyString(), anyLong(), any(), any(), anyLong(), anyBoolean(),
                 any())).thenAnswer(call -> {
             String id = call.getArgument(0); ConversationEntity row = conversations.get(id); long seq = call.getArgument(1);
@@ -2883,6 +2892,17 @@ public class MessageRepositoryTest {
         verify(messageApi, times(0)).getMessages(CONVERSATION_ID, 10L, null, MessageApi.DEFAULT_PAGE_SIZE);
         verify(messageApi).getMessages(CONVERSATION_ID, 20L + MessageRepository.JUMP_ANCHOR_LOOKAHEAD,
                 null, MessageApi.DEFAULT_PAGE_SIZE);
+    }
+
+    @Test public void selfMessageReadEventAdoptsWatermarkAndClearsUnreadBadge() {
+        conversations.put(CONVERSATION_ID, conversationCopy(conversation(12L, "hello"),
+                "hello", 0L, 3, false));
+
+        events.onNext(new ChatEvent.MessageRead(CONVERSATION_ID, "me-1", 12L));
+
+        assertEquals(12L, repository.peekLocalReadSeq(CONVERSATION_ID));
+        assertEquals(0, conversations.get(CONVERSATION_ID).getUnreadCount());
+        assertEquals(0L, conversations.get(CONVERSATION_ID).getPeerReadSeq());
     }
 
     private void syncOutbox() {

@@ -15,6 +15,18 @@ public record InboxMemberView(
         String displayName,
         String phone,
         String avatarUrl,
-        ConversationMember.Role role
+        ConversationMember.Role role,
+        long lastReadSeq,
+        long lastDeliveredSeq,
+        boolean showSeen
 ) {
+
+    public InboxMemberView(UUID conversationId,
+                           UUID userId,
+                           String displayName,
+                           String phone,
+                           String avatarUrl,
+                           ConversationMember.Role role) {
+        this(conversationId, userId, displayName, phone, avatarUrl, role, 0L, 0L, true);
+    }
 }

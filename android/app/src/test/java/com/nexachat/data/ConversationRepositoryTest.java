@@ -2683,6 +2683,37 @@ public final class ConversationRepositoryTest {
         assertTrue(result instanceof Result.Success<?>);
     }
 
+    @Test
+    public void realtimeEditDeleteReadAndSettingsEventsSyncImmediately() throws Exception {
+        TestScheduler clock = virtualClock();
+        buildRepository();
+        dao().upsert(conversation("conv-1", 10)).blockingAwait();
+
+        chatEvents.onNext(new ChatEvent.ConversationUpdated(
+                "conv-1", "UPDATED", List.of(), Boolean.TRUE, "Group", 86400, null, null));
+        chatEvents.onNext(new ChatEvent.ConversationUpdated(
+                "conv-1", "WALLPAPER_UPDATED", List.of(), null, null, null, "sunset", 30));
+        clock.advanceTimeBy(50, TimeUnit.MILLISECONDS);
+        assertEquals(86400, dao().rows.get("conv-1").getDisappearingSeconds());
+        assertEquals("sunset", dao().rows.get("conv-1").getWallpaperKey());
+        assertEquals(30, dao().rows.get("conv-1").getWallpaperDim());
+
+        stubInboxPage(null, null,
+                "[{\"id\":\"conv-1\",\"type\":\"DIRECT\",\"lastMessageSeq\":10,"
+                        + "\"peerReadSeq\":10,\"peerDeliveredSeq\":10,\"members\":[]}]");
+        chatEvents.onNext(new ChatEvent.MessageUpdated(
+                new MessageDto("m-10", 10L, "conv-1", "u-other", "TEXT", "edited", "2026-11-03T09:12:04Z"),
+                "conv-1", null));
+        clock.advanceTimeBy(450, TimeUnit.MILLISECONDS);
+        assertEquals(10L, dao().rows.get("conv-1").getPeerReadSeq());
+        assertEquals(10L, dao().rows.get("conv-1").getPeerDeliveredSeq());
+
+        chatEvents.onNext(new ChatEvent.MessageDeleted("conv-1", "m-10", "2026-11-03T09:13:04Z"));
+        chatEvents.onNext(new ChatEvent.MessageRead("conv-1", MY_ID, 10L));
+        clock.advanceTimeBy(450, TimeUnit.MILLISECONDS);
+        verify(messageApi, times(2)).getConversations(eq(30), isNull());
+    }
+
     private FakeConversationDao dao() {
         return (FakeConversationDao) conversationDao;
     }
@@ -2872,6 +2903,17 @@ public final class ConversationRepositoryTest {
             return Completable.fromAction(() -> {
                 ConversationEntity row = rows.get(conversationId);
                 if (row != null) rows.put(conversationId, withUnread(row, 0));
+                publish();
+            });
+        }
+
+        @Override
+        public Completable clearUnreadIfReadUpTo(String conversationId, long seq) {
+            return Completable.fromAction(() -> {
+                ConversationEntity row = rows.get(conversationId);
+                if (row != null && row.getUnreadCount() > 0 && row.getLastMessageSeq() <= seq) {
+                    rows.put(conversationId, withUnread(row, 0));
+                }
                 publish();
             });
         }
