@@ -8,13 +8,26 @@ import java.util.UUID;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
-/** Explicit attribution supplied in the question, resolved locally to an eligible sender. */
-record AskSpeakerLookup(String name, String question, boolean ambiguous) {
+/** Explicit attribution or named recent-speech query supplied in the question, resolved locally to an eligible sender. */
+record AskSpeakerLookup(String name, String question, boolean ambiguous, boolean recentSpeech) {
+    AskSpeakerLookup(String name, String question, boolean ambiguous) {
+        this(name, question, ambiguous, false);
+    }
+
     private static final String NAME_CHARACTERS = "[\\p{L}\\p{M}\\p{Nd} .’'-]";
     private static final String NAME = "(?<name>" + NAME_CHARACTERS + "{1,60}?)";
     private static final String VI_ATTRIBUTION = "theo (?:chính )?lời(?: của)?";
     private static final String NAME_WORD = "\\p{Lu}[\\p{L}\\p{M}’'-]*";
     private static final String VI_PROPER_NAME = "(?<name>(?-i:" + NAME_WORD + "(?: " + NAME_WORD + "){0,5}))";
+    private static final Pattern VI_RECENT_SPEECH = Pattern.compile(
+            "(?iu)\\A" + VI_PROPER_NAME
+                    + "\\s+(?:(?:vừa|mới|vừa\\s+mới|đã|đang)\\s+)?(?:nói|nhắn|bảo|gửi|viết)\\s+gì"
+                    + "(?:\\s+(?:vậy|thế|á|ạ|nhỉ|nha|bạn|nhé|không|hả|đó|rồi|chưa))*"
+                    + "\\s*[?!]*\\s*\\z");
+    private static final Pattern EN_RECENT_SPEECH = Pattern.compile(
+            "(?iu)\\Awhat\\s+(?:did|has)\\s+(?<name>" + NAME_WORD + "(?:\\s+" + NAME_WORD + "){0,3})"
+                    + "\\s+(?:just\\s+|recently\\s+|last\\s+)?(?:say|said|send|sent|write|written|message|messaged)"
+                    + "(?:\\s+(?:just\\s+now|recently|last))?\\s*[?!]*\\s*\\z");
     private static final Pattern PREFIX = Pattern.compile(
             "(?iu)\\A(?:according to|" + VI_ATTRIBUTION + ")\\s+" + NAME + "\\s*,\\s*(?<fact>.+)\\z");
     private static final Pattern VI_SPEAKER_CONNECTOR = Pattern.compile(
@@ -56,7 +69,62 @@ record AskSpeakerLookup(String name, String question, boolean ambiguous) {
         if (own.matches()) {
             return new AskSpeakerLookup(own.group("name").strip(), own.group("query") + " they " + own.group("fact"), false);
         }
+        Matcher viRecent = VI_RECENT_SPEECH.matcher(normalized);
+        if (viRecent.matches()) {
+            return new AskSpeakerLookup(viRecent.group("name").strip(), normalized, false, true);
+        }
+        Matcher enRecent = EN_RECENT_SPEECH.matcher(normalized);
+        if (enRecent.matches()) {
+            return new AskSpeakerLookup(enRecent.group("name").strip(), normalized, false, true);
+        }
         return null;
+    }
+
+    static boolean matchesSpeakerName(String displayName, String query) {
+        String target = normalizedName(displayName);
+        String needle = normalizedName(query);
+        if (target.isEmpty() || needle.isEmpty()) {
+            return false;
+        }
+        if (target.equals(needle)) {
+            return true;
+        }
+        String[] targetTokens = target.split("\\s+");
+        String[] needleTokens = needle.split("\\s+");
+        if (matchesTokenSequence(targetTokens, needleTokens)) {
+            return true;
+        }
+        String foldedTarget = Tokenizer.foldForMatching(displayName);
+        String foldedNeedle = Tokenizer.foldForMatching(query);
+        if (foldedTarget.isEmpty() || foldedNeedle.isEmpty()) {
+            return false;
+        }
+        if (foldedTarget.equals(foldedNeedle)) {
+            return true;
+        }
+        return matchesTokenSequence(foldedTarget.split("\\s+"), foldedNeedle.split("\\s+"));
+    }
+
+    private static boolean matchesTokenSequence(String[] targetTokens, String[] needleTokens) {
+        if (needleTokens.length == 0 || needleTokens.length > targetTokens.length) {
+            return false;
+        }
+        if (needleTokens.length == 1 && needleTokens[0].codePointCount(0, needleTokens[0].length()) < 2) {
+            return false;
+        }
+        for (int start = 0; start <= targetTokens.length - needleTokens.length; start++) {
+            boolean allMatch = true;
+            for (int offset = 0; offset < needleTokens.length; offset++) {
+                if (!targetTokens[start + offset].equals(needleTokens[offset])) {
+                    allMatch = false;
+                    break;
+                }
+            }
+            if (allMatch) {
+                return true;
+            }
+        }
+        return false;
     }
 
     private static boolean ambiguousConnector(String name, String connector, String fact) {

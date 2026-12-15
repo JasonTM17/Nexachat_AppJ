@@ -1,0 +1,364 @@
+import test from 'node:test';
+import assert from 'node:assert/strict';
+import { readFileSync } from 'node:fs';
+import { initSocialCall } from '../../site/social/social-call.js';
+
+const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
+const CALL_JS = readFileSync(new URL('../../site/social/social-call.js', import.meta.url), 'utf8');
+
+const VOID_TAGS = new Set(['meta', 'link', 'input', 'img', 'br', 'hr', 'path', 'circle']);
+
+function matchesSimple(el, sel) {
+  let rest = sel.trim();
+  if (!rest) return false;
+  const tagMatch = /^[a-zA-Z][\w-]*/.exec(rest);
+  if (tagMatch) {
+    if (el.tagName !== tagMatch[0].toUpperCase()) return false;
+    rest = rest.slice(tagMatch[0].length);
+  }
+  while (rest.length > 0) {
+    if (rest.startsWith('#')) {
+      const m = /^#([\w-]+)/.exec(rest);
+      if (!m || el.id !== m[1]) return false;
+      rest = rest.slice(m[0].length);
+    } else if (rest.startsWith('.')) {
+      const m = /^\.([\w-]+)/.exec(rest);
+      if (!m || !el.classList.contains(m[1])) return false;
+      rest = rest.slice(m[0].length);
+    } else {
+      return false;
+    }
+  }
+  return true;
+}
+
+class DomNode {
+  constructor(tagName, ownerDocument) {
+    this.tagName = tagName.toUpperCase();
+    this.ownerDocument = ownerDocument;
+    this.parentElement = null;
+    this._children = [];
+    this._attrs = new Map();
+    this._listeners = new Map();
+    this._text = '';
+    this.srcObject = null;
+    this.dataset = new Proxy({}, {
+      get: (_, prop) => this._attrs.get(`data-${String(prop).replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`),
+      set: (_, prop, val) => {
+        this._attrs.set(`data-${String(prop).replace(/[A-Z]/g, (m) => `-${m.toLowerCase()}`)}`, String(val));
+        return true;
+      },
+    });
+    this.classList = {
+      add: (...names) => {
+        const set = new Set((this.getAttribute('class') || '').split(/\s+/).filter(Boolean));
+        names.forEach((n) => set.add(n));
+        this.setAttribute('class', [...set].join(' '));
+      },
+      remove: (...names) => {
+        const set = new Set((this.getAttribute('class') || '').split(/\s+/).filter(Boolean));
+        names.forEach((n) => set.delete(n));
+        this.setAttribute('class', [...set].join(' '));
+      },
+      contains: (name) => (this.getAttribute('class') || '').split(/\s+/).includes(name),
+      toggle: (name, force) => {
+        const has = this.classList.contains(name);
+        const want = typeof force === 'boolean' ? force : !has;
+        if (want) this.classList.add(name);
+        else this.classList.remove(name);
+        return want;
+      },
+    };
+  }
+  get id() { return this._attrs.get('id') || ''; }
+  set id(v) { this._attrs.set('id', String(v)); }
+  get hidden() { return this._attrs.has('hidden'); }
+  set hidden(v) {
+    if (v) this._attrs.set('hidden', '');
+    else this._attrs.delete('hidden');
+  }
+  get textContent() { return this._children.length ? this._children.map((c) => c.textContent).join('') : this._text; }
+  set textContent(v) { this._children = []; this._text = v == null ? '' : String(v); }
+  getAttribute(n) { return this._attrs.get(String(n).toLowerCase()) ?? null; }
+  setAttribute(n, v) { this._attrs.set(String(n).toLowerCase(), String(v)); }
+  appendChild(c) { if (c.parentElement) c.remove(); c.parentElement = this; this._children.push(c); return c; }
+  remove() {
+    if (!this.parentElement) return;
+    const i = this.parentElement._children.indexOf(this);
+    if (i >= 0) this.parentElement._children.splice(i, 1);
+    this.parentElement = null;
+  }
+  replaceChildren(...nodes) {
+    for (const c of this._children) c.parentElement = null;
+    this._children = [];
+    this._text = '';
+    for (const n of nodes) this.appendChild(n);
+  }
+  addEventListener(type, fn) {
+    if (!this._listeners.has(type)) this._listeners.set(type, []);
+    this._listeners.get(type).push(fn);
+  }
+  click() {
+    for (const fn of (this._listeners.get('click') || [])) fn({ type: 'click', preventDefault() {} });
+  }
+  querySelectorAll(selector) {
+    const out = [];
+    const visit = (n) => {
+      for (const c of n._children) {
+        if (matchesSimple(c, selector)) out.push(c);
+        visit(c);
+      }
+    };
+    visit(this);
+    return out;
+  }
+}
+
+function parseDoc(html) {
+  const doc = {
+    documentElement: null,
+    createElement: (tag) => new DomNode(tag, doc),
+    getElementById: (id) => doc.documentElement.querySelectorAll(`#${id}`)[0] || null,
+  };
+  const root = new DomNode('html', doc);
+  doc.documentElement = root;
+  const stack = [root];
+  const tokenRe = /<!--[\s\S]*?-->|<\/([a-zA-Z][\w-]*)>|<([a-zA-Z][\w-]*)([^>]*)>|([^<]+)/g;
+  let m;
+  while ((m = tokenRe.exec(html))) {
+    if (m[1]) {
+      const closing = m[1].toUpperCase();
+      while (stack.length > 1 && stack[stack.length - 1].tagName !== closing) stack.pop();
+      if (stack.length > 1) stack.pop();
+    } else if (m[2]) {
+      const tag = m[2].toLowerCase();
+      const rawAttrs = m[3] || '';
+      const selfClosing = rawAttrs.endsWith('/') || VOID_TAGS.has(tag);
+      const node = new DomNode(tag, doc);
+      const attrRe = /([a-zA-Z_:][\w:.-]*)(?:=(?:"([^"]*)"|'([^']*)'|([^\s"'=<>`]+)))?/g;
+      let am;
+      while ((am = attrRe.exec(rawAttrs))) {
+        if (am[1] !== '/') node.setAttribute(am[1], am[2] ?? am[3] ?? am[4] ?? '');
+      }
+      stack[stack.length - 1].appendChild(node);
+      if (!selfClosing) stack.push(node);
+    } else if (m[4] && stack[stack.length - 1]._children.length === 0) {
+      stack[stack.length - 1]._text += m[4];
+    }
+  }
+  return doc;
+}
+
+function makeFakeTrack(kind) {
+  return { kind, enabled: true, stopped: false, stop() { this.stopped = true; } };
+}
+
+function makeFakeStream(withVideo) {
+  const audio = [makeFakeTrack('audio')];
+  const video = withVideo ? [makeFakeTrack('video')] : [];
+  return {
+    getAudioTracks: () => audio,
+    getVideoTracks: () => video,
+    getTracks: () => [...audio, ...video],
+    addTrack(t) { (t.kind === 'video' ? video : audio).push(t); },
+    removeTrack(t) {
+      const arr = t.kind === 'video' ? video : audio;
+      const idx = arr.indexOf(t);
+      if (idx >= 0) arr.splice(idx, 1);
+    },
+  };
+}
+
+function makeEnv({ stompConnected = true, iceServers = [{ urls: ['stun:stun.example:3478'], username: null, credential: null }] } = {}) {
+  const doc = parseDoc(HTML);
+  const sentSignals = [];
+  const endedConvs = [];
+  const streams = [];
+  const peerConnections = [];
+  let uuidSeq = 0;
+
+  class FakePeerConnection {
+    constructor(config) {
+      this.config = config;
+      this.addedTracks = [];
+      this.remoteDesc = null;
+      this.localDesc = null;
+      this.addedIce = [];
+      this.closed = false;
+      this.connectionState = 'new';
+      this.iceConnectionState = 'new';
+      peerConnections.push(this);
+    }
+    addTrack(track) { this.addedTracks.push(track); }
+    getSenders() { return this.addedTracks.map((t) => ({ track: t, async replaceTrack() {} })); }
+    async createOffer() { return { type: 'offer', sdp: 'v=0\r\nfake-offer\r\n' }; }
+    async createAnswer() { return { type: 'answer', sdp: 'v=0\r\nfake-answer\r\n' }; }
+    async setLocalDescription(d) { this.localDesc = d; }
+    async setRemoteDescription(d) { this.remoteDesc = d; }
+    async addIceCandidate(c) { this.addedIce.push(c); }
+    close() { this.closed = true; }
+  }
+
+  const conv = {
+    id: 'conv-dm-1',
+    type: 'DIRECT',
+    e2eeEnabled: false,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Quyen Ngoc' }],
+  };
+
+  const controller = initSocialCall({
+    doc,
+    win: {},
+    client: {
+      getCallIceConfig: async () => ({ iceServers, ttlSeconds: 3600 }),
+      getCallOffer: async () => null,
+    },
+    getAccount: () => ({ id: 'u-me', displayName: 'Me' }),
+    getConversation: (id) => (id === 'conv-dm-1' ? conv : null),
+    getPeerDisplay: () => ({ displayName: 'Quyen Ngoc', avatarUrl: null }),
+    sendSignal: (cid, sig) => { sentSignals.push({ cid, sig }); return true; },
+    isStompConnected: () => stompConnected,
+    onCallEnded: (cid) => endedConvs.push(cid),
+    getLang: () => 'vi',
+    PeerConnectionImpl: FakePeerConnection,
+    mediaDevices: {
+      getUserMedia: async ({ video }) => {
+        const s = makeFakeStream(Boolean(video));
+        streams.push(s);
+        return s;
+      },
+      enumerateDevices: async () => [{ kind: 'videoinput' }, { kind: 'videoinput' }],
+    },
+    AudioContextImpl: null,
+    randomUUID: () => `11111111-1111-4111-8111-00000000000${++uuidSeq}`,
+    setTimer: () => 1,
+    clearTimer: () => {},
+    setIntervalFn: () => 2,
+    clearIntervalFn: () => {},
+  });
+
+  return { doc, controller, sentSignals, endedConvs, streams, peerConnections };
+}
+
+const flush = () => new Promise((r) => setTimeout(r, 0));
+
+test('social-call source stays free of em-dash characters', () => {
+  assert.equal(CALL_JS.includes('\u2014'), false);
+});
+
+test('outgoing video call sends INVITE with mediaType=VIDEO, exchanges SDP/ICE on ACCEPT, toggles mute/camera/minimize, and tears down cleanly', async () => {
+  const env = makeEnv();
+  const ok = await env.controller.startCall('conv-dm-1', 'VIDEO');
+  assert.equal(ok, true);
+  assert.equal(env.sentSignals.length, 1);
+  assert.deepEqual(env.sentSignals[0].sig, {
+    type: 'INVITE',
+    callId: '11111111-1111-4111-8111-000000000001',
+    sdp: null,
+    candidate: null,
+    mediaType: 'VIDEO',
+  });
+  assert.equal(env.doc.getElementById('chat-call-overlay').hidden, false);
+  assert.equal(env.doc.getElementById('chat-call-local-wrap').hidden, false);
+
+  env.controller.handleCallEvent({
+    eventType: 'CALL_ACCEPTED',
+    callId: '11111111-1111-4111-8111-000000000001',
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'ACCEPT', callId: '11111111-1111-4111-8111-000000000001' },
+  });
+  await flush();
+
+  assert.equal(env.peerConnections.length, 1);
+  // Null username/credential from iceConfig must be omitted before passing to RTCPeerConnection
+  assert.deepEqual(env.peerConnections[0].config.iceServers, [{ urls: ['stun:stun.example:3478'] }]);
+  assert.equal(env.sentSignals[1].sig.type, 'SDP');
+  assert.equal(env.sentSignals[1].sig.sdp.type, 'offer');
+
+  // Trickle local ICE
+  env.peerConnections[0].onicecandidate({
+    candidate: { sdpMid: '0', sdpMLineIndex: 0, candidate: 'candidate:1 1 udp 1 127.0.0.1 9 typ host' },
+  });
+  assert.equal(env.sentSignals[2].sig.type, 'ICE');
+
+  // Receive remote answer + queued ICE
+  env.controller.handleCallEvent({
+    eventType: 'CALL_ICE',
+    callId: '11111111-1111-4111-8111-000000000001',
+    payload: { type: 'ICE', candidate: { sdpMid: '0', sdpMLineIndex: 0, candidate: 'candidate:2' } },
+  });
+  assert.equal(env.peerConnections[0].addedIce.length, 0);
+  env.controller.handleCallEvent({
+    eventType: 'CALL_SDP',
+    callId: '11111111-1111-4111-8111-000000000001',
+    payload: { type: 'SDP', sdp: { type: 'answer', description: 'v=0\r\nremote-answer\r\n' } },
+  });
+  await flush();
+  assert.equal(env.peerConnections[0].addedIce.length, 1);
+
+  env.peerConnections[0].connectionState = 'connected';
+  env.peerConnections[0].onconnectionstatechange();
+  assert.equal(env.controller.getCallSnapshot().state, 'ACTIVE');
+
+  // Mute, camera toggle, and minimize pill
+  env.doc.getElementById('chat-call-mute-btn').click();
+  assert.equal(env.streams[0].getAudioTracks()[0].enabled, false);
+  env.doc.getElementById('chat-call-camera-btn').click();
+  assert.equal(env.streams[0].getVideoTracks()[0].enabled, false);
+  env.doc.getElementById('chat-call-minimize-btn').click();
+  assert.equal(env.doc.getElementById('chat-call-overlay').hidden, true);
+  assert.equal(env.doc.getElementById('chat-call-mini-bar').hidden, false);
+
+  env.doc.getElementById('chat-call-mini-end').click();
+  assert.equal(env.sentSignals.at(-1).sig.type, 'END');
+  assert.equal('mediaType' in env.sentSignals.at(-1).sig, false);
+  assert.equal(env.streams[0].getAudioTracks()[0].stopped, true);
+  assert.equal(env.peerConnections[0].closed, true);
+  assert.deepEqual(env.endedConvs, ['conv-dm-1']);
+});
+
+test('incoming video call answers audio-only when chosen and handles glare & terminal events', async () => {
+  const env = makeEnv();
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-in-1',
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'INVITE', callId: 'call-in-1', mediaType: 'VIDEO' },
+  });
+  assert.equal(env.doc.getElementById('chat-call-incoming-actions').hidden, false);
+  assert.equal(env.doc.getElementById('chat-call-accept-audio').hidden, false);
+
+  env.doc.getElementById('chat-call-accept-audio').click();
+  await flush();
+  assert.equal(env.streams[0].getVideoTracks().length, 0);
+  assert.equal(env.sentSignals[0].sig.type, 'ACCEPT');
+
+  env.controller.handleCallEvent({
+    eventType: 'CALL_SDP',
+    callId: 'call-in-1',
+    payload: { type: 'SDP', sdp: { type: 'offer', description: 'v=0\r\nincoming-offer\r\n' } },
+  });
+  await flush();
+  assert.equal(env.sentSignals[1].sig.type, 'SDP');
+  assert.equal(env.sentSignals[1].sig.sdp.type, 'answer');
+
+  env.controller.handleCallEvent({
+    eventType: 'CALL_ENDED',
+    callId: 'call-in-1',
+    payload: { type: 'CALL_ENDED', durationSeconds: 42 },
+  });
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.match(env.doc.getElementById('chat-call-toast').textContent, /00:42/);
+});
+
+test('clear() and beforeunload hangup stop active streams without leaking media permissions', async () => {
+  const env = makeEnv();
+  await env.controller.startCall('conv-dm-1', 'AUDIO');
+  assert.equal(env.controller.hasActiveCall(), true);
+  env.controller.handlePageHide();
+  assert.equal(env.sentSignals.at(-1).sig.type, 'CANCEL');
+  assert.equal(env.streams[0].getAudioTracks()[0].stopped, true);
+  assert.equal(env.controller.hasActiveCall(), false);
+});

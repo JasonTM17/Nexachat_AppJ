@@ -80,8 +80,15 @@ public class InMemoryRagMessageIndex implements RagMessageIndex {
     @Override
     public List<UUID> findEligibleSpeakerIds(UUID conversationId, Instant admittedFrom, String displayName) {
         String name = AskSpeakerLookup.normalizedName(displayName);
-        return eligibleMessages(conversationId, null, admittedFrom).stream()
+        List<RagMessage> pool = eligibleMessages(conversationId, null, admittedFrom);
+        List<UUID> exact = pool.stream()
                 .filter(message -> AskSpeakerLookup.normalizedName(message.senderName()).equals(name))
+                .map(RagMessage::senderId).distinct().limit(2).toList();
+        if (!exact.isEmpty() || displayName == null || displayName.trim().length() < 2) {
+            return exact;
+        }
+        return pool.stream()
+                .filter(message -> AskSpeakerLookup.matchesSpeakerName(message.senderName(), displayName))
                 .map(RagMessage::senderId).distinct().limit(2).toList();
     }
 

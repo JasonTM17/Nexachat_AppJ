@@ -607,6 +607,14 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request('/chat/contacts', { method: 'GET' });
   }
 
+  async function getCallIceConfig() {
+    return request('/chat/calls/ice-config', { method: 'GET' });
+  }
+
+  async function getCallOffer(callId) {
+    return request(`/chat/calls/${safeSegment(callId, 'callId')}/offer`, { method: 'GET' });
+  }
+
   async function refreshAccess(capturedAccessToken, activeGeneration) {
     assertFresh(activeGeneration);
     if (session.accessToken !== capturedAccessToken) {
@@ -828,6 +836,8 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     reverseGeocode,
     searchChatUsers,
     listChatContacts,
+    getCallIceConfig,
+    getCallOffer,
     setActiveConversationPresence,
     clearActiveConversationPresence,
   };

@@ -133,6 +133,36 @@ public class RagRetrievalService {
         return binding.senderId().equals(findSpeaker(conversationId, binding.admittedFrom(), binding.name()));
     }
 
+    RetrievalResult retrieveRecentBySpeaker(
+            UUID conversationId, AskSpeakerLookup.Binding speaker, AskDeadline deadline) {
+        check(deadline);
+        RagProperties.Retrieval config = properties.getRetrieval();
+        int limit = Math.max(5, Math.min(15, config.getMmrLimit() * 2));
+        List<RagMessage> recent = index.recentMessagesBySpeaker(
+                conversationId, speaker.senderId(), limit, speaker.admittedFrom());
+        if (recent.isEmpty()) {
+            return empty(false);
+        }
+        List<ScoredMessage> scored = new ArrayList<>(recent.size());
+        for (int i = recent.size() - 1; i >= 0; i--) {
+            scored.add(new ScoredMessage(recent.get(i), 1.0));
+        }
+        RagContextBuilder.ContextResult contextResult = RagContextBuilder.buildSpeakerContext(
+                scored, recent, config, speaker.admittedFrom());
+        return new RetrievalResult(
+                List.copyOf(scored),
+                recent.get(recent.size() - 1),
+                contextResult.context(),
+                1.0,
+                contextResult.inputChars(),
+                contextResult.messages(),
+                false,
+                recent,
+                List.copyOf(scored),
+                false,
+                true);
+    }
+
     RetrievalResult retrieveForSpeaker(
             UUID conversationId, UUID userId, String question, SummaryLanguage language, boolean consented,
             AskSpeakerLookup.Binding speaker, AskDeadline deadline) {
@@ -275,14 +305,17 @@ public class RagRetrievalService {
         Set<String> pool = new HashSet<>();
         for (RagMessage message : recent) {
             pool.addAll(RagQuestionTerms.contentTerms(message.content(), language));
+            pool.addAll(RagQuestionTerms.contentTerms(message.senderName(), language));
         }
         for (ScoredMessage scored : retrieval.ranked()) {
             if (scored.message() != null) {
                 pool.addAll(RagQuestionTerms.contentTerms(scored.message().content(), language));
+                pool.addAll(RagQuestionTerms.contentTerms(scored.message().senderName(), language));
             }
         }
         for (RagMessage message : retrieval.messages().values()) {
             pool.addAll(RagQuestionTerms.contentTerms(message.content(), language));
+            pool.addAll(RagQuestionTerms.contentTerms(message.senderName(), language));
         }
         int present = 0;
         int absent = 0;

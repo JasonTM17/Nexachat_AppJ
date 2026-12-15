@@ -2835,3 +2835,136 @@ test('a different deleted message on the same page does not hide a valid source'
   assert.equal(dialog.open, false);
   assert.equal(doc.activeElement.dataset.messageId, 'm-old');
 });
+
+test('inline image attachments resolve from id when url uses /api/v1/files, suppress duplicate filenames, open lightbox, and preserve scroll/receipts without flicker', async () => {
+  const att1 = '11111111-1111-4111-8111-111111111111';
+  const att2 = '22222222-2222-4222-8222-222222222222';
+  const convId = 'c-media-ux';
+  const directConv = {
+    id: convId,
+    type: 'DIRECT',
+    e2eeEnabled: false,
+    unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-quyen', displayName: 'Quyen Ngoc' }],
+    lastMessage: { seq: 3, type: 'TEXT', contentSnippet: 'hello', senderId: 'u-quyen', createdAt: '2026-12-15T05:00:00Z' },
+  };
+  const groupConv = {
+    id: 'c-grp-call',
+    type: 'GROUP',
+    title: 'Nhóm test',
+    unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-quyen', displayName: 'Quyen Ngoc' }],
+    lastMessage: null,
+  };
+  const env = makeMockChatEnv({
+    conversations: [directConv, groupConv],
+    messagesByConv: {
+      [convId]: [
+        {
+          id: 'm-img-dup',
+          conversationId: convId,
+          seq: 1,
+          senderId: 'u-quyen',
+          type: 'IMAGE',
+          content: '1000021975.jpg',
+          attachments: [
+            { id: att1, url: `/api/v1/files/attachments/${att1}`, originalName: '1000021975.webp', mimeType: 'image/webp', sizeBytes: 88371, width: 800, height: 600 },
+          ],
+          reactions: [],
+          createdAt: '2026-12-15T04:58:00Z',
+        },
+        {
+          id: 'm-img-caption',
+          conversationId: convId,
+          seq: 2,
+          senderId: 'u-quyen',
+          type: 'IMAGE',
+          content: 'Ảnh chụp nè',
+          attachments: [
+            { id: att1, url: `/api/v1/files/attachments/${att1}`, originalName: '1000021975.webp', mimeType: 'image/webp', sizeBytes: 88371 },
+            { id: att2, url: `/api/v1/files/attachments/${att2}`, originalName: '1000021804.webp', mimeType: 'image/webp', sizeBytes: 34200 },
+          ],
+          reactions: [],
+          createdAt: '2026-12-15T04:59:00Z',
+        },
+        {
+          id: 'm-own-receipt',
+          conversationId: convId,
+          seq: 3,
+          senderId: 'u-me',
+          type: 'TEXT',
+          content: 'Ok em',
+          reactions: [],
+          createdAt: '2026-12-15T05:00:00Z',
+        },
+      ],
+      'c-grp-call': [],
+    },
+  });
+
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+
+  await env.chat.openConversation(convId);
+  await flush();
+  await flush();
+
+  // Direct non-E2EE chat shows voice & video call buttons
+  assert.equal(env.doc.getElementById('chat-call-audio-btn').hidden, false);
+  assert.equal(env.doc.getElementById('chat-call-video-btn').hidden, false);
+
+  const list = env.doc.getElementById('chat-messages-list');
+  const dupRow = list.querySelector('[data-message-id="m-img-dup"]');
+  // Redundant filename text is suppressed; inline image renders instead of a download button
+  assert.equal(dupRow.querySelectorAll('.chat-msg-text').length, 0);
+  assert.equal(dupRow.querySelectorAll('.chat-file-download').length, 0);
+  const firstImg = dupRow.querySelector('img.chat-msg-image');
+  assert.ok(firstImg);
+  assert.equal(firstImg.getAttribute('width'), '800');
+  assert.equal(firstImg.getAttribute('height'), '600');
+  assert.ok(firstImg.src.startsWith('blob:chat-'));
+
+  // Multi-image message preserves real caption and groups images in a grid
+  const capRow = list.querySelector('[data-message-id="m-img-caption"]');
+  assert.equal(capRow.querySelector('.chat-msg-text').textContent, 'Ảnh chụp nè');
+  assert.ok(capRow.querySelector('.chat-msg-media-grid'));
+  assert.equal(capRow.querySelectorAll('img.chat-msg-image').length, 2);
+
+  // Clicking image opens lightbox with object URL
+  dupRow.querySelector('.chat-image-trigger').click();
+  assert.equal(env.doc.getElementById('chat-image-lightbox-img').src, firstImg.src);
+
+  // Scrolled-up viewport stays at scrollTop across REACTION_UPDATED and MESSAGE_READ updates
+  const scrollBox = env.doc.getElementById('chat-messages-scroll');
+  scrollBox.scrollHeight = 1200;
+  scrollBox.clientHeight = 400;
+  scrollBox.scrollTop = 300;
+  env.getStompHooks().onTopicEvent({
+    eventType: 'REACTION_UPDATED',
+    conversationId: convId,
+    payload: { messageId: 'm-own-receipt', reactions: [{ emoji: '❤️', count: 1, userIds: ['u-quyen'] }] },
+  });
+  assert.equal(scrollBox.scrollTop, 300);
+
+  // MESSAGE_READ updates receipt in place without nuking existing row DOM node
+  const ownRowBefore = list.querySelector('[data-message-id="m-own-receipt"]');
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_READ',
+    conversationId: convId,
+    payload: { userId: 'u-quyen', upToSeq: 3 },
+  });
+  const ownRowAfter = list.querySelector('[data-message-id="m-own-receipt"]');
+  assert.equal(ownRowAfter, ownRowBefore);
+  assert.equal(ownRowAfter.querySelector('.chat-msg-receipt').textContent, 'Đã xem');
+
+  // Switching to group hides call buttons; returning to cached DM does not flash "Đang tải tin nhắn…"
+  await env.chat.openConversation('c-grp-call');
+  assert.equal(env.doc.getElementById('chat-call-audio-btn').hidden, true);
+  assert.equal(env.doc.getElementById('chat-call-video-btn').hidden, true);
+
+  await env.chat.openConversation(convId);
+  assert.doesNotMatch(list.textContent, /Đang tải tin nhắn/);
+  env.chat.clear();
+});

@@ -25,10 +25,12 @@ import org.springframework.stereotype.Service;
 import java.time.Clock;
 import java.time.Instant;
 import java.util.ArrayList;
+import java.util.Comparator;
 import java.util.LinkedHashMap;
 import java.util.List;
 import java.util.Locale;
 import java.util.Map;
+import java.util.Objects;
 import java.util.Optional;
 import java.util.UUID;
 import java.util.concurrent.CompletableFuture;
@@ -348,11 +350,12 @@ public class AskService {
         AskSpeakerLookup.Binding binding = speaker;
         String evidenceQuestion = namedLookup == null ? question : namedLookup.question();
         VerifiedHistory evidenceHistory = namedLookup == null ? history : VerifiedHistory.NONE;
+        boolean speakerRecentSpeech = namedLookup != null && namedLookup.recentSpeech() && binding != null;
         String questionHash = answerQuestionHash(question, language);
         AskKey key = new AskKey(conversationId, scope.userId(), questionHash, language, consentSnapshot,
                 admittedFrom, context, binding == null ? null : binding.senderId());
         Supplier<AskResponse> computation = () -> compute(scope, evidenceQuestion, language, questionHash,
-                contextOmitted, evidenceHistory, deadline, binding, retrievedChunks);
+                contextOmitted, evidenceHistory, deadline, binding, speakerRecentSpeech, retrievedChunks);
         AskResponse response = evidenceHistory.isEmpty()
                 ? computeOnce(key, contextOmitted, deadline, computation) : computation.get();
         return new AskExecution(consentSnapshot, response, conversationId, context,
@@ -429,16 +432,22 @@ public class AskService {
             VerifiedHistory history,
             AskDeadline deadline,
             AskSpeakerLookup.Binding speaker,
+            boolean speakerRecentSpeech,
             int[] retrievedChunks) {
         AskResponse completed = null;
         try {
-            boolean providerFirst = properties.getAsk().isProviderFirstEnabled()
-                    && scope.consent().consented() && speaker == null;
-            completed = providerFirst
-                    ? computeProviderFirst(scope, question, language, questionHash, contextOmitted,
-                            history, deadline, retrievedChunks)
-                    : computeWithin(scope, question, language, questionHash, contextOmitted,
-                            history, deadline, speaker, retrievedChunks, true, null);
+            if (speakerRecentSpeech && speaker != null) {
+                completed = computeSpeakerRecentSpeech(scope, question, language,
+                        contextOmitted, deadline, speaker, retrievedChunks);
+            } else {
+                boolean providerFirst = properties.getAsk().isProviderFirstEnabled()
+                        && scope.consent().consented() && speaker == null;
+                completed = providerFirst
+                        ? computeProviderFirst(scope, question, language, questionHash, contextOmitted,
+                                history, deadline, retrievedChunks)
+                        : computeWithin(scope, question, language, questionHash, contextOmitted,
+                                history, deadline, speaker, retrievedChunks, true, null);
+            }
             if (deadline != null) {
                 deadline.check();
             }
@@ -448,6 +457,93 @@ public class AskService {
             return timeoutResponse(contextOmitted,
                     completed != null && completed.evidenceOmitted(), llmAttempted(completed));
         }
+    }
+
+    private AskResponse computeSpeakerRecentSpeech(
+            Scope scope,
+            String question,
+            SummaryLanguage language,
+            boolean contextOmitted,
+            AskDeadline deadline,
+            AskSpeakerLookup.Binding speaker,
+            int[] retrievedChunks) {
+        check(deadline);
+        UUID conversationId = scope.conversationId();
+        UUID userId = scope.userId();
+        var consentSnapshot = scope.consent();
+        var context = scope.context();
+        RetrievalResult retrieval = retrievalService.retrieveRecentBySpeaker(conversationId, speaker, deadline);
+        if (retrievedChunks != null && retrievedChunks.length > 0 && retrieval.context() != null) {
+            retrievedChunks[0] += retrieval.context().size();
+        }
+        if (retrieval.isEmpty()) {
+            stats.recordNotFound();
+            return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE,
+                    false, null, false, false);
+        }
+        RagLlmOutcome outcome = null;
+        if (consentSnapshot.consented()) {
+            if (!retrievalService.speakerUnchanged(conversationId, speaker)) {
+                stats.recordNotFound();
+                return contextChangedResponse(contextOmitted, false);
+            }
+            check(deadline);
+            String scopedPrompt = language == SummaryLanguage.VI
+                    ? "Dựa trên các tin nhắn gần nhất của người gửi này, hãy tóm tắt ngắn gọn những gì họ vừa nói."
+                    : "Based on this sender's most recent messages, briefly summarize what they just said.";
+            outcome = llmAnswerService.answerDetailed(userId, conversationId, scopedPrompt,
+                    language, retrieval.context(), retrieval.messages(), List.of(), deadline);
+            if (outcome.status() == RagLlmOutcome.Status.ANSWER && outcome.answer() != null) {
+                boolean citesNamedSpeaker = outcome.answer().citationIds().stream().allMatch(id -> {
+                    RagMessage source = retrieval.messages().get(id);
+                    return source != null && speaker.senderId().equals(source.senderId());
+                });
+                RagQuestionCache.CachedAsk answer = citesNamedSpeaker
+                        && RagProviderFirstGrounding.grounded(outcome.answer(), retrieval.messages(), scopedPrompt)
+                        ? toCachedAsk(outcome.answer(), retrieval.messages(), retrieval.context(),
+                                AskMode.LLM, language, context, question, userId, null, true,
+                                outcome.sensitiveContentRedacted())
+                        : null;
+                if (answer != null) {
+                    stats.recordLlmCall(retrieval.inputChars(), "fallback".equals(outcome.answer().provider()));
+                    return toResponse(answer, AskMode.LLM, 1, retrieval.inputChars(), false,
+                            outcome.answer().provider(), contextOmitted, false);
+                }
+                outcome = RagLlmOutcome.providerError(true);
+            }
+        }
+        boolean llmAttempted = outcome != null && outcome.llmAttempted();
+        AskReason degradation = outcome == null ? AskReason.CONSENT_REQUIRED
+                : (outcome.status() == RagLlmOutcome.Status.ABSTAIN ? null : reasonForOutcome(outcome));
+        List<RagMessage> latest = retrieval.ranked().stream()
+                .map(ScoredMessage::message)
+                .filter(Objects::nonNull)
+                .limit(3)
+                .sorted(Comparator.comparingLong(RagMessage::seq))
+                .toList();
+        if (latest.isEmpty()) {
+            stats.recordNotFound();
+            return AskResponse.notFound(contextOmitted, AskReason.NO_EVIDENCE, false, null, false, llmAttempted);
+        }
+        String joined = latest.stream()
+                .map(m -> m.content().trim())
+                .filter(s -> !s.isEmpty())
+                .collect(java.util.stream.Collectors.joining(" · "));
+        String summaryText = joined.length() <= EXTRACTIVE_ANSWER_MAX_CHARS
+                ? joined : joined.substring(0, EXTRACTIVE_ANSWER_MAX_CHARS - 1) + "…";
+        List<RagCitation> citations = latest.stream()
+                .map(m -> new RagCitation(m.id(), m.seq(), snippet(m.content(), 0),
+                        RagCitation.Role.PRIMARY, m.senderName(), m.createdAt()))
+                .toList();
+        List<UUID> citedIds = latest.stream().map(RagMessage::id).toList();
+        AskProvenance provenance = AskProvenance.origin(AskMode.EXTRACTIVE, null, degradation, llmAttempted);
+        RagQuestionCache.CachedAsk cached = new RagQuestionCache.CachedAsk(
+                summaryText, citations, AskMode.EXTRACTIVE.name(), citedIds,
+                RagHashes.citationsHash(latest), language, context.revision(), context.expiresAt(),
+                provenance, false, null);
+        stats.recordExtractive();
+        return toResponse(cached, AskMode.EXTRACTIVE, 0,
+                llmAttempted ? retrieval.inputChars() : 0, false, null, contextOmitted, false);
     }
 
     /**
@@ -1104,6 +1200,10 @@ public class AskService {
                 || withoutPoliteness.matches("^list (the )?(action items|tasks|decisions)(\\s|$).*")
                 || withoutPoliteness.matches("^(liet ke|cac quyet dinh|nhung quyet dinh)(\\s|$).*")
                 || withoutPoliteness.matches("^(what did we decide|what was decided)(\\s|$).*")
+                || withoutPoliteness.matches("^(?:(?:ai|nhom|moi nguoi)\\s+)?(?:vua|moi|vua moi)\\s+(?:noi|nhan|bao|gui)\\s+gi(\\s|$).*")
+                || withoutPoliteness.matches("^(?:tin nhan|noi dung)\\s+(?:moi nhat|gan day|vua roi)(\\s|$).*")
+                || withoutPoliteness.matches("^co\\s+gi\\s+moi(\\s|$).*")
+                || withoutPoliteness.matches("^(?:what\\s+(?:was\\s+just\\s+said|did\\s+(?:we|they)\\s+just\\s+(?:say|talk\\s+about))|(?:latest|recent)\\s+messages?)(\\s|$).*")
                 || (p5Properties.isCoverageGate() && (withoutPoliteness.matches(
                         "^(when is this happening|who is involved|what is the next step|what are the next steps)(\\s|$).*")
                         || withoutPoliteness.matches(
