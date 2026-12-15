@@ -1,0 +1,1179 @@
+const CALL_RING_TIMEOUT_MS = 45_000;
+const STATUS_TOAST_MS = 4_000;
+const FALLBACK_OFFER_FETCH_DELAY_MS = 1_500;
+
+const CALL_LABELS = {
+  vi: {
+    audioCallLabel: 'Gọi thoại',
+    videoCallLabel: 'Gọi video',
+    calling: 'Đang gọi…',
+    ringing: 'Đang đổ chuông…',
+    connecting: 'Đang kết nối…',
+    incomingAudio: 'Cuộc gọi thoại đến',
+    incomingVideo: 'Cuộc gọi video đến',
+    acceptVoice: 'Nghe máy',
+    acceptVideo: 'Trả lời video',
+    acceptAudioOnly: 'Chỉ nghe tiếng',
+    decline: 'Từ chối',
+    endCall: 'Kết thúc',
+    muteMic: 'Tắt micro',
+    unmuteMic: 'Bật micro',
+    cameraOff: 'Tắt camera',
+    cameraOn: 'Bật camera',
+    flipCamera: 'Đổi camera',
+    minimize: 'Thu nhỏ',
+    expand: 'Mở rộng',
+    localPreviewAlt: 'Camera của bạn',
+    busyStatus: 'Người nhận đang bận.',
+    rejectedStatus: 'Cuộc gọi đã bị từ chối.',
+    cancelledStatus: 'Cuộc gọi đã hủy.',
+    timeoutStatus: 'Không có phản hồi.',
+    endedStatus: 'Cuộc gọi đã kết thúc.',
+    endedWithDuration: 'Cuộc gọi đã kết thúc · {duration}',
+    permissionDenied: 'Hãy cấp quyền micro/camera trong trình duyệt để thực hiện cuộc gọi.',
+    mediaUnavailable: 'Không tìm thấy thiết bị micro hoặc camera khả dụng.',
+    unsupported: 'Trình duyệt này chưa hỗ trợ gọi thoại/video.',
+    notConnected: 'Đang mất kết nối thời gian thực. Vui lòng thử lại sau giây lát.',
+    callFailed: 'Không thể thiết lập cuộc gọi.',
+    e2eeUnsupported: 'Cuộc trò chuyện mã hóa đầu cuối hiện chỉ hỗ trợ gọi trên ứng dụng Android.',
+    directOnly: 'Hiện chỉ hỗ trợ gọi 1-1 trong cuộc trò chuyện trực tiếp.',
+    alreadyInCall: 'Bạn đang trong một cuộc gọi khác.',
+    micMutedBadge: 'Đã tắt micro',
+    cameraOffBadge: 'Đã tắt camera',
+  },
+  en: {
+    audioCallLabel: 'Voice call',
+    videoCallLabel: 'Video call',
+    calling: 'Calling…',
+    ringing: 'Ringing…',
+    connecting: 'Connecting…',
+    incomingAudio: 'Incoming voice call',
+    incomingVideo: 'Incoming video call',
+    acceptVoice: 'Answer',
+    acceptVideo: 'Video answer',
+    acceptAudioOnly: 'Audio only',
+    decline: 'Decline',
+    endCall: 'End call',
+    muteMic: 'Mute microphone',
+    unmuteMic: 'Unmute microphone',
+    cameraOff: 'Turn off camera',
+    cameraOn: 'Turn on camera',
+    flipCamera: 'Switch camera',
+    minimize: 'Minimize',
+    expand: 'Expand',
+    localPreviewAlt: 'Your camera preview',
+    busyStatus: 'Recipient is busy.',
+    rejectedStatus: 'Call declined.',
+    cancelledStatus: 'Call cancelled.',
+    timeoutStatus: 'No answer.',
+    endedStatus: 'Call ended.',
+    endedWithDuration: 'Call ended · {duration}',
+    permissionDenied: 'Allow microphone/camera permission in your browser to place a call.',
+    mediaUnavailable: 'No usable microphone or camera device was found.',
+    unsupported: 'Your browser does not support voice/video calling.',
+    notConnected: 'Realtime connection is not ready yet. Please try again in a moment.',
+    callFailed: 'Could not establish the call.',
+    e2eeUnsupported: 'Calling in end-to-end encrypted chats is only available on the Android app.',
+    directOnly: 'Calling is supported in 1-to-1 direct conversations.',
+    alreadyInCall: 'You are already in another call.',
+    micMutedBadge: 'Mic muted',
+    cameraOffBadge: 'Camera off',
+  },
+};
+
+function formatCallDuration(seconds) {
+  const total = Math.max(0, Math.floor(Number(seconds) || 0));
+  const hrs = Math.floor(total / 3600);
+  const mins = Math.floor((total % 3600) / 60);
+  const secs = total % 60;
+  if (hrs > 0) {
+    return `${hrs}:${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+  }
+  return `${String(mins).padStart(2, '0')}:${String(secs).padStart(2, '0')}`;
+}
+
+function generateCallUuid(randomUUIDFn) {
+  if (typeof randomUUIDFn === 'function') {
+    return randomUUIDFn();
+  }
+  if (typeof globalThis?.crypto?.randomUUID === 'function') {
+    return globalThis.crypto.randomUUID();
+  }
+  const bytes = new Uint8Array(16);
+  if (typeof globalThis?.crypto?.getRandomValues === 'function') {
+    globalThis.crypto.getRandomValues(bytes);
+  } else {
+    for (let i = 0; i < 16; i += 1) {
+      bytes[i] = Math.floor(Math.random() * 256);
+    }
+  }
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (b) => b.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function normalizeIceServers(rawConfig) {
+  const servers = Array.isArray(rawConfig?.iceServers) ? rawConfig.iceServers : [];
+  const normalized = [];
+  for (const entry of servers) {
+    if (!entry || !Array.isArray(entry.urls) || entry.urls.length === 0) continue;
+    const item = { urls: entry.urls.filter(Boolean) };
+    if (!item.urls.length) continue;
+    if (typeof entry.username === 'string' && entry.username.length > 0) {
+      item.username = entry.username;
+    }
+    if (typeof entry.credential === 'string' && entry.credential.length > 0) {
+      item.credential = entry.credential;
+    }
+    normalized.push(item);
+  }
+  if (!normalized.length) {
+    return [{ urls: ['stun:stun.l.google.com:19302'] }];
+  }
+  return normalized;
+}
+
+export function initSocialCall({
+  doc,
+  win,
+  client,
+  getAccount = () => null,
+  getConversation = () => null,
+  getPeerDisplay = () => ({ displayName: 'NexaChat', avatarUrl: null }),
+  makeAvatar,
+  sendSignal = () => false,
+  isStompConnected = () => false,
+  onCallEnded = () => {},
+  onStatusToast = () => {},
+  getLang = () => 'vi',
+  PeerConnectionImpl = win?.RTCPeerConnection || globalThis.RTCPeerConnection,
+  mediaDevices = win?.navigator?.mediaDevices || globalThis?.navigator?.mediaDevices || null,
+  AudioContextImpl = win?.AudioContext || win?.webkitAudioContext || globalThis.AudioContext,
+  randomUUID,
+  setTimer = win?.setTimeout?.bind(win) || globalThis.setTimeout,
+  clearTimer = win?.clearTimeout?.bind(win) || globalThis.clearTimeout,
+  setIntervalFn = win?.setInterval?.bind(win) || globalThis.setInterval,
+  clearIntervalFn = win?.clearInterval?.bind(win) || globalThis.clearInterval,
+} = {}) {
+  const $ = (id) => (doc ? doc.getElementById(id) : null);
+
+  const els = {
+    overlay: $('chat-call-overlay'),
+    stage: $('chat-call-stage'),
+    peerAvatar: $('chat-call-avatar'),
+    peerName: $('chat-call-peer-name'),
+    statusLabel: $('chat-call-status'),
+    timerLabel: $('chat-call-timer'),
+    remoteVideo: $('chat-call-remote-video'),
+    remoteAudio: $('chat-call-remote-audio'),
+    localWrap: $('chat-call-local-wrap'),
+    localVideo: $('chat-call-local-video'),
+    localFallback: $('chat-call-local-fallback'),
+    incomingActions: $('chat-call-incoming-actions'),
+    activeActions: $('chat-call-active-actions'),
+    acceptVideoBtn: $('chat-call-accept-video'),
+    acceptAudioBtn: $('chat-call-accept-audio'),
+    declineBtn: $('chat-call-decline-btn'),
+    muteBtn: $('chat-call-mute-btn'),
+    cameraBtn: $('chat-call-camera-btn'),
+    flipBtn: $('chat-call-flip-btn'),
+    minimizeBtn: $('chat-call-minimize-btn'),
+    endBtn: $('chat-call-end-btn'),
+    miniBar: $('chat-call-mini-bar'),
+    miniAvatar: $('chat-call-mini-avatar'),
+    miniName: $('chat-call-mini-name'),
+    miniTimer: $('chat-call-mini-timer'),
+    miniExpandBtn: $('chat-call-mini-expand'),
+    miniMuteBtn: $('chat-call-mini-mute'),
+    miniEndBtn: $('chat-call-mini-end'),
+    toast: $('chat-call-toast'),
+  };
+
+  let call = null;
+  let ringTimeoutId = null;
+  let durationTimerId = null;
+  let fallbackOfferTimerId = null;
+  let toastTimerId = null;
+  let ringToneTimerId = null;
+  let audioCtx = null;
+
+  function tr(key, vars = {}) {
+    const lang = getLang() === 'en' ? 'en' : 'vi';
+    const dict = CALL_LABELS[lang] || CALL_LABELS.vi;
+    const raw = dict[key] || CALL_LABELS.en[key] || key;
+    return String(raw).replace(/\{(\w+)\}/g, (_, k) => (vars[k] ?? ''));
+  }
+
+  function avatarNode(userLike, sizeClass) {
+    if (typeof makeAvatar === 'function') {
+      return makeAvatar(userLike, sizeClass);
+    }
+    const node = doc.createElement('span');
+    node.className = `avatar-initial ${sizeClass}`.trim();
+    const label = (userLike?.displayName || 'N').trim();
+    node.textContent = label.slice(0, 2).toUpperCase();
+    return node;
+  }
+
+  function showToast(text) {
+    if (toastTimerId !== null) {
+      clearTimer(toastTimerId);
+      toastTimerId = null;
+    }
+    onStatusToast(text);
+    if (!els.toast) return;
+    els.toast.textContent = text || '';
+    els.toast.hidden = !text;
+    if (text) {
+      toastTimerId = setTimer(() => {
+        toastTimerId = null;
+        if (els.toast) {
+          els.toast.textContent = '';
+          els.toast.hidden = true;
+        }
+      }, STATUS_TOAST_MS);
+    }
+  }
+
+  function stopRingAudio() {
+    if (ringToneTimerId !== null) {
+      clearIntervalFn(ringToneTimerId);
+      ringToneTimerId = null;
+    }
+    if (audioCtx) {
+      try {
+        void audioCtx.close?.();
+      } catch {
+        // Ignore AudioContext teardown failures.
+      }
+      audioCtx = null;
+    }
+  }
+
+  function playToneBurst(freqA, freqB, durationSec, gainValue) {
+    if (typeof AudioContextImpl !== 'function') return;
+    try {
+      if (!audioCtx || audioCtx.state === 'closed') {
+        audioCtx = new AudioContextImpl();
+      }
+      if (audioCtx.state === 'suspended' && typeof audioCtx.resume === 'function') {
+        void audioCtx.resume().catch(() => {});
+      }
+      const now = audioCtx.currentTime;
+      const gain = audioCtx.createGain();
+      gain.gain.setValueAtTime(0.001, now);
+      gain.gain.exponentialRampToValueAtTime(gainValue, now + 0.04);
+      gain.gain.exponentialRampToValueAtTime(0.001, now + durationSec);
+      gain.connect(audioCtx.destination);
+      for (const freq of [freqA, freqB]) {
+        const osc = audioCtx.createOscillator();
+        osc.type = 'sine';
+        osc.frequency.setValueAtTime(freq, now);
+        osc.connect(gain);
+        osc.start(now);
+        osc.stop(now + durationSec + 0.02);
+      }
+    } catch {
+      // Ignore autoplay blocks on unattended audio contexts.
+    }
+  }
+
+  function startRingAudio(kind) {
+    stopRingAudio();
+    if (typeof AudioContextImpl !== 'function') return;
+    const play = () => {
+      if (!call || (call.state !== 'OUTGOING_RINGING' && call.state !== 'INCOMING_RINGING')) {
+        stopRingAudio();
+        return;
+      }
+      if (kind === 'incoming') {
+        playToneBurst(523.25, 659.25, 0.45, 0.06);
+      } else {
+        playToneBurst(440, 480, 0.35, 0.035);
+      }
+    };
+    play();
+    ringToneTimerId = setIntervalFn(play, kind === 'incoming' ? 2200 : 2800);
+  }
+
+  function clearCallTimers() {
+    if (ringTimeoutId !== null) {
+      clearTimer(ringTimeoutId);
+      ringTimeoutId = null;
+    }
+    if (durationTimerId !== null) {
+      clearIntervalFn(durationTimerId);
+      durationTimerId = null;
+    }
+    if (fallbackOfferTimerId !== null) {
+      clearTimer(fallbackOfferTimerId);
+      fallbackOfferTimerId = null;
+    }
+    stopRingAudio();
+  }
+
+  function stopStream(stream) {
+    if (!stream || typeof stream.getTracks !== 'function') return;
+    for (const track of stream.getTracks()) {
+      try {
+        track.stop?.();
+      } catch {
+        // Ignore stopped track errors.
+      }
+    }
+  }
+
+  function attachStream(el, stream) {
+    if (!el) return;
+    try {
+      if ('srcObject' in el || typeof HTMLMediaElement !== 'undefined') {
+        el.srcObject = stream || null;
+      }
+      if (stream && typeof el.play === 'function') {
+        const res = el.play();
+        if (res && typeof res.catch === 'function') {
+          res.catch(() => {});
+        }
+      }
+    } catch {
+      // Ignore mock DOM media element assignment failures.
+    }
+  }
+
+  async function hasMultipleCameras() {
+    if (!mediaDevices || typeof mediaDevices.enumerateDevices !== 'function') {
+      return false;
+    }
+    try {
+      const devices = await mediaDevices.enumerateDevices();
+      const cams = Array.isArray(devices)
+        ? devices.filter((d) => d && d.kind === 'videoinput')
+        : [];
+      return cams.length > 1;
+    } catch {
+      return false;
+    }
+  }
+
+  function renderUi() {
+    if (!els.overlay) return;
+    if (!call) {
+      els.overlay.hidden = true;
+      els.overlay.dataset.callState = '';
+      els.overlay.dataset.mediaType = '';
+      if (els.miniBar) els.miniBar.hidden = true;
+      if (els.remoteVideo) {
+        els.remoteVideo.hidden = true;
+        attachStream(els.remoteVideo, null);
+      }
+      if (els.remoteAudio) attachStream(els.remoteAudio, null);
+      if (els.localVideo) attachStream(els.localVideo, null);
+      if (els.localWrap) els.localWrap.hidden = true;
+      return;
+    }
+
+    const minimized = Boolean(call.minimized);
+    els.overlay.hidden = minimized;
+    els.overlay.dataset.callState = call.state;
+    els.overlay.dataset.mediaType = call.mediaType;
+    if (els.miniBar) {
+      els.miniBar.hidden = !minimized;
+    }
+
+    if (els.peerName) els.peerName.textContent = call.peerName;
+    if (els.miniName) els.miniName.textContent = call.peerName;
+    if (els.peerAvatar) {
+      els.peerAvatar.replaceChildren(avatarNode({ displayName: call.peerName, avatarUrl: call.peerAvatarUrl }, 'avatar-lg'));
+    }
+    if (els.miniAvatar) {
+      els.miniAvatar.replaceChildren(avatarNode({ displayName: call.peerName, avatarUrl: call.peerAvatarUrl }, 'avatar-sm'));
+    }
+
+    let statusText = '';
+    if (call.state === 'OUTGOING_RINGING') statusText = tr('ringing');
+    else if (call.state === 'INCOMING_RINGING') statusText = tr(call.mediaType === 'VIDEO' ? 'incomingVideo' : 'incomingAudio');
+    else if (call.state === 'CONNECTING') statusText = tr('connecting');
+    else if (call.state === 'ACTIVE') statusText = call.micMuted ? tr('micMutedBadge') : '';
+
+    if (els.statusLabel) {
+      els.statusLabel.textContent = statusText;
+      els.statusLabel.hidden = !statusText && call.state === 'ACTIVE';
+    }
+
+    const elapsedSec = call.connectedAtMs
+      ? Math.max(0, Math.floor((Date.now() - call.connectedAtMs) / 1000))
+      : 0;
+    const formattedDuration = formatCallDuration(elapsedSec);
+    if (els.timerLabel) {
+      els.timerLabel.hidden = call.state !== 'ACTIVE';
+      els.timerLabel.textContent = formattedDuration;
+    }
+    if (els.miniTimer) {
+      els.miniTimer.textContent = call.state === 'ACTIVE' ? formattedDuration : statusText;
+    }
+
+    const isIncomingRinging = call.state === 'INCOMING_RINGING';
+    if (els.incomingActions) els.incomingActions.hidden = !isIncomingRinging;
+    if (els.activeActions) els.activeActions.hidden = isIncomingRinging;
+
+    if (els.acceptVideoBtn) {
+      const isVideoInvite = call.mediaType === 'VIDEO';
+      els.acceptVideoBtn.textContent = tr(isVideoInvite ? 'acceptVideo' : 'acceptVoice');
+    }
+    if (els.acceptAudioBtn) {
+      els.acceptAudioBtn.hidden = call.mediaType !== 'VIDEO';
+      els.acceptAudioBtn.textContent = tr('acceptAudioOnly');
+    }
+    if (els.declineBtn) els.declineBtn.textContent = tr('decline');
+
+    const hasLocalVideo = Boolean(call.localStream && call.localStream.getVideoTracks?.().length > 0);
+    const hasRemoteVideo = Boolean(call.remoteStream && call.remoteStream.getVideoTracks?.().length > 0);
+    if (els.remoteVideo) {
+      els.remoteVideo.hidden = !hasRemoteVideo;
+    }
+    if (els.stage) {
+      els.stage.classList.toggle('has-remote-video', hasRemoteVideo);
+    }
+    if (els.localWrap) {
+      els.localWrap.hidden = !hasLocalVideo || isIncomingRinging;
+    }
+    if (els.localFallback) {
+      els.localFallback.hidden = !hasLocalVideo || !call.cameraMuted;
+    }
+
+    if (els.muteBtn) {
+      els.muteBtn.setAttribute('aria-pressed', String(Boolean(call.micMuted)));
+      els.muteBtn.setAttribute('aria-label', tr(call.micMuted ? 'unmuteMic' : 'muteMic'));
+      els.muteBtn.title = tr(call.micMuted ? 'unmuteMic' : 'muteMic');
+      els.muteBtn.classList.toggle('is-muted', Boolean(call.micMuted));
+    }
+    if (els.miniMuteBtn) {
+      els.miniMuteBtn.setAttribute('aria-pressed', String(Boolean(call.micMuted)));
+      els.miniMuteBtn.setAttribute('aria-label', tr(call.micMuted ? 'unmuteMic' : 'muteMic'));
+      els.miniMuteBtn.classList.toggle('is-muted', Boolean(call.micMuted));
+    }
+    if (els.cameraBtn) {
+      els.cameraBtn.hidden = !hasLocalVideo;
+      els.cameraBtn.setAttribute('aria-pressed', String(Boolean(call.cameraMuted)));
+      els.cameraBtn.setAttribute('aria-label', tr(call.cameraMuted ? 'cameraOn' : 'cameraOff'));
+      els.cameraBtn.title = tr(call.cameraMuted ? 'cameraOn' : 'cameraOff');
+      els.cameraBtn.classList.toggle('is-muted', Boolean(call.cameraMuted));
+    }
+    if (els.flipBtn) {
+      els.flipBtn.hidden = !hasLocalVideo || !call.canFlipCamera || call.cameraMuted;
+      els.flipBtn.setAttribute('aria-label', tr('flipCamera'));
+      els.flipBtn.title = tr('flipCamera');
+    }
+    if (els.minimizeBtn) {
+      els.minimizeBtn.setAttribute('aria-label', tr('minimize'));
+      els.minimizeBtn.title = tr('minimize');
+    }
+    if (els.miniExpandBtn) {
+      els.miniExpandBtn.setAttribute('aria-label', tr('expand'));
+      els.miniExpandBtn.title = tr('expand');
+    }
+    if (els.endBtn) {
+      els.endBtn.setAttribute('aria-label', tr('endCall'));
+      els.endBtn.title = tr('endCall');
+    }
+    if (els.miniEndBtn) {
+      els.miniEndBtn.setAttribute('aria-label', tr('endCall'));
+      els.miniEndBtn.title = tr('endCall');
+    }
+  }
+
+  function cleanupCall({ toast = null, refreshConvId = null } = {}) {
+    clearCallTimers();
+    const current = call;
+    call = null;
+    if (current) {
+      if (current.pc) {
+        try {
+          current.pc.onicecandidate = null;
+          current.pc.ontrack = null;
+          current.pc.onconnectionstatechange = null;
+          current.pc.oniceconnectionstatechange = null;
+          current.pc.close?.();
+        } catch {
+          // Ignore peer connection teardown errors.
+        }
+      }
+      stopStream(current.localStream);
+    }
+    renderUi();
+    if (toast) {
+      showToast(toast);
+    }
+    if (refreshConvId) {
+      onCallEnded(refreshConvId);
+    }
+  }
+
+  function startConnectedTimer(targetCall) {
+    if (!targetCall || targetCall.connectedAtMs) return;
+    targetCall.state = 'ACTIVE';
+    targetCall.connectedAtMs = Date.now();
+    stopRingAudio();
+    if (ringTimeoutId !== null) {
+      clearTimer(ringTimeoutId);
+      ringTimeoutId = null;
+    }
+    if (durationTimerId !== null) {
+      clearIntervalFn(durationTimerId);
+    }
+    durationTimerId = setIntervalFn(() => {
+      if (call === targetCall && call.state === 'ACTIVE') {
+        renderUi();
+      }
+    }, 1000);
+    renderUi();
+  }
+
+  function markConnecting(targetCall) {
+    if (!targetCall || call !== targetCall) return;
+    if (targetCall.state !== 'ACTIVE') {
+      targetCall.state = 'CONNECTING';
+    }
+    stopRingAudio();
+    if (ringTimeoutId !== null) {
+      clearTimer(ringTimeoutId);
+      ringTimeoutId = null;
+    }
+    renderUi();
+  }
+
+  async function requestLocalMedia(withVideo, facingMode = 'user') {
+    if (!mediaDevices || typeof mediaDevices.getUserMedia !== 'function') {
+      throw Object.assign(new Error('mediaDevices unavailable'), { name: 'NotSupportedError' });
+    }
+    const constraints = {
+      audio: true,
+      video: withVideo
+        ? {
+            facingMode: { ideal: facingMode },
+            width: { ideal: 1280 },
+            height: { ideal: 720 },
+          }
+        : false,
+    };
+    return mediaDevices.getUserMedia(constraints);
+  }
+
+  function mapMediaError(error) {
+    const name = String(error?.name || '');
+    if (name === 'NotAllowedError' || name === 'PermissionDeniedError' || name === 'SecurityError') {
+      return tr('permissionDenied');
+    }
+    if (name === 'NotSupportedError') {
+      return tr('unsupported');
+    }
+    if (name === 'NotFoundError' || name === 'DevicesNotFoundError' || name === 'OverconstrainedError') {
+      return tr('mediaUnavailable');
+    }
+    return tr('callFailed');
+  }
+
+  async function flushPendingIce(targetCall) {
+    if (!targetCall?.pc || !targetCall.remoteDescriptionSet) return;
+    while (targetCall.pendingIce.length > 0) {
+      const candidate = targetCall.pendingIce.shift();
+      try {
+        await targetCall.pc.addIceCandidate(candidate);
+      } catch {
+        // Ignore stale ICE candidate failures after remote close.
+      }
+    }
+  }
+
+  async function setupPeerConnection(targetCall) {
+    if (typeof PeerConnectionImpl !== 'function') {
+      throw Object.assign(new Error('RTCPeerConnection unavailable'), { name: 'NotSupportedError' });
+    }
+    let iceConfig = null;
+    try {
+      iceConfig = await client?.getCallIceConfig?.();
+    } catch {
+      // Fallback to default public STUN config if ice-config lookup hits transient error.
+    }
+    if (call !== targetCall) return null;
+
+    const pc = new PeerConnectionImpl({ iceServers: normalizeIceServers(iceConfig) });
+    targetCall.pc = pc;
+
+    if (targetCall.localStream && typeof targetCall.localStream.getTracks === 'function') {
+      for (const track of targetCall.localStream.getTracks()) {
+        pc.addTrack(track, targetCall.localStream);
+      }
+    }
+
+    pc.onicecandidate = (event) => {
+      if (call !== targetCall || !event?.candidate) return;
+      const cand = event.candidate;
+      sendSignal(targetCall.conversationId, {
+        type: 'ICE',
+        callId: targetCall.callId,
+        sdp: null,
+        candidate: {
+          sdpMid: cand.sdpMid ?? null,
+          sdpMLineIndex: typeof cand.sdpMLineIndex === 'number' ? cand.sdpMLineIndex : null,
+          candidate: cand.candidate,
+        },
+      });
+    };
+
+    pc.ontrack = (event) => {
+      if (call !== targetCall) return;
+      const stream = event.streams?.[0];
+      if (stream) {
+        targetCall.remoteStream = stream;
+      } else if (event.track) {
+        if (!targetCall.remoteStream && typeof MediaStream === 'function') {
+          targetCall.remoteStream = new MediaStream();
+        }
+        targetCall.remoteStream?.addTrack?.(event.track);
+      }
+      if (targetCall.remoteStream) {
+        attachStream(els.remoteVideo, targetCall.remoteStream);
+        attachStream(els.remoteAudio, targetCall.remoteStream);
+      }
+      if (event.track?.kind === 'video') {
+        event.track.onunmute = () => {
+          if (call === targetCall) renderUi();
+        };
+      }
+      renderUi();
+    };
+
+    const handleStateCheck = () => {
+      if (call !== targetCall) return;
+      const state = pc.connectionState || pc.iceConnectionState;
+      if (state === 'connected' || state === 'completed') {
+        startConnectedTimer(targetCall);
+      } else if (state === 'failed') {
+        void hangup('callFailed');
+      }
+    };
+    pc.onconnectionstatechange = handleStateCheck;
+    pc.oniceconnectionstatechange = handleStateCheck;
+
+    return pc;
+  }
+
+  async function applyRemoteSdp(targetCall, sdp) {
+    if (!targetCall?.pc || !sdp?.description || call !== targetCall) return;
+    await targetCall.pc.setRemoteDescription({
+      type: sdp.type || (targetCall.direction === 'INCOMING' ? 'offer' : 'answer'),
+      sdp: sdp.description,
+    });
+    targetCall.remoteDescriptionSet = true;
+    await flushPendingIce(targetCall);
+    if (targetCall.direction === 'INCOMING' && (sdp.type === 'offer' || !sdp.type)) {
+      const answer = await targetCall.pc.createAnswer();
+      await targetCall.pc.setLocalDescription(answer);
+      if (call !== targetCall) return;
+      sendSignal(targetCall.conversationId, {
+        type: 'SDP',
+        callId: targetCall.callId,
+        sdp: {
+          type: 'answer',
+          description: answer.sdp,
+        },
+        candidate: null,
+      });
+    }
+  }
+
+  async function startCall(conversationId, mediaType = 'AUDIO') {
+    const resolvedType = String(mediaType).toUpperCase() === 'VIDEO' ? 'VIDEO' : 'AUDIO';
+    const me = getAccount();
+    if (!me || !conversationId) return false;
+    if (call) {
+      showToast(tr('alreadyInCall'));
+      return false;
+    }
+    const conv = getConversation(conversationId);
+    if (!conv || conv.type !== 'DIRECT') {
+      showToast(tr('directOnly'));
+      return false;
+    }
+    if (conv.e2eeEnabled === true || conv.encryption) {
+      showToast(tr('e2eeUnsupported'));
+      return false;
+    }
+    if (typeof PeerConnectionImpl !== 'function' || !mediaDevices?.getUserMedia) {
+      showToast(tr('unsupported'));
+      return false;
+    }
+    if (!isStompConnected()) {
+      showToast(tr('notConnected'));
+      return false;
+    }
+
+    const peer = getPeerDisplay(conv);
+    let stream;
+    try {
+      stream = await requestLocalMedia(resolvedType === 'VIDEO', 'user');
+    } catch (error) {
+      showToast(mapMediaError(error));
+      return false;
+    }
+
+    if (call) {
+      stopStream(stream);
+      return false;
+    }
+
+    const callId = generateCallUuid(randomUUID);
+    const nextCall = {
+      callId,
+      conversationId,
+      direction: 'OUTGOING',
+      state: 'OUTGOING_RINGING',
+      mediaType: resolvedType,
+      facingMode: 'user',
+      peerName: peer.displayName || 'NexaChat',
+      peerAvatarUrl: peer.avatarUrl || null,
+      localStream: stream,
+      remoteStream: null,
+      pc: null,
+      remoteDescriptionSet: false,
+      pendingOffer: null,
+      pendingIce: [],
+      micMuted: false,
+      cameraMuted: false,
+      canFlipCamera: false,
+      minimized: false,
+      connectedAtMs: 0,
+    };
+    call = nextCall;
+    attachStream(els.localVideo, stream);
+    renderUi();
+    startRingAudio('outgoing');
+
+    if (resolvedType === 'VIDEO') {
+      void hasMultipleCameras().then((multi) => {
+        if (call === nextCall) {
+          nextCall.canFlipCamera = multi;
+          renderUi();
+        }
+      });
+    }
+
+    ringTimeoutId = setTimer(() => {
+      if (call === nextCall && nextCall.state === 'OUTGOING_RINGING') {
+        sendSignal(nextCall.conversationId, {
+          type: 'CANCEL',
+          callId: nextCall.callId,
+          sdp: null,
+          candidate: null,
+        });
+        cleanupCall({ toast: tr('timeoutStatus'), refreshConvId: nextCall.conversationId });
+      }
+    }, CALL_RING_TIMEOUT_MS);
+
+    const sent = sendSignal(conversationId, {
+      type: 'INVITE',
+      callId,
+      sdp: null,
+      candidate: null,
+      mediaType: resolvedType,
+    });
+    if (!sent) {
+      cleanupCall({ toast: tr('notConnected') });
+      return false;
+    }
+    return true;
+  }
+
+  async function acceptIncoming({ video = true } = {}) {
+    const targetCall = call;
+    if (!targetCall || targetCall.direction !== 'INCOMING' || targetCall.state !== 'INCOMING_RINGING') {
+      return false;
+    }
+    const wantVideo = video && targetCall.mediaType === 'VIDEO';
+    let stream;
+    try {
+      stream = await requestLocalMedia(wantVideo, 'user');
+    } catch (error) {
+      if (wantVideo && (error?.name === 'NotFoundError' || error?.name === 'OverconstrainedError')) {
+        try {
+          stream = await requestLocalMedia(false, 'user');
+        } catch (audioError) {
+          showToast(mapMediaError(audioError));
+          return false;
+        }
+      } else {
+        showToast(mapMediaError(error));
+        return false;
+      }
+    }
+    if (call !== targetCall || targetCall.state !== 'INCOMING_RINGING') {
+      stopStream(stream);
+      return false;
+    }
+
+    targetCall.localStream = stream;
+    if (!wantVideo) targetCall.cameraMuted = true;
+    attachStream(els.localVideo, stream);
+    markConnecting(targetCall);
+
+    if (wantVideo) {
+      void hasMultipleCameras().then((multi) => {
+        if (call === targetCall) {
+          targetCall.canFlipCamera = multi;
+          renderUi();
+        }
+      });
+    }
+
+    try {
+      await setupPeerConnection(targetCall);
+    } catch (error) {
+      cleanupCall({ toast: mapMediaError(error), refreshConvId: targetCall.conversationId });
+      return false;
+    }
+    if (call !== targetCall) return false;
+
+    const sent = sendSignal(targetCall.conversationId, {
+      type: 'ACCEPT',
+      callId: targetCall.callId,
+      sdp: null,
+      candidate: null,
+    });
+    if (!sent) {
+      cleanupCall({ toast: tr('notConnected') });
+      return false;
+    }
+
+    if (targetCall.pendingOffer) {
+      const offer = targetCall.pendingOffer;
+      targetCall.pendingOffer = null;
+      try {
+        await applyRemoteSdp(targetCall, offer);
+      } catch {
+        await hangup('callFailed');
+        return false;
+      }
+    } else if (typeof client?.getCallOffer === 'function') {
+      fallbackOfferTimerId = setTimer(async () => {
+        fallbackOfferTimerId = null;
+        if (call !== targetCall || targetCall.remoteDescriptionSet) return;
+        try {
+          const fetched = await client.getCallOffer(targetCall.callId);
+          if (call === targetCall && !targetCall.remoteDescriptionSet && fetched?.sdp?.description) {
+            await applyRemoteSdp(targetCall, fetched.sdp);
+          }
+        } catch {
+          // Offer will arrive via STOMP CALL_SDP if not stored server-side.
+        }
+      }, FALLBACK_OFFER_FETCH_DELAY_MS);
+    }
+    return true;
+  }
+
+  function hangup(toastKey = 'endedStatus') {
+    const targetCall = call;
+    if (!targetCall) return;
+    let signalType = 'END';
+    if (targetCall.state === 'OUTGOING_RINGING') {
+      signalType = 'CANCEL';
+    } else if (targetCall.state === 'INCOMING_RINGING') {
+      signalType = 'REJECT';
+    }
+    sendSignal(targetCall.conversationId, {
+      type: signalType,
+      callId: targetCall.callId,
+      sdp: null,
+      candidate: null,
+    });
+    const convId = targetCall.conversationId;
+    const duration = targetCall.connectedAtMs
+      ? formatCallDuration(Math.floor((Date.now() - targetCall.connectedAtMs) / 1000))
+      : '';
+    const message = toastKey === 'endedStatus' && duration
+      ? tr('endedWithDuration', { duration })
+      : (toastKey ? tr(toastKey) : null);
+    cleanupCall({ toast: message, refreshConvId: convId });
+  }
+
+  function toggleMute() {
+    if (!call) return false;
+    call.micMuted = !call.micMuted;
+    const tracks = call.localStream?.getAudioTracks?.() || [];
+    for (const track of tracks) {
+      track.enabled = !call.micMuted;
+    }
+    renderUi();
+    return call.micMuted;
+  }
+
+  function toggleCamera() {
+    if (!call) return false;
+    const tracks = call.localStream?.getVideoTracks?.() || [];
+    if (!tracks.length) return false;
+    call.cameraMuted = !call.cameraMuted;
+    for (const track of tracks) {
+      track.enabled = !call.cameraMuted;
+    }
+    renderUi();
+    return call.cameraMuted;
+  }
+
+  async function flipCamera() {
+    if (!call || !call.canFlipCamera || !call.localStream) return false;
+    const nextFacing = call.facingMode === 'user' ? 'environment' : 'user';
+    const currentVideoTracks = call.localStream.getVideoTracks?.() || [];
+    let replacementStream = null;
+    try {
+      replacementStream = await mediaDevices.getUserMedia({
+        audio: false,
+        video: { facingMode: { ideal: nextFacing }, width: { ideal: 1280 }, height: { ideal: 720 } },
+      });
+    } catch {
+      return false;
+    }
+    const newTrack = replacementStream.getVideoTracks?.()[0];
+    if (!newTrack) {
+      stopStream(replacementStream);
+      return false;
+    }
+    if (!call) {
+      stopStream(replacementStream);
+      return false;
+    }
+    const sender = call.pc?.getSenders?.()?.find((s) => s.track && s.track.kind === 'video');
+    if (sender && typeof sender.replaceTrack === 'function') {
+      await sender.replaceTrack(newTrack);
+    }
+    for (const oldTrack of currentVideoTracks) {
+      call.localStream.removeTrack?.(oldTrack);
+      oldTrack.stop?.();
+    }
+    call.localStream.addTrack?.(newTrack);
+    call.facingMode = nextFacing;
+    attachStream(els.localVideo, call.localStream);
+    renderUi();
+    return true;
+  }
+
+  function setMinimized(minimized) {
+    if (!call) return;
+    call.minimized = Boolean(minimized);
+    renderUi();
+  }
+
+  async function handleCallAccepted(targetCall) {
+    if (call !== targetCall || targetCall.state !== 'OUTGOING_RINGING') return;
+    markConnecting(targetCall);
+    try {
+      const pc = await setupPeerConnection(targetCall);
+      if (!pc || call !== targetCall) return;
+      const offer = await pc.createOffer();
+      await pc.setLocalDescription(offer);
+      if (call !== targetCall) return;
+      sendSignal(targetCall.conversationId, {
+        type: 'SDP',
+        callId: targetCall.callId,
+        sdp: {
+          type: 'offer',
+          description: offer.sdp,
+        },
+        candidate: null,
+      });
+    } catch {
+      await hangup('callFailed');
+    }
+  }
+
+  function handleCallEvent(event) {
+    if (!event || !event.eventType) return;
+    const type = event.eventType;
+    const payload = event.payload || {};
+    const callId = event.callId || payload.callId;
+
+    if (type === 'CALL_INVITE') {
+      const me = getAccount();
+      if (!me || !callId || !event.conversationId) return;
+      if (event.fromUserId && event.fromUserId === me.id) return;
+      if (call && call.callId === callId) return;
+      if (call) {
+        if (call.state === 'OUTGOING_RINGING') {
+          sendSignal(call.conversationId, {
+            type: 'CANCEL',
+            callId: call.callId,
+            sdp: null,
+            candidate: null,
+          });
+          cleanupCall();
+        } else {
+          return;
+        }
+      }
+      const conv = getConversation(event.conversationId);
+      const peer = conv ? getPeerDisplay(conv) : { displayName: 'NexaChat', avatarUrl: null };
+      const mediaType = String(payload.mediaType || 'AUDIO').toUpperCase() === 'VIDEO' ? 'VIDEO' : 'AUDIO';
+      const incoming = {
+        callId,
+        conversationId: event.conversationId,
+        direction: 'INCOMING',
+        state: 'INCOMING_RINGING',
+        mediaType,
+        facingMode: 'user',
+        peerName: peer.displayName || 'NexaChat',
+        peerAvatarUrl: peer.avatarUrl || null,
+        localStream: null,
+        remoteStream: null,
+        pc: null,
+        remoteDescriptionSet: false,
+        pendingOffer: null,
+        pendingIce: [],
+        micMuted: false,
+        cameraMuted: false,
+        canFlipCamera: false,
+        minimized: false,
+        connectedAtMs: 0,
+      };
+      call = incoming;
+      renderUi();
+      startRingAudio('incoming');
+      ringTimeoutId = setTimer(() => {
+        if (call === incoming && incoming.state === 'INCOMING_RINGING') {
+          cleanupCall({ toast: tr('timeoutStatus'), refreshConvId: incoming.conversationId });
+        }
+      }, CALL_RING_TIMEOUT_MS);
+      return;
+    }
+
+    if (!call || call.callId !== callId) return;
+
+    if (type === 'CALL_ACCEPTED') {
+      void handleCallAccepted(call);
+      return;
+    }
+
+    if (type === 'CALL_SDP') {
+      const sdp = payload.sdp;
+      if (!sdp?.description) return;
+      if (!call.pc) {
+        call.pendingOffer = sdp;
+        return;
+      }
+      void applyRemoteSdp(call, sdp).catch(() => {
+        void hangup('callFailed');
+      });
+      return;
+    }
+
+    if (type === 'CALL_ICE') {
+      const cand = payload.candidate;
+      if (!cand?.candidate) return;
+      const iceInit = {
+        sdpMid: cand.sdpMid ?? undefined,
+        sdpMLineIndex: typeof cand.sdpMLineIndex === 'number' ? cand.sdpMLineIndex : undefined,
+        candidate: cand.candidate,
+      };
+      if (!call.pc || !call.remoteDescriptionSet) {
+        call.pendingIce.push(iceInit);
+      } else {
+        void call.pc.addIceCandidate(iceInit).catch(() => {});
+      }
+      return;
+    }
+
+    if (type === 'CALL_BUSY') {
+      cleanupCall({ toast: tr('busyStatus'), refreshConvId: call.conversationId });
+    } else if (type === 'CALL_REJECTED') {
+      cleanupCall({ toast: tr('rejectedStatus'), refreshConvId: call.conversationId });
+    } else if (type === 'CALL_CANCELLED') {
+      cleanupCall({ toast: tr('cancelledStatus'), refreshConvId: call.conversationId });
+    } else if (type === 'CALL_TIMEOUT') {
+      cleanupCall({ toast: tr('timeoutStatus'), refreshConvId: call.conversationId });
+    } else if (type === 'CALL_ENDED') {
+      const durationSec = Number(payload.durationSeconds || 0);
+      const msg = durationSec > 0
+        ? tr('endedWithDuration', { duration: formatCallDuration(durationSec) })
+        : (call.connectedAtMs
+            ? tr('endedWithDuration', { duration: formatCallDuration(Math.floor((Date.now() - call.connectedAtMs) / 1000)) })
+            : tr('endedStatus'));
+      cleanupCall({ toast: msg, refreshConvId: call.conversationId });
+    }
+  }
+
+  function handleErrorEvent(errorFrame) {
+    if (!call || !errorFrame) return;
+    const code = String(errorFrame.code || errorFrame.error?.code || '');
+    const frameCallId = errorFrame.callId || null;
+    if (frameCallId && frameCallId !== call.callId) return;
+    if (!frameCallId && !code.startsWith('CALL_') && errorFrame.conversationId !== call.conversationId) {
+      return;
+    }
+    if (code === 'CALL_BUSY') {
+      cleanupCall({ toast: tr('busyStatus'), refreshConvId: call.conversationId });
+    } else if (code) {
+      cleanupCall({ toast: tr('callFailed'), refreshConvId: call.conversationId });
+    }
+  }
+
+  function handlePageHide() {
+    if (!call) return;
+    const signalType = call.state === 'OUTGOING_RINGING'
+      ? 'CANCEL'
+      : call.state === 'INCOMING_RINGING'
+        ? 'REJECT'
+        : 'END';
+    sendSignal(call.conversationId, {
+      type: signalType,
+      callId: call.callId,
+      sdp: null,
+      candidate: null,
+    });
+    cleanupCall();
+  }
+
+  function clear() {
+    cleanupCall();
+  }
+
+  function syncLanguage() {
+    renderUi();
+  }
+
+  els.acceptVideoBtn?.addEventListener('click', () => void acceptIncoming({ video: true }));
+  els.acceptAudioBtn?.addEventListener('click', () => void acceptIncoming({ video: false }));
+  els.declineBtn?.addEventListener('click', () => hangup(null));
+  els.muteBtn?.addEventListener('click', toggleMute);
+  els.miniMuteBtn?.addEventListener('click', toggleMute);
+  els.cameraBtn?.addEventListener('click', toggleCamera);
+  els.flipBtn?.addEventListener('click', () => void flipCamera());
+  els.minimizeBtn?.addEventListener('click', () => setMinimized(true));
+  els.miniExpandBtn?.addEventListener('click', () => setMinimized(false));
+  els.endBtn?.addEventListener('click', () => hangup('endedStatus'));
+  els.miniEndBtn?.addEventListener('click', () => hangup('endedStatus'));
+
+  return {
+    startCall,
+    acceptIncoming,
+    hangup,
+    toggleMute,
+    toggleCamera,
+    flipCamera,
+    setMinimized,
+    handleCallEvent,
+    handleErrorEvent,
+    handlePageHide,
+    syncLanguage,
+    clear,
+    hasActiveCall: () => Boolean(call),
+    getCallSnapshot: () => (call ? {
+      callId: call.callId,
+      conversationId: call.conversationId,
+      direction: call.direction,
+      state: call.state,
+      mediaType: call.mediaType,
+      micMuted: call.micMuted,
+      cameraMuted: call.cameraMuted,
+      minimized: call.minimized,
+    } : null),
+  };
+}

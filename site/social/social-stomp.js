@@ -106,6 +106,8 @@ export function createStompClient({
   onInboxEvent,
   onTopicEvent,
   onPresenceEvent,
+  onCallEvent,
+  onErrorEvent,
 } = {}) {
   let socket = null;
   let active = false;
@@ -158,7 +160,8 @@ export function createStompClient({
     const routes = [
       ['/user/queue/inbox', onInboxEvent],
       ['/user/queue/presence', onPresenceEvent],
-      ['/user/queue/errors', null],
+      ['/user/queue/calls', onCallEvent],
+      ['/user/queue/errors', onErrorEvent],
     ];
     for (const [destination, handler] of routes) {
       const id = `sub-${++subSeq}`;
@@ -439,6 +442,20 @@ export function createStompClient({
     ));
   }
 
+  function sendCallSignal(conversationId, signal) {
+    if (!connected || !conversationId || !signal || !signal.type || !signal.callId) {
+      return false;
+    }
+    return sendRaw(encodeStompFrame(
+      'SEND',
+      {
+        destination: `/app/calls/${conversationId}/signal`,
+        'content-type': 'application/json',
+      },
+      JSON.stringify(signal)
+    ));
+  }
+
   return {
     connect,
     disconnect,
@@ -447,6 +464,7 @@ export function createStompClient({
     sendTyping,
     sendRead,
     sendDelivered,
+    sendCallSignal,
     isConnected: () => connected,
   };
 }
