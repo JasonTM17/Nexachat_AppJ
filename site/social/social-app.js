@@ -4,6 +4,7 @@ import { initShortVideos, shortVideo } from './social-short-videos.js';
 import { authRetryAfterSeconds, initSocialAuth } from './social-auth.js';
 import { initSocialAccount } from './social-account.js';
 import { initSocialChat } from './social-chat.js';
+import { officialDownloadUrl, resolveUpdateNotice, snoozeUpdateNotice } from './social-update.js';
 import {
   ALLOWED_IMAGE_MIME_TYPES,
   ALLOWED_VIDEO_MIME_TYPES,
@@ -208,6 +209,10 @@ const TEXT = {
     locationDialogTitle: 'Gửi vị trí hiện tại',
     locationLabelHint: 'Nhãn (tùy chọn)',
     locationSendBtn: 'Gửi vị trí',
+    updateAvailableTitle: 'Đã có phiên bản NexaChat mới',
+    updateAvailableBody: 'Phiên bản {latest} đã có trên trang web chính thức. Bản bạn đang dùng: {current}.',
+    updateAvailableAction: 'Cập nhật trên trang web chính thức',
+    updateAvailableLater: 'Để sau',
     locale: 'vi-VN',
   },
   en: {
@@ -395,6 +400,10 @@ const TEXT = {
     locationDialogTitle: 'Send current location',
     locationLabelHint: 'Label (optional)',
     locationSendBtn: 'Send location',
+    updateAvailableTitle: 'A new NexaChat version is available',
+    updateAvailableBody: 'Version {latest} is now available on the official website. You are using {current}.',
+    updateAvailableAction: 'Update on the official website',
+    updateAvailableLater: 'Later',
     locale: 'en-US',
   },
 };
@@ -460,6 +469,7 @@ const pendingImageClickTimers = new Set();
 // an unreachable or malformed config fails closed to 'unavailable'.
 let surfaceState = 'loading';
 let featureConfig = null;
+let updateNotice = null;
 let configRequest = 0;
 let initialRestoreAttempted = false;
 let postDraft = null;
@@ -844,6 +854,59 @@ function renderAnnouncement() {
   els.announcementCard.hidden = false;
 }
 
+function renderUpdateNotice() {
+  const desktopVersion = env.window?.nexachatDesktop?.appVersion;
+  const notice = featureConfig ? resolveUpdateNotice({
+    appUpdate: featureConfig.appUpdate,
+    desktopVersion,
+    storage: env.localStorage,
+  }) : null;
+  updateNotice = notice;
+  if (!els.updateBanner
+      || !els.updateBannerTitle
+      || !els.updateBannerBody
+      || !els.updateBannerAction
+      || !els.updateBannerLater) {
+    return;
+  }
+  if (!notice) {
+    els.updateBanner.hidden = true;
+    return;
+  }
+  els.updateBannerTitle.textContent = t('updateAvailableTitle');
+  els.updateBannerBody.textContent = t('updateAvailableBody', {
+    latest: notice.latestVersionName,
+    current: notice.currentVersion,
+  });
+  els.updateBannerAction.textContent = t('updateAvailableAction');
+  els.updateBannerAction.href = officialDownloadUrl(lang);
+  els.updateBannerLater.textContent = t('updateAvailableLater');
+  els.updateBanner.hidden = false;
+}
+
+function dismissUpdateNotice() {
+  if (updateNotice) {
+    snoozeUpdateNotice(env.localStorage, updateNotice.latestVersionCode);
+  }
+  updateNotice = null;
+  if (els.updateBanner) {
+    els.updateBanner.hidden = true;
+  }
+}
+
+function navigateToOfficialDownload() {
+  const url = officialDownloadUrl(lang);
+  try {
+    if (typeof env.window?.location?.assign === 'function') {
+      env.window.location.assign(url);
+      return;
+    }
+    env.window?.open?.(url, '_blank', 'noopener');
+  } catch {
+    // The static href still points at the official page if navigation is unavailable.
+  }
+}
+
 // New video uploads can be switched off independently: the picker then
 // accepts images only and the help text says so. Existing feed videos keep
 // playing regardless — the switch never gates reads.
@@ -1062,6 +1125,7 @@ function applyLanguage() {
   }
   renderActivityChrome();
   renderAnnouncement();
+  renderUpdateNotice();
   reconcileFeed();
 }
 
@@ -3992,6 +4056,7 @@ export function initSocialApp(overrides = {}) {
   initialRestoreAttempted = false;
   surfaceState = 'loading';
   featureConfig = null;
+  updateNotice = null;
   account = null;
   env = {
     document: overrides.document || globalThis.document,
@@ -4183,6 +4248,11 @@ export function initSocialApp(overrides = {}) {
     announcementCard: $('announcement-card'),
     announcementTitle: $('announcement-title'),
     announcementBody: $('announcement-body'),
+    updateBanner: $('update-banner'),
+    updateBannerTitle: $('update-banner-title'),
+    updateBannerBody: $('update-banner-body'),
+    updateBannerAction: $('update-banner-action'),
+    updateBannerLater: $('update-banner-later'),
     unavailablePanel: $('unavailable-panel'),
     unavailableBody: $('unavailable-body'),
     mediaHelp: $('media-help'),
@@ -4235,6 +4305,7 @@ export function initSocialApp(overrides = {}) {
   uiEpoch = 0;
   surfaceState = 'loading';
   featureConfig = null;
+  updateNotice = null;
   configRequest = 0;
   postDraft = { id: env.crypto.randomUUID(), submittedBody: null, file: null };
 
@@ -4414,6 +4485,25 @@ export function initSocialApp(overrides = {}) {
     els.loginPassword.removeAttribute('aria-invalid');
   });
   els.logoutButton.addEventListener('click', () => void signOut());
+  els.updateBannerLater?.addEventListener('click', dismissUpdateNotice);
+  els.updateBannerAction?.addEventListener('click', (event) => {
+    const bridge = env.window?.nexachatDesktop;
+    if (!bridge || typeof bridge.openExternal !== 'function') {
+      return;
+    }
+    event.preventDefault();
+    try {
+      void Promise.resolve(bridge.openExternal(officialDownloadUrl(lang)))
+        .then((opened) => {
+          if (opened === false) {
+            navigateToOfficialDownload();
+          }
+        })
+        .catch(navigateToOfficialDownload);
+    } catch {
+      navigateToOfficialDownload();
+    }
+  });
   els.postBody.addEventListener('input', () => {
     updatePostCounter();
     if (els.composerStatus.dataset.statusKey === 'postPublished'

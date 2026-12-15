@@ -45,6 +45,7 @@
   <link rel="modulepreload" href="/social/social-qr.js">
   <link rel="modulepreload" href="/social/social-short-videos.js">
   <link rel="modulepreload" href="/social/social-stomp.js">
+  <link rel="modulepreload" href="/social/social-update.js">
   <script type="module" src="/social/social-app.js"></script>
 </head>
 <body>
@@ -162,6 +163,17 @@
   </header>
 
   <main id="main" class="social-layout" tabindex="-1">
+    <section class="card update-banner" id="update-banner" role="status" aria-live="polite" aria-labelledby="update-banner-title" hidden>
+      <div class="update-banner-copy">
+        <h2 id="update-banner-title">Đã có phiên bản NexaChat mới</h2>
+        <p class="update-banner-body" id="update-banner-body"></p>
+      </div>
+      <div class="update-banner-actions">
+        <a class="button button-primary" id="update-banner-action" href="https://nexachat.io.vn/download.html#lang-vi" target="_blank" rel="noopener">Cập nhật trên trang web chính thức</a>
+        <button class="button button-secondary" id="update-banner-later" type="button">Để sau</button>
+      </div>
+    </section>
+
     <section class="card announcement-card" id="announcement-card" aria-labelledby="announcement-title" hidden>
       <h2 id="announcement-title"></h2>
       <p id="announcement-body" class="announcement-body"></p>

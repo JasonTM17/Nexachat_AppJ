@@ -109,6 +109,50 @@ test('fetchSocialConfig surfaces mapsEnabled only when true and rejects non-bool
   );
 });
 
+test('fetchSocialConfig exposes valid appUpdate metadata and ignores malformed update blocks', async () => {
+  const configured = await fetchSocialConfig(async () => jsonResponse(200, {
+    webEnabled: true,
+    videoUploadsEnabled: true,
+    shortVideosVisible: true,
+    announcement: null,
+    appUpdate: {
+      latestVersionCode: 1002071,
+      latestVersionName: '1.2.71',
+      minSupportedVersionCode: 0,
+      releasedAt: '2026-12-15T00:00:00Z',
+      gracePeriodDays: 15,
+      apkUrl: 'https://github.com/JasonTM17/Nexachat_AppJ/releases/download/v1.2.71/nexachat-v1.2.71.apk',
+      sha256: 'a'.repeat(64),
+      releaseNotes: 'notes',
+    },
+  }));
+  assert.deepEqual(configured, {
+    webEnabled: true,
+    videoUploadsEnabled: true,
+    shortVideosVisible: true,
+    announcement: null,
+    appUpdate: { latestVersionCode: 1002071, latestVersionName: '1.2.71' },
+  });
+
+  for (const appUpdate of [
+    null,
+    undefined,
+    {},
+    { latestVersionCode: 1002071 },
+    { latestVersionCode: 1002070, latestVersionName: '1.2.71' },
+    { latestVersionCode: '1002071', latestVersionName: '1.2.71' },
+  ]) {
+    const config = await fetchSocialConfig(async () => jsonResponse(200, {
+      webEnabled: true,
+      videoUploadsEnabled: true,
+      shortVideosVisible: true,
+      announcement: null,
+      appUpdate,
+    }));
+    assert.equal('appUpdate' in config, false, JSON.stringify(appUpdate));
+  }
+});
+
 test('fetchSocialConfig fails closed for malformed JSON and missing or non-boolean flags', async () => {
   const malformedBodies = [
     '{not-json',

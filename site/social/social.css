@@ -1823,6 +1823,25 @@ h3 { margin: 0; font-size: 1rem; }
 
 .announcement-card { margin: 0 auto 16px; max-inline-size: 64rem; }
 
+.update-banner {
+  display: flex;
+  flex-wrap: wrap;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px 20px;
+  margin: 0 auto 16px;
+  max-inline-size: 64rem;
+  border: 1px solid var(--banner-border);
+  background: var(--banner-bg), var(--surface);
+  box-shadow: var(--card-shadow);
+}
+
+.update-banner-copy { min-inline-size: 0; flex: 1 1 22rem; }
+.update-banner-copy h2 { margin: 0 0 4px; font-size: 1.0625rem; }
+.update-banner-body { margin: 0; color: var(--muted); font-size: 0.9375rem; overflow-wrap: anywhere; }
+.update-banner-actions { display: flex; flex-wrap: wrap; align-items: center; gap: 8px; }
+.update-banner-actions .button { margin-top: 0; }
+
 /* ---------- Composer & Chat-Style Inputs ---------- */
 
 .composer-card { grid-area: composer; min-width: 0; padding: var(--space); }

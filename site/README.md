@@ -8,7 +8,7 @@ The landing page gives the Android APK and NexaChat Social separate entry points
 
 The public pages, Social and Web Admin share the locally hosted [Manrope](https://fonts.google.com/specimen/Manrope) heading face and [Source Sans 3](https://fonts.google.com/specimen/Source+Sans+3) body face. The Latin, Latin Extended and Vietnamese WOFF2 files and their SIL Open Font License notices live under `assets/fonts/`. The Admin build consumes the same stylesheet from source.
 
-`/social/` is the dependency-free NexaChat Social v1 browser client. It uses the same visual language as the Android chat/call design system, same-origin `/api/social/v1` proxying, memory-only session tokens, and no third-party runtime requests. Its API/compatibility contract is documented in [docs/architecture/social-api.md](../docs/architecture/social-api.md).
+`/social/` is the dependency-free NexaChat Social v1 browser client. It uses the same visual language as the Android chat/call design system, same-origin `/api/social/v1` proxying, memory-only session tokens, and no third-party runtime requests. Its API/compatibility contract is documented in [docs/architecture/social-api.md](../docs/architecture/social-api.md). Web Social (and the Electron desktop wrapper that loads it) reads the anonymous `appUpdate` release metadata and shows a localized update notice with a fixed link to the official download page when the running release is older; a dismissed notice snoozes that release for 24 hours. The Web release marker lives in `site/social/social-update.js` and must match the newest `CHANGELOG.md` release heading.
 
 ## Digital Asset Links (`.well-known/assetlinks.json`)
 

@@ -19,7 +19,10 @@ repository alone.
   `docs/operations/operations.md` §Configuration).
 - [ ] **owner** Decide the semver tag (`v<MAJOR>.<MINOR>.<PATCH>`), update
   `CHANGELOG.md` and release notes (`docs/release-notes/v<MAJOR>.<MINOR>.<PATCH>.md`),
-  and decide whether this release goes to Google Play.
+  and decide whether this release goes to Google Play. Set
+  `WEB_RELEASE_VERSION` in `site/social/social-update.js` to the same version;
+  `tools/site-tests/social-update.test.mjs` keeps it aligned with the newest
+  released `CHANGELOG.md` heading.
 
 ## 1. Pre-push repository gates
 
@@ -216,6 +219,15 @@ Follow the verified sequence:
   GitHub CLI to publish the three verified files and their three checksum files
   with the release notes. Confirm the published asset names, digests and Release
   author. [Android release workflow](android-release.md)
+- [ ] **14. Offer the update to older clients** — After the APK asset is
+  published, update the Render service's `NEXACHAT_APP_UPDATE_*` environment
+  values for this release: `ENABLED=true`, the derived
+  `LATEST_VERSION_CODE`/`LATEST_VERSION_NAME`, `RELEASED_AT` (UTC ISO-8601),
+  the published APK URL and its SHA-256, and release notes. Keep
+  `MIN_SUPPORTED_VERSION_CODE` and the grace period at their reviewed values.
+  Confirm `GET /api/social/v1/config` returns the new
+  `appUpdate.latestVersionCode`; older Android builds use it for their update
+  prompt, and Web/Desktop clients use it for the official-download-page notice.
 
 ## 5. Server image
 

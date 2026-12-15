@@ -1,3 +1,5 @@
+import { normalizeAppUpdate } from './social-update.js';
+
 const API = '/api/social/v1';
 const SOCIAL_CLIENT_HEADER = { 'X-NexaChat-Social-Client': 'web' };
 const LOGOUT_PROOF_HEADER = 'X-NexaChat-Social-Logout-Proof';
@@ -145,6 +147,10 @@ export async function fetchSocialConfig(fetchImpl = globalThis.fetch) {
     shortVideosVisible: payload.shortVideosVisible ?? true,
     announcement,
   };
+  const appUpdate = normalizeAppUpdate(payload.appUpdate);
+  if (appUpdate) {
+    result.appUpdate = appUpdate;
+  }
   if (googleWebClientId) {
     result.googleWebClientId = googleWebClientId;
   }
