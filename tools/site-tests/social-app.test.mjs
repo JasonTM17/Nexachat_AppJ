@@ -357,7 +357,7 @@ function createStorage() {
   };
 }
 
-function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', storage = createStorage(), handler, opener = null } = {}) {
+function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, announcement: null }, darkSystem = false, hash = '', search = '', storage = createStorage(), handler, opener = null, desktop = null } = {}) {
   const doc = buildDocumentFromHtml(HTML);
   const requests = [];
   const copied = [];
@@ -388,6 +388,7 @@ function makeHarness({ config = { webEnabled: true, videoUploadsEnabled: true, a
     dispatchEvent: windowEvents.dispatchEvent.bind(windowEvents),
     opener,
     close: () => {},
+    ...(desktop ? { nexachatDesktop: desktop } : {}),
   };
 
   const historyStub = {
@@ -2738,4 +2739,107 @@ test('W4-4 & W4-5: empty feed shows noFilteredResults when hidden by media filte
   await flush();
   const refreshedCard = h.doc.getElementById('feed-list').children[0];
   assert.equal(refreshedCard.querySelector('[data-action="like"]').getAttribute('aria-pressed'), 'true');
+});
+
+test('older Desktop clients show the localized official-website update notice, snooze per version and reopen for newer releases', async () => {
+  const opened = [];
+  const desktop = {
+    appVersion: '1.2.70',
+    openExternal: async (url) => { opened.push(url); },
+  };
+  const config = {
+    webEnabled: true,
+    videoUploadsEnabled: true,
+    shortVideosVisible: true,
+    announcement: null,
+    appUpdate: { latestVersionCode: 1002071, latestVersionName: '1.2.71' },
+  };
+  const h = makeHarness({ config, desktop });
+  await h.ready;
+
+  const banner = h.doc.getElementById('update-banner');
+  const action = h.doc.getElementById('update-banner-action');
+  const later = h.doc.getElementById('update-banner-later');
+  assert.equal(banner.hidden, false);
+  assert.equal(banner.getAttribute('role'), 'status');
+  assert.equal(h.doc.getElementById('update-banner-title').textContent, 'Đã có phiên bản NexaChat mới');
+  assert.equal(
+    h.doc.getElementById('update-banner-body').textContent,
+    'Phiên bản 1.2.71 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.70.',
+  );
+  assert.equal(action.textContent, 'Cập nhật trên trang web chính thức');
+  assert.equal(action.href, 'https://nexachat.io.vn/download.html#lang-vi');
+  assert.equal(action.getAttribute('target'), '_blank');
+  assert.equal(action.getAttribute('rel'), 'noopener');
+  action.click();
+  await flush();
+  assert.deepEqual(opened, ['https://nexachat.io.vn/download.html#lang-vi']);
+
+  h.doc.getElementById('lang-en-button').click();
+  assert.equal(h.doc.getElementById('update-banner-title').textContent, 'A new NexaChat version is available');
+  assert.equal(
+    h.doc.getElementById('update-banner-body').textContent,
+    'Version 1.2.71 is now available on the official website. You are using 1.2.70.',
+  );
+  assert.equal(action.textContent, 'Update on the official website');
+  assert.equal(action.href, 'https://nexachat.io.vn/download.html#lang-en');
+  assert.equal(later.textContent, 'Later');
+
+  later.click();
+  assert.equal(banner.hidden, true);
+  assert.equal(JSON.parse(h.storage.getItem('social.update.snooze')).versionCode, 1002071);
+
+  // A config refresh within the snooze window must not re-show the same version.
+  h.doc.dispatchEvent({ type: 'visibilitychange' });
+  await flush();
+  assert.equal(banner.hidden, true);
+
+  // A newer release is a new notice, even while the previous one is snoozed.
+  config.appUpdate = { latestVersionCode: 1002072, latestVersionName: '1.2.72' };
+  h.doc.dispatchEvent({ type: 'visibilitychange' });
+  await flush();
+  assert.equal(banner.hidden, false);
+  assert.match(h.doc.getElementById('update-banner-body').textContent, /1\.2\.72/);
+});
+
+test('the web release marker shows a notice only when the published version is newer and malformed metadata stays hidden', async () => {
+  const current = makeHarness({
+    config: {
+      webEnabled: true,
+      videoUploadsEnabled: true,
+      shortVideosVisible: true,
+      announcement: null,
+      appUpdate: { latestVersionCode: 1002071, latestVersionName: '1.2.71' },
+    },
+  });
+  await current.ready;
+  assert.equal(current.doc.getElementById('update-banner').hidden, true);
+
+  const malformed = makeHarness({
+    config: {
+      webEnabled: true,
+      videoUploadsEnabled: true,
+      shortVideosVisible: true,
+      announcement: null,
+      appUpdate: { latestVersionCode: 1002072, latestVersionName: 'not-a-version' },
+    },
+  });
+  await malformed.ready;
+  assert.equal(malformed.doc.getElementById('update-banner').hidden, true);
+
+  const newer = makeHarness({
+    config: {
+      webEnabled: true,
+      videoUploadsEnabled: true,
+      shortVideosVisible: true,
+      announcement: null,
+      appUpdate: { latestVersionCode: 1002072, latestVersionName: '1.2.72' },
+    },
+  });
+  await newer.ready;
+  assert.equal(newer.doc.getElementById('update-banner').hidden, false);
+  assert.equal(
+    newer.doc.getElementById('update-banner-body').textContent,
+    'Phiên bản 1.2.72 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.71.',
+  );
 });

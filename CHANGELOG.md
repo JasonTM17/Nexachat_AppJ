@@ -6,6 +6,10 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+- Added an update notice in Web Social and the Desktop app when the running
+  client is older than the published release, linking to the official download
+  page; dismissing a notice snoozes that release for 24 hours.
+
 ## [1.2.71] - 2026-12-15
 
 - Fixed Android startup with databases encrypted by early development builds. Preserve the existing file and local drafts when upgrading.

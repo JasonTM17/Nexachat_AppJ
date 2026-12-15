@@ -19,7 +19,10 @@ repository alone.
   `docs/operations/operations.md` §Configuration).
 - [ ] **owner** Decide the semver tag (`v<MAJOR>.<MINOR>.<PATCH>`), update
   `CHANGELOG.md` and release notes (`docs/release-notes/v<MAJOR>.<MINOR>.<PATCH>.md`),
-  and decide whether this release goes to Google Play.
+  and decide whether this release goes to Google Play. Set
+  `WEB_RELEASE_VERSION` in `site/social/social-update.js` to the same version;
+  `tools/site-tests/social-update.test.mjs` keeps it aligned with the newest
+  released `CHANGELOG.md` heading.
 
 ## 1. Pre-push repository gates
 

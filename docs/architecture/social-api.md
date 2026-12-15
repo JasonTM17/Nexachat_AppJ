@@ -89,19 +89,23 @@ Both switches ship **disabled**: `webEnabled` controls the browser-facing
 canonical surface, and `videoUploadsEnabled` controls only new video upload and
 bind mutations. `GET /api/social/v1/config` is the anonymous bootstrap read;
 it answers `{webEnabled, videoUploadsEnabled, shortVideosVisible, announcement,
-googleWebClientId, mapsEnabled, updateInfo}` where `announcement` is `null` or
+googleWebClientId, mapsEnabled, appUpdate}` where `announcement` is `null` or
 the published bilingual plain-text copy, `googleWebClientId` is `null` unless
 web Social, Google sign-in and `NEXACHAT_GOOGLE_WEB_SIGNIN_ENABLED` are all on
 with a configured client ID, `mapsEnabled` is true only when web Social and
-maps are enabled, and `updateInfo` is `null` or the public Android update
-metadata (`{latestVersionCode, latestVersionName, minSupportedVersionCode,
-releasedAt, gracePeriodDays, apkUrl, sha256, releaseNotes}`). It never
-carries credentials, draft copy, revisions, staff identity, or audit detail,
-and is `no-store` end to end. When `webEnabled` is false the public projection
-also reports `videoUploadsEnabled: false`, `shortVideosVisible: false` and
-`googleWebClientId: null`. The browser treats a malformed or
+maps are enabled, and `appUpdate` is `null` or the public update metadata
+(`{latestVersionCode, latestVersionName, minSupportedVersionCode, releasedAt,
+gracePeriodDays, apkUrl, sha256, releaseNotes}`). Android consumes it for the
+self-update gate; Web Social and the Electron desktop wrapper read only
+`latestVersionCode`/`latestVersionName` to show an advisory notice whose action
+targets the fixed official download page, not the server-provided `apkUrl`. It
+never carries credentials, draft copy, revisions, staff identity, or audit
+detail, and is `no-store` end to end. When `webEnabled` is false the public
+projection also reports `videoUploadsEnabled: false`, `shortVideosVisible:
+false` and `googleWebClientId: null`. The browser treats a malformed or
 unreachable config as unavailable — fail closed, with the sign-in form and
-feed hidden — and rechecks when the page becomes visible again.
+feed hidden — and rechecks when the page becomes visible again. Malformed or
+absent update metadata is ignored without failing the rest of the bootstrap.
 
 Enforcement is server-side on new requests:
 
