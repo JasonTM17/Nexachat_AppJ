@@ -73,11 +73,11 @@
         android:id="@+id/trailingBadges"
         android:layout_width="wrap_content"
         android:layout_height="wrap_content"
+        android:layout_marginTop="4dp"
         android:gravity="center_vertical|end"
         android:orientation="horizontal"
-        app:layout_constraintBottom_toBottomOf="@id/preview"
         app:layout_constraintEnd_toEndOf="parent"
-        app:layout_constraintTop_toTopOf="@id/preview">
+        app:layout_constraintTop_toBottomOf="@id/time">
 
         <com.nexachat.feature.streak.StreakBadge
             android:id="@+id/streakBadge"

@@ -2151,9 +2151,15 @@ public final class MessageRepository {
             readEvents.onNext(new ReadEvent(conversationId, read.getUserId(), read.getUpToSeq()));
             Long seq = read.getUpToSeq();
             if (seq == null || read.getUserId() == null) return Completable.complete();
-            return currentUserId().map(myId -> !myId.equals(read.getUserId())).defaultIfEmpty(false)
-                    .flatMapCompletable(isPeer -> isPeer
-                            ? conversationDao.bumpPeerReadSeq(conversationId, seq) : Completable.complete());
+            return currentUserId().map(Optional::of).defaultIfEmpty(Optional.empty())
+                    .flatMapCompletable(myIdOpt -> {
+                        if (myIdOpt.isEmpty()) return Completable.complete();
+                        if (myIdOpt.get().equals(read.getUserId())) {
+                            adoptInboxReadSeq(conversationId, seq);
+                            return conversationDao.clearUnreadIfReadUpTo(conversationId, seq);
+                        }
+                        return conversationDao.bumpPeerReadSeq(conversationId, seq);
+                    });
         }
         if (event instanceof ChatEvent.MessageDelivered delivered) {
             String conversationId = delivered.getConversationId();

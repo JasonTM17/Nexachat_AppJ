@@ -42,8 +42,25 @@ public record InboxEntry(
         int streakCount,
         boolean streakAtRisk,
         String wallpaperKey,
-        int wallpaperDim
+        int wallpaperDim,
+        long peerReadSeq,
+        long peerDeliveredSeq
 ) {
+
+    /** Pre-watermark shape for callers that predate {@code peerReadSeq}/{@code peerDeliveredSeq}. */
+    public InboxEntry(UUID id, String type, String title, String avatarUrl,
+                      List<Member> members, LastMessage lastMessage, long unreadCount,
+                      long lastReadSeq, PeerPresence peerPresence, boolean muted,
+                      Instant mutedUntil, boolean archived, boolean aiOptOut,
+                      boolean pinned, Instant pinnedAt, List<UUID> labels,
+                      boolean lastMessageEncrypted, boolean e2eeEnabled,
+                      int disappearingSeconds, int streakCount, boolean streakAtRisk,
+                      String wallpaperKey, int wallpaperDim) {
+        this(id, type, title, avatarUrl, members, lastMessage, unreadCount, lastReadSeq,
+                peerPresence, muted, mutedUntil, archived, aiOptOut, pinned, pinnedAt, labels,
+                lastMessageEncrypted, e2eeEnabled, disappearingSeconds, streakCount, streakAtRisk,
+                wallpaperKey, wallpaperDim, 0L, 0L);
+    }
 
     /** Pre-streak shape for callers that predate the chat streak fields. */
     public InboxEntry(UUID id, String type, String title, String avatarUrl,

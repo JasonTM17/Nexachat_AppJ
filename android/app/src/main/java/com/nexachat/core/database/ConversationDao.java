@@ -84,6 +84,11 @@ public interface ConversationDao {
     @Query("UPDATE conversations SET unreadCount = 0 WHERE id = :conversationId")
     Completable clearUnread(String conversationId);
 
+    /** Clears unread badge when another device for this user read up to or past the local latest seq. */
+    @Query("UPDATE conversations SET unreadCount = 0 "
+            + "WHERE id = :conversationId AND unreadCount > 0 AND lastMessageSeq <= :seq")
+    Completable clearUnreadIfReadUpTo(String conversationId, long seq);
+
     /** Out-of-order events cannot rewind the denormalized inbox preview. */
     @Query(
             "UPDATE conversations SET lastMessageSeq = :seq, lastMessageContent = :content, "

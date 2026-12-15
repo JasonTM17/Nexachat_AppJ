@@ -42,6 +42,10 @@ public final class ConversationInboxDto {
     @Nullable private String wallpaperKey;
     /** Caller's own 0..100 wallpaper scrim strength; absent = 0. */
     @Nullable private Integer wallpaperDim;
+    /** Highest message seq read by a peer (respecting showSeen and blocks); absent in legacy payloads. */
+    @Nullable private Long peerReadSeq;
+    /** Highest message seq delivered to a non-blocked peer; absent in legacy payloads. */
+    @Nullable private Long peerDeliveredSeq;
 
     public ConversationInboxDto() {
         this(null, null, null, null, null, null, null, null, null, null, null, null, null, null, List.of(), null,
@@ -408,6 +412,21 @@ public final class ConversationInboxDto {
     public void setWallpaper(@Nullable String key, @Nullable Integer dim) {
         this.wallpaperKey = key;
         this.wallpaperDim = dim;
+    }
+
+    /** Highest peer-read sequence visible to caller; absent stays 0. */
+    public long resolvedPeerReadSeq() {
+        return peerReadSeq == null ? 0L : Math.max(0L, peerReadSeq);
+    }
+
+    /** Highest peer-delivered sequence visible to caller; absent stays 0. */
+    public long resolvedPeerDeliveredSeq() {
+        return peerDeliveredSeq == null ? 0L : Math.max(0L, peerDeliveredSeq);
+    }
+
+    public void setPeerWatermarks(@Nullable Long peerReadSeq, @Nullable Long peerDeliveredSeq) {
+        this.peerReadSeq = peerReadSeq;
+        this.peerDeliveredSeq = peerDeliveredSeq;
     }
 
     @Nullable

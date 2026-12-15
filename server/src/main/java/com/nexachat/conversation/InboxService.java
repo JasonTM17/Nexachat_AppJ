@@ -13,6 +13,7 @@ import com.nexachat.streak.StreakService;
 import com.nexachat.summary.ConversationAiOptOuts;
 import com.nexachat.label.InboxLabelReader;
 import com.nexachat.user.UserBlockRepository;
+import com.nexachat.user.UserRepository;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.data.domain.PageRequest;
 import org.springframework.stereotype.Service;
@@ -66,6 +67,8 @@ public class InboxService {
     private final UserBlockRepository blockRepository;
     /** Optional: absent in database-less test profiles and legacy unit-test wiring. */
     private StreakService streakService;
+    /** Optional: resolved when wired by Spring or test helper for reciprocal {@code showSeen} gating. */
+    private UserRepository userRepository;
 
     @Autowired
     public InboxService(ConversationMemberRepository memberRepository,
@@ -105,6 +108,11 @@ public class InboxService {
     @Autowired(required = false)
     void setStreakService(StreakService streakService) {
         this.streakService = streakService;
+    }
+
+    @Autowired(required = false)
+    void setUserRepository(UserRepository userRepository) {
+        this.userRepository = userRepository;
     }
 
     @Transactional(readOnly = true)
@@ -185,11 +193,10 @@ public class InboxService {
         Set<UUID> hiddenAvatars = blockRepository == null ? Set.of()
                 : new java.util.HashSet<>(blockRepository.findRelatedIdsEitherDirection(
                         userId, memberViews.stream().map(InboxMemberView::userId).toList()));
-        Map<UUID, List<InboxEntry.Member>> membersByConversation = memberViews.stream()
-                .collect(Collectors.groupingBy(
-                        InboxMemberView::conversationId,
-                        Collectors.mapping(view -> toMember(view, hiddenAvatars),
-                                Collectors.toList())));
+        Map<UUID, List<InboxMemberView>> memberViewsByConversation = memberViews.stream()
+                .collect(Collectors.groupingBy(InboxMemberView::conversationId));
+        boolean callerShowsSeen = userRepository == null
+                || userRepository.findShowSeenById(userId).orElse(true);
 
         List<UUID> lastMessageIds = rows.stream()
                 .map(InboxConversationRow::lastMessageId)
@@ -246,12 +253,30 @@ public class InboxService {
                     // a recall tombstone — never its body.
                     boolean lastExpired = last != null && last.deletedAt() == null
                             && last.expiresAt() != null && !last.expiresAt().isAfter(now);
+                    List<InboxMemberView> convMemberViews =
+                            memberViewsByConversation.getOrDefault(row.id(), List.of());
+                    List<InboxEntry.Member> convMembers = convMemberViews.stream()
+                            .map(view -> toMember(view, hiddenAvatars))
+                            .toList();
+                    long peerDeliveredSeq = 0L;
+                    long peerReadSeq = 0L;
+                    for (InboxMemberView mv : convMemberViews) {
+                        if (mv.userId().equals(userId) || hiddenAvatars.contains(mv.userId())) {
+                            continue;
+                        }
+                        if (mv.lastDeliveredSeq() > peerDeliveredSeq) {
+                            peerDeliveredSeq = mv.lastDeliveredSeq();
+                        }
+                        if (callerShowsSeen && mv.showSeen() && mv.lastReadSeq() > peerReadSeq) {
+                            peerReadSeq = mv.lastReadSeq();
+                        }
+                    }
                     return new InboxEntry(
                             row.id(),
                             row.type().name(),
                             row.title(),
                             row.avatarUrl(),
-                            membersByConversation.getOrDefault(row.id(), List.of()),
+                            convMembers,
                             toLastMessage(last, lastEncrypted && !lastExpired, lastExpired),
                             unreadByConversation.getOrDefault(row.id(), 0L),
                             row.lastReadSeq(),
@@ -269,7 +294,9 @@ public class InboxService {
                             streaks.containsKey(row.id()) ? streaks.get(row.id()).count() : 0,
                             streaks.containsKey(row.id()) && streaks.get(row.id()).atRisk(),
                             row.wallpaperKey(),
-                            row.wallpaperDim());
+                            row.wallpaperDim(),
+                            peerReadSeq,
+                            peerDeliveredSeq);
                 })
                 .toList();
     }

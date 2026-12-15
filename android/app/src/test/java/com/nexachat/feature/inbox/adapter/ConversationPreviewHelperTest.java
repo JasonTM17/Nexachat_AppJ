@@ -250,6 +250,29 @@ public final class ConversationPreviewHelperTest {
                         "nexachat:loc:v1 91,0", null, false, "TEXT"), "me"));
     }
 
+    @Test
+    public void captionlessTypedMediaStillShowsLocalizedLabelAndKind() {
+        Context context = mock(Context.class);
+        when(context.getString(R.string.inbox_preview_photo)).thenReturn("Photo");
+        when(context.getString(R.string.inbox_preview_voice)).thenReturn("Voice message");
+        when(context.getString(R.string.inbox_preview_file)).thenReturn("File");
+
+        ConversationSummary directImageEmpty = conversation("DIRECT", null, "", "Binh", false, "IMAGE");
+        ConversationSummary directVideoNull = conversation("DIRECT", null, null, "Binh", false, "VIDEO");
+        ConversationSummary groupAudioEmpty = conversation("GROUP", "Team", "", "Mai", false, "AUDIO");
+        ConversationSummary directFileNull = conversation("DIRECT", null, null, "Binh", false, "FILE");
+        ConversationSummary blankText = conversation("DIRECT", null, "", "Binh", false, "TEXT");
+
+        assertEquals("Photo", ConversationPreviewHelper.previewText(context, directImageEmpty, "me"));
+        assertEquals("Photo", ConversationPreviewHelper.previewText(context, directVideoNull, "me"));
+        assertEquals("Mai: Voice message", ConversationPreviewHelper.previewText(context, groupAudioEmpty, "me"));
+        assertEquals("File", ConversationPreviewHelper.previewText(context, directFileNull, "me"));
+        assertEquals("", ConversationPreviewHelper.previewText(context, blankText, "me"));
+        assertEquals(InboxPreviewKind.PHOTO, ConversationPreviewHelper.previewKind(directImageEmpty));
+        assertEquals(InboxPreviewKind.VOICE, ConversationPreviewHelper.previewKind(groupAudioEmpty));
+        assertEquals(InboxPreviewKind.FILE, ConversationPreviewHelper.previewKind(directFileNull));
+    }
+
     private static ConversationSummary conversation(
             String type, String title, String content, String sender, boolean deleted) {
         return conversation(type, title, content, sender, deleted, null);
