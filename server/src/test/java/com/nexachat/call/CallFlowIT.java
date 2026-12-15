@@ -21,7 +21,7 @@ import org.springframework.jdbc.core.JdbcTemplate;
 import org.springframework.messaging.Message;
 import org.springframework.messaging.MessageHeaders;
 import org.springframework.messaging.converter.CompositeMessageConverter;
-import org.springframework.messaging.converter.MappingJackson2MessageConverter;
+import org.springframework.messaging.converter.JacksonJsonMessageConverter;
 import org.springframework.messaging.converter.MessageConverter;
 import org.springframework.messaging.simp.stomp.StompFrameHandler;
 import org.springframework.messaging.simp.stomp.StompHeaders;
@@ -120,7 +120,7 @@ class CallFlowIT {
         taskScheduler = Executors.newSingleThreadScheduledExecutor();
         client = new WebSocketStompClient(new StandardWebSocketClient());
         client.setMessageConverter(new CompositeMessageConverter(List.of(
-                new RawByteMessageConverter(), new MappingJackson2MessageConverter())));
+                new RawByteMessageConverter(), new JacksonJsonMessageConverter())));
         client.setTaskScheduler(new ConcurrentTaskScheduler(taskScheduler));
         client.setDefaultHeartbeat(new long[]{0, 0});
     }

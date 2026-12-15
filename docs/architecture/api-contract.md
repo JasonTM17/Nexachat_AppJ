@@ -847,9 +847,9 @@ newest-first pagination are scoped and ordered for the existing
 on large conversations; PostgreSQL's cost planner may still prefer a table
 scan on small datasets.
 
-`GET /users/me/settings` returns `{showPresence: boolean, showSeen: boolean, aiSummaryConsent: boolean, translateTargetLang: string|null, streakReminders: boolean}`;
+`GET /users/me/settings` returns `{showPresence: boolean, showSeen: boolean, aiSummaryConsent: boolean, translateTargetLang: string|null, streakReminders: boolean, socialNotifications: boolean}`.
 `showSeen` and `showPresence` default to `true`, `aiSummaryConsent` defaults to
-`false`, and `streakReminders` defaults to `false`. `PATCH /users/me/settings`
+`false`, and both `streakReminders` and `socialNotifications` default to `false`. `PATCH /users/me/settings`
 accepts any of the fields independently; an omitted field remains unchanged,
 and an empty object is rejected. `streakReminders` opts the account in or out
 of the daily `STREAK_REMINDER` push (see [Streaks](#streaks--apiv1streaks-and-apiv1conversationsidstreak)).

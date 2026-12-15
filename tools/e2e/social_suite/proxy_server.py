@@ -331,15 +331,19 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             resp_body = resp.read()
             self.send_response(resp.status, resp.reason)
 
+            # API routes on the site set explicit no-store policies. Do not
+            # forward the direct media endpoint's private cache lifetime too.
+            route_headers = headers_for_path(original_path)
+            cache_overrides = {k.lower() for k, _ in route_headers if k.lower().endswith("cache-control")}
             seen_lower = set()
             for key, value in resp.getheaders():
                 low = key.lower()
-                if low in HOP_BY_HOP_HEADERS or low == "content-length":
+                if low in HOP_BY_HOP_HEADERS or low == "content-length" or low in cache_overrides:
                     continue
                 self.send_header(key, value)
                 seen_lower.add(low)
 
-            for key, value in headers_for_path(original_path):
+            for key, value in route_headers:
                 low = key.lower()
                 if low in seen_lower:
                     continue

@@ -29,7 +29,7 @@ from .fixtures import (
     load_valid_mp4_bytes,
     make_png_bytes,
 )
-from .theme_tokens import CARD_RADIUS, SOCIAL_PALETTE, SOCIAL_SURFACES
+from .theme_tokens import CARD_RADIUS, SOCIAL_PALETTE, SOCIAL_SURFACES, TEXT_FONT
 
 ADMIN_SOCIAL_SETTINGS = "/api/v1/admin/social/settings"
 
@@ -64,7 +64,28 @@ def _open_social_settings(page: Any) -> None:
         page.click("#settings-trigger")
 
 
+def _check_narrow_session_header(page, ctx: SuiteContext) -> None:
+    viewport = page.viewport_size
+    original = page.evaluate("document.documentElement.style.fontSize")
+    try:
+        page.set_viewport_size({"width": 320, "height": 780})
+        page.evaluate("document.documentElement.style.fontSize = '32px'")
+        for selector in ("#activity-trigger", "#settings-trigger", "#session-user-pill", "#logout-button"):
+            box = page.locator(selector).bounding_box()
+            check(box is not None and box["width"] >= 47.5 and box["height"] >= 47.5
+                  and box["x"] >= 0 and box["x"] + box["width"] <= 320,
+                  f"Signed-in header target clipped at 320px and 200% text: {selector} {box}")
+        ctx.capture_screenshot(page, "social-mobile-vi.png", full_page=False)
+    finally:
+        page.evaluate("size => document.documentElement.style.fontSize = size", original)
+        page.set_viewport_size(viewport)
+
+
 def _social_login(page, recorder, ctx: SuiteContext, role_key: str) -> None:
+    # Language selection leaves the settings panel open. At desktop widths
+    # the companion QR code can sit over the sign-in button.
+    if page.locator("#settings-disclosure[open]").count():
+        page.click("#settings-trigger")
     page.fill("#login-identifier", ctx.phone(role_key))
     page.fill("#login-password", FIXTURE_PASSWORD)
     with page.expect_response(lambda r: "/api/social/v1/session/login" in r.url and r.request.method == "POST") as resp_info:
@@ -81,6 +102,8 @@ def _social_login(page, recorder, ctx: SuiteContext, role_key: str) -> None:
             pass
     page.wait_for_selector("#session-panel:not([hidden])", timeout=15000)
     page.wait_for_selector("#composer-panel:not([hidden])", timeout=15000)
+    font = page.evaluate("() => getComputedStyle(document.body).fontFamily.split(',')[0]")
+    check(font.strip(' "').strip("'") == TEXT_FONT, "Signed-in social text font changed")
     recorder.assert_clean(f"social login ({role_key})")
 
 
@@ -250,21 +273,25 @@ def _t4_s1_bilingual_web_social_lifecycle(ctx: SuiteContext) -> None:
                 # Report other user's post via #report-dialog
                 other_card = page.locator(f".post-card[data-post-id='{other_post['id']}']")
                 other_card.wait_for(state="visible", timeout=15000)
+                other_card.locator(".post-more-trigger").click()
                 other_card.locator('[data-action="report"]').click()
                 page.wait_for_selector("#report-dialog[open]", timeout=10000)
                 page.select_option("#report-reason", "SPAM")
                 page.click("#report-submit")
                 page.wait_for_function("() => !document.getElementById('report-dialog').open", timeout=10000)
 
-                # Delete own comment & own text post (auto-accept confirm dialogs)
-                page.on("dialog", lambda d: d.accept())
+                # Both destructive actions require the in-page confirmation dialog.
+                confirm = page.locator("#confirm-dialog[open] #confirm-dialog-ok")
                 text_card.locator(".comment-card", has_text=comment_text).locator('[data-action="delete-comment"]').click()
+                confirm.click(timeout=10000)
                 page.wait_for_function(
                     "([id, txt]) => !document.querySelector(`.post-card[data-post-id='${id}']`)?.innerText.includes(txt)",
                     arg=[text_post_id, comment_text],
                     timeout=10000,
                 )
+                text_card.locator(".post-more-trigger").click()
                 text_card.locator('[data-action="delete"]').click()
+                confirm.click(timeout=10000)
                 page.wait_for_function(
                     "(id) => !document.querySelector(`.post-card[data-post-id='${id}']`)",
                     arg=text_post_id,
@@ -401,7 +428,10 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
                 # Toggle back to Light
                 page.click("#theme-toggle")
                 check(page.get_attribute("html", "data-theme") == "light", "theme-toggle did not return to light")
+                page.click("#settings-trigger")
                 page.wait_for_timeout(300)
+
+                _check_narrow_session_header(page, ctx)
 
                 # Multi-emoji picker & active reaction pills + Range video playback
                 vid_card = page.locator(f".post-card[data-post-id='{author_vid_post['id']}']")
@@ -497,6 +527,7 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
                 )
 
                 # Inline edit own post -> verify updated body + (đã chỉnh sửa) badge
+                vid_card.locator(".post-more-trigger").click()
                 vid_card.locator('[data-action="edit"]').click()
                 edited_post_body = ctx.text("S1b edited post")
                 vid_card.locator(".post-body-wrap .inline-edit-input").fill(edited_post_body)
@@ -591,6 +622,7 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
                 page.wait_for_function("() => !document.getElementById('author-dialog').open", timeout=10000)
 
                 # Report with optional #report-details (maxlength 500)
+                r_card.locator(".post-more-trigger").click()
                 r_card.locator('[data-action="report"]').click()
                 page.wait_for_selector("#report-dialog[open]", timeout=10000)
                 page.select_option("#report-reason", "SPAM")
