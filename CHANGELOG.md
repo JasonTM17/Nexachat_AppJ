@@ -8,6 +8,7 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [1.2.71] - 2026-12-15
 
+- Fixed Android startup with databases encrypted by early development builds. Preserve the existing file and local drafts when upgrading.
 - Improved Android sign-in feedback, large-text layouts and summary navigation. Long scheduled messages can be expanded in place.
 - Ask AI on web and desktop can load older sources without losing a draft. Answers clear when history shows a recalled source, and sign-out clears private chat details.
 - Fixed rejected summaries when the AI returned extra valid list items. Kept encrypted locations private after chat encryption is switched off.

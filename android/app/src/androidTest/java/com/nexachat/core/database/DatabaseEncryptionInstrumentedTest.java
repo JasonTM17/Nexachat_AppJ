@@ -14,6 +14,7 @@ import androidx.test.ext.junit.runners.AndroidJUnit4;
 import java.io.File;
 import java.util.Arrays;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
+import net.zetetic.database.sqlcipher.SupportOpenHelperFactory;
 import org.junit.After;
 import org.junit.Before;
 import org.junit.Test;
@@ -84,6 +85,71 @@ public final class DatabaseEncryptionInstrumentedTest {
                         fw.close();
                     }
                 });
+    }
+
+    @Test
+    public void developmentPassphraseDatabaseSurvivesUpgradeAndColdReopen() {
+        // The development build before the raw-key change passed the sealed bytes
+        // straight to SQLCipher, which derived a key from them.
+        AppDatabase legacy = Room.databaseBuilder(context, AppDatabase.class, DatabaseEncryption.DB_NAME)
+                .openHelperFactory(new SupportOpenHelperFactory(PASSPHRASE.clone()))
+                .build();
+        try {
+            SupportSQLiteDatabase db = legacy.getOpenHelper().getWritableDatabase();
+            db.execSQL("INSERT INTO composer_drafts (conversationId, content, mentionsJson, "
+                    + "mentionAllOffset, mentionAllLength, updatedAtEpochMs) "
+                    + "VALUES ('chat', 'unsent', '[]', -1, 0, 1)");
+        } finally {
+            legacy.close();
+        }
+        for (int i = 0; i < 2; i++) {
+            AppDatabase upgraded = Room.databaseBuilder(context, AppDatabase.class, DatabaseEncryption.DB_NAME)
+                    .openHelperFactory(DatabaseEncryption.encryptedFactory(context, PASSPHRASE.clone()))
+                    .addMigrations(AppDatabase.ALL_MIGRATIONS)
+                    .build();
+            try (android.database.Cursor c = upgraded.getOpenHelper().getWritableDatabase()
+                    .query("SELECT content FROM composer_drafts WHERE conversationId = 'chat'")) {
+                assertTrue(c.moveToFirst());
+                assertEquals("unsent", c.getString(0));
+            } finally {
+                upgraded.close();
+            }
+        }
+    }
+
+    @Test
+    public void unreadableKeyDoesNotReplaceOrEraseCurrentDatabase() {
+        AppDatabase current = Room.databaseBuilder(context, AppDatabase.class, DatabaseEncryption.DB_NAME)
+                .openHelperFactory(DatabaseEncryption.encryptedFactory(context, PASSPHRASE.clone()))
+                .build();
+        try {
+            current.getOpenHelper().getWritableDatabase().execSQL(
+                    "INSERT INTO message_stars (messageId, conversationId, starredAt) VALUES ('m', 'c', 1)");
+        } finally {
+            current.close();
+        }
+        byte[] wrong = PASSPHRASE.clone();
+        wrong[0] ^= 1;
+        assertThrows(android.database.sqlite.SQLiteException.class, () -> {
+            AppDatabase inaccessible = Room.databaseBuilder(context, AppDatabase.class, DatabaseEncryption.DB_NAME)
+                    .openHelperFactory(DatabaseEncryption.encryptedFactory(context, wrong))
+                    .build();
+            try {
+                inaccessible.getOpenHelper().getWritableDatabase();
+            } finally {
+                inaccessible.close();
+            }
+        });
+        AppDatabase reopened = Room.databaseBuilder(context, AppDatabase.class, DatabaseEncryption.DB_NAME)
+                .openHelperFactory(DatabaseEncryption.encryptedFactory(context, PASSPHRASE.clone()))
+                .build();
+        try (android.database.Cursor c = reopened.getOpenHelper().getWritableDatabase()
+                .query("SELECT messageId FROM message_stars")) {
+            assertTrue(c.moveToFirst());
+            assertEquals("m", c.getString(0));
+        } finally {
+            reopened.close();
+        }
     }
 
     @Test
