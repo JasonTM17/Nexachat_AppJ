@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -124,6 +125,58 @@ class LiveLocationServiceTest {
         when(conversations.findById(convId)).thenReturn(Optional.of(e2ee));
         assertThatThrownBy(() -> service.start(userId, convId, 900, 1, 1))
                 .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+    }
+
+    @Test
+    void startRechecksE2eeAfterReservingAndDropsOnlyItsSessionWhenActivationWonTheRace() {
+        Conversation open = conversation(Conversation.Type.DIRECT, false, null);
+        Conversation encrypted = conversation(Conversation.Type.DIRECT, true, null);
+        LiveLocationRegistry spyRegistry = spy(new LiveLocationRegistry());
+        LiveLocationService racing = new LiveLocationService(spyRegistry, conversations, members, blocks,
+                users, messaging, rateLimit,
+                new LiveLocationProperties(true, 3000, 3, 10), clock);
+
+        // Someone else's session in the same conversation must not be touched
+        // by this caller's failed start.
+        UUID otherSharer = UUID.randomUUID();
+        when(members.existsByConversation_IdAndUser_Id(convId, otherSharer)).thenReturn(true);
+        when(conversations.findById(convId)).thenReturn(Optional.of(open));
+        var existing = racing.start(otherSharer, convId, 900, 2, 2);
+
+        // The switch commits between this caller's pre-reservation read and
+        // the authoritative read after the reservation (its AFTER_COMMIT purge
+        // already ran before the reservation).
+        when(conversations.findById(convId)).thenReturn(
+                Optional.of(open), Optional.of(encrypted));
+
+        assertThatThrownBy(() -> racing.start(userId, convId, 900, 1, 1))
+                .isInstanceOf(ApiException.class)
+                .hasMessage("Live location is not available in encrypted conversations")
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+
+        ArgumentCaptor<LiveLocationRegistry.LiveSession> reservations =
+                ArgumentCaptor.forClass(LiveLocationRegistry.LiveSession.class);
+        verify(spyRegistry, times(2)).reserveIfAllowed(reservations.capture(), eq(3));
+        verify(spyRegistry).removeIfSame(reservations.getAllValues().get(1));
+
+        assertThat(spyRegistry.get(existing.sessionId())).isNotNull();
+        assertThat(spyRegistry.snapshot()).hasSize(1);
+        verify(messaging, times(1)).convertAndSend(anyString(), any(Object.class));
+    }
+
+    @Test
+    void startDropsItsReservationWhenTheConversationDisappearsBeforeTheRecheck() {
+        Conversation open = conversation(Conversation.Type.DIRECT, false, null);
+        when(conversations.findById(convId)).thenReturn(Optional.of(open), Optional.empty());
+
+        assertThatThrownBy(() -> service.start(userId, convId, 900, 1, 1))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.CONVERSATION_NOT_FOUND);
+
+        assertThat(registry.snapshot()).isEmpty();
         verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
     }
 
