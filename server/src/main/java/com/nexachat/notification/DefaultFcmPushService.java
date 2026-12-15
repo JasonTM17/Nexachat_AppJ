@@ -123,8 +123,30 @@ public class DefaultFcmPushService implements FcmPushService {
     @Override
     public void sendCallInviteNotification(UUID recipientId, UUID callId, UUID conversationId,
                                           UUID callerId, String callerName, String callType, long timestamp) {
+        if (recipientId == null) {
+            return;
+        }
         List<UserDeviceToken> tokens = tokenRepository.findByUserId(recipientId);
-        if (tokens.isEmpty()) {
+        if (tokens == null || tokens.isEmpty()) {
+            return;
+        }
+        List<String> tokenValues = tokens.stream()
+                .map(UserDeviceToken::getToken)
+                .filter(value -> value != null && !value.isBlank())
+                .distinct()
+                .toList();
+        if (tokenValues.isEmpty()) {
+            return;
+        }
+        Map<UUID, List<UserDeviceToken>> rowsByAccount = new LinkedHashMap<>();
+        for (UserDeviceToken row : tokenRepository.findByTokenIn(tokenValues)) {
+            if (row == null || row.getUser() == null || row.getUser().getId() == null) {
+                continue;
+            }
+            rowsByAccount.computeIfAbsent(row.getUser().getId(), ignored -> new ArrayList<>()).add(row);
+        }
+        List<UserDeviceToken> owned = DeviceTokenOwners.byCurrentOwner(rowsByAccount).get(recipientId);
+        if (owned == null || owned.isEmpty()) {
             return;
         }
 
@@ -139,7 +161,7 @@ public class DefaultFcmPushService implements FcmPushService {
         data.put("timestamp", String.valueOf(timestamp));
         data.put("ringExpiresAt", String.valueOf(Math.addExact(timestamp, ringTimeoutMs)));
 
-        dispatchToTokens(tokens, data, "HIGH", 60L);
+        dispatchToTokens(owned, data, "HIGH", 60L);
     }
 
     @Override

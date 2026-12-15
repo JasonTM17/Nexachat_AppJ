@@ -250,6 +250,8 @@ uses a separate `CallEvent` payload on `/user/queue/calls`; see
 | `CONVERSATION_UPDATED` | `{conversationId, title, avatarUrl, change, members[]}` state snapshot; `change` is `CREATED`, `MEMBERS_ADDED`, `MEMBER_JOINED`, `MEMBER_REMOVED`, `MEMBER_LEFT` or `UPDATED`, and `members[]` are full member rows (`{userId, displayName, phone, avatarUrl, role, joinedAt}`); also refreshes inbox snippets when the last message is edited or deleted |
 | `USER_ONLINE` | `{userId, online:true, lastSeenAt:null}`; `conversationId` is null |
 | `USER_OFFLINE` | `{userId, online:false, lastSeenAt}`; `conversationId` is null |
+| `LOCATION_LIVE_UPDATED` | `{sessionId, userId, lat, lon, expiresAt, status}` broadcast on the conversation topic for live-location sharing; E2EE conversations refuse live sessions, updates are re-checked for membership/expiry and the outbound block gate applies (see [api-contract.md](api-contract.md#live-location--apiv1conversationsidlocation-live)) |
+| `SCHEDULED_MESSAGE_UPDATED` | `{scheduledId, clientMessageId, status, failureCode, sendAt, sentMessageId}` sent to the author's `/user/queue/inbox` on terminal transitions so all devices converge (see [api-contract.md](api-contract.md#scheduled-messages--apiv1conversationsidscheduled-messages)) |
 
 Group polls emit no frame — the frozen vocabulary has no poll event. Clients
 track them through `GET /polls/changes`, which applies the member-admission

@@ -863,6 +863,7 @@
     <string name="complete_profile_display_name_label">Tên hiển thị</string>
     <string name="complete_profile_google_chip">Google</string>
     <string name="error_display_name_length">Nhập từ 1–60 ký tự</string>
+    <string name="error_bio_length">Tiểu sử tối đa 280 ký tự</string>
     <string name="action_continue">Tiếp tục</string>
     <string name="cd_complete_profile_avatar">Ảnh đại diện của bạn</string>
     <string name="cd_complete_profile_email_verified">Email đã xác minh</string>

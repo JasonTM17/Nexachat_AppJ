@@ -2,6 +2,9 @@ const API = '/api/social/v1';
 const SOCIAL_CLIENT_HEADER = { 'X-NexaChat-Social-Client': 'web' };
 const LOGOUT_PROOF_HEADER = 'X-NexaChat-Social-Logout-Proof';
 const SESSION_LOCK_NAME = 'nexachat-social-session';
+// The Google popup can stay open for up to 120s; refresh first so the
+// access token bound into the link nonce outlives the whole popup window.
+const GOOGLE_LINK_NONCE_MIN_REMAINING_MS = 180_000;
 // Web Locks coordinates tabs; this FIFO also serializes cookie changes within
 // the current page on browsers that do not provide Web Locks.
 let localSessionLockTail = Promise.resolve();
@@ -380,6 +383,12 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
   }
 
   async function requestGoogleLinkNonce() {
+    const activeGeneration = generation;
+    assertFresh(activeGeneration);
+    const accessToken = session.accessToken;
+    if (session.expiresAt <= Date.now() + GOOGLE_LINK_NONCE_MIN_REMAINING_MS) {
+      await refreshAccess(accessToken, activeGeneration);
+    }
     return request('/account/identities/google/nonce', { method: 'POST', body: {} });
   }
 
@@ -415,7 +424,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
   async function openDirectConversation(peerUserId) {
     return request('/chat/conversations/direct', {
       method: 'POST',
-      body: { peerUserId },
+      body: { userId: peerUserId },
     });
   }
 

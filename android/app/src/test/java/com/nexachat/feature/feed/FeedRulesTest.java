@@ -23,8 +23,10 @@ public final class FeedRulesTest {
         assertNull(FeedRules.normalizeSearchQuery(" \u3000 "));
         assertEquals("xin chào", FeedRules.normalizeSearchQuery("  xin chào  "));
         assertEquals("xin chào", FeedRules.normalizeSearchQuery("\u3000xin chào\u3000"));
-        assertEquals(FeedRules.MAX_SEARCH_LENGTH,
-                FeedRules.normalizeSearchQuery("x".repeat(150)).length());
+        assertEquals(64, FeedRules.MAX_SEARCH_LENGTH);
+        assertEquals(64, FeedRules.normalizeSearchQuery("x".repeat(150)).length());
+        assertEquals("ab", FeedRules.normalizeSearchQuery("a\0b"));
+        assertNull(FeedRules.normalizeSearchQuery("\0\0"));
     }
 
     @Test public void lengthCountsTheTrimmedBody() {

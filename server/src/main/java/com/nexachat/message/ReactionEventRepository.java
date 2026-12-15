@@ -43,28 +43,6 @@ public interface ReactionEventRepository extends JpaRepository<ReactionEvent, Lo
                @Param("action") String action);
 
     /**
-     * Keyset page of reaction events for one conversation, oldest id first.
-     * {@code cursor} is the last event id the client already received (0 when
-     * absent); {@code limit} is the page size. The first page filters by
-     * {@code created_at > since}; continuation pages use only the id cursor.
-     * Writers and readers hold the same transaction lock so ids are allocated
-     * in commit order and a late commit cannot fall behind a cursor.
-     */
-    @Query(value = """
-            SELECT id, message_id AS "messageId"
-            FROM reaction_events
-            WHERE conversation_id = :conversationId
-              AND (CAST(:cursor AS bigint) IS NOT NULL OR created_at > :since)
-              AND id > COALESCE(CAST(:cursor AS bigint), 0)
-            ORDER BY id ASC
-            LIMIT :limit
-            """, nativeQuery = true)
-    List<ReactionEventId> findEventIdsSince(@Param("conversationId") UUID conversationId,
-                                            @Param("since") Instant since,
-                                            @Param("cursor") Long cursor,
-                                            @Param("limit") int limit);
-
-    /**
      * Apply current membership to both event and target before the cursor
      * lookahead/limit. A peer-suppressed message is invisible to everyone but
      * its sender, so its reaction events must not leak to the blocked peer

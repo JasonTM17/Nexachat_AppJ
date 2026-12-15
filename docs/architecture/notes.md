@@ -1,6 +1,10 @@
 # 24-hour Notes
 
-Android Inbox, Android Social and signed-in Web Social display the same notes.
+Android Inbox, Android Social and signed-in Web Social display the same text
+notes and reply flow; photo backgrounds (`imageUrl`) and the close-friends
+picker are Android-only UI, so Web Social shows Android notes as text-only and
+cannot upload/remove note photos yet (see
+[`docs/quality/known-limitations.md`](../quality/known-limitations.md)).
 An account can write one note with at most 80 grapheme clusters on one line.
 Its 24-hour lifetime starts when the server publishes it. Editing preserves
 the expiry. Removing or replacing an expired note invalidates its ID.
@@ -26,6 +30,10 @@ current rail and reply draft in memory and clear them on session exit.
   and leaves the newer text and audience intact.
 - The close-friends endpoint returns eligible users with `userId`,
   `displayName`, and the author's existing `selected` flag.
+- A note may carry one photo background: `POST /notes/me/image` attaches or
+  replaces it on the caller's active note, `DELETE /notes/me/image` removes it,
+  and `GET /notes/{noteId}/image` streams it to authorized viewers; `Note`
+  exposes `imageUrl` when present.
 - A reply sends `{clientMessageId, text}`. It returns `conversationId`
   and `messageId`. The server derives the recipient from the note, checks
   mutual contact, permission and expiry again, and writes to the normal direct chat. Retries

@@ -98,6 +98,8 @@ class GroupFlowIT {
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "4");
+        registry.add("nexachat.rate-limit.messages.conversation-mutation-per-minute", () -> "1000");
+        registry.add("nexachat.rate-limit.messages.conversation-membership-per-minute", () -> "1000");
     }
 
     private static String env(String name, String fallback) {

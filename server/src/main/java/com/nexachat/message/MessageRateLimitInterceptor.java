@@ -47,6 +47,15 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             Pattern.compile("^/api/v1/conversations/[^/]+/(?:read|delivered)$");
     private static final Pattern PIN_MUTATION =
             Pattern.compile("^/api/v1/conversations/[^/]+/pins(?:/[^/]+)?$");
+    private static final String CONVERSATION_GROUP_CREATE = "/api/v1/conversations/group";
+    private static final Pattern CONVERSATION_RENAME =
+            Pattern.compile("^/api/v1/conversations/[^/]+$");
+    private static final Pattern CONVERSATION_DISAPPEARING =
+            Pattern.compile("^/api/v1/conversations/[^/]+/disappearing$");
+    private static final Pattern CONVERSATION_MEMBERSHIP =
+            Pattern.compile("^/api/v1/conversations/[^/]+/(?:members|members/[^/]+|leave)$");
+    private static final Pattern STREAK_CHECK_IN =
+            Pattern.compile("^/api/v1/streaks/check-in$");
     private static final String SEARCH_PATH = "/messages/search";
 
     private final RateLimitService rateLimitService;
@@ -59,6 +68,9 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
     private final long pinPerMinute;
     private final long acksPerWindow;
     private final long ackWindowSeconds;
+    private final long conversationMutationPerMinute;
+    private final long conversationMembershipPerMinute;
+    private final long streakCheckInPerMinute;
 
     public MessageRateLimitInterceptor(
             RateLimitService rateLimitService,
@@ -70,7 +82,13 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             @Value("${nexachat.rate-limit.messages.star-per-minute:60}") long starPerMinute,
             @Value("${nexachat.rate-limit.messages.pin-per-minute:30}") long pinPerMinute,
             @Value("${nexachat.rate-limit.stomp.acks-per-window:120}") long acksPerWindow,
-            @Value("${nexachat.rate-limit.stomp.ack-window-seconds:10}") long ackWindowSeconds) {
+            @Value("${nexachat.rate-limit.stomp.ack-window-seconds:10}") long ackWindowSeconds,
+            @Value("${nexachat.rate-limit.messages.conversation-mutation-per-minute:10}")
+            long conversationMutationPerMinute,
+            @Value("${nexachat.rate-limit.messages.conversation-membership-per-minute:30}")
+            long conversationMembershipPerMinute,
+            @Value("${nexachat.rate-limit.messages.streak-check-in-per-minute:10}")
+            long streakCheckInPerMinute) {
         this.rateLimitService = rateLimitService;
         this.sendPerWindow = sendPerWindow;
         this.sendWindowSeconds = sendWindowSeconds;
@@ -81,6 +99,9 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
         this.pinPerMinute = pinPerMinute;
         this.acksPerWindow = acksPerWindow;
         this.ackWindowSeconds = ackWindowSeconds;
+        this.conversationMutationPerMinute = conversationMutationPerMinute;
+        this.conversationMembershipPerMinute = conversationMembershipPerMinute;
+        this.streakCheckInPerMinute = streakCheckInPerMinute;
     }
 
     @Override
@@ -139,6 +160,21 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
         } else if ("POST".equals(method) && FIREBASE_REALTIME.matcher(path).matches()) {
             bucket = "firebase-realtime|";
             capacity = searchPerMinute;
+            refillPeriod = Duration.ofMinutes(1);
+        } else if (("POST".equals(method) && CONVERSATION_GROUP_CREATE.equals(path))
+                || ("PATCH".equals(method) && CONVERSATION_RENAME.matcher(path).matches())
+                || ("PUT".equals(method) && CONVERSATION_DISAPPEARING.matcher(path).matches())) {
+            bucket = "conversation-mutation|";
+            capacity = conversationMutationPerMinute;
+            refillPeriod = Duration.ofMinutes(1);
+        } else if (("POST".equals(method) || "DELETE".equals(method))
+                && CONVERSATION_MEMBERSHIP.matcher(path).matches()) {
+            bucket = "conversation-membership|";
+            capacity = conversationMembershipPerMinute;
+            refillPeriod = Duration.ofMinutes(1);
+        } else if ("POST".equals(method) && STREAK_CHECK_IN.matcher(path).matches()) {
+            bucket = "streak-check-in|";
+            capacity = streakCheckInPerMinute;
             refillPeriod = Duration.ofMinutes(1);
         } else if ("GET".equals(method) && path.endsWith(SEARCH_PATH)) {
             bucket = "message-search|";

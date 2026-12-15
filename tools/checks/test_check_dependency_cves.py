@@ -99,5 +99,41 @@ class OsvResponseValidationTest(unittest.TestCase):
         self.assertIn("1 results for 2 dependencies", stderr.getvalue())
 
 
+class GradleCatalogParsingTest(unittest.TestCase):
+    def test_parses_referenced_and_literal_versions_and_skips_bom_managed_entries(self) -> None:
+        catalog_text = """
+[versions]
+appcompat = "1.7.0"
+
+[libraries]
+androidx-appcompat = { group = "androidx.appcompat", name = "appcompat", version.ref = "appcompat" }
+tink-android = { group = "com.google.crypto.tink", name = "tink-android", version = "1.24.0" }
+firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
+"""
+        with tempfile.TemporaryDirectory() as tmp:
+            catalog = Path(tmp) / "libs.versions.toml"
+            catalog.write_text(catalog_text, encoding="utf-8")
+            dependencies = cve_gate.gradle_dependencies(Path(tmp), catalog)
+        self.assertEqual(
+            [
+                ("androidx.appcompat", "appcompat", "1.7.0"),
+                ("com.google.crypto.tink", "tink-android", "1.24.0"),
+            ],
+            dependencies,
+        )
+
+    def test_missing_gradle_catalog_is_not_a_clean_scan(self) -> None:
+        dependencies = [("org.example", "demo", "1.0.0")]
+        with tempfile.TemporaryDirectory() as tmp, mock.patch.object(
+            cve_gate, "maven_dependencies", return_value=dependencies
+        ), mock.patch.object(
+            cve_gate, "query_osv", return_value=[{}]
+        ), mock.patch.object(
+            sys, "argv", ["check-dependency-cves.py", "--repo-root", tmp]
+        ), redirect_stderr(StringIO()) as stderr:
+            self.assertEqual(2, cve_gate.main())
+        self.assertIn("Android Gradle dependencies", stderr.getvalue())
+
+
 if __name__ == "__main__":
     unittest.main()

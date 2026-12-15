@@ -489,6 +489,7 @@ class BackupCaptureTest(unittest.TestCase):
             CREATE TABLE conversations (avatar_url TEXT);
             CREATE TABLE public_images (storage_key TEXT, mime_type TEXT);
             CREATE TABLE account_notes (image_key TEXT);
+            CREATE TABLE pending_presigned_uploads (storage_key TEXT);
             """
         )
         inventory.executemany(
@@ -724,6 +725,8 @@ class BackupDbUrlSslTest(unittest.TestCase):
         argv = run_mock.call_args[0][0]
         self.assertIn("account_notes", argv[-1])
         self.assertIn("image_key", argv[-1])
+        self.assertIn("pending_presigned_uploads", argv[-1])
+        self.assertIn("storage_key FROM pending_presigned_uploads", argv[-1])
 
 
 class _FakeClientError(Exception):

@@ -78,13 +78,16 @@ the implementing source file.
   linked to its replacement via `replaced_by`, leaving an auditable chain
   RT1 → RT2 → … (TokenService.rotate).
 - Reuse detection: a revoked token yields `TOKEN_REUSED`; unknown/expired yields
-  `TOKEN_INVALID`. Only a spent token — one revoked by rotation and linked to a
-  successor — triggers family revocation: AuthService.refresh then revokes the
-  user's whole family in a separate transaction before the 401. A token revoked
-  without a successor by logout, logout-all, password change/reset, or an earlier
-  family revocation still returns `TOKEN_REUSED` but does not revoke additional
-  sessions. Logout is idempotent and ownership-checked; password change revokes
-  all other sessions except an explicitly supplied refresh token.
+  `TOKEN_INVALID` (`TOKEN_EXPIRED` is reserved for access tokens). A spent token
+  — one revoked by rotation and linked to a successor — triggers family
+  revocation: AuthService.refresh then revokes the user's whole family in a
+  separate transaction before the 401. An expired token also triggers that
+  family revocation plus an access-token cutoff, signing the account out of all
+  sessions (intentional and test-pinned). A token revoked without a successor by
+  logout, logout-all, password change/reset, or an earlier family revocation
+  still returns `TOKEN_REUSED` but does not revoke additional sessions. Logout
+  is idempotent and ownership-checked; password change revokes all other
+  sessions except an explicitly supplied refresh token.
 - Access-token revocation (Flyway V11): `users.tokens_valid_after` stores the revocation
   cutoff timestamp stamped on logout, logout-all, or password change (`AuthService.java`).
   REST and STOMP validate the signed token version and require the issue
@@ -258,7 +261,11 @@ the implementing source file.
   120/10 s (shared with the STOMP ack budget) and conversation pin/unpin 30/min
   are registered on the message and conversation routes
   (`/api/v1/messages/**`, `/api/v1/conversations/**`)
-  (MessageRateLimitInterceptor.java). Keys and
+  (MessageRateLimitInterceptor.java). Conversation create/rename and
+  disappearing-timer toggles share a 10/min per-user bucket, group membership
+  mutations (add/remove/leave/promote) use 30/min, and streak check-in
+  (`POST /api/v1/streaks/check-in`, `/api/v1/streaks/**`) uses 10/min
+  (`nexachat.rate-limit.messages.*`, `WebConfig.java`). Keys and
   defaults are in [`docs/architecture/api-contract.md`](../architecture/api-contract.md#operational-notes).
 - STOMP SEND is per-user as well, with independent buckets: 30 messages /
   10 s (`stomp:messages:<userId>`), 60 typing frames / 10 s
@@ -412,8 +419,12 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
   uploads 10/min and 100/day plus 20 unattached images; a denial is `429
   RATE_LIMITED` with `retryAfterSeconds` (`FeedService.java`,
   `FeedImageService.java`, `FeedRateLimits.java`). Bodies are capped at 1000
-  (post) and 500 (comment) characters. The buckets are the in-memory
-  `RateLimitService`, so they reset on restart and are not shared across nodes.
+  (post) and 500 (comment) characters. Short-burst minute buckets stay in the
+  in-memory `RateLimitService`; windows of 15 minutes or longer (the daily
+  quotas) route through `QuotaStore`, which persists counters in
+  `rate_quota_counters` (V58) when `HARDEN_P2_QUOTA_STORE_MODE=enforce` (the
+  render profile) and falls back to the in-memory service when the default
+  `mode=off`, resetting on restart and staying per node.
 - **Image upload hardening.** The sniffed bytes decide the type
   (`MagicBytes.sniff`), never the declared `Content-Type` or filename; only
   `image/jpeg`, `image/png` and `image/webp` are accepted, anything else is `415

@@ -341,7 +341,7 @@ as a local SMTP sink:
 
 ```bash
 # Run Mailpit in Docker (SMTP on 1025, web UI on 8025)
-docker run -d --name mailpit -p 1025:1025 -p 8025:8025 axllent/mailpit
+docker run -d --name mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.35.1
 ```
 
 In `.env` (or environment variables for Spring Boot):

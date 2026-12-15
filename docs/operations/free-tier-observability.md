@@ -89,7 +89,7 @@ use the same series. Validate changed rules with the current Prometheus release:
 ```sh
 docker run --rm --entrypoint promtool \
   -v "$PWD/tools/observability/prometheus-alerts.yml:/rules.yml:ro" \
-  prom/prometheus:latest check rules /rules.yml
+  prom/prometheus:v3.17.0 check rules /rules.yml
 ```
 
 If `promtool` cannot run, the rule change is unverified, not passed.

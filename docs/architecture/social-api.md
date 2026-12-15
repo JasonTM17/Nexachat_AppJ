@@ -88,11 +88,18 @@ V50 adds one singleton settings row with two independent runtime switches.
 Both switches ship **disabled**: `webEnabled` controls the browser-facing
 canonical surface, and `videoUploadsEnabled` controls only new video upload and
 bind mutations. `GET /api/social/v1/config` is the anonymous bootstrap read;
-it answers `{webEnabled, videoUploadsEnabled, shortVideosVisible, announcement}` where
-`announcement` is `null` or the published bilingual plain-text copy. It never
+it answers `{webEnabled, videoUploadsEnabled, shortVideosVisible, announcement,
+googleWebClientId, mapsEnabled, updateInfo}` where `announcement` is `null` or
+the published bilingual plain-text copy, `googleWebClientId` is `null` unless
+web Social, Google sign-in and `NEXACHAT_GOOGLE_WEB_SIGNIN_ENABLED` are all on
+with a configured client ID, `mapsEnabled` is true only when web Social and
+maps are enabled, and `updateInfo` is `null` or the public Android update
+metadata (`{latestVersionCode, latestVersionName, minSupportedVersionCode,
+releasedAt, gracePeriodDays, apkUrl, sha256, releaseNotes}`). It never
 carries credentials, draft copy, revisions, staff identity, or audit detail,
 and is `no-store` end to end. When `webEnabled` is false the public projection
-also reports `videoUploadsEnabled: false` and `shortVideosVisible: false`. The browser treats a malformed or
+also reports `videoUploadsEnabled: false`, `shortVideosVisible: false` and
+`googleWebClientId: null`. The browser treats a malformed or
 unreachable config as unavailable — fail closed, with the sign-in form and
 feed hidden — and rechecks when the page becomes visible again.
 
@@ -329,7 +336,11 @@ creating another report.
 
 ### Images
 
-The backend accepts JPEG, PNG and WebP feed images, one attachment per post.
+The backend accepts JPEG, PNG and WebP feed images, up to 10 attachments per
+post (`imageIds` on create; single-image clients may send `imageId`). The Web
+Social composer and feed currently upload and render a single image per post
+and display only the primary `image` of multi-photo posts created elsewhere;
+the full carousel is Android-only (see `docs/quality/known-limitations.md`).
 
 ```sh
 curl -X POST https://nexachat.io.vn/api/social/v1/images \

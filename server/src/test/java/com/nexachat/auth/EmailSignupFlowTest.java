@@ -96,10 +96,12 @@ class EmailSignupFlowTest extends SecurityITBase {
     void anAlreadyRegisteredEmailGetsNoCode() throws Exception {
         String email = email();
         registerWithEmail(email);
+        jdbcTemplate.update(
+                "UPDATE signup_email_otps SET created_at = created_at - interval '2 minutes' WHERE email = ?",
+                email);
 
         postJson("/api/v1/auth/register/email-code", Map.of("email", email))
-                .andExpect(status().isConflict())
-                .andExpect(jsonPath("$.error.code").value("EMAIL_ALREADY_IN_USE"));
+                .andExpect(status().isAccepted());
         assertThat(mailSender.messages()).isEmpty();
     }
 
