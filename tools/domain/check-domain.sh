@@ -142,6 +142,18 @@ eval_tls_cert() {
     fi
 }
 
+# True only when openssl output proves the chain and hostname verified. Some
+# OpenSSL 3.5 builds exit 1 after a successful handshake ("unexpected eof while
+# reading" when the server closes without close_notify), so the verification
+# result is read from the output instead of the s_client exit status alone.
+tls_verification_passed() {
+    local output="$1"
+    if printf '%s\n' "$output" | grep -q 'verify error:'; then
+        return 1
+    fi
+    printf '%s\n' "$output" | grep -q 'Verify return code: 0 (ok)'
+}
+
 validate_assetlinks_json() {
     local body="$1"
     local expected_pkg="$2"
@@ -422,8 +434,12 @@ check_tls_handshake() {
     checkend_ec=$?
     local verify_ec=0
     if [ -n "$tls_raw" ]; then
-        echo | openssl s_client -servername "$DOMAIN" -connect "$DOMAIN:443" \
-            -verify_return_error -verify_hostname "$DOMAIN" >/dev/null 2>&1 || verify_ec=$?
+        local verify_out
+        verify_out=$(echo | openssl s_client -servername "$DOMAIN" -connect "$DOMAIN:443" \
+            -verify_return_error -verify_hostname "$DOMAIN" 2>&1) || true
+        if ! tls_verification_passed "$verify_out"; then
+            verify_ec=1
+        fi
     fi
 
     local tls_res
@@ -536,6 +552,30 @@ run_self_tests() {
     assert_eval "TLS Cert valid future" "PASS" "$(eval_tls_cert "$canned_tls_pass" 0)"
     assert_eval "TLS Cert expired" "FAIL" "$(eval_tls_cert "$canned_tls_pass" 1)"
     assert_eval "TLS Cert unreachable" "NOT_RUN" "$(eval_tls_cert "" 1)"
+    assert_eval "TLS Cert verify failure" "FAIL" "$(eval_tls_cert "$canned_tls_pass" 0 1)"
+    local canned_tls_ok
+    canned_tls_ok=$(printf 'depth=0 CN=nexachat.io.vn\nVerify return code: 0 (ok)\nE8990000:error:0A000126:SSL routines::unexpected eof while reading')
+    local canned_tls_bad
+    canned_tls_bad=$(printf 'verify error:num=62:hostname mismatch\nVerify return code: 62 (hostname mismatch)')
+    local canned_tls_none=""
+    if tls_verification_passed "$canned_tls_ok"; then
+        echo "[SELF-TEST PASS] TLS verify output with trailing EOF accepted"
+    else
+        echo "[SELF-TEST FAIL] TLS verify output with trailing EOF accepted"
+        self_failures=$((self_failures + 1))
+    fi
+    if tls_verification_passed "$canned_tls_bad"; then
+        echo "[SELF-TEST FAIL] TLS verify hostname mismatch rejected"
+        self_failures=$((self_failures + 1))
+    else
+        echo "[SELF-TEST PASS] TLS verify hostname mismatch rejected"
+    fi
+    if tls_verification_passed "$canned_tls_none"; then
+        echo "[SELF-TEST FAIL] TLS verify missing result rejected"
+        self_failures=$((self_failures + 1))
+    else
+        echo "[SELF-TEST PASS] TLS verify missing result rejected"
+    fi
 
     # 4. Assetlinks Serving Tests
     local release_fp="E7:41:9A:48:A4:9D:20:4E:55:70:60:6E:B8:33:96:8D:CD:A7:28:E2:AC:99:D7:24:3B:2C:FE:8C:15:8A:39:DF"

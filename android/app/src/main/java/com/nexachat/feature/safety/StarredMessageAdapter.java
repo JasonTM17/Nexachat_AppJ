@@ -9,6 +9,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
+import com.nexachat.core.ui.PreviewText;
 import com.nexachat.core.network.dto.MessageDto;
 import com.nexachat.core.ui.MessageUiRules;
 import com.nexachat.feature.chat.SharedContentUi;
@@ -65,6 +66,7 @@ public final class StarredMessageAdapter
                 holder.itemView.getContext().getString(R.string.inbox_preview_file),
                 holder.itemView.getContext().getString(R.string.message_deleted),
                 holder.itemView.getContext().getString(R.string.e2ee_message_placeholder));
+        PreviewText.STARRED.collapse(holder.snippet);
         holder.snippet.setText(snippet);
         holder.time.setText(formatTime(holder, row.starredAt()));
         // One tap target per row: the announced label names sender and snippet

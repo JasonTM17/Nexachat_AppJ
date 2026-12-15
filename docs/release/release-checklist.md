@@ -112,7 +112,8 @@ For schema changes that rebuild primary keys or indexes (such as `V48` on
 `message_embeddings` and `V56` `rag_shared_text_context` on the RAG index),
 verify no concurrent backfill or embedding writer is mutating the table before
 booting the upgrade. Note also that `V50` (`social_settings`) seeds Web Social
-and new video uploads disabled (`false`) by default.
+and new video uploads disabled (`false`) by default. `V51` adds nullable edit
+timestamps for posts and comments and a trigram index for feed searches.
 The manual Render deploy in §4 boots the API from `server/Dockerfile`; Flyway
 applies pending migrations on that boot. There is no separate migration command.
 

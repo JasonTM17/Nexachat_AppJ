@@ -37,7 +37,7 @@ FIXTURE_ACCOUNTS: Dict[str, Tuple[str, str]] = {
     "admin": ("+84900000990", "Social E2E Admin"),
 }
 
-ADMIN_PHONES_CSV = "+84900000990"
+ADMIN_PHONES_CSV = FIXTURE_ACCOUNTS["admin"][0]
 
 DISTINCT_EMOJIS = [
     "\U0001F44D",  # thumbs up
@@ -182,9 +182,13 @@ def wait_next_second_boundary() -> None:
 
 
 def seed_fixture_pool(client, store: SessionStore) -> SessionStore:
-    """Registers the 6-account fixture pool once and promotes moderator."""
+    """Signs in the pre-seeded admin, creates the other fixtures and promotes moderator."""
     for role_key, (phone, display_name) in FIXTURE_ACCOUNTS.items():
-        data = client.register_or_login(phone, FIXTURE_PASSWORD, display_name)
+        data = (
+            client.login_with_retry(phone, FIXTURE_PASSWORD)
+            if role_key == "admin"
+            else client.register_or_login(phone, FIXTURE_PASSWORD, display_name)
+        )
         user = data.get("user") or {}
         store.set(
             SessionRecord(

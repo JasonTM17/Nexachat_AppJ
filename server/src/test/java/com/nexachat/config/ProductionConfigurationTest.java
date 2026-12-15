@@ -3,7 +3,7 @@ package com.nexachat.config;
 import com.nexachat.auth.JwtProperties;
 import com.nexachat.auth.JwtService;
 import org.junit.jupiter.api.Test;
-import org.springframework.boot.autoconfigure.jdbc.DataSourceProperties;
+import org.springframework.boot.jdbc.autoconfigure.DataSourceProperties;
 import org.springframework.boot.test.context.runner.ApplicationContextRunner;
 import org.springframework.boot.context.properties.EnableConfigurationProperties;
 import org.springframework.boot.test.context.ConfigDataApplicationContextInitializer;
@@ -69,7 +69,7 @@ class ProductionConfigurationTest {
         assertThat(production.getProperty("spring.lifecycle.timeout-per-shutdown-phase")).isEqualTo("20s");
         assertThat(production.getProperty("spring.jpa.open-in-view")).isEqualTo(false);
         assertThat(production.getProperty("spring.flyway.validate-on-migrate")).isEqualTo(true);
-        assertThat(production.getProperty("spring.jackson.deserialization.fail-on-unknown-properties"))
+        assertThat(production.getProperty("spring.jackson2.deserialization.fail-on-unknown-properties"))
                 .isEqualTo(false);
         assertThat(production.getProperty("spring.datasource.hikari.maximum-pool-size")).isEqualTo(10);
         assertThat(production.getProperty("spring.datasource.hikari.minimum-idle")).isEqualTo(2);
@@ -86,12 +86,25 @@ class ProductionConfigurationTest {
         PropertySource<?> production = productionProperties();
 
         assertThat(production.getProperty("management.endpoints.web.exposure.include")).isEqualTo("health");
-        assertThat(production.getProperty("server.error.include-exception")).isEqualTo(false);
-        assertThat(production.getProperty("server.error.include-message")).isEqualTo("never");
-        assertThat(production.getProperty("server.error.include-binding-errors")).isEqualTo("never");
-        assertThat(production.getProperty("server.error.include-stacktrace")).isEqualTo("never");
+        assertThat(production.getProperty("spring.web.error.include-exception")).isEqualTo(false);
+        assertThat(production.getProperty("spring.web.error.include-message")).isEqualTo("never");
+        assertThat(production.getProperty("spring.web.error.include-binding-errors")).isEqualTo("never");
+        assertThat(production.getProperty("spring.web.error.include-stacktrace")).isEqualTo("never");
         assertThat(production.getProperty("logging.level.root")).isEqualTo("INFO");
         assertThat(production.getProperty("logging.level.com.nexachat")).isEqualTo("INFO");
+    }
+
+    @Test
+    void bootFourPreservesJsonContractsAndSuppressesJdbcDetails() throws IOException {
+        PropertySource<?> defaults = new YamlPropertySourceLoader()
+                .load("application", new ClassPathResource("application.yml"))
+                .get(0);
+
+        assertThat(defaults.getProperty("spring.http.converters.preferred-json-mapper")).isEqualTo("jackson2");
+        assertThat(defaults.getProperty("spring.websocket.messaging.preferred-json-mapper")).isEqualTo("jackson2");
+        assertThat(defaults.getProperty("spring.http.clients.imperative.factory")).isEqualTo("jdk");
+        assertThat(defaults.getProperty("logging.level.org.hibernate.orm.jdbc.error")).isEqualTo("OFF");
+        assertThat(defaults.getProperty("logging.level.org.hibernate.orm.jdbc.warn")).isEqualTo("OFF");
     }
 
     @Test

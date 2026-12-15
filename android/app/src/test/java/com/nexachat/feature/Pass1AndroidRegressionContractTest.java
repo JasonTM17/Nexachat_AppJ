@@ -3,6 +3,7 @@ package com.nexachat.feature;
 import static org.junit.Assert.assertEquals;
 import static org.junit.Assert.assertTrue;
 
+import com.nexachat.core.ui.PreviewText;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -61,26 +62,35 @@ public final class Pass1AndroidRegressionContractTest {
     }
 
     @Test
-    public void ellipsizedLayoutViewsDeclareMatchingMaxLines() throws Exception {
-        assertViewMaxLines("layout/item_note_card.xml", "@+id/noteCardName", "1");
-        assertViewMaxLines("layout/sheet_schedule_send.xml", "@+id/scheduleSendBody", "3");
-        assertViewMaxLines("layout/item_scheduled_message.xml", "@+id/scheduledBody", "2");
-        assertViewMaxLines("layout/item_starred_message.xml", "@+id/starredSnippet", "2");
+    public void previewBoundsAdaptWithoutTruncatingTheLayout() throws Exception {
+        assertAdaptivePreview("layout/item_note_card.xml", "@+id/noteCardName", PreviewText.NOTE_NAME, 1, 3);
+        assertAdaptivePreview("layout/sheet_schedule_send.xml", "@+id/scheduleSendBody", PreviewText.DRAFT, 3, 5);
+        assertAdaptivePreview("layout/item_scheduled_message.xml", "@+id/scheduledBody", PreviewText.SCHEDULED, 2, 4);
+        assertAdaptivePreview("layout/item_starred_message.xml", "@+id/starredSnippet", PreviewText.STARRED, 2, 4);
+        assertTrue(read("com/nexachat/feature/notes/NotesRail.java")
+                .contains("PreviewText.NOTE_NAME.collapse(card.noteCardName)"));
+        assertTrue(read("com/nexachat/feature/safety/StarredMessageAdapter.java")
+                .contains("PreviewText.STARRED.collapse(holder.snippet)"));
+        assertTrue(read("com/nexachat/feature/scheduled/ScheduledMessageAdapter.java")
+                .contains("PreviewText.SCHEDULED.bindExpandable("));
+        assertTrue(read("com/nexachat/feature/scheduled/ScheduleSendSheet.java")
+                .contains("PreviewText.DRAFT.bindExpandable("));
     }
 
-    private static void assertViewMaxLines(String layoutRel, String viewId, String expectedMaxLines) throws Exception {
+    private static void assertAdaptivePreview(String layoutRel, String viewId,
+                                              PreviewText preview, int normal, int large) throws Exception {
+        assertEquals(normal, preview.lines(1f));
+        assertEquals(large, preview.lines(1.3f));
+        assertEquals(large, preview.lines(2f));
         Document doc = parse(res(layoutRel));
         NodeList all = doc.getElementsByTagName("*");
         boolean matched = false;
         for (int i = 0; i < all.getLength(); i++) {
             Element el = (Element) all.item(i);
             if (viewId.equals(el.getAttributeNS(NS_ANDROID, "id"))) {
-                assertEquals(layoutRel + " " + viewId + " must declare ellipsize=end",
-                        "end",
-                        el.getAttributeNS(NS_ANDROID, "ellipsize"));
-                assertEquals(layoutRel + " " + viewId + " must declare maxLines=" + expectedMaxLines,
-                        expectedMaxLines,
-                        el.getAttributeNS(NS_ANDROID, "maxLines"));
+                assertEquals("wrap_content", el.getAttributeNS(NS_ANDROID, "layout_height"));
+                assertEquals("", el.getAttributeNS(NS_ANDROID, "ellipsize"));
+                assertEquals("", el.getAttributeNS(NS_ANDROID, "maxLines"));
                 matched = true;
             }
         }

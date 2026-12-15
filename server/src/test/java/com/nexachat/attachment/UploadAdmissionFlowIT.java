@@ -13,7 +13,7 @@ import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.TestInstance;
 import org.mockito.Mockito;
 import org.springframework.beans.factory.annotation.Autowired;
-import org.springframework.boot.test.autoconfigure.web.servlet.AutoConfigureMockMvc;
+import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.http.MediaType;
 import org.springframework.jdbc.core.JdbcTemplate;
@@ -24,7 +24,7 @@ import org.springframework.test.context.DynamicPropertySource;
 import org.springframework.test.context.bean.override.mockito.MockitoBean;
 import org.springframework.test.web.servlet.MockMvc;
 import org.springframework.test.web.servlet.MvcResult;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.MockMultipartHttpServletRequestBuilder;
 
 import java.util.Map;
 import java.util.UUID;
@@ -138,13 +138,13 @@ class UploadAdmissionFlowIT {
                 .thenAnswer(i -> "/api/v1/files/" + i.getArgument(0));
     }
 
-    private MockHttpServletRequestBuilder attachmentUpload() {
+    private MockMultipartHttpServletRequestBuilder attachmentUpload() {
         return multipart("/api/v1/attachments")
                 .file(new MockMultipartFile("file", "photo.png", "image/png", PNG_BYTES))
                 .header("Authorization", "Bearer " + accessToken);
     }
 
-    private MockHttpServletRequestBuilder avatarUpload() {
+    private MockMultipartHttpServletRequestBuilder avatarUpload() {
         return multipart("/api/v1/users/me/avatar")
                 .file(new MockMultipartFile("file", "me.png", "image/png", PNG_BYTES))
                 .header("Authorization", "Bearer " + accessToken);

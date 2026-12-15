@@ -1097,4 +1097,6 @@
     <string name="notes_remove_photo">Xóa ảnh</string>
     <string name="notes_photo_cd">Ảnh nền của ghi chú</string>
     <string name="link_preview_cd">Mở xem trước liên kết</string>
+    <string name="preview_show_more">Xem thêm</string>
+    <string name="preview_show_less">Thu gọn</string>
 </resources>

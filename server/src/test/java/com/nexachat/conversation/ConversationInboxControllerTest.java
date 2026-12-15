@@ -108,7 +108,7 @@ class ConversationInboxControllerTest {
                 new JwtPrincipal(userId), null, null, true, label);
 
         assertThat(response.getBody()).isSameAs(body);
-        assertThat(response.getHeaders()).doesNotContainKey("X-Next-Cursor");
+        assertThat(response.getHeaders().containsHeader("X-Next-Cursor")).isFalse();
         verify(inboxService).listInbox(userId, null, null, true, label);
     }
 

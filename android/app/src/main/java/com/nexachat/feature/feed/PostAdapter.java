@@ -14,6 +14,7 @@ import android.widget.FrameLayout;
 import android.widget.ImageButton;
 import android.widget.ImageView;
 import android.widget.LinearLayout;
+import android.widget.PopupWindow;
 import android.widget.ProgressBar;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
@@ -50,8 +51,6 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
     /** What the list does when a row, author, reaction, or menu is tapped. */
     public interface Listener {
         void onOpenPost(@NonNull FeedRepository.Post post);
-
-        void onReact(@NonNull FeedRepository.Post post);
 
         void onPostMenu(@NonNull FeedRepository.Post post, @NonNull View anchor);
 
@@ -140,12 +139,34 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         holder.itemView.setOnClickListener(ignored -> listener.onOpenPost(post));
         holder.authorHeader.setOnClickListener(
                 ignored -> listener.onOpenAuthor(post.author(), post.mine()));
-        holder.react.setOnClickListener(ignored -> listener.onReact(post));
+        bindLike(holder, post);
         holder.menu.setOnClickListener(anchor -> listener.onPostMenu(post, anchor));
+    }
+
+    private void bindLike(Holder holder, FeedRepository.Post post) {
+        holder.dismissPicker();
+        boolean liked = FeedReactionPicker.mine(post.reactions(), "👍");
+        holder.react.setSelected(liked);
+        holder.react.setText(liked ? R.string.feed_liked : R.string.reaction_like);
+        holder.react.setIconResource(liked ? R.drawable.ic_feed_liked : R.drawable.ic_thumb_up_outline);
+        holder.react.setContentDescription(holder.react.getContext().getString(
+                liked ? R.string.feed_unlike_cd : R.string.feed_like_cd));
+        holder.react.setOnClickListener(ignored -> listener.onReactionTap(post, "👍"));
+        holder.react.setOnLongClickListener(anchor -> {
+            holder.dismissPicker();
+            PopupWindow picker = FeedReactionPicker.show(anchor, post.reactions(),
+                    emoji -> listener.onReactionTap(post, emoji));
+            holder.picker = picker;
+            picker.setOnDismissListener(() -> {
+                if (holder.picker == picker) holder.picker = null;
+            });
+            return true;
+        });
     }
 
     @Override
     public void onViewDetachedFromWindow(@NonNull Holder holder) {
+        holder.dismissPicker();
         if (videoController != null) {
             videoController.onRecycled(holder, holder.videoPlayer);
         } else {
@@ -156,6 +177,7 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
 
     @Override
     public void onViewRecycled(@NonNull Holder holder) {
+        holder.dismissPicker();
         // No Glide.clear() here: clearing on recycle cancels nothing that the next
         // bind does not replace, and it dropped the memory-cached bitmap so a scroll
         // back re-decoded the same image. bindImage() rebinds or hides the target on
@@ -475,6 +497,14 @@ public final class PostAdapter extends ListAdapter<FeedRepository.Post, PostAdap
         final MaterialButton comments;
         final MaterialButton share;
         final ImageButton menu;
+        @Nullable PopupWindow picker;
+
+        void dismissPicker() {
+            if (picker != null) {
+                picker.dismiss();
+                picker = null;
+            }
+        }
 
         Holder(@NonNull View itemView) {
             super(itemView);

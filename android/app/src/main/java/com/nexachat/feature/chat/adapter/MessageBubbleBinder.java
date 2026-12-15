@@ -46,6 +46,7 @@ import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.progressindicator.CircularProgressIndicator;
 import com.nexachat.R;
+import com.nexachat.core.ui.PreviewText;
 import com.nexachat.core.ui.components.AvatarColors;
 import com.nexachat.core.ui.components.AvatarView;
 import com.nexachat.feature.chat.SharedContent;
@@ -851,6 +852,7 @@ public final class MessageBubbleBinder {
         if (snippetView != null) {
             // The persisted snippet quotes the wire text verbatim; shared
             // tokens render as their human summary instead.
+            PreviewText.QUOTE.collapse(snippetView);
             snippetView.setText(snippet == null
                     ? ""
                     : SharedContentUi.previewText(root.getContext(), snippet));

@@ -8,7 +8,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 
 import java.io.BufferedReader;
@@ -534,7 +534,7 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                                                                        Registered actor)
             throws Exception {
         String path = path(op, probe);
-        MockHttpServletRequestBuilder request;
+        AbstractMockHttpServletRequestBuilder<?> request;
         if (op.probeId().equals("rest-064")) {
             request = MockMvcRequestBuilders.multipart(path)
                     .file(new MockMultipartFile("file", "membership-probe.png", "image/png",
@@ -597,7 +597,7 @@ class MembershipGuardMatrixIT extends SecurityITBase {
 
     private org.springframework.test.web.servlet.ResultActions request(
             HttpMethod method, String path, Registered actor, Object payload) throws Exception {
-        MockHttpServletRequestBuilder builder = MockMvcRequestBuilders.request(method, path)
+        AbstractMockHttpServletRequestBuilder<?> builder = MockMvcRequestBuilders.request(method, path)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + actor.accessToken());
         if (payload != null) {
             builder.contentType(MediaType.APPLICATION_JSON)

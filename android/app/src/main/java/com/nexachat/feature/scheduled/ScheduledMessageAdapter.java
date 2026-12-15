@@ -8,6 +8,7 @@ import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
+import com.nexachat.core.ui.PreviewText;
 import com.nexachat.databinding.ItemScheduledMessageBinding;
 import java.util.Objects;
 
@@ -70,7 +71,7 @@ public final class ScheduledMessageAdapter
             String body = message.getBody().isBlank()
                     ? context.getString(R.string.scheduled_body_unavailable)
                     : message.getBody();
-            binding.scheduledBody.setText(body);
+            PreviewText.SCHEDULED.bindExpandable(binding.scheduledBody, binding.scheduledToggle, body);
             binding.scheduledTime.setText(
                     ScheduledMessageText.dateTime(context, message.getSendAt()));
             binding.scheduledStatus.setText(

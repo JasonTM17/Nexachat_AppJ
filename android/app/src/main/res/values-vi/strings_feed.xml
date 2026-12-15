@@ -62,6 +62,9 @@
     <string name="feed_comment_hint">Viết bình luận</string>
     <string name="feed_comment_send">Gửi</string>
     <string name="feed_react_cd">Bày tỏ cảm xúc</string>
+    <string name="feed_liked">Đã thích</string>
+    <string name="feed_like_cd">Thích. Nhấn giữ để chọn cảm xúc khác.</string>
+    <string name="feed_unlike_cd">Bỏ thích. Nhấn giữ để chọn cảm xúc khác.</string>
     <string name="feed_post_image_cd">Ảnh của bài viết</string>
     <string name="feed_post_failed">Không đăng được. Hãy thử lại</string>
     <string name="feed_comment_failed">Không gửi được. Hãy thử lại</string>

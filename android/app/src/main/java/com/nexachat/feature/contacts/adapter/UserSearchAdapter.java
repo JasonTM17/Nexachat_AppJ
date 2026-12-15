@@ -73,9 +73,9 @@ public final class UserSearchAdapter extends ListAdapter<UserDto, UserSearchAdap
             name.setText(user.getDisplayName());
             float fontScale = itemView.getResources().getConfiguration().fontScale;
             boolean largeType = fontScale >= 1.3f;
-            name.setMaxLines(largeType ? 2 : 1);
+            name.setMaxLines(largeType ? Integer.MAX_VALUE : 2);
             name.setEllipsize(largeType ? null : android.text.TextUtils.TruncateAt.END);
-            subtitle.setMaxLines(largeType ? 2 : 1);
+            subtitle.setMaxLines(largeType ? Integer.MAX_VALUE : 2);
             subtitle.setEllipsize(largeType ? null : android.text.TextUtils.TruncateAt.END);
             String line = secondaryLine(user);
             if (line == null || line.isBlank()) {

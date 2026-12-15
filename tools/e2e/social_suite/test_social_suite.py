@@ -71,6 +71,7 @@ class TestBackendJdkFallback(unittest.TestCase):
     def setUp(self):
         self.harness = stack_harness.StackHarness(run_dir=Path("/scratch/ops-test"))
         self.stack = Mock()
+        self.harness.stack = self.stack
         self.stack.provision.return_value = {"base_url": "http://127.0.0.1:18200"}
         self.bins = [Path("/jdk21/bin"), Path("/jdk24/bin")]
         for name, value in (
@@ -84,6 +85,35 @@ class TestBackendJdkFallback(unittest.TestCase):
             patcher = patch.object(stack_harness.ds, name, return_value=value)
             self.addCleanup(patcher.stop)
             patcher.start()
+
+    def test_disposable_admin_requires_fresh_registration_then_restart(self):
+        self.stack.stop.return_value = {"admin_phones": "", "pid": None}
+        with patch.object(stack_harness, "SocialApiClient") as client, patch.object(
+            stack_harness.ds, "save_state"
+        ) as save:
+            client.return_value.post.return_value.status = 201
+            self.harness._start_disposable_backend()
+            self.assertFalse(self.stack.provision.call_args.kwargs.get("admin_phones"))
+            client.assert_called_once_with("http://127.0.0.1:18200")
+            client.return_value.post.assert_called_once()
+            request = client.return_value.post.call_args
+            self.assertEqual(request.args[0], "/api/v1/auth/register")
+            self.assertEqual(request.kwargs["body"]["phone"], FIXTURE_ACCOUNTS["admin"][0])
+            self.stack.stop.assert_called_once()
+            save.assert_called_once()
+            self.assertEqual(save.call_args.args[1]["admin_phones"], FIXTURE_ACCOUNTS["admin"][0])
+            self.assertEqual(self.stack.start.call_count, 2)
+
+    def test_disposable_admin_never_promotes_conflicting_account(self):
+        with patch.object(stack_harness, "SocialApiClient") as client, patch.object(
+            stack_harness.ds, "save_state"
+        ) as save:
+            client.return_value.post.return_value.status = 409
+            with self.assertRaisesRegex(RuntimeError, "409"):
+                self.harness._start_disposable_backend()
+            self.stack.start.assert_called_once()
+            client.return_value.login_with_retry.assert_not_called()
+            save.assert_not_called()
 
     def start_with(self, results):
         attempted_paths = []
@@ -112,7 +142,7 @@ class TestBackendJdkFallback(unittest.TestCase):
         with patch.dict(os.environ, {"PATH": original}), patch.object(
             stack_harness.shutil, "which", return_value=str(self.bins[0] / "java.exe")
         ):
-            self.harness._start_disposable_backend()
+            self.harness._start_jar(Path("server.jar"))
         self.assertEqual(paths, [original, new_java_path])
         self.assertEqual(self.stack.start.call_count, 2)
 
@@ -121,7 +151,7 @@ class TestBackendJdkFallback(unittest.TestCase):
         with patch.dict(os.environ, {"PATH": "host-path"}), patch.object(
             stack_harness.shutil, "which", return_value="/other/java.exe"
         ):
-            self.harness._start_disposable_backend()
+            self.harness._start_jar(Path("server.jar"))
             self.assertEqual(os.environ["PATH"], "host-path")
 
     def test_restore_absent_path_after_unexpected_fallback_error(self):
@@ -129,7 +159,7 @@ class TestBackendJdkFallback(unittest.TestCase):
         with patch.dict(os.environ, {}), patch.object(stack_harness.shutil, "which", return_value=None):
             os.environ.pop("PATH", None)
             with self.assertRaisesRegex(RuntimeError, "unexpected"):
-                self.harness._start_disposable_backend()
+                self.harness._start_jar(Path("server.jar"))
             self.assertIsNone(os.environ.get("PATH"))
 
     def test_try_each_distinct_candidate_and_restore_path_on_failure(self):
@@ -140,7 +170,7 @@ class TestBackendJdkFallback(unittest.TestCase):
             stack_harness.shutil, "which", return_value="/other/java.exe"
         ):
             with self.assertRaises(stack_harness.ds.ProcessError) as cm:
-                self.harness._start_disposable_backend()
+                self.harness._start_jar(Path("server.jar"))
             self.assertIs(cm.exception, errors[-1])
             self.assertEqual(os.environ["PATH"], original)
         self.assertEqual(paths, [original, *(str(p) + os.pathsep + original for p in self.bins)])
@@ -148,7 +178,7 @@ class TestBackendJdkFallback(unittest.TestCase):
     def test_successful_initial_start_does_not_retry(self):
         paths = self.start_with([None])
         with patch.dict(os.environ, {"PATH": "host-path"}):
-            self.harness._start_disposable_backend()
+            self.harness._start_jar(Path("server.jar"))
             self.assertEqual(os.environ["PATH"], "host-path")
         self.assertEqual(paths, ["host-path"])
 
@@ -190,13 +220,22 @@ class TestProxyRewritesAndHeaders(unittest.TestCase):
         self.assertEqual(rewrite_api_path("/api/social/v1/chat/contacts"), "/api/v1/contacts")
         self.assertIsNone(rewrite_api_path("/api/social/v1/unknown/wildcard"))
 
+    def test_social_proxy_tracks_vercel_routes(self) -> None:
+        config = json.loads((REPO_ROOT / "site" / "vercel.json").read_text(encoding="utf-8"))
+        for rule in config["rewrites"]:
+            if rule["source"].startswith("/api/social/"):
+                path = rule["source"].replace(":path*", "nested/item")
+                dest = rule["destination"].removeprefix("https://api.nexachat.io.vn").replace(":path*", "nested/item")
+                with self.subTest(path=path):
+                    self.assertEqual(rewrite_api_path(path + "?limit=2"), dest + "?limit=2")
+
     def test_csp_and_cache_headers_match_vercel_json(self) -> None:
         definitions = json.loads((REPO_ROOT / "site" / "vercel.json").read_text(encoding="utf-8"))
         by_pattern = {
             rule["source"]: {header["key"]: header["value"] for header in rule["headers"]}
             for rule in definitions["headers"]
         }
-        for path, pattern in (("/", "/(.*)"), ("/social/", "/social(.*)"), ("/admin/feed", "/admin(.*)")):
+        for path, pattern in (("/", "/(.*)"), ("/download.html", "/download.html"), ("/social/", "/social(.*)"), ("/admin/feed", "/admin(.*)")):
             self.assertEqual(dict(headers_for_path(path))["Content-Security-Policy"],
                              by_pattern[pattern]["Content-Security-Policy"])
 

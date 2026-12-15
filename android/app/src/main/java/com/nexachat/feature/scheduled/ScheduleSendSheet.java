@@ -15,6 +15,7 @@ import com.google.android.material.datepicker.MaterialDatePicker;
 import com.google.android.material.timepicker.MaterialTimePicker;
 import com.google.android.material.timepicker.TimeFormat;
 import com.nexachat.R;
+import com.nexachat.core.ui.PreviewText;
 import com.nexachat.databinding.SheetScheduleSendBinding;
 import com.nexachat.feature.ui.NexaBottomSheetFragment;
 import java.time.Duration;
@@ -95,7 +96,7 @@ public final class ScheduleSendSheet extends NexaBottomSheetFragment {
         initialSavedSequence = viewModel.getUiState().getValue() == null
                 ? 0L : viewModel.getUiState().getValue().getSavedSequence();
         if (editId == null) {
-            binding.scheduleSendBody.setText(draftBody);
+            PreviewText.DRAFT.bindExpandable(binding.scheduleSendBody, binding.scheduleSendToggle, draftBody);
         } else {
             binding.scheduleSendBody.setVisibility(View.GONE);
             binding.scheduleSendBodyEditLayout.setVisibility(View.VISIBLE);

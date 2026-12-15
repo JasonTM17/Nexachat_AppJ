@@ -54,6 +54,10 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             Pattern.compile("^/api/v1/conversations/[^/]+/disappearing$");
     private static final Pattern CONVERSATION_MEMBERSHIP =
             Pattern.compile("^/api/v1/conversations/[^/]+/(?:members|members/[^/]+|leave)$");
+    private static final Pattern CONVERSATION_JOIN_REVIEW =
+            Pattern.compile("^/api/v1/conversations/[^/]+/join-requests/[^/]+/(?:approve|reject)$");
+    private static final Pattern CONVERSATION_E2EE =
+            Pattern.compile("^/api/v1/conversations/[^/]+/e2ee$");
     private static final Pattern STREAK_CHECK_IN =
             Pattern.compile("^/api/v1/streaks/check-in$");
     private static final String SEARCH_PATH = "/messages/search";
@@ -163,12 +167,14 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             refillPeriod = Duration.ofMinutes(1);
         } else if (("POST".equals(method) && CONVERSATION_GROUP_CREATE.equals(path))
                 || ("PATCH".equals(method) && CONVERSATION_RENAME.matcher(path).matches())
-                || ("PUT".equals(method) && CONVERSATION_DISAPPEARING.matcher(path).matches())) {
+                || ("PUT".equals(method) && (CONVERSATION_DISAPPEARING.matcher(path).matches()
+                        || CONVERSATION_E2EE.matcher(path).matches()))) {
             bucket = "conversation-mutation|";
             capacity = conversationMutationPerMinute;
             refillPeriod = Duration.ofMinutes(1);
         } else if (("POST".equals(method) || "DELETE".equals(method))
-                && CONVERSATION_MEMBERSHIP.matcher(path).matches()) {
+                && (CONVERSATION_MEMBERSHIP.matcher(path).matches()
+                        || ("POST".equals(method) && CONVERSATION_JOIN_REVIEW.matcher(path).matches()))) {
             bucket = "conversation-membership|";
             capacity = conversationMembershipPerMinute;
             refillPeriod = Duration.ofMinutes(1);

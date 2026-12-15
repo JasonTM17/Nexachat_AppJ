@@ -1,5 +1,6 @@
 package com.nexachat.feature.chat;
 
+import com.nexachat.core.ui.PreviewText;
 import org.junit.Test;
 import org.w3c.dom.Document;
 import org.w3c.dom.Element;
@@ -49,13 +50,17 @@ public final class ChatInboxSweepContractTest {
 
         Document doc = parse("src/main/res/layout/include_message_reply_quote.xml");
         Element author = findById(doc, "replyAuthor");
-        assertEquals("1", author.getAttributeNS(ANDROID, "maxLines"));
-        assertEquals("end", author.getAttributeNS(ANDROID, "ellipsize"));
+        assertEquals("wrap_content", author.getAttributeNS(ANDROID, "layout_height"));
+        assertFalse(author.hasAttributeNS(ANDROID, "maxLines"));
+        assertFalse(author.hasAttributeNS(ANDROID, "ellipsize"));
 
         Element snippet = findById(doc, "replySnippet");
-        assertEquals("quoted text must cap instead of stacking one word per line",
-                "3", snippet.getAttributeNS(ANDROID, "maxLines"));
-        assertEquals("end", snippet.getAttributeNS(ANDROID, "ellipsize"));
+        assertFalse(snippet.hasAttributeNS(ANDROID, "maxLines"));
+        assertFalse(snippet.hasAttributeNS(ANDROID, "ellipsize"));
+        assertTrue(body.contains("PreviewText.QUOTE.collapse(snippetView)"));
+        assertTrue(body.contains("replyInclude.setOnClickListener("));
+        assertEquals(3, PreviewText.QUOTE.lines(1f));
+        assertEquals(5, PreviewText.QUOTE.lines(2f));
     }
 
     @Test

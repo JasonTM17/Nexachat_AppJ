@@ -171,6 +171,22 @@ def format_list_output(checks: Sequence[ReleaseCheck]) -> str:
     return "\n".join(lines)
 
 
+class _DisposableClient(SocialApiClient):
+    """Model one independent visitor per check on the runner-owned loopback stack."""
+
+    def __init__(self, base_url: str) -> None:
+        if not is_loopback_url(base_url):
+            raise SafetyGuardError("Disposable QA clients require loopback")
+        super().__init__(base_url)
+        self.scenario = 0
+
+    def request(self, method: str, path: str, *, headers=None, **kwargs):
+        # Keep all requests in a check on one documentation-only address. Preserve
+        # explicit client identities in the shared sign-in lockout scenario.
+        local_headers = {"X-Forwarded-For": f"2001:db8::{self.scenario:x}", **(headers or {})}
+        return super().request(method, path, headers=local_headers, **kwargs)
+
+
 class LocalQaEnv:
     """Provisions local DisposableStack + MailSink + VercelProxyServer for Release QA."""
 
@@ -200,7 +216,6 @@ class LocalQaEnv:
     def __enter__(self) -> "LocalQaEnv":
         from tools.e2e import disposable_stack as ds
         from tools.e2e import mail_sink
-        from tools.e2e.social_suite.fixtures import ADMIN_PHONES_CSV
         from tools.e2e.social_suite.stack_harness import StackHarness
 
         # Best-effort Mailpit start for local email-code & OTP checks
@@ -216,6 +231,7 @@ class LocalQaEnv:
         extra_env = {
             "NEXACHAT_AUTH_SIGN_IN_BUDGET_MAX_FAILURES": "4",
             "NEXACHAT_TRUSTED_PROXY_CIDRS": "127.0.0.1/32",
+            "NEXACHAT_CORS_ALLOWED_ORIGINS": DEFAULT_LIVE_SITE_URL,
             **mail_env,
         }
         extra_java_args = [
@@ -229,7 +245,6 @@ class LocalQaEnv:
                 assert self.stack is not None
                 state = self.stack.provision(
                     app_port=app_port,
-                    admin_phones=ADMIN_PHONES_CSV,
                     extra_env=extra_env,
                     extra_java_args=extra_java_args,
                 )
@@ -298,6 +313,8 @@ def _execute_checks(
         status = "PASS"
         detail = ""
         try:
+            if isinstance(ctx.spring, _DisposableClient):
+                ctx.spring.scenario += 1
             chk.fn(ctx)
         except (BlockedCapability, PendingMilestone) as blk:
             status = "BLOCKED_CAPABILITY"
@@ -438,7 +455,7 @@ def main(argv: Optional[Sequence[str]] = None) -> int:
             keep_stack_on_fail=args.keep_stack_on_fail,
         ) as env:
             ctx = ReleaseQaContext(
-                spring=SocialApiClient(env.spring_base_url),
+                spring=(_DisposableClient if env.db_info else SocialApiClient)(env.spring_base_url),
                 proxy=SocialApiClient(env.proxy_base_url),
                 sessions=env.sessions,
                 mode="local",

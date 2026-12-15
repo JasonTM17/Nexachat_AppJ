@@ -227,8 +227,8 @@ public final class ContactsViewModel extends ViewModel {
                         result -> updateState(current -> {
                             UiState base = current.withLoading(false);
                             if (generation != searchGeneration) return base;
-                            return result instanceof Result.Success<?> success
-                                    ? base.withSearchResults((List<UserDto>) success.getValue())
+                            return result instanceof Result.Success<List<UserDto>> success
+                                    ? base.withSearchResults(success.getValue())
                                     : base.withError(((Result.Failure<?>) result).getError())
                                             .withSearchResults(Collections.emptyList());
                         }),
@@ -279,8 +279,8 @@ public final class ContactsViewModel extends ViewModel {
                 .subscribeOn(Schedulers.io())
                 .subscribe(
                         result -> finishAddLookup(generation, current -> {
-                            if (result instanceof Result.Success<?> success) {
-                                List<UserDto> matches = (List<UserDto>) success.getValue();
+                            if (result instanceof Result.Success<List<UserDto>> success) {
+                                List<UserDto> matches = success.getValue();
                                 UserDto match = matches.isEmpty() ? null : matches.get(0);
                                 return current.withAddSearching(false)
                                         .withAddResult(match)

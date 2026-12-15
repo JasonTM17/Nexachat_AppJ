@@ -8,7 +8,9 @@ logging:
     # user emails and phones into logs. Every DataIntegrityViolationException
     # path in the app is translated to a domain error — the conflict sites log
     # only the constraint name — so this logger stays off in every profile.
-    org.hibernate.engine.jdbc.spi.SqlExceptionHelper: OFF
+    # Hibernate 7 splits SQL exception and warning details across these categories.
+    org.hibernate.orm.jdbc.error: "OFF"
+    org.hibernate.orm.jdbc.warn: "OFF"
 
 spring:
   mail:
@@ -29,8 +31,14 @@ spring:
   # firebase-admin brings Apache HttpClient 5 onto the classpath; its default strategy silently
   # re-sends 429/503 responses. Pin auto-configured RestClient/RestTemplate to the JDK client.
   http:
-    client:
-      factory: jdk
+    clients:
+      imperative:
+        factory: jdk
+    converters:
+      preferred-json-mapper: jackson2
+  websocket:
+    messaging:
+      preferred-json-mapper: jackson2
   datasource:
     url: ${DATABASE_URL:jdbc:postgresql://localhost:5433/nexachat}
     username: ${DATABASE_USER:nexachat}
