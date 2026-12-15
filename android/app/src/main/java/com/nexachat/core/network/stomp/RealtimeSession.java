@@ -883,7 +883,9 @@ public final class RealtimeSession {
                                 : conversationUpdate.getMemberIds(),
                         conversationUpdate == null ? null : conversationUpdate.getE2eeEnabled(),
                         conversationUpdate == null ? null : conversationUpdate.getTitle(),
-                        conversationUpdate == null ? null : conversationUpdate.getDisappearingSeconds());
+                        conversationUpdate == null ? null : conversationUpdate.getDisappearingSeconds(),
+                        conversationUpdate == null ? null : conversationUpdate.getWallpaperKey(),
+                        conversationUpdate == null ? null : conversationUpdate.getWallpaperDim());
             case EVENT_REACTION_UPDATED: {
                 ReactionUpdateDto update = parse(reactionAdapter, payload);
                 return new ChatEvent.ReactionUpdated(

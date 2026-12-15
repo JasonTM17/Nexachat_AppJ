@@ -1586,7 +1586,9 @@ public class MessageService {
                 new ConversationUpdatePayload(conversationId, conversation.getTitle(),
                         conversation.getAvatarUrl(), change, memberRepository.findMembers(conversationId),
                         conversation.isE2eeEnabled(),
-                        conversation.getDisappearingSeconds() == null ? 0 : conversation.getDisappearingSeconds()),
+                        conversation.getDisappearingSeconds() == null ? 0 : conversation.getDisappearingSeconds(),
+                        conversation.getWallpaperKey(),
+                        conversation.getWallpaperDim()),
                 List.of()));
     }
 

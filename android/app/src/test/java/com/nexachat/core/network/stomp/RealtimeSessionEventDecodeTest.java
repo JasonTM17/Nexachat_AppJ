@@ -83,6 +83,21 @@ public final class RealtimeSessionEventDecodeTest {
     }
 
     @Test
+    public void conversationUpdatedDecodesWallpaperFields() {
+        RealtimeSession session = session(true, null);
+        TestSubscriber<ChatEvent> observer = session.getEvents().test();
+        frames.onNext(message("{\"eventType\":\"CONVERSATION_UPDATED\",\"conversationId\":\"c-wp\","
+                + "\"payload\":{\"conversationId\":\"c-wp\",\"change\":\"WALLPAPER_UPDATED\","
+                + "\"wallpaperKey\":\"photo:deadbeef01\",\"wallpaperDim\":45}}"));
+        ChatEvent.ConversationUpdated event =
+                (ChatEvent.ConversationUpdated) observer.awaitCount(1).values().get(0);
+        assertEquals("c-wp", event.getConversationId());
+        assertEquals("WALLPAPER_UPDATED", event.getChange());
+        assertEquals("photo:deadbeef01", event.getWallpaperKey());
+        assertEquals(Integer.valueOf(45), event.getWallpaperDim());
+    }
+
+    @Test
     public void everyOpenResubscribesPresenceQueue() {
         TokenStore store = tokenStore(true);
         StompClient stomp = stomp();

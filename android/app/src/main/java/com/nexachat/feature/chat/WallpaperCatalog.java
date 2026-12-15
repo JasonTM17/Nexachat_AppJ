@@ -6,12 +6,14 @@ import com.nexachat.R;
 import java.util.List;
 
 /**
- * Curated per-conversation chat wallpaper presets (R3). Keys sync through
- * {@code conversation_members.wallpaper_key} (V57); the visual is a
- * theme-independent gradient so every device renders the same preset without
- * shipping bitmap assets. A null key means the default theme.
+ * Curated shared conversation chat wallpaper presets &amp; photo keys (V66). Keys sync
+ * through {@code conversations.wallpaper_key}; presets render a theme-independent
+ * gradient, while {@code photo:<token>} keys resolve to the shared conversation
+ * wallpaper endpoint. A null key means the default theme.
  */
 public final class WallpaperCatalog {
+
+    public static final String PHOTO_PREFIX = "photo:";
 
     /** One synced preset: stable key, localized name, gradient colors. */
     public static final class Preset {
@@ -77,5 +79,33 @@ public final class WallpaperCatalog {
     /** Whether a key names a known preset (unknown keys render as default). */
     public static boolean isValidKey(@NonNull String key) {
         return byKey(key) != null;
+    }
+
+    /** True when {@code key} references a shared custom uploaded wallpaper photo. */
+    public static boolean isPhotoKey(@Nullable String key) {
+        return photoVersion(key) != null;
+    }
+
+    /** Extracts the version token from a {@code photo:<token>} key, or {@code null}. */
+    @Nullable
+    public static String photoVersion(@Nullable String key) {
+        if (key == null || !key.startsWith(PHOTO_PREFIX)) {
+            return null;
+        }
+        String token = key.substring(PHOTO_PREFIX.length()).trim();
+        return token.isEmpty() ? null : token;
+    }
+
+    /** Builds the API-relative URL for fetching a shared wallpaper photo. */
+    @Nullable
+    public static String photoUrl(@Nullable String conversationId, @Nullable String wallpaperKey) {
+        if (conversationId == null || conversationId.isBlank()) {
+            return null;
+        }
+        String version = photoVersion(wallpaperKey);
+        if (version == null) {
+            return null;
+        }
+        return "/api/v1/conversations/" + conversationId + "/wallpaper/photo?v=" + version;
     }
 }

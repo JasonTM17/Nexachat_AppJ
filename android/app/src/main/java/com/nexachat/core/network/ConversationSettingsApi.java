@@ -5,12 +5,18 @@ import com.nexachat.core.network.dto.ConversationUpdateDto;
 import com.nexachat.core.network.dto.DisappearingRequest;
 import com.nexachat.core.network.dto.MuteRequest;
 import com.nexachat.core.network.dto.WallpaperRequest;
+import com.nexachat.core.network.dto.WallpaperResponse;
+import okhttp3.MultipartBody;
 import retrofit2.Call;
 import retrofit2.http.Body;
 import retrofit2.http.DELETE;
 import retrofit2.http.GET;
+import retrofit2.http.Multipart;
+import retrofit2.http.POST;
 import retrofit2.http.PUT;
+import retrofit2.http.Part;
 import retrofit2.http.Path;
+import retrofit2.http.Query;
 
 /**
  * Per-member conversation preferences stored by the server: mute, archive and
@@ -49,14 +55,21 @@ public interface ConversationSettingsApi {
                                                 @Body DisappearingRequest body);
 
     /**
-     * Sets the caller's own chat wallpaper (V57, R3): a synced preset key with
-     * 0..100 scrim strength. A null/blank key resets to the default theme.
+     * Sets the shared conversation chat wallpaper (V66): a preset key or active
+     * {@code photo:<token>} key with 0..100 scrim strength. Null/blank resets to default.
      */
     @PUT("api/v1/conversations/{id}/wallpaper")
     Call<Void> setWallpaper(@Path("id") String conversationId,
                             @Body WallpaperRequest body);
 
-    /** Resets the caller's wallpaper for this conversation to the default theme. */
+    /** Uploads a shared custom still image wallpaper for all conversation members (V66). */
+    @Multipart
+    @POST("api/v1/conversations/{id}/wallpaper/photo")
+    Call<WallpaperResponse> uploadWallpaperPhoto(@Path("id") String conversationId,
+                                                 @Part MultipartBody.Part file,
+                                                 @Query("dim") Integer dim);
+
+    /** Resets the shared conversation wallpaper to the default theme. */
     @DELETE("api/v1/conversations/{id}/wallpaper")
     Call<Void> clearWallpaper(@Path("id") String conversationId);
 }

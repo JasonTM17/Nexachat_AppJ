@@ -350,7 +350,7 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
                        c.lastMessageSeq, c.createdAt, m.lastReadSeq,
                        m.muted, m.mutedUntil, m.archived, m.pinned, m.pinnedAt,
                        c.e2eeEnabled, m.joinedAt, c.disappearingSeconds,
-                       m.wallpaperKey, m.wallpaperDim)
+                       c.wallpaperKey, c.wallpaperDim)
             FROM ConversationMember m JOIN m.conversation c
             WHERE m.user.id = :userId AND m.archived = :archived
             ORDER BY m.pinned DESC, COALESCE(c.lastMessageSeq, 0) DESC,
@@ -366,7 +366,7 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
                        c.lastMessageSeq, c.createdAt, m.lastReadSeq,
                        m.muted, m.mutedUntil, m.archived, m.pinned, m.pinnedAt,
                        c.e2eeEnabled, m.joinedAt, c.disappearingSeconds,
-                       m.wallpaperKey, m.wallpaperDim)
+                       c.wallpaperKey, c.wallpaperDim)
             FROM ConversationMember m JOIN m.conversation c
             WHERE m.user.id = :userId AND m.archived = :archived
               AND EXISTS (SELECT a.id FROM ConversationLabelAssignment a
@@ -392,7 +392,7 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
                        c.lastMessageSeq, c.createdAt, m.lastReadSeq,
                        m.muted, m.mutedUntil, m.archived, m.pinned, m.pinnedAt,
                        c.e2eeEnabled, m.joinedAt, c.disappearingSeconds,
-                       m.wallpaperKey, m.wallpaperDim)
+                       c.wallpaperKey, c.wallpaperDim)
             FROM ConversationMember m JOIN m.conversation c
             WHERE m.user.id = :userId
               AND m.archived = :archived
@@ -424,7 +424,7 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
                        c.lastMessageSeq, c.createdAt, m.lastReadSeq,
                        m.muted, m.mutedUntil, m.archived, m.pinned, m.pinnedAt,
                        c.e2eeEnabled, m.joinedAt, c.disappearingSeconds,
-                       m.wallpaperKey, m.wallpaperDim)
+                       c.wallpaperKey, c.wallpaperDim)
             FROM ConversationMember m JOIN m.conversation c
             WHERE m.user.id = :userId
               AND m.archived = :archived

@@ -196,7 +196,9 @@ public class E2eeConversationService {
                 "UPDATED", memberRepository.findMembers(conversationId),
                 conversation.isE2eeEnabled(),
                 conversation.getDisappearingSeconds() == null
-                        ? 0 : conversation.getDisappearingSeconds());
+                        ? 0 : conversation.getDisappearingSeconds(),
+                conversation.getWallpaperKey(),
+                conversation.getWallpaperDim());
         eventPublisher.publishEvent(new ConversationUpdatedEvent(conversationId, payload, List.of()));
         return state(conversation, userId);
     }

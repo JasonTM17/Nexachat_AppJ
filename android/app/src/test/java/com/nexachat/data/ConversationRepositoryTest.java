@@ -1290,6 +1290,19 @@ public final class ConversationRepositoryTest {
     }
 
     @Test
+    public void wallpaperUpdatedPushPatchesRoomImmediately() {
+        buildRepository();
+        dao().upsert(conversation("conv-wp", 100)).blockingAwait();
+
+        chatEvents.onNext(new ChatEvent.ConversationUpdated(
+                "conv-wp", "WALLPAPER_UPDATED", List.of(), null, null, null,
+                "photo:abc123def456", 40));
+
+        assertEquals("photo:abc123def456", dao().rows.get("conv-wp").getWallpaperKey());
+        assertEquals(40, dao().rows.get("conv-wp").getWallpaperDim());
+    }
+
+    @Test
     public void messageCreatedBurstCollapsesToOneRefresh() throws Exception {
         TestScheduler clock = virtualClock();
         buildRepository();

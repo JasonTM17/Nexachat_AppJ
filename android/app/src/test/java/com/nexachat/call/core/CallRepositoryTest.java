@@ -80,6 +80,20 @@ public final class CallRepositoryTest {
     }
 
     @Test
+    public void historyUsesAudioForExplicitAudioAndLegacyOrUnknownMediaTypes() {
+        for (String conversationId : new String[] {
+                "audio-call", "legacy-history", "unknown-media"
+        }) {
+            CallRepository.Result<CallRepository.CallHistoryPage> result =
+                    repository.getHistory(conversationId, 20, null);
+
+            assertTrue(result.isSuccess());
+            assertEquals(CallMediaType.AUDIO,
+                    result.getValue().getItems().get(0).getMediaType());
+        }
+    }
+
+    @Test
     public void notMemberErrorMapsToTypedCallError() {
         CallRepository.Result<CallRepository.CallHistoryPage> result =
                 repository.getHistory("denied", 20, null);
@@ -121,14 +135,14 @@ public final class CallRepositoryTest {
         } else if (path.endsWith("/denied/calls")) {
             status = 403;
             body = "{\"code\":\"NOT_MEMBER\"}";
+        } else if (path.endsWith("/legacy-history/calls")) {
+            body = historyJson(null);
+        } else if (path.endsWith("/unknown-media/calls")) {
+            body = historyJson("\"mediaType\":\"HOLOGRAM\"");
+        } else if (path.endsWith("/audio-call/calls")) {
+            body = historyJson("\"mediaType\":\"AUDIO\"");
         } else {
-            body = "{\"items\":[{\"callId\":\"call-1\",\"callerId\":\"u-1\","
-                    + "\"calleeId\":\"u-2\",\"state\":\"ENDED\","
-                    + "\"endReason\":\"COMPLETED\",\"startedAt\":\"2026-11-05T00:00:00Z\","
-                    + "\"answeredAt\":\"2026-11-05T00:00:02Z\","
-                    + "\"endedAt\":\"2026-11-05T00:00:18Z\",\"durationSeconds\":16,"
-                    + "\"mediaType\":\"VIDEO\"}],"
-                    + "\"nextCursor\":\"next-1\"}";
+            body = historyJson("\"mediaType\":\"VIDEO\"");
         }
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);
         String statusText = status == 200 ? "OK" : "Forbidden";
@@ -140,5 +154,15 @@ public final class CallRepositoryTest {
         output.write(responseHeaders.getBytes(StandardCharsets.ISO_8859_1));
         output.write(bytes);
         output.flush();
+    }
+
+    private static String historyJson(String mediaTypeField) {
+        return "{\"items\":[{\"callId\":\"call-1\",\"callerId\":\"u-1\","
+                + "\"calleeId\":\"u-2\",\"state\":\"ENDED\","
+                + "\"endReason\":\"COMPLETED\",\"startedAt\":\"2026-11-05T00:00:00Z\","
+                + "\"answeredAt\":\"2026-11-05T00:00:02Z\","
+                + "\"endedAt\":\"2026-11-05T00:00:18Z\",\"durationSeconds\":16"
+                + (mediaTypeField == null ? "" : "," + mediaTypeField)
+                + "}],\"nextCursor\":\"next-1\"}";
     }
 }

@@ -2966,5 +2966,16 @@ test('inline image attachments resolve from id when url uses /api/v1/files, supp
 
   await env.chat.openConversation(convId);
   assert.doesNotMatch(list.textContent, /Đang tải tin nhắn/);
+
+  // Real-time CONVERSATION_UPDATED (WALLPAPER_UPDATED) updates peer's active wallpaper immediately
+  env.getStompHooks().onTopicEvent({
+    eventType: 'CONVERSATION_UPDATED',
+    conversationId: convId,
+    payload: { conversationId: convId, change: 'WALLPAPER_UPDATED', wallpaperKey: 'sunset', wallpaperDim: 30 },
+  });
+  assert.equal(env.doc.getElementById('chat-messages-stage').classList.contains('has-wallpaper'), true);
+  assert.equal(env.doc.getElementById('chat-wallpaper-layer').getAttribute('data-preset'), 'sunset');
+  assert.equal(env.doc.getElementById('chat-wallpaper-scrim').getAttribute('data-dim'), '30');
+
   env.chat.clear();
 });

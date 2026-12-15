@@ -146,7 +146,8 @@ public final class ItPhoneRanges {
             Map.entry("com.nexachat.auth.SecurityITBase", "+84769"),
             Map.entry("com.nexachat.auth.AdminPhoneHijackIT", "+84770"),
             Map.entry("com.nexachat.message.ReactionEventRepositoryIT", "+84771"),
-            Map.entry("com.nexachat.scheduled.ScheduledMessageLockOrderIT", "+84772"));
+            Map.entry("com.nexachat.scheduled.ScheduledMessageLockOrderIT", "+84772"),
+            Map.entry("com.nexachat.conversation.ConversationWallpaperFlowIT", "+84773"));
 
     private static final Map<String, AtomicInteger> SEQUENCES = new ConcurrentHashMap<>();
     private static final Map<String, String> FIXTURE_PHONES = new ConcurrentHashMap<>();

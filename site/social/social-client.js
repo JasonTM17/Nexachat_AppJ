@@ -548,6 +548,51 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request(`/chat/attachments/${id}/content`, { method: 'GET', signal, asBlob: true });
   }
 
+  async function setConversationWallpaper(conversationId, { key = null, dim = 0 } = {}) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const normalizedKey = typeof key === 'string' && key.trim() ? key.trim() : null;
+    const clampedDim = normalizedKey == null ? 0 : Math.max(0, Math.min(100, Math.round(Number(dim) || 0)));
+    return request(`/chat/conversations/${conv}/wallpaper`, {
+      method: 'PUT',
+      body: { key: normalizedKey, dim: clampedDim },
+    });
+  }
+
+  async function clearConversationWallpaper(conversationId) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    return request(`/chat/conversations/${conv}/wallpaper`, { method: 'DELETE' });
+  }
+
+  async function uploadConversationWallpaperPhoto(conversationId, file, dim = 20) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const form = (typeof FormData !== 'undefined' && file instanceof FormData)
+      ? file
+      : (() => {
+        const fd = new FormData();
+        fd.append('file', file);
+        return fd;
+      })();
+    const params = new URLSearchParams();
+    if (Number.isFinite(Number(dim))) {
+      params.set('dim', String(Math.max(0, Math.min(100, Math.round(Number(dim))))));
+    }
+    const qs = params.toString();
+    return request(`/chat/conversations/${conv}/wallpaper/photo${qs ? `?${qs}` : ''}`, {
+      method: 'POST',
+      body: form,
+    });
+  }
+
+  async function fetchConversationWallpaperBlob(conversationId, version, { signal } = {}) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const v = typeof version === 'string' && version.trim() ? `?v=${encodeURIComponent(version.trim())}` : '';
+    return request(`/chat/conversations/${conv}/wallpaper/photo${v}`, {
+      method: 'GET',
+      signal,
+      asBlob: true,
+    });
+  }
+
   // Authenticated map proxy reads. Tiles return blobs because a raw <img> cannot
   // carry the session bearer token; the caller wraps the blob in an object URL.
   async function fetchMapTileBlob(z, x, y, { signal } = {}) {
@@ -837,6 +882,10 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     syncChatDelta,
     uploadChatAttachment,
     fetchChatAttachmentBlob,
+    setConversationWallpaper,
+    clearConversationWallpaper,
+    uploadConversationWallpaperPhoto,
+    fetchConversationWallpaperBlob,
     fetchMapTileBlob,
     searchPlaces,
     reverseGeocode,

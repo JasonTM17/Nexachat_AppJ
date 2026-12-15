@@ -366,6 +366,8 @@ COPY (
   SELECT avatar_url FROM users WHERE avatar_url LIKE '%/api/v1/files/%'
   UNION
   SELECT avatar_url FROM conversations WHERE avatar_url LIKE '%/api/v1/files/%'
+  UNION
+  SELECT wallpaper_image_key FROM conversations WHERE wallpaper_image_key IS NOT NULL AND trim(wallpaper_image_key) <> ''
 ) TO STDOUT;
 """
     container = os.environ.get("BACKUP_PG_CONTAINER")
