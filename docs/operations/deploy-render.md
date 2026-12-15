@@ -361,14 +361,25 @@ it. Every knob below is deliberate and documented at its source:
 | Hikari pool size | max 5 | Neon 0.25 CU allows 105 application connections; one instance needs far fewer | `application-render.yml:23-26` |
 | Hikari idle policy | `minimum-idle: 0`, `idle-timeout: 60000` | "Hold no idle connection, so Neon Free can suspend its compute (after 5 idle minutes) while an uptime monitor keeps this service awake" | `application-render.yml:27-30` |
 | Hikari timeouts | connect 20 s, validate 3 s, max lifetime 20 min, leak warn 60 s | bounds a slow Neon wake instead of blocking a request thread forever | `application-render.yml:31-34` |
-| Heap | `-XX:MaxRAMPercentage=60.0` of 512 MB | leaves room for metaspace, code cache, thread stacks and direct buffers inside the cgroup (`render.yaml:40-45`) | `render.yaml:48` |
+| Heap | `-XX:MaxRAMPercentage=50.0` of 512 MB | leaves room for metaspace, code cache, thread stacks and direct buffers inside the cgroup (`render.yaml:40-45`) | `render.yaml:48` |
 | GC and JIT | `-XX:+UseSerialGC`, `-XX:TieredStopAtLevel=1` (C1 only) | "avoid competing GC/JIT threads on 0.1 CPU" (`render.yaml:42-43`) | `render.yaml:49,53` |
 | Thread stacks | `-Xss512k` | 20 Tomcat threads plus the STOMP executor have to fit in the same 512 MB | `render.yaml:50` |
 | Processors the JVM sees | `-XX:ActiveProcessorCount=1` | sizes every JVM default pool (ForkJoin, GC, schedulers) to one CPU, matching the real quota | `render.yaml:52` |
-| Metaspace | `-XX:MaxMetaspaceSize=128m` | caps the non-heap half of the fit; overflow exits via `-XX:+ExitOnOutOfMemoryError` | `render.yaml:51,54` |
+| Metaspace | `-XX:MaxMetaspaceSize=192m` | caps the non-heap half of the fit; the former 128m cap was hit with `OutOfMemoryError: Metaspace`; overflow still exits via `-XX:+ExitOnOutOfMemoryError` | `render.yaml:51,54` |
 | Boot archive | `-XX:SharedArchiveFile=/app/application.jsa` (AppCDS, built into the image) | cuts boot time (§7 above); `-Xshare` stays on `auto`, so a missing archive only warns | `render.yaml:44-45,55` |
 | Background jobs | 30-minute cadence (`reminders.max-idle-ms`, `rag.index.backfill-interval-ms`, `refresh-replay.cleanup-interval-ms`, `disappearing.purge-interval-ms` = 1800000) | "so they do not keep the Neon compute awake" | `application-render.yml:46-57` |
-| Upload concurrency | `nexachat.uploads.max-concurrent: 2` | each in-flight upload buffers up to 25 MB on a ~380 MB post-boot heap | `application-render.yml:58-61` |
+| Upload concurrency | `nexachat.uploads.max-concurrent: 2` | each in-flight upload buffers up to 25 MB on a ~256 MB max heap | `application-render.yml:58-61` |
+
+**Metaspace OOM note (2026-12-15).** Render application logs recorded
+`Terminating due to java.lang.OutOfMemoryError: Metaspace` and
+`server_failed` events with `nonZeroExit: 3` at 03:35, 05:44, 07:32 and 07:58
+UTC; each restart took roughly two minutes before readiness. Render's memory
+metric showed the process at about 412–488 MB of the 512 MB limit when the JVM
+exited, so the 128 MB metaspace cap (76,737 classes sit on the fat-jar
+classpath) was the binding limit, not cgroup eviction. The heap/metaspace split
+is now 50 % / 192 MB. Watch the Render memory metric; if resident memory still
+approaches 512 MB, reduce feature concurrency or move to a compute plan with
+more RAM.
 
 The STOMP inbound executor is chosen in code, not by this profile: core 4 /
 max 8 / queue 500, because frames block on Postgres round-trips and the

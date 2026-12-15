@@ -19,7 +19,7 @@ comparison has been run, and no number below is a projection.
 | Database connections | Hikari max 5, connect timeout 20 s | `application-render.yml:26,31` |
 | Hand-built pools | OTP mail executor (`recovery/OtpMailDispatchConfiguration.java:13-20`), reminder and scheduled-message schedulers (`ReminderScheduler.java:244-245`, `ScheduledMessageScheduler.java:280-291`) | code |
 | `@Async` usage | none in the server, so Boot's `applicationTaskExecutor` is not on any request path | `grep` |
-| JVM fit | `-XX:MaxRAMPercentage=60.0`, SerialGC, `-Xss512k`, `-XX:ActiveProcessorCount=1`, C1-only JIT | `render.yaml:48-56` |
+| JVM fit | `-XX:MaxRAMPercentage=50.0`, `-XX:MaxMetaspaceSize=192m`, SerialGC, `-Xss512k`, `-XX:ActiveProcessorCount=1`, C1-only JIT | `render.yaml:48-56` |
 | Boot RSS | 348–358 MiB with the AppCDS archive, 397–400 MiB without, inside 512 MB | [deploy-render.md §7](deploy-render.md#7-cold-starts-and-free-tier-limits) |
 
 Every pool that matters is already sized by hand for one 0.1-CPU box. The

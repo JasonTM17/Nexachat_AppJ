@@ -39,18 +39,18 @@ services:
         value: "8080"
       - key: SPRING_PROFILES_ACTIVE
         value: prod,render,json-logs
-      # Replaces the image default (server/Dockerfile:99). MaxRAMPercentage=60
-      # leaves room for metaspace, code cache, thread stacks and direct buffers
-      # inside the 512 MB cgroup; SerialGC and C1-only compilation avoid
-      # competing GC/JIT threads on 0.1 CPU. The AppCDS archive is built into
-      # the image by server/Dockerfile; -Xshare stays on its "auto" default, so
-      # a missing or stale archive only logs a warning and falls back.
+      # Replaces the image default (server/Dockerfile:99). MaxRAMPercentage=50
+      # reserves half of the 512 MB cgroup for heap; metaspace gets 192m because
+      # the class set exceeded the former 128m cap and exited with OutOfMemory
+      # Error: Metaspace. SerialGC and C1-only compilation avoid competing
+      # threads on 0.1 CPU; the AppCDS archive is built into the image and
+      # -Xshare stays auto, so a missing/stale archive only warns and falls back.
       - key: JAVA_OPTS
         value: >-
-          -XX:MaxRAMPercentage=60.0
+          -XX:MaxRAMPercentage=50.0
           -XX:+UseSerialGC
           -Xss512k
-          -XX:MaxMetaspaceSize=128m
+          -XX:MaxMetaspaceSize=192m
           -XX:ActiveProcessorCount=1
           -XX:TieredStopAtLevel=1
           -XX:+ExitOnOutOfMemoryError
