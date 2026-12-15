@@ -70,14 +70,14 @@ class RetentionAttachmentCleaner {
             """;
 
     private final JdbcTemplate jdbcTemplate;
-    private final StorageService storageService;
+    private final RetentionStorageDeleteQueue storageDeleteQueue;
     private final RetentionProperties properties;
 
     RetentionAttachmentCleaner(JdbcTemplate jdbcTemplate,
                                StorageService storageService,
                                RetentionProperties properties) {
         this.jdbcTemplate = jdbcTemplate;
-        this.storageService = storageService;
+        this.storageDeleteQueue = new RetentionStorageDeleteQueue(jdbcTemplate, storageService);
         this.properties = properties;
     }
 
@@ -126,21 +126,26 @@ class RetentionAttachmentCleaner {
         int rows = 0;
         int files = 0;
         int errors = 0;
+        int[] retried = storageDeleteQueue.drain("attachments/", batchSize);
+        files += retried[0];
+        errors += retried[1];
         for (FileRow row : candidates) {
             try {
-                Boolean deletedFile;
+                String deletedKey;
                 if (transactionTemplate != null) {
-                    deletedFile = transactionTemplate.execute(status -> {
+                    deletedKey = transactionTemplate.execute(status -> {
                         jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
                         return deleteAttachmentInTransaction(row, unboundCutoff, tombstoneCutoff);
                     });
                 } else {
-                    deletedFile = deleteAttachmentInTransaction(row, unboundCutoff, tombstoneCutoff);
+                    deletedKey = deleteAttachmentInTransaction(row, unboundCutoff, tombstoneCutoff);
                 }
-                if (deletedFile != null) {
+                if (deletedKey != null) {
                     rows++;
-                    if (deletedFile) {
+                    if (storageDeleteQueue.deletePending(deletedKey)) {
                         files++;
+                    } else {
+                        errors++;
                     }
                 }
             } catch (RuntimeException failure) {
@@ -152,7 +157,7 @@ class RetentionAttachmentCleaner {
         return new RetentionJobRunner.JobRunResult(rows, files, errors);
     }
 
-    private Boolean deleteAttachmentInTransaction(
+    private String deleteAttachmentInTransaction(
             FileRow row, OffsetDateTime unboundCutoff, OffsetDateTime tombstoneCutoff) {
         List<String> lockedKeys = jdbcTemplate.query("""
                 SELECT a.storage_key
@@ -182,10 +187,10 @@ class RetentionAttachmentCleaner {
         if (updated != 1) {
             return null;
         }
-        // The row delete commits only after the object delete succeeds; a lost
-        // guard race must never find the object already gone.
-        storageService.deleteIfExists(lockedKeys.get(0));
-        return true;
+        // Enqueue in the deleting transaction so the cleanup obligation commits
+        // with the row; the object is removed only after this commit returns.
+        storageDeleteQueue.enqueue(lockedKeys.get(0));
+        return lockedKeys.get(0);
     }
 
     private record FileRow(UUID id, String storageKey) {

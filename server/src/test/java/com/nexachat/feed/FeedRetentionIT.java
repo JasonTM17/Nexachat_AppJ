@@ -94,6 +94,13 @@ class FeedRetentionIT extends FeatureItSupport {
                 UUID.fromString(imageId));
     }
 
+    private int pendingStorageDeletes(String storageKey) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM pending_storage_deletions WHERE storage_key = ?",
+                Integer.class, storageKey);
+        return count == null ? 0 : count;
+    }
+
     @Test
     void purgesASoftDeletedPostWithItsCommentsReactionsAndImage() throws Exception {
         Actor author = newUser("Purge Author");
@@ -224,7 +231,7 @@ class FeedRetentionIT extends FeatureItSupport {
     }
 
     @Test
-    void aFailedObjectDeleteKeepsTheUnboundImageRowForTheNextRun() throws Exception {
+    void aFailedObjectDeleteQueuesTheObjectAfterTheUnboundImageRowIsRemoved() throws Exception {
         Actor author = newUser("Stubborn Upload Author");
         String imageId = uploadImage(author);
         String storageKey = storageKeyOf(imageId);
@@ -236,25 +243,29 @@ class FeedRetentionIT extends FeatureItSupport {
 
         RetentionJobRunner.JobRunResult failed = runFeedRetention();
 
+        assertThat(failed.rowsAffected()).isEqualTo(1);
         assertThat(failed.errors()).isEqualTo(1);
         assertThat(failed.filesDeleted()).isZero();
         assertThat(countRows("SELECT count(*) FROM public_images WHERE id = ?",
-                UUID.fromString(imageId))).isEqualTo(1);
+                UUID.fromString(imageId))).isZero();
         assertThat(storageService.exists(storageKey)).isTrue();
+        assertThat(pendingStorageDeletes(storageKey)).isEqualTo(1);
 
         reset(storageService);
         RetentionJobRunner.JobRunResult retried = runFeedRetention();
 
+        assertThat(retried.rowsAffected()).isZero();
         assertThat(retried.errors()).isZero();
         assertThat(retried.filesDeleted()).isEqualTo(1);
         assertThat(countRows("SELECT count(*) FROM public_images WHERE id = ?",
                 UUID.fromString(imageId))).isZero();
+        assertThat(pendingStorageDeletes(storageKey)).isZero();
         assertThatThrownBy(() -> storageService.open(storageKey))
                 .isInstanceOf(ApiException.class);
     }
 
     @Test
-    void aFailedObjectDeleteKeepsAPurgedPostsImageRowForTheNextRun() throws Exception {
+    void aFailedObjectDeleteQueuesTheObjectAfterAPurgedPostsImageRowIsRemoved() throws Exception {
         Actor author = newUser("Stubborn Purge Author");
         String imageId = uploadImage(author);
         String storageKey = storageKeyOf(imageId);
@@ -277,8 +288,9 @@ class FeedRetentionIT extends FeatureItSupport {
         assertThat(failed.filesDeleted()).isZero();
         assertThat(countRows("SELECT count(*) FROM public_posts WHERE id = ?", postId)).isZero();
         assertThat(countRows("SELECT count(*) FROM public_images WHERE id = ?",
-                UUID.fromString(imageId))).isEqualTo(1);
+                UUID.fromString(imageId))).isZero();
         assertThat(storageService.exists(storageKey)).isTrue();
+        assertThat(pendingStorageDeletes(storageKey)).isEqualTo(1);
 
         reset(storageService);
         RetentionJobRunner.JobRunResult retried = runFeedRetention();
@@ -287,6 +299,7 @@ class FeedRetentionIT extends FeatureItSupport {
         assertThat(retried.filesDeleted()).isEqualTo(1);
         assertThat(countRows("SELECT count(*) FROM public_images WHERE id = ?",
                 UUID.fromString(imageId))).isZero();
+        assertThat(pendingStorageDeletes(storageKey)).isZero();
         assertThatThrownBy(() -> storageService.open(storageKey))
                 .isInstanceOf(ApiException.class);
     }
