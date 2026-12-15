@@ -66,10 +66,10 @@ FROM runtime AS cds
 RUN java \
       -Dspring.context.exit=onRefresh \
       -XX:ArchiveClassesAtExit=/app/application.jsa \
-      -XX:MaxRAMPercentage=60.0 \
+      -XX:MaxRAMPercentage=50.0 \
       -XX:+UseSerialGC \
       -Xss512k \
-      -XX:MaxMetaspaceSize=128m \
+      -XX:MaxMetaspaceSize=192m \
       -XX:ActiveProcessorCount=1 \
       -XX:TieredStopAtLevel=1 \
       -Dspring.profiles.active=prod,render,json-logs \

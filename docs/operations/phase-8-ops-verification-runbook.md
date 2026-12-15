@@ -26,7 +26,7 @@ This runbook captures the operator verification checklist before flipping any pa
      WHERE tablename = 'messages' AND indexname = 'idx_messages_rag_fts_simple_unaccent';
      ```
 2. **Render 512 MB Container Memory Budget (`render.yaml:48-58`)**:
-   - `JAVA_OPTS` keeps `-XX:MaxRAMPercentage=60.0 -XX:+UseSerialGC -XX:MaxMetaspaceSize=128m -Xss512k -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError -XX:SharedArchiveFile=/app/application.jsa`.
+   - `JAVA_OPTS` keeps `-XX:MaxRAMPercentage=50.0 -XX:+UseSerialGC -XX:MaxMetaspaceSize=192m -Xss512k -XX:TieredStopAtLevel=1 -XX:+ExitOnOutOfMemoryError -XX:SharedArchiveFile=/app/application.jsa`.
    - Shared `LlmBulkhead` (`2` permits, `1s` fail-fast `503 Retry-After: 1`) + `15s` single-flight follower waits + `10`-item/`60s` `translateBatch` bounds protect Tomcat's 20-thread pool from AI stall saturation.
    - `AdminOverviewService.uploadsBytes()` aggregates `message_attachments` + `public_images` via SQL when `NEXACHAT_STORAGE_PROVIDER=s3` (no full object-store list walk).
 
