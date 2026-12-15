@@ -176,7 +176,10 @@ Compose starts the app with `SPRING_PROFILES_ACTIVE=prod,json-logs`. In
 
 The `server/Dockerfile` runs as the non-root `nexachat` user and adds
 `-XX:+ExitOnOutOfMemoryError` to `JAVA_OPTS`, so a container is replaced rather
-than left alive after an OOM.
+than left alive after an OOM. A JVM OOM logs
+`Terminating due to java.lang.OutOfMemoryError: <pool>` and exits with code 3
+(Render `server_failed` events report `nonZeroExit: 3`); a cgroup kill reports
+exit code 137.
 
 The default Compose `app` service uses a read-only root filesystem: uploads
 persist only on the `app-uploads` volume mounted at `/app/data`, and a

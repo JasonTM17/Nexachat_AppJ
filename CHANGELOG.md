@@ -6,6 +6,8 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+- Rebalanced the Render JVM memory split to 50% heap / 192m metaspace after production `OutOfMemoryError: Metaspace` restarts on 2026-12-15; documented the Render exit codes, monitoring and larger-plan path.
+
 ## [1.2.71] - 2026-12-15
 
 - Fixed Android startup with databases encrypted by early development builds. Preserve the existing file and local drafts when upgrading.
