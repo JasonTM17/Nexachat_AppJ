@@ -247,12 +247,28 @@ export function readGoogleWebClientId(doc) {
   return String(meta?.getAttribute?.('content') || meta?.content || '').trim();
 }
 
+function googleCallback(hash) {
+  if (!hash?.startsWith('#')) return null;
+  const params = new URLSearchParams(hash.slice(1));
+  if (!params.has('id_token') && !params.has('error')) return null;
+  return {
+    state: params.get('state') || '',
+    idToken: params.get('id_token') || '',
+    error: params.get('error') || '',
+  };
+}
+
+function clearGoogleFragment(win) {
+  win.history?.replaceState?.(null, '', `${win.location.pathname || '/social/'}${win.location.search || ''}`);
+}
+
 export async function acquireGoogleOidcToken({
   document: doc,
   window: win = globalThis.window,
   nonce,
   clientId: overrideClientId,
   customAcquirer,
+  signal,
 }) {
   if (typeof customAcquirer === 'function') {
     return customAcquirer(nonce);
@@ -286,7 +302,7 @@ export async function acquireGoogleOidcToken({
   url.searchParams.set('state', state);
   url.searchParams.set('prompt', 'select_account');
 
-  const popup = win.open(url.toString(), 'nexachat-google-signin', 'width=500,height=620,menubar=no,toolbar=no');
+  const popup = win.open(url.toString(), '_blank', 'width=500,height=620,menubar=no,toolbar=no');
   if (!popup) {
     throw new Error('GOOGLE_POPUP_BLOCKED');
   }
@@ -294,56 +310,57 @@ export async function acquireGoogleOidcToken({
     let settled = false;
     let pollTimer = null;
     let timeoutTimer = null;
-    const cleanup = () => {
+    const finish = (data) => {
+      if (settled) return;
+      settled = true;
       win.removeEventListener('message', onMessage);
+      signal?.removeEventListener('abort', cancel);
       if (pollTimer) clearInterval(pollTimer);
       if (timeoutTimer) clearTimeout(timeoutTimer);
-    };
-    const onMessage = (event) => {
-      if (event.origin !== win.location.origin || !event.data || event.data.type !== 'nexachat-google-oidc') {
-        return;
-      }
-      if (event.data.state !== state) return;
-      settled = true;
-      cleanup();
-      if (event.data.idToken) {
-        resolve(event.data.idToken);
+      try { popup.close?.(); } catch { /* The provider may have detached the window. */ }
+      if (!data?.error && typeof data?.idToken === 'string' && data.idToken) {
+        resolve(data.idToken);
       } else {
         reject(new Error('GOOGLE_CANCELLED'));
       }
     };
+    const cancel = () => finish(null);
+    const onMessage = (event) => {
+      if (event.origin !== win.location.origin || event.source !== popup
+          || event.data?.type !== 'nexachat-google-oidc' || event.data.state !== state) {
+        return;
+      }
+      finish(event.data);
+    };
     win.addEventListener('message', onMessage);
+    if (signal?.aborted) return cancel();
+    signal?.addEventListener('abort', cancel, { once: true });
     pollTimer = setInterval(() => {
-      if (!settled && popup.closed) {
-        settled = true;
-        cleanup();
-        reject(new Error('GOOGLE_CANCELLED'));
+      if (settled) return;
+      if (popup.closed) return cancel();
+      // The callback can arrive before the popup finishes loading the Social bundle.
+      // Accept only this window's own redirect and the pending, single-use state.
+      try {
+        const location = popup.location;
+        if (location.origin !== win.location.origin || location.pathname !== '/social/') return;
+        const data = googleCallback(location.hash);
+        if (!data || data.state !== state) return;
+        clearGoogleFragment(popup);
+        finish(data);
+      } catch {
+        // The browser denies access while the user is still at Google.
       }
     }, 400);
-    timeoutTimer = setTimeout(() => {
-      if (!settled) {
-        settled = true;
-        cleanup();
-        popup.close?.();
-        reject(new Error('GOOGLE_CANCELLED'));
-      }
-    }, 120000);
+    timeoutTimer = setTimeout(cancel, 120000);
   });
 }
 
 function completeGooglePopupCallback(win) {
   try {
-    const hash = win?.location?.hash || '';
-    if (!hash || (!hash.includes('id_token=') && !hash.includes('error='))) {
-      return false;
-    }
-    const params = new URLSearchParams(hash.slice(1));
-    const state = params.get('state') || '';
-    const idToken = params.get('id_token') || '';
-    const error = params.get('error') || '';
-    if (win.history && typeof win.history.replaceState === 'function') {
-      win.history.replaceState(null, '', `${win.location.pathname || '/social/'}${win.location.search || ''}`);
-    }
+    const data = googleCallback(win?.location?.hash);
+    if (!data) return false;
+    const { state, idToken, error } = data;
+    clearGoogleFragment(win);
     if (win.opener && typeof win.opener.postMessage === 'function') {
       win.opener.postMessage({ type: 'nexachat-google-oidc', idToken, state, error }, win.location.origin);
       win.close?.();
@@ -391,6 +408,7 @@ export function initSocialAuth({
   let resendTimer = null;
   let resendRemaining = 0;
   let googleAuthInFlight = false;
+  let googlePopupController = null;
 
   const els = {
     tabBar: $('auth-tablist'),
@@ -954,6 +972,7 @@ export function initSocialAuth({
       : null;
     if (googleAuthInFlight) {
       if (desktopCancel) void desktopCancel();
+      else googlePopupController?.abort();
       return;
     }
     const loginStatus = typeof getLoginStatusEl === 'function' ? getLoginStatusEl() : $('login-status');
@@ -981,13 +1000,22 @@ export function initSocialAuth({
       if (!nonce) {
         throw new Error('GOOGLE_FAILED');
       }
+      if (!customAcquirer && !win.nexachatDesktop && typeof AbortController === 'function') {
+        googlePopupController = new AbortController();
+        if (activeBtn) activeBtn.disabled = false;
+        if (labelSpan) labelSpan.textContent = t('googleCancelAction');
+      }
       const idToken = await acquireGoogleOidcToken({
         document: doc,
         window: win,
         nonce,
         clientId: configuredClientId,
         customAcquirer,
+        signal: googlePopupController?.signal,
       });
+      googlePopupController = null;
+      if (activeBtn) activeBtn.disabled = true;
+      if (labelSpan) labelSpan.textContent = t('googleSigningIn');
       const result = await client.signInWithGoogle(idToken, nonce);
       resetFormStates();
       await onSignedIn(result, { justRegistered: Boolean(result?.newAccount) });
@@ -1014,6 +1042,7 @@ export function initSocialAuth({
             : 'errGoogleFailed';
       setMsg(outEl, key, {}, key === 'errGoogleCancelled' || key === 'errGoogleNotConfigured');
     } finally {
+      googlePopupController = null;
       googleAuthInFlight = false;
       if (activeBtn) activeBtn.disabled = false;
       if (labelSpan) labelSpan.textContent = t('continueWithGoogle');

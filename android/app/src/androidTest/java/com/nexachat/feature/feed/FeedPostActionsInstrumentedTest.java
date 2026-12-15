@@ -1,6 +1,7 @@
 package com.nexachat.feature.feed;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 import android.content.Context;
@@ -17,6 +18,7 @@ import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.R;
+import java.util.ArrayList;
 import java.util.List;
 import java.util.Locale;
 import java.util.concurrent.FutureTask;
@@ -64,11 +66,13 @@ public final class FeedPostActionsInstrumentedTest {
         FutureTask<Void> check = new FutureTask<>(() -> {
             Context context = new ContextThemeWrapper(ApplicationProvider.getApplicationContext(),
                     R.style.Theme_NexaChat_Views);
+            List<String> taps = new ArrayList<>();
             PostAdapter adapter = new PostAdapter(new PostAdapter.Listener() {
                 @Override public void onOpenPost(FeedRepository.Post post) { }
-                @Override public void onReact(FeedRepository.Post post) { }
                 @Override public void onPostMenu(FeedRepository.Post post, View anchor) { }
-                @Override public void onReactionTap(FeedRepository.Post post, String emoji) { }
+                @Override public void onReactionTap(FeedRepository.Post post, String emoji) {
+                    taps.add(emoji);
+                }
             });
             PostAdapter.Holder holder = adapter.onCreateViewHolder(new FrameLayout(context), 0);
             LinearLayout reactions = holder.itemView.findViewById(R.id.postReactions);
@@ -82,6 +86,11 @@ public final class FeedPostActionsInstrumentedTest {
             assertEquals(View.VISIBLE, strip.getVisibility());
             assertEquals(1, reactions.getChildCount());
             assertTrue(((TextView) reactions.getChildAt(0)).getText().toString().contains("👍"));
+            assertTrue(holder.react.isSelected());
+            assertTrue(holder.react.isLongClickable());
+            assertEquals(context.getString(R.string.feed_liked), holder.react.getText().toString());
+            holder.react.performClick();
+            assertEquals(List.of("👍"), taps);
 
             FeedRepository.Post noReactions = new FeedRepository.Post("post", author, "Test post",
                     null, null, 0, List.of(), true);
@@ -90,6 +99,10 @@ public final class FeedPostActionsInstrumentedTest {
             adapter.onBindViewHolder(holder, 0);
             assertEquals(View.GONE, strip.getVisibility());
             assertEquals(0, reactions.getChildCount());
+            assertFalse(holder.react.isSelected());
+            assertEquals(context.getString(R.string.reaction_like), holder.react.getText().toString());
+            holder.react.performClick();
+            assertEquals(List.of("👍", "👍"), taps);
             return null;
         });
         InstrumentationRegistry.getInstrumentation().runOnMainSync(check);

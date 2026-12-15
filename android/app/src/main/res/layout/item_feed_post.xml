@@ -268,9 +268,9 @@
                 style="@style/Widget.NexaChat.Button.Text"
                 android:layout_width="wrap_content"
                 android:layout_height="wrap_content"
-                android:contentDescription="@string/feed_react_cd"
+                android:contentDescription="@string/feed_like_cd"
                 android:minHeight="@dimen/min_touch_target"
-                android:text="@string/feed_react_cd"
+                android:text="@string/reaction_like"
                 app:icon="@drawable/ic_thumb_up_outline"
                 app:iconSize="18dp" />
 

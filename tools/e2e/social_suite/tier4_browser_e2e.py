@@ -253,11 +253,11 @@ def _t4_s1_bilingual_web_social_lifecycle(ctx: SuiteContext) -> None:
                     f"video playback check failed: {vid_info}",
                 )
 
-                # Heart react + comment + persistence across refresh + delete comment & post
-                heart_btn = text_card.locator('[data-action="heart"]')
-                heart_btn.click()
+                # Like + comment + persistence across refresh + delete comment & post
+                like_btn = text_card.locator('[data-action="like"]')
+                like_btn.click()
                 page.wait_for_function(
-                    "(id) => document.querySelector(`.post-card[data-post-id='${id}'] [data-action='heart']`)?.getAttribute('aria-pressed') === 'true'",
+                    "(id) => document.querySelector(`.post-card[data-post-id='${id}'] [data-action='like']`)?.getAttribute('aria-pressed') === 'true'",
                     arg=text_post_id,
                     timeout=10000,
                 )
@@ -456,23 +456,30 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
                 )
                 check(vid_info["src"].startswith("blob:") and vid_info["w"] > 0 and vid_info["t"] > 0, f"video failed: {vid_info}")
 
-                vid_card.locator('[data-action="reaction-picker"]').click()
+                like = vid_card.locator('[data-action="like"]')
+                like.hover()
                 tray = vid_card.locator(".reaction-picker-tray")
                 tray.wait_for(state="visible", timeout=5000)
                 tray.locator('.reaction-emoji-option[data-emoji="🔥"]').click()
                 vid_card.locator('.reaction-pill[data-emoji="🔥"]').wait_for(state="visible", timeout=10000)
 
-                vid_card.locator('[data-action="reaction-picker"]').click()
+                # Emulate the touch pointer sequence on a desktop context.
+                touch = {"pointerType": "touch", "pointerId": 2, "button": 0, "isPrimary": True}
+                like.dispatch_event("pointerdown", touch)
+                tray.wait_for(state="visible", timeout=5000)
+                like.dispatch_event("pointerup", touch)
+                like.dispatch_event("click", {"detail": 1})
+                check(tray.is_visible() and like.get_attribute("aria-pressed") == "false", "hold also sent a Like")
                 tray.locator('.reaction-emoji-option[data-emoji="👍"]').click()
                 thumbs_pill = vid_card.locator('.reaction-pill[data-emoji="👍"]')
                 thumbs_pill.wait_for(state="visible", timeout=10000)
                 check(thumbs_pill.get_attribute("aria-pressed") == "true", "reaction pill not marked pressed")
                 # Reopen picker tray briefly so screenshot shows video + active pills + multi-emoji picker
-                vid_card.locator('[data-action="reaction-picker"]').click()
+                like.press("ArrowDown")
                 tray.wait_for(state="visible", timeout=5000)
                 vid_card.evaluate("el => el.scrollIntoView({ block: 'center' })")
                 ctx.capture_screenshot(page, "social-video-reactions.png", full_page=False)
-                vid_card.locator('[data-action="reaction-picker"]').click()
+                page.keyboard.press("Escape")
 
                 # DOM stability: open comments, type unsent draft + preserve DOM node, focus & video across refresh
                 vid_card.locator('[data-action="comments"]').click()
@@ -491,9 +498,10 @@ def _t4_s1b_m2_web_features(ctx: SuiteContext) -> None:
                 # Dispatch click on refresh without stealing focus via pointer, verifying targeted DOM reconciliation
                 with page.expect_response(lambda r: "/api/social/v1/posts" in r.url and r.request.method == "GET"):
                     page.evaluate("() => document.getElementById('refresh-button').click()")
-                vid_card.locator('[data-action="heart"]').click()
+                # The previous picker action already added a Like. A short click removes it.
+                like.click()
                 page.wait_for_function(
-                    "(id) => document.querySelector(`.post-card[data-post-id='${id}'] [data-action='heart']`)?.getAttribute('aria-pressed') === 'true'",
+                    "(id) => document.querySelector(`.post-card[data-post-id='${id}'] [data-action='like']`)?.getAttribute('aria-pressed') === 'false'",
                     arg=author_vid_post["id"],
                     timeout=10000,
                 )

@@ -1285,7 +1285,10 @@ test('Account Hub hides redundant unlinked Google card when email is already ver
   assert.equal(parsedUrl.searchParams.get('redirect_uri'), 'https://nexachat.io.vn/social/');
   assert.equal(parsedUrl.searchParams.get('nonce'), 'nonce-runtime-check');
   const state = parsedUrl.searchParams.get('state');
-  listeners[0]({ origin: 'https://nexachat.io.vn', data: { type: 'nexachat-google-oidc', state, idToken: 'tok-ok' } });
+  const message = { type: 'nexachat-google-oidc', state, idToken: 'tok-ok' };
+  listeners[0]({ source: {}, origin: fakeWin.location.origin, data: { ...message, idToken: 'wrong-window' } });
+  listeners[0]({ source: popup, origin: 'https://example.org', data: { ...message, idToken: 'wrong-origin' } });
+  listeners[0]({ source: popup, origin: fakeWin.location.origin, data: message });
   assert.equal(await tokenPromise, 'tok-ok');
 
   // Verify Desktop loopback bridge delegation & canonical /social/ redirectUri from /social/clip/<id>
@@ -1359,6 +1362,56 @@ test('Account Hub hides redundant unlinked Google card when email is already ver
   });
   assert.equal(orphanHistoryUrl, '/social/');
   assert.equal(orphanReplaced, '');
+});
+
+test('Google popup can finish before the callback page loads its scripts', async (t) => {
+  t.mock.timers.enable({ apis: ['setInterval', 'setTimeout'] });
+  const origin = 'https://nexachat.io.vn';
+  let location;
+  let cleared;
+  let listener;
+  const popup = {
+    closed: false,
+    get location() {
+      if (!location) throw new Error('cross-origin');
+      return location;
+    },
+    history: { replaceState(_s, _t, value) { cleared = value; } },
+    close() { this.closed = true; },
+  };
+  let state;
+  const win = {
+    location: { origin },
+    open(url) { state = new URL(url).searchParams.get('state'); return popup; },
+    addEventListener(_type, fn) { listener = fn; },
+    removeEventListener(_type, fn) { assert.equal(listener, fn); listener = null; },
+  };
+  const request = (signal) => acquireGoogleOidcToken({ window: win, clientId: 'test', nonce: 'fixture', signal });
+  const pending = request();
+  t.mock.timers.tick(400);
+  const hash = `#state=${state}&id_token=fixture`;
+  for (location of [
+    { origin: 'https://example.org', pathname: '/social/', hash },
+    { origin, pathname: '/admin/', hash },
+    { origin, pathname: '/social/', hash: '#state=wrong&id_token=other' },
+  ]) {
+    t.mock.timers.tick(400);
+    assert.equal(cleared, undefined);
+    assert.equal(popup.closed, false);
+  }
+  location = { origin, pathname: '/social/', hash };
+  t.mock.timers.tick(400);
+  assert.equal(await pending, 'fixture');
+  assert.equal(cleared, '/social/');
+  assert.equal(listener, null);
+  assert.equal(popup.closed, true);
+  popup.closed = false;
+  const controller = new AbortController();
+  const cancelled = request(controller.signal);
+  controller.abort();
+  await assert.rejects(cancelled, /GOOGLE_CANCELLED/);
+  assert.equal(listener, null);
+  assert.equal(popup.closed, true);
 });
 
 test('WD-9: Escape cancel clears account passwords, phone/google block double-submit, and stale email finally is fenced', async () => {

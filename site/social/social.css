@@ -2611,37 +2611,57 @@ h3 { margin: 0; font-size: 1rem; }
 
 .post-actions {
   display: grid;
-  gap: 8px;
-  border-top: 1px solid var(--surface-highest);
-  padding-top: var(--space);
-}
-
-.post-actions-row {
-  display: grid;
-  grid-template-columns: minmax(0, auto) minmax(0, 1fr) minmax(0, auto);
-  align-items: center;
+  grid-template-columns: minmax(0, 1fr);
   gap: 6px;
 }
 
-@media (max-width: 30rem) {
-  .post-actions-row {
-    display: flex;
-    flex-wrap: wrap;
-    align-items: center;
-    gap: 6px;
-  }
-
-  .post-actions-row .reaction-pills-group {
-    order: 3;
-    flex-basis: 100%;
-  }
+.post-actions-row {
+  position: relative;
+  display: grid;
+  grid-template-columns: 1fr 1.4fr 1fr;
+  border-top: 1px solid var(--surface-highest);
+  padding-top: 6px;
+  gap: 4px;
 }
 
 .post-react-group {
-  display: inline-flex;
-  align-items: center;
-  gap: 4px;
+  display: flex;
   min-width: 0;
+  align-items: stretch;
+}
+
+.post-actions-row .action-pill {
+  width: 100%;
+  min-width: 0;
+  padding: 6px 4px;
+  white-space: normal;
+  overflow-wrap: anywhere;
+}
+
+.post-react-group .action-pill {
+  user-select: none;
+  -webkit-user-select: none;
+  -webkit-touch-callout: none;
+  touch-action: manipulation;
+}
+
+.post-react-group .action-pill-icon path {
+  fill: none;
+  stroke: currentColor;
+  stroke-linejoin: round;
+  stroke-width: 1.8;
+}
+
+.post-react-group .active .action-pill-icon path {
+  fill: currentColor;
+}
+
+@media (max-width: 30rem) {
+  .post-actions-row .action-pill {
+    flex-direction: column;
+    gap: 4px;
+    font-size: 0.8125rem;
+  }
 }
 
 .action-pill-icon {
@@ -2672,7 +2692,6 @@ h3 { margin: 0; font-size: 1rem; }
 
 .action-pill,
 .reaction-pill,
-.reaction-picker-trigger,
 .reaction-emoji-option {
   display: inline-flex;
   align-items: center;
@@ -2690,20 +2709,21 @@ h3 { margin: 0; font-size: 1rem; }
   transition: background-color 150ms ease, color 150ms ease;
 }
 
-.reaction-picker-trigger,
 .reaction-emoji-option {
-  min-width: 48px;
-  padding: 8px 12px;
+  min-width: 0;
+  padding: 0;
+  font-size: 1.625rem;
+  border-radius: 50%;
 }
 
 .reaction-pill {
+  border-radius: 999px;
   background: var(--surface-low);
   color: var(--ink);
 }
 
 .action-pill:hover:not(:disabled),
 .reaction-pill:hover:not(:disabled),
-.reaction-picker-trigger:hover:not(:disabled),
 .reaction-emoji-option:hover:not(:disabled) {
   background: var(--surface-high);
   color: var(--ink);
@@ -2719,13 +2739,41 @@ h3 { margin: 0; font-size: 1rem; }
 .action-pill.danger { color: var(--danger); }
 
 .reaction-picker-tray {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-  margin-top: 8px;
+  position: absolute;
+  z-index: 4;
+  left: 0;
+  bottom: calc(100% + 4px);
+  display: grid;
+  grid-template-columns: repeat(6, minmax(0, 1fr));
+  width: min(302px, 100%);
   padding: 6px;
-  border-radius: var(--control-radius);
+  border: 1px solid var(--surface-highest);
+  border-radius: 999px;
   background: var(--surface-container);
+  box-shadow: var(--popover-shadow);
+}
+
+.reaction-picker-tray.below {
+  bottom: auto;
+  top: calc(100% + 4px);
+}
+
+@media (max-width: 24rem) {
+  .reaction-picker-tray {
+    left: 50%;
+    transform: translateX(-50%);
+    width: min(302px, 100vw - 16px);
+  }
+}
+
+@media (prefers-reduced-motion: no-preference) {
+  .reaction-emoji-option {
+    transition: transform 150ms ease, background-color 150ms ease;
+  }
+
+  .reaction-emoji-option:is(:hover, :focus-visible) {
+    transform: translateY(-4px) scale(1.14);
+  }
 }
 
 /* ---------- Comments ---------- */
