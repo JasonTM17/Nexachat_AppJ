@@ -137,6 +137,30 @@ class TestThresholdAndRegistryAccounting(unittest.TestCase):
 
 
 class TestSafetyGuards(unittest.TestCase):
+    def test_disposable_scenarios_keep_independent_stable_clients(self) -> None:
+        from tools.e2e.release_qa.run_release_qa import _DisposableClient
+
+        with self.assertRaises(SafetyGuardError):
+            _DisposableClient("https://api.nexachat.io.vn")
+        client = _DisposableClient("http://127.0.0.1:8080")
+        ctx = ReleaseQaContext(spring=client, base_url=client.base_url)
+
+        def exercise(context: ReleaseQaContext) -> None:
+            context.spring.post("/api/v1/auth/register")
+            context.spring.post("/api/v1/auth/register")
+            context.spring.post("/api/v1/auth/login", headers={"X-Forwarded-For": "198.51.100.9"})
+
+        checks = [ReleaseCheck(f"LOCAL.{n}", "F1", 1, "local", False, "test", exercise)
+                  for n in (1, 2)]
+        with patch.object(SocialApiClient, "request") as request:
+            outcomes = _execute_checks(checks, ctx)
+        self.assertEqual([o.status for o in outcomes], ["PASS", "PASS"])
+        ips = [c.kwargs["headers"]["X-Forwarded-For"] for c in request.call_args_list]
+        self.assertEqual(ips[0], ips[1])
+        self.assertEqual(ips[3], ips[4])
+        self.assertNotEqual(ips[0], ips[3])
+        self.assertEqual(ips[2::3], ["198.51.100.9"] * 2)
+
     def test_local_mode_refuses_non_loopback_urls_with_exit_2(self) -> None:
         rc1 = cli_main(["--mode", "local", "--base-url", "https://api.nexachat.io.vn"])
         self.assertEqual(rc1, 2)

@@ -254,7 +254,7 @@ def _admin_ui_login(page: Any, rec: Any, admin_base_url: str, identifier: str, p
     page.fill("#identifier", identifier)
     page.fill("#password", password)
     page.click('button[type="submit"]')
-    page.wait_for_url("**/overview", timeout=15000)
+    page.wait_for_url("**/overview", wait_until="networkidle", timeout=15000)
     rec.assert_clean("admin UI login")
 
 
@@ -1056,9 +1056,12 @@ def _t4_s15_cross_surface_tonal_plum_wcag_zoom_overflow(ctx: ReleaseQaContext) -
                           const b = getComputedStyle(document.body);
                           const c = getComputedStyle(document.querySelector('#signed-out-panel'));
                           const btn = getComputedStyle(document.querySelector('#login-button'));
-                          return { text: b.color, fontFamily: b.fontFamily, cardRadius: c.borderRadius, controlRadius: btn.borderRadius };
+                          return { text: b.color, fontFamily: b.getPropertyValue('--nexa-font-text'),
+                            welcomeFont: b.fontFamily.split(',')[0].trim(),
+                            cardRadius: c.borderRadius, controlRadius: btn.borderRadius };
                         }"""
                     )
+                    check(body_st["welcomeFont"] == "system-ui", "Signed-out social welcome font changed")
                     failures = audit_tonal_plum_tokens(
                         {
                             "canvas": res["tokens"].get("--canvas", ""),

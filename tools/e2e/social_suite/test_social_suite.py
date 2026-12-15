@@ -220,13 +220,22 @@ class TestProxyRewritesAndHeaders(unittest.TestCase):
         self.assertEqual(rewrite_api_path("/api/social/v1/chat/contacts"), "/api/v1/contacts")
         self.assertIsNone(rewrite_api_path("/api/social/v1/unknown/wildcard"))
 
+    def test_social_proxy_tracks_vercel_routes(self) -> None:
+        config = json.loads((REPO_ROOT / "site" / "vercel.json").read_text(encoding="utf-8"))
+        for rule in config["rewrites"]:
+            if rule["source"].startswith("/api/social/"):
+                path = rule["source"].replace(":path*", "nested/item")
+                dest = rule["destination"].removeprefix("https://api.nexachat.io.vn").replace(":path*", "nested/item")
+                with self.subTest(path=path):
+                    self.assertEqual(rewrite_api_path(path + "?limit=2"), dest + "?limit=2")
+
     def test_csp_and_cache_headers_match_vercel_json(self) -> None:
         definitions = json.loads((REPO_ROOT / "site" / "vercel.json").read_text(encoding="utf-8"))
         by_pattern = {
             rule["source"]: {header["key"]: header["value"] for header in rule["headers"]}
             for rule in definitions["headers"]
         }
-        for path, pattern in (("/", "/(.*)"), ("/social/", "/social(.*)"), ("/admin/feed", "/admin(.*)")):
+        for path, pattern in (("/", "/(.*)"), ("/download.html", "/download.html"), ("/social/", "/social(.*)"), ("/admin/feed", "/admin(.*)")):
             self.assertEqual(dict(headers_for_path(path))["Content-Security-Policy"],
                              by_pattern[pattern]["Content-Security-Policy"])
 

@@ -18,6 +18,10 @@ CSP_GLOBAL = (
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
+CSP_DOWNLOAD = CSP_GLOBAL.replace(
+    "https://api.nexachat.io.vn", "https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/latest"
+)
+
 CSP_SOCIAL = (
     "default-src 'none'; style-src 'self'; script-src 'self'; "
     "connect-src 'self' wss://api.nexachat.io.vn; img-src 'self' blob:; font-src 'self'; media-src blob:; manifest-src 'self'; "
@@ -55,6 +59,8 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
     query = f"?{parsed.query}" if parsed.query else ""
 
     exact_map = {
+        "/api/social/v1/activity": "/api/social/v1/activity",
+        "/api/social/v1/presence/active-conversation": "/api/v1/presence/active-conversation",
         "/api/social/v1/session/login": "/api/social/v1/session/login",
         "/api/social/v1/session/refresh": "/api/social/v1/session/refresh",
         "/api/social/v1/session/restore": "/api/social/v1/session/restore",
@@ -91,10 +97,11 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
     chat_prefix = "/api/social/v1/chat/"
     if path.startswith(chat_prefix):
         rest = path[len(chat_prefix):]
-        if rest.startswith(("conversations/", "messages/", "attachments/")):
+        if rest.startswith(("conversations/", "messages/", "attachments/", "maps/")):
             return "/api/v1/" + rest + query
 
     social_subtrees = (
+        "/api/social/v1/activity/",
         "/api/social/v1/posts/",
         "/api/social/v1/comments/",
         "/api/social/v1/images/",
@@ -135,6 +142,8 @@ def headers_for_path(path: str) -> List[Tuple[str, str]]:
     elif path == "/admin" or path.startswith("/admin/"):
         headers.append(("Permissions-Policy", "camera=(), microphone=(), geolocation=()"))
         headers.append(("Content-Security-Policy", CSP_ADMIN))
+    elif path == "/download.html":
+        headers.append(("Content-Security-Policy", CSP_DOWNLOAD))
     elif not path.startswith("/api/"):
         headers.append(("Content-Security-Policy", CSP_GLOBAL))
 
