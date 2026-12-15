@@ -7,7 +7,9 @@ polls its HTTP API for bilingual OTP messages. Docker invocations go through
 
 from __future__ import annotations
 
+import hashlib
 import json
+import os
 import re
 import socket
 import subprocess
@@ -22,7 +24,7 @@ from pathlib import Path
 from typing import Any, Callable
 
 CONTAINER_NAME = "nexachat-e2e-mailpit"
-MAILPIT_IMAGE = "axllent/mailpit"
+MAILPIT_IMAGE = "axllent/mailpit:v1.35.1"
 SMTP_CONTAINER_PORT = 1025
 HTTP_CONTAINER_PORT = 8025
 DEFAULT_MAIL_FROM = "noreply@nexachat.io.vn"
@@ -59,11 +61,14 @@ def run_docker(argv: list[str], **kwargs: Any) -> subprocess.CompletedProcess:
 
 
 def _state_path() -> Path:
-    return Path(tempfile.gettempdir()) / "nexachat-e2e-mailpit.json"
+    identity = hashlib.sha256(str(Path.home()).encode("utf-8")).hexdigest()[:12]
+    return Path(tempfile.gettempdir()) / f"nexachat-e2e-{identity}" / "mailpit.json"
 
 
 def _load_state() -> dict[str, Any] | None:
     path = _state_path()
+    if path.is_symlink():
+        raise MailSinkError(f"invalid mail sink state at {path}")
     if not path.is_file():
         return None
     try:
@@ -82,13 +87,32 @@ def _save_state(smtp_port: int, http_port: int) -> None:
         "http_base": f"http://127.0.0.1:{http_port}",
         "smtp_host": "127.0.0.1",
     }
-    _state_path().write_text(json.dumps(payload, indent=2), encoding="utf-8")
+    path = _state_path()
+    path.parent.mkdir(mode=0o700, parents=True, exist_ok=True)
+    try:
+        os.chmod(path.parent, 0o700)
+    except OSError:
+        pass
+    fd, tmp_name = tempfile.mkstemp(prefix="mailpit-", dir=str(path.parent))
+    try:
+        try:
+            os.chmod(tmp_name, 0o600)
+        except OSError:
+            pass
+        with os.fdopen(fd, "w", encoding="utf-8") as handle:
+            handle.write(json.dumps(payload, indent=2))
+        os.replace(tmp_name, path)
+    except BaseException:
+        Path(tmp_name).unlink(missing_ok=True)
+        raise
 
 
 def _clear_state_file() -> None:
     path = _state_path()
-    if path.is_file():
+    try:
         path.unlink()
+    except FileNotFoundError:
+        pass
 
 
 def _container_running() -> bool:

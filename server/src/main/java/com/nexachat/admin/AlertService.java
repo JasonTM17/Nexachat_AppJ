@@ -253,6 +253,7 @@ public class AlertService {
                                AND deleted_at IS NULL AND type = 'TEXT'
                                AND (expires_at IS NULL OR expires_at > now())
                                AND encryption IS NULL AND content IS NOT NULL
+                               AND NOT peer_suppressed
                                AND sender_id NOT IN (
                                    SELECT user_id FROM conversation_ai_opt_outs
                                    WHERE conversation_id = ?)
@@ -264,6 +265,7 @@ public class AlertService {
                                AND deleted_at IS NULL AND type = 'TEXT'
                                AND (expires_at IS NULL OR expires_at > now())
                                AND encryption IS NULL AND content IS NOT NULL
+                               AND NOT peer_suppressed
                                AND sender_id NOT IN (
                                    SELECT user_id FROM conversation_ai_opt_outs
                                    WHERE conversation_id = ?)

@@ -670,7 +670,12 @@ class SubprocessController:
         self._handles: Dict[int, subprocess.Popen] = {}
 
     def spawn(self, command: Sequence[str], env: Dict[str, str], log_file: str) -> int:
-        log_handle = open(log_file, "ab")
+        fd = os.open(log_file, os.O_WRONLY | os.O_CREAT | os.O_APPEND, 0o600)
+        try:
+            os.chmod(log_file, 0o600)
+        except OSError:
+            pass
+        log_handle = os.fdopen(fd, "ab")
         try:
             process = subprocess.Popen(
                 list(command),

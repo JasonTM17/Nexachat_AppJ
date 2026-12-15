@@ -2,7 +2,8 @@
 # pg_cron job (nexachat-keep-warm, every 5 minutes via pg_net) because GitHub
 # actually scheduled this workflow only a few times per day in 2026-12.
 # This run still exercises the real entry path (Cloudflare/domain, DB, Flyway,
-# disk space) and reports failures without blocking other work.
+# disk space) through the readiness health group and reports failures without
+# blocking other work.
 name: prod-keep-warm
 
 on:
@@ -30,7 +31,7 @@ jobs:
           rc=0
           metrics=$(curl -sS -o /dev/null --max-time 20 \
             -w '%{http_code} %{time_namelookup} %{time_connect} %{time_appconnect} %{time_starttransfer} %{time_total}' \
-            https://api.nexachat.io.vn/actuator/health/liveness) || rc=$?
+            https://api.nexachat.io.vn/actuator/health/readiness) || rc=$?
           read -r code dns connect tls ttfb total <<< "$metrics"
           code=${code:-000}
           outcome=healthy

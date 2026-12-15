@@ -36,6 +36,9 @@ public final class QuickReplyReceiver extends BroadcastReceiver {
 
     @Override
     public void onReceive(@NonNull Context context, @Nullable Intent intent) {
+        if (intent == null || !ACTION_QUICK_REPLY.equals(intent.getAction())) {
+            return;
+        }
         NotificationWorkRequest request = NotificationWorkRequest.fromIntent(intent);
         String replyText = extractReplyText(intent == null ? null : RemoteInput.getResultsFromIntent(intent));
         if (request == null || replyText == null) {

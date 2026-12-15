@@ -112,9 +112,13 @@ flowchart TB
 ```
 
 - **Upload-first images** mirror message attachments: `POST /feed/images`
-  stores an unbound image owned by the uploader; `imageId` on
-  `POST /feed/posts` binds it (one image per post). An uploader may keep at
-  most 20 unbound images; beyond that, uploads answer `RATE_LIMITED`.
+  stores an unbound image owned by the uploader; `POST /feed/posts` binds up to
+  10 images via `imageIds` (single-image clients may send `imageId`; the two
+  cannot be combined) and returns `images` for multi-photo carousels plus the
+  primary `image` for older clients. Video posts use
+  `POST /feed/videos` (or the presigned upload flow) and carry one `videoId`.
+  An uploader may keep at most 20 unbound images; beyond that, uploads answer
+  `RATE_LIMITED`.
   Images that no post references — never bound, or left bound by a crash
   between the post delete and the image delete — are swept after
   `nexachat.retention.jobs.public-feed.unbound-hours` (default `24`) once

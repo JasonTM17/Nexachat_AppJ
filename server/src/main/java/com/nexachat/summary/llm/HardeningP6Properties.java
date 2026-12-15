@@ -16,7 +16,7 @@ public class HardeningP6Properties {
     private int llmPermits = 2;
     private long bulkheadAcquireTimeoutMs = 1_000L;
     private long translateBatchDeadlineMs = 60_000L;
-    private int translateBatchMaxItems = 10;
+    private int translateBatchMaxItems = 20;
     private long singleFlightFollowerWaitMs = 15_000L;
     private long dailyUserTokenBudget = 50_000L;
     private boolean normalizeNotMemberOracle = true;

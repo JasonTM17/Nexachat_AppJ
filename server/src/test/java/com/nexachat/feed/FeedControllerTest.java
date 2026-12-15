@@ -68,7 +68,7 @@ class FeedControllerTest {
         MockHttpServletResponse drained = drain(response);
         assertThat(drained.getHeader("Accept-Ranges")).isEqualTo("bytes");
         assertThat(drained.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
-        assertThat(drained.getHeader("Cache-Control")).contains("max-age=86400");
+        assertThat(drained.getHeader("Cache-Control")).contains("max-age=3600");
         assertThat(drained.getHeader("ETag")).isEqualTo("\"" + videoId + "\"");
         assertThat(drained.getContentLength()).isEqualTo(bytes.length);
         assertThat(drained.getContentAsByteArray()).containsExactly(bytes);
@@ -96,7 +96,7 @@ class FeedControllerTest {
         assertThat(drained.getHeader("Accept-Ranges")).isEqualTo("bytes");
         assertThat(drained.getHeader("Content-Range")).isEqualTo("bytes 2-5/10");
         assertThat(drained.getHeader("X-Content-Type-Options")).isEqualTo("nosniff");
-        assertThat(drained.getHeader("Cache-Control")).contains("no-store");
+        assertThat(drained.getHeader("Cache-Control")).contains("max-age=3600");
         assertThat(drained.getContentLength()).isEqualTo(4);
         assertThat(drained.getContentAsByteArray()).containsExactly(slice);
         verify(imageService, never()).openAuthorized(any());
@@ -176,7 +176,7 @@ class FeedControllerTest {
 
         assertThat(imageResponse.getStatusCode().value()).isEqualTo(304);
         assertThat(imageResponse.getHeaders().getETag()).isEqualTo(imageEtag);
-        assertThat(imageResponse.getHeaders().getCacheControl()).contains("max-age=86400");
+        assertThat(imageResponse.getHeaders().getCacheControl()).contains("max-age=3600");
         assertThat(imageResponse.getBody()).isNull();
 
         UUID videoId = UUID.randomUUID();
@@ -190,7 +190,7 @@ class FeedControllerTest {
 
         assertThat(videoResponse.getStatusCode().value()).isEqualTo(304);
         assertThat(videoResponse.getHeaders().getETag()).isEqualTo(videoEtag);
-        assertThat(videoResponse.getHeaders().getCacheControl()).contains("max-age=86400");
+        assertThat(videoResponse.getHeaders().getCacheControl()).contains("max-age=3600");
         assertThat(videoResponse.getBody()).isNull();
         verify(imageService, never()).openAuthorized(any());
         verify(imageService, never()).openAuthorizedVideoRange(any(), anyString());

@@ -57,6 +57,9 @@ public class AlertScanService {
         if (optOuts.isOptedOut(task.conversationId(), task.senderId())) {
             throw new OptedOutSkip();
         }
+        if (!alertRepository.isMessageScannable(task.messageId(), task.conversationId(), task.senderId())) {
+            return 0;
+        }
         List<AlertRuleRow> rules = ruleRepository.enabledRules();
         List<SensitiveMessageScanner.Match> matches;
         try {
@@ -81,10 +84,11 @@ public class AlertScanService {
             }
             String snippet = scanner.snippet(task.content(), group.firstMatch(),
                     properties.alerts().snippetMaxChars());
-            alertRepository.insertAlert(task.messageId(), task.conversationId(), task.senderId(),
+            if (alertRepository.insertAlert(task.messageId(), task.conversationId(), task.senderId(),
                     task.seq(), group.category(), group.severity().name(), group.ruleIds(),
-                    snippet, false, task.rescan());
-            created++;
+                    snippet, false, task.rescan())) {
+                created++;
+            }
         }
         return created;
     }

@@ -101,7 +101,7 @@ nexachat:
       llm-permits: 2
       bulkhead-acquire-timeout-ms: 1000
       translate-batch-deadline-ms: 60000
-      translate-batch-max-items: 10
+      translate-batch-max-items: 20
       single-flight-follower-wait-ms: 15000
       daily-user-token-budget: 50000
       normalize-not-member-oracle: true

@@ -546,24 +546,31 @@ def cmd_server_e2e(args) -> int:
     print(f"key_armor_logged={b(armor_logged)}")
     print(f"account_email_logged={b(account_email_logged)}")
 
-    (fixture_dir / "p1-longcat-fcmlive-fixtures.json").write_text(json.dumps({
-        "purpose": "FCM live delivery check (brief 155)",
-        "conversation_id": conversation_id,
-        "user_a": {
-            "user_id": user_a["user_id"],
-            "phone": user_a["phone"],
-            "password": user_a["password"],
-            "display_name": "FCM Live A",
-        },
-        "user_b": {
-            "user_id": user_b["user_id"],
-            "phone": user_b["phone"],
-            "password": user_b["password"],
-            "display_name": "FCM Live B",
-        },
-        "synthetic_device_token_sha256_16": fake_token_fingerprint(device_token),
-        "note": "The synthetic device token is not stored; only its fingerprint.",
-    }, indent=2), encoding="utf-8")
+    fixture_path = fixture_dir / "p1-longcat-fcmlive-fixtures.json"
+    fixture_fd = os.open(str(fixture_path), os.O_WRONLY | os.O_CREAT | os.O_TRUNC, 0o600)
+    try:
+        os.chmod(fixture_path, 0o600)
+    except OSError:
+        pass
+    with os.fdopen(fixture_fd, "w", encoding="utf-8") as fixture_handle:
+        fixture_handle.write(json.dumps({
+            "purpose": "FCM live delivery check (brief 155)",
+            "conversation_id": conversation_id,
+            "user_a": {
+                "user_id": user_a["user_id"],
+                "phone": user_a["phone"],
+                "password": user_a["password"],
+                "display_name": "FCM Live A",
+            },
+            "user_b": {
+                "user_id": user_b["user_id"],
+                "phone": user_b["phone"],
+                "password": user_b["password"],
+                "display_name": "FCM Live B",
+            },
+            "synthetic_device_token_sha256_16": fake_token_fingerprint(device_token),
+            "note": "The synthetic device token is not stored; only its fingerprint.",
+        }, indent=2))
     print("fixtures_recorded=true")
 
     passed = (

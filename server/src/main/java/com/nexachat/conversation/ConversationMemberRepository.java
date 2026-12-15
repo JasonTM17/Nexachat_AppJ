@@ -151,6 +151,24 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
     boolean existsAdmittedAt(@Param("conversationId") UUID conversationId,
                              @Param("userId") UUID userId, @Param("at") java.time.Instant at);
 
+    /**
+     * True when the caller is a current member of a GROUP conversation whose
+     * avatar references the given storage key — the read grant that keeps a
+     * group avatar visible to members who joined after the source message.
+     */
+    @Query(value = """
+            SELECT EXISTS (
+                SELECT 1
+                FROM conversation_members cm
+                JOIN conversations c ON c.id = cm.conversation_id
+                WHERE cm.user_id = :userId
+                  AND c.type = 'GROUP'
+                  AND POSITION('/api/v1/files/' || :storageKey IN c.avatar_url) > 0
+            )
+            """, nativeQuery = true)
+    boolean isGroupAvatarReferenceForMember(@Param("storageKey") String storageKey,
+                                            @Param("userId") UUID userId);
+
     /** Members who may read content created at {@code at} (joined no later than that instant). */
     @Query("SELECT m.user.id FROM ConversationMember m WHERE m.conversation.id = :conversationId"
             + " AND m.joinedAt <= :at")

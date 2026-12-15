@@ -74,8 +74,8 @@ auto-deploy disabled (`autoDeploy: "no"`). It is **not** managed by the
 `render.yaml` Blueprint.
 
 Because auto-deploy is disabled and the service is not Blueprint-managed:
-- Pushing to `main` does **not** deploy. The `autoDeployTrigger: commit` line in
-  `render.yaml` applies only if the service is ever re-created from the Blueprint.
+- Pushing to `main` does **not** deploy. `render.yaml` sets `autoDeployTrigger: 'off'`,
+  so even re-creating the service from the Blueprint requires a manual deploy.
 - Environment variables in `render.yaml` are **not** applied automatically.
   `render.yaml` serves as the reference specification for variables and JVM settings.
 - Every release requires an environment variable diff against `render.yaml` and a

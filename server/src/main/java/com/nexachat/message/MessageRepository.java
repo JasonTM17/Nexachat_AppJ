@@ -362,51 +362,6 @@ public interface MessageRepository extends JpaRepository<Message, UUID> {
     List<ConversationSyncFence> findSyncFences(@Param("userId") UUID userId,
                                                @Param("conversationIds") Collection<UUID> conversationIds);
 
-    /** Bounded current-state page through an immutable H captured by findSyncFence. */
-    @Query("""
-            SELECT new com.nexachat.message.dto.MessageRow(
-                       m.id, m.conversation.id, m.seq, u.id, u.displayName, m.type,
-                       m.content, m.clientMessageId, r.id, m.createdAt, m.editedAt, m.deletedAt,
-                       m.mentionAll, m.changeVersion, m.conversation.syncGeneration, m.expiresAt)
-            FROM Message m JOIN m.sender u LEFT JOIN m.replyTo r
-            WHERE m.conversation.id = :conversationId
-              AND m.changeVersion > :changeCursor
-              AND m.changeVersion <= :changeUpperBound
-              AND (m.deletedAt IS NOT NULL OR m.expiresAt IS NULL OR m.expiresAt > CURRENT_TIMESTAMP)
-            ORDER BY m.changeVersion ASC, m.id ASC
-            """)
-    List<MessageRow> findChangesBetween(@Param("conversationId") UUID conversationId,
-                                        @Param("changeCursor") long changeCursor,
-                                        @Param("changeUpperBound") long changeUpperBound,
-                                        Pageable pageable);
-
-    @Query("""
-            SELECT new com.nexachat.message.dto.MessageRow(
-                       m.id, m.conversation.id, m.seq, u.id, u.displayName, m.type,
-                       m.content, m.clientMessageId, r.id, m.createdAt, m.editedAt, m.deletedAt,
-                       m.mentionAll, m.changeVersion, m.conversation.syncGeneration, m.expiresAt)
-            FROM Message m JOIN m.sender u LEFT JOIN m.replyTo r
-            WHERE m.conversation.id = :conversationId
-              AND m.seq <= :lastSeq
-              AND m.editedAt > :since
-              AND m.deletedAt IS NULL
-              AND (m.expiresAt IS NULL OR m.expiresAt > CURRENT_TIMESTAMP)
-            ORDER BY m.editedAt ASC
-            """)
-    List<MessageRow> findEditedRowsSince(@Param("conversationId") UUID conversationId,
-                                         @Param("lastSeq") long lastSeq,
-                                         @Param("since") Instant since);
-
-    @Query("""
-            SELECT m.id FROM Message m
-            WHERE m.conversation.id = :conversationId
-              AND m.seq <= :lastSeq
-              AND m.deletedAt > :since
-            """)
-    List<UUID> findDeletedMessageIdsSince(@Param("conversationId") UUID conversationId,
-                                         @Param("lastSeq") long lastSeq,
-                                         @Param("since") Instant since);
-
     /**
      * Conversation-scoped literal substring search, ordered through
      * idx_msg_conv_seq. The {@code f_unaccent} wrapper is the IMMUTABLE form

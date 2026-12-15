@@ -174,6 +174,8 @@ test('BrowserWindow and preload enforce Electron security hardening flags and pa
   assert.match(MAIN_JS, /allowRunningInsecureContent:\s*false/);
   assert.match(PRELOAD_JS, /contextBridge\.exposeInMainWorld\('nexachatDesktop'/);
   assert.match(PRELOAD_JS, /acquireGoogleOidcToken/);
+  assert.match(PRELOAD_JS, /cancelGoogleOAuth/);
+  assert.match(MAIN_JS, /nexachat:google-oauth-cancel/);
   assert.match(PRELOAD_JS, /retryOnline/);
   assert.match(MAIN_JS, /web-contents-created/);
   assert.match(MAIN_JS, /will-redirect/);

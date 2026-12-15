@@ -48,7 +48,8 @@ Behavior:
 - Requires `--quiesced` and zero active DB writers (fails closed on concurrent capture).
 - Uses a lock file (`.capture.lock`) and writes `complete.marker` **after** manifest + objects.
 - `pg_dump` always runs from the Postgres client image `BACKUP_PGDOCKER_IMAGE` (default
-  `postgres:18`), reaching the host database via `host.docker.internal` on Windows/macOS
+  `postgres:16-alpine@sha256:ac838714b7d794185a866e5a6b479b954e7d8a070568aa0acac6fe07c3070bf5`),
+  reaching the host database via `host.docker.internal` on Windows/macOS
   or the configured host. Client major must be ≥ server major; both are recorded in the manifest.
 - Passwords are passed via subprocess/docker environment only (`-e PGPASSWORD` without a value
   on argv).

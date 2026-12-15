@@ -84,7 +84,7 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `NEXACHAT_SUMMARY_LLM_MAX_OUTPUT_TOKENS` | No | `4000` | `4000` |
 | `NEXACHAT_SUMMARY_LLM_FALLBACK_ENABLED` | No (optional fallback cloud LLM) | `false` | `false` |
 | `NEXACHAT_SUMMARY_LLM_FALLBACK_BASE_URL` | Yes when fallback LLM enabled | `https://api.deepseek.com` | `https://api.deepseek.com` |
-| `NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL` | Yes when fallback LLM enabled | `deepseek-flash` | `deepseek-flash` |
+| `NEXACHAT_SUMMARY_LLM_FALLBACK_MODEL` | Yes when fallback LLM enabled | `deepseek-chat` | `deepseek-chat` |
 | `NEXACHAT_SUMMARY_LLM_FALLBACK_API_KEY` | Yes when fallback LLM enabled | None | `your-deepseek-api-key` |
 | `NEXACHAT_SUMMARY_LLM_FALLBACK_TIMEOUT_MS` | No | `30000` | `30000` |
 | `NEXACHAT_SUMMARY_LOCAL_LLM_ENABLED` | No (optional local Ollama/vLLM tier) | `false` | `false` |
@@ -100,8 +100,7 @@ within one client call, so `NEXACHAT_SUMMARY_LLM_TIMEOUT_MS` +
 `NEXACHAT_SUMMARY_LLM_FALLBACK_TIMEOUT_MS` + `NEXACHAT_SUMMARY_LOCAL_LLM_TIMEOUT_MS`
 must sum below the Android AI read timeout of 130 s
 (`AiRequestTimeoutInterceptor`); the defaults (30 + 30 + 60 s) leave headroom.
-The `deepseek-flash` fallback model may default to a reasoning mode that
-consumes the 4000-token output budget (live behavior unverified).
+The `deepseek-chat` fallback model keeps completion inside the 4000-token output budget; do not switch to a reasoning-mode model such as `deepseek-flash` without raising that budget and handling `reasoning_content`.
 
 ### Recovery email delivery
 
@@ -137,7 +136,7 @@ do not include codes, recipient addresses, phone numbers, or provider keys.
 To test OTP emails locally without external provider credentials, run [Mailpit](https://github.com/axllent/mailpit):
 
 ```bash
-docker run -d --name mailpit -p 1025:1025 -p 8025:8025 axllent/mailpit
+docker run -d --name mailpit -p 127.0.0.1:1025:1025 -p 127.0.0.1:8025:8025 axllent/mailpit:v1.35.1
 ```
 
 Configure `.env`:

@@ -115,13 +115,14 @@ class AlertRuleServiceTest {
         when(repository.findById(any())).thenReturn(Optional.of(rule));
 
         AlertRuleRow created = service.create("Payments keyword", "CUSTOM", "MEDIUM", "KEYWORD",
-                "invoice", "any", null, "new invoice scam wave", actorId, User.Role.ADMIN,
+                "invoice", "any", null, null, "new invoice scam wave", actorId, User.Role.ADMIN,
                 "203.0.113.7");
 
         assertThat(created).isSameAs(rule);
         verify(auditService).record(eq(actorId), eq(User.Role.ADMIN), eq("RULE_CREATE"),
                 eq("alert_rule"), any(), eq("new invoice scam wave"),
-                eq(Map.of("name", "Payments keyword", "category", "CUSTOM")), eq("203.0.113.7"));
+                eq(Map.of("name", "Payments keyword", "category", "CUSTOM", "enabled", true)),
+                eq("203.0.113.7"));
     }
 
     @Test
@@ -130,11 +131,12 @@ class AlertRuleServiceTest {
         when(repository.findById(any())).thenReturn(Optional.of(rule));
 
         service.create("Payments keyword", "CUSTOM", "MEDIUM", "KEYWORD",
-                "invoice", "any", null, null, actorId, User.Role.ADMIN, "203.0.113.7");
+                "invoice", "any", null, false, null, actorId, User.Role.ADMIN, "203.0.113.7");
 
         verify(auditService).record(eq(actorId), eq(User.Role.ADMIN), eq("RULE_CREATE"),
                 eq("alert_rule"), any(), isNull(),
-                eq(Map.of("name", "Payments keyword", "category", "CUSTOM")), eq("203.0.113.7"));
+                eq(Map.of("name", "Payments keyword", "category", "CUSTOM", "enabled", false)),
+                eq("203.0.113.7"));
     }
 
     private AlertRuleRow customRule() {

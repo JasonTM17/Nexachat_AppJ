@@ -19,6 +19,7 @@ if [[ $# -ne 0 ]]; then
   exit 2
 fi
 cd "$(dirname "$0")/.."
+umask 077
 
 CID="$(docker compose ps -q db)"
 if [ -z "${CID}" ]; then

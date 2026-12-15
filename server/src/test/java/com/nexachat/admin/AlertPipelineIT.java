@@ -102,6 +102,8 @@ class AlertPipelineIT {
     @Autowired
     private AlertRuleRepository ruleRepository;
     @Autowired
+    private AlertRepository alertRepository;
+    @Autowired
     private AdminUserService adminUserService;
     @Autowired
     private AlertService alertService;
@@ -762,6 +764,75 @@ class AlertPipelineIT {
         } finally {
             executor.shutdownNow();
         }
+    }
+
+    @Test
+    void peerSuppressedDeletedOrOptedOutMessagesAreNeverScannedOrPersisted() {
+        String content = "send me the code 482913 please";
+
+        UUID suppressedId = insertTextMessageWithSeq(sender, 100L, content);
+        jdbcTemplate.update("UPDATE messages SET peer_suppressed = TRUE WHERE id = ?", suppressedId);
+        assertThat(scanService.process(new AlertScanQueue.ScanTask(
+                suppressedId, conversationId, sender.getId(), 100L, content, Instant.now(), false))).isZero();
+
+        UUID deletedId = insertTextMessageWithSeq(sender, 200L, content);
+        jdbcTemplate.update("UPDATE messages SET deleted_at = now() WHERE id = ?", deletedId);
+        assertThat(scanService.process(new AlertScanQueue.ScanTask(
+                deletedId, conversationId, sender.getId(), 200L, content, Instant.now(), false))).isZero();
+
+        UUID racedId = insertTextMessageWithSeq(sender, 300L, content);
+        jdbcTemplate.update("UPDATE messages SET deleted_at = now() WHERE id = ?", racedId);
+        assertThat(alertRepository.isMessageScannable(racedId, conversationId, sender.getId())).isFalse();
+        assertThat(alertRepository.insertAlert(racedId, conversationId, sender.getId(), 300L,
+                "CREDENTIAL_SHARING", "HIGH", List.of(UUID.randomUUID()), "snippet", false, false))
+                .isFalse();
+
+        UUID optedOutId = insertTextMessageWithSeq(sender, 400L, content);
+        optOutService.optOut(conversationId, sender.getId());
+        assertThat(alertRepository.isMessageScannable(optedOutId, conversationId, sender.getId())).isFalse();
+        assertThat(alertRepository.insertAlert(optedOutId, conversationId, sender.getId(), 400L,
+                "CREDENTIAL_SHARING", "HIGH", List.of(UUID.randomUUID()), "snippet", false, false))
+                .isFalse();
+
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM message_alerts WHERE message_id IN (?, ?, ?, ?)",
+                Integer.class, suppressedId, deletedId, racedId, optedOutId)).isZero();
+    }
+
+    @Test
+    void revealOmitsPeerSuppressedNeighbors() {
+        UUID prevId = insertTextMessageWithSeq(sender, 1_000L, "suppressed neighbor");
+        jdbcTemplate.update("UPDATE messages SET peer_suppressed = TRUE WHERE id = ?", prevId);
+        UUID centerId = insertTextMessageWithSeq(sender, 5_000L, "send me the code 482913 please");
+        UUID nextId = insertTextMessageWithSeq(sender, 9_000L, "after center");
+
+        scanService.process(new AlertScanQueue.ScanTask(
+                centerId, conversationId, sender.getId(), 5_000L,
+                "send me the code 482913 please", Instant.now(), false));
+        UUID alertId = jdbcTemplate.queryForObject(
+                "SELECT id FROM message_alerts WHERE message_id = ?", UUID.class, centerId);
+
+        AlertService.RevealResult revealed = alertService.reveal(
+                alertId, "suppressed neighbor probe", admin.getId(), User.Role.ADMIN, "127.0.0.1");
+        assertThat(revealed.messages())
+                .extracting(AlertService.RevealedMessage::id)
+                .containsExactly(centerId, nextId);
+    }
+
+    @Test
+    void customRuleCreatedDisabledDoesNotProduceAlerts() throws Exception {
+        UUID ruleId = UUID.randomUUID();
+        // Admin rules endpoint is covered by AlertRuleControllerValidationTest;
+        // here the repository create path is tested with a real disabled row.
+        ruleRepository.insert(ruleId, "Disabled credential rule", "CUSTOM", "HIGH", "KEYWORD",
+                "send me the code", "any", false, false, "disabled create probe", admin.getId());
+        UUID messageId = insertTextMessageWithSeq(sender, 700L, "send me the code 482913 please");
+        scanService.process(new AlertScanQueue.ScanTask(
+                messageId, conversationId, sender.getId(), 700L,
+                "send me the code 482913 please", Instant.now(), false));
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM message_alerts WHERE message_id = ? AND category = 'CUSTOM'",
+                Integer.class, messageId)).isZero();
     }
 
     @Test

@@ -72,6 +72,7 @@ const AUTH_TEXT = {
     orDivider: 'hoặc',
     continueWithGoogle: 'Tiếp tục với Google',
     googleSigningIn: 'Đang kết nối Google…',
+    googleCancelAction: 'Hủy đăng nhập',
     errGoogleNotConfigured: 'Chưa hỗ trợ đăng nhập bằng Google trên web. Hãy dùng số điện thoại hoặc email.',
     errGoogleUnavailable: 'Hiện chưa đăng nhập được bằng Google. Hãy dùng số điện thoại hoặc email.',
     errGoogleFailed: 'Chưa đăng nhập được bằng Google. Hãy thử lại hoặc dùng số điện thoại hay email.',
@@ -151,6 +152,7 @@ const AUTH_TEXT = {
     orDivider: 'or',
     continueWithGoogle: 'Continue with Google',
     googleSigningIn: 'Connecting to Google…',
+    googleCancelAction: 'Cancel sign-in',
     errGoogleNotConfigured: 'Google sign-in is unavailable on the web. Sign in with your phone number or email.',
     errGoogleUnavailable: 'Google sign-in is currently unavailable. Sign in with your phone number or email.',
     errGoogleFailed: 'Could not sign in with Google. Try again or use your phone number or email.',
@@ -269,10 +271,11 @@ export async function acquireGoogleOidcToken({
   if (typeof win.open !== 'function') {
     throw new Error('GOOGLE_UNAVAILABLE');
   }
-  const stateBytes = new Uint8Array(16);
-  if (globalThis.crypto?.getRandomValues) {
-    globalThis.crypto.getRandomValues(stateBytes);
+  if (typeof globalThis.crypto?.getRandomValues !== 'function') {
+    throw new Error('GOOGLE_UNAVAILABLE');
   }
+  const stateBytes = new Uint8Array(16);
+  globalThis.crypto.getRandomValues(stateBytes);
   const state = Array.from(stateBytes, (b) => b.toString(16).padStart(2, '0')).join('');
   const url = new URL(GOOGLE_OAUTH_URL);
   url.searchParams.set('client_id', clientId);
@@ -946,7 +949,13 @@ export function initSocialAuth({
   };
 
   const handleGoogleAuth = async (statusTarget, activeBtn) => {
-    if (googleAuthInFlight) return;
+    const desktopCancel = typeof win.nexachatDesktop?.cancelGoogleOAuth === 'function'
+      ? () => win.nexachatDesktop.cancelGoogleOAuth()
+      : null;
+    if (googleAuthInFlight) {
+      if (desktopCancel) void desktopCancel();
+      return;
+    }
     const loginStatus = typeof getLoginStatusEl === 'function' ? getLoginStatusEl() : $('login-status');
     const outEl = statusTarget || loginStatus;
     setMsg(outEl, '');
@@ -963,8 +972,9 @@ export function initSocialAuth({
     const labelSpan = typeof activeBtn?.querySelector === 'function'
       ? activeBtn.querySelector('[data-auth-i18n]')
       : null;
-    if (activeBtn) activeBtn.disabled = true;
-    if (labelSpan) labelSpan.textContent = t('googleSigningIn');
+    // Desktop can abort the loopback wait; keep the button clickable as Cancel.
+    if (activeBtn) activeBtn.disabled = !desktopCancel;
+    if (labelSpan) labelSpan.textContent = t(desktopCancel ? 'googleCancelAction' : 'googleSigningIn');
     try {
       const nonceRes = await client.requestGoogleSignInNonce();
       const nonce = nonceRes?.nonce;

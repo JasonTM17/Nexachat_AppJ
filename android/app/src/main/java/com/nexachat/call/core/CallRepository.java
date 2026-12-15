@@ -58,6 +58,7 @@ public final class CallRepository {
         private final String answeredAt;
         private final String endedAt;
         private final long durationSeconds;
+        private final CallMediaType mediaType;
 
         CallRecord(
                 String callId,
@@ -68,7 +69,8 @@ public final class CallRepository {
                 String startedAt,
                 String answeredAt,
                 String endedAt,
-                long durationSeconds) {
+                long durationSeconds,
+                CallMediaType mediaType) {
             this.callId = callId;
             this.callerId = callerId;
             this.calleeId = calleeId;
@@ -78,6 +80,7 @@ public final class CallRepository {
             this.answeredAt = answeredAt;
             this.endedAt = endedAt;
             this.durationSeconds = durationSeconds;
+            this.mediaType = mediaType;
         }
 
         public String getCallId() { return callId; }
@@ -89,6 +92,7 @@ public final class CallRepository {
         public String getAnsweredAt() { return answeredAt; }
         public String getEndedAt() { return endedAt; }
         public long getDurationSeconds() { return durationSeconds; }
+        public CallMediaType getMediaType() { return mediaType; }
     }
 
     public static final class CallHistoryPage {
@@ -209,7 +213,8 @@ public final class CallRepository {
                         string(item.get("startedAt")),
                         string(item.get("answeredAt")),
                         string(item.get("endedAt")),
-                        integer(item.get("durationSeconds"), 0)));
+                        integer(item.get("durationSeconds"), 0),
+                        CallMediaType.parse(string(item.get("mediaType")))));
             }
         }
         return new CallHistoryPage(records, string(json.get("nextCursor")));

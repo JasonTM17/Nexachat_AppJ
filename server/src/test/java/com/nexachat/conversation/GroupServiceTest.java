@@ -911,7 +911,7 @@ class GroupServiceTest {
         when(memberRepository.findMembers(conversationId)).thenReturn(List.of());
         String storageKey = "attachments/00000000-0000-0000-0000-000000000002.png";
         when(attachmentRepository.lockStorageKeyForReference(storageKey)).thenReturn(Optional.of(storageKey));
-        when(attachmentRepository.isAccessibleForGroupAvatar(storageKey, adminId, conversationId)).thenReturn(true);
+        when(attachmentRepository.isAccessibleForGroupAvatar(storageKey, conversationId)).thenReturn(true);
         when(storageService.exists(storageKey)).thenReturn(true);
         String avatarUrl = "https://nexachat.example/api/v1/files/" + storageKey + "?v=1";
 
@@ -927,7 +927,7 @@ class GroupServiceTest {
         groupExistsAndCallerIs(ConversationMember.Role.ADMIN);
         String storageKey = "attachments/00000000-0000-0000-0000-000000000003.png";
         when(attachmentRepository.lockStorageKeyForReference(storageKey)).thenReturn(Optional.of(storageKey));
-        when(attachmentRepository.isAccessibleForGroupAvatar(storageKey, adminId, conversationId)).thenReturn(true);
+        when(attachmentRepository.isAccessibleForGroupAvatar(storageKey, conversationId)).thenReturn(true);
         when(storageService.exists(storageKey)).thenReturn(false);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
@@ -944,7 +944,7 @@ class GroupServiceTest {
         when(memberRepository.findMembers(conversationId)).thenReturn(List.of());
         String storageKey = "attachments/00000000-0000-0000-0000-00000000000a.png";
         when(attachmentRepository.lockStorageKeyForReference(storageKey)).thenReturn(Optional.of(storageKey));
-        when(attachmentRepository.isAccessibleForGroupAvatar(storageKey, adminId, conversationId)).thenReturn(true);
+        when(attachmentRepository.isAccessibleForGroupAvatar(storageKey, conversationId)).thenReturn(true);
         when(storageService.exists(storageKey)).thenReturn(true);
         String encodedUrl = "/api/v1/files/attachments/00000000-0000-0000-0000-00000000000%61.png?v=1";
 
@@ -1167,7 +1167,7 @@ class GroupServiceTest {
         groupExistsAndCallerIs(ConversationMember.Role.ADMIN);
         String storageKey = "attachments/00000000-0000-0000-0000-000000000099.png";
         when(attachmentRepository.lockStorageKeyForReference(storageKey)).thenReturn(Optional.of(storageKey));
-        when(attachmentRepository.isAccessibleForGroupAvatar(storageKey, adminId, conversationId)).thenReturn(false);
+        when(attachmentRepository.isAccessibleForGroupAvatar(storageKey, conversationId)).thenReturn(false);
 
         ApiException ex = catchThrowableOfType(ApiException.class,
                 () -> groupService.updateGroup(adminId, conversationId,

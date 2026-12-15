@@ -1,5 +1,5 @@
 import { afterEach, describe, expect, it, vi } from 'vitest';
-import { ApiException, api, login, tokenStore } from '../../src/api';
+import { ApiException, api, login, revokeSession, tokenStore } from '../../src/api';
 
 const jsonResponse = (status: number, body: unknown) =>
   new Response(JSON.stringify(body), {
@@ -345,6 +345,69 @@ describe('api', () => {
 
     await expect(api('/api/v1/admin/me')).rejects.toBeInstanceOf(ApiException);
     expect(sessionStorage.getItem('admin.idempotencyKey')).toBeNull();
+  });
+
+  it('keeps an Idempotency-Key refresh usable when randomUUID is unavailable but getRandomValues exists', async () => {
+    tokenStore.set('old', 'good-refresh');
+    const originalCrypto = globalThis.crypto;
+    vi.stubGlobal('crypto', {
+      getRandomValues: (array: Uint8Array) => {
+        for (let i = 0; i < array.length; i += 1) array[i] = i;
+        return array;
+      },
+    });
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+      .mockImplementationOnce((_url: string, init: RequestInit) => {
+        const key = (init.headers as Record<string, string>)['Idempotency-Key'];
+        expect(key).toBe('00010203-0405-4607-8809-0a0b0c0d0e0f');
+        return Promise.resolve(jsonResponse(200, { accessToken: 'new-acc', refreshToken: 'new-ref' }));
+      })
+      .mockResolvedValueOnce(jsonResponse(200, { me: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    try {
+      await expect(api('/api/v1/admin/me')).resolves.toEqual({ me: true });
+    } finally {
+      vi.stubGlobal('crypto', originalCrypto);
+    }
+  });
+
+  it('omits the Idempotency-Key header when no cryptographic source exists', async () => {
+    tokenStore.set('old', 'good-refresh');
+    vi.stubGlobal('crypto', undefined);
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+      .mockImplementationOnce((_url: string, init: RequestInit) => {
+        expect(Object.keys(init.headers as Record<string, string>)).not.toContain('Idempotency-Key');
+        return Promise.resolve(jsonResponse(200, { accessToken: 'new-acc', refreshToken: 'new-ref' }));
+      })
+      .mockResolvedValueOnce(jsonResponse(200, { me: true }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await expect(api('/api/v1/admin/me')).resolves.toEqual({ me: true });
+    expect(sessionStorage.getItem('admin.idempotencyKey')).toBeNull();
+  });
+
+  it('revokes the refresh lineage after an expired access token during logout', async () => {
+    const fetchMock = vi
+      .fn()
+      .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
+      .mockResolvedValueOnce(jsonResponse(200, { accessToken: 'new-acc', refreshToken: 'new-ref' }))
+      .mockResolvedValueOnce(new Response(null, { status: 204 }));
+    vi.stubGlobal('fetch', fetchMock);
+
+    await revokeSession('ref-a', 'expired-access');
+
+    expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/auth/refresh');
+    expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({ refreshToken: 'ref-a' });
+    expect(fetchMock.mock.calls[2][0]).toBe('/api/v1/auth/logout');
+    const headers = fetchMock.mock.calls[2][1].headers as Record<string, string>;
+    expect(headers.Authorization).toBe('Bearer new-acc');
+    expect(JSON.parse(fetchMock.mock.calls[2][1].body as string)).toEqual({ refreshToken: 'new-ref' });
   });
 
   it('rejects a hung request as a retryable TIMEOUT ApiException', async () => {
