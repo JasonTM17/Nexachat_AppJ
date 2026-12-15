@@ -24,9 +24,12 @@ the signaling contract is unchanged apart from the media marker.
 `callerAvatarUrl` (read through the user repository) and the conversation's
 authoritative `e2eeEnabled` flag. The server still rings E2EE conversations:
 Android may call there with unencrypted media by design, so the call gate is a
-web-client policy rather than a server refusal. The web client rejects an E2EE
-invite without ringing or accepting it and shows the existing Android-only
-notice. Older Android parsers ignore these additive fields.
+web-client policy rather than a server refusal. A web session ignores an E2EE
+invite: it creates no incoming-call UI, does not accept, and sends no
+REJECT/END/CANCEL, so an Android session on the same account can still answer
+and the caller's ring continues until answer or timeout. The web client may
+show the existing informational Android-only notice. Older Android parsers
+ignore these additive fields.
 
 The web client fetches the authenticated ICE configuration for every peer
 connection and fails the call closed when the request fails or returns no
@@ -255,12 +258,11 @@ negotiated by the Android client; signaling does not carry audio bytes.
   expire as missed.
 - Presence privacy settings do not affect calling. A user who hides presence
   can still place and receive calls.
-- Web calls are not offered in E2EE conversations; the web client rejects an
-  E2EE `CALL_INVITE` and shows the Android-only notice. The server does not
-  block those calls because Android E2EE calls use unencrypted media by design.
-  If the same account has a web session and an Android session online, the web
-  session's rejection ends the ringing call; per-device call routing would be
-  required to let the Android device answer while web is present.
+- Web calls are not offered in E2EE conversations; a web session ignores an
+  E2EE `CALL_INVITE` without ringing, accepting, or sending a terminal signal,
+  and may show the Android-only notice. This leaves the ringing call available
+  to an Android session on the same account. The server does not block those
+  calls because Android E2EE calls use unencrypted media by design.
 - The audio path has not been verified between two real devices: the live E2E
   and on-device verification exercised signaling, SDP/ICE relay, mute/speaker
   routing and teardown, but not an audio stream between two WebRTC endpoints.

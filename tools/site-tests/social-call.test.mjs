@@ -414,7 +414,7 @@ test('clear() and beforeunload hangup stop active streams without leaking media 
   assert.equal(env.controller.hasActiveCall(), false);
 });
 
-test('E2EE CALL_INVITE is rejected without ringing even when the conversation is not cached', () => {
+test('E2EE CALL_INVITE is ignored without ringing or signaling even when the conversation is not cached', () => {
   const env = makeEnv({ cacheConversation: false });
   env.controller.handleCallEvent({
     eventType: 'CALL_INVITE',
@@ -428,14 +428,11 @@ test('E2EE CALL_INVITE is rejected without ringing even when the conversation is
 
   assert.equal(env.controller.hasActiveCall(), false);
   assert.equal(env.doc.getElementById('chat-call-overlay').hidden, true);
-  assert.deepEqual(env.sentSignals, [{
-    cid: 'conv-uncached-e2ee',
-    sig: { type: 'REJECT', callId: 'call-e2ee-1', sdp: null, candidate: null },
-  }]);
+  assert.deepEqual(env.sentSignals, []);
   assert.match(env.doc.getElementById('chat-call-toast').textContent, /Android/);
 });
 
-test('E2EE CALL_INVITE is rejected when only the cached conversation is marked encrypted', () => {
+test('E2EE CALL_INVITE is ignored when only the cached conversation is marked encrypted', () => {
   const env = makeEnv({ e2eeEnabled: true });
   env.controller.handleCallEvent({
     eventType: 'CALL_INVITE',
@@ -446,10 +443,28 @@ test('E2EE CALL_INVITE is rejected when only the cached conversation is marked e
   });
 
   assert.equal(env.controller.hasActiveCall(), false);
-  assert.equal(env.sentSignals.length, 1);
-  assert.equal(env.sentSignals[0].sig.type, 'REJECT');
-  assert.equal(env.sentSignals[0].sig.callId, 'call-e2ee-2');
+  assert.equal(env.sentSignals.length, 0);
   assert.match(env.doc.getElementById('chat-call-toast').textContent, /Android/);
+});
+
+test('E2EE CALL_INVITE leaves an existing outgoing ringing call untouched', async () => {
+  const env = makeEnv();
+  assert.equal(await env.controller.startCall('conv-dm-1', 'AUDIO'), true);
+  assert.equal(env.controller.getCallSnapshot().state, 'OUTGOING_RINGING');
+
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-e2ee-4',
+    conversationId: 'conv-uncached-e2ee',
+    fromUserId: 'u-peer',
+    e2eeEnabled: true,
+    payload: { type: 'INVITE', callId: 'call-e2ee-4', mediaType: 'AUDIO' },
+  });
+
+  assert.equal(env.controller.getCallSnapshot().state, 'OUTGOING_RINGING');
+  assert.equal(env.sentSignals.length, 1);
+  assert.equal(env.sentSignals[0].sig.type, 'INVITE');
+  assert.notEqual(env.sentSignals[0].sig.callId, 'call-e2ee-4');
 });
 
 test('acceptIncoming refuses a call whose conversation became E2EE while ringing', async () => {
@@ -469,12 +484,7 @@ test('acceptIncoming refuses a call whose conversation became E2EE while ringing
 
   assert.equal(env.controller.hasActiveCall(), false);
   assert.equal(env.streams.length, 0);
-  assert.deepEqual(env.sentSignals.at(-1).sig, {
-    type: 'REJECT',
-    callId: 'call-e2ee-3',
-    sdp: null,
-    candidate: null,
-  });
+  assert.equal(env.sentSignals.length, 0);
   assert.match(env.doc.getElementById('chat-call-toast').textContent, /Android/);
 });
 

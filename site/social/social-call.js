@@ -824,12 +824,7 @@ export function initSocialCall({
       return false;
     }
     if (targetCall.e2eeEnabled === true || isEncryptedConversation(getConversation(targetCall.conversationId))) {
-      sendSignal(targetCall.conversationId, {
-        type: 'REJECT',
-        callId: targetCall.callId,
-        sdp: null,
-        candidate: null,
-      });
+      // Do not signal a decline: the same account may still answer on Android.
       cleanupCall({ toast: tr('e2eeUnsupported'), refreshConvId: targetCall.conversationId });
       return false;
     }
@@ -1083,6 +1078,14 @@ export function initSocialCall({
       if (!me || !callId || !event.conversationId) return;
       if (event.fromUserId && event.fromUserId === me.id) return;
       if (call && call.callId === callId) return;
+      const conv = getConversation(event.conversationId);
+      const serverE2ee = inviteE2eeFlag(event, payload);
+      if (serverE2ee === true || isEncryptedConversation(conv)) {
+        // Stay silent: the same account may still answer this E2EE call on Android.
+        // Sending REJECT/END/CANCEL here would end the ringing call for that device.
+        showToast(tr('e2eeUnsupported'));
+        return;
+      }
       if (call) {
         if (call.state === 'OUTGOING_RINGING') {
           sendSignal(call.conversationId, {
@@ -1095,18 +1098,6 @@ export function initSocialCall({
         } else {
           return;
         }
-      }
-      const conv = getConversation(event.conversationId);
-      const serverE2ee = inviteE2eeFlag(event, payload);
-      if (serverE2ee === true || isEncryptedConversation(conv)) {
-        sendSignal(event.conversationId, {
-          type: 'REJECT',
-          callId,
-          sdp: null,
-          candidate: null,
-        });
-        showToast(tr('e2eeUnsupported'));
-        return;
       }
       const peer = invitePeerIdentity(event, payload, conv);
       const mediaType = String(payload.mediaType || 'AUDIO').toUpperCase() === 'VIDEO' ? 'VIDEO' : 'AUDIO';
