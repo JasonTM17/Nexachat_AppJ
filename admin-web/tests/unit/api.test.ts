@@ -391,7 +391,7 @@ describe('api', () => {
     expect(sessionStorage.getItem('admin.idempotencyKey')).toBeNull();
   });
 
-  it('revokes the refresh lineage after an expired access token during logout', async () => {
+  it('keeps logout and its refresh fallback alive across tab close and revokes the rotated lineage', async () => {
     const fetchMock = vi
       .fn()
       .mockResolvedValueOnce(jsonResponse(401, { error: { code: 'TOKEN_EXPIRED' } }))
@@ -402,9 +402,13 @@ describe('api', () => {
     await revokeSession('ref-a', 'expired-access');
 
     expect(fetchMock).toHaveBeenCalledTimes(3);
+    expect(fetchMock.mock.calls[0][0]).toBe('/api/v1/auth/logout');
+    expect((fetchMock.mock.calls[0][1] as RequestInit).keepalive).toBe(true);
     expect(fetchMock.mock.calls[1][0]).toBe('/api/v1/auth/refresh');
+    expect((fetchMock.mock.calls[1][1] as RequestInit).keepalive).toBe(true);
     expect(JSON.parse(fetchMock.mock.calls[1][1].body as string)).toEqual({ refreshToken: 'ref-a' });
     expect(fetchMock.mock.calls[2][0]).toBe('/api/v1/auth/logout');
+    expect((fetchMock.mock.calls[2][1] as RequestInit).keepalive).toBe(true);
     const headers = fetchMock.mock.calls[2][1].headers as Record<string, string>;
     expect(headers.Authorization).toBe('Bearer new-acc');
     expect(JSON.parse(fetchMock.mock.calls[2][1].body as string)).toEqual({ refreshToken: 'new-ref' });
