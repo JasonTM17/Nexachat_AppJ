@@ -147,7 +147,28 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
         List<Object> parameters = scopedMessageParameters(sql, conversationId, admittedFrom, null);
         sql.append(" AND normalize(lower(btrim(u.display_name)), NFC) = normalize(lower(btrim(?)), NFC) LIMIT 2");
         parameters.add(displayName);
-        return jdbcTemplate.query(sql.toString(), (row, number) -> row.getObject(1, UUID.class), parameters.toArray());
+        List<UUID> exact = jdbcTemplate.query(
+                sql.toString(), (row, number) -> row.getObject(1, UUID.class), parameters.toArray());
+        if (!exact.isEmpty() || displayName == null || displayName.trim().length() < 2) {
+            return exact;
+        }
+        StringBuilder candidatesSql = new StringBuilder("SELECT DISTINCT m.sender_id, u.display_name " + MESSAGE_WHERE);
+        List<Object> candidateParams = scopedMessageParameters(candidatesSql, conversationId, admittedFrom, null);
+        candidatesSql.append(" LIMIT 50");
+        List<Map.Entry<UUID, String>> speakers = jdbcTemplate.query(
+                candidatesSql.toString(),
+                (row, number) -> Map.entry(row.getObject(1, UUID.class), row.getString(2)),
+                candidateParams.toArray());
+        List<UUID> matched = new ArrayList<>(2);
+        for (Map.Entry<UUID, String> entry : speakers) {
+            if (AskSpeakerLookup.matchesSpeakerName(entry.getValue(), displayName)) {
+                matched.add(entry.getKey());
+                if (matched.size() >= 2) {
+                    break;
+                }
+            }
+        }
+        return List.copyOf(matched);
     }
 
     private static List<Object> scopedMessageParameters(

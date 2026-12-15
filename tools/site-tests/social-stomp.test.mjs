@@ -392,3 +392,52 @@ test('heartbeat watchdog retires half-open socket without onclose and triggers r
     Date.now = origNow;
   }
 });
+
+test('createStompClient subscribes /user/queue/calls and /user/queue/errors and sends call signals', () => {
+  const sent = [];
+  const callEvents = [];
+  const errorEvents = [];
+  class CallSocket {
+    constructor() { this.readyState = 1; }
+    send(frame) { sent.push(frame); }
+    close() { this.readyState = 3; }
+  }
+  let sock = null;
+  const stomp = createStompClient({
+    url: 'wss://api.nexachat.io.vn/ws',
+    getAccessToken: () => 'tok-call',
+    WebSocketImpl: class extends CallSocket {
+      constructor() { super(); sock = this; }
+    },
+    onCallEvent: (ev) => callEvents.push(ev),
+    onErrorEvent: (err) => errorEvents.push(err),
+  });
+  stomp.connect();
+  sock.onopen();
+  sock.onmessage({ data: encodeStompFrame('CONNECTED', { version: '1.2' }, '') });
+
+  const subs = sent
+    .map((raw) => parseStompFrames(raw).frames[0])
+    .filter((f) => f && f.command === 'SUBSCRIBE');
+  const callsSub = subs.find((f) => f.headers.destination === '/user/queue/calls');
+  const errSub = subs.find((f) => f.headers.destination === '/user/queue/errors');
+  assert.ok(callsSub, 'must subscribe /user/queue/calls');
+  assert.ok(errSub, 'must subscribe /user/queue/errors');
+
+  sock.onmessage({
+    data: encodeStompFrame('MESSAGE', { subscription: callsSub.headers.id }, JSON.stringify({ eventType: 'CALL_INVITE', callId: 'c1' })),
+  });
+  sock.onmessage({
+    data: encodeStompFrame('MESSAGE', { subscription: errSub.headers.id }, JSON.stringify({ code: 'CALL_BUSY', callId: 'c1' })),
+  });
+  assert.deepEqual(callEvents, [{ eventType: 'CALL_INVITE', callId: 'c1' }]);
+  assert.deepEqual(errorEvents, [{ code: 'CALL_BUSY', callId: 'c1' }]);
+
+  const ok = stomp.sendCallSignal('conv-1', { type: 'INVITE', callId: 'c1', mediaType: 'VIDEO' });
+  assert.equal(ok, true);
+  const sigFrame = parseStompFrames(sent.at(-1)).frames[0];
+  assert.equal(sigFrame.command, 'SEND');
+  assert.equal(sigFrame.headers.destination, '/app/calls/conv-1/signal');
+  assert.deepEqual(JSON.parse(sigFrame.body), { type: 'INVITE', callId: 'c1', mediaType: 'VIDEO' });
+  stomp.disconnect();
+});

@@ -395,6 +395,66 @@ class AskProviderFirstTest {
                 messages, "Còn bao nhiêu vé?")).isFalse();
     }
 
+    @Test
+    void speakerRecentSpeechResolvesUniqueShortVietnameseNameAndAnswersGrounded() {
+        UUID quyenId = UUID.randomUUID();
+        RagMessage q1 = RagTestSupport.message(conversationId, UUID.randomUUID(), 5,
+                quyenId, "Quyên Ngọc", "Em đi làm mua cho anh");
+        RagMessage q2 = RagTestSupport.message(conversationId, UUID.randomUUID(), 6,
+                quyenId, "Quyên Ngọc", "Con trai đeo vàng đẹp");
+        RagMessage other = RagTestSupport.message(conversationId, UUID.randomUUID(), 7,
+                userId, "Jason TM", "Để anh đi làm có tiền anh mua cho");
+        index.add(q1);
+        index.add(q2);
+        index.add(other);
+
+        when(llmAnswerService.answerDetailed(any(), any(), any(), any(), any(), any(), any(), any()))
+                .thenReturn(RagLlmOutcome.answer(new RagLlmAnswer(
+                        "Quyên Ngọc vừa nhắn rằng em đi làm mua cho anh và khen con trai đeo vàng đẹp.",
+                        List.of(q1.id(), q2.id())), false));
+
+        AskResponse llmResp = service.ask(conversationId, userId,
+                new AskRequest("Quyên mới nói gì á bạn", SummaryLanguage.VI));
+
+        assertThat(llmResp.mode()).isEqualTo(AskMode.LLM);
+        assertThat(llmResp.answer()).contains("Quyên Ngọc");
+        assertThat(llmResp.citations()).extracting(RagCitation::messageId)
+                .containsExactlyInAnyOrder(q1.id(), q2.id());
+
+        // Without provider consent, degrades to grounded extractive summary of Quyên's latest messages
+        setConsent(false);
+        AskResponse fallbackResp = service.ask(conversationId, userId,
+                new AskRequest("Quyên mới nói gì á bạn", SummaryLanguage.VI));
+        assertThat(fallbackResp.mode()).isEqualTo(AskMode.EXTRACTIVE);
+        assertThat(fallbackResp.answer()).contains("Em đi làm mua cho anh");
+        assertThat(fallbackResp.citations()).extracting(RagCitation::messageId)
+                .doesNotContain(other.id());
+
+        // Ambiguous short name ("An") matching two speakers stays safely blocked
+        UUID an1 = UUID.randomUUID();
+        UUID an2 = UUID.randomUUID();
+        index.add(RagTestSupport.message(conversationId, UUID.randomUUID(), 8, an1, "An Nguyễn", "Chiều gặp nha"));
+        index.add(RagTestSupport.message(conversationId, UUID.randomUUID(), 9, an2, "Minh An", "Ok chốt nha"));
+        setConsent(true);
+        AskResponse ambiguous = service.ask(conversationId, userId,
+                new AskRequest("An mới nói gì vậy?", SummaryLanguage.VI));
+        assertThat(ambiguous.mode()).isEqualTo(AskMode.NOT_FOUND);
+    }
+
+    @Test
+    void providerPrefilterIncludesSenderNamesAndBroadRecencyQuestions() {
+        UUID quyenId = UUID.randomUUID();
+        RagMessage q1 = RagTestSupport.message(conversationId, UUID.randomUUID(), 5,
+                quyenId, "Quyên Ngọc", "Em đi làm mua cho anh");
+        RetrievalResult retrievalRes = new RetrievalResult(
+                List.of(new ScoredMessage(q1, 0.9)), q1, List.of(), 0.9, 0,
+                Map.of(q1.id(), q1));
+        assertThat(RagRetrievalService.providerPrefilterAdmits(
+                "Quyên mới nói gì á bạn", SummaryLanguage.VI, List.of(q1), retrievalRes)).isTrue();
+        assertThat(RagRetrievalService.providerPrefilterAdmits(
+                "Mới nói gì vậy?", SummaryLanguage.VI, List.of(q1), retrievalRes)).isTrue();
+    }
+
     private RagMessage addMessage(UUID senderId, long seq, String content) {
         RagMessage message = RagTestSupport.message(conversationId, UUID.randomUUID(), seq,
                 senderId, "User", content);
