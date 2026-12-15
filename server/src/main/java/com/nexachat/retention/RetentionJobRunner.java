@@ -247,8 +247,9 @@ public class RetentionJobRunner {
         if (storageDeleteQueue != null) {
             int[] attachments = storageDeleteQueue.drain("attachments/", batchSize);
             int[] feed = storageDeleteQueue.drain("feed/", batchSize);
-            files = attachments[0] + feed[0];
-            errors = attachments[1] + feed[1];
+            int[] wallpapers = storageDeleteQueue.drain("wallpapers/", batchSize);
+            files = attachments[0] + feed[0] + wallpapers[0];
+            errors = attachments[1] + feed[1] + wallpapers[1];
         }
         return new JobRunResult(rows, files, errors);
     }

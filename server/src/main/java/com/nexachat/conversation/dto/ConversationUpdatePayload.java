@@ -11,7 +11,7 @@ import java.util.UUID;
  * conversations the user no longer belongs to).
  *
  * @param change why the frame was emitted:
- *               {@code CREATED | MEMBERS_ADDED | MEMBER_REMOVED | MEMBER_LEFT | UPDATED}
+ *               {@code CREATED | MEMBERS_ADDED | MEMBER_REMOVED | MEMBER_LEFT | UPDATED | WALLPAPER_UPDATED}
  */
 public record ConversationUpdatePayload(
         UUID conversationId,
@@ -20,17 +20,25 @@ public record ConversationUpdatePayload(
         String change,
         List<MemberResponse> members,
         boolean e2eeEnabled,
-        int disappearingSeconds
+        int disappearingSeconds,
+        String wallpaperKey,
+        int wallpaperDim
 ) {
 
     public ConversationUpdatePayload(UUID conversationId, String title, String avatarUrl,
                                      String change, List<MemberResponse> members) {
-        this(conversationId, title, avatarUrl, change, members, false, 0);
+        this(conversationId, title, avatarUrl, change, members, false, 0, null, 0);
     }
 
     public ConversationUpdatePayload(UUID conversationId, String title, String avatarUrl,
                                      String change, List<MemberResponse> members,
                                      boolean e2eeEnabled) {
-        this(conversationId, title, avatarUrl, change, members, e2eeEnabled, 0);
+        this(conversationId, title, avatarUrl, change, members, e2eeEnabled, 0, null, 0);
+    }
+
+    public ConversationUpdatePayload(UUID conversationId, String title, String avatarUrl,
+                                     String change, List<MemberResponse> members,
+                                     boolean e2eeEnabled, int disappearingSeconds) {
+        this(conversationId, title, avatarUrl, change, members, e2eeEnabled, disappearingSeconds, null, 0);
     }
 }

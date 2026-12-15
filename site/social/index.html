@@ -46,6 +46,7 @@
   <link rel="modulepreload" href="/social/social-short-videos.js">
   <link rel="modulepreload" href="/social/social-stomp.js">
   <link rel="modulepreload" href="/social/social-update.js">
+  <link rel="modulepreload" href="/social/social-wallpaper.js">
   <script type="module" src="/social/social-app.js"></script>
 </head>
 <body>
@@ -548,6 +549,10 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4Z"/></svg>
                   <span class="sr-only" data-i18n="chatCallVideoBtn">Gọi video</span>
                 </button>
+                <button id="chat-wallpaper-btn" class="button chat-header-call-btn" type="button" aria-haspopup="dialog" aria-controls="chat-wallpaper-dialog" aria-label="Hình nền chat" title="Hình nền chat" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2ZM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5Z"/></svg>
+                  <span class="sr-only" data-i18n="chatWallpaperBtn">Hình nền chat</span>
+                </button>
                 <button id="chat-ask-open" class="button chat-ask-open" type="button" aria-haspopup="dialog" aria-controls="chat-ask" hidden>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4ZM19 2v6m-3-3h6"/></svg>
                   <span id="chat-ask-label">Hỏi AI</span>
@@ -581,12 +586,44 @@
               </div>
             </dialog>
 
+            <dialog class="chat-wallpaper-dialog" id="chat-wallpaper-dialog" aria-labelledby="chat-wallpaper-title" aria-describedby="chat-wallpaper-subtitle">
+              <header class="chat-wallpaper-head">
+                <div>
+                  <h3 id="chat-wallpaper-title">Hình nền cuộc trò chuyện</h3>
+                  <p id="chat-wallpaper-subtitle" class="subtle">Đồng bộ với mọi thành viên trong cuộc trò chuyện.</p>
+                </div>
+                <button id="chat-wallpaper-close" class="button button-secondary" type="button" aria-label="Đóng">
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+                </button>
+              </header>
+              <div class="chat-wallpaper-body">
+                <div class="chat-wallpaper-swatches" id="chat-wallpaper-swatches"></div>
+                <label class="chat-wallpaper-dim-row" for="chat-wallpaper-dim">
+                  <span id="chat-wallpaper-dim-label">Độ tối nền</span>
+                  <span id="chat-wallpaper-dim-value">0%</span>
+                </label>
+                <input id="chat-wallpaper-dim" class="chat-wallpaper-dim-slider" type="range" min="0" max="80" step="10" value="0">
+                <input id="chat-wallpaper-file" type="file" accept="image/png,image/jpeg,image/webp" hidden>
+                <div class="chat-wallpaper-actions">
+                  <button id="chat-wallpaper-upload-btn" class="button button-secondary" type="button">Tải ảnh lên</button>
+                  <button id="chat-wallpaper-reset-btn" class="button button-secondary" type="button">Mặc định</button>
+                </div>
+                <p id="chat-wallpaper-status" class="subtle" role="status" aria-live="polite" hidden></p>
+              </div>
+            </dialog>
+
             <div class="chat-e2ee-notice" id="chat-e2ee-notice" hidden></div>
 
-            <div class="chat-messages-scroll" id="chat-messages-scroll">
-              <button class="button button-secondary chat-load-older" id="chat-load-older" type="button" data-i18n="chatLoadOlder" hidden>Tải tin nhắn cũ hơn</button>
-              <div class="chat-messages-list" id="chat-messages-list"></div>
-              <p class="sr-only" id="chat-new-message-status" role="status" aria-live="polite"></p>
+            <div class="chat-messages-stage" id="chat-messages-stage">
+              <div class="chat-wallpaper-layer" id="chat-wallpaper-layer" aria-hidden="true">
+                <img class="chat-wallpaper-img" id="chat-wallpaper-img" alt="" hidden>
+                <div class="chat-wallpaper-scrim" id="chat-wallpaper-scrim" data-dim="0"></div>
+              </div>
+              <div class="chat-messages-scroll" id="chat-messages-scroll">
+                <button class="button button-secondary chat-load-older" id="chat-load-older" type="button" data-i18n="chatLoadOlder" hidden>Tải tin nhắn cũ hơn</button>
+                <div class="chat-messages-list" id="chat-messages-list"></div>
+                <p class="sr-only" id="chat-new-message-status" role="status" aria-live="polite"></p>
+              </div>
             </div>
 
             <div class="chat-context-bar" id="chat-context-bar" hidden>

@@ -185,7 +185,9 @@ public sealed interface ChatEvent
             @NonNull List<String> memberIds,
             @Nullable Boolean e2eeEnabled,
             @Nullable String title,
-            @Nullable Integer disappearingSeconds) implements ChatEvent {
+            @Nullable Integer disappearingSeconds,
+            @Nullable String wallpaperKey,
+            @Nullable Integer wallpaperDim) implements ChatEvent {
 
         public ConversationUpdated(@Nullable String conversationId) {
             this(conversationId, null, List.of());
@@ -215,6 +217,14 @@ public sealed interface ChatEvent
             this(conversationId, change, memberIds, e2eeEnabled, title, null);
         }
 
+        public ConversationUpdated(
+                @Nullable String conversationId, @Nullable String change,
+                @NonNull List<String> memberIds, @Nullable Boolean e2eeEnabled,
+                @Nullable String title, @Nullable Integer disappearingSeconds) {
+            this(conversationId, change, memberIds, e2eeEnabled, title, disappearingSeconds,
+                    null, null);
+        }
+
         /** Group title carried by the update payload; null when absent. */
         @Nullable
         public String getTitle() {
@@ -231,6 +241,18 @@ public sealed interface ChatEvent
         @Nullable
         public Integer getDisappearingSeconds() {
             return disappearingSeconds;
+        }
+
+        /** Shared wallpaper key ({@code aurora} or {@code photo:<token>}); null when default/omitted. */
+        @Nullable
+        public String getWallpaperKey() {
+            return wallpaperKey;
+        }
+
+        /** Shared wallpaper scrim dim (0..100); null when omitted. */
+        @Nullable
+        public Integer getWallpaperDim() {
+            return wallpaperDim;
         }
 
         @Nullable

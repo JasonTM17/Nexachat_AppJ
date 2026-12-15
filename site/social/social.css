@@ -3636,7 +3636,7 @@ h3 { margin: 0; font-size: 1rem; }
   min-height: 0;
 }
 
-.chat-thread-active > :not(.chat-messages-scroll) { flex-shrink: 0; }
+.chat-thread-active > :not(.chat-messages-stage) { flex-shrink: 0; }
 
 .chat-thread-header {
   display: flex;
@@ -3695,10 +3695,87 @@ h3 { margin: 0; font-size: 1rem; }
   font-size: 0.875rem;
 }
 
-.chat-messages-scroll {
-  /* Keep composited scrolling inside sRGB on Android GPUs that wrap out-of-gamut channels. */
+.chat-messages-stage {
+  position: relative;
+  flex: 1 1 auto;
+  min-height: 0;
+  display: flex;
+  flex-direction: column;
+  overflow: hidden;
   background: var(--surface);
   background: rgb(from var(--surface) clamp(0, r, 255) clamp(0, g, 255) clamp(0, b, 255));
+}
+
+.chat-wallpaper-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  pointer-events: none;
+  overflow: hidden;
+}
+
+.chat-wallpaper-layer[data-preset="aurora"] {
+  background: linear-gradient(45deg, #0f766e, #0ea5e9, #38bdf8);
+}
+
+.chat-wallpaper-layer[data-preset="sunset"] {
+  background: linear-gradient(45deg, #f97316, #fb7185, #fde68a);
+}
+
+.chat-wallpaper-layer[data-preset="lavender"] {
+  background: linear-gradient(315deg, #7c3aed, #a78bfa, #e9d5ff);
+}
+
+.chat-wallpaper-layer[data-preset="mint"] {
+  background: linear-gradient(135deg, #065f46, #10b981, #a7f3d0);
+}
+
+.chat-wallpaper-layer[data-preset="peach"] {
+  background: linear-gradient(225deg, #fdba74, #fbcfe8, #ffe4e6);
+}
+
+.chat-wallpaper-layer[data-preset="ocean"] {
+  background: linear-gradient(20deg, #0c4a6e, #0369a1, #7dd3fc);
+}
+
+.chat-wallpaper-layer[data-preset="midnight"] {
+  background: linear-gradient(315deg, #0f172a, #1e293b, #334155);
+}
+
+.chat-wallpaper-layer[data-preset="dune"] {
+  background: linear-gradient(200deg, #d6a77a, #e8c39e, #f5e6d3);
+}
+
+.chat-wallpaper-img {
+  position: absolute;
+  inset: 0;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.chat-wallpaper-scrim {
+  position: absolute;
+  inset: 0;
+  background: #000;
+  opacity: 0;
+}
+
+.chat-wallpaper-scrim[data-dim="0"] { opacity: 0; }
+.chat-wallpaper-scrim[data-dim="10"] { opacity: 0.10; }
+.chat-wallpaper-scrim[data-dim="20"] { opacity: 0.20; }
+.chat-wallpaper-scrim[data-dim="30"] { opacity: 0.30; }
+.chat-wallpaper-scrim[data-dim="40"] { opacity: 0.40; }
+.chat-wallpaper-scrim[data-dim="50"] { opacity: 0.50; }
+.chat-wallpaper-scrim[data-dim="60"] { opacity: 0.60; }
+.chat-wallpaper-scrim[data-dim="70"] { opacity: 0.70; }
+.chat-wallpaper-scrim[data-dim="80"] { opacity: 0.80; }
+
+.chat-messages-scroll {
+  /* Keep composited scrolling inside sRGB on Android GPUs that wrap out-of-gamut channels. */
+  position: relative;
+  z-index: 1;
+  background: transparent;
   flex: 1 1 auto;
   min-height: 0;
   overflow-y: auto;
@@ -4863,6 +4940,116 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   display: flex;
   align-items: center;
   gap: 8px;
+}
+
+.chat-wallpaper-dialog {
+  width: min(92vw, 440px);
+  max-height: 88dvh;
+  margin: auto;
+  padding: 0;
+  border: 1px solid var(--hairline);
+  border-radius: 18px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: 0 24px 56px rgb(0 0 0 / 0.35);
+}
+
+.chat-wallpaper-dialog::backdrop {
+  background: rgb(0 0 0 / 0.56);
+}
+
+.chat-wallpaper-head {
+  display: flex;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 16px 18px 12px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.chat-wallpaper-head h3 {
+  margin: 0;
+  font-size: 1rem;
+}
+
+.chat-wallpaper-head p {
+  margin: 4px 0 0;
+  font-size: 0.84rem;
+}
+
+.chat-wallpaper-head .button {
+  min-width: 40px;
+  min-height: 40px;
+  padding: 0;
+  display: grid;
+  place-items: center;
+}
+
+.chat-wallpaper-head svg {
+  width: 18px;
+  height: 18px;
+  stroke: currentColor;
+  stroke-width: 2;
+  fill: none;
+}
+
+.chat-wallpaper-body {
+  display: grid;
+  gap: 14px;
+  padding: 16px 18px 18px;
+}
+
+.chat-wallpaper-swatches {
+  display: grid;
+  grid-template-columns: repeat(auto-fill, minmax(46px, 1fr));
+  gap: 10px;
+}
+
+.chat-wallpaper-swatch {
+  width: 48px;
+  height: 48px;
+  border-radius: 12px;
+  border: 2px solid var(--hairline);
+  cursor: pointer;
+  padding: 0;
+  background: var(--surface-nested);
+}
+
+.chat-wallpaper-swatch[data-preset="aurora"] { background: linear-gradient(45deg, #0f766e, #0ea5e9, #38bdf8); }
+.chat-wallpaper-swatch[data-preset="sunset"] { background: linear-gradient(45deg, #f97316, #fb7185, #fde68a); }
+.chat-wallpaper-swatch[data-preset="lavender"] { background: linear-gradient(315deg, #7c3aed, #a78bfa, #e9d5ff); }
+.chat-wallpaper-swatch[data-preset="mint"] { background: linear-gradient(135deg, #065f46, #10b981, #a7f3d0); }
+.chat-wallpaper-swatch[data-preset="peach"] { background: linear-gradient(225deg, #fdba74, #fbcfe8, #ffe4e6); }
+.chat-wallpaper-swatch[data-preset="ocean"] { background: linear-gradient(20deg, #0c4a6e, #0369a1, #7dd3fc); }
+.chat-wallpaper-swatch[data-preset="midnight"] { background: linear-gradient(315deg, #0f172a, #1e293b, #334155); }
+.chat-wallpaper-swatch[data-preset="dune"] { background: linear-gradient(200deg, #d6a77a, #e8c39e, #f5e6d3); }
+
+.chat-wallpaper-swatch.is-selected {
+  border-color: var(--primary);
+  box-shadow: 0 0 0 2px var(--primary-tonal);
+}
+
+.chat-wallpaper-dim-row {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  font-size: 0.9rem;
+}
+
+.chat-wallpaper-dim-slider {
+  width: 100%;
+  accent-color: var(--primary);
+}
+
+.chat-wallpaper-actions {
+  display: flex;
+  gap: 10px;
+  flex-wrap: wrap;
+}
+
+.chat-wallpaper-actions .button {
+  flex: 1 1 0;
+  min-height: 44px;
 }
 
 .chat-call-overlay {

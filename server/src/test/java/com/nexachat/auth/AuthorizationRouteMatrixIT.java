@@ -783,6 +783,13 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                 Thread.sleep(LIVE_UPDATE_PROBE_WAIT_MS);
             }
         }
+        if (route.method().equals("GET") && route.path().endsWith("/wallpaper/photo")) {
+            mockMvc.perform(MockMvcRequestBuilders.multipart(
+                            "/api/v1/conversations/" + fixtures.groupId() + "/wallpaper/photo")
+                            .file(new MockMultipartFile("file", "role-probe.png", "image/png", PROBE_PNG))
+                            .header(HttpHeaders.AUTHORIZATION, "Bearer " + fixtures.member().accessToken()))
+                    .andExpect(status().isOk());
+        }
         if (route.policy().equals("AUTHENTICATED_INVITE") && route.method().equals("POST")) {
             String token = createInviteLink(fixtures.owner(), fixtures.groupId(), true);
             addMember(fixtures.owner(), fixtures.groupId(), fixtures.banned().userId());
@@ -909,6 +916,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         // The disappearing-timer PUT returns the conversation update payload.
         if (route.path().endsWith("/disappearing")) return 200;
         if (route.policy().equals("CONVERSATION_MEMBER")) {
+            if (route.path().endsWith("/wallpaper/photo") && route.method().equals("POST")) return 200;
             if ((route.path().endsWith("/vote") && route.method().equals("DELETE"))
                     || (route.path().endsWith("/vote") && route.method().equals("PUT"))) return 200;
             if (route.path().endsWith("/messages") && route.method().equals("POST")) return 201;
@@ -952,6 +960,11 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
             request.contentType(MediaType.APPLICATION_JSON).content(objectMapper.writeValueAsString(body));
         }
         if (route.policy().equals("GROUP_ADMIN") && route.path().endsWith("/avatar")) {
+            return MockMvcRequestBuilders.multipart(path)
+                    .file(new MockMultipartFile("file", "role-probe.png", "image/png", PROBE_PNG))
+                    .header(HttpHeaders.AUTHORIZATION, "Bearer " + actor.accessToken());
+        }
+        if (route.method().equals("POST") && route.path().endsWith("/wallpaper/photo")) {
             return MockMvcRequestBuilders.multipart(path)
                     .file(new MockMultipartFile("file", "role-probe.png", "image/png", PROBE_PNG))
                     .header(HttpHeaders.AUTHORIZATION, "Bearer " + actor.accessToken());
@@ -1301,7 +1314,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         }
         if (route.method().equals("POST")
                 && (path.equals("/api/v1/attachments") || path.endsWith("/avatar")
-                        || path.endsWith("/notes/me/image"))) {
+                        || path.endsWith("/notes/me/image") || path.endsWith("/wallpaper/photo"))) {
             path = path.replace("/**", "/matrix-no-file")
                     .replaceAll("\\{[^}]+}", PATH_ID.toString());
             return MockMvcRequestBuilders.multipart(path)

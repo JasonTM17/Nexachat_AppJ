@@ -93,6 +93,18 @@ public class Conversation {
     @Column(name = "disappearing_seconds")
     private Integer disappearingSeconds;
 
+    /** Shared two-sided wallpaper key ({@code aurora|...|photo:<token>}); {@code null} = default theme. */
+    @Column(name = "wallpaper_key", length = 128)
+    private String wallpaperKey;
+
+    /** Shared 0..100 readability scrim strength. */
+    @Column(name = "wallpaper_dim", nullable = false)
+    private int wallpaperDim;
+
+    /** Internal object storage key ({@code wallpapers/...}) when {@code wallpaperKey} is {@code photo:*}. */
+    @Column(name = "wallpaper_image_key", length = 255)
+    private String wallpaperImageKey;
+
     protected Conversation() {
         // JPA only
     }
@@ -193,5 +205,31 @@ public class Conversation {
     /** Admin-only avatar update (GROUP); {@code null} clears the avatar. */
     public void changeAvatarUrl(String avatarUrl) {
         this.avatarUrl = avatarUrl;
+    }
+
+    public String getWallpaperKey() {
+        return wallpaperKey;
+    }
+
+    public int getWallpaperDim() {
+        return wallpaperDim;
+    }
+
+    public String getWallpaperImageKey() {
+        return wallpaperImageKey;
+    }
+
+    /** Updates shared conversation wallpaper key, scrim dim, and backing storage key. */
+    public void setWallpaper(String wallpaperKey, int wallpaperDim, String wallpaperImageKey) {
+        this.wallpaperKey = wallpaperKey;
+        this.wallpaperDim = wallpaperDim;
+        this.wallpaperImageKey = wallpaperImageKey;
+    }
+
+    /** Resets shared conversation wallpaper back to the default theme. */
+    public void clearWallpaper() {
+        this.wallpaperKey = null;
+        this.wallpaperDim = 0;
+        this.wallpaperImageKey = null;
     }
 }

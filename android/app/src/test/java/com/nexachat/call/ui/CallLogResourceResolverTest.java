@@ -69,4 +69,16 @@ public class CallLogResourceResolverTest {
         assertFalse(CallLogResourceResolver.fromSystemMessage("CALL|COMPLETED|61|caller-id", false).isMissed());
         assertFalse(CallLogResourceResolver.fromSystemMessage("CALL|DECLINED|0|caller-id", false).isMissed());
     }
+
+    @Test public void videoCallLogMessagesResolveToDistinctVideoResources() {
+        CallLogResourceResolver.ResolvedCallLog missed =
+                CallLogResourceResolver.fromSystemMessage("CALL|MISSED|0|caller-id|VIDEO", false);
+        assertEquals(R.string.call_log_video_missed, missed.getResourceId());
+        assertTrue(missed.isMissed());
+
+        CallLogResourceResolver.ResolvedCallLog completed =
+                CallLogResourceResolver.fromSystemMessage("CALL|COMPLETED|90|caller-id|VIDEO", true);
+        assertEquals(R.string.call_log_video_outgoing_completed, completed.getResourceId());
+        assertEquals("1:30", completed.getArguments()[0]);
+    }
 }

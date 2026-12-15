@@ -535,7 +535,7 @@ class MembershipGuardMatrixIT extends SecurityITBase {
             throws Exception {
         String path = path(op, probe);
         AbstractMockHttpServletRequestBuilder<?> request;
-        if (op.probeId().equals("rest-064")) {
+        if (op.probeId().equals("rest-064") || op.probeId().equals("rest-272")) {
             request = MockMvcRequestBuilders.multipart(path)
                     .file(new MockMultipartFile("file", "membership-probe.png", "image/png",
                             PROBE_PNG));
@@ -683,6 +683,10 @@ class MembershipGuardMatrixIT extends SecurityITBase {
                 "/api/v1/conversations/{conversationId}/wallpaper"));
         ops.put("rest-251", member("rest-251", "DELETE",
                 "/api/v1/conversations/{conversationId}/wallpaper"));
+        ops.put("rest-272", member("rest-272", "POST",
+                "/api/v1/conversations/{conversationId}/wallpaper/photo"));
+        ops.put("rest-273", member("rest-273", "GET",
+                "/api/v1/conversations/{conversationId}/wallpaper/photo"));
         ops.put("rest-065", member("rest-065", "POST",
                 "/api/v1/conversations/{conversationId}/delivered",
                 Map.of("upToSeq", 0)));

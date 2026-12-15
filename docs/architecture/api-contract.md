@@ -76,6 +76,7 @@ Android client can consume the API but no dedicated screen is merged into
 | Pending presigned-upload reservations | V63 | n/a (server-side) | `AttachmentPendingPresignStoreTest` |
 | Retention storage-delete cleanup queue | V64 | n/a (server-side) | `RetentionFeedCleanerTest`, `RetentionJobsIT`, `FeedRetentionIT` |
 | Retention storage-delete retry fairness | V65 | n/a (server-side) | `RetentionJobsIT`, `RetentionDryRunTest` |
+| Shared two-sided conversation wallpaper | V66 | Shipped — synced preset & custom photo upload on Android and Web Social | `ConversationWallpaperServiceTest`, `ConversationWallpaperFlowIT`, Web `social-wallpaper.test.mjs` |
 
 ## Migration history
 
@@ -146,6 +147,7 @@ Android client can consume the API but no dedicated screen is merged into
 | V63 | `V63__pending_presigned_uploads.sql` | Persistent reservations for direct-to-S3 presigned uploads until finalize or expiry sweep. |
 | V64 | `V64__pending_storage_deletions.sql` | Durable queue of storage keys whose owning retention row was deleted; objects are removed after commit and retried on failure. |
 | V65 | `V65__pending_storage_deletion_retry_backoff.sql` | Adds `attempts` and `next_attempt_at` to `pending_storage_deletions` so repeated storage failures back off (capped at one day) instead of starving newer pending deletes; the first retry remains immediately eligible. |
+| V66 | `V66__shared_conversation_wallpaper.sql` | Adds shared `conversations.wallpaper_key`, `conversations.wallpaper_dim`, and `conversations.wallpaper_image_key` columns (backfilled from `conversation_members`) so chat wallpapers sync to both sides including uploaded custom photos. |
 
 ## Operational notes
 
@@ -713,8 +715,10 @@ uses the server-authorized message DELETE.
 | `PUT /conversations/{conversationId}/unread` | Bearer member | — | `204` empty (idempotent; rewinds only the caller's `lastReadSeq` to `lastMessageSeq - 1` when fully read; peers are not notified) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `PUT /conversations/{conversationId}/pin` | Bearer member | — | `204` empty (idempotent; pinned conversations sort first in the caller's inbox; ≤5 pinned conversations per user) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `CONVERSATION_PIN_LIMIT` 409 |
 | `DELETE /conversations/{conversationId}/pin` | Bearer member | — | `204` empty (idempotent no-op when not pinned) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
-| `PUT /conversations/{conversationId}/wallpaper` | Bearer member | `{wallpaperKey}` or preset configuration (`WallpaperRequest`) | `204` empty (caller-only per-chat wallpaper) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
-| `DELETE /conversations/{conversationId}/wallpaper` | Bearer member | — | `204` empty (clears caller's wallpaper override) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
+| `PUT /conversations/{conversationId}/wallpaper` | Bearer member | `{key, dim}` (`WallpaperRequest`) | `204` empty (shared 2-sided preset or dim update; broadcasts `WALLPAPER_UPDATED`) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `FORBIDDEN`/`BLOCKED` 403 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
+| `POST /conversations/{conversationId}/wallpaper/photo` | Bearer member | Multipart `file` still image + optional query `dim` (`0..100`) | `200` `WallpaperResponse` (`{wallpaperKey: "photo:...", wallpaperDim}`; broadcasts `WALLPAPER_UPDATED`) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 |
+| `GET /conversations/{conversationId}/wallpaper/photo` | Bearer member | Optional query `v` (version token) | `200` still image bytes (private cache when `v` matches) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `FILE_NOT_FOUND` 404 |
+| `DELETE /conversations/{conversationId}/wallpaper` | Bearer member | — | `204` empty (clears shared wallpaper and enqueues custom photo cleanup) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `PUT /conversations/{conversationId}/ai-opt-out` | Bearer member | — | `200` `{conversationId, aiOptOut: true}` (idempotent; sets the caller's own opt-out for this conversation) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `DELETE /conversations/{conversationId}/ai-opt-out` | Bearer member | — | `200` `{conversationId, aiOptOut: false}` (idempotent) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |
 | `GET /conversations/{conversationId}/ai-opt-out` | Bearer member | — | `200` `{conversationId, aiOptOut: <bool>}` — the caller's own state only | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 |

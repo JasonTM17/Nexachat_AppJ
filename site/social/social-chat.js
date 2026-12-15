@@ -1,5 +1,6 @@
 import { SocialApiError, SocialSessionError } from './social-client.js';
 import { initChatAsk } from './social-ask.js';
+import { initChatWallpaper } from './social-wallpaper.js';
 import { initSocialCall } from './social-call.js';
 import { createStompClient, resolveDefaultStompUrl } from './social-stomp.js';
 import { parseShared, encodeLocation, previewText, coordinates, formatCoordinate, isStructuredWireToken } from './social-location.js';
@@ -531,6 +532,7 @@ export function initSocialChat({
     e2eeBadge: $('chat-e2ee-badge'),
     callAudioBtn: $('chat-call-audio-btn'),
     callVideoBtn: $('chat-call-video-btn'),
+    wallpaperBtn: $('chat-wallpaper-btn'),
     imageLightbox: $('chat-image-lightbox'),
     imageLightboxImg: $('chat-image-lightbox-img'),
     imageLightboxCaption: $('chat-image-lightbox-caption'),
@@ -626,6 +628,19 @@ export function initSocialChat({
     clearTimer,
     setIntervalFn,
     clearIntervalFn,
+  });
+
+  const wallpaper = initChatWallpaper({
+    doc,
+    win,
+    client,
+    currentConv: () => conversations.find((c) => c.id === activeConversationId) || null,
+    onConvPatched: (convId, wallpaperKey, wallpaperDim) => {
+      conversations = conversations.map((c) => (
+        c.id === convId ? { ...c, wallpaperKey, wallpaperDim } : c
+      ));
+    },
+    onError: handleChatError,
   });
 
   function tr(key, vars) {
@@ -862,6 +877,7 @@ export function initSocialChat({
   function setActiveMobileView(view) {
     if (view !== 'thread') {
       ask.close();
+      wallpaper.close();
       closeLocationDialog();
     }
     mobileView = view;
@@ -1069,6 +1085,18 @@ export function initSocialChat({
         break;
       }
       case 'CONVERSATION_UPDATED':
+        if (convId && (payload.change === 'WALLPAPER_UPDATED' || 'wallpaperKey' in payload)) {
+          const nextKey = payload.wallpaperKey ?? null;
+          const nextDim = Number.isFinite(Number(payload.wallpaperDim))
+            ? Number(payload.wallpaperDim)
+            : 0;
+          conversations = conversations.map((conv) => (
+            conv.id === convId ? { ...conv, wallpaperKey: nextKey, wallpaperDim: nextDim } : conv
+          ));
+          if (convId === activeConversationId) {
+            renderThreadHeader();
+          }
+        }
         void refreshInbox();
         break;
       case 'LOCATION_LIVE_UPDATED':
@@ -1478,6 +1506,7 @@ export function initSocialChat({
     if (els.threadActive) els.threadActive.hidden = false;
     if (prevId !== convId) {
       ask.close();
+      wallpaper.close();
       closeLocationDialog();
       const previousDraft = getDraft(prevId);
       activeConversationId = convId;
@@ -1706,6 +1735,11 @@ export function initSocialChat({
   function renderThreadHeader() {
     ask.sync(lang);
     const conv = conversations.find((c) => c.id === activeConversationId);
+    if (els.wallpaperBtn) {
+      els.wallpaperBtn.hidden = !Boolean(enabled && account && conv);
+    }
+    wallpaper.sync(lang);
+    wallpaper.apply(conv || null);
     if (!conv) return;
     if (els.threadAvatar) {
       const target = conversationAvatarTarget(conv);
@@ -2941,6 +2975,7 @@ export function initSocialChat({
     activeView = view === 'chat' ? 'chat' : 'feed';
     if (activeView !== 'chat') {
       ask.close();
+      wallpaper.close();
       toggleAttachMenu(false);
       closeLocationDialog();
       threadSelection += 1;
@@ -3032,10 +3067,12 @@ export function initSocialChat({
   function setEnabled(nextEnabled) {
     enabled = Boolean(nextEnabled);
     ask.sync(lang);
+    wallpaper.sync(lang);
     if (!enabled) {
       closeLocationDialog();
       closeImageLightbox();
       callController.clear();
+      wallpaper.clear();
       threadSelection += 1;
       disconnectStomp();
       if (els.workspaceSection) els.workspaceSection.hidden = true;
@@ -3054,6 +3091,7 @@ export function initSocialChat({
 
   function clear() {
     ask.close();
+    wallpaper.clear();
     toggleAttachMenu(false);
     closeLocationDialog();
     closeImageLightbox();
@@ -3131,6 +3169,7 @@ export function initSocialChat({
   function setLanguage(nextLang) {
     lang = nextLang === 'en' ? 'en' : 'vi';
     ask.sync(lang);
+    wallpaper.sync(lang);
     callController.syncLanguage();
     updateSyncBadge();
     els.filterTabs?.setAttribute('aria-label', tr('filterLabel'));
@@ -3373,6 +3412,7 @@ export function initSocialChat({
 
   const pageHideHandler = () => {
     ask.close();
+    wallpaper.close();
     closeImageLightbox();
     callController.handlePageHide();
     clearActivePresence({ keepalive: true });
