@@ -48,8 +48,11 @@ public class NotesUiContractTest {
                 source.contains("new OnBackPressedCallback(true)"));
         assertTrue("background back and Cancel are blocked during an in-flight save",
                 source.contains("if (editorBusy || !editor.isShowing())"));
-        assertTrue("save/delete controls mark the editor busy",
-                source.contains("editorBusy = !enabled;"));
+        assertTrue("save/delete requests mark the editor busy while in flight",
+                source.contains("editorBusy = true;"));
+        assertTrue("terminal failures release the busy latch and keep Cancel reachable",
+                source.contains("editorBusy = false;")
+                        && source.contains("endEditorRequest(form, editor, canRetry)"));
         assertTrue("restored drafts compare against the persisted note, not themselves",
                 source.contains("requestEditorClose(editor, form, noteText, baselineAudienceId)"));
         assertTrue("the audience baseline is independent of the restored draft",

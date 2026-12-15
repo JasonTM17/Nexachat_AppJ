@@ -520,7 +520,6 @@ public final class NotesRail implements DefaultLifecycleObserver {
     }
 
     private void setEditorControlsEnabled(DialogNoteFormBinding form, AlertDialog editor, boolean enabled) {
-        editorBusy = !enabled;
         form.noteAudienceEveryone.setEnabled(enabled);
         form.noteAudienceFriends.setEnabled(enabled);
         form.noteAudienceCloseFriends.setEnabled(enabled);
@@ -532,8 +531,21 @@ public final class NotesRail implements DefaultLifecycleObserver {
         if (editor.getButton(AlertDialog.BUTTON_NEUTRAL) != null) {
             editor.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(enabled);
         }
+    }
+
+    private void beginEditorRequest(DialogNoteFormBinding form, AlertDialog editor) {
+        editorBusy = true;
+        setEditorControlsEnabled(form, editor, false);
         if (editor.getButton(AlertDialog.BUTTON_NEGATIVE) != null) {
-            editor.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(enabled);
+            editor.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(false);
+        }
+    }
+
+    private void endEditorRequest(DialogNoteFormBinding form, AlertDialog editor, boolean canRetry) {
+        editorBusy = false;
+        setEditorControlsEnabled(form, editor, canRetry);
+        if (editor.getButton(AlertDialog.BUTTON_NEGATIVE) != null) {
+            editor.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(true);
         }
     }
 
@@ -551,7 +563,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
         if (!started || requestedEpoch < 0) {
             return;
         }
-        setEditorControlsEnabled(form, editor, false);
+        beginEditorRequest(form, editor);
         form.noteInputLayout.setError(null);
         actions.add(repository.request(requestedEpoch, session -> repository.api.save(body, session))
                 .observeOn(AndroidSchedulers.mainThread())
@@ -568,7 +580,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
                             return;
                         }
                         boolean canRetry = errMsg != R.string.notes_conflict;
-                        setEditorControlsEnabled(form, editor, canRetry);
+                        endEditorRequest(form, editor, canRetry);
                         setError(form, errMsg);
                         if (!canRetry) {
                             refresh();
@@ -616,7 +628,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
                                 }));
                     }
                 }, err -> {
-                    setEditorControlsEnabled(form, editor, true);
+                    endEditorRequest(form, editor, true);
                     setError(form, R.string.notes_network_error);
                 }));
     }
@@ -715,7 +727,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
 
     private <T> void changeEditor(AlertDialog editor, DialogNoteFormBinding form,
                                   Function<SessionBoundRequest, Call<T>> action) {
-        setEditorControlsEnabled(form, editor, false);
+        beginEditorRequest(form, editor);
         form.noteInputLayout.setError(null);
         request(action, ignored -> {
             clearPendingDraftState();
@@ -723,7 +735,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
             refresh();
         }, message -> {
             boolean canRetry = message != R.string.notes_conflict;
-            setEditorControlsEnabled(form, editor, canRetry);
+            endEditorRequest(form, editor, canRetry);
             setError(form, message);
             if (message == R.string.notes_conflict) {
                 refresh();

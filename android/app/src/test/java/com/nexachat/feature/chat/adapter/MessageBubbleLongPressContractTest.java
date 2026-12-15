@@ -102,6 +102,18 @@ public final class MessageBubbleLongPressContractTest {
                 body.contains("MessageUiRules.isTombstone("));
     }
 
+    @Test
+    public void waveformRecognizesLongPressBeforeSeeking() throws Exception {
+        String source = readSource("feature/chat/voice/WaveformView.java");
+        assertTrue("the waveform must invoke its long-click listener after a hold",
+                source.contains("performLongClick()"));
+        assertTrue("long press scheduling must be cancelled by drag or up/cancel",
+                source.contains("postDelayed(longPressRunnable")
+                        && source.contains("removeCallbacks(longPressRunnable)"));
+        assertTrue("a completed long press must not also perform the seek click",
+                source.contains("if (longPressTriggered)"));
+    }
+
     private static String readSource(String relativePath) throws Exception {
         File[] candidates = new File[]{
                 new File("src/main/java/com/nexachat/" + relativePath),
