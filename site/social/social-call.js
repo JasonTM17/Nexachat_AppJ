@@ -700,9 +700,11 @@ export function initSocialCall({
       type: sdp.type || (targetCall.direction === 'INCOMING' ? 'offer' : 'answer'),
       sdp: sdp.description,
     });
+    if (call !== targetCall) return;
     targetCall.remoteDescriptionSet = true;
     clearSetupTimeout();
     await flushPendingIce(targetCall);
+    if (call !== targetCall) return;
     if (targetCall.direction === 'INCOMING' && (sdp.type === 'offer' || !sdp.type)) {
       const answer = await targetCall.pc.createAnswer();
       await targetCall.pc.setLocalDescription(answer);
@@ -835,16 +837,22 @@ export function initSocialCall({
     if (!targetCall || targetCall.direction !== 'INCOMING' || targetCall.state !== 'INCOMING_RINGING') {
       return false;
     }
-    if (targetCall.e2eeEnabled === true || isEncryptedConversation(getConversation(targetCall.conversationId))) {
+    function cancelEncryptedAcceptance() {
+      if (call !== targetCall) return true;
+      if (targetCall.e2eeEnabled !== true && !isEncryptedConversation(getConversation(targetCall.conversationId))) {
+        return false;
+      }
       // Do not signal a decline: the same account may still answer on Android.
       cleanupCall({ toast: tr('e2eeUnsupported'), refreshConvId: targetCall.conversationId });
-      return false;
+      return true;
     }
+    if (cancelEncryptedAcceptance()) return false;
     const wantVideo = video && targetCall.mediaType === 'VIDEO';
     let stream;
     try {
       stream = await requestLocalMedia(wantVideo, 'user');
     } catch (error) {
+      if (cancelEncryptedAcceptance()) return false;
       if (wantVideo && (error?.name === 'NotFoundError' || error?.name === 'OverconstrainedError')) {
         try {
           stream = await requestLocalMedia(false, 'user');
@@ -857,7 +865,7 @@ export function initSocialCall({
         return false;
       }
     }
-    if (call !== targetCall || targetCall.state !== 'INCOMING_RINGING') {
+    if (cancelEncryptedAcceptance() || targetCall.state !== 'INCOMING_RINGING') {
       stopStream(stream);
       return false;
     }
@@ -879,17 +887,18 @@ export function initSocialCall({
     try {
       await setupPeerConnection(targetCall);
     } catch (error) {
+      if (cancelEncryptedAcceptance()) return false;
       cleanupCall({ toast: mapMediaError(error), refreshConvId: targetCall.conversationId });
       return false;
     }
-    if (call !== targetCall) return false;
+    if (cancelEncryptedAcceptance()) return false;
 
     if (!targetCall.pendingOffer && typeof client?.getCallOffer === 'function') {
       try {
         // The server only serves the stored offer while the call is RINGING,
         // so fetch it before ACCEPT flips the server-side state to ACTIVE.
         const fetched = await client.getCallOffer(targetCall.callId);
-        if (call !== targetCall) return false;
+        if (cancelEncryptedAcceptance()) return false;
         if (fetched?.sdp?.description) {
           targetCall.pendingOffer = fetched.sdp;
         }
@@ -897,7 +906,7 @@ export function initSocialCall({
         // The caller may still relay its offer over CALL_SDP after acceptance.
       }
     }
-    if (call !== targetCall) return false;
+    if (cancelEncryptedAcceptance()) return false;
 
     const sent = sendSignal(targetCall.conversationId, {
       type: 'ACCEPT',
@@ -917,7 +926,7 @@ export function initSocialCall({
       try {
         await applyRemoteSdp(targetCall, offer);
       } catch {
-        await hangup('callFailed');
+        if (call === targetCall) await hangup('callFailed');
         return false;
       }
     }
@@ -1041,7 +1050,7 @@ export function initSocialCall({
         candidate: null,
       });
     } catch {
-      await hangup('callFailed');
+      if (call === targetCall) await hangup('callFailed');
     }
   }
 
@@ -1166,8 +1175,9 @@ export function initSocialCall({
         call.pendingOffer = sdp;
         return;
       }
-      void applyRemoteSdp(call, sdp).catch(() => {
-        void hangup('callFailed');
+      const targetCall = call;
+      void applyRemoteSdp(targetCall, sdp).catch(() => {
+        if (call === targetCall) void hangup('callFailed');
       });
       return;
     }

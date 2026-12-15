@@ -777,3 +777,78 @@ test('outgoing call ends and stops local media when the callee never returns an 
   assert.equal(env.streams[0].getTracks().every((track) => track.stopped), true);
   assert.equal(env.peerConnections[0].closed, true);
 });
+
+function inviteForSetup(env) {
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE', callId: 'incoming-setup', conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer', e2eeEnabled: false,
+    payload: { type: 'INVITE', callId: 'incoming-setup', mediaType: 'VIDEO' },
+  });
+  return env.controller.acceptIncoming({ video: true });
+}
+
+for (const stage of ['incoming ICE', 'outgoing ICE', 'SDP failure', 'SDP success']) {
+  test('a delayed ' + stage + ' from a previous call leaves the new call and timers intact', async () => {
+    const env = makeEnv();
+    const { controller, client, sentSignals, timers } = env;
+    const original = client.getCallIceConfig;
+    let finish;
+    const delayed = () => new Promise((resolve, reject) => {
+      finish = stage === 'SDP success' ? resolve : () => reject(new Error('late response'));
+    });
+    if (stage.endsWith('ICE')) client.getCallIceConfig = delayed;
+    let accepting;
+    if (stage === 'incoming ICE') {
+      accepting = inviteForSetup(env);
+      await flush();
+    } else {
+      assert.equal(await controller.startCall('conv-dm-1', 'VIDEO'), true);
+      const { callId } = sentSignals.at(-1).sig;
+      controller.handleCallEvent({
+        eventType: 'CALL_ACCEPTED', callId, conversationId: 'conv-dm-1',
+        fromUserId: 'u-peer', payload: { type: 'ACCEPT', callId },
+      });
+      await flush();
+      if (stage.startsWith('SDP')) {
+        env.peerConnections[0].setRemoteDescription = delayed;
+        controller.handleCallEvent({
+          eventType: 'CALL_SDP', callId, conversationId: 'conv-dm-1',
+          fromUserId: 'u-peer', payload: { type: 'SDP', callId, sdp: { type: 'answer', description: 'answer' } },
+        });
+      }
+    }
+    assert.equal(typeof finish, 'function');
+    controller.hangup();
+    client.getCallIceConfig = original;
+    await beginVideo(env);
+    const activeTimers = timers.pendingTimeouts();
+    const count = sentSignals.length;
+    finish();
+    if (accepting) assert.equal(await accepting, false);
+    await flush();
+    assert.equal(controller.hasActiveCall(), true);
+    assert.equal(sentSignals.length, count);
+    assert.equal(env.streams.at(-1).getVideoTracks()[0].stopped, false);
+    assert.deepEqual(timers.pendingTimeouts(), activeTimers);
+    controller.clear();
+  });
+}
+
+for (const stage of ['media', 'ICE', 'offer']) {
+  test('enabling E2EE while waiting for ' + stage + ' cancels web acceptance without declining', async () => {
+    const env = makeEnv();
+    const [provider, method] = stage === 'media'
+      ? [env.mediaDevices, 'getUserMedia']
+      : [env.client, stage === 'ICE' ? 'getCallIceConfig' : 'getCallOffer'];
+    const original = provider[method];
+    provider[method] = async (...args) => {
+      const result = await original(...args);
+      env.conv.e2eeEnabled = true;
+      return result;
+    };
+    assert.equal(await inviteForSetup(env), false);
+    assert.equal(env.sentSignals.length, 0);
+    assert.equal(env.controller.hasActiveCall(), false);
+    assert.ok(env.streams[0].getTracks().every(track => track.stopped));
+  });
+}
