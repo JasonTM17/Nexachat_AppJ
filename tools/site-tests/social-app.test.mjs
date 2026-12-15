@@ -2833,14 +2833,14 @@ test('the web release marker shows a notice only when the published version is n
       videoUploadsEnabled: true,
       shortVideosVisible: true,
       announcement: null,
-      appUpdate: { latestVersionCode: 1002072, latestVersionName: '1.2.72' },
+      appUpdate: { latestVersionCode: 1002073, latestVersionName: '1.2.73' },
     },
   });
   await newer.ready;
   assert.equal(newer.doc.getElementById('update-banner').hidden, false);
   assert.equal(
     newer.doc.getElementById('update-banner-body').textContent,
-    'Phiên bản 1.2.72 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.71.',
+    'Phiên bản 1.2.73 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.72.',
   );
 });
 
