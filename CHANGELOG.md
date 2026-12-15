@@ -7,6 +7,9 @@ All notable changes to NexaChat are documented here. The format follows
 ## [Unreleased]
 
 - Rebalanced the Render JVM memory split to 50% heap / 192m metaspace after production `OutOfMemoryError: Metaspace` restarts on 2026-12-15; documented the Render exit codes, monitoring and larger-plan path.
+- Added an update notice in Web Social and the Desktop app when the running
+  client is older than the published release, linking to the official download
+  page; dismissing a notice snoozes that release for 24 hours.
 
 ## [1.2.71] - 2026-12-15
 
