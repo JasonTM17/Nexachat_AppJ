@@ -8,6 +8,7 @@ import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
+import static org.mockito.Mockito.spy;
 import static org.mockito.Mockito.times;
 import static org.mockito.Mockito.verify;
 import static org.mockito.Mockito.when;
@@ -18,9 +19,13 @@ import com.nexachat.common.error.ApiException;
 import com.nexachat.conversation.Conversation;
 import com.nexachat.conversation.ConversationMemberRepository;
 import com.nexachat.conversation.ConversationRepository;
+import com.nexachat.e2ee.ConversationE2eeEnabledEvent;
 import com.nexachat.user.UserAuthValidity;
 import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
+import com.nexachat.ws.EventEnvelope;
+import com.nexachat.ws.WsEventType;
+import java.lang.reflect.Method;
 import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
@@ -35,7 +40,10 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicInteger;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.messaging.simp.SimpMessagingTemplate;
+import org.springframework.transaction.event.TransactionPhase;
+import org.springframework.transaction.event.TransactionalEventListener;
 
 class LiveLocationServiceTest {
 
@@ -117,6 +125,58 @@ class LiveLocationServiceTest {
         when(conversations.findById(convId)).thenReturn(Optional.of(e2ee));
         assertThatThrownBy(() -> service.start(userId, convId, 900, 1, 1))
                 .extracting(e -> ((ApiException) e).getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
+    }
+
+    @Test
+    void startRechecksE2eeAfterReservingAndDropsOnlyItsSessionWhenActivationWonTheRace() {
+        Conversation open = conversation(Conversation.Type.DIRECT, false, null);
+        Conversation encrypted = conversation(Conversation.Type.DIRECT, true, null);
+        LiveLocationRegistry spyRegistry = spy(new LiveLocationRegistry());
+        LiveLocationService racing = new LiveLocationService(spyRegistry, conversations, members, blocks,
+                users, messaging, rateLimit,
+                new LiveLocationProperties(true, 3000, 3, 10), clock);
+
+        // Someone else's session in the same conversation must not be touched
+        // by this caller's failed start.
+        UUID otherSharer = UUID.randomUUID();
+        when(members.existsByConversation_IdAndUser_Id(convId, otherSharer)).thenReturn(true);
+        when(conversations.findById(convId)).thenReturn(Optional.of(open));
+        var existing = racing.start(otherSharer, convId, 900, 2, 2);
+
+        // The switch commits between this caller's pre-reservation read and
+        // the authoritative read after the reservation (its AFTER_COMMIT purge
+        // already ran before the reservation).
+        when(conversations.findById(convId)).thenReturn(
+                Optional.of(open), Optional.of(encrypted));
+
+        assertThatThrownBy(() -> racing.start(userId, convId, 900, 1, 1))
+                .isInstanceOf(ApiException.class)
+                .hasMessage("Live location is not available in encrypted conversations")
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+
+        ArgumentCaptor<LiveLocationRegistry.LiveSession> reservations =
+                ArgumentCaptor.forClass(LiveLocationRegistry.LiveSession.class);
+        verify(spyRegistry, times(2)).reserveIfAllowed(reservations.capture(), eq(3));
+        verify(spyRegistry).removeIfSame(reservations.getAllValues().get(1));
+
+        assertThat(spyRegistry.get(existing.sessionId())).isNotNull();
+        assertThat(spyRegistry.snapshot()).hasSize(1);
+        verify(messaging, times(1)).convertAndSend(anyString(), any(Object.class));
+    }
+
+    @Test
+    void startDropsItsReservationWhenTheConversationDisappearsBeforeTheRecheck() {
+        Conversation open = conversation(Conversation.Type.DIRECT, false, null);
+        when(conversations.findById(convId)).thenReturn(Optional.of(open), Optional.empty());
+
+        assertThatThrownBy(() -> service.start(userId, convId, 900, 1, 1))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.CONVERSATION_NOT_FOUND);
+
+        assertThat(registry.snapshot()).isEmpty();
         verify(messaging, never()).convertAndSend(anyString(), any(Object.class));
     }
 
@@ -369,6 +429,48 @@ class LiveLocationServiceTest {
         assertThat(registry.get(s1.sessionId())).isNull();
         assertThat(registry.get(s2.sessionId())).isNull();
         verify(messaging, times(4)).convertAndSend(anyString(), any(Object.class));
+    }
+
+    @Test
+    void e2eeActivationStopsEverySessionInTheConversationAndBroadcastsStopped() {
+        var mine = service.start(userId, convId, 900, 1, 1);
+        UUID otherSharer = UUID.randomUUID();
+        when(members.existsByConversation_IdAndUser_Id(convId, otherSharer)).thenReturn(true);
+        var theirs = service.start(otherSharer, convId, 900, 2, 2);
+        UUID otherConvId = UUID.randomUUID();
+        Conversation otherConv = conversation(Conversation.Type.DIRECT, false, null);
+        when(conversations.findById(otherConvId)).thenReturn(Optional.of(otherConv));
+        when(members.existsByConversation_IdAndUser_Id(otherConvId, userId)).thenReturn(true);
+        var unrelated = service.start(userId, otherConvId, 900, 3, 3);
+
+        service.onConversationE2eeEnabled(new ConversationE2eeEnabledEvent(convId));
+
+        assertThat(registry.get(mine.sessionId())).isNull();
+        assertThat(registry.get(theirs.sessionId())).isNull();
+        assertThat(registry.get(unrelated.sessionId())).isNotNull();
+
+        ArgumentCaptor<Object> frames = ArgumentCaptor.forClass(Object.class);
+        verify(messaging, times(5)).convertAndSend(anyString(), frames.capture());
+        List<Object> terminal = frames.getAllValues().subList(3, 5);
+        for (Object frame : terminal) {
+            EventEnvelope envelope = (EventEnvelope) frame;
+            assertThat(envelope.eventType()).isEqualTo(WsEventType.LOCATION_LIVE_UPDATED);
+            assertThat(envelope.conversationId()).isEqualTo(convId);
+            LiveLocationPayload payload = (LiveLocationPayload) envelope.payload();
+            assertThat(payload.status()).isEqualTo("STOPPED");
+            assertThat(payload.sessionId()).isIn(mine.sessionId(), theirs.sessionId());
+        }
+    }
+
+    @Test
+    void e2eeEnabledHandlerRunsAfterCommitOnly() throws Exception {
+        Method method = LiveLocationService.class.getMethod(
+                "onConversationE2eeEnabled", ConversationE2eeEnabledEvent.class);
+        TransactionalEventListener annotation = method.getAnnotation(TransactionalEventListener.class);
+
+        assertThat(annotation).isNotNull();
+        assertThat(annotation.phase()).isEqualTo(TransactionPhase.AFTER_COMMIT);
+        assertThat(annotation.fallbackExecution()).isFalse();
     }
 
     /** Registry whose CAS always loses, optionally simulating the session vanishing. */

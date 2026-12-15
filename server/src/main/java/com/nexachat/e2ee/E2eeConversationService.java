@@ -182,6 +182,7 @@ public class E2eeConversationService {
         conversationRepository.save(conversation);
         if (enabled) {
             purgeDerivedAiData(conversationId);
+            eventPublisher.publishEvent(new ConversationE2eeEnabledEvent(conversationId));
         }
 
         User actor = userRepository.findById(userId)

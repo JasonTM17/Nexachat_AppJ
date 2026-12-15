@@ -8,6 +8,7 @@ import com.nexachat.conversation.ConversationMembershipChangedEvent;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.e2ee.ConversationE2eeEnabledEvent;
 import com.nexachat.user.UserAccountDeletedEvent;
 import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
@@ -17,6 +18,7 @@ import java.time.Clock;
 import java.time.Duration;
 import java.time.Instant;
 import java.util.List;
+import java.util.Optional;
 import java.util.Set;
 import java.util.UUID;
 import org.springframework.scheduling.annotation.Scheduled;
@@ -27,11 +29,13 @@ import org.springframework.transaction.event.TransactionalEventListener;
 /**
  * Ephemeral live-location sessions: start/update/stop with membership, E2EE
  * rejection (live position cannot ride the TEXT-only encrypted path) re-checked
- * on every update, a DIRECT caller-blocked-peer refusal, atomic per-user and
- * per-conversation caps, a start rate limit, a minimum update interval, and a
- * TTL clamped to the disappearing timer. Frames reach each member only through
- * the outbound interceptor's LOCATION_LIVE_UPDATED block gate. State is in-memory;
- * a sweep ends expired sessions once, and disabling the feature clears them.
+ * on every update and again after a start reserves its slot, a DIRECT
+ * caller-blocked-peer refusal, atomic per-user and per-conversation caps, a
+ * start rate limit, a minimum update interval, and a TTL clamped to the
+ * disappearing timer. Frames reach each member only through the outbound
+ * interceptor's LOCATION_LIVE_UPDATED block gate. State is in-memory; a sweep
+ * ends expired sessions once, and disabling the feature clears them. A
+ * false-&gt;true E2EE activation ends the conversation's sessions after commit.
  */
 @Service
 public class LiveLocationService {
@@ -102,7 +106,7 @@ public class LiveLocationService {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "duration not allowed");
         }
         if (conversation.isE2eeEnabled()) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Live location is not available in encrypted conversations");
+            throw encryptedConversationRefusal();
         }
         if (conversation.getType() == Conversation.Type.DIRECT && callerBlockedPeer(conversationId, userId)) {
             throw ApiException.of(ApiErrorCode.BLOCKED, "You blocked this user");
@@ -114,6 +118,19 @@ public class LiveLocationService {
                 LiveLocationRegistry.Status.ACTIVE, now.toEpochMilli());
         if (!registry.reserveIfAllowed(session, props.maxActivePerUser())) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Live session limit reached");
+        }
+        // A false->true E2EE switch could have committed after the first read
+        // while its AFTER_COMMIT purge ran before this reservation. Re-read the
+        // authoritative state and drop only this freshly reserved session so no
+        // ACTIVE frame ever leaves for an encrypted conversation.
+        Optional<Conversation> current = conversations.findById(conversationId);
+        if (current.isEmpty()) {
+            registry.removeIfSame(session);
+            throw ApiException.of(ApiErrorCode.CONVERSATION_NOT_FOUND, "Conversation not found");
+        }
+        if (current.get().isE2eeEnabled()) {
+            registry.removeIfSame(session);
+            throw encryptedConversationRefusal();
         }
         broadcast(session, "ACTIVE");
         return toPayload(session, "ACTIVE");
@@ -149,7 +166,7 @@ public class LiveLocationService {
         }
         if (conversation.isE2eeEnabled()) {
             if (registry.removeIfSame(session)) broadcast(session, "STOPPED");
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Live location is not available in encrypted conversations");
+            throw encryptedConversationRefusal();
         }
         LiveLocationRegistry.LiveSession next = new LiveLocationRegistry.LiveSession(
                 session.id(), session.conversationId(), session.sharerId(), session.expiresAt(),
@@ -215,6 +232,21 @@ public class LiveLocationService {
      * conversation and broadcasts {@code STOPPED} to its subscribers.
      */
     public void onConversationDeleted(UUID conversationId) {
+        stopAllSessionsForConversation(conversationId);
+    }
+
+    /**
+     * E2EE activation cleanup hook: once a false-&gt;true E2EE switch commits,
+     * end every live session in that conversation so no position keeps
+     * broadcasting in an encrypted chat. Consumed AFTER COMMIT so a
+     * rolled-back switch leaves active sessions untouched.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onConversationE2eeEnabled(ConversationE2eeEnabledEvent event) {
+        stopAllSessionsForConversation(event.conversationId());
+    }
+
+    private void stopAllSessionsForConversation(UUID conversationId) {
         for (LiveLocationRegistry.LiveSession session : registry.removeByConversation(conversationId)) {
             broadcast(session, "STOPPED");
         }
@@ -295,5 +327,10 @@ public class LiveLocationService {
 
     private static LiveLocationPayload toPayload(LiveLocationRegistry.LiveSession s, String status) {
         return new LiveLocationPayload(s.id(), s.sharerId(), s.lat(), s.lon(), s.expiresAt(), status);
+    }
+
+    private static ApiException encryptedConversationRefusal() {
+        return ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                "Live location is not available in encrypted conversations");
     }
 }
