@@ -510,9 +510,7 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
 - CI security gates: `secret-scan` runs a pinned gitleaks full-history scan plus
   the legacy pattern grep; `dependency-audit` runs `npm audit --audit-level=high`
   on the committed npm lockfiles and `tools/checks/check-dependency-cves.py`
-  against OSV for Maven runtime dependencies. The three current Spring 6.2.19
-  advisories are reviewed as unreachable (JSON-only REST, no SSE, no XSLT/views)
-  and pinned by package/version in `tools/checks/dependency-cve-allowlist.json`;
-  any new advisory or version bump fails until re-reviewed. Dependabot version
-  updates are configured in `.github/dependabot.yml`; the Spring Boot 4.2 /
-  Spring 7.1 migration remains the durable fix for the 6.2.x advisories.
+  against OSV for Maven runtime dependencies. After the Spring Framework 7
+  upgrade, no exceptions remain in `tools/checks/dependency-cve-allowlist.json`.
+  The check rejects incomplete scan results and unreviewed advisories.
+  Dependabot version updates are configured in `.github/dependabot.yml`.

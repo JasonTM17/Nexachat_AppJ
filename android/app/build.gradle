@@ -266,7 +266,7 @@ android {
             buildConfigField 'boolean', 'E2EE_V1_ACTIVATION_ALLOWED', "${e2eeV1ActivationOptIn}"
             buildConfigField 'String', 'INVITE_LINK_HTTPS_HOST', '""'
             manifestPlaceholders = [inviteLinkHttpsHost: '', userAppLinkAutoVerify: 'false']
-            resValue 'string', 'invite_https_deep_link_pattern', nonReleaseInviteDeepLinkPattern
+            // initWith debug already supplies the custom-scheme navigation pattern.
         }
     }
 

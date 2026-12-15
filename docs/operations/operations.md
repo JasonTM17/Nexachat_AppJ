@@ -9,8 +9,7 @@ secret before starting the stack. Do not commit `.env` or signing files.
 
 Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 `NEXACHAT_RAG_ENABLED`) must be exactly `true` or `false` in the environment or
-`.env` file. Spring Boot 3.5 no longer treats values such as `1`, `yes`, or
-`on` as enabled.
+`.env` file. Use these literal values consistently across Compose and Spring Boot.
 
 | Variable | Required in production | Compose default | Placeholder example |
 |---|---|---|---|

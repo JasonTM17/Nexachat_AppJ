@@ -200,7 +200,6 @@ class LocalQaEnv:
     def __enter__(self) -> "LocalQaEnv":
         from tools.e2e import disposable_stack as ds
         from tools.e2e import mail_sink
-        from tools.e2e.social_suite.fixtures import ADMIN_PHONES_CSV
         from tools.e2e.social_suite.stack_harness import StackHarness
 
         # Best-effort Mailpit start for local email-code & OTP checks
@@ -229,7 +228,6 @@ class LocalQaEnv:
                 assert self.stack is not None
                 state = self.stack.provision(
                     app_port=app_port,
-                    admin_phones=ADMIN_PHONES_CSV,
                     extra_env=extra_env,
                     extra_java_args=extra_java_args,
                 )

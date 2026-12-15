@@ -157,10 +157,10 @@ public final class ContactListAdapter extends ListAdapter<ContactSections.Row, R
             name.setText(label);
             float fontScale = itemView.getResources().getConfiguration().fontScale;
             boolean largeType = fontScale >= 1.3f;
-            name.setMaxLines(largeType ? 2 : 1);
+            name.setMaxLines(largeType ? Integer.MAX_VALUE : 2);
             name.setEllipsize(largeType ? null : android.text.TextUtils.TruncateAt.END);
             if (phone != null) {
-                phone.setMaxLines(largeType ? 2 : 1);
+                phone.setMaxLines(largeType ? Integer.MAX_VALUE : 2);
                 phone.setEllipsize(largeType ? null : android.text.TextUtils.TruncateAt.END);
                 String subtitle = secondaryLine(contact);
                 if (subtitle != null && !subtitle.isBlank()) {

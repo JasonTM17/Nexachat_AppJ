@@ -109,10 +109,6 @@ public class SettingsRowView extends LinearLayout {
 
     private void applyTypeGrowth() {
         boolean large = getResources().getConfiguration().fontScale >= 1.5f;
-        if (titleView != null) {
-            titleView.setMaxLines(large ? Integer.MAX_VALUE : 2);
-            titleView.setEllipsize(large ? null : android.text.TextUtils.TruncateAt.END);
-        }
         if (subtitleView != null) {
             subtitleView.setMaxLines(large ? Integer.MAX_VALUE : 2);
             subtitleView.setEllipsize(large ? null : android.text.TextUtils.TruncateAt.END);

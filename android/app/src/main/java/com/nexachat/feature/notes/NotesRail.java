@@ -28,6 +28,7 @@ import com.google.android.material.color.MaterialColors;
 import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
+import com.nexachat.core.ui.PreviewText;
 import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.network.ApiResult;
 import com.nexachat.core.network.SessionBoundRequest;
@@ -247,6 +248,12 @@ public final class NotesRail implements DefaultLifecycleObserver {
                 LayoutInflater.from(host.requireContext()), view.noteCards, false);
         String text = note == null ? host.getString(R.string.notes_write) : note.text;
         card.noteCardText.setText(text);
+        if (card.getRoot().getResources().getConfiguration().fontScale >= 1.3f) {
+            // Give names room to wrap without letting one long name fill the inbox.
+            card.getRoot().getLayoutParams().width = Math.round(
+                    144 * card.getRoot().getResources().getDisplayMetrics().density);
+        }
+        PreviewText.NOTE_NAME.collapse(card.noteCardName);
         card.noteCardName.setText(title);
         if (note == null) {
             String fallbackName = selfDisplayName != null && !selfDisplayName.isBlank()

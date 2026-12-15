@@ -10,7 +10,8 @@ import com.nexachat.user.UserSearchRateLimitInterceptor;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.test.util.ReflectionTestUtils;
-import org.springframework.util.AntPathMatcher;
+import org.springframework.mock.web.MockHttpServletRequest;
+import org.springframework.web.util.ServletRequestPathUtils;
 import org.springframework.web.servlet.config.annotation.InterceptorRegistry;
 import org.springframework.web.servlet.handler.MappedInterceptor;
 
@@ -61,10 +62,15 @@ class WebConfigTest {
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("google gate interceptor was not registered"));
 
-        AntPathMatcher pathMatcher = new AntPathMatcher();
-        assertThat(mapped.matches("/api/v1/auth/google", pathMatcher)).isTrue();
-        assertThat(mapped.matches("/api/social/v1/session/google", pathMatcher)).isTrue();
-        assertThat(mapped.matches("/api/social/v1/session/login", pathMatcher)).isFalse();
-        assertThat(mapped.matches("/api/social/v1/session/register", pathMatcher)).isFalse();
+        assertThat(mapped.matches(request("/api/v1/auth/google"))).isTrue();
+        assertThat(mapped.matches(request("/api/social/v1/session/google"))).isTrue();
+        assertThat(mapped.matches(request("/api/social/v1/session/login"))).isFalse();
+        assertThat(mapped.matches(request("/api/social/v1/session/register"))).isFalse();
+    }
+
+    private static MockHttpServletRequest request(String path) {
+        var request = new MockHttpServletRequest("POST", path);
+        ServletRequestPathUtils.parseAndCache(request);
+        return request;
     }
 }

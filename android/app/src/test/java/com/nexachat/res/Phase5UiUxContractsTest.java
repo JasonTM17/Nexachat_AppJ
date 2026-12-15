@@ -168,7 +168,10 @@ public final class Phase5UiUxContractsTest {
         assertEquals("32dp", accentBar.getAttributeNS(NS_ANDROID, "minHeight"));
         Element replyPreview = findById(replyBanner, "replyPreview");
         assertNotNull(replyPreview);
-        assertEquals("2", replyPreview.getAttributeNS(NS_ANDROID, "maxLines"));
+        assertFalse(replyPreview.hasAttributeNS(NS_ANDROID, "maxLines"));
+        assertFalse(replyPreview.hasAttributeNS(NS_ANDROID, "ellipsize"));
+        assertEquals("vertical", replyPreview.getAttributeNS(NS_ANDROID, "scrollbars"));
+        assertEquals("false", replyPreview.getAttributeNS(NS_ANDROID, "fadeScrollbars"));
 
         Document pinnedBanner = parse("layout/include_chat_pinned_banner.xml");
         Element pinnedRoot = findById(pinnedBanner, "pinnedRoot");

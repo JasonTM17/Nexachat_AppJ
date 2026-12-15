@@ -6,6 +6,15 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.71] - 2026-12-15
+
+- Improved Android sign-in feedback, large-text layouts and summary navigation. Long scheduled messages can be expanded in place.
+- Ask AI on web and desktop can load older sources without losing a draft. Answers clear when history shows a recalled source, and sign-out clears private chat details.
+- Fixed rejected summaries when the AI returned extra valid list items. Kept encrypted locations private after chat encryption is switched off.
+- Tightened Google sign-in checks for admin access, added rate limits and upgraded the server to Spring Boot 4 with no remaining Maven advisory exceptions.
+
+See [the release notes](docs/release-notes/v1.2.71.md).
+
 ## [1.2.70] - 2026-12-14
 
 - Added conversation-scoped Ask AI in Web Social and Desktop with per-message source cards, jump-to-message focus, and live invalidation on message edits or deletions.
@@ -1935,7 +1944,10 @@ First tagged release (`v1.0.0`).
 - Architecture diagrams, REST/STOMP contracts, security notes, operations
   guide and UI design documentation.
 
-[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.68...HEAD
+[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.71...HEAD
+[1.2.71]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.70...v1.2.71
+[1.2.70]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.69...v1.2.70
+[1.2.69]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.68...v1.2.69
 [1.2.68]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.67...v1.2.68
 [1.2.67]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.66...v1.2.67
 [1.2.41]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.40...v1.2.41
