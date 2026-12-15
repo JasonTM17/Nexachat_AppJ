@@ -351,6 +351,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
         AlertDialog editor = track(builder.show());
         editorBusy = false;
         FormDialogs.resizeAboveIme(editor);
+        FormDialogs.fitScrollableContent(editor, form.getRoot());
         // A stray tap outside the form must not throw away a typed draft.
         editor.setCanceledOnTouchOutside(false);
         editor.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(ignored ->
@@ -802,6 +803,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
                 .setNeutralButton(R.string.notes_report, null)
                 .setPositiveButton(R.string.notes_send_reply, null)
                 .show());
+        FormDialogs.fitScrollableContent(composer, form.getRoot());
         composer.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(ignored -> reportNote(note));
         composer.getButton(AlertDialog.BUTTON_NEUTRAL).setVisibility(note.reportVersion == null ? View.GONE : View.VISIBLE);
         replyForm = form;

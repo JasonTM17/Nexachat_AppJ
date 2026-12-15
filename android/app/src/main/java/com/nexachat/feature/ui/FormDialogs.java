@@ -2,6 +2,7 @@ package com.nexachat.feature.ui;
 
 import android.view.View;
 import android.view.ViewGroup;
+import android.view.ViewTreeObserver;
 import android.view.Window;
 import android.view.WindowManager;
 import android.widget.Button;
@@ -55,6 +56,81 @@ public final class FormDialogs {
         Window window = dialog.getWindow();
         if (window != null) {
             window.setSoftInputMode(WindowManager.LayoutParams.SOFT_INPUT_ADJUST_RESIZE);
+        }
+    }
+
+    /**
+     * Keeps an alert dialog's scrollable custom view inside the available
+     * window height so the title and every action button stay reachable when
+     * the content grows (for example a note photo preview). The height is
+     * recalculated after the IME resizes the window.
+     */
+    public static void fitScrollableContent(@Nullable AlertDialog dialog, @Nullable View scrollBody) {
+        if (dialog == null || !(scrollBody instanceof ViewGroup) || dialog.getWindow() == null) {
+            return;
+        }
+        View decor = dialog.getWindow().getDecorView();
+        decor.getViewTreeObserver().addOnGlobalLayoutListener(
+                new ViewTreeObserver.OnGlobalLayoutListener() {
+                    @Override public void onGlobalLayout() {
+                        fitOnce(dialog, (ViewGroup) scrollBody);
+                    }
+                });
+    }
+
+    private static void fitOnce(@NonNull AlertDialog dialog, @NonNull ViewGroup scrollBody) {
+        if (!dialog.isShowing()) {
+            return;
+        }
+        View positive = dialog.getButton(AlertDialog.BUTTON_POSITIVE);
+        if (positive == null || positive.getParent() == null
+                || positive.getParent().getParent() == null) {
+            return;
+        }
+        View buttonBar = (View) positive.getParent();
+        View buttonPanel = (View) buttonBar.getParent();
+        if (buttonPanel.getParent() == null || !(buttonPanel.getParent() instanceof ViewGroup)) {
+            return;
+        }
+        ViewGroup parent = (ViewGroup) buttonPanel.getParent();
+        View customBranch = scrollBody;
+        while (customBranch.getParent() != null
+                && customBranch.getParent() != parent
+                && customBranch.getParent() instanceof View) {
+            customBranch = (View) customBranch.getParent();
+        }
+        if (customBranch.getParent() != parent) {
+            return;
+        }
+        int reserved = 0;
+        for (int i = 0; i < parent.getChildCount(); i++) {
+            View child = parent.getChildAt(i);
+            if (child == customBranch || child == buttonPanel
+                    || child.getVisibility() != View.VISIBLE) {
+                continue;
+            }
+            reserved += child.getHeight();
+        }
+        int buttonHeight = ((ViewGroup) buttonPanel).getChildCount() > 0
+                ? ((ViewGroup) buttonPanel).getChildAt(0).getHeight()
+                : buttonPanel.getHeight();
+        if (reserved <= 0 || buttonHeight <= 0 || parent.getHeight() <= 0) {
+            return;
+        }
+        int maxScroll = parent.getHeight() - reserved - buttonHeight;
+        if (maxScroll <= 0 || scrollBody.getChildCount() == 0) {
+            return;
+        }
+        int natural = scrollBody.getChildAt(0).getHeight()
+                + scrollBody.getPaddingTop() + scrollBody.getPaddingBottom();
+        if (natural <= 0) {
+            return;
+        }
+        int target = Math.min(natural, maxScroll);
+        ViewGroup.LayoutParams params = scrollBody.getLayoutParams();
+        if (params != null && params.height != target) {
+            params.height = target;
+            scrollBody.setLayoutParams(params);
         }
     }
 

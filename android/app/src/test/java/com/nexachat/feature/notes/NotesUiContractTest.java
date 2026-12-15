@@ -57,6 +57,8 @@ public class NotesUiContractTest {
                 source.contains("requestEditorClose(editor, form, noteText, baselineAudienceId)"));
         assertTrue("the audience baseline is independent of the restored draft",
                 source.contains("int baselineAudienceId = audienceIdFor(noteAudience)"));
+        assertTrue("the editor keeps its title and button bar on screen around the IME",
+                source.contains("FormDialogs.fitScrollableContent(editor, form.getRoot())"));
     }
 
     @Test
