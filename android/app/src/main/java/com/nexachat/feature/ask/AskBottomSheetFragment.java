@@ -272,7 +272,8 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
         }
         binding.askSuggestionsLabel.setVisibility(suggestions ? View.VISIBLE : View.GONE);
         binding.askSuggestions.setVisibility(suggestions ? View.VISIBLE : View.GONE);
-        binding.askQuestion.setEnabled(!loading);
+        // Keep the field editable while an answer loads so a follow-up can be
+        // typed immediately; only the send action is gated by canStartQuestion.
         binding.askSend.setEnabled(canStartQuestion
                 && !state.getDraft().trim().isEmpty()
                 && state.getDraft().trim().length() <= 500);

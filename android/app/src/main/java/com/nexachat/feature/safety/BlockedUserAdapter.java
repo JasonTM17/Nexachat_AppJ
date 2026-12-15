@@ -50,6 +50,9 @@ public final class BlockedUserAdapter extends RecyclerView.Adapter<BlockedUserAd
         holder.avatar.setName(name);
         holder.avatar.setAvatarUrl(user.avatarUrl());
         holder.avatar.setOnlineStatus(null);
+        // The row is one tap target: the avatar's own label would repeat the
+        // name already carried by the row content description.
+        holder.avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         boolean showPhone = user.phone() != null
                 && !user.phone().isBlank()
                 && !user.phone().equals(name);

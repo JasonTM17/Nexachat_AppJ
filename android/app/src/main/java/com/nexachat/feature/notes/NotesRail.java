@@ -10,10 +10,12 @@ import android.text.Editable;
 import android.text.InputFilter;
 import android.text.InputType;
 import android.text.TextWatcher;
+import android.view.KeyEvent;
 import android.view.LayoutInflater;
 import android.view.View;
 import android.view.ViewGroup;
 import android.widget.ImageView;
+import androidx.activity.OnBackPressedCallback;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.StringRes;
@@ -37,6 +39,7 @@ import com.nexachat.databinding.DialogNoteFormBinding;
 import com.nexachat.databinding.ItemNoteCardBinding;
 import com.nexachat.databinding.ViewNotesRailBinding;
 import com.nexachat.feature.safety.ReportSheetFragment;
+import com.nexachat.feature.ui.FormDialogs;
 import io.reactivex.rxjava3.android.schedulers.AndroidSchedulers;
 import io.reactivex.rxjava3.disposables.CompositeDisposable;
 import io.reactivex.rxjava3.disposables.SerialDisposable;
@@ -68,6 +71,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
     private long requestStart;
     @Nullable private NotesApi.Feed feed;
     @Nullable private AlertDialog dialog;
+    @Nullable private AlertDialog confirmDialog;
     @Nullable private AlertDialog closeFriendsDialog;
     @Nullable private DialogNoteFormBinding replyForm;
     @Nullable private String replyNoteId;
@@ -82,6 +86,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
     @Nullable private String pendingDraftText;
     @Nullable private String pendingDraftAudience;
     private boolean pendingComposerReopen;
+    private boolean editorBusy;
 
     public NotesRail(Fragment host, ViewGroup container, NotesRepository repository, int hostDestination) {
         this.host = host;
@@ -322,6 +327,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
         } else {
             form.noteAudienceOptions.check(R.id.noteAudienceFriends);
         }
+        int initialAudienceId = form.noteAudienceOptions.getCheckedRadioButtonId();
         if (photoPickerLauncher != null) {
             form.notePhotoRow.setVisibility(View.VISIBLE);
             bindEditorPhotoPreview(form, note);
@@ -337,13 +343,34 @@ public final class NotesRail implements DefaultLifecycleObserver {
         MaterialAlertDialogBuilder builder = new MaterialAlertDialogBuilder(host.requireContext())
                 .setTitle(note == null ? R.string.notes_write : R.string.notes_edit)
                 .setView(form.getRoot())
-                .setNegativeButton(R.string.notes_cancel, (ignored, which) -> clearPendingDraftState())
+                .setNegativeButton(R.string.notes_cancel, null)
                 .setPositiveButton(R.string.notes_save, null);
         if (note != null) {
             builder.setNeutralButton(R.string.notes_remove, null);
         }
         AlertDialog editor = track(builder.show());
-        editor.setOnCancelListener(ignored -> clearPendingDraftState());
+        editorBusy = false;
+        FormDialogs.resizeAboveIme(editor);
+        // A stray tap outside the form must not throw away a typed draft.
+        editor.setCanceledOnTouchOutside(false);
+        editor.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(ignored ->
+                requestEditorClose(editor, form, initialText, initialAudienceId));
+        editor.setOnKeyListener((ignored, keyCode, event) -> {
+            if (keyCode != KeyEvent.KEYCODE_BACK) {
+                return false;
+            }
+            if (event.getAction() == KeyEvent.ACTION_UP) {
+                requestEditorClose(editor, form, initialText, initialAudienceId);
+            }
+            return true;
+        });
+        editor.getOnBackPressedDispatcher().addCallback(new OnBackPressedCallback(true) {
+            @Override public void handleOnBackPressed() {
+                requestEditorClose(editor, form, initialText, initialAudienceId);
+            }
+        });
+        // Any cancel path outside our own handlers keeps the draft for the next open.
+        editor.setOnCancelListener(ignored -> snapshotEditorDraft(form));
         updateAudienceHint(form, editor);
         form.noteAudienceOptions.setOnCheckedChangeListener((group, checkedId) -> updateAudienceHint(form, editor));
         form.noteManageCloseFriends.setOnClickListener(ignored -> openCloseFriendsPicker());
@@ -378,8 +405,75 @@ public final class NotesRail implements DefaultLifecycleObserver {
         });
         if (note != null) {
             editor.getButton(AlertDialog.BUTTON_NEUTRAL).setOnClickListener(ignored ->
-                    changeEditor(editor, form, session -> repository.api.delete(note.id, session)));
+                    confirmRemoveNote(editor, form, note));
         }
+    }
+
+    private void requestEditorClose(
+            AlertDialog editor, DialogNoteFormBinding form, String initialText, int initialAudienceId) {
+        if (editorBusy || !editor.isShowing()) {
+            return;
+        }
+        boolean dirty = isDirtyDraft(textOf(form), initialText,
+                form.noteAudienceOptions.getCheckedRadioButtonId(), initialAudienceId,
+                pendingPhotoUri != null || pendingRemovePhoto);
+        if (!dirty) {
+            editor.dismiss();
+            return;
+        }
+        if (confirmDialog != null && confirmDialog.isShowing()) {
+            return;
+        }
+        showConfirm(FormDialogs.markDestructive(new MaterialAlertDialogBuilder(host.requireContext())
+                .setTitle(R.string.notes_discard_title)
+                .setMessage(R.string.notes_discard_message)
+                .setNegativeButton(R.string.notes_keep_editing, null)
+                .setPositiveButton(R.string.notes_discard, (ignored, which) -> {
+                    clearPendingDraftState();
+                    editor.dismiss();
+                })
+                .show()));
+    }
+
+    private void confirmRemoveNote(AlertDialog editor, DialogNoteFormBinding form, NotesApi.Note note) {
+        if (confirmDialog != null && confirmDialog.isShowing()) {
+            return;
+        }
+        showConfirm(FormDialogs.markDestructive(new MaterialAlertDialogBuilder(host.requireContext())
+                .setTitle(R.string.notes_remove_title)
+                .setMessage(R.string.notes_remove_message)
+                .setNegativeButton(R.string.notes_cancel, null)
+                .setPositiveButton(R.string.notes_remove, (ignored, which) ->
+                        changeEditor(editor, form, session -> repository.api.delete(note.id, session)))
+                .show()));
+    }
+
+    private void showConfirm(AlertDialog opened) {
+        confirmDialog = opened;
+        opened.setOnDismissListener(ignored -> {
+            if (confirmDialog == opened) {
+                confirmDialog = null;
+            }
+        });
+    }
+
+    private void snapshotEditorDraft(DialogNoteFormBinding form) {
+        pendingDraftText = form.noteInput.getText() == null
+                ? null : form.noteInput.getText().toString();
+        pendingDraftAudience = selectedAudience(form);
+    }
+
+    static boolean isDirtyDraft(
+            String currentText,
+            @Nullable String initialText,
+            int currentAudienceId,
+            int initialAudienceId,
+            boolean pendingMediaChange) {
+        if (pendingMediaChange || currentAudienceId != initialAudienceId) {
+            return true;
+        }
+        String initial = initialText == null ? "" : initialText.strip();
+        return !currentText.strip().equals(initial);
     }
 
     @Nullable
@@ -420,6 +514,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
     }
 
     private void setEditorControlsEnabled(DialogNoteFormBinding form, AlertDialog editor, boolean enabled) {
+        editorBusy = !enabled;
         form.noteAudienceEveryone.setEnabled(enabled);
         form.noteAudienceFriends.setEnabled(enabled);
         form.noteAudienceCloseFriends.setEnabled(enabled);
@@ -430,6 +525,9 @@ public final class NotesRail implements DefaultLifecycleObserver {
                 && form.noteAudienceOptions.getCheckedRadioButtonId() != View.NO_ID);
         if (editor.getButton(AlertDialog.BUTTON_NEUTRAL) != null) {
             editor.getButton(AlertDialog.BUTTON_NEUTRAL).setEnabled(enabled);
+        }
+        if (editor.getButton(AlertDialog.BUTTON_NEGATIVE) != null) {
+            editor.getButton(AlertDialog.BUTTON_NEGATIVE).setEnabled(enabled);
         }
     }
 
@@ -783,6 +881,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
         opened.setOnDismissListener(ignored -> {
             if (dialog == opened) {
                 dialog = null;
+                editorBusy = false;
                 composerForm = null;
                 composerNote = null;
                 replyForm = null;
@@ -832,6 +931,10 @@ public final class NotesRail implements DefaultLifecycleObserver {
         if (closeFriendsDialog != null) {
             closeFriendsDialog.dismiss();
             closeFriendsDialog = null;
+        }
+        if (confirmDialog != null) {
+            confirmDialog.dismiss();
+            confirmDialog = null;
         }
         if (dialog != null) {
             dialog.dismiss();

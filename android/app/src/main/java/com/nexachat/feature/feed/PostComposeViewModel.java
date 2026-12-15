@@ -140,6 +140,7 @@ public final class PostComposeViewModel extends ViewModel {
     private final MutableLiveData<Outcome> outcome = new MutableLiveData<>();
     private final String clientPostId = UUID.randomUUID().toString();
     @Nullable private String editPostId;
+    @Nullable private String initialEditBody;
     private final Map<Uri, String> uploadedImageIds = new LinkedHashMap<>();
     @Nullable private Uri uploadedVideoUri;
     @Nullable private String uploadedVideoId;
@@ -169,6 +170,7 @@ public final class PostComposeViewModel extends ViewModel {
         }
         editPostId = postId;
         String safeBody = initialBody == null ? "" : initialBody;
+        initialEditBody = safeBody;
         uploadedImageIds.clear();
         uploadedVideoUri = null;
         uploadedVideoId = null;
@@ -213,7 +215,7 @@ public final class PostComposeViewModel extends ViewModel {
 
     public void setImages(@Nullable List<Uri> picked) {
         UiState state = uiState.getValue();
-        if (state == null || state.editMode) {
+        if (state == null || state.editMode || state.busy) {
             return;
         }
         List<Uri> sanitized = new ArrayList<>();
@@ -248,9 +250,37 @@ public final class PostComposeViewModel extends ViewModel {
                 -1));
     }
 
+    /** Drops one selected photo by preview position and keeps the remaining selections. */
+    public void removeImageAt(int index) {
+        UiState state = uiState.getValue();
+        if (state == null || state.editMode || state.busy) {
+            return;
+        }
+        if (index < 0 || index >= state.images.size()) {
+            return;
+        }
+        List<Uri> remaining = new ArrayList<>(state.images);
+        remaining.remove(index);
+        setImages(remaining);
+    }
+
+    /** True when leaving now would throw away text or media the user has not posted. */
+    public boolean hasDraft() {
+        UiState state = uiState.getValue();
+        if (state == null) {
+            return false;
+        }
+        if (!state.images.isEmpty() || state.video != null) {
+            return true;
+        }
+        return state.editMode
+                ? !Objects.equals(FeedRules.normalize(state.body), FeedRules.normalize(initialEditBody))
+                : !state.body.isBlank();
+    }
+
     public void setVideo(@Nullable Uri video) {
         UiState state = uiState.getValue();
-        if (state == null || state.editMode) {
+        if (state == null || state.editMode || state.busy) {
             return;
         }
         if (!Objects.equals(state.video, video)) {

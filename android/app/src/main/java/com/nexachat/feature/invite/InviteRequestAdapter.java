@@ -96,6 +96,9 @@ final class InviteRequestAdapter
                 ? "" : request.user.displayName;
         holder.avatar.setName(name);
         holder.avatar.setAvatarUrl(request.user == null ? null : request.user.avatarUrl);
+        // The row is one tap target: the avatar's own label would repeat the
+        // requester name already announced from the row text.
+        holder.avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         holder.name.setText(name);
         holder.time.setText(holder.itemView.getContext().getString(
                 R.string.invite_request_time, formatDate(holder, request.createdAt)));

@@ -7,6 +7,7 @@ import android.view.ViewGroup;
 import android.widget.TextView;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.core.view.ViewCompat;
 import androidx.recyclerview.widget.DiffUtil;
 import androidx.recyclerview.widget.ListAdapter;
 import androidx.recyclerview.widget.RecyclerView;
@@ -62,9 +63,15 @@ final class ActivityAdapter extends ListAdapter<ActivityDto.ActivityItem, Activi
         holder.avatar.setName(actor);
         holder.avatar.setAvatarUrl(item.actorAvatarUrl);
         holder.avatar.setOnlineStatus(null);
+        // The row is one tap target: the avatar's own label would repeat the
+        // actor name already read from the body text.
+        holder.avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         holder.text.setText(formatBody(holder.itemView, item, actor));
         holder.time.setText(formatRelativeTime(item.createdAt));
         holder.unreadDot.setVisibility(item.read ? View.GONE : View.VISIBLE);
+        // The unread dot is color-only; expose the same state to TalkBack.
+        ViewCompat.setStateDescription(holder.itemView,
+                item.read ? null : holder.itemView.getContext().getString(R.string.inbox_filter_unread));
         holder.itemView.setOnClickListener(ignored -> listener.onActivityClick(item));
     }
 

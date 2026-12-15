@@ -30,4 +30,10 @@
     <string name="notes_moderation_hidden">Ghi chú của bạn đã bị ẩn sau khi kiểm duyệt. Bạn có thể gỡ ghi chú này.</string>
     <string name="notes_conflict">Ghi chú của bạn đã thay đổi. Hãy đóng và mở lại màn sửa.</string>
     <string name="notes_encryption_required">Cuộc trò chuyện này yêu cầu tin nhắn mã hóa.</string>
+    <string name="notes_discard_title">Bỏ ghi chú này?</string>
+    <string name="notes_discard_message">Nội dung, người xem và ảnh sẽ bị mất.</string>
+    <string name="notes_discard">Bỏ</string>
+    <string name="notes_keep_editing">Tiếp tục sửa</string>
+    <string name="notes_remove_title">Gỡ ghi chú này?</string>
+    <string name="notes_remove_message">Ghi chú của bạn sẽ biến mất với mọi người.</string>
 </resources>

@@ -1,8 +1,13 @@
 package com.nexachat.feature.notes;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
 
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import org.junit.Test;
 
 public class NotesUiContractTest {
@@ -20,5 +25,44 @@ public class NotesUiContractTest {
         String original = draft.keyFor("Hello");
         assertEquals(original, draft.keyFor("Hello"));
         assertNotEquals(original, draft.keyFor("Hello again"));
+    }
+
+    @Test
+    public void editorDirtyTracksTextAudienceAndPhoto() {
+        assertFalse(NotesRail.isDirtyDraft("", "", 1, 1, false));
+        assertFalse(NotesRail.isDirtyDraft("  hello ", "hello", 1, 1, false));
+        assertTrue(NotesRail.isDirtyDraft("hello!", "hello", 1, 1, false));
+        assertTrue(NotesRail.isDirtyDraft("hello", "hello", 2, 1, false));
+        assertTrue(NotesRail.isDirtyDraft("hello", "hello", 1, 1, true));
+        assertFalse(NotesRail.isDirtyDraft("", null, 1, 1, false));
+        assertTrue(NotesRail.isDirtyDraft("hello", null, 1, 1, false));
+    }
+
+    @Test
+    public void editorBackUsesTheDialogDispatcherAndCannotCloseWhileBusy() throws Exception {
+        String source = readSource("src/main/java/com/nexachat/feature/notes/NotesRail.java");
+        assertTrue("API 33+ predictive back must reach the editor close path",
+                source.contains("editor.getOnBackPressedDispatcher().addCallback"));
+        assertTrue("the dialog callback asks for the dirty-draft confirmation",
+                source.contains("new OnBackPressedCallback(true)"));
+        assertTrue("background back and Cancel are blocked during an in-flight save",
+                source.contains("if (editorBusy || !editor.isShowing())"));
+        assertTrue("save/delete controls mark the editor busy",
+                source.contains("editorBusy = !enabled;"));
+    }
+
+    private static String readSource(String relativePath) throws Exception {
+        File[] candidates = new File[]{
+                new File(relativePath),
+                new File("app/" + relativePath),
+                new File("android/app/" + relativePath),
+                new File("../app/" + relativePath)
+        };
+        for (File candidate : candidates) {
+            if (candidate.isFile()) {
+                return new String(Files.readAllBytes(candidate.toPath()), StandardCharsets.UTF_8);
+            }
+        }
+        throw new IllegalStateException("Could not locate " + relativePath);
     }
 }

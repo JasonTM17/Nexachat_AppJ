@@ -180,7 +180,10 @@ public final class Phase5UiUxContractsTest {
                 pinnedRoot.getAttributeNS(NS_ANDROID, "foreground"));
         Element pinnedText = findById(pinnedBanner, "pinnedText");
         assertNotNull(pinnedText);
-        assertFalse(pinnedText.hasAttributeNS(NS_ANDROID, "maxLines"));
+        // Bounded preview: a long pinned message ellipsizes instead of pushing
+        // the thread and toolbar off the composer.
+        assertEquals("2", pinnedText.getAttributeNS(NS_ANDROID, "maxLines"));
+        assertEquals("end", pinnedText.getAttributeNS(NS_ANDROID, "ellipsize"));
 
         for (String layout : List.of(
                 "layout/item_message_text_incoming.xml",

@@ -30,4 +30,10 @@
     <string name="notes_moderation_hidden">Your note is hidden after moderation. You can remove it.</string>
     <string name="notes_conflict">Your note changed. Close this editor and reopen it.</string>
     <string name="notes_encryption_required">This chat requires an encrypted message.</string>
+    <string name="notes_discard_title">Discard this note?</string>
+    <string name="notes_discard_message">Your text, audience and photo will be lost.</string>
+    <string name="notes_discard">Discard</string>
+    <string name="notes_keep_editing">Keep editing</string>
+    <string name="notes_remove_title">Remove this note?</string>
+    <string name="notes_remove_message">Your note disappears for everyone.</string>
 </resources>

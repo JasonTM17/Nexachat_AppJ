@@ -151,6 +151,8 @@ public final class ShortVideoFragment extends Fragment {
         });
         ViewModelProvider models = new ViewModelProvider(this);
         history = models.get(ClipHistory.class);
+        loadedPosts.clear();
+        loadedPosts.addAll(history.posts);
         String initial = state == null ? selected : state.getString(ARG_POST_ID);
         if (initial == null && getArguments() != null) initial = getArguments().getString(ARG_POST_ID);
         openedViaDeepLink = initial != null && !initial.isBlank();
@@ -160,7 +162,8 @@ public final class ShortVideoFragment extends Fragment {
         }
         if (selected != null) {
             if (history.ids.isEmpty()) history.ids.add(selected);
-            index = history.ids.indexOf(selected);
+            int restoredIndex = findLoadedPostIndex(selected);
+            index = restoredIndex >= 0 ? restoredIndex : history.ids.indexOf(selected);
         }
         arrangeBody();
         setupReelsPager();
@@ -293,11 +296,9 @@ public final class ShortVideoFragment extends Fragment {
                 .subscribe(updatedReactions -> {
                     int idx = findLoadedPostIndex(post.id());
                     if (idx >= 0) {
-                        FeedRepository.Post refreshed = new FeedRepository.Post(
-                                post.id(), post.author(), post.body(), post.image(), post.video(),
-                                post.createdAt(), post.editedAt(), post.commentCount(),
-                                updatedReactions, post.mine());
+                        FeedRepository.Post refreshed = post.withReactions(updatedReactions);
                         loadedPosts.set(idx, refreshed);
+                        rememberLoadedPosts();
                         if (pagerAdapter != null) {
                             pagerAdapter.submitList(new ArrayList<>(loadedPosts));
                         }
@@ -315,6 +316,11 @@ public final class ShortVideoFragment extends Fragment {
             }
         }
         return -1;
+    }
+
+    private void rememberLoadedPosts() {
+        history.posts.clear();
+        history.posts.addAll(loadedPosts);
     }
 
     private void arrangeBody() {
@@ -645,6 +651,7 @@ public final class ShortVideoFragment extends Fragment {
                             loadedPosts.add(post);
                         }
                     }
+                    rememberLoadedPosts();
                     if (!loadedPosts.isEmpty() && pagerAdapter != null) {
                         pagerAdapter.submitList(new ArrayList<>(loadedPosts));
                     }
@@ -804,6 +811,7 @@ public final class ShortVideoFragment extends Fragment {
         } else {
             loadedPosts.set(existingIdx, post);
         }
+        rememberLoadedPosts();
         if (binding.clipStage.getVisibility() != View.VISIBLE) setEmptyStageMode(false);
         waitingForMedia = post;
         if (pagerAdapter != null) {
@@ -1080,6 +1088,8 @@ public final class ShortVideoFragment extends Fragment {
     /** Retains pagination state across rotation. Every selected post is revalidated. */
     public static final class ClipHistory extends ViewModel {
         final List<String> ids = new ArrayList<>();
+        /** Loaded posts retained with {@link #ids} so rotation restores the pager. */
+        final List<FeedRepository.Post> posts = new ArrayList<>();
         String nextCursor;
         boolean canLoadMore = true;
         private boolean loadedPage;

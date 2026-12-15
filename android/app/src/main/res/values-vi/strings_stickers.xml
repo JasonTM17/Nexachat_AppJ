@@ -5,6 +5,7 @@
     <string name="sticker_fallback">[Nhãn dán]</string>
     <string name="sticker_preview">[Nhãn dán]</string>
     <string name="sticker_content_description">Nhãn dán %1$s</string>
+    <string name="sticker_grid_content_description">%1$s, nhãn dán %2$d/%3$d</string>
     <string name="sticker_pack_tab_cd">Gói nhãn dán %1$s</string>
     <string name="sticker_pack_name_gc_meo_may">Mèo May Mắn</string>
     <string name="sticker_pack_name_gc_gau_bong">Gấu Bông</string>
