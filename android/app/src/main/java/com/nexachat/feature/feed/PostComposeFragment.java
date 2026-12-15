@@ -5,17 +5,21 @@ import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
 import android.view.View;
+import androidx.activity.OnBackPressedCallback;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
 import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
+import androidx.appcompat.app.AlertDialog;
 import androidx.fragment.app.Fragment;
 import androidx.lifecycle.ViewModelProvider;
 import androidx.navigation.fragment.NavHostFragment;
 import com.bumptech.glide.Glide;
+import com.google.android.material.dialog.MaterialAlertDialogBuilder;
 import com.google.android.material.snackbar.Snackbar;
 import com.nexachat.R;
 import com.nexachat.databinding.FragmentPostComposeBinding;
+import com.nexachat.feature.ui.FormDialogs;
 import dagger.hilt.android.AndroidEntryPoint;
 
 /**
@@ -31,11 +35,15 @@ public final class PostComposeFragment extends Fragment {
     private FragmentPostComposeBinding binding;
     private PostComposeViewModel viewModel;
     private boolean syncingBody;
+    private OnBackPressedCallback backCallback;
+    @Nullable private AlertDialog discardDialog;
+    private int imagePreviewIndex;
     private final androidx.activity.result.ActivityResultLauncher<PickVisualMediaRequest> imagePicker =
             registerForActivityResult(
                     new ActivityResultContracts.PickMultipleVisualMedia(PostComposeViewModel.MAX_IMAGES_PER_POST),
                     uris -> {
                         if (uris != null && !uris.isEmpty() && viewModel != null) {
+                            imagePreviewIndex = 0;
                             viewModel.setImages(uris);
                         }
                     });
@@ -73,8 +81,14 @@ public final class PostComposeFragment extends Fragment {
             }
         }
 
-        binding.composeToolbar.setNavigationOnClickListener(
-                ignored -> NavHostFragment.findNavController(this).navigateUp());
+        binding.composeToolbar.setNavigationOnClickListener(ignored -> requestClose());
+        backCallback = new OnBackPressedCallback(false) {
+            @Override public void handleOnBackPressed() {
+                requestClose();
+            }
+        };
+        requireActivity().getOnBackPressedDispatcher().addCallback(
+                getViewLifecycleOwner(), backCallback);
         binding.composeSubmit.setOnClickListener(ignored -> viewModel.submit());
         binding.composeAddImage.setOnClickListener(ignored -> launchVisualPicker(
                 imagePicker, ActivityResultContracts.PickVisualMedia.ImageOnly.INSTANCE));
@@ -102,11 +116,13 @@ public final class PostComposeFragment extends Fragment {
                         if (isVideo) {
                             viewModel.setVideo(captured);
                         } else {
+                            imagePreviewIndex = 0;
                             viewModel.setImage(captured);
                         }
                     }
                 });
-        binding.composeImageRemove.setOnClickListener(ignored -> viewModel.setImage(null));
+        binding.composeImage.setOnClickListener(ignored -> advanceImagePreview());
+        binding.composeImageRemove.setOnClickListener(ignored -> removePreviewedImage());
         binding.composeVideoRemove.setOnClickListener(ignored -> viewModel.setVideo(null));
         binding.composeInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) { }
@@ -127,6 +143,9 @@ public final class PostComposeFragment extends Fragment {
     private void render(@NonNull PostComposeViewModel.UiState state) {
         if (binding == null) {
             return;
+        }
+        if (backCallback != null) {
+            backCallback.setEnabled(viewModel != null && viewModel.hasDraft());
         }
         binding.composeToolbar.setTitle(
                 state.isEditMode() ? R.string.feed_edit_post_title : R.string.feed_compose_title);
@@ -159,23 +178,40 @@ public final class PostComposeFragment extends Fragment {
         binding.composeAddImage.setEnabled(!state.isBusy());
         binding.composeAddVideo.setEnabled(!state.isBusy() && state.isVideoUploadsEnabled());
         binding.composeAddCamera.setEnabled(!state.isBusy());
+        binding.composeImageRemove.setEnabled(!state.isBusy());
+        binding.composeVideoRemove.setEnabled(!state.isBusy());
         binding.composeVideoDisabledNote.setVisibility(
                 state.isVideoUploadsEnabled() ? View.GONE : View.VISIBLE);
 
         java.util.List<Uri> images = state.getImages();
-        Uri image = images.isEmpty() ? null : images.get(0);
-        binding.composeImageFrame.setVisibility(image == null ? View.GONE : View.VISIBLE);
-        if (image == null) {
+        if (images.isEmpty()) {
+            imagePreviewIndex = 0;
+            binding.composeImageFrame.setVisibility(View.GONE);
             Glide.with(binding.composeImage).clear(binding.composeImage);
             binding.composeImageCount.setVisibility(View.GONE);
         } else {
+            imagePreviewIndex = Math.min(imagePreviewIndex, images.size() - 1);
+            Uri image = images.get(imagePreviewIndex);
+            binding.composeImageFrame.setVisibility(View.VISIBLE);
             binding.composeImage.setClipToOutline(true);
             Glide.with(binding.composeImage).load(image).centerCrop().into(binding.composeImage);
-            if (images.size() > 1) {
+            boolean multiple = images.size() > 1;
+            binding.composeImage.setClickable(multiple);
+            if (multiple) {
                 binding.composeImageCount.setVisibility(View.VISIBLE);
-                binding.composeImageCount.setText(getString(R.string.feed_carousel_counter, 1, images.size()));
+                binding.composeImageCount.setText(getString(
+                        R.string.feed_carousel_counter, imagePreviewIndex + 1, images.size()));
+                binding.composeImage.setContentDescription(getString(
+                        R.string.feed_compose_photo_position,
+                        imagePreviewIndex + 1, images.size()));
+                binding.composeImageRemove.setContentDescription(getString(
+                        R.string.feed_compose_remove_photo_position,
+                        imagePreviewIndex + 1, images.size()));
             } else {
                 binding.composeImageCount.setVisibility(View.GONE);
+                binding.composeImage.setContentDescription(getString(R.string.feed_post_image_cd));
+                binding.composeImageRemove.setContentDescription(
+                        getString(R.string.feed_compose_remove_image));
             }
         }
 
@@ -223,6 +259,47 @@ public final class PostComposeFragment extends Fragment {
         }
     }
 
+    private void requestClose() {
+        if (viewModel == null || !viewModel.hasDraft()) {
+            NavHostFragment.findNavController(this).navigateUp();
+            return;
+        }
+        showDiscardConfirm();
+    }
+
+    private void showDiscardConfirm() {
+        if (discardDialog != null && discardDialog.isShowing()) {
+            return;
+        }
+        discardDialog = FormDialogs.markDestructive(new MaterialAlertDialogBuilder(requireContext())
+                .setTitle(R.string.feed_compose_discard_title)
+                .setMessage(R.string.feed_compose_discard_body)
+                .setNegativeButton(R.string.feed_compose_keep_editing, null)
+                .setPositiveButton(R.string.feed_compose_discard,
+                        (ignored, which) -> NavHostFragment.findNavController(this).navigateUp())
+                .setOnDismissListener(ignored -> discardDialog = null)
+                .show());
+    }
+
+    private void advanceImagePreview() {
+        PostComposeViewModel.UiState state =
+                viewModel == null ? null : viewModel.getUiState().getValue();
+        if (state == null || state.getImages().size() < 2) {
+            return;
+        }
+        imagePreviewIndex = (imagePreviewIndex + 1) % state.getImages().size();
+        render(state);
+    }
+
+    private void removePreviewedImage() {
+        PostComposeViewModel.UiState state =
+                viewModel == null ? null : viewModel.getUiState().getValue();
+        if (state == null || state.getImages().isEmpty()) {
+            return;
+        }
+        viewModel.removeImageAt(Math.min(imagePreviewIndex, state.getImages().size() - 1));
+    }
+
     private void launchVisualPicker(
             @NonNull androidx.activity.result.ActivityResultLauncher<PickVisualMediaRequest> launcher,
             @NonNull ActivityResultContracts.PickVisualMedia.VisualMediaType mediaType) {
@@ -242,6 +319,11 @@ public final class PostComposeFragment extends Fragment {
 
     @Override
     public void onDestroyView() {
+        if (discardDialog != null) {
+            discardDialog.dismiss();
+            discardDialog = null;
+        }
+        backCallback = null;
         binding = null;
         super.onDestroyView();
     }

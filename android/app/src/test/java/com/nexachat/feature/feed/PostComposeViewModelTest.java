@@ -301,6 +301,77 @@ public final class PostComposeViewModelTest {
         assertNull(outcome());
     }
 
+    @Test public void aDraftExistsOnlyWhileContentRemains() {
+        assertFalse(viewModel.hasDraft());
+
+        viewModel.setBody("   ");
+        assertFalse(viewModel.hasDraft());
+
+        viewModel.setBody("hello");
+        assertTrue(viewModel.hasDraft());
+
+        viewModel.setBody("  ");
+        assertFalse(viewModel.hasDraft());
+
+        viewModel.setImage(mock(Uri.class));
+        assertTrue(viewModel.hasDraft());
+
+        viewModel.setVideo(mock(Uri.class));
+        assertTrue(viewModel.hasDraft());
+    }
+
+    @Test public void editModeDraftTracksChangesFromTheOriginalBody() {
+        viewModel.startEdit("post-1", "original");
+        assertFalse(viewModel.hasDraft());
+
+        viewModel.setBody("updated original");
+        assertTrue(viewModel.hasDraft());
+
+        viewModel.setBody("  original  ");
+        assertFalse(viewModel.hasDraft());
+    }
+
+    @Test public void removingOnePhotoKeepsTheOtherSelections() {
+        Uri first = mock(Uri.class);
+        Uri second = mock(Uri.class);
+        Uri third = mock(Uri.class);
+        viewModel.setImages(List.of(first, second, third));
+
+        viewModel.removeImageAt(1);
+        assertEquals(List.of(first, third), state().getImages());
+
+        viewModel.removeImageAt(1);
+        assertEquals(List.of(first), state().getImages());
+        assertTrue(state().canSubmit());
+
+        viewModel.removeImageAt(5);
+        assertEquals(List.of(first), state().getImages());
+
+        viewModel.removeImageAt(0);
+        assertTrue(state().getImages().isEmpty());
+        assertFalse(state().canSubmit());
+    }
+
+    @Test public void mediaSelectionsAreFrozenWhileAnUploadIsInFlight() {
+        Uri first = mock(Uri.class);
+        Uri second = mock(Uri.class);
+        Uri replacement = mock(Uri.class);
+        Uri video = mock(Uri.class);
+        viewModel.setBody("hello");
+        viewModel.setImages(List.of(first, second));
+        viewModel.submit();
+
+        assertTrue(state().isBusy());
+        assertEquals(1, repository.uploadImageCalls.size());
+
+        viewModel.removeImageAt(0);
+        viewModel.setImages(List.of(replacement));
+        viewModel.setVideo(video);
+
+        assertEquals(List.of(first, second), state().getImages());
+        assertNull(state().getVideo());
+    }
+
     private PostComposeViewModel.UiState state() {
         return viewModel.getUiState().getValue();
     }

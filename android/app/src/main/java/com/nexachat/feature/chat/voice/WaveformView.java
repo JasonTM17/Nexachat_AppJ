@@ -49,9 +49,19 @@ public final class WaveformView extends View {
     private float downX;
     private float pendingSeekFraction;
     private boolean dragging;
+    private boolean longPressTriggered;
     private int playedColor;
     private int unplayedColor;
     @Nullable private OnSeekListener seekListener;
+    private final Runnable longPressRunnable = new Runnable() {
+        @Override public void run() {
+            if (dragging || !isLongClickable()) {
+                return;
+            }
+            longPressTriggered = true;
+            performLongClick();
+        }
+    };
 
     public WaveformView(Context context) {
         this(context, null);
@@ -131,25 +141,34 @@ public final class WaveformView extends View {
                 downX = event.getX();
                 pendingSeekFraction = fractionAt(downX);
                 dragging = false;
+                longPressTriggered = false;
                 setPressed(true);
                 ViewParent parent = getParent();
                 if (parent != null) {
                     parent.requestDisallowInterceptTouchEvent(true);
                 }
+                removeCallbacks(longPressRunnable);
+                if (isLongClickable()) {
+                    postDelayed(longPressRunnable, ViewConfiguration.getLongPressTimeout());
+                }
                 return true;
             case MotionEvent.ACTION_MOVE:
                 if (Math.abs(event.getX() - downX) > touchSlop) {
                     dragging = true;
+                    removeCallbacks(longPressRunnable);
                 }
-                if (dragging) {
+                if (dragging && !longPressTriggered) {
                     pendingSeekFraction = fractionAt(event.getX());
                     setProgress(pendingSeekFraction);
                 }
                 return true;
             case MotionEvent.ACTION_UP:
+                removeCallbacks(longPressRunnable);
                 pendingSeekFraction = fractionAt(event.getX());
                 setPressed(false);
-                if (dragging) {
+                if (longPressTriggered) {
+                    longPressTriggered = false;
+                } else if (dragging) {
                     setProgress(pendingSeekFraction);
                     if (seekListener != null) {
                         seekListener.onSeek(pendingSeekFraction);
@@ -159,12 +178,20 @@ public final class WaveformView extends View {
                 }
                 return true;
             case MotionEvent.ACTION_CANCEL:
+                removeCallbacks(longPressRunnable);
                 setPressed(false);
                 dragging = false;
+                longPressTriggered = false;
                 return true;
             default:
                 return super.onTouchEvent(event);
         }
+    }
+
+    @Override
+    protected void onDetachedFromWindow() {
+        removeCallbacks(longPressRunnable);
+        super.onDetachedFromWindow();
     }
 
     @Override

@@ -542,7 +542,7 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
     private void confirmDeleteComment(@NonNull FeedRepository.Comment comment) {
         dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
                 .setTitle(R.string.feed_delete_comment_title)
-                .setMessage(R.string.feed_delete_body)
+                .setMessage(R.string.feed_delete_comment_body)
                 .setNegativeButton(R.string.feed_cancel, null)
                 .setPositiveButton(R.string.feed_delete_confirm,
                         (dialog, which) -> viewModel.deleteComment(comment.id()))

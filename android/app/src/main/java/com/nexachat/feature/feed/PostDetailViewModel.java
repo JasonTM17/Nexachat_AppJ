@@ -525,16 +525,12 @@ public final class PostDetailViewModel extends ViewModel {
 
     private static FeedRepository.Post withCommentCount(
             FeedRepository.Post post, int commentCount) {
-        return new FeedRepository.Post(
-                post.id(), post.author(), post.body(), post.image(), post.video(),
-                post.createdAt(), post.editedAt(), commentCount, post.reactions(), post.mine());
+        return post.withCommentCount(commentCount);
     }
 
     private static FeedRepository.Post withReactions(
             FeedRepository.Post post, List<FeedRepository.Reaction> reactions) {
-        return new FeedRepository.Post(
-                post.id(), post.author(), post.body(), post.image(), post.video(),
-                post.createdAt(), post.editedAt(), post.commentCount(), reactions, post.mine());
+        return post.withReactions(reactions);
     }
 
     @Override

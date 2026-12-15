@@ -315,6 +315,19 @@ public final class FeedViewModelTest {
         assertTrue(repository.setReactionActive.get(0));
     }
 
+    @Test public void reactingPreservesAMultiPhotoCarousel() {
+        FeedRepository.Post multi = multiPhotoPost("post-1");
+        repository.listPostsCalls.get(0).onSuccess(
+                new FeedRepository.PostPage(List.of(multi), null));
+
+        viewModel.toggleReaction("post-1", "\uD83D\uDC4D");
+
+        FeedRepository.Post updated = state().getItems().get(0);
+        assertEquals(List.of("/api/v1/files/feed/first.jpg", "/api/v1/files/feed/second.jpg"),
+                updated.resolvedImages().stream().map(FeedRepository.Image::url).toList());
+        assertEquals(2, updated.resolvedImages().size());
+    }
+
     @Test public void theServerTallyReplacesTheOptimisticOne() {
         repository.listPostsCalls.get(0).onSuccess(new FeedRepository.PostPage(
                 List.of(post("post-1")), null));
@@ -538,6 +551,25 @@ public final class FeedViewModelTest {
                 "body",
                 null,
                 "2026-02-25T05:33:20Z",
+                0,
+                List.of(),
+                false);
+    }
+
+    private static FeedRepository.Post multiPhotoPost(String id) {
+        FeedRepository.Image first = new FeedRepository.Image(
+                "/api/v1/files/feed/first.jpg", 10, 10, "image/jpeg");
+        FeedRepository.Image second = new FeedRepository.Image(
+                "/api/v1/files/feed/second.jpg", 10, 10, "image/jpeg");
+        return new FeedRepository.Post(
+                id,
+                new FeedRepository.Author("author-1", "An", null),
+                "body",
+                first,
+                List.of(first, second),
+                null,
+                "2026-02-25T05:33:20Z",
+                null,
                 0,
                 List.of(),
                 false);

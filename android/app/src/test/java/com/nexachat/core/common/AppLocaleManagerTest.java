@@ -1,6 +1,7 @@
 package com.nexachat.core.common;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertNull;
 
 import android.content.SharedPreferences;
 import java.util.HashMap;
@@ -14,7 +15,8 @@ import org.junit.Test;
 /**
  * Pure tag mapping and the SharedPreferences-backed apply/current round-trip.
  * Plain JVM tests have {@code Build.VERSION.SDK_INT == 0}, so {@link AppLocaleManager}
- * takes its API &lt;33 branch. The 33+ framework path is exercised on device.
+ * takes its API &lt;33 branch and the shared {@code defaultLocaleFor} policy is
+ * exercised directly. The 33+ framework path is exercised on device.
  */
 public final class AppLocaleManagerTest {
     private Locale defaultLocale;
@@ -72,6 +74,29 @@ public final class AppLocaleManagerTest {
         AppLocaleManager.apply(null, LanguageOption.SYSTEM);
 
         assertEquals(LanguageOption.SYSTEM, AppLocaleManager.current(null));
+    }
+
+    @Test
+    public void defaultLocaleForExplicitSelectionsUsesTheChosenLanguage() {
+        assertEquals(Locale.forLanguageTag("vi"),
+                AppLocaleManager.defaultLocaleFor(LanguageOption.VIETNAMESE, null));
+        assertEquals(Locale.forLanguageTag("en"),
+                AppLocaleManager.defaultLocaleFor(LanguageOption.ENGLISH, null));
+    }
+
+    @Test
+    public void defaultLocaleForSystemIsNullWhenNoSystemLocalesAreAvailable() {
+        AppLocaleManager.useEmptySystemLocalesForTest = true;
+        assertNull(AppLocaleManager.defaultLocaleFor(LanguageOption.SYSTEM, null));
+    }
+
+    @Test
+    public void applyUpdatesTheProcessDefaultLocaleUsedByJvmFormatters() {
+        AppLocaleManager.preferencesForTest = new MemoryPrefs();
+
+        AppLocaleManager.apply(null, LanguageOption.VIETNAMESE);
+
+        assertEquals(Locale.forLanguageTag("vi"), Locale.getDefault());
     }
 
     /** In-memory stand-in for the nexachat_locale preferences file. */

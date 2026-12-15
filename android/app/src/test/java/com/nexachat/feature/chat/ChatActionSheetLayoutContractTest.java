@@ -18,6 +18,7 @@ import static org.junit.Assert.assertTrue;
 /** Layout contracts for the chat bubble, date chip and message action sheet. */
 public final class ChatActionSheetLayoutContractTest {
     private static final String ANDROID = "http://schemas.android.com/apk/res/android";
+    private static final String APP = "http://schemas.android.com/apk/res-auto";
 
     @Test
     public void incomingBubbleHasNoStroke() throws Exception {
@@ -211,6 +212,24 @@ public final class ChatActionSheetLayoutContractTest {
             String elevation = picker.getAttributeNS(ANDROID, "elevation");
             assertTrue(directory + " mentionPicker must not lift above the list",
                     elevation.isEmpty() || "0dp".equals(elevation));
+        }
+    }
+
+    @Test
+    public void mentionPickerCapsItsVisibleRowsInBothOrientations() throws Exception {
+        // A busy group can suggest five rows at 48dp; without a cap the picker
+        // grows over the thread and the toolbar. Four rows stay visible, the
+        // rest scrolls inside the capped list.
+        for (String directory : new String[]{"layout", "layout-land"}) {
+            Document chat = parse("src/main/res/" + directory + "/fragment_chat.xml");
+            Element picker = findById(chat, "mentionPicker");
+            assertEquals(directory + " mentionPicker must allow a max-height constraint",
+                    "true", picker.getAttributeNS(APP, "layout_constrainedHeight"));
+            assertEquals(directory + " mentionPicker must cap four 48dp rows",
+                    "192dp", picker.getAttributeNS(APP, "layout_constraintHeight_max"));
+            assertEquals(directory + " mentionPicker must keep its anchor above the composer",
+                    "@id/pendingAttachments",
+                    picker.getAttributeNS(APP, "layout_constraintBottom_toTopOf"));
         }
     }
 

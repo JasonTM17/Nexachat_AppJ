@@ -31,6 +31,7 @@ import javax.inject.Inject;
 public final class MediaViewerViewModel extends ViewModel {
 
     private final AttachmentRepository attachmentRepository;
+    private final SavedStateHandle savedStateHandle;
     private final CompositeDisposable disposables = new CompositeDisposable();
     private final MutableLiveData<UiState> mutableUiState;
     private final List<MediaViewerItem> pages;
@@ -46,10 +47,13 @@ public final class MediaViewerViewModel extends ViewModel {
             AttachmentRepository attachmentRepository) {
         this.attachmentRepository =
                 Objects.requireNonNull(attachmentRepository, "attachmentRepository");
+        this.savedStateHandle = savedStateHandle;
         ArrayList<MediaViewerItem> argItems = savedStateHandle.get("mediaItems");
         if (argItems != null && !argItems.isEmpty()) {
             this.pages = List.copyOf(argItems);
-            Integer requestedIndex = savedStateHandle.get("initialIndex");
+            Integer savedIndex = savedStateHandle.get("viewerIndex");
+            Integer requestedIndex = savedIndex != null
+                    ? savedIndex : savedStateHandle.get("initialIndex");
             int idx = requestedIndex == null ? 0 : requestedIndex;
             this.currentIndex = Math.max(0, Math.min(this.pages.size() - 1, idx));
         } else {
@@ -100,6 +104,7 @@ public final class MediaViewerViewModel extends ViewModel {
                 return;
             }
             currentIndex = index;
+            savedStateHandle.set("viewerIndex", index);
             selected = pages.get(index);
             publishStateForItem(selected);
         }

@@ -224,14 +224,18 @@
         app:layout_constraintStart_toStartOf="parent"
         app:layout_constraintTop_toBottomOf="@id/chatSearchBar" />
 
+    <!-- Four picker rows tall (4 x 48dp): enough suggestions to pick from
+         without covering the thread and toolbar in a busy group. -->
     <androidx.recyclerview.widget.RecyclerView
         android:id="@+id/mentionPicker"
         android:layout_width="0dp"
         android:layout_height="wrap_content"
         android:background="?attr/colorSurface"
         android:visibility="gone"
+        app:layout_constrainedHeight="true"
         app:layout_constraintBottom_toTopOf="@id/pendingAttachments"
         app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintHeight_max="192dp"
         app:layout_constraintStart_toStartOf="parent" />
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton

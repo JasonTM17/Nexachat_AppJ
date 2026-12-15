@@ -14,6 +14,12 @@
     <string name="feed_compose_save">Lưu</string>
     <string name="feed_compose_counter" translatable="false">%1$d/%2$d</string>
     <string name="feed_compose_video_caption_required">Thêm chú thích để đăng video</string>
+    <string name="feed_compose_discard_title">Bỏ bài viết này?</string>
+    <string name="feed_compose_discard_body">Nội dung và ảnh/video đã chọn sẽ bị mất.</string>
+    <string name="feed_compose_keep_editing">Tiếp tục sửa</string>
+    <string name="feed_compose_discard">Bỏ</string>
+    <string name="feed_compose_photo_position">Ảnh %1$d/%2$d. Nhấn để xem ảnh tiếp theo.</string>
+    <string name="feed_compose_remove_photo_position">Xoá ảnh %1$d/%2$d</string>
     <string name="feed_video_badge">Video MP4</string>
     <string name="feed_video_disabled">Tải lên video hiện đang tắt</string>
     <string name="feed_video_too_large">Video vượt quá giới hạn 4 MB</string>
@@ -45,6 +51,7 @@
     <string name="feed_delete_post_title">Xoá bài viết này?</string>
     <string name="feed_delete_comment_title">Xoá bình luận này?</string>
     <string name="feed_delete_body">Bài viết sẽ biến mất với mọi người.</string>
+    <string name="feed_delete_comment_body">Bình luận sẽ biến mất với mọi người.</string>
     <string name="feed_delete_confirm">Xoá</string>
     <string name="feed_cancel">Huỷ</string>
     <string name="feed_message_author">Nhắn tin cho tác giả</string>

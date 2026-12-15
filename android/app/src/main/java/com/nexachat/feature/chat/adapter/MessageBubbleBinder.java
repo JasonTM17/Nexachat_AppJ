@@ -316,6 +316,7 @@ public final class MessageBubbleBinder {
                 } : null);
                 errorRow.setClickable(canRetry);
                 errorRow.setFocusable(canRetry);
+                forwardMessageLongPress(errorRow, message);
             }
         }
     }
@@ -682,6 +683,37 @@ public final class MessageBubbleBinder {
         });
     }
 
+    /**
+     * A clickable bubble child (media, file, link/location card, reply quote,
+     * shared-contact button, translation retry, reaction chip or voice control)
+     * is the touch target for its own gesture, so the row-level long-press
+     * listener never sees it. Forward the long press on that child to the same
+     * message action sheet; the child keeps its ordinary tap behaviour, and a
+     * consumed long press never also fires the click.
+     */
+    private void forwardMessageLongPress(@Nullable View target, @NonNull ChatMessage message) {
+        if (target == null) {
+            return;
+        }
+        if (actionListener == null
+                || MessageUiRules.isTombstone(
+                        message.isDeleted(), message.getDeletedAtEpochMs())) {
+            target.setOnLongClickListener(null);
+            return;
+        }
+        target.setOnLongClickListener(v -> {
+            actionListener.onMessageLongPress(message.getId());
+            return true;
+        });
+    }
+
+    private void wireVoiceLongPress(@NonNull View root, @NonNull ChatMessage message) {
+        forwardMessageLongPress(root.findViewById(R.id.voicePlayerRoot), message);
+        forwardMessageLongPress(root.findViewById(R.id.voicePlayButton), message);
+        forwardMessageLongPress(root.findViewById(R.id.voiceSpeedButton), message);
+        forwardMessageLongPress(root.findViewById(R.id.voiceWaveform), message);
+    }
+
     private void applyBubbleShape(
             android.content.Context context,
             View bubble,
@@ -869,6 +901,7 @@ public final class MessageBubbleBinder {
                 actionListener.onReplyQuoteTap(replyId);
             }
         });
+        forwardMessageLongPress(replyInclude, message);
     }
 
     /**
@@ -929,6 +962,8 @@ public final class MessageBubbleBinder {
             Glide.with(image).clear(image);
             image.setTag(null);
             image.setImageDrawable(null);
+            image.setOnClickListener(null);
+            image.setOnLongClickListener(null);
         }
         View albumGrid = root.findViewById(R.id.albumGrid);
         clearAlbumGrid(albumGrid);
@@ -953,7 +988,10 @@ public final class MessageBubbleBinder {
         hideAll(body, image, albumGrid, linkPreviewCard, play, fileName, systemLabel,
                 locationCard, contactCard, stickerView, videoDurationBadge);
         if (VoiceBubbleBinder.bindIfVoice(
-                root, message, voiceLifecycleOwner, voiceStoreOwner)) return;
+                root, message, voiceLifecycleOwner, voiceStoreOwner)) {
+            wireVoiceLongPress(root, message);
+            return;
+        }
 
         boolean tombstone = MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs());
         MessageContentKind kind = MessageViewTypeMapper.resolveContentKind(message);
@@ -1021,6 +1059,7 @@ public final class MessageBubbleBinder {
                 AttachmentDto attachment = attachments.get(0);
                 bindAttachmentThumbnail(image, attachment);
                 image.setOnClickListener(v -> openAttachment(message, attachment, true));
+                forwardMessageLongPress(image, message);
                 return;
             }
         }
@@ -1035,9 +1074,11 @@ public final class MessageBubbleBinder {
                     openAttachment(message, attachment, kind == MessageContentKind.VIDEO);
                 }
             });
+            forwardMessageLongPress(play, message);
             if (image != null && kind == MessageContentKind.VIDEO) {
                 image.setVisibility(View.VISIBLE);
                 image.setImageResource(R.drawable.bg_media_video_placeholder);
+                forwardMessageLongPress(image, message);
                 String videoUrl = attachment == null ? null : attachment.contentUrl();
                 // Server-supplied contentUrl is untrusted: only http(s) URLs on the
                 // API origin survive absoluteMediaUrl (file:/content: are rejected),
@@ -1076,6 +1117,7 @@ public final class MessageBubbleBinder {
                     openAttachment(message, attachment, false);
                 }
             });
+            forwardMessageLongPress(fileName, message);
             return;
         }
 
@@ -1209,6 +1251,8 @@ public final class MessageBubbleBinder {
         };
         card.setOnClickListener(openListener);
         open.setOnClickListener(openListener);
+        forwardMessageLongPress(card, message);
+        forwardMessageLongPress(open, message);
     }
 
     private void bindSharedContactCard(
@@ -1249,6 +1293,9 @@ public final class MessageBubbleBinder {
                 actionListener.onAddContact(contact);
             }
         });
+        forwardMessageLongPress(card, message);
+        forwardMessageLongPress(messageButton, message);
+        forwardMessageLongPress(addButton, message);
     }
 
     /**
@@ -1765,6 +1812,7 @@ public final class MessageBubbleBinder {
                     actionListener.onReactionTap(message.getId(), chip.getEmoji());
                 }
             });
+            forwardMessageLongPress(view, message);
             group.addView(view);
         }
     }
@@ -1805,14 +1853,14 @@ public final class MessageBubbleBinder {
         ImageView cell3 = grid.findViewById(R.id.albumImage3);
         TextView moreOverlay = grid.findViewById(R.id.albumMoreOverlay);
 
-        bindAlbumCell(cell0, message, attachments.get(0));
-        bindAlbumCell(cell1, message, attachments.get(1));
+        bindAlbumCell(cell0, message, attachments.get(0), 1, total);
+        bindAlbumCell(cell1, message, attachments.get(1), 2, total);
         if (total >= 3 && bottomRow != null && cell2 != null) {
             bottomRow.setVisibility(View.VISIBLE);
-            bindAlbumCell(cell2, message, attachments.get(2));
+            bindAlbumCell(cell2, message, attachments.get(2), 3, total);
             if (total >= 4 && cell3Container != null && cell3 != null) {
                 cell3Container.setVisibility(View.VISIBLE);
-                bindAlbumCell(cell3, message, attachments.get(3));
+                bindAlbumCell(cell3, message, attachments.get(3), 4, total);
                 if (moreOverlay != null) {
                     if (total > 4) {
                         moreOverlay.setVisibility(View.VISIBLE);
@@ -1836,11 +1884,18 @@ public final class MessageBubbleBinder {
     private void bindAlbumCell(
             @Nullable ImageView cell,
             @NonNull ChatMessage message,
-            @NonNull AttachmentDto attachment) {
+            @NonNull AttachmentDto attachment,
+            int position,
+            int total) {
         if (cell == null) return;
         cell.setVisibility(View.VISIBLE);
         bindAttachmentThumbnail(cell, attachment);
+        // Every cell opens a different photo, so the shared "Open attachment"
+        // label would make them indistinguishable to TalkBack.
+        cell.setContentDescription(cell.getResources().getString(
+                R.string.cd_open_attachment_position, position, total));
         cell.setOnClickListener(v -> openAttachment(message, attachment, true));
+        forwardMessageLongPress(cell, message);
     }
 
     private static void clearAlbumGrid(@Nullable View albumGrid) {
@@ -1853,6 +1908,7 @@ public final class MessageBubbleBinder {
                 cell.setTag(null);
                 cell.setImageDrawable(null);
                 cell.setOnClickListener(null);
+                cell.setOnLongClickListener(null);
             }
         }
     }
@@ -2003,6 +2059,7 @@ public final class MessageBubbleBinder {
                 // Device has no browser installed.
             }
         });
+        forwardMessageLongPress(card, message);
     }
 
     @NonNull

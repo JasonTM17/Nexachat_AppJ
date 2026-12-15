@@ -224,8 +224,10 @@
         android:layout_height="wrap_content"
         android:background="?attr/colorSurface"
         android:visibility="gone"
+        app:layout_constrainedHeight="true"
         app:layout_constraintBottom_toTopOf="@id/pendingAttachments"
         app:layout_constraintEnd_toEndOf="parent"
+        app:layout_constraintHeight_max="192dp"
         app:layout_constraintStart_toStartOf="parent" />
 
     <com.google.android.material.floatingactionbutton.FloatingActionButton

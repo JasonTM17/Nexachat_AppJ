@@ -79,6 +79,20 @@ public final class AskSheetContractTest {
                         && click.indexOf("dismiss();") > performJump);
     }
 
+    @Test
+    public void followUpInputStaysEnabledWhileAnAnswerLoads() throws Exception {
+        String source = read(SHEET_SOURCE);
+        assertFalse("typing the next question must never be blocked by a loading answer",
+                source.contains("askQuestion.setEnabled("));
+
+        int send = source.indexOf("binding.askSend.setEnabled(");
+        assertTrue("the send action must stay gated", send >= 0);
+        String sendGate = source.substring(send, source.indexOf(';', send));
+        assertTrue("only the send action follows the ask model's loading/retry state",
+                sendGate.contains("canStartQuestion")
+                        && sendGate.contains("getDraft().trim().isEmpty()"));
+    }
+
     private static Element sheetView(String id) throws Exception {
         DocumentBuilderFactory factory = DocumentBuilderFactory.newInstance();
         factory.setNamespaceAware(true);

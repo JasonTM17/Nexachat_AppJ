@@ -1,8 +1,14 @@
 package com.nexachat.feature.notes;
 
 import static org.junit.Assert.assertEquals;
+import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
+import static org.junit.Assert.assertTrue;
 
+import com.nexachat.R;
+import java.io.File;
+import java.nio.charset.StandardCharsets;
+import java.nio.file.Files;
 import org.junit.Test;
 
 public class NotesUiContractTest {
@@ -20,5 +26,70 @@ public class NotesUiContractTest {
         String original = draft.keyFor("Hello");
         assertEquals(original, draft.keyFor("Hello"));
         assertNotEquals(original, draft.keyFor("Hello again"));
+    }
+
+    @Test
+    public void editorDirtyTracksTextAudienceAndPhoto() {
+        assertFalse(NotesRail.isDirtyDraft("", "", 1, 1, false));
+        assertFalse(NotesRail.isDirtyDraft("  hello ", "hello", 1, 1, false));
+        assertTrue(NotesRail.isDirtyDraft("hello!", "hello", 1, 1, false));
+        assertTrue(NotesRail.isDirtyDraft("hello", "hello", 2, 1, false));
+        assertTrue(NotesRail.isDirtyDraft("hello", "hello", 1, 1, true));
+        assertFalse(NotesRail.isDirtyDraft("", null, 1, 1, false));
+        assertTrue(NotesRail.isDirtyDraft("hello", null, 1, 1, false));
+    }
+
+    @Test
+    public void editorBackUsesTheDialogDispatcherAndCannotCloseWhileBusy() throws Exception {
+        String source = readSource("src/main/java/com/nexachat/feature/notes/NotesRail.java");
+        assertTrue("API 33+ predictive back must reach the editor close path",
+                source.contains("editor.getOnBackPressedDispatcher().addCallback"));
+        assertTrue("the dialog callback asks for the dirty-draft confirmation",
+                source.contains("new OnBackPressedCallback(true)"));
+        assertTrue("background back and Cancel are blocked during an in-flight save",
+                source.contains("if (editorBusy || !editor.isShowing())"));
+        assertTrue("save/delete requests mark the editor busy while in flight",
+                source.contains("editorBusy = true;"));
+        assertTrue("terminal failures release the busy latch and keep Cancel reachable",
+                source.contains("editorBusy = false;")
+                        && source.contains("endEditorRequest(form, editor, canRetry)"));
+        assertTrue("restored drafts compare against the persisted note, not themselves",
+                source.contains("requestEditorClose(editor, form, noteText, baselineAudienceId)"));
+        assertTrue("the audience baseline is independent of the restored draft",
+                source.contains("int baselineAudienceId = audienceIdFor(noteAudience)"));
+        assertTrue("the editor keeps its title and button bar on screen around the IME",
+                source.contains("FormDialogs.fitScrollableContent(editor, form.getRoot())"));
+    }
+
+    @Test
+    public void audienceIdsMatchTheEditorRadioButtons() {
+        assertEquals(R.id.noteAudienceFriends, NotesRail.audienceIdFor("FRIENDS"));
+        assertEquals(R.id.noteAudienceFriends, NotesRail.audienceIdFor(null));
+        assertEquals(R.id.noteAudienceEveryone, NotesRail.audienceIdFor("EVERYONE"));
+        assertEquals(R.id.noteAudienceCloseFriends, NotesRail.audienceIdFor("CLOSE_FRIENDS"));
+    }
+
+    @Test
+    public void photoPickerClosesTheEditorBeforeLaunching() throws Exception {
+        String source = readSource("src/main/java/com/nexachat/feature/notes/NotesRail.java");
+        int pickerStart = source.indexOf("photoPickerLauncher.run();");
+        assertTrue(pickerStart > 0);
+        assertTrue("the editor must be dismissed so the picker result can reopen it",
+                source.lastIndexOf("editor.dismiss();", pickerStart) > 0);
+    }
+
+    private static String readSource(String relativePath) throws Exception {
+        File[] candidates = new File[]{
+                new File(relativePath),
+                new File("app/" + relativePath),
+                new File("android/app/" + relativePath),
+                new File("../app/" + relativePath)
+        };
+        for (File candidate : candidates) {
+            if (candidate.isFile()) {
+                return new String(Files.readAllBytes(candidate.toPath()), StandardCharsets.UTF_8);
+            }
+        }
+        throw new IllegalStateException("Could not locate " + relativePath);
     }
 }

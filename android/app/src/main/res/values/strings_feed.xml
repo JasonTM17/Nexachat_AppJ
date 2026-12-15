@@ -14,6 +14,12 @@
     <string name="feed_compose_save">Save</string>
     <string name="feed_compose_counter" translatable="false">%1$d/%2$d</string>
     <string name="feed_compose_video_caption_required">Add a caption to post a video</string>
+    <string name="feed_compose_discard_title">Discard this post?</string>
+    <string name="feed_compose_discard_body">Your text and attached media will be lost.</string>
+    <string name="feed_compose_keep_editing">Keep editing</string>
+    <string name="feed_compose_discard">Discard</string>
+    <string name="feed_compose_photo_position">Photo %1$d/%2$d. Tap for the next photo.</string>
+    <string name="feed_compose_remove_photo_position">Remove photo %1$d/%2$d</string>
     <string name="feed_video_badge">MP4 Video</string>
     <string name="feed_video_disabled">Video uploads are currently disabled</string>
     <string name="feed_video_too_large">Video exceeds the 4 MB limit</string>
@@ -44,7 +50,8 @@
     <string name="feed_delete_comment">Delete comment</string>
     <string name="feed_delete_post_title">Delete this post?</string>
     <string name="feed_delete_comment_title">Delete this comment?</string>
-    <string name="feed_delete_body">It disappears for everyone.</string>
+    <string name="feed_delete_body">The post disappears for everyone.</string>
+    <string name="feed_delete_comment_body">The comment disappears for everyone.</string>
     <string name="feed_delete_confirm">Delete</string>
     <string name="feed_cancel">Cancel</string>
     <string name="feed_message_author">Message author</string>

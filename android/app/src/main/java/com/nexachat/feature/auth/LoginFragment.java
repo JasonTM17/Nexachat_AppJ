@@ -1,5 +1,6 @@
 package com.nexachat.feature.auth;
 
+import android.graphics.Rect;
 import android.os.Bundle;
 import android.text.Editable;
 import android.text.TextWatcher;
@@ -152,19 +153,35 @@ public final class LoginFragment extends Fragment {
         invalidIdentifierDisplayed = !identifier.isEmpty() && !AuthFieldValidators.isLoginIdentifier(identifier);
         if (invalidIdentifierDisplayed) {
             binding.phoneLayout.setError(getString(R.string.error_login_identifier_invalid));
-            binding.phoneInput.requestFocus();
+            revealField(binding.phoneLayout, binding.phoneInput);
             return;
         }
         // Let the shared form validation report both required fields on an empty submission.
         viewModel.onPhoneChange(identifier);
         viewModel.login();
         if (identifier.isEmpty()) {
-            binding.phoneInput.requestFocus();
+            revealField(binding.phoneLayout, binding.phoneInput);
         } else if (binding.passwordInput.length() < AuthViewModel.MIN_PASSWORD_LENGTH) {
-            binding.passwordInput.requestFocus();
+            revealField(binding.passwordLayout, binding.passwordInput);
         }
     }
 
+    /**
+     * Focuses a field whose validation just failed and scrolls the whole
+     * layout (including any error line that grew) into view after the IME has
+     * had time to resize the window.
+     */
+    private void revealField(@NonNull View container, @NonNull View field) {
+        field.requestFocus();
+        field.postDelayed(() -> {
+            if (binding == null) {
+                return;
+            }
+            Rect bounds = new Rect();
+            container.getDrawingRect(bounds);
+            container.requestRectangleOnScreen(bounds, true);
+        }, 250);
+    }
 
     private void render(AuthViewModel.UiState state) {
         rendering = true;

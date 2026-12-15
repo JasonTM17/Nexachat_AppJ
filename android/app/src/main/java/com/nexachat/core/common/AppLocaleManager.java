@@ -56,7 +56,9 @@ public final class AppLocaleManager {
      * Applies {@code option} immediately and makes it survive restarts. On 33+
      * the platform persists and reconfigures activities; below that the tag is
      * stored and the current activity is recreated so {@link #wrapContext}
-     * rebuilds it in the new locale.
+     * rebuilds it in the new locale. Both paths also align
+     * {@link Locale#getDefault()} so java.util formatters (relative
+     * timestamps) follow the choice.
      */
     public static void apply(Context context, LanguageOption option) {
         if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
@@ -64,19 +66,18 @@ public final class AppLocaleManager {
             if (localeManager != null) {
                 localeManager.setApplicationLocales(localeList(option));
             }
+            // The platform reconfigures activities on 33+, but java.util
+            // formatters still consult Locale.getDefault(): mirror the <33
+            // default-locale update so relative timestamps follow the choice.
+            Locale target = defaultLocaleFor(option, context);
+            if (target != null) {
+                Locale.setDefault(target);
+            }
             return;
         }
         prefs(context).edit().putString(KEY_TAG, option.getTag()).apply();
         // java.util formatters consult Locale.getDefault(), not the activity configuration.
-        Locale target = null;
-        if (option == LanguageOption.SYSTEM) {
-            LocaleList locales = systemLocales(context);
-            if (locales != null && !locales.isEmpty()) {
-                target = locales.get(0);
-            }
-        } else {
-            target = Locale.forLanguageTag(option.getTag());
-        }
+        Locale target = defaultLocaleFor(option, context);
         if (target != null) {
             Locale.setDefault(target);
         }
@@ -84,6 +85,21 @@ public final class AppLocaleManager {
         if (activity != null) {
             activity.recreate();
         }
+    }
+
+    /**
+     * The locale java.util formatters should adopt for {@code option}: the
+     * chosen language, or the first system locale when following the system.
+     * Null (system with no readable locales) leaves {@link Locale#getDefault()}
+     * untouched.
+     */
+    @Nullable
+    static Locale defaultLocaleFor(LanguageOption option, Context context) {
+        if (option == LanguageOption.SYSTEM) {
+            LocaleList locales = systemLocales(context);
+            return locales == null || locales.isEmpty() ? null : locales.get(0);
+        }
+        return locale(option);
     }
 
     /**

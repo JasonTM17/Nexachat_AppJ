@@ -10,6 +10,13 @@ All notable changes to NexaChat are documented here. The format follows
 - Added an update notice in Web Social and the Desktop app when the running
   client is older than the published release, linking to the official download
   page; dismissing a notice snoozes that release for 24 hours.
+- Android: improved accessibility and gesture handling for chat media, stickers,
+  adapters and Ask, protected post and note drafts with discard/remove
+  confirmations, kept photo selections intact while uploading, revealed login
+  validation fields, and made language-dependent timestamps follow the app
+  language on newer Android versions.
+- Android: kept multi-photo feed carousels after reactions and comments, and
+  retained loaded Short Videos across rotation.
 
 ## [1.2.71] - 2026-12-15
 

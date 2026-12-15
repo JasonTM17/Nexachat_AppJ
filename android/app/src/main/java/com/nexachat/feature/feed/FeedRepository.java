@@ -83,6 +83,20 @@ public interface FeedRepository {
             }
             return image == null ? List.of() : List.of(image);
         }
+
+        /** Copies the post with a new reaction tally while preserving every other field. */
+        @NonNull
+        public Post withReactions(@NonNull List<Reaction> nextReactions) {
+            return new Post(id, author, body, image, images, video, createdAt, editedAt,
+                    commentCount, nextReactions, mine);
+        }
+
+        /** Copies the post with a new comment count while preserving every other field. */
+        @NonNull
+        public Post withCommentCount(int nextCommentCount) {
+            return new Post(id, author, body, image, images, video, createdAt, editedAt,
+                    nextCommentCount, reactions, mine);
+        }
     }
 
     record Comment(

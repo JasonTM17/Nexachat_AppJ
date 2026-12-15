@@ -161,6 +161,25 @@ public final class MediaViewerViewModelTest {
         verify(attachmentRepository, times(1)).downloadToCache("vid-2", "clip.mp4");
     }
 
+    @Test
+    public void selectedPhotoSurvivesProcessDeathThroughSavedState() {
+        ArrayList<MediaViewerItem> items = new ArrayList<>();
+        items.add(new MediaViewerItem("img-1", "a.jpg", "image/jpeg", "Lan", 1_000L));
+        items.add(new MediaViewerItem("img-2", "b.jpg", "image/jpeg", "Minh", 2_000L));
+        Map<String, Object> args = new HashMap<>();
+        args.put("mediaItems", items);
+        args.put("initialIndex", 0);
+        SavedStateHandle handle = new SavedStateHandle(args);
+        MediaViewerViewModel first = new MediaViewerViewModel(handle, attachmentRepository);
+
+        first.selectPage(1);
+
+        assertEquals("img-2", first.getUiState().getValue().getAttachmentId());
+        MediaViewerViewModel restored = new MediaViewerViewModel(handle, attachmentRepository);
+        assertEquals(1, restored.getCurrentIndex());
+        assertEquals("img-2", restored.getUiState().getValue().getAttachmentId());
+    }
+
     private MediaViewerViewModel createViewModel(String name, String mime) {
         Map<String, Object> args = new HashMap<>();
         args.put("attachmentId", ATTACHMENT_ID);

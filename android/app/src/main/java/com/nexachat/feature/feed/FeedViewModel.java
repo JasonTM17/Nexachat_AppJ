@@ -431,9 +431,7 @@ public final class FeedViewModel extends ViewModel {
 
     private static FeedRepository.Post withReactions(
             FeedRepository.Post post, List<FeedRepository.Reaction> reactions) {
-        return new FeedRepository.Post(
-                post.id(), post.author(), post.body(), post.image(), post.video(),
-                post.createdAt(), post.editedAt(), post.commentCount(), reactions, post.mine());
+        return post.withReactions(reactions);
     }
 
     private static List<FeedRepository.Post> replace(

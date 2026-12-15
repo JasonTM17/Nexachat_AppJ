@@ -153,6 +153,22 @@ public final class PostDetailViewModelTest {
         assertFalse(state().isSending());
     }
 
+    @Test public void commentingAndReactingPreserveAMultiPhotoCarousel() {
+        viewModel.load("post-1");
+        repository.getPostCalls.get(0).onSuccess(multiPhotoPost("post-1", 0));
+        repository.listCommentsCalls.get(0).onSuccess(
+                new FeedRepository.CommentPage(List.of(comment("comment-1")), null));
+
+        viewModel.sendComment("hello");
+        repository.addCommentCalls.get(0).onSuccess(comment("comment-2"));
+        assertEquals(2, state().getPost().resolvedImages().size());
+
+        viewModel.toggleReaction("\uD83D\uDC4D");
+        assertEquals(2, state().getPost().resolvedImages().size());
+        assertEquals("/api/v1/files/feed/second.jpg",
+                state().getPost().resolvedImages().get(1).url());
+    }
+
     @Test public void editingOwnCommentUpdatesBodyAndEditedAt() {
         viewModel.load("post-1");
         repository.getPostCalls.get(0).onSuccess(post("post-1", 1));
@@ -523,6 +539,25 @@ public final class PostDetailViewModelTest {
                 "body",
                 null,
                 "2026-02-25T05:33:20Z",
+                commentCount,
+                List.of(),
+                false);
+    }
+
+    private static FeedRepository.Post multiPhotoPost(String id, int commentCount) {
+        FeedRepository.Image first = new FeedRepository.Image(
+                "/api/v1/files/feed/first.jpg", 10, 10, "image/jpeg");
+        FeedRepository.Image second = new FeedRepository.Image(
+                "/api/v1/files/feed/second.jpg", 10, 10, "image/jpeg");
+        return new FeedRepository.Post(
+                id,
+                new FeedRepository.Author("author-1", "An", null),
+                "body",
+                first,
+                List.of(first, second),
+                null,
+                "2026-02-25T05:33:20Z",
+                null,
                 commentCount,
                 List.of(),
                 false);

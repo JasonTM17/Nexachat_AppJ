@@ -66,8 +66,11 @@ public final class StickerAdapter extends ListAdapter<SharedContent.Sticker, Sti
         String packName = pack != null
                 ? context.getString(pack.getNameRes())
                 : sticker.getPackId();
-        image.setContentDescription(
-                context.getString(R.string.sticker_content_description, packName));
+        // Every tile in the pack would otherwise announce the same pack name;
+        // the grid position lets TalkBack tell one sticker from another.
+        image.setContentDescription(context.getString(
+                R.string.sticker_grid_content_description,
+                packName, position + 1, Math.max(getItemCount(), position + 1)));
         image.setImageDrawable(null);
         Glide.with(image)
                 .load(StickerCatalog.stickerAssetPath(sticker.getPackId(), sticker.getStickerId()))
