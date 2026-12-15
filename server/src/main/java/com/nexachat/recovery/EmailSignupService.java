@@ -53,9 +53,16 @@ public class EmailSignupService {
                     Map.of("retryAfterSeconds", consumption.retryAfterSeconds()));
         }
         mailDispatcher.dispatchSignupVerification(
-                () -> userRepository.existsByEmailAndEmailVerifiedAtIsNotNullAndDeletedAtIsNull(email)
-                        ? Optional.empty()
-                        : Optional.of(otpService.issue(email)),
+                () -> {
+                    // Record a cooldown row for every accepted address, including an
+                    // already-verified one. Without it, a second request inside the
+                    // cooldown window would answer 429 only for unregistered addresses,
+                    // which is an account-existence oracle.
+                    OtpMail mail = otpService.issue(email);
+                    return userRepository.existsByEmailAndEmailVerifiedAtIsNotNullAndDeletedAtIsNull(email)
+                            ? Optional.empty()
+                            : Optional.of(mail);
+                },
                 mail -> otpService.cancel(mail.otpId()));
     }
 
