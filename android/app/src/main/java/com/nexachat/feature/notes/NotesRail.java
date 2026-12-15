@@ -381,6 +381,10 @@ public final class NotesRail implements DefaultLifecycleObserver {
             pendingDraftText = textOf(form);
             pendingDraftAudience = selectedAudience(form);
             pendingComposerReopen = true;
+            // Close the resizable editor before the system picker takes over;
+            // the result handler reopens it above the IME-sized window and
+            // applies the picked background photo.
+            editor.dismiss();
             photoPickerLauncher.run();
         });
         form.noteRemovePhotoButton.setOnClickListener(ignored -> {

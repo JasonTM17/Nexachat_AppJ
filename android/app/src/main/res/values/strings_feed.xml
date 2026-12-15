@@ -50,7 +50,8 @@
     <string name="feed_delete_comment">Delete comment</string>
     <string name="feed_delete_post_title">Delete this post?</string>
     <string name="feed_delete_comment_title">Delete this comment?</string>
-    <string name="feed_delete_body">It disappears for everyone.</string>
+    <string name="feed_delete_body">The post disappears for everyone.</string>
+    <string name="feed_delete_comment_body">The comment disappears for everyone.</string>
     <string name="feed_delete_confirm">Delete</string>
     <string name="feed_cancel">Cancel</string>
     <string name="feed_message_author">Message author</string>

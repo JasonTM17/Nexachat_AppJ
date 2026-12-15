@@ -67,6 +67,15 @@ public class NotesUiContractTest {
         assertEquals(R.id.noteAudienceCloseFriends, NotesRail.audienceIdFor("CLOSE_FRIENDS"));
     }
 
+    @Test
+    public void photoPickerClosesTheEditorBeforeLaunching() throws Exception {
+        String source = readSource("src/main/java/com/nexachat/feature/notes/NotesRail.java");
+        int pickerStart = source.indexOf("photoPickerLauncher.run();");
+        assertTrue(pickerStart > 0);
+        assertTrue("the editor must be dismissed so the picker result can reopen it",
+                source.lastIndexOf("editor.dismiss();", pickerStart) > 0);
+    }
+
     private static String readSource(String relativePath) throws Exception {
         File[] candidates = new File[]{
                 new File(relativePath),
