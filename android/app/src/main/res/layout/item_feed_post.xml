@@ -189,7 +189,7 @@
                 android:id="@+id/postVideoMute"
                 android:layout_width="@dimen/min_touch_target"
                 android:layout_height="@dimen/min_touch_target"
-                android:layout_gravity="bottom|end"
+                android:layout_gravity="bottom|start"
                 android:layout_margin="@dimen/space_xs"
                 android:background="@drawable/bg_media_play_button"
                 android:contentDescription="@string/feed_video_mute"

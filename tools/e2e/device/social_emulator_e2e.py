@@ -1149,7 +1149,7 @@ class SocialEmulatorRunner:
 
             self._adb("shell", "cmd", "locale", "set-device-locale", "vi-VN", timeout=15.0, check=False)
             self._sleep(1.5)
-            self._wait_any_text(ui, ("Bảng tin công khai",), timeout=15.0)
+            self._wait_any_text(ui, ("Tin công khai",), timeout=15.0)
             self._adb("shell", "cmd", "locale", "set-device-locale", "en-US", timeout=15.0, check=False)
             self._sleep(1.5)
             self._wait_any_text(ui, ("Public feed",), timeout=15.0)
@@ -1198,10 +1198,11 @@ class SocialEmulatorRunner:
             check(self._by_rid(self._nodes(ui), "postVideoError") is None, "postVideoError overlay appeared")
             report["screenshots"]["video_post_playing"] = str(self.capture_screenshot(ui, "video_post_playing"))
             self._sleep(0.6)
-            mute_btn = self._by_rid(self._nodes(ui), "postVideoMute")
-            if mute_btn is not None:
-                ui.tap_node(mute_btn)
-                self._sleep(0.5)
+            mute_btn = self._wait_rid(ui, "postVideoMute", timeout=15.0)
+            ui.tap_node(mute_btn)
+            self._sleep(0.5)
+            toggled = self._wait_rid(ui, "postVideoMute", timeout=15.0)
+            check(bool(toggled.desc) and toggled.desc != mute_btn.desc, "Video mute did not toggle")
 
             exo_log = self._adb("logcat", "-d", "-v", "brief", timeout=30.0)
             exo_errors = parse_exoplayer_errors(exo_log, self.config.package)
