@@ -8,9 +8,11 @@ import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.conversation.ConversationUpdatedEvent;
 import com.nexachat.message.MessageService;
 import com.nexachat.user.User;
+import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
+import org.mockito.ArgumentCaptor;
 import org.springframework.context.ApplicationEventPublisher;
 
 import java.util.List;
@@ -21,6 +23,7 @@ import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyList;
+import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -131,6 +134,7 @@ class E2eeConversationServiceTest {
         verify(conversationRepository, never()).save(any());
         verify(messageService, never()).postSystemMessage(any(), any(), any());
         verify(conversation, never()).setE2eeEnabled(anyBoolean());
+        verify(eventPublisher, never()).publishEvent(any(ConversationE2eeEnabledEvent.class));
     }
 
     @Test
@@ -144,6 +148,7 @@ class E2eeConversationServiceTest {
 
         verify(conversationRepository, never()).save(any());
         verify(conversation, never()).setE2eeEnabled(anyBoolean());
+        verify(eventPublisher, never()).publishEvent(any(ConversationE2eeEnabledEvent.class));
     }
 
     @Test
@@ -163,6 +168,7 @@ class E2eeConversationServiceTest {
         verify(conversationRepository).save(conversation);
         verify(messageService).postSystemMessage(any(), any(), any());
         verify(eventPublisher).publishEvent(any(ConversationUpdatedEvent.class));
+        verify(eventPublisher, never()).publishEvent(any(ConversationE2eeEnabledEvent.class));
     }
 
     @Test
@@ -178,6 +184,7 @@ class E2eeConversationServiceTest {
                 .isInstanceOf(ApiException.class)
                 .extracting(e -> ((ApiException) e).getCode())
                 .isEqualTo(ApiErrorCode.E2EE_PEER_NOT_READY);
+        verify(eventPublisher, never()).publishEvent(any(ConversationE2eeEnabledEvent.class));
     }
 
     @Test
@@ -197,6 +204,48 @@ class E2eeConversationServiceTest {
                 .experimentalV1ActivationAllowed()).isTrue();
         verify(conversation).setE2eeEnabled(true);
         verify(conversationRepository).save(conversation);
+    }
+
+    @Test
+    void activationPublishesTheE2eeEnabledEventForTheConversation() {
+        properties.setV1ActivationEnabled(true);
+        Conversation conversation = directConversation(false);
+        memberDirect(conversation);
+        when(memberRepository.findMemberUserIds(conversationId)).thenReturn(List.of(userId));
+        when(deviceService.allMembersHaveDevices(anyList())).thenReturn(true);
+        when(deviceService.activeDevicesForMembers(anyList())).thenReturn(List.of());
+        User actor = mock(User.class);
+        when(actor.getDisplayName()).thenReturn("An");
+        when(userRepository.findById(userId)).thenReturn(Optional.of(actor));
+        when(memberRepository.findMembers(conversationId)).thenReturn(List.of());
+
+        service.setEnabled(userId, conversationId, true);
+
+        ArgumentCaptor<ConversationE2eeEnabledEvent> published =
+                ArgumentCaptor.forClass(ConversationE2eeEnabledEvent.class);
+        verify(eventPublisher).publishEvent(published.capture());
+        assertThat(published.getValue().conversationId()).isEqualTo(conversationId);
+    }
+
+    @Test
+    void blockedPeerDeniesActivationWithoutPublishingTheEnabledEvent() {
+        properties.setV1ActivationEnabled(true);
+        UserBlockRepository blockRepository = mock(UserBlockRepository.class);
+        E2eeConversationService blockedService = new E2eeConversationService(
+                conversationRepository, memberRepository, userRepository, blockRepository,
+                deviceService, messageService, eventPublisher, properties);
+        Conversation conversation = directConversation(false);
+        memberDirect(conversation);
+        when(memberRepository.findOtherMemberIds(conversationId, userId))
+                .thenReturn(List.of(UUID.randomUUID()));
+        when(blockRepository.existsByBlocker_IdAndBlocked_Id(eq(userId), any())).thenReturn(true);
+
+        assertThatThrownBy(() -> blockedService.setEnabled(userId, conversationId, true))
+                .isInstanceOf(ApiException.class)
+                .extracting(e -> ((ApiException) e).getCode())
+                .isEqualTo(ApiErrorCode.BLOCKED);
+        verify(conversation, never()).setE2eeEnabled(anyBoolean());
+        verify(eventPublisher, never()).publishEvent(any(ConversationE2eeEnabledEvent.class));
     }
 
     @Test

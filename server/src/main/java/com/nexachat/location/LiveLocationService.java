@@ -8,6 +8,7 @@ import com.nexachat.conversation.ConversationMembershipChangedEvent;
 import com.nexachat.conversation.ConversationRepository;
 import com.nexachat.common.error.ApiErrorCode;
 import com.nexachat.common.error.ApiException;
+import com.nexachat.e2ee.ConversationE2eeEnabledEvent;
 import com.nexachat.user.UserAccountDeletedEvent;
 import com.nexachat.user.UserBlockRepository;
 import com.nexachat.user.UserRepository;
@@ -32,6 +33,7 @@ import org.springframework.transaction.event.TransactionalEventListener;
  * TTL clamped to the disappearing timer. Frames reach each member only through
  * the outbound interceptor's LOCATION_LIVE_UPDATED block gate. State is in-memory;
  * a sweep ends expired sessions once, and disabling the feature clears them.
+ * A false-&gt;true E2EE activation ends the conversation's sessions after commit.
  */
 @Service
 public class LiveLocationService {
@@ -215,6 +217,21 @@ public class LiveLocationService {
      * conversation and broadcasts {@code STOPPED} to its subscribers.
      */
     public void onConversationDeleted(UUID conversationId) {
+        stopAllSessionsForConversation(conversationId);
+    }
+
+    /**
+     * E2EE activation cleanup hook: once a false-&gt;true E2EE switch commits,
+     * end every live session in that conversation so no position keeps
+     * broadcasting in an encrypted chat. Consumed AFTER COMMIT so a
+     * rolled-back switch leaves active sessions untouched.
+     */
+    @TransactionalEventListener(phase = TransactionPhase.AFTER_COMMIT)
+    public void onConversationE2eeEnabled(ConversationE2eeEnabledEvent event) {
+        stopAllSessionsForConversation(event.conversationId());
+    }
+
+    private void stopAllSessionsForConversation(UUID conversationId) {
         for (LiveLocationRegistry.LiveSession session : registry.removeByConversation(conversationId)) {
             broadcast(session, "STOPPED");
         }
