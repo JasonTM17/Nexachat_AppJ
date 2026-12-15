@@ -65,6 +65,16 @@ class QuotaStoreTest {
     }
 
     @Test
+    void loggedBucketKeysMaskUserIdentifiers() {
+        String masked = QuotaStore.maskBucketKey("feed:image:day:sensitive-user-id");
+        assertThat(masked).startsWith("feed:image:day:#");
+        assertThat(masked).doesNotContain("sensitive-user-id");
+        String bare = QuotaStore.maskBucketKey("sensitive-user-id");
+        assertThat(bare).startsWith("#");
+        assertThat(bare).doesNotContain("sensitive-user-id");
+    }
+
+    @Test
     void activeEntryCapFailsClosedWithoutEvictingActiveQuotas() {
         MutableClock clock = new MutableClock(Instant.parse("2026-12-09T10:00:00Z"));
         HardeningP2Properties props = new HardeningP2Properties();

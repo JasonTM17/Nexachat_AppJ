@@ -58,9 +58,13 @@ Behavior:
 
 ## Restore
 
-Restore is limited to an **empty** allowlisted localhost database whose name starts with
-`nexachat_restore_`, plus an **empty** storage directory. Emptiness is always enforced
-(`--require-empty` is deprecated and ignored).
+Restore is limited to an **empty** local fixture database whose name matches
+`nexachat_restore_[A-Za-z0-9_]+`, running inside the local Docker container named by
+`RESTORE_PG_CONTAINER`, plus an **empty** storage directory. The tool runs `psql` with
+`ON_ERROR_STOP=1` and `--single-transaction`, so a failed import rolls back instead of
+leaving a partially restored database. Emptiness is always enforced (`--require-empty` is
+deprecated and ignored). Point `RESTORE_PG_CONTAINER` only at a disposable local Postgres
+container, never at a production host or remote Docker context.
 
 ```bash
 export RESTORE_DB_USER=nexachat
@@ -84,8 +88,9 @@ dump into PostgreSQL. Treat every bundle as a trusted artifact produced by an
 operator you trust. If bundles cross trust domains (email, shared storage,
 third-party retention), sign or HMAC `manifest.json` with an operator key and
 verify it before restore, or use a least-privilege restore role. The restore
-tool still refuses production targets, requires an empty `nexachat_restore_*`
-database and rejects path traversal/symlink escapes.
+tool still rejects non-`nexachat_restore_*` target names and remote-style target strings,
+requires an empty restore database and storage directory, rolls back a failed import, and
+rejects path traversal/symlink escapes.
 
 ## Local rehearsal
 

@@ -1,15 +1,23 @@
 package com.nexachat.core.network;
 
+import androidx.annotation.NonNull;
+import androidx.annotation.VisibleForTesting;
+import com.nexachat.core.common.AppConfig;
 import com.nexachat.core.storage.TokenStore;
 import com.nexachat.core.storage.Tokens;
 import java.io.IOException;
 import javax.inject.Inject;
 import javax.inject.Singleton;
+import okhttp3.HttpUrl;
 import okhttp3.Interceptor;
 import okhttp3.Request;
 import okhttp3.Response;
 
-/** Adds the stored bearer token except on the public auth endpoints. */
+/**
+ * Adds the stored bearer token only to requests on the configured API origin, after skipping
+ * public auth paths. Off-origin requests proceed untouched so a future dynamically built URL
+ * (media, downloads, remote config) can never receive app credentials.
+ */
 @Singleton
 public final class AuthInterceptor implements Interceptor {
 
@@ -17,16 +25,24 @@ public final class AuthInterceptor implements Interceptor {
     public static final String BEARER_PREFIX = "Bearer ";
 
     private final TokenStore tokenStore;
+    private final HttpUrl apiOrigin;
 
     @Inject
     public AuthInterceptor(TokenStore tokenStore) {
+        this(tokenStore, HttpUrl.get(AppConfig.API_BASE_URL));
+    }
+
+    @VisibleForTesting
+    AuthInterceptor(TokenStore tokenStore, @NonNull HttpUrl apiOrigin) {
         this.tokenStore = tokenStore;
+        this.apiOrigin = apiOrigin;
     }
 
     @Override
     public Response intercept(Interceptor.Chain chain) throws IOException {
         Request request = chain.request();
-        if (AuthApi.isPublicAuthPath(request.url().encodedPath())) {
+        HttpUrl url = request.url();
+        if (!isCredentialOrigin(url) || AuthApi.isPublicAuthPath(url.encodedPath())) {
             return chain.proceed(request);
         }
         SessionBoundRequest bound = request.tag(SessionBoundRequest.class);
@@ -55,5 +71,15 @@ public final class AuthInterceptor implements Interceptor {
                         .header(HEADER_AUTHORIZATION, BEARER_PREFIX + accessToken)
                         .build();
         return chain.proceed(authenticated);
+    }
+
+    /**
+     * True only for the compiled API origin (same scheme, host and port) without URL user-info.
+     * Relative Retrofit paths resolve against the same API base, so they follow this rule too.
+     */
+    private boolean isCredentialOrigin(@NonNull HttpUrl url) {
+        return url.username().isEmpty()
+                && url.password().isEmpty()
+                && AppConfig.isSameOrigin(url, apiOrigin);
     }
 }

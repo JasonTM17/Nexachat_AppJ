@@ -62,6 +62,13 @@ bash tools/domain/check-domain.sh
 bash tools/domain/check-domain.sh --self-test
 ```
 
+The default expected fingerprint is the release signing key
+(`E7:41:9A:48:A4:9D:20:4E:55:70:60:6E:B8:33:96:8D:CD:A7:28:E2:AC:99:D7:24:3B:2C:FE:8C:15:8A:39:DF`).
+The checker parses the assetlinks JSON and requires the release package and
+fingerprint in the first statement (not just a substring match); Python 3 is
+required for this structural validation. Pass `--expected-fingerprint` only when
+verifying another documented signing key intentionally.
+
 ---
 
 ## 4. Testing Android App Links on Device

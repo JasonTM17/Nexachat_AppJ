@@ -10,6 +10,7 @@ import java.io.IOException;
 import java.nio.charset.StandardCharsets;
 import java.security.MessageDigest;
 
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.mockwebserver.MockResponse;
 import okhttp3.mockwebserver.MockWebServer;
@@ -70,6 +71,61 @@ public final class ApkDownloaderTest {
             fail("Expected IOException for non-HTTPS URL");
         } catch (IOException expected) {
             assertTrue(expected.getMessage().contains("HTTPS"));
+        }
+    }
+
+    @Test
+    public void trustedApkUrlPolicyAllowsOnlyApiOriginAndOfficialReleaseDownloads() {
+        HttpUrl api = HttpUrl.get("https://api.nexachat.io.vn");
+
+        assertTrue(ApkDownloader.isTrustedApkUrl(
+                "https://api.nexachat.io.vn/api/v1/files/releases/app.apk", api));
+        assertTrue(ApkDownloader.isTrustedApkUrl(
+                "https://github.com/JasonTM17/Nexachat_AppJ/releases/download/v1.2.70/nexachat-v1.2.70.apk",
+                api));
+        assertTrue(ApkDownloader.isTrustedApkUrl(
+                "https://github.com/JasonTM17/Nexachat_AppJ/releases/download/v1.2.70/nexachat-latest.apk",
+                api));
+
+        assertFalse(ApkDownloader.isTrustedApkUrl("https://evil.example/app.apk", api));
+        assertFalse(ApkDownloader.isTrustedApkUrl(
+                "https://api.nexachat.io.vn.evil.test/app.apk", api));
+        assertFalse(ApkDownloader.isTrustedApkUrl(
+                "http://api.nexachat.io.vn/app.apk", api));
+        assertFalse(ApkDownloader.isTrustedApkUrl(
+                "https://api.nexachat.io.vn:8443/app.apk", api));
+        assertFalse(ApkDownloader.isTrustedApkUrl(
+                "https://user:pass@api.nexachat.io.vn/app.apk", api));
+        assertFalse(ApkDownloader.isTrustedApkUrl(
+                "https://github.com/attacker/repo/releases/download/v1/app.apk", api));
+        assertFalse(ApkDownloader.isTrustedApkUrl(
+                "https://github.com/JasonTM17/Nexachat_AppJ/releases/download/v1/"
+                        + "../../../../attacker/repo/releases/download/x.apk", api));
+        assertFalse(ApkDownloader.isTrustedApkUrl(
+                "https://github.com.evil.test/JasonTM17/Nexachat_AppJ/releases/download/v1/app.apk",
+                api));
+        assertFalse(ApkDownloader.isTrustedApkUrl(
+                "https://github.com:8443/JasonTM17/Nexachat_AppJ/releases/download/v1/app.apk",
+                api));
+        assertFalse(ApkDownloader.isTrustedApkUrl(
+                "https://raw.githubusercontent.com/JasonTM17/Nexachat_AppJ/main/app.apk", api));
+        assertFalse(ApkDownloader.isTrustedApkUrl(null, api));
+    }
+
+    @Test
+    public void downloadRefusesUntrustedOriginBeforeNetwork() throws Exception {
+        ApkDownloader downloader = new ApkDownloader(
+                new OkHttpClient(), HttpUrl.get("https://api.nexachat.io.vn"));
+        try {
+            downloader.downloadAndVerify(
+                    temp.newFolder("updates-untrusted"),
+                    "https://evil.example/app.apk",
+                    202,
+                    "a".repeat(64),
+                    null);
+            fail("Expected IOException for untrusted origin");
+        } catch (IOException expected) {
+            assertTrue(expected.getMessage().contains("origin"));
         }
     }
 

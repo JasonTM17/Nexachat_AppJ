@@ -7,6 +7,7 @@ import androidx.annotation.NonNull;
 import androidx.annotation.Nullable;
 import androidx.annotation.VisibleForTesting;
 import androidx.core.content.FileProvider;
+import com.nexachat.core.common.AppConfig;
 import java.io.File;
 import java.io.FileInputStream;
 import java.io.FileOutputStream;
@@ -15,6 +16,7 @@ import java.io.InputStream;
 import java.security.MessageDigest;
 import java.security.NoSuchAlgorithmException;
 import java.util.Locale;
+import okhttp3.HttpUrl;
 import okhttp3.OkHttpClient;
 import okhttp3.Request;
 import okhttp3.Response;
@@ -24,20 +26,35 @@ import okhttp3.ResponseBody;
  * Downloads self-hosted APKs over HTTPS into {@code filesDir/updates/}, verifies exact
  * lowercase SHA-256 checksums before committing, and constructs verified {@link FileProvider}
  * install intents.
+ *
+ * <p>Only URLs on the configured API origin or on the official GitHub release asset path are
+ * accepted. The clean upload client carries no app credentials, and its default redirect
+ * handling stays enabled for GitHub's asset CDN redirects; integrity is enforced by the
+ * SHA-256 digest supplied with the update metadata.
  */
 public final class ApkDownloader {
 
     private static final int BUFFER_BYTES = 16 * 1024;
     private static final long MAX_APK_BYTES = 250L * 1024L * 1024L;
+    private static final String OFFICIAL_RELEASE_HOST = "github.com";
+    private static final String OFFICIAL_RELEASE_PATH_PREFIX =
+            "/JasonTM17/Nexachat_AppJ/releases/download/";
 
     public interface ProgressCallback {
         void onProgress(long downloadedBytes, long totalBytes);
     }
 
     private final OkHttpClient okHttpClient;
+    private final HttpUrl apiBaseUrl;
 
     public ApkDownloader(@NonNull OkHttpClient okHttpClient) {
+        this(okHttpClient, HttpUrl.get(AppConfig.API_BASE_URL));
+    }
+
+    @VisibleForTesting
+    ApkDownloader(@NonNull OkHttpClient okHttpClient, @NonNull HttpUrl apiBaseUrl) {
         this.okHttpClient = okHttpClient;
+        this.apiBaseUrl = apiBaseUrl;
     }
 
     /** Downloads and SHA-256 verifies an APK into {@code targetDir/nexachat-<versionCode>.apk}. */
@@ -49,6 +66,9 @@ public final class ApkDownloader {
             @Nullable ProgressCallback progressCallback) throws IOException {
         if (!isValidHttpsUrl(apkUrl)) {
             throw new IOException("Refusing non-HTTPS APK URL");
+        }
+        if (!isTrustedApkUrl(apkUrl, apiBaseUrl)) {
+            throw new IOException("Refusing APK download from an untrusted origin");
         }
         String normalizedExpected = normalizeHexSha256(expectedSha256);
         if (normalizedExpected == null) {
@@ -187,6 +207,29 @@ public final class ApkDownloader {
     @VisibleForTesting
     public static boolean isValidHttpsUrl(@Nullable String url) {
         return url != null && url.trim().toLowerCase(Locale.ROOT).startsWith("https://");
+    }
+
+    /**
+     * True only for HTTPS URLs on the configured API origin, or on the official GitHub release
+     * download path that production update metadata points at. Embedded user-info, other hosts,
+     * ports, schemes and repositories are rejected.
+     */
+    @VisibleForTesting
+    static boolean isTrustedApkUrl(@Nullable String url, @NonNull HttpUrl apiBaseUrl) {
+        if (!isValidHttpsUrl(url)) {
+            return false;
+        }
+        HttpUrl parsed = HttpUrl.parse(url.trim());
+        if (parsed == null || !parsed.username().isEmpty() || !parsed.password().isEmpty()) {
+            return false;
+        }
+        if (AppConfig.isSameOrigin(parsed, apiBaseUrl)) {
+            return true;
+        }
+        return "https".equals(parsed.scheme())
+                && OFFICIAL_RELEASE_HOST.equals(parsed.host())
+                && parsed.port() == HttpUrl.defaultPort("https")
+                && parsed.encodedPath().startsWith(OFFICIAL_RELEASE_PATH_PREFIX);
     }
 
     private static MessageDigest newSha256Digest() {

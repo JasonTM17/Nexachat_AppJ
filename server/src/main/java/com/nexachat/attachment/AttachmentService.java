@@ -604,9 +604,6 @@ public class AttachmentService {
      * uploads are owner-only.
      */
     private void assertReadable(MessageAttachment attachment, UUID requesterId) {
-        if (memberRepository.isGroupAvatarReferenceForMember(attachment.getStorageKey(), requesterId)) {
-            return;
-        }
         Message bound = attachment.getMessage();
         if (bound != null && bound.getDeletedAt() != null) {
             throw ApiException.of(ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found");
@@ -620,6 +617,9 @@ public class AttachmentService {
         if (bound != null && bound.isPeerSuppressed()
                 && !attachment.getOwner().getId().equals(requesterId)) {
             throw ApiException.of(ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found");
+        }
+        if (memberRepository.isGroupAvatarReferenceForMember(attachment.getStorageKey(), requesterId)) {
+            return;
         }
         if (attachment.getOwner().getId().equals(requesterId)) {
             return;

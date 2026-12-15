@@ -163,7 +163,12 @@ public interface ConversationMemberRepository extends JpaRepository<Conversation
                 JOIN conversations c ON c.id = cm.conversation_id
                 WHERE cm.user_id = :userId
                   AND c.type = 'GROUP'
-                  AND POSITION('/api/v1/files/' || :storageKey IN c.avatar_url) > 0
+                  AND (
+                      c.avatar_url = '/api/v1/files/' || :storageKey
+                      OR left(c.avatar_url, length('/api/v1/files/' || :storageKey) + 1)
+                          IN ('/api/v1/files/' || :storageKey || '?',
+                              '/api/v1/files/' || :storageKey || '#')
+                  )
             )
             """, nativeQuery = true)
     boolean isGroupAvatarReferenceForMember(@Param("storageKey") String storageKey,

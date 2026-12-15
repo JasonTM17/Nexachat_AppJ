@@ -19,12 +19,10 @@ import org.springframework.transaction.support.TransactionTemplate;
 import java.time.Duration;
 import java.time.OffsetDateTime;
 import java.time.ZoneOffset;
-import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.EnumMap;
 import java.util.List;
 import java.util.Map;
-import java.util.UUID;
 
 /** Runs one bounded, skip-locked batch for each enabled retention job. */
 @Component("retentionJobRunner")
@@ -105,7 +103,7 @@ public class RetentionJobRunner {
         try {
             JobRunResult result;
             if (job == Job.PRESIGNED_UPLOADS) {
-                // Failed object cleanup retains its reservation for a later run.
+                // Reservation rows commit before object removal; failed object cleanup stays queued.
                 result = purgeExpiredPresignedUploads(dryRun);
             } else if (!dryRun && job == Job.ATTACHMENTS) {
                 result = attachmentCleaner.run(transactionTemplate, properties.getStatementTimeoutMs());
@@ -203,8 +201,10 @@ public class RetentionJobRunner {
     /**
      * Bounded {@code SKIP LOCKED} purge of expired presigned-upload reservations
      * (V63). Allow at least an hour after expiry for in-flight finalization.
-     * Check references and delete orphan objects outside the DB transaction.
-     * Only then retire successfully processed reservations.
+     * Reservation rows are deleted and unreferenced storage keys are enqueued
+     * on {@code pending_storage_deletions} in one transaction, so a rollback
+     * keeps the reservation and object intact; queued objects are removed only
+     * after that commit.
      */
     private JobRunResult purgeExpiredPresignedUploads(boolean dryRun) {
         PendingPresignStore store = pendingPresignStoreProvider == null
@@ -224,37 +224,33 @@ public class RetentionJobRunner {
             });
             return new JobRunResult(observed == null ? 0 : observed, 0, 0);
         }
-        List<PendingPresignStore.ExpiredReservation> candidates = transactionTemplate.execute(status -> {
+        RetentionStorageDeleteQueue storageDeleteQueue = storageService == null
+                ? null : new RetentionStorageDeleteQueue(jdbcTemplate, storageService);
+        List<String> deletedKeys = transactionTemplate.execute(status -> {
             jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
-            return store.findExpired(cutoff, batchSize);
+            List<String> keys = store.deleteExpiredReturningStorageKeys(cutoff, batchSize);
+            if (keys == null || keys.isEmpty()) {
+                return List.of();
+            }
+            if (storageDeleteQueue != null) {
+                for (String key : keys) {
+                    if (key != null && !key.isBlank() && !store.isStorageKeyReferenced(key)) {
+                        storageDeleteQueue.enqueue(key);
+                    }
+                }
+            }
+            return keys;
         });
-        if (candidates == null || candidates.isEmpty()) {
-            return new JobRunResult(0, 0, 0);
-        }
-        List<UUID> toDelete = new ArrayList<>(candidates.size());
+        int rows = deletedKeys == null ? 0 : deletedKeys.size();
         int files = 0;
         int errors = 0;
-        for (PendingPresignStore.ExpiredReservation candidate : candidates) {
-            try {
-                if (!store.isStorageKeyReferenced(candidate.storageKey()) && storageService != null) {
-                    storageService.deleteIfExists(candidate.storageKey());
-                    files++;
-                }
-                toDelete.add(candidate.uploadId());
-            } catch (RuntimeException failure) {
-                errors++;
-                log.warn("Presigned-upload cleanup skipped one object ({})",
-                        failure.getClass().getSimpleName());
-            }
+        if (storageDeleteQueue != null) {
+            int[] attachments = storageDeleteQueue.drain("attachments/", batchSize);
+            int[] feed = storageDeleteQueue.drain("feed/", batchSize);
+            files = attachments[0] + feed[0];
+            errors = attachments[1] + feed[1];
         }
-        if (toDelete.isEmpty()) {
-            return new JobRunResult(0, files, errors);
-        }
-        Integer deletedRows = transactionTemplate.execute(status -> {
-            jdbcTemplate.execute("SET LOCAL statement_timeout = " + properties.getStatementTimeoutMs());
-            return store.deleteByIds(toDelete);
-        });
-        return new JobRunResult(deletedRows == null ? 0 : deletedRows, files, errors);
+        return new JobRunResult(rows, files, errors);
     }
 
     private JobRunResult deleteLimits(String table, RetentionProperties.Limits limits, boolean dryRun) {
