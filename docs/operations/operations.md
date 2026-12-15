@@ -50,7 +50,7 @@ Boolean feature flags and `*.enabled` settings (for example `FCM_ENABLED`,
 | `NEXACHAT_VALIDITY_CACHE_TTL_SECONDS` | No (validity cache TTL in seconds, `0` reads current validity from PostgreSQL) | `60` | `0` on a shared primary |
 | `NEXACHAT_TRUSTED_PROXY_CIDRS` | No (comma-separated CIDRs/exact IPs of reverse proxies that may set `X-Forwarded-For`; empty = rate limits always use the socket peer) | Empty | `10.0.0.0/8,172.16.0.0/12` |
 | `NEXACHAT_CLIENT_IP_HEADER` | No (header read for the client address when the peer is a trusted proxy; `X-Forwarded-For` is read right to left) | `X-Forwarded-For` | `CF-Connecting-IP` |
-| `NEXACHAT_VERCEL_ORIGIN_SECRET` | No (32+ byte shared secret or comma-separated rotation pair; Vercel's `site/vercel.json` route sets `X-NexaChat-Origin-Secret` on `/api/*` rewrites, and Render uses the forwarded visitor IP only when it matches) | Empty | Same value in Vercel Production and Render |
+| `NEXACHAT_VERCEL_ORIGIN_SECRET` | No (32+ byte shared secret or comma-separated rotation pair; Vercel's `site/vercel.json` route sets `X-NexaChat-Origin-Secret` on `/api/*` rewrites, and Render uses Vercel's `X-Vercel-Forwarded-For` visitor address only when it matches) | Empty | Same value in Vercel Production and Render |
 | `NEXACHAT_AUTH_SIGN_IN_BUDGET_MAX_FAILURES` | No (shared per-account failed-sign-in budget on `/auth/login`; `429 SIGN_IN_LOCKED` when exhausted, reset by a successful sign-in; values below 1 fail startup) | `10` | `10` |
 | `NEXACHAT_AUTH_SIGN_IN_BUDGET_WINDOW_SECONDS` | No (refill window for the per-account budget; refills greedily, one attempt per `window/max-failures` after a drain) | `900` (15 min) | `900` |
 | `NEXACHAT_GOOGLE_SIGNIN_ENABLED` | No (optional "Sign in with Google"; all Google routes answer 404 while off) | `false` | `false` |
@@ -1166,7 +1166,7 @@ below. Every job-level `enabled` switch defaults to `false`.
 | `nexachat.retention.jobs.polls.retention-days` | `NEXACHAT_RETENTION_POLLS_RETENTION_DAYS` | `365` | Age from the earliest close, scheduled close, or deletion time; 1–3650 days. |
 | `nexachat.retention.jobs.call-records.enabled` | `NEXACHAT_RETENTION_CALL_RECORDS_ENABLED` | `false` | Remove only ended call records. |
 | `nexachat.retention.jobs.call-records.retention-days` | `NEXACHAT_RETENTION_CALL_RECORDS_RETENTION_DAYS` | `365` | Age since end; 1–3650 days. |
-| `nexachat.retention.jobs.attachments.enabled` | `NEXACHAT_RETENTION_ATTACHMENTS_ENABLED` | `false` | Remove eligible attachment rows and stored files after safe-key/reference checks. |
+| `nexachat.retention.jobs.attachments.enabled` | `NEXACHAT_RETENTION_ATTACHMENTS_ENABLED` | `false` | Remove eligible attachment rows after safe-key/reference checks and queue their objects for post-commit deletion. |
 | `nexachat.retention.jobs.attachments.unbound-hours` | `NEXACHAT_RETENTION_ATTACHMENTS_UNBOUND_HOURS` | `24` | Age for uploads not bound to a message; 1–8760 hours. |
 | `nexachat.retention.jobs.attachments.deleted-message-days` | `NEXACHAT_RETENTION_ATTACHMENTS_DELETED_MESSAGE_DAYS` | `30` | Age since message soft deletion; 1–3650 days. |
 | `nexachat.retention.jobs.message-tombstones.enabled` | `NEXACHAT_RETENTION_MESSAGE_TOMBSTONES_ENABLED` | `false` | Clear old tombstone content, mention flags, embeddings, and mention rows; message rows remain. |
@@ -1187,6 +1187,11 @@ The scheduler reports Micrometer counters `nexachat.retention.job.runs`
 `nexachat.retention.rows.deleted`, `nexachat.retention.files.deleted`, and
 `nexachat.retention.job.errors`. Dry-run rows are reported as observed; deletion
 and file counters increase only when the corresponding removal succeeds.
+Attachment and public-feed image cleanup deletes the database row together with
+a `pending_storage_deletions` queue entry in one transaction, then removes the
+storage object only after that commit; a failed object delete stays queued and
+is retried by the next run of the same job, so a rollback can never leave a DB
+row pointing at a missing object.
 
 Message, conversation, and user rows are never removed by these jobs. Poll
 records stay as compact versioned tombstones so existing change-feed cursors

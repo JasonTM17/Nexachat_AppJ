@@ -16,6 +16,16 @@
         {
           "type": "request.headers",
           "op": "delete",
+          "target": { "key": "x-real-ip" }
+        },
+        {
+          "type": "request.headers",
+          "op": "delete",
+          "target": { "key": "x-forwarded-for" }
+        },
+        {
+          "type": "request.headers",
+          "op": "delete",
           "target": { "key": "x-nexachat-origin-secret" }
         },
         {

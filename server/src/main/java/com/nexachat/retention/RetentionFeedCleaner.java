@@ -24,12 +24,12 @@ import org.springframework.transaction.support.TransactionTemplate;
  * the image delete.
  *
  * <p>Deleting a post cascades to its comments and reactions. The post's image
- * row is removed only when no other post references it. Stored objects are
- * deleted before their rows, and a row whose object delete failed is kept so
- * the next run retries; an object that is already missing still lets the row
- * go, but only an object the storage actually removed counts as a deleted
- * file. Each image is handled at most once per run, so one failed object
- * delete reports exactly one error.</p>
+ * row is removed only when no other post references it. Each image row delete
+ * commits together with a durable storage-delete queue entry; the stored object
+ * is removed only after that commit, so a rollback cannot leave a row whose
+ * file is gone. A failed object delete stays queued for the next run. Each
+ * image is handled at most once per run, so one failed object delete reports
+ * exactly one error.</p>
  */
 @Component
 @Profile("!test")
@@ -98,14 +98,14 @@ class RetentionFeedCleaner {
             """.formatted(UNREFERENCED_IMAGE_PREDICATE);
 
     private final JdbcTemplate jdbcTemplate;
-    private final StorageService storageService;
+    private final RetentionStorageDeleteQueue storageDeleteQueue;
     private final RetentionProperties properties;
 
     RetentionFeedCleaner(JdbcTemplate jdbcTemplate,
                          StorageService storageService,
                          RetentionProperties properties) {
         this.jdbcTemplate = jdbcTemplate;
-        this.storageService = storageService;
+        this.storageDeleteQueue = new RetentionStorageDeleteQueue(jdbcTemplate, storageService);
         this.properties = properties;
     }
 
@@ -158,6 +158,9 @@ class RetentionFeedCleaner {
         int files = 0;
         int errors = 0;
         Set<UUID> handledImages = new HashSet<>();
+        int[] retried = storageDeleteQueue.drain("feed/", batchSize);
+        files += retried[0];
+        errors += retried[1];
 
         Integer comments = transactionTemplate != null
                 ? transactionTemplate.execute(status -> {
@@ -244,17 +247,16 @@ class RetentionFeedCleaner {
                         if (imageId == null || !handledImages.add(imageId)) {
                             continue;
                         }
-                        int[] imageCounts = transactionTemplate != null
+                        ImageSweep sweep = transactionTemplate != null
                                 ? transactionTemplate.execute(status -> {
                                     jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
                                     return sweepUnreferencedImageInTransaction(imageId);
                                 })
                                 : sweepUnreferencedImageInTransaction(imageId);
-                        if (imageCounts != null) {
-                            rows += imageCounts[0];
-                            files += imageCounts[1];
-                            errors += imageCounts[2];
-                        }
+                        int[] imageCounts = finishImageSweep(sweep);
+                        rows += imageCounts[0];
+                        files += imageCounts[1];
+                        errors += imageCounts[2];
                     }
                 }
             } catch (RuntimeException failure) {
@@ -283,17 +285,16 @@ class RetentionFeedCleaner {
                 continue;
             }
             try {
-                int[] counts = transactionTemplate != null
+                ImageSweep sweep = transactionTemplate != null
                         ? transactionTemplate.execute(status -> {
                             jdbcTemplate.execute("SET LOCAL statement_timeout = " + statementTimeoutMs);
                             return sweepUnreferencedImageInTransaction(image.id());
                         })
                         : sweepUnreferencedImageInTransaction(image.id());
-                if (counts != null) {
-                    rows += counts[0];
-                    files += counts[1];
-                    errors += counts[2];
-                }
+                int[] counts = finishImageSweep(sweep);
+                rows += counts[0];
+                files += counts[1];
+                errors += counts[2];
             } catch (RuntimeException failure) {
                 errors++;
                 log.warn("Retention feed cleanup skipped one image ({})",
@@ -316,7 +317,7 @@ class RetentionFeedCleaner {
         return new PostPurgeOutcome(deletedPosts, carouselImageIds);
     }
 
-    private int[] sweepUnreferencedImageInTransaction(UUID imageId) {
+    private ImageSweep sweepUnreferencedImageInTransaction(UUID imageId) {
         List<String> keys = jdbcTemplate.query("""
                 SELECT i.storage_key
                 FROM public_images i
@@ -325,24 +326,27 @@ class RetentionFeedCleaner {
                 FOR UPDATE OF i SKIP LOCKED
                 """.formatted(UNREFERENCED_IMAGE_PREDICATE), (rs, n) -> rs.getString(1), imageId);
         if (keys.isEmpty()) {
-            return new int[] {0, 0, 0};
+            return ImageSweep.NONE;
         }
-        if (!deleteObject(keys.get(0))) {
-            return new int[] {0, 0, 1};
-        }
+        String storageKey = keys.get(0);
         int deleted = jdbcTemplate.update(DELETE_IMAGE_IF_UNREFERENCED, imageId);
-        return new int[] {deleted, deleted, 0};
+        if (deleted != 1) {
+            return ImageSweep.NONE;
+        }
+        storageDeleteQueue.enqueue(storageKey);
+        return new ImageSweep(deleted, storageKey);
     }
 
-    private boolean deleteObject(String storageKey) {
-        try {
-            storageService.deleteIfExists(storageKey);
-            return true;
-        } catch (RuntimeException failure) {
-            log.warn("Retention feed cleanup could not delete one object ({})",
-                    failure.getClass().getSimpleName());
-            return false;
+    private int[] finishImageSweep(ImageSweep sweep) {
+        if (sweep == null || sweep.deletedRows() <= 0) {
+            return new int[] {0, 0, 0};
         }
+        boolean fileDeleted = storageDeleteQueue.deletePending(sweep.storageKey());
+        return new int[] {
+                sweep.deletedRows(),
+                fileDeleted ? 1 : 0,
+                fileDeleted ? 0 : 1
+        };
     }
 
     private static int count(Integer value) {
@@ -356,5 +360,9 @@ class RetentionFeedCleaner {
     }
 
     private record FileRow(UUID id, String storageKey) {
+    }
+
+    private record ImageSweep(int deletedRows, String storageKey) {
+        private static final ImageSweep NONE = new ImageSweep(0, null);
     }
 }

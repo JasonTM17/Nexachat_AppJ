@@ -106,7 +106,7 @@ flowchart TB
     H -->|after retention-days| X
     P -->|crash between post delete<br/>and image delete| O[bound image,<br/>no post references it]
     O -->|after unbound-hours| X
-    X -->|stored object deleted first,<br/>row only when the object is gone| GONE[row + object gone]
+    X -->|row + cleanup queue commit,<br/>then object removed| GONE[row + object gone]
     P & C -->|POST /reports| R[OPEN report → admin queue]
     R -->|resolve REVIEWED/DISMISSED| RD[closed]
 ```
@@ -122,9 +122,10 @@ flowchart TB
   Images that no post references — never bound, or left bound by a crash
   between the post delete and the image delete — are swept after
   `nexachat.retention.jobs.public-feed.unbound-hours` (default `24`) once
-  the retention sweep is enabled. The stored object is deleted before its
-  row, and a row whose object delete failed is kept so the next run retries;
-  an already-missing object still lets the row go.
+  the retention sweep is enabled. The image row is deleted together with a
+  durable `pending_storage_deletions` queue entry, and the stored object is
+  deleted only after that transaction commits; a failed object delete stays
+  queued for the next run. An already-missing object still lets the row go.
 - **Soft delete** stamps `deleted_at`; **hide** stamps `hidden_at` (staff
   only, with a mandatory `reason` ≤500 chars, audit-logged).
 - **Hard purge** is the opt-in `nexachat.retention.jobs.public-feed` retention

@@ -579,10 +579,14 @@ the browser address:
    new and previous values in `NEXACHAT_VERCEL_ORIGIN_SECRET` on Render; the
    Vercel project uses the new value only.
 3. `site/vercel.json`'s `routes` transform deletes any visitor-supplied
-   `X-NexaChat-Origin-Secret` and sets the configured one on `/api/*` rewrites.
-   `ClientIpResolver` accepts `X-Real-IP` (or the first `X-Forwarded-For` hop)
-   only when that secret matches; without a match it keeps the direct-origin
-   `CF-Connecting-IP` behavior.
+   `X-NexaChat-Origin-Secret`, `X-Real-IP` and `X-Forwarded-For`, then sets the
+   configured origin secret on `/api/*` rewrites. `ClientIpResolver` accepts only
+   the single-value `X-Vercel-Forwarded-For` header that Vercel writes on the
+   proxied request, and only when that secret matches; `X-Real-IP` and
+   `X-Forwarded-For` are never trusted on this path. If the header is missing,
+   duplicated, comma-separated, malformed or inside the trusted proxy ranges,
+   the request keeps the direct-origin `CF-Connecting-IP` behavior (the shared
+   Vercel-egress bucket).
 
 The secret is a rate-limit attribution key, not an authentication credential:
 a leak degrades to today's shared-egress bucket, while a missing or mismatched
@@ -590,7 +594,10 @@ secret never blocks requests. The existing direct-origin probe above still
 applies to `https://api.nexachat.io.vn`; for the browser path, verify two
 different networks receive independent login/refresh buckets via
 `https://nexachat.io.vn/api/social/v1/session/*` and that spoofing
-`X-Real-IP`/`X-Forwarded-For` without the secret does not change the bucket.
+`X-Real-IP`/`X-Forwarded-For` does not change the bucket (Vercel overwrites
+those headers and the platform-only `X-Vercel-Forwarded-For` header is what the
+server reads; a missing visitor header must collapse to the shared egress
+bucket rather than the spoofed address).
 
 ## 9. Repairing applied-migration drift
 
