@@ -605,7 +605,7 @@ export function initSocialChat({
     client,
     getAccount: () => account,
     getConversation: (convId) => conversations.find((c) => c.id === convId) || null,
-    getPeerDisplay: (conv) => conversationAvatarTarget(conv),
+    getPeerDisplay: (conv) => conversationAvatarTarget(conv, ''),
     makeAvatar: avatarNodeFor,
     sendSignal: (convId, signal) => Boolean(stompClient?.sendCallSignal?.(convId, signal)),
     isStompConnected: () => Boolean(stompClient?.isConnected?.()),
@@ -690,10 +690,11 @@ export function initSocialChat({
     return (peer && peer.displayName) || 'NexaChat';
   }
 
-  function conversationAvatarTarget(conv) {
+  function conversationAvatarTarget(conv, fallbackName = 'NexaChat') {
     const peer = peerMemberFor(conv);
+    const name = (conv?.title && conv.title.trim()) || (peer && peer.displayName) || '';
     return {
-      displayName: conversationTitle(conv),
+      displayName: name || fallbackName,
       avatarUrl: conv?.avatarUrl || peer?.avatarUrl || null,
     };
   }

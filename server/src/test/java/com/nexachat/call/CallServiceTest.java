@@ -168,6 +168,35 @@ class CallServiceTest {
         assertThat(delivery.getValue().recipientId()).isEqualTo(calleeId);
         assertThat(delivery.getValue().event().eventType()).isEqualTo("CALL_INVITE");
         assertThat(delivery.getValue().event().payload().mediaType()).isEqualTo("VIDEO");
+        assertThat(delivery.getValue().event().e2eeEnabled()).isFalse();
+        assertThat(delivery.getValue().event().callerDisplayName()).isEqualTo("active");
+        assertThat(delivery.getValue().event().callerAvatarUrl()).isNull();
+    }
+
+    @Test
+    void inviteAddsCallerIdentityAndE2eeFlagForWebClientsWithoutBlockingTheCall() {
+        when(conversation.isE2eeEnabled()).thenReturn(true);
+        User caller = activeUser(callerId);
+        caller.changeDisplayName("Quyen Ngoc");
+        caller.changeAvatarUrl("/uploads/quyen.png");
+        when(userRepository.findActiveUsersByIdsForUpdate(org.mockito.ArgumentMatchers.anyList()))
+                .thenReturn(List.of(caller, activeUser(calleeId)));
+        UUID callId = UUID.randomUUID();
+
+        service.signal(conversationId, callerId,
+                new CallSignal(CallSignal.Type.INVITE, callId, null, null, CallMediaType.VIDEO));
+
+        org.mockito.ArgumentCaptor<CallDelivery> delivery =
+                org.mockito.ArgumentCaptor.forClass(CallDelivery.class);
+        verify(eventPublisher).publishEvent(delivery.capture());
+        CallEvent invite = delivery.getValue().event();
+        assertThat(delivery.getValue().recipientId()).isEqualTo(calleeId);
+        assertThat(invite.eventType()).isEqualTo("CALL_INVITE");
+        assertThat(invite.e2eeEnabled()).isTrue();
+        assertThat(invite.callerDisplayName()).isEqualTo("Quyen Ngoc");
+        assertThat(invite.callerAvatarUrl()).isEqualTo("/uploads/quyen.png");
+        assertThat(invite.payload().mediaType()).isEqualTo("VIDEO");
+        assertThat(registry.find(callId).orElseThrow().state()).isEqualTo(CallState.RINGING);
     }
 
     @Test
