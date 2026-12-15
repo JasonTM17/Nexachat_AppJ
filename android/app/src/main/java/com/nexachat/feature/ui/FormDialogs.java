@@ -1,6 +1,8 @@
 package com.nexachat.feature.ui;
 
 import android.content.Context;
+import android.content.ContextWrapper;
+import android.app.Activity;
 import android.graphics.Rect;
 import android.os.Build;
 import android.util.DisplayMetrics;
@@ -79,6 +81,7 @@ public final class FormDialogs {
             return;
         }
         View decor = dialog.getWindow().getDecorView();
+        View hostDecor = activityDecor(dialog);
         final ViewTreeObserver.OnGlobalLayoutListener listener =
                 new ViewTreeObserver.OnGlobalLayoutListener() {
                     @Override public void onGlobalLayout() {
@@ -86,15 +89,42 @@ public final class FormDialogs {
                     }
                 };
         decor.getViewTreeObserver().addOnGlobalLayoutListener(listener);
+        if (hostDecor != null) {
+            hostDecor.getViewTreeObserver().addOnGlobalLayoutListener(listener);
+        }
         decor.addOnAttachStateChangeListener(new View.OnAttachStateChangeListener() {
             @Override public void onViewAttachedToWindow(@NonNull View view) {
             }
 
             @Override public void onViewDetachedFromWindow(@NonNull View view) {
                 view.getViewTreeObserver().removeOnGlobalLayoutListener(listener);
+                if (hostDecor != null) {
+                    hostDecor.getViewTreeObserver().removeOnGlobalLayoutListener(listener);
+                }
                 view.removeOnAttachStateChangeListener(this);
             }
         });
+    }
+
+    @Nullable
+    private static View activityDecor(@NonNull AlertDialog dialog) {
+        Context context = dialog.getContext();
+        while (context instanceof ContextWrapper) {
+            if (context instanceof Activity) {
+                Window window = ((Activity) context).getWindow();
+                return window == null ? null : window.getDecorView();
+            }
+            Context base = ((ContextWrapper) context).getBaseContext();
+            if (base == null || base == context) {
+                break;
+            }
+            context = base;
+        }
+        if (context instanceof Activity) {
+            Window window = ((Activity) context).getWindow();
+            return window == null ? null : window.getDecorView();
+        }
+        return null;
     }
 
     private static void fitOnce(@NonNull AlertDialog dialog, @NonNull ViewGroup scrollBody) {
@@ -184,9 +214,11 @@ public final class FormDialogs {
             return 0;
         }
         View decor = window.getDecorView();
+        View hostDecor = activityDecor(dialog);
+        View insetSource = hostDecor != null ? hostDecor : decor;
         int barTop = 0;
         int bottomInset = 0;
-        WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(decor);
+        WindowInsetsCompat insets = ViewCompat.getRootWindowInsets(insetSource);
         if (insets != null) {
             Insets bars = insets.getInsets(WindowInsetsCompat.Type.systemBars());
             Insets ime = insets.getInsets(WindowInsetsCompat.Type.ime());
@@ -195,7 +227,7 @@ public final class FormDialogs {
         }
         int usable = screenHeight - barTop - bottomInset;
         Rect visibleFrame = new Rect();
-        decor.getWindowVisibleDisplayFrame(visibleFrame);
+        insetSource.getWindowVisibleDisplayFrame(visibleFrame);
         if (visibleFrame.height() > 0) {
             usable = Math.min(usable, visibleFrame.height());
         }
