@@ -85,23 +85,29 @@
         android:orientation="horizontal"
         android:paddingVertical="@dimen/space_sm">
 
-        <TextView
-            android:id="@+id/translateLangLabel"
+        <LinearLayout
             android:layout_width="0dp"
             android:layout_height="wrap_content"
-            android:layout_marginEnd="@dimen/space_md"
+            android:layout_marginEnd="@dimen/space_sm"
             android:layout_weight="1"
-            android:text="@string/translate_target_language_title"
-            android:textAppearance="?attr/textAppearanceBodyLarge"
-            android:textColor="?attr/colorOnSurface" />
+            android:orientation="vertical">
 
-        <TextView
-            android:id="@+id/translateLangValue"
-            android:layout_width="wrap_content"
-            android:layout_height="wrap_content"
-            android:layout_marginEnd="@dimen/space_xs"
-            android:textAppearance="?attr/textAppearanceBodyMedium"
-            android:textColor="?attr/colorOnSurfaceVariant" />
+            <TextView
+                android:id="@+id/translateLangLabel"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:text="@string/translate_target_language_title"
+                android:textAppearance="?attr/textAppearanceBodyLarge"
+                android:textColor="?attr/colorOnSurface" />
+
+            <TextView
+                android:id="@+id/translateLangValue"
+                android:layout_width="match_parent"
+                android:layout_height="wrap_content"
+                android:layout_marginTop="@dimen/space_xxs"
+                android:textAppearance="?attr/textAppearanceBodyMedium"
+                android:textColor="?attr/colorOnSurfaceVariant" />
+        </LinearLayout>
 
         <ImageView
             android:layout_width="@dimen/icon_size"
@@ -191,17 +197,17 @@
         android:valueTo="80" />
 
     <LinearLayout
+        android:id="@+id/wallpaperActions"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
         android:layout_marginTop="@dimen/space_xs"
-        android:orientation="horizontal">
+        android:orientation="vertical">
 
         <com.google.android.material.button.MaterialButton
             android:id="@+id/wallpaperCustomPhotoButton"
             style="@style/Widget.NexaChat.Button.Tonal"
-            android:layout_width="0dp"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_weight="1"
             android:minHeight="@dimen/min_touch_target"
             android:text="@string/wallpaper_custom_photo"
             app:icon="@drawable/ic_palette" />
@@ -209,9 +215,9 @@
         <com.google.android.material.button.MaterialButton
             android:id="@+id/wallpaperResetButton"
             style="@style/Widget.NexaChat.Button.Outlined"
-            android:layout_width="wrap_content"
+            android:layout_width="match_parent"
             android:layout_height="wrap_content"
-            android:layout_marginStart="@dimen/space_sm"
+            android:layout_marginTop="@dimen/space_xs"
             android:minHeight="@dimen/min_touch_target"
             android:text="@string/wallpaper_reset" />
     </LinearLayout>

@@ -3,11 +3,9 @@ package com.nexachat.core.ui.components;
 import android.content.Context;
 import android.content.res.ColorStateList;
 import android.util.AttributeSet;
-import android.view.Gravity;
 import android.view.LayoutInflater;
 import android.widget.FrameLayout;
 import android.widget.ImageView;
-import android.widget.LinearLayout;
 import android.widget.TextView;
 import androidx.annotation.DrawableRes;
 import androidx.annotation.Nullable;
@@ -32,18 +30,11 @@ public class EmptyStateView extends FrameLayout {
 
     public EmptyStateView(Context context, @Nullable AttributeSet attrs) {
         super(context, attrs);
-        LinearLayout column = new LinearLayout(context);
-        column.setOrientation(LinearLayout.VERTICAL);
-        column.setGravity(Gravity.CENTER);
-        int pad = getResources().getDimensionPixelSize(R.dimen.space_xl);
-        column.setPadding(pad, pad, pad, pad);
-        addView(column, new LayoutParams(LayoutParams.MATCH_PARENT, LayoutParams.MATCH_PARENT));
-
-        LayoutInflater.from(context).inflate(R.layout.view_empty_state, column, true);
-        iconView = column.findViewById(R.id.emptyIcon);
-        titleView = column.findViewById(R.id.emptyTitle);
-        messageView = column.findViewById(R.id.emptyMessage);
-        actionButton = column.findViewById(R.id.emptyAction);
+        LayoutInflater.from(context).inflate(R.layout.view_empty_state, this, true);
+        iconView = findViewById(R.id.emptyIcon);
+        titleView = findViewById(R.id.emptyTitle);
+        messageView = findViewById(R.id.emptyMessage);
+        actionButton = findViewById(R.id.emptyAction);
     }
 
     public void setTitle(CharSequence title) {

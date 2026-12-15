@@ -119,6 +119,42 @@ public final class Phase5UiUxContractsTest {
     }
 
     @Test
+    public void conversationSettingsRowsSurviveNarrowWidthsAndLargeFonts() throws Exception {
+        Document doc = parse("layout/dialog_conversation_settings.xml");
+
+        Element label = findById(doc, "translateLangLabel");
+        Element value = findById(doc, "translateLangValue");
+        assertNotNull("translate language label", label);
+        assertNotNull("translate language value", value);
+        Element textColumn = (Element) label.getParentNode();
+        assertEquals("LinearLayout", textColumn.getTagName());
+        assertEquals("label and value must share a vertical column",
+                "vertical", textColumn.getAttributeNS(NS_ANDROID, "orientation"));
+        assertTrue("value must sit under the label", value.getParentNode() == textColumn);
+        for (Element text : List.of(label, value)) {
+            assertEquals("the text column must own its width",
+                    "match_parent", text.getAttributeNS(NS_ANDROID, "layout_width"));
+            assertEquals("long localized values must not squeeze the label",
+                    "", text.getAttributeNS(NS_ANDROID, "layout_weight"));
+        }
+
+        Element actions = findById(doc, "wallpaperActions");
+        assertNotNull("wallpaper actions container", actions);
+        assertEquals("stack the wallpaper actions so neither button can be starved",
+                "vertical", actions.getAttributeNS(NS_ANDROID, "orientation"));
+        for (String id : List.of("wallpaperCustomPhotoButton", "wallpaperResetButton")) {
+            Element button = findById(doc, id);
+            assertNotNull(id, button);
+            assertEquals(id + " must use the full row at 320 dp",
+                    "match_parent", button.getAttributeNS(NS_ANDROID, "layout_width"));
+            assertEquals(id + " must keep the label wrap-able at 200% font",
+                    "wrap_content", button.getAttributeNS(NS_ANDROID, "layout_height"));
+            assertEquals(id + " must not share horizontal weight",
+                    "", button.getAttributeNS(NS_ANDROID, "layout_weight"));
+        }
+    }
+
+    @Test
     public void emptyStatesClearFabsAndInboxChipsMinimizeFadingEdgeClip() throws Exception {
         for (String[] pair : List.of(
                 new String[] {"layout/fragment_inbox.xml", "emptyState"},
