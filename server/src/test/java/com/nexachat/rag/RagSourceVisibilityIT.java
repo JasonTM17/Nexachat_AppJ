@@ -80,6 +80,21 @@ class RagSourceVisibilityIT extends FeatureItSupport {
     }
 
     @Test
+    @org.springframework.transaction.annotation.Transactional
+    void partialNameMustRemainAmbiguousBeyondFiftyEligibleSpeakers() {
+        // No arbitrary subset of 50 can include both authors in every pair.
+        for (int i = 0; i < 52; i++) {
+            User speaker = userRepository.saveAndFlush(User.create(ItPhoneRanges.nextPhone(getClass()),
+                    "x".repeat(60), "Speaker" + (i / 2) + (i % 2 == 0 ? " North" : " South")));
+            addText(speaker, 100 + i, "milestone", false);
+        }
+        for (int pair = 0; pair < 26; pair++) {
+            assertThat(index.findEligibleSpeakerIds(conversationId, Instant.EPOCH, "Speaker" + pair))
+                    .as("pair %s", pair).hasSize(2);
+        }
+    }
+
+    @Test
     void sharedAskRetrievalAndCitationInputsExcludeSenderOnlyText() {
         assertAll(
                 () -> assertThat(index.recentMessages(conversationId, 10).stream().map(RagMessage::id))
