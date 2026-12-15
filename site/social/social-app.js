@@ -4494,6 +4494,11 @@ export function initSocialApp(overrides = {}) {
     event.preventDefault();
     try {
       void Promise.resolve(bridge.openExternal(officialDownloadUrl(lang)))
+        .then((opened) => {
+          if (opened === false) {
+            navigateToOfficialDownload();
+          }
+        })
         .catch(navigateToOfficialDownload);
     } catch {
       navigateToOfficialDownload();

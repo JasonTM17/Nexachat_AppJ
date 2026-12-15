@@ -2844,7 +2844,7 @@ test('the web release marker shows a notice only when the published version is n
   );
 });
 
-test('the Desktop update action falls back to the official page when the bridge rejects or throws', async () => {
+test('the Desktop update action falls back to the official page when the bridge rejects, throws or declines', async () => {
   const config = {
     webEnabled: true,
     videoUploadsEnabled: true,
@@ -2874,6 +2874,18 @@ test('the Desktop update action falls back to the official page when the bridge 
   h.doc.getElementById('update-banner-action').click();
   assert.deepEqual(navigations, [
     'https://nexachat.io.vn/download.html#lang-vi',
+    'https://nexachat.io.vn/download.html#lang-en',
+  ]);
+
+  h.windowStub.nexachatDesktop = {
+    appVersion: '1.2.70',
+    openExternal: async () => false,
+  };
+  h.doc.getElementById('update-banner-action').click();
+  await flush();
+  assert.deepEqual(navigations, [
+    'https://nexachat.io.vn/download.html#lang-vi',
+    'https://nexachat.io.vn/download.html#lang-en',
     'https://nexachat.io.vn/download.html#lang-en',
   ]);
 });
