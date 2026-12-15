@@ -141,6 +141,29 @@ public final class ConversationPreviewHelperTest {
     }
 
     @Test
+    public void typedMediaWithEmptyContentStillShowsLocalizedPreview() {
+        Context context = mock(Context.class);
+        when(context.getString(R.string.inbox_preview_photo)).thenReturn("Photo");
+        when(context.getString(R.string.inbox_preview_voice)).thenReturn("Voice message");
+        when(context.getString(R.string.inbox_preview_file)).thenReturn("File");
+
+        ConversationSummary audio = conversation(
+                "DIRECT", null, "", "Mai", false, "AUDIO");
+        ConversationSummary image = conversation(
+                "GROUP", "Team", null, "Mai", false, "IMAGE");
+        ConversationSummary file = conversation(
+                "DIRECT", null, "   ", null, false, "FILE");
+        ConversationSummary text = conversation(
+                "DIRECT", null, "", null, false, "TEXT");
+
+        assertEquals("Voice message", ConversationPreviewHelper.previewText(context, audio, "me"));
+        assertEquals("Mai: Photo", ConversationPreviewHelper.previewText(context, image, "me"));
+        assertEquals("File", ConversationPreviewHelper.previewText(context, file, "me"));
+        assertEquals("", ConversationPreviewHelper.previewText(context, text, "me"));
+        assertEquals(InboxPreviewKind.VOICE, ConversationPreviewHelper.previewKind(audio));
+    }
+
+    @Test
     public void nullTypeStillFallsBackToContentMarkers() {
         Context context = mock(Context.class);
         when(context.getString(R.string.inbox_preview_voice)).thenReturn("Voice message");

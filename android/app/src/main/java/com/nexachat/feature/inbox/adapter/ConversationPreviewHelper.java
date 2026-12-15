@@ -46,8 +46,14 @@ public final class ConversationPreviewHelper {
             return context.getString(R.string.e2ee_message_placeholder);
         }
         String raw = conversation.getLastMessageContent();
-        if (raw == null || raw.isEmpty()) {
-            return "";
+        InboxPreviewKind typeKind = kindFromType(conversation.getLastMessageType());
+        if (raw == null || raw.isBlank()) {
+            // Media uploaded by older/third-party clients can arrive without
+            // a caption or filename. The persisted type is still actionable;
+            // hiding the preview would also make the unread badge float over
+            // the timestamp because the row's preview line is GONE.
+            String typedPreview = previewLabel(context, typeKind);
+            return typedPreview.isEmpty() ? "" : withGroupSender(conversation, typedPreview);
         }
         InboxPreviewKind kind = InboxPreviewKind.fromContent(raw);
         if (kind == InboxPreviewKind.CALL) {
@@ -64,23 +70,30 @@ public final class ConversationPreviewHelper {
             // showing raw text or a redundant "Sender: Sender did X" prefix.
             return SystemEventFormatter.format(context, raw, false).toString();
         }
-        InboxPreviewKind typeKind = kindFromType(conversation.getLastMessageType());
         if (typeKind != null) {
             kind = typeKind;
         }
-        String preview;
-        if (kind == InboxPreviewKind.PHOTO) {
-            preview = context.getString(R.string.inbox_preview_photo);
-        } else if (kind == InboxPreviewKind.VOICE) {
-            preview = context.getString(R.string.inbox_preview_voice);
-        } else if (kind == InboxPreviewKind.FILE) {
-            preview = context.getString(R.string.inbox_preview_file);
-        } else {
+        String preview = previewLabel(context, kind);
+        if (preview.isEmpty()) {
             // Shared location/contact arrive as text tokens; the row shows
             // their localized summary, never the wire format.
             preview = SharedContentUi.previewText(context, raw);
         }
         return withGroupSender(conversation, preview);
+    }
+
+    @NonNull
+    private static String previewLabel(@NonNull Context context, @Nullable InboxPreviewKind kind) {
+        if (kind == InboxPreviewKind.PHOTO) {
+            return context.getString(R.string.inbox_preview_photo);
+        }
+        if (kind == InboxPreviewKind.VOICE) {
+            return context.getString(R.string.inbox_preview_voice);
+        }
+        if (kind == InboxPreviewKind.FILE) {
+            return context.getString(R.string.inbox_preview_file);
+        }
+        return "";
     }
 
     /** True when the conversation's last message is a missed-call log line. */
