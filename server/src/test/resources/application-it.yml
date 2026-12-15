@@ -70,6 +70,8 @@ nexachat:
     messages:
       edit-delete-per-minute: 30
       search-per-minute: 60
+      conversation-mutation-per-minute: 1000
+      conversation-membership-per-minute: 1000
     stomp:
       messages-per-window: 30
       window-seconds: 10

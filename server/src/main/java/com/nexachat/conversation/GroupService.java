@@ -743,7 +743,7 @@ public class GroupService {
                     "Local attachment avatar URL must use canonical path separators");
         }
         if (attachmentRepository.lockStorageKeyForReference(storageKey).isEmpty()
-                || !attachmentRepository.isAccessibleForGroupAvatar(storageKey, conversationId)) {
+                || !attachmentRepository.isAccessibleForGroupAvatar(storageKey, callerId, conversationId)) {
             throw ApiException.of(ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found");
         }
         if (!storageService.exists(storageKey)) {

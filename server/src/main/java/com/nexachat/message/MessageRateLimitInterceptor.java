@@ -47,8 +47,9 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             Pattern.compile("^/api/v1/conversations/[^/]+/(?:read|delivered)$");
     private static final Pattern PIN_MUTATION =
             Pattern.compile("^/api/v1/conversations/[^/]+/pins(?:/[^/]+)?$");
-    private static final Pattern CONVERSATION_CREATE_OR_RENAME =
-            Pattern.compile("^/api/v1/conversations/(?:group|[^/]+)$");
+    private static final String CONVERSATION_GROUP_CREATE = "/api/v1/conversations/group";
+    private static final Pattern CONVERSATION_RENAME =
+            Pattern.compile("^/api/v1/conversations/[^/]+$");
     private static final Pattern CONVERSATION_DISAPPEARING =
             Pattern.compile("^/api/v1/conversations/[^/]+/disappearing$");
     private static final Pattern CONVERSATION_MEMBERSHIP =
@@ -160,8 +161,8 @@ public class MessageRateLimitInterceptor implements HandlerInterceptor {
             bucket = "firebase-realtime|";
             capacity = searchPerMinute;
             refillPeriod = Duration.ofMinutes(1);
-        } else if ((("POST".equals(method) || "PATCH".equals(method))
-                && CONVERSATION_CREATE_OR_RENAME.matcher(path).matches())
+        } else if (("POST".equals(method) && CONVERSATION_GROUP_CREATE.equals(path))
+                || ("PATCH".equals(method) && CONVERSATION_RENAME.matcher(path).matches())
                 || ("PUT".equals(method) && CONVERSATION_DISAPPEARING.matcher(path).matches())) {
             bucket = "conversation-mutation|";
             capacity = conversationMutationPerMinute;

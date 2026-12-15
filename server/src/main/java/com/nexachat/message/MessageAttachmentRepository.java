@@ -51,17 +51,23 @@ public interface MessageAttachmentRepository extends JpaRepository<MessageAttach
             SELECT EXISTS (
                 SELECT 1
                 FROM message_attachments a
-                JOIN messages m ON m.id = a.message_id
+                LEFT JOIN messages m ON m.id = a.message_id
                 WHERE a.storage_key = :storageKey
-                  AND m.conversation_id = :conversationId
-                  AND m.deleted_at IS NULL
-                  AND (m.expires_at IS NULL OR m.expires_at > now())
-                  AND NOT m.peer_suppressed
-                  AND m.encryption IS NULL
+                  AND (
+                      (a.message_id IS NULL AND a.owner_id = :callerId)
+                      OR (
+                          m.conversation_id = :conversationId
+                          AND m.deleted_at IS NULL
+                          AND (m.expires_at IS NULL OR m.expires_at > now())
+                          AND NOT m.peer_suppressed
+                          AND m.encryption IS NULL
+                      )
+                  )
             )
             """, nativeQuery = true)
     boolean isAccessibleForGroupAvatar(
             @Param("storageKey") String storageKey,
+            @Param("callerId") UUID callerId,
             @Param("conversationId") UUID conversationId);
 
     long countByOwner_IdAndMessageIsNull(UUID ownerId);
