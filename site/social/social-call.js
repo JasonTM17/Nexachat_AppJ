@@ -191,6 +191,7 @@ export function initSocialCall({
   };
 
   let call = null;
+  let pendingStart = null;
   let ringTimeoutId = null;
   let durationTimerId = null;
   let fallbackOfferTimerId = null;
@@ -486,6 +487,7 @@ export function initSocialCall({
   function cleanupCall({ toast = null, refreshConvId = null } = {}) {
     clearCallTimers();
     const current = call;
+    pendingStart = null;
     call = null;
     if (current) {
       if (current.pc) {
@@ -499,6 +501,7 @@ export function initSocialCall({
           // Ignore peer connection teardown errors.
         }
       }
+      stopStream(current.pendingCamera);
       stopStream(current.localStream);
     }
     renderUi();
@@ -688,7 +691,7 @@ export function initSocialCall({
     const resolvedType = String(mediaType).toUpperCase() === 'VIDEO' ? 'VIDEO' : 'AUDIO';
     const me = getAccount();
     if (!me || !conversationId) return false;
-    if (call) {
+    if (call || pendingStart) {
       showToast(tr('alreadyInCall'));
       return false;
     }
@@ -711,15 +714,24 @@ export function initSocialCall({
     }
 
     const peer = getPeerDisplay(conv);
+    const request = {};
+    pendingStart = request;
     let stream;
     try {
       stream = await requestLocalMedia(resolvedType === 'VIDEO', 'user');
     } catch (error) {
-      showToast(mapMediaError(error));
+      if (pendingStart === request) {
+        pendingStart = null;
+        showToast(mapMediaError(error));
+      }
       return false;
     }
 
-    if (call) {
+    const stillPending = pendingStart === request;
+    if (stillPending) pendingStart = null;
+    const currentConv = getConversation(conversationId);
+    if (!stillPending || call || getAccount()?.id !== me.id || !isStompConnected()
+        || currentConv?.type !== 'DIRECT' || currentConv.e2eeEnabled || currentConv.encryption) {
       stopStream(stream);
       return false;
     }
@@ -921,40 +933,46 @@ export function initSocialCall({
   }
 
   async function flipCamera() {
-    if (!call || !call.canFlipCamera || !call.localStream) return false;
-    const nextFacing = call.facingMode === 'user' ? 'environment' : 'user';
-    const currentVideoTracks = call.localStream.getVideoTracks?.() || [];
-    let replacementStream = null;
+    const target = call;
+    if (!target?.canFlipCamera || !target.localStream || target.cameraMuted || target.flipping) return false;
+    const nextFacing = target.facingMode === 'user' ? 'environment' : 'user';
+    const oldTracks = [...target.localStream.getVideoTracks()];
+    target.flipping = true;
     try {
-      replacementStream = await mediaDevices.getUserMedia({
+      const stream = await mediaDevices.getUserMedia({
         audio: false,
         video: { facingMode: { ideal: nextFacing }, width: { ideal: 1280 }, height: { ideal: 720 } },
       });
+      target.pendingCamera = stream;
+      const next = stream.getVideoTracks()[0];
+      if (call !== target || !next || target.cameraMuted) return false;
+
+      // replaceTrack may start sending before its promise settles. Keep the new
+      // track silent until ownership and the latest mute state are both known.
+      next.enabled = false;
+      const sender = target.pc?.getSenders().find(s => s.track?.kind === 'video');
+      if (target.pc && !sender) return false;
+      if (sender) await sender.replaceTrack(next);
+      if (call !== target) return false;
+
+      target.localStream.addTrack(next);
+      target.pendingCamera = null;
+      for (const old of oldTracks) {
+        target.localStream.removeTrack(old);
+        old.stop();
+      }
+      next.enabled = !target.cameraMuted;
+      target.facingMode = nextFacing;
+      attachStream(els.localVideo, target.localStream);
+      renderUi();
+      return true;
     } catch {
       return false;
+    } finally {
+      stopStream(target.pendingCamera);
+      target.pendingCamera = null;
+      target.flipping = false;
     }
-    const newTrack = replacementStream.getVideoTracks?.()[0];
-    if (!newTrack) {
-      stopStream(replacementStream);
-      return false;
-    }
-    if (!call) {
-      stopStream(replacementStream);
-      return false;
-    }
-    const sender = call.pc?.getSenders?.()?.find((s) => s.track && s.track.kind === 'video');
-    if (sender && typeof sender.replaceTrack === 'function') {
-      await sender.replaceTrack(newTrack);
-    }
-    for (const oldTrack of currentVideoTracks) {
-      call.localStream.removeTrack?.(oldTrack);
-      oldTrack.stop?.();
-    }
-    call.localStream.addTrack?.(newTrack);
-    call.facingMode = nextFacing;
-    attachStream(els.localVideo, call.localStream);
-    renderUi();
-    return true;
   }
 
   function setMinimized(minimized) {
@@ -1116,6 +1134,7 @@ export function initSocialCall({
   }
 
   function handlePageHide() {
+    pendingStart = null;
     if (!call) return;
     const signalType = call.state === 'OUTGOING_RINGING'
       ? 'CANCEL'
