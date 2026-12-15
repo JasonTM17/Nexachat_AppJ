@@ -91,7 +91,7 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
     chat_prefix = "/api/social/v1/chat/"
     if path.startswith(chat_prefix):
         rest = path[len(chat_prefix):]
-        if rest.startswith(("conversations/", "messages/", "attachments/")):
+        if rest.startswith(("conversations/", "messages/", "attachments/", "maps/", "calls/")):
             return "/api/v1/" + rest + query
 
     social_subtrees = (

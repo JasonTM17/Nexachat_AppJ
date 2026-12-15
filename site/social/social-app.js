@@ -3962,7 +3962,11 @@ export function initSocialApp(overrides = {}) {
     window: env.window,
     client,
     openOriginal: (postId) => void openShortVideoPost(postId),
-    beforeOpen: () => env.document.querySelectorAll('video').forEach((video) => video.pause()),
+    beforeOpen: () => env.document.querySelectorAll('video').forEach((video) => {
+      if (video.id !== 'chat-call-remote-video' && video.id !== 'chat-call-local-video') {
+        video.pause?.();
+      }
+    }),
     onReactionsChanged: (postId, reactions) => {
       const target = posts.find((item) => item.id === postId);
       if (target) {
