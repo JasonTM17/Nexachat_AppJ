@@ -177,25 +177,59 @@ class ClientIpResolverTest {
     }
 
     @Test
-    void vercelOriginSecretUsesForwardedVisitorIpInsteadOfVercelEgress() {
+    void vercelOriginSecretUsesOnlyVercelForwardedVisitorIpInsteadOfClientHeaders() {
         ClientIpResolver resolver = vercelResolver();
         MockHttpServletRequest request = peer("10.0.0.5");
         request.addHeader("CF-Connecting-IP", "52.47.1.1");
-        request.addHeader("X-Real-IP", "203.0.113.7");
+        request.addHeader("X-Real-IP", "203.0.113.99");
+        request.addHeader("X-Forwarded-For", "203.0.113.98, 52.47.1.1");
+        request.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER, "203.0.113.7");
         request.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
 
         assertThat(resolver.rateLimitClientIp(request)).isEqualTo("203.0.113.7");
     }
 
     @Test
-    void vercelOriginSecretCanUseFirstForwardedHopWhenRealIpIsAbsent() {
+    void vercelOriginSecretIgnoresSpoofedClientIpHeadersWithoutVercelVisitorIp() {
         ClientIpResolver resolver = vercelResolver();
         MockHttpServletRequest request = peer("10.0.0.5");
         request.addHeader("CF-Connecting-IP", "52.47.1.1");
-        request.addHeader("X-Forwarded-For", "203.0.113.8, 52.47.1.1, 172.70.1.1");
+        request.addHeader("X-Real-IP", "203.0.113.99");
+        request.addHeader("X-Forwarded-For", "203.0.113.98");
         request.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
 
-        assertThat(resolver.rateLimitClientIp(request)).isEqualTo("203.0.113.8");
+        assertThat(resolver.rateLimitClientIp(request)).isEqualTo("52.47.1.1");
+    }
+
+    @Test
+    void vercelOriginSecretRejectsMultiValueVercelVisitorHeader() {
+        ClientIpResolver resolver = vercelResolver();
+        MockHttpServletRequest request = peer("10.0.0.5");
+        request.addHeader("CF-Connecting-IP", "52.47.1.1");
+        request.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER, "203.0.113.99");
+        request.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER, "203.0.113.7");
+        request.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
+
+        assertThat(resolver.rateLimitClientIp(request)).isEqualTo("52.47.1.1");
+    }
+
+    @Test
+    void vercelOriginSecretRejectsCommaListAndTrustedVercelVisitorAddress() {
+        ClientIpResolver resolver = vercelResolver();
+        MockHttpServletRequest commaList = peer("10.0.0.5");
+        commaList.addHeader("CF-Connecting-IP", "52.47.1.1");
+        commaList.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER,
+                "203.0.113.7, 52.47.1.1");
+        commaList.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
+
+        assertThat(resolver.rateLimitClientIp(commaList)).isEqualTo("52.47.1.1");
+
+        MockHttpServletRequest trustedVisitor = peer("10.0.0.5");
+        trustedVisitor.addHeader("CF-Connecting-IP", "52.47.1.1");
+        trustedVisitor.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER, "10.0.0.9");
+        trustedVisitor.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
+
+        assertThat(resolver.rateLimitClientIp(trustedVisitor)).isEqualTo("52.47.1.1");
     }
 
     @Test
@@ -204,17 +238,18 @@ class ClientIpResolverTest {
         MockHttpServletRequest request = peer("10.0.0.5");
         request.addHeader("CF-Connecting-IP", "52.47.1.1");
         request.addHeader("X-Real-IP", "203.0.113.7");
+        request.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER, "203.0.113.8");
         request.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, "wrong-secret".repeat(4));
 
         assertThat(resolver.rateLimitClientIp(request)).isEqualTo("52.47.1.1");
     }
 
     @Test
-    void vercelSecretMustBeSingleValuedAndRejectTrustedVisitorAddress() {
+    void vercelSecretMustBeSingleValued() {
         ClientIpResolver resolver = vercelResolver();
         MockHttpServletRequest request = peer("10.0.0.5");
         request.addHeader("CF-Connecting-IP", "52.47.1.1");
-        request.addHeader("X-Real-IP", "10.0.0.9");
+        request.addHeader(ClientIpResolver.VERCEL_VISITOR_IP_HEADER, "203.0.113.7");
         request.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
         request.addHeader(ClientIpResolver.VERCEL_ORIGIN_SECRET_HEADER, ORIGIN_SECRET);
 

@@ -38,6 +38,7 @@ public class ClientIpResolver {
 
     static final String DEFAULT_CLIENT_IP_HEADER = "X-Forwarded-For";
     static final String VERCEL_ORIGIN_SECRET_HEADER = "X-NexaChat-Origin-Secret";
+    static final String VERCEL_VISITOR_IP_HEADER = "X-Vercel-Forwarded-For";
     private static final int MIN_ORIGIN_SECRET_BYTES = 32;
 
     private static final Pattern IPV4_LITERAL = Pattern.compile(
@@ -56,9 +57,11 @@ public class ClientIpResolver {
     /**
      * Vercel same-origin rewrites replace the browser's TCP path, so Cloudflare
      * sees Vercel egress as CF-Connecting-IP. When Vercel adds the configured
-     * shared secret to the rewritten request, the visitor address it forwards
-     * in {@code X-Real-IP}/{@code X-Forwarded-For} is authoritative. Requests
-     * without a matching secret keep the direct-origin behavior.
+     * shared secret to the rewritten request, the visitor address it sets in
+     * {@code X-Vercel-Forwarded-For} is authoritative. Client-controlled
+     * {@code X-Real-IP}/{@code X-Forwarded-For} values are never trusted for
+     * this path. Requests without a matching secret keep the direct-origin
+     * behavior.
      */
     @Autowired
     public ClientIpResolver(SecurityProperties securityProperties,
@@ -135,27 +138,17 @@ public class ClientIpResolver {
         return matched;
     }
 
-    /** Visitor address forwarded by Vercel; only used after the origin secret matched. */
+    /**
+     * Visitor address set by Vercel; only used after the origin secret matched.
+     * Only the platform-overwritten {@code X-Vercel-Forwarded-For} header is
+     * accepted, and only as a single literal outside the trusted proxy ranges.
+     * Anything else falls back to the direct-origin shared egress bucket.
+     */
     private String vercelVisitorIp(HttpServletRequest request) {
         HttpServletRequest raw = unwrap(request);
-        List<String> realIp = headerValues(raw, "X-Real-IP");
-        if (realIp.size() == 1) {
-            String candidate = untrustedLiteral(realIp.get(0));
-            if (candidate != null) {
-                return candidate;
-            }
-        }
-        List<String> forwarded = headerValues(raw, "X-Forwarded-For");
-        if (!forwarded.isEmpty()) {
-            String first = forwarded.get(0);
-            int comma = first.indexOf(',');
-            String head = comma >= 0 ? first.substring(0, comma) : first;
-            String candidate = untrustedLiteral(head);
-            if (candidate != null) {
-                return candidate;
-            }
-        }
-        return null;
+        List<String> forwarded = headerValues(raw, VERCEL_VISITOR_IP_HEADER);
+        String address = singleAddress(forwarded);
+        return address == null ? null : untrustedLiteral(address);
     }
 
     private String untrustedLiteral(String raw) {

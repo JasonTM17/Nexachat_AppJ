@@ -110,6 +110,7 @@ class RetentionJobsIT {
     void removeSyntheticRowsAndFiles() throws Exception {
         reset(storageService);
         for (String key : storageKeys) {
+            jdbcTemplate.update("DELETE FROM pending_storage_deletions WHERE storage_key = ?", key);
             Files.deleteIfExists(storagePath(key));
         }
         if (firstUserId != null && secondUserId != null) {
@@ -451,7 +452,7 @@ class RetentionJobsIT {
     }
 
     @Test
-    void storageFailureKeepsAttachmentRowAndRetryDeletesIt() throws Exception {
+    void storageFailureQueuesObjectForRetryAfterRowDeleteCommits() throws Exception {
         String key = insertAttachment(null, "now() - interval '40 days'");
         AtomicBoolean failOnce = new AtomicBoolean(true);
         AtomicBoolean rowVisibleDuringObjectDelete = new AtomicBoolean();
@@ -469,20 +470,24 @@ class RetentionJobsIT {
                 RetentionJobRunner.Job.ATTACHMENTS, false);
 
         assertThat(rowVisibleDuringObjectDelete.get())
-                .as("row delete must precede object deletion so a storage failure rolls both back")
+                .as("row delete must commit before object deletion so a rollback cannot strand a row")
                 .isFalse();
-        assertThat(failed.rowsAffected()).isZero();
+        assertThat(failed.rowsAffected()).isEqualTo(1);
+        assertThat(failed.filesDeleted()).isZero();
         assertThat(failed.errors()).isEqualTo(1);
-        assertThat(attachmentExists(key)).isTrue();
+        assertThat(attachmentExists(key)).isFalse();
         assertThat(Files.exists(storagePath(key))).isTrue();
+        assertThat(pendingStorageDeletes(key)).isEqualTo(1);
 
         RetentionJobRunner.JobRunResult retried = retentionJobRunner.runNow(
                 RetentionJobRunner.Job.ATTACHMENTS, false);
 
-        assertThat(retried.rowsAffected()).isEqualTo(1);
+        assertThat(retried.rowsAffected()).isZero();
         assertThat(retried.filesDeleted()).isEqualTo(1);
+        assertThat(retried.errors()).isZero();
         assertThat(attachmentExists(key)).isFalse();
         assertThat(Files.exists(storagePath(key))).isFalse();
+        assertThat(pendingStorageDeletes(key)).isZero();
     }
 
     @Test
@@ -526,12 +531,14 @@ class RetentionJobsIT {
         RetentionJobRunner.JobRunResult partial = retentionJobRunner.runNow(
                 RetentionJobRunner.Job.ATTACHMENTS, false);
 
-        assertThat(partial.rowsAffected()).isEqualTo(1);
+        assertThat(partial.rowsAffected()).isEqualTo(2);
+        assertThat(partial.filesDeleted()).isEqualTo(1);
         assertThat(partial.errors()).isEqualTo(1);
         assertThat(attachmentExists(first)).isFalse();
-        assertThat(attachmentExists(second)).isTrue();
+        assertThat(attachmentExists(second)).isFalse();
         assertThat(Files.exists(storagePath(first))).isFalse();
         assertThat(Files.exists(storagePath(second))).isTrue();
+        assertThat(pendingStorageDeletes(second)).isEqualTo(1);
         verify(storageService, times(1)).deleteIfExists(first);
         verify(storageService, times(1)).deleteIfExists(second);
 
@@ -539,9 +546,12 @@ class RetentionJobsIT {
         RetentionJobRunner.JobRunResult resumed = retentionJobRunner.runNow(
                 RetentionJobRunner.Job.ATTACHMENTS, false);
 
-        assertThat(resumed.rowsAffected()).isEqualTo(1);
+        assertThat(resumed.rowsAffected()).isZero();
+        assertThat(resumed.filesDeleted()).isEqualTo(1);
+        assertThat(resumed.errors()).isZero();
         assertThat(attachmentExists(first)).isFalse();
         assertThat(attachmentExists(second)).isFalse();
+        assertThat(pendingStorageDeletes(second)).isZero();
         verify(storageService, times(0)).deleteIfExists(first);
         verify(storageService, times(1)).deleteIfExists(second);
         assertThat(Files.exists(storagePath(second))).isFalse();
@@ -1042,6 +1052,13 @@ class RetentionJobsIT {
         return Boolean.TRUE.equals(jdbcTemplate.queryForObject("""
                 SELECT EXISTS (SELECT 1 FROM message_attachments WHERE storage_key = ?)
                 """, Boolean.class, key));
+    }
+
+    private int pendingStorageDeletes(String key) {
+        Integer count = jdbcTemplate.queryForObject(
+                "SELECT count(*) FROM pending_storage_deletions WHERE storage_key = ?",
+                Integer.class, key);
+        return count == null ? 0 : count;
     }
 
     private boolean messageExists(UUID id) {

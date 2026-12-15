@@ -240,10 +240,12 @@ the implementing source file.
   The socket peer is captured by `ClientIpCaptureThenForwardedHeaderFilter`.
   Same-origin Social web calls pass through Vercel before reaching Render, so
   `NEXACHAT_VERCEL_ORIGIN_SECRET` (shared with the `site/vercel.json` route
-  transform) lets the resolver use the Vercel-forwarded visitor address only
-  when the request carries the matching `X-NexaChat-Origin-Secret`; without it
-  all web users share the Vercel-egress bucket (documented in
-  `docs/operations/deploy-render.md` §8).
+  transform) lets the resolver use only Vercel's platform-written single-value
+  `X-Vercel-Forwarded-For` address when the request carries the matching
+  `X-NexaChat-Origin-Secret`; `X-Real-IP` and client-supplied
+  `X-Forwarded-For` hops are not trusted. Without a valid secret or a valid
+  platform visitor address, all web users share the Vercel-egress bucket
+  (documented in `docs/operations/deploy-render.md` §8).
 - Body bounds: JSON request bodies are bounded by `nexachat.security.max-json-body-bytes`
   (`NEXACHAT_MAX_JSON_BODY_BYTES`, default 1 MiB); oversized payloads are rejected
   with `413 PAYLOAD_TOO_LARGE` before Jackson deserialization (RequestBodySizeLimitFilter.java).

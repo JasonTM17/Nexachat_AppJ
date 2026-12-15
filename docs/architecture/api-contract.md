@@ -74,6 +74,7 @@ Android client can consume the API but no dedicated screen is merged into
 | RAG context watermark and hybrid FTS index | V60–V61 | n/a (server-side) | n/a (server-side RAG retrieval) |
 | Activity Center, opt-in Social pushes, multi-photo feed, Notes photo stories | V62 | Shipped — Android rich media and activity; Web supports feed text/single media and Notes text/reply only (see `docs/quality/known-limitations.md`) | `ActivityServiceTest`, `ActivityAndNotesMediaIT` |
 | Pending presigned-upload reservations | V63 | n/a (server-side) | `AttachmentPendingPresignStoreTest` |
+| Retention storage-delete cleanup queue | V64 | n/a (server-side) | `RetentionFeedCleanerTest`, `RetentionJobsIT`, `FeedRetentionIT` |
 
 ## Migration history
 
@@ -142,6 +143,7 @@ Android client can consume the API but no dedicated screen is merged into
 | V61 | `V61__rag_fts_hybrid.sql` | Partial GIN index on `to_tsvector('simple', public.f_unaccent(content))` for conversation RAG hybrid retrieval and archive search. |
 | V62 | `V62__activity_notifications_rich_media.sql` | Adds Social Activity Center storage, opt-in Social notifications, multi-photo feed posts and Notes photo stories. |
 | V63 | `V63__pending_presigned_uploads.sql` | Persistent reservations for direct-to-S3 presigned uploads until finalize or expiry sweep. |
+| V64 | `V64__pending_storage_deletions.sql` | Durable queue of storage keys whose owning retention row was deleted; objects are removed after commit and retried on failure. |
 
 ## Operational notes
 
