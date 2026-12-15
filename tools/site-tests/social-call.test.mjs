@@ -206,6 +206,14 @@ function makeEnv({ stompConnected = true, iceServers = [{ urls: ['stun:stun.exam
     members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Quyen Ngoc' }],
   };
 
+  const mediaDevices = {
+    getUserMedia: async ({ video }) => {
+      const s = makeFakeStream(Boolean(video));
+      streams.push(s);
+      return s;
+    },
+    enumerateDevices: async () => [{ kind: 'videoinput' }, { kind: 'videoinput' }],
+  };
   const controller = initSocialCall({
     doc,
     win: {},
@@ -221,14 +229,7 @@ function makeEnv({ stompConnected = true, iceServers = [{ urls: ['stun:stun.exam
     onCallEnded: (cid) => endedConvs.push(cid),
     getLang: () => 'vi',
     PeerConnectionImpl: FakePeerConnection,
-    mediaDevices: {
-      getUserMedia: async ({ video }) => {
-        const s = makeFakeStream(Boolean(video));
-        streams.push(s);
-        return s;
-      },
-      enumerateDevices: async () => [{ kind: 'videoinput' }, { kind: 'videoinput' }],
-    },
+    mediaDevices,
     AudioContextImpl: null,
     randomUUID: () => `11111111-1111-4111-8111-00000000000${++uuidSeq}`,
     setTimer: () => 1,
@@ -237,7 +238,7 @@ function makeEnv({ stompConnected = true, iceServers = [{ urls: ['stun:stun.exam
     clearIntervalFn: () => {},
   });
 
-  return { doc, controller, sentSignals, endedConvs, streams, peerConnections };
+  return { doc, controller, mediaDevices, sentSignals, endedConvs, streams, peerConnections };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
@@ -361,4 +362,96 @@ test('clear() and beforeunload hangup stop active streams without leaking media 
   assert.equal(env.sentSignals.at(-1).sig.type, 'CANCEL');
   assert.equal(env.streams[0].getAudioTracks()[0].stopped, true);
   assert.equal(env.controller.hasActiveCall(), false);
+});
+
+const beginVideo = async (env) => {
+  const { controller, sentSignals } = env;
+  assert.equal(await controller.startCall('conv-dm-1', 'VIDEO'), true);
+  const { callId } = sentSignals.at(-1).sig;
+  controller.handleCallEvent({
+    eventType: 'CALL_ACCEPTED', callId, conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer', payload: { type: 'ACCEPT', callId },
+  });
+  await flush();
+};
+
+test('camera flip cannot transmit after mute or cross a call boundary', async () => {
+  const env = makeEnv();
+  const { controller, mediaDevices, streams } = env;
+  await beginVideo(env);
+  const capture = mediaDevices.getUserMedia;
+  let finish;
+  mediaDevices.getUserMedia = () => new Promise(resolve => { finish = resolve; });
+  const pending = controller.flipCamera();
+  controller.toggleCamera();
+  const muted = makeFakeStream(true);
+  finish(muted);
+  await pending;
+  assert.ok(muted.getVideoTracks()[0].stopped || !muted.getVideoTracks()[0].enabled);
+  assert.ok(streams[0].getVideoTracks().every(track => !track.enabled));
+
+  controller.toggleCamera();
+  const obsolete = controller.flipCamera();
+  controller.hangup();
+  mediaDevices.getUserMedia = capture;
+  await beginVideo(env);
+  const stale = makeFakeStream(true);
+  finish(stale);
+  assert.equal(await obsolete, false);
+  assert.ok(stale.getTracks().every(track => track.stopped));
+  assert.equal(streams[1].getVideoTracks().length, 1);
+  controller.clear();
+});
+
+test('camera swap stays disabled during replaceTrack and cleans up failure and teardown', async () => {
+  for (const outcome of ['mute', 'error', 'end', 'success']) {
+    const env = makeEnv();
+    await beginVideo(env);
+    const { controller, streams } = env;
+    const original = streams[0].getVideoTracks()[0];
+    let finish;
+    const sender = {
+      track: original,
+      replaceTrack: () => new Promise((resolve, reject) => {
+        finish = outcome === 'error' ? () => reject(new Error('device unavailable')) : resolve;
+      }),
+    };
+    env.peerConnections[0].getSenders = () => [sender];
+    const pending = controller.flipCamera();
+    await flush();
+    const replacement = streams[1].getVideoTracks()[0];
+    assert.equal(replacement.enabled, false);
+    assert.equal(await controller.flipCamera(), false);
+    if (outcome === 'mute') controller.toggleCamera();
+    if (outcome === 'end') {
+      controller.hangup();
+      assert.ok(replacement.stopped);
+    }
+    finish();
+    if (outcome === 'error' || outcome === 'end') {
+      assert.equal(await pending, false);
+      assert.ok(replacement.stopped);
+      if (outcome === 'error') assert.ok(!original.stopped && original.enabled);
+    } else {
+      assert.equal(await pending, true);
+      assert.equal(replacement.enabled, outcome === 'success');
+      assert.ok(original.stopped);
+    }
+    controller.clear();
+  }
+});
+
+test('leaving the page or account cancels an outgoing media request before INVITE', async () => {
+  for (const leave of ['handlePageHide', 'clear']) {
+    const { mediaDevices, controller, sentSignals } = makeEnv();
+    let grant;
+    mediaDevices.getUserMedia = () => new Promise(resolve => { grant = resolve; });
+    const pending = controller.startCall('conv-dm-1', 'VIDEO');
+    controller[leave]();
+    const late = makeFakeStream(true);
+    grant(late);
+    assert.equal(await pending, false);
+    assert.ok(late.getTracks().every(track => track.stopped));
+    assert.equal(sentSignals.length, 0);
+  }
 });

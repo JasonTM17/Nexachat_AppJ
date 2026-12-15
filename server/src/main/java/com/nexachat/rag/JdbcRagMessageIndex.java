@@ -154,21 +154,17 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
         }
         StringBuilder candidatesSql = new StringBuilder("SELECT DISTINCT m.sender_id, u.display_name " + MESSAGE_WHERE);
         List<Object> candidateParams = scopedMessageParameters(candidatesSql, conversationId, admittedFrom, null);
-        candidatesSql.append(" LIMIT 50");
-        List<Map.Entry<UUID, String>> speakers = jdbcTemplate.query(
-                candidatesSql.toString(),
-                (row, number) -> Map.entry(row.getObject(1, UUID.class), row.getString(2)),
-                candidateParams.toArray());
-        List<UUID> matched = new ArrayList<>(2);
-        for (Map.Entry<UUID, String> entry : speakers) {
-            if (AskSpeakerLookup.matchesSpeakerName(entry.getValue(), displayName)) {
-                matched.add(entry.getKey());
-                if (matched.size() >= 2) {
-                    break;
+        // Limiting before partial-name matching can make two speakers appear unique.
+        // Stop at the second match, when the caller already knows to ask for clarification.
+        return jdbcTemplate.query(candidatesSql.toString(), rows -> {
+            List<UUID> matched = new ArrayList<>(2);
+            while (matched.size() < 2 && rows.next()) {
+                if (AskSpeakerLookup.matchesSpeakerName(rows.getString(2), displayName)) {
+                    matched.add(rows.getObject(1, UUID.class));
                 }
             }
-        }
-        return List.copyOf(matched);
+            return List.copyOf(matched);
+        }, candidateParams.toArray());
     }
 
     private static List<Object> scopedMessageParameters(
