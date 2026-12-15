@@ -40,4 +40,19 @@ public final class WallpaperCatalogTest {
         assertNotNull(aurora);
         assertEquals("aurora", aurora.key);
     }
+
+    @Test
+    public void photoKeysAndUrlHelpersWork() {
+        assertTrue(WallpaperCatalog.isPhotoKey("photo:abc123def456"));
+        assertEquals("abc123def456", WallpaperCatalog.photoVersion("photo:abc123def456"));
+        assertEquals(
+                "/api/v1/conversations/conv-1/wallpaper/photo?v=abc123def456",
+                WallpaperCatalog.photoUrl("conv-1", "photo:abc123def456"));
+
+        assertFalse(WallpaperCatalog.isPhotoKey(null));
+        assertFalse(WallpaperCatalog.isPhotoKey("photo:"));
+        assertFalse(WallpaperCatalog.isPhotoKey("aurora"));
+        assertNull(WallpaperCatalog.photoUrl(" ", "photo:abc123def456"));
+        assertNull(WallpaperCatalog.photoUrl("conv-1", "aurora"));
+    }
 }

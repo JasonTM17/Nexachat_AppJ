@@ -33,6 +33,7 @@ import com.nexachat.core.network.dto.SyncRequest;
 import com.nexachat.core.network.dto.SyncResponse;
 import com.nexachat.core.network.dto.UpdateConversationRequest;
 import com.nexachat.core.network.dto.WallpaperRequest;
+import com.nexachat.core.network.dto.WallpaperResponse;
 import com.nexachat.core.network.stomp.ChatEvent;
 import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.storage.TokenStore;
@@ -714,8 +715,8 @@ public final class ConversationRepository implements AutoCloseable {
     }
 
     /**
-     * Sets or resets the caller's per-conversation wallpaper preset &amp; scrim strength (V57, R3).
-     * A null or blank key resets the synced preset on the server and in Room.
+     * Sets or resets the shared conversation wallpaper preset, active photo dim,
+     * &amp; scrim strength (V66). Null or blank key resets to the default theme.
      */
     @NonNull
     public Single<Result<Unit>> setWallpaper(
@@ -741,7 +742,49 @@ public final class ConversationRepository implements AutoCloseable {
                 .subscribeOn(Schedulers.io()));
     }
 
-    /** Resets the caller's per-conversation synced wallpaper to the default theme. */
+    /**
+     * Uploads a shared custom still image wallpaper for all conversation members (V66)
+     * and writes through the returned {@code photo:<token>} key to Room.
+     */
+    @NonNull
+    public Single<Result<WallpaperResponse>> uploadWallpaperPhoto(
+            @NonNull String conversationId,
+            @NonNull Uri uri,
+            @Nullable Integer dim) {
+        return operationTracker.track(Maybe.fromCallable(() ->
+                        AvatarUploadSanitizer.prepare(
+                                context, imageCompressor, uri, "wallpaper", MAX_AVATAR_BYTES))
+                .map(Optional::of)
+                .defaultIfEmpty(Optional.empty())
+                .subscribeOn(Schedulers.io())
+                .flatMap(payloadOpt -> {
+                    if (payloadOpt.isEmpty()) {
+                        return Single.just(Result.failure(
+                                new ApiError.Network("wallpaper read failed")));
+                    }
+                    AvatarUploadSanitizer.Payload payload = payloadOpt.get();
+                    MultipartBody.Part part = MultipartBody.Part.createFormData(
+                            "file", payload.fileName,
+                            RequestBody.create(MediaType.parse(payload.mimeType), payload.bytes));
+                    Integer clampedDim = dim == null ? null : Math.max(0, Math.min(100, dim));
+                    return call(settingsApi.uploadWallpaperPhoto(conversationId, part, clampedDim))
+                            .flatMap(result -> {
+                                if (result instanceof Result.Failure<?>) {
+                                    return Single.<Result<WallpaperResponse>>just(
+                                            Result.cast(result));
+                                }
+                                WallpaperResponse response = successValue(result);
+                                return conversationDao.updateWallpaper(
+                                                conversationId,
+                                                response.getWallpaperKey(),
+                                                response.getWallpaperDim())
+                                        .andThen(Single.fromCallable(
+                                                () -> new Result.Success<>(response)));
+                            });
+                }));
+    }
+
+    /** Resets the shared conversation wallpaper to the default theme. */
     @NonNull
     public Single<Result<Unit>> clearWallpaper(@NonNull String conversationId) {
         return operationTracker.track(callVoid(settingsApi.clearWallpaper(conversationId))
@@ -1063,6 +1106,19 @@ public final class ConversationRepository implements AutoCloseable {
         if (event instanceof ChatEvent.ConversationUpdated updated) {
             if (updated.getConversationId() != null) {
                 groupUpdateIds.onNext(updated.getConversationId());
+                if ("WALLPAPER_UPDATED".equals(updated.getChange())) {
+                    int dim = updated.getWallpaperDim() == null
+                            ? 0
+                            : Math.max(0, Math.min(100, updated.getWallpaperDim()));
+                    // One-shot: patch Room immediately so an open chat updates before refreshInbox().
+                    Disposable ignored = conversationDao
+                            .updateWallpaper(
+                                    updated.getConversationId(),
+                                    updated.getWallpaperKey(),
+                                    dim)
+                            .subscribeOn(Schedulers.io())
+                            .subscribe(() -> { }, RxJavaPlugins::onError);
+                }
             }
             if (updated.isRemovalEvent()) {
                 // One-shot: a completed Disposable must not accumulate in subscriptions.

@@ -55,9 +55,10 @@ class AvatarControllerTest {
 
     @BeforeEach
     void setUp() {
-        controller = new AvatarController(storageService, userRepository, referenceCoordinator,
+        controller = new AvatarController(new AvatarUploadService(
+                storageService, userRepository, referenceCoordinator,
                 new UploadAdmission(UploadAdmission.DEFAULT_MAX_CONCURRENT,
-                        UploadAdmission.DEFAULT_ACQUIRE_TIMEOUT_MILLIS), transactionManagerProvider());
+                        UploadAdmission.DEFAULT_ACQUIRE_TIMEOUT_MILLIS), transactionManagerProvider()));
         org.mockito.Mockito.lenient().when(userRepository.findById(userId)).thenReturn(Optional.of(user()));
         org.mockito.Mockito.lenient().when(storageService.exists(anyString())).thenReturn(true);
     }
@@ -101,8 +102,8 @@ class AvatarControllerTest {
 
     @Test
     void uploadAvatar_beyondUploadAdmission_rejectsExtraCaller() throws Exception {
-        AvatarController limited = new AvatarController(
-                storageService, userRepository, referenceCoordinator, new UploadAdmission(1, 200), transactionManagerProvider());
+        AvatarController limited = new AvatarController(new AvatarUploadService(
+                storageService, userRepository, referenceCoordinator, new UploadAdmission(1, 200), transactionManagerProvider()));
         when(userRepository.findByIdForUpdate(userId)).thenReturn(Optional.of(user()));
         when(storageService.resolveUrl(anyString()))
                 .thenAnswer(i -> "/api/v1/files/" + i.getArgument(0));
@@ -141,8 +142,8 @@ class AvatarControllerTest {
     @Test
     void uploadAvatar_clientAbort_releasesTheSlot() throws Exception {
         UploadAdmission admission = new UploadAdmission(1, 200);
-        AvatarController limited = new AvatarController(
-                storageService, userRepository, referenceCoordinator, admission, transactionManagerProvider());
+        AvatarController limited = new AvatarController(new AvatarUploadService(
+                storageService, userRepository, referenceCoordinator, admission, transactionManagerProvider()));
         MultipartFile aborted = mock(MultipartFile.class);
         when(aborted.isEmpty()).thenReturn(false);
         when(aborted.getSize()).thenReturn(1024L);
@@ -159,8 +160,8 @@ class AvatarControllerTest {
     @Test
     void uploadAvatar_storageFailure_releasesTheSlot() {
         UploadAdmission admission = new UploadAdmission(1, 200);
-        AvatarController limited = new AvatarController(
-                storageService, userRepository, referenceCoordinator, admission, transactionManagerProvider());
+        AvatarController limited = new AvatarController(new AvatarUploadService(
+                storageService, userRepository, referenceCoordinator, admission, transactionManagerProvider()));
         when(storageService.store(eq("avatars"), any(), any(), any(byte[].class)))
                 .thenThrow(ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file"));
 

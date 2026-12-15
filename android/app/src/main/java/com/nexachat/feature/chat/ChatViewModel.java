@@ -542,12 +542,12 @@ public final class ChatViewModel extends ViewModel {
                                 .withError(toApiError(error)))));
     }
 
-    /** Adjusts the scrim dim on whichever wallpaper mode (local photo or preset) is active. */
+    /** Adjusts the scrim dim on whichever wallpaper mode (synced photo/preset or legacy local) is active. */
     public void setWallpaperDim(int dim) {
         if (conversationId.isBlank()) return;
         int clamped = Math.max(0, Math.min(80, dim));
         WallpaperState current = currentWallpaperState();
-        if (current.hasLocalPhoto() && settingsRepository != null) {
+        if (current.hasLocalPhoto() && settingsRepository != null && current.getPresetKey() == null) {
             settingsRepository.setLocalConversationWallpaperDim(conversationId, clamped);
             wallpaperState.setValue(current.withDim(clamped).withError(null));
             return;
@@ -557,19 +557,30 @@ public final class ChatViewModel extends ViewModel {
         }
     }
 
-    /** Saves a device-local custom gallery wallpaper for this conversation (R3). */
+    /** Uploads a shared custom gallery wallpaper photo for this conversation (V66). */
     public void setCustomWallpaperUri(@NonNull Uri uri) {
-        if (conversationId.isBlank() || settingsRepository == null) return;
+        if (conversationId.isBlank()) return;
+        if (settingsRepository != null) {
+            settingsRepository.clearLocalConversationWallpaper(conversationId);
+        }
         WallpaperState current = currentWallpaperState();
         int initialDim = Math.max(20, current.getDim());
         wallpaperState.setValue(current.withBusy(true).withError(null));
-        disposables.add(settingsRepository
-                .saveLocalConversationWallpaper(conversationId, uri, initialDim)
+        disposables.add(conversationRepository
+                .uploadWallpaperPhoto(conversationId, uri, initialDim)
                 .observeOn(AndroidSchedulers.mainThread())
                 .subscribe(
                         result -> {
-                            if (result instanceof Result.Success<?>) {
-                                syncWallpaperState(currentUiState(), false, null);
+                            if (result instanceof Result.Success<?> success) {
+                                com.nexachat.core.network.dto.WallpaperResponse uploaded =
+                                        (com.nexachat.core.network.dto.WallpaperResponse) success.getValue();
+                                wallpaperState.setValue(new WallpaperState(
+                                        uploaded.getWallpaperKey(),
+                                        uploaded.getWallpaperDim(),
+                                        null,
+                                        0L,
+                                        false,
+                                        null));
                             } else if (result instanceof Result.Failure<?> failure) {
                                 wallpaperState.setValue(current
                                         .withBusy(false)
@@ -581,7 +592,7 @@ public final class ChatViewModel extends ViewModel {
                                 .withError(toApiError(error)))));
     }
 
-    /** Resets both synced preset and any local gallery photo back to the default theme. */
+    /** Resets shared conversation wallpaper and any legacy local photo back to the default theme. */
     public void resetWallpaper() {
         if (conversationId.isBlank()) return;
         if (settingsRepository != null) {
@@ -614,6 +625,12 @@ public final class ChatViewModel extends ViewModel {
 
     private void syncWallpaperState(
             @NonNull UiState uiState, boolean busy, @Nullable ApiError error) {
+        String syncedKey = uiState.getWallpaperKey();
+        if (syncedKey != null && !syncedKey.isBlank()) {
+            wallpaperState.setValue(new WallpaperState(
+                    syncedKey, uiState.getWallpaperDim(), null, 0L, busy, error));
+            return;
+        }
         SettingsRepository.LocalConversationWallpaper local =
                 settingsRepository == null || conversationId.isBlank()
                         ? null
@@ -622,7 +639,7 @@ public final class ChatViewModel extends ViewModel {
         long localModified = local == null ? 0L : local.file().lastModified();
         int effectiveDim = local != null ? local.dim() : uiState.getWallpaperDim();
         wallpaperState.setValue(new WallpaperState(
-                uiState.getWallpaperKey(), effectiveDim, localPath, localModified, busy, error));
+                null, effectiveDim, localPath, localModified, busy, error));
     }
 
     @NonNull

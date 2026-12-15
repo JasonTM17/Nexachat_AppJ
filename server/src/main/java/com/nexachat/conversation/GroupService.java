@@ -847,7 +847,9 @@ public class GroupService {
                 conversation.getId(), conversation.getTitle(), conversation.getAvatarUrl(),
                 change, members, conversation.isE2eeEnabled(),
                 conversation.getDisappearingSeconds() == null
-                        ? 0 : conversation.getDisappearingSeconds());
+                        ? 0 : conversation.getDisappearingSeconds(),
+                conversation.getWallpaperKey(),
+                conversation.getWallpaperDim());
         eventPublisher.publishEvent(new ConversationUpdatedEvent(
                 conversation.getId(), payload, extraAudienceUserIds));
         return payload;

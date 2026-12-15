@@ -166,6 +166,8 @@ public class DisappearingMessagesService {
                 change, memberRepository.findMembers(conversation.getId()),
                 conversation.isE2eeEnabled(),
                 conversation.getDisappearingSeconds() == null
-                        ? 0 : conversation.getDisappearingSeconds());
+                        ? 0 : conversation.getDisappearingSeconds(),
+                conversation.getWallpaperKey(),
+                conversation.getWallpaperDim());
     }
 }
