@@ -62,6 +62,19 @@ class RestoreNegativeTest(unittest.TestCase):
         cmd = restore.build_restore_psql_argv("nexachat-db-1", "nexachat", "nexachat_restore_v12")
         for token in cmd:
             self.assertNotIn(secret, token)
+        self.assertIn("--single-transaction", cmd)
+        self.assertIn("ON_ERROR_STOP=1", cmd)
+
+    def test_rejects_target_with_host_or_unsafe_characters(self) -> None:
+        for target in (
+            "nexachat_restore_v12@prod.example",
+            "nexachat_restore_v12;drop",
+            "nexachat_restore_",
+            "production_nexachat_restore_v12",
+        ):
+            with self.subTest(target=target), self.assertRaises(SystemExit):
+                restore.parse_db_target(target)
+        self.assertEqual("nexachat_restore_v12", restore.parse_db_target("nexachat_restore_v12"))
 
     def test_requires_restore_pg_container_for_import(self) -> None:
         with tempfile.TemporaryDirectory() as tmp:

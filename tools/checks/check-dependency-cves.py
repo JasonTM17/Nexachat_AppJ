@@ -168,16 +168,28 @@ def load_allowlist(root: Path, explicit: Path | None) -> list[dict]:
     if not path.is_file():
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
-    return data.get("entries", [])
+    if not isinstance(data, dict):
+        raise ValueError("Dependency CVE allow-list must be a JSON object")
+    entries = data.get("entries", [])
+    if not isinstance(entries, list):
+        raise ValueError("Dependency CVE allow-list entries must be a list")
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            raise ValueError(f"Dependency CVE allow-list entry {index} must be an object")
+        for field in ("package", "version"):
+            value = entry.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(
+                    f"Dependency CVE allow-list entry {index} must include a non-empty {field}"
+                )
+    return entries
 
 
 def is_allowed(finding: dict, package: str, version: str, entries: list[dict]) -> bool:
     ids = {finding.get("id", "")}
     ids.update(finding.get("aliases", []))
     for entry in entries:
-        if package and entry.get("package") and entry["package"] != package:
-            continue
-        if version and entry.get("version") and entry["version"] != version:
+        if entry.get("package") != package or entry.get("version") != version:
             continue
         allowed_ids = {entry.get("id", "")}
         allowed_ids.update(entry.get("aliases", []))
@@ -219,7 +231,11 @@ def main() -> int:
         print(f"OSV response returned {len(gradle_results)} results for {len(gradle)} dependencies",
               file=sys.stderr)
         return 2
-    allowlist = load_allowlist(root, args.allowlist)
+    try:
+        allowlist = load_allowlist(root, args.allowlist)
+    except (OSError, ValueError) as error:
+        print(f"Could not read dependency CVE allow-list: {error}", file=sys.stderr)
+        return 2
 
     failures: list[str] = []
     allowed_count = 0

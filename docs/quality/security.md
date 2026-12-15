@@ -212,8 +212,17 @@ the implementing source file.
 - Group avatars: `PATCH /conversations/{id}` accepts only a relative
   `/api/v1/files/` path. An absolute URL whose path is already under that prefix
   is rewritten to the relative form; another host, scheme, user-info, `..` or
-  `\` is `400 VALIDATION_FAILED` (AvatarUrlPolicy.java). Stored avatars therefore
-  cannot send members' devices to another origin.
+  `\` is `400 VALIDATION_FAILED` (AvatarUrlPolicy.java). Malformed
+  `attachments/` storage keys fail closed as `400 VALIDATION_FAILED` instead of
+  falling through as unchecked avatar URLs. Stored avatars therefore cannot send
+  members' devices to another origin or smuggle a malformed attachment path.
+  The group-avatar read grant (`ConversationMemberRepository
+  .isGroupAvatarReferenceForMember`) matches the exact `/api/v1/files/<key>`
+  path (allowing only a `?`/`#` boundary), so an attachment key embedded in a
+  query string or trailing path of another avatar does not grant attachment
+  access. Deleted, expired or peer-suppressed bound messages are rejected before
+  the group-avatar grant in `AttachmentService.assertReadable`, so adopting one
+  as a group avatar never extends its lifetime past recall or expiry.
 - Member-checked download: `GET /api/v1/attachments/{id}/content` needs Bearer;
   owner OR member of the bound conversation may read (unbound → owner-only);
   unknown id → 404 `ATTACHMENT_NOT_FOUND`, otherwise 403 `NOT_MEMBER`
@@ -494,6 +503,10 @@ and [docs/architecture/streaks.md](../architecture/streaks.md).
 - `enableSimpleBroker("/topic","/queue")` is in-process fan-out
   (WebSocketConfig.java): correct for one instance; horizontal scaling needs a
   broker relay, and RateLimitService's in-memory buckets need Redis/JDBC.
+- Android map surfaces (picker, static viewer and live-location viewer) keep
+  network tile loading, map touch/click and auto-centering off for E2EE
+  conversations; the live viewer receives the conversation's E2EE flag from
+  `ChatFragment` (LocationViewerDialog.java, LocationPrivacyRules.java).
 - E2EE v1 exists for DIRECT conversations (see `docs/architecture/e2ee.md`
   and the limits row in `docs/quality/known-limitations.md`): the server
   stores only device public keys and opaque ciphertext, excludes encrypted

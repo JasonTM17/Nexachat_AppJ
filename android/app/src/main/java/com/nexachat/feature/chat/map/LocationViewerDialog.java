@@ -71,6 +71,7 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
     @Nullable private SharedContent.Location externalTarget;
     private boolean centeredOnLive;
     private boolean endToEndEncrypted;
+    private boolean mapEnabled;
 
     @NonNull
     public static LocationViewerDialog newInstance(
@@ -99,10 +100,17 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
 
     @NonNull
     public static LocationViewerDialog newLiveInstance(@NonNull String conversationId) {
+        return newLiveInstance(conversationId, false);
+    }
+
+    @NonNull
+    public static LocationViewerDialog newLiveInstance(
+            @NonNull String conversationId, boolean endToEndEncrypted) {
         Bundle args = new Bundle();
         args.putString(ARG_CONVERSATION_ID, conversationId);
         args.putBoolean(ARG_HAS_STATIC, false);
         args.putBoolean(ARG_LIVE_MODE, true);
+        args.putBoolean(ARG_E2EE, endToEndEncrypted);
         LocationViewerDialog dialog = new LocationViewerDialog();
         dialog.setArguments(args);
         return dialog;
@@ -130,13 +138,16 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
         staticLon = args == null ? 0.0 : args.getDouble(ARG_LON, 0.0);
         staticLabel = args == null ? null : args.getString(ARG_LABEL);
         endToEndEncrypted = args != null && args.getBoolean(ARG_E2EE, false);
-        boolean mapEnabled = LocationPrivacyRules.shouldLoadNetworkTiles(endToEndEncrypted);
+        mapEnabled = LocationPrivacyRules.shouldLoadNetworkTiles(endToEndEncrypted);
         if (mapEnabled) {
             binding.viewerMap.setTileSource(TileSourceFactory.MAPNIK);
             binding.viewerMap.setMultiTouchControls(true);
             binding.viewerMap.setClickable(true);
             binding.viewerMap.getController().setZoom((double) STREET_ZOOM);
         } else {
+            binding.viewerMap.setUseDataConnection(false);
+            binding.viewerMap.setMultiTouchControls(false);
+            binding.viewerMap.setClickable(false);
             View mapContainer = binding.viewerMap.getParent() instanceof View parent
                     ? parent
                     : binding.viewerMap;
@@ -211,6 +222,9 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
 
         for (LiveLocationTracker.LiveSession session : active) {
             activeIds.add(session.sessionId());
+            if (!mapEnabled) {
+                continue;
+            }
             Marker marker = liveMarkers.get(session.sessionId());
             if (marker == null) {
                 marker = new Marker(binding.viewerMap);
@@ -236,9 +250,11 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
         List<String> ended = new ArrayList<>();
         for (Map.Entry<String, Marker> entry : liveMarkers.entrySet()) {
             if (!activeIds.contains(entry.getKey())) {
-                entry.getValue().remove(binding.viewerMap);
+                if (mapEnabled) {
+                    entry.getValue().remove(binding.viewerMap);
+                    mapDirty = true;
+                }
                 ended.add(entry.getKey());
-                mapDirty = true;
             }
         }
         for (String id : ended) {
@@ -259,7 +275,7 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
                 externalTarget = new SharedContent.Location(
                         primary.lat(), primary.lon(), getString(R.string.live_location_channel));
                 binding.viewerDetails.setText(SharedContent.coordinates(externalTarget));
-                if (!centeredOnLive) {
+                if (mapEnabled && !centeredOnLive) {
                     binding.viewerMap.getController().setCenter(
                             new GeoPoint(primary.lat(), primary.lon()));
                     centeredOnLive = true;
@@ -273,7 +289,7 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
         }
 
         binding.viewerOpenExternal.setEnabled(externalTarget != null);
-        if (mapDirty) {
+        if (mapEnabled && mapDirty) {
             binding.viewerMap.invalidate();
         }
     }
@@ -327,14 +343,14 @@ public final class LocationViewerDialog extends NexaBottomSheetFragment {
     @Override
     public void onResume() {
         super.onResume();
-        if (binding != null) {
+        if (binding != null && mapEnabled) {
             binding.viewerMap.onResume();
         }
     }
 
     @Override
     public void onPause() {
-        if (binding != null) {
+        if (binding != null && mapEnabled) {
             binding.viewerMap.onPause();
         }
         super.onPause();

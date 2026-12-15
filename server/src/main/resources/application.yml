@@ -165,8 +165,8 @@ nexachat:
     # CF-Connecting-IP is used only when the edge overwrites it.
     client-ip-header: ${NEXACHAT_CLIENT_IP_HEADER:X-Forwarded-For}
     # Shared 32+ byte secret that Vercel routes add as X-NexaChat-Origin-Secret
-    # to same-origin /api rewrites. When it matches, the forwarded X-Real-IP or
-    # first X-Forwarded-For hop is the browser visitor rather than Vercel egress.
+    # to same-origin /api rewrites. When it matches, the single forwarded
+    # X-Vercel-Forwarded-For address is the browser visitor rather than Vercel egress.
     vercel-origin-secret: ${NEXACHAT_VERCEL_ORIGIN_SECRET:}
   admin:
     # Exact browser origins of the deployed admin console. Empty admits no
