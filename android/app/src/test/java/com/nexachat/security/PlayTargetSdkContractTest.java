@@ -11,12 +11,13 @@ import org.junit.Test;
 
 /**
  * Play requires new apps and updates to target API 36. AGP 8.7 cannot
- * compile that SDK; 8.9 is the compatible line and 9.x stays deferred.
+ * compile that SDK; 8.10+ on the 8.x line supports SDK 36 and CameraX 1.7.0
+ * Kotlin 2.2 metadata, while 9.x stays deferred.
  */
 public final class PlayTargetSdkContractTest {
 
     @Test
-    public void releaseTargetsAndroid16WithAgp89() throws Exception {
+    public void releaseTargetsAndroid16WithCompatibleAgp() throws Exception {
         String gradle = read(locate(
                 new File("build.gradle"),
                 new File("app/build.gradle"),
@@ -33,8 +34,8 @@ public final class PlayTargetSdkContractTest {
         assertTrue("version catalog must pin AGP", agp.find());
         int major = Integer.parseInt(agp.group(1));
         int minor = Integer.parseInt(agp.group(2));
-        assertTrue("AGP must be 8.9.x so compileSdk 36 builds; 9.x is a separate upgrade",
-                major == 8 && minor >= 9 && minor < 10);
+        assertTrue("AGP must be 8.10+ on the 8.x line so compileSdk 36 and CameraX 1.7.0 Kotlin 2.2 metadata build; 9.x is a separate upgrade",
+                major == 8 && minor >= 10);
     }
 
     @Test
@@ -54,7 +55,7 @@ public final class PlayTargetSdkContractTest {
     }
 
     private static void assertEqualsToken(String name, int expected, String gradle) {
-        Matcher matcher = Pattern.compile("(?m)^\\s*" + name + "\\s+(\\d+)").matcher(gradle);
+        Matcher matcher = Pattern.compile("(?m)^\\s*" + name + "\\s*=\\s*(\\d+)").matcher(gradle);
         assertTrue(name + " must be declared", matcher.find());
         assertTrue(name + " must be " + expected + " but was " + matcher.group(1),
                 Integer.parseInt(matcher.group(1)) == expected);

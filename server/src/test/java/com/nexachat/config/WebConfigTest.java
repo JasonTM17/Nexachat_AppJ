@@ -98,8 +98,7 @@ class WebConfigTest {
                 .filter(m -> m.getInterceptor() == messageInterceptor)
                 .findFirst()
                 .orElseThrow(() -> new AssertionError("message rate limit interceptor was not registered"));
-        AntPathMatcher pathMatcher = new AntPathMatcher();
-        assertThat(mapped.matches("/api/v1/streaks/check-in", pathMatcher)).isTrue();
-        assertThat(mapped.matches("/api/v1/conversations/room/disappearing", pathMatcher)).isTrue();
+        assertThat(mapped.matches(request("/api/v1/streaks/check-in"))).isTrue();
+        assertThat(mapped.matches(request("/api/v1/conversations/room/disappearing"))).isTrue();
     }
 }
