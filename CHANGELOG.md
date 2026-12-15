@@ -6,17 +6,28 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+## [1.2.72] - 2026-12-15
+
+- Added shared two-sided conversation wallpapers: presets and custom photos with
+  background dimming, synchronized live across Android, Web Social and Desktop;
+  retention cleanup and backups cover wallpaper images.
+- Android: improved media, sticker and Ask accessibility and gestures; protected
+  post and note drafts with discard/remove confirmations; kept uploads and photo
+  selections consistent; fixed login field reveal and language-dependent
+  timestamps. Multi-photo feed carousels now survive reactions and comments, and
+  Short Videos restores loaded clips after rotation.
+- Web Social and Desktop show a notice when a newer release is available,
+  linking to the official download page; dismissing it snoozes that release for
+  24 hours.
+- Hardened calls and privacy: web call sessions ignore E2EE invites, caller
+  identity and setup deadlines are enforced, missing call configuration fails
+  closed, camera swaps stay within their call, and large-group speaker matching
+  distinguishes similar names. Enabling E2EE now ends active live-location
+  sessions.
+- Admin sign-out now revokes rotated refresh tokens even when the tab closes.
 - Rebalanced the Render JVM memory split to 50% heap / 192m metaspace after production `OutOfMemoryError: Metaspace` restarts on 2026-12-15; documented the Render exit codes, monitoring and larger-plan path.
-- Added an update notice in Web Social and the Desktop app when the running
-  client is older than the published release, linking to the official download
-  page; dismissing a notice snoozes that release for 24 hours.
-- Android: improved accessibility and gesture handling for chat media, stickers,
-  adapters and Ask, protected post and note drafts with discard/remove
-  confirmations, kept photo selections intact while uploading, revealed login
-  validation fields, and made language-dependent timestamps follow the app
-  language on newer Android versions.
-- Android: kept multi-photo feed carousels after reactions and comments, and
-  retained loaded Short Videos across rotation.
+
+See [the release notes](docs/release-notes/v1.2.72.md).
 
 ## [1.2.71] - 2026-12-15
 
@@ -1957,7 +1968,8 @@ First tagged release (`v1.0.0`).
 - Architecture diagrams, REST/STOMP contracts, security notes, operations
   guide and UI design documentation.
 
-[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.71...HEAD
+[Unreleased]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.72...HEAD
+[1.2.72]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.71...v1.2.72
 [1.2.71]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.70...v1.2.71
 [1.2.70]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.69...v1.2.70
 [1.2.69]: https://github.com/JasonTM17/Nexachat_AppJ/compare/v1.2.68...v1.2.69
