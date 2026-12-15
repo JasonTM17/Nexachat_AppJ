@@ -273,8 +273,9 @@ the implementing source file.
   are registered on the message and conversation routes
   (`/api/v1/messages/**`, `/api/v1/conversations/**`)
   (MessageRateLimitInterceptor.java). Conversation create/rename and
-  disappearing-timer toggles share a 10/min per-user bucket, group membership
-  mutations (add/remove/leave/promote) use 30/min, and streak check-in
+  disappearing-timer and E2EE toggles share a 10/min per-user bucket, group
+  membership mutations (add/remove/leave/promote) and join-request
+  approve/reject use 30/min, and streak check-in
   (`POST /api/v1/streaks/check-in`, `/api/v1/streaks/**`) uses 10/min
   (`nexachat.rate-limit.messages.*`, `WebConfig.java`). Keys and
   defaults are in [`docs/architecture/api-contract.md`](../architecture/api-contract.md#operational-notes).
