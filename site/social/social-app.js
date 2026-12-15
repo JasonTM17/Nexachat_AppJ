@@ -894,6 +894,19 @@ function dismissUpdateNotice() {
   }
 }
 
+function navigateToOfficialDownload() {
+  const url = officialDownloadUrl(lang);
+  try {
+    if (typeof env.window?.location?.assign === 'function') {
+      env.window.location.assign(url);
+      return;
+    }
+    env.window?.open?.(url, '_blank', 'noopener');
+  } catch {
+    // The static href still points at the official page if navigation is unavailable.
+  }
+}
+
 // New video uploads can be switched off independently: the picker then
 // accepts images only and the help text says so. Existing feed videos keep
 // playing regardless — the switch never gates reads.
@@ -4480,9 +4493,10 @@ export function initSocialApp(overrides = {}) {
     }
     event.preventDefault();
     try {
-      void Promise.resolve(bridge.openExternal(officialDownloadUrl(lang))).catch(() => {});
+      void Promise.resolve(bridge.openExternal(officialDownloadUrl(lang)))
+        .catch(navigateToOfficialDownload);
     } catch {
-      // Keep the ordinary link as the fallback if the bridge rejects synchronously.
+      navigateToOfficialDownload();
     }
   });
   els.postBody.addEventListener('input', () => {

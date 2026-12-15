@@ -2843,3 +2843,37 @@ test('the web release marker shows a notice only when the published version is n
     'Phiên bản 1.2.72 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.71.',
   );
 });
+
+test('the Desktop update action falls back to the official page when the bridge rejects or throws', async () => {
+  const config = {
+    webEnabled: true,
+    videoUploadsEnabled: true,
+    shortVideosVisible: true,
+    announcement: null,
+    appUpdate: { latestVersionCode: 1002071, latestVersionName: '1.2.71' },
+  };
+  const navigations = [];
+  const h = makeHarness({
+    config,
+    desktop: {
+      appVersion: '1.2.70',
+      openExternal: async () => { throw new Error('bridge unavailable'); },
+    },
+  });
+  h.windowStub.location.assign = (url) => { navigations.push(url); };
+  await h.ready;
+  h.doc.getElementById('update-banner-action').click();
+  await flush();
+  assert.deepEqual(navigations, ['https://nexachat.io.vn/download.html#lang-vi']);
+
+  h.doc.getElementById('lang-en-button').click();
+  h.windowStub.nexachatDesktop = {
+    appVersion: '1.2.70',
+    openExternal: () => { throw new Error('bridge unavailable'); },
+  };
+  h.doc.getElementById('update-banner-action').click();
+  assert.deepEqual(navigations, [
+    'https://nexachat.io.vn/download.html#lang-vi',
+    'https://nexachat.io.vn/download.html#lang-en',
+  ]);
+});
