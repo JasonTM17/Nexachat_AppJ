@@ -339,6 +339,9 @@ export async function revokeSession(
       method: 'POST',
       headers: { 'Content-Type': 'application/json' },
       body: JSON.stringify({ refreshToken }),
+      // Keep the refresh alive across tab close: the rotated lineage must be
+      // revocable by the logout below even if the page is unloaded mid-flight.
+      keepalive: true,
     });
     if (!refreshed.ok) return;
     const body = (await refreshed.json()) as { accessToken?: string; refreshToken?: string };
