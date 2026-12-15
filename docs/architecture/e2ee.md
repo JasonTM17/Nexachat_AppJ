@@ -83,7 +83,10 @@ encrypted. Device registration stays available. On Android, the compiled
   regular `CONVERSATION_UPDATED` snapshot. New false→true activation is
   additionally gated by the experimental rollout flag and returns 409
   `E2EE_V1_ACTIVATION_DISABLED` while it is off; turning encryption off
-  never consults the gate.
+  never consults the gate. A committed false→true switch also ends every
+  active live-location session in that conversation (the usual `STOPPED`
+  frame is broadcast after commit); live location cannot start or update
+  while E2EE is on.
 - `POST /conversations/{id}/messages` with `encryption: "E2EE_V1"` and
   `e2eeEnvelopes` (1–20 unique entries). The envelope device set must EQUAL
   the active devices of all current members — including every device of the
