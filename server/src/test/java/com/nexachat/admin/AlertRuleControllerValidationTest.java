@@ -84,7 +84,28 @@ class AlertRuleControllerValidationTest {
                 .andExpect(status().isCreated());
 
         verify(service).create(eq("Payments keyword"), eq("CUSTOM"), eq("MEDIUM"), eq("KEYWORD"),
-                eq("invoice"), isNull(), isNull(), eq("new invoice scam wave"), any(),
+                eq("invoice"), isNull(), isNull(), isNull(), eq("new invoice scam wave"), any(),
+                eq(User.Role.ADMIN), any());
+    }
+
+    @Test
+    void createHonorsTheEnabledFlag() throws Exception {
+        signInAsAdmin();
+
+        mockMvc.perform(post("/api/v1/admin/rules")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{"
+                                + "\"name\":\"Payments keyword\","
+                                + "\"category\":\"CUSTOM\","
+                                + "\"severity\":\"MEDIUM\","
+                                + "\"patternType\":\"KEYWORD\","
+                                + "\"pattern\":\"invoice\","
+                                + "\"enabled\":false"
+                                + "}"))
+                .andExpect(status().isCreated());
+
+        verify(service).create(eq("Payments keyword"), eq("CUSTOM"), eq("MEDIUM"), eq("KEYWORD"),
+                eq("invoice"), isNull(), isNull(), eq(false), isNull(), any(),
                 eq(User.Role.ADMIN), any());
     }
 

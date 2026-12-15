@@ -258,7 +258,8 @@ production does not pull it. Render builds from `server/Dockerfile`.
   (1) global toggle `NEXACHAT_RETENTION_ENABLED=true`, (2) disabling dry-run
   `NEXACHAT_RETENTION_DRY_RUN=false` (defaults to `true`, which counts candidates
   without deleting), and (3) per-job toggles `NEXACHAT_RETENTION_<JOB>_ENABLED=true`
-  (`server/src/main/resources/application.yml:238-297`).
+  (`nexachat.retention` in `server/src/main/resources/application.yml`; see
+  [operations.md §Data retention and cleanup](../operations/operations.md#data-retention-and-cleanup)).
 - [ ] Record the deployed commit SHA, APK/AAB checksum, migration version and
   smoke results in the release notes or deployment log.
 

@@ -218,7 +218,7 @@ negotiated by the Android client; signaling does not carry audio bytes.
   Group calls are out of scope.
 - Call delivery while offline: token registration and server high-priority
   `CALL_INVITE` FCM dispatch exist with OAuth2 service-account authentication
-  (`DefaultFcmPushService.java:82-99`, `NotificationEventListener.java:138-146`),
+  (`DefaultFcmPushService.sendCallInviteNotification`, `NotificationEventListener.onCallRinging`),
   and the Android client implements payload hydration and incoming call UI
   (`FcmMessageProcessor.java:159-200`, `IncomingCallActivity.java`). However,
   live push delivery requires an external Firebase project and credentials

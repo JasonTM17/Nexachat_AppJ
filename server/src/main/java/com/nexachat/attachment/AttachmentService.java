@@ -604,6 +604,9 @@ public class AttachmentService {
      * uploads are owner-only.
      */
     private void assertReadable(MessageAttachment attachment, UUID requesterId) {
+        if (memberRepository.isGroupAvatarReferenceForMember(attachment.getStorageKey(), requesterId)) {
+            return;
+        }
         Message bound = attachment.getMessage();
         if (bound != null && bound.getDeletedAt() != null) {
             throw ApiException.of(ApiErrorCode.ATTACHMENT_NOT_FOUND, "Attachment not found");

@@ -884,7 +884,7 @@ class FeedFlowIT extends FeatureItSupport {
                     assertThat(result.getResponse().getContentAsByteArray())
                             .isEqualTo(videoBytes());
                     assertThat(result.getResponse().getHeader("Cache-Control"))
-                            .contains("max-age=86400")
+                            .contains("max-age=3600")
                             .contains("private");
                     assertThat(result.getResponse().getHeader("X-Content-Type-Options"))
                             .isEqualTo("nosniff");
@@ -1288,7 +1288,7 @@ class FeedFlowIT extends FeatureItSupport {
                                 .isEqualTo("bytes 0-63/" + all.length);
                         assertThat(result.getResponse().getContentLength()).isEqualTo(64);
                         assertThat(result.getResponse().getHeader("Cache-Control"))
-                                .contains("no-store");
+                                .contains("max-age=3600");
                         assertThat(result.getResponse().getHeader("X-Content-Type-Options"))
                                 .isEqualTo("nosniff");
                         assertThat(result.getResponse().getContentAsByteArray())

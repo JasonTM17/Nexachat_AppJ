@@ -143,12 +143,19 @@ jobs:
             python tools/checks/commit_identity.py "$RANGE"
           fi
       - name: Check applied migrations are immutable
-        if: github.event_name == 'pull_request'
         env:
+          EVENT_NAME: ${{ github.event_name }}
           BASE_REF: ${{ github.base_ref }}
+          BEFORE_SHA: ${{ github.event.before }}
         run: |
           python tools/checks/check-migrations-immutable.py --self-test
-          python tools/checks/check-migrations-immutable.py --base "origin/${BASE_REF}"
+          if [ "$EVENT_NAME" = "pull_request" ]; then
+            python tools/checks/check-migrations-immutable.py --base "origin/${BASE_REF}"
+          elif [ -n "$BEFORE_SHA" ] && [ "$BEFORE_SHA" != "0000000000000000000000000000000000000000" ]; then
+            python tools/checks/check-migrations-immutable.py --base "$BEFORE_SHA"
+          else
+            python tools/checks/check-migrations-immutable.py --base origin/main
+          fi
       - name: Check Markdown links
         run: python tools/checks/check-markdown-links.py
       - name: Check static site

@@ -334,6 +334,20 @@ class AttachmentServiceTest {
     }
 
     @Test
+    void loadContent_memberOfConversationUsingAttachmentAsGroupAvatar_allowed() throws Exception {
+        MessageAttachment attachment = attachment(ownerId, "attachments/group-avatar.png", true);
+        when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
+        when(memberRepository.isGroupAvatarReferenceForMember(
+                "attachments/group-avatar.png", requesterId)).thenReturn(true);
+        when(storageService.open("attachments/group-avatar.png")).thenReturn(handle(PNG_BYTES));
+
+        try (AttachmentService.AttachmentContent content =
+                     attachmentService.loadContent(attachment.getId(), requesterId)) {
+            assertThat(content.content().content().readAllBytes()).containsExactly(PNG_BYTES);
+        }
+    }
+
+    @Test
     void loadContent_nonMemberOfBoundConversation_forbidden() {
         MessageAttachment attachment = attachment(ownerId, "attachments/x.png", true);
         UUID conversationId = attachment.getMessage().getConversation().getId();

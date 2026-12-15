@@ -138,8 +138,9 @@ public class SecurityConfig {
                         // the admin services; anything reaching here without a
                         // staff role fails closed.
                         .requestMatchers("/api/v1/admin/**").hasAnyRole("ADMIN", "MODERATOR")
-                        // Aggregate RAG counters are operator telemetry, not
-                        // user data: only the configured admin phones may read.
+                        // Aggregate RAG counters and actuator endpoints are
+                        // operator telemetry, not user data: only a staff
+                        // role with an allow-listed phone/email may read them.
                         .requestMatchers("/api/v1/rag/stats").access(ragStatsAuthorizationManager)
                         .requestMatchers("/actuator/**").access(ragStatsAuthorizationManager)
                         .anyRequest().authenticated();

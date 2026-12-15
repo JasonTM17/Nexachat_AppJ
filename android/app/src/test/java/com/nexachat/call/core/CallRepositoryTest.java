@@ -70,6 +70,8 @@ public final class CallRepositoryTest {
         assertEquals("call-1", result.getValue().getItems().get(0).getCallId());
         assertEquals(CallEndReason.COMPLETED,
                 result.getValue().getItems().get(0).getEndReason());
+        assertEquals(CallMediaType.VIDEO,
+                result.getValue().getItems().get(0).getMediaType());
         assertEquals("next-1", result.getValue().getNextCursor());
         assertTrue(requests.get(0).startsWith(
                 "GET /api/v1/conversations/conversation-1/calls?"));
@@ -124,7 +126,8 @@ public final class CallRepositoryTest {
                     + "\"calleeId\":\"u-2\",\"state\":\"ENDED\","
                     + "\"endReason\":\"COMPLETED\",\"startedAt\":\"2026-11-05T00:00:00Z\","
                     + "\"answeredAt\":\"2026-11-05T00:00:02Z\","
-                    + "\"endedAt\":\"2026-11-05T00:00:18Z\",\"durationSeconds\":16}],"
+                    + "\"endedAt\":\"2026-11-05T00:00:18Z\",\"durationSeconds\":16,"
+                    + "\"mediaType\":\"VIDEO\"}],"
                     + "\"nextCursor\":\"next-1\"}";
         }
         byte[] bytes = body.getBytes(StandardCharsets.UTF_8);

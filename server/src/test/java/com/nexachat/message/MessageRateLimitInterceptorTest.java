@@ -24,7 +24,7 @@ class MessageRateLimitInterceptorTest {
 
     private final RateLimitService rateLimitService = mock(RateLimitService.class);
     private final MessageRateLimitInterceptor interceptor =
-            new MessageRateLimitInterceptor(rateLimitService, 30, 10, 30, 60, 60, 60, 30, 120, 10);
+            new MessageRateLimitInterceptor(rateLimitService, 30, 10, 30, 60, 60, 60, 30, 120, 10, 10, 30, 10);
     private final UUID userId = UUID.randomUUID();
 
     @AfterEach
@@ -62,7 +62,7 @@ class MessageRateLimitInterceptorTest {
     void restMessageSendAllowsThirtiethRejectsThirtyFirstAndSeparatesPrincipals() {
         RateLimitService realRateLimitService = new RateLimitService();
         MessageRateLimitInterceptor sendInterceptor =
-                new MessageRateLimitInterceptor(realRateLimitService, 30, 10, 30, 60, 60, 60, 30, 120, 10);
+                new MessageRateLimitInterceptor(realRateLimitService, 30, 10, 30, 60, 60, 60, 30, 120, 10, 10, 30, 10);
         UUID firstUserId = UUID.randomUUID();
         UUID secondUserId = UUID.randomUUID();
         authenticate(firstUserId);
@@ -126,6 +126,39 @@ class MessageRateLimitInterceptorTest {
                 .tryConsume("message-ack|user:" + userId, 120, Duration.ofSeconds(10));
         verify(rateLimitService, org.mockito.Mockito.times(2))
                 .tryConsume("message-pin|user:" + userId, 30, Duration.ofMinutes(1));
+    }
+
+
+    @Test
+    void conversationMutationsMembershipAndStreakCheckInUseDedicatedBuckets() {
+        authenticate();
+        RateLimitService.Consumption allowed = new RateLimitService.Consumption(true, 0);
+        when(rateLimitService.tryConsume(
+                "conversation-mutation|user:" + userId, 10, Duration.ofMinutes(1)))
+                .thenReturn(allowed, allowed, allowed, new RateLimitService.Consumption(false, 6));
+        when(rateLimitService.tryConsume(
+                "conversation-membership|user:" + userId, 30, Duration.ofMinutes(1)))
+                .thenReturn(allowed, new RateLimitService.Consumption(false, 7));
+        when(rateLimitService.tryConsume(
+                "streak-check-in|user:" + userId, 10, Duration.ofMinutes(1)))
+                .thenReturn(new RateLimitService.Consumption(false, 8));
+
+        assertThat(preHandle("POST", "/api/v1/conversations/group")).isTrue();
+        assertThat(preHandle("PATCH", "/api/v1/conversations/room")).isTrue();
+        assertThat(preHandle("PUT", "/api/v1/conversations/room/disappearing")).isTrue();
+        ApiException mutationLimited = catchThrowableOfType(ApiException.class,
+                () -> preHandle("POST", "/api/v1/conversations/group"));
+        assertThat(mutationLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+
+        assertThat(preHandle("POST", "/api/v1/conversations/room/members")).isTrue();
+        ApiException membershipLimited = catchThrowableOfType(ApiException.class,
+                () -> preHandle("DELETE", "/api/v1/conversations/room/members/other"));
+        assertThat(membershipLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+
+        ApiException streakLimited = catchThrowableOfType(ApiException.class,
+                () -> preHandle("POST", "/api/v1/streaks/check-in"));
+        assertThat(streakLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(streakLimited.getDetails()).containsEntry("retryAfterSeconds", 8L);
     }
 
     @Test

@@ -13,6 +13,7 @@ import com.nexachat.core.network.dto.UserDto;
 import com.nexachat.data.AuthRepository;
 import com.nexachat.data.ContactsRepository;
 import com.nexachat.data.SettingsRepository;
+import com.nexachat.feature.auth.CompleteProfileDisplayNameRules;
 import com.nexachat.feature.auth.AuthFieldValidators;
 import dagger.hilt.android.lifecycle.HiltViewModel;
 import io.reactivex.rxjava3.core.Single;
@@ -32,6 +33,8 @@ import javax.inject.Inject;
  */
 @HiltViewModel
 public final class ProfileViewModel extends ViewModel {
+
+    static final int MAX_BIO_LENGTH = 280;
 
     private final ContactsRepository contactsRepository;
     private final AuthRepository authRepository;
@@ -173,6 +176,10 @@ public final class ProfileViewModel extends ViewModel {
             return;
         }
         String bio = trimWhitespace(state.getBioInput());
+        if (bio.length() > MAX_BIO_LENGTH) {
+            updateState(current -> current.withSaveError(new ApiError.Unknown("BIO_TOO_LONG")));
+            return;
+        }
         long generation = currentSessionGeneration();
         updateStateIfCurrent(generation,
                 current -> current.withSaving(true).withSaveError(null));
@@ -234,6 +241,11 @@ public final class ProfileViewModel extends ViewModel {
         UiState state = currentState();
         String name = trimWhitespace(state.getNameInput());
         if (name.isEmpty() || state.isSaving()) {
+            return;
+        }
+        if (CompleteProfileDisplayNameRules.problem(state.getNameInput())
+                == CompleteProfileDisplayNameRules.Problem.TOO_LONG) {
+            updateState(current -> current.withSaveError(new ApiError.Unknown("DISPLAY_NAME_TOO_LONG")));
             return;
         }
         long generation = currentSessionGeneration();
@@ -552,7 +564,7 @@ public final class ProfileViewModel extends ViewModel {
                 .subscribe(ignored -> { }, error -> { }));
     }
 
-    /** Revokes every refresh token, then clears the local session. */
+    /** Revokes every refresh token, then clears the local session; a failed revoke surfaces on the next login. */
     public void logoutAll() {
         disposables.add(authRepository.logoutAll()
                 .subscribeOn(Schedulers.io())

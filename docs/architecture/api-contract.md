@@ -68,6 +68,12 @@ Android client can consume the API but no dedicated screen is merged into
 | Chat streaks and check-in streak | V42 | Shipped — inbox streak badges, settings `streakReminders` toggle | `StreakFlowIT`, `StreakRulesTest`, `StreakServiceTest`, Android streak suites |
 | Public feed | V43 | Shipped — feed tab, composer, comments, reactions, report action; admin `/feed` moderation page | `FeedFlowIT`, `FeedAdminFlowIT`, `FeedRetentionIT`, admin-web `feed.test.tsx` |
 | Social runtime controls and live announcement CMS | V50 | n/a — admin `/social` console plus `/social/` web surface | `SocialSettingsFlowIT`, admin-web `social-settings.spec.ts`, site-tests `social-config.test.mjs` |
+| User bio and conversation wallpaper | V57 | Shipped — Android/Web profile bio, Android synced chat wallpaper presets | `ConversationWallpaperServiceTest`, Android `WallpaperCatalogTest` |
+| Durable rate and quota counters | V58 | n/a (server-side) | n/a (server-side durable `rate_quota_counters`) |
+| Feed, token and message performance indexes | V59 | n/a (server-side) | n/a (indexes only) |
+| RAG context watermark and hybrid FTS index | V60–V61 | n/a (server-side) | n/a (server-side RAG retrieval) |
+| Activity Center, opt-in Social pushes, multi-photo feed, Notes photo stories | V62 | Shipped — Android rich media and activity; Web supports feed text/single media and Notes text/reply only (see `docs/quality/known-limitations.md`) | `ActivityServiceTest`, `ActivityAndNotesMediaIT` |
+| Pending presigned-upload reservations | V63 | n/a (server-side) | `AttachmentPendingPresignStoreTest` |
 
 ## Migration history
 
@@ -129,6 +135,13 @@ Android client can consume the API but no dedicated screen is merged into
 | V54 | `V54__feed_video_duration.sql` | Stores verified MP4 durations. Older assets can have a null duration. |
 | V55 | `V55__social_moderation.sql` | Adds note moderation and revision-bound report evidence, report assignment, Shorts visibility controls, and report classification. |
 | V56 | `V56__rag_shared_text_context.sql` | Tracks the source revision for shared text used by Hỏi AI and excludes sender-only text from that revision. |
+| V57 | `V57__user_bio_conversation_wallpaper.sql` | Adds public `users.bio` (≤280 chars) and per-member `wallpaper_key`/`wallpaper_dim`. |
+| V58 | `V58__rate_quota_counters.sql` | Durable hour/day rate and quota counters (`rate_quota_counters`) surviving restarts and LRU idle eviction. |
+| V59 | `V59__perf_indexes.sql` | Additive performance indexes for feed image visibility, device-token lookup, Notes timeline and message reply/date lookups. |
+| V60 | `V60__rag_context_watermark.sql` | Splits the AI context mutation epoch (`ai_context_version`) from the append-only watermark (`ai_context_seq`) and updates `rag_ask_cache`. |
+| V61 | `V61__rag_fts_hybrid.sql` | Partial GIN index on `to_tsvector('simple', public.f_unaccent(content))` for conversation RAG hybrid retrieval and archive search. |
+| V62 | `V62__activity_notifications_rich_media.sql` | Adds Social Activity Center storage, opt-in Social notifications, multi-photo feed posts and Notes photo stories. |
+| V63 | `V63__pending_presigned_uploads.sql` | Persistent reservations for direct-to-S3 presigned uploads until finalize or expiry sweep. |
 
 ## Operational notes
 
@@ -147,6 +160,7 @@ Android client can consume the API but no dedicated screen is merged into
 | `nexachat.google.signin.jwks-uri` (`NEXACHAT_GOOGLE_JWKS_URI`) | `https://www.googleapis.com/oauth2/v3/certs` | Google's rotating public keys; override only for tests. |
 | `nexachat.google.signin.nonce-ttl-seconds` (`NEXACHAT_GOOGLE_NONCE_TTL_SECONDS`) | `300` | Single-use nonce lifetime. |
 | `nexachat.google.signin.signup-enabled` (`NEXACHAT_GOOGLE_SIGNUP_ENABLED`) | `false` | When true with Google sign-in enabled, an unknown `sub` on `POST /auth/google` creates a new account (`201` + `newAccount:true`). |
+| `nexachat.google.signin.web-signin-enabled` (`NEXACHAT_GOOGLE_WEB_SIGNIN_ENABLED`) | `false` | Separate owner opt-in for exposing the browser Social client ID as `googleWebClientId` on `GET /api/social/v1/config`; only effective when Google sign-in, web Social and a web client ID are enabled/configured. |
 | `nexachat.sync.max-reaction-updates` | `200` | Reaction events scanned per conversation per delta request. |
 | `nexachat.sync.reaction-retention-days` | `30` | Reaction-event purge window; an older `since` forces `reactionsFullRefresh`. |
 | `nexachat.reminders.enabled` | `true` | Enables the due-time reminder poll (`ReminderScheduler`); the purge job is configured separately under `nexachat.retention.jobs`. |
@@ -172,6 +186,9 @@ Android client can consume the API but no dedicated screen is merged into
 | `nexachat.rate-limit.reminders.create-per-minute` | `30` | Reminder creation budget. |
 | `nexachat.rate-limit.scheduled.create-per-minute` | `30` | Scheduled-message creation budget. |
 | `nexachat.rate-limit.messages.edit-delete-per-minute` | `30` | Shared message edit/delete budget. |
+| `nexachat.rate-limit.messages.conversation-mutation-per-minute` | `10` | Per-user budget for conversation creation/rename and disappearing-timer toggles. |
+| `nexachat.rate-limit.messages.conversation-membership-per-minute` | `30` | Per-user budget for group membership mutations (add, remove, leave, promote). |
+| `nexachat.rate-limit.messages.streak-check-in-per-minute` | `10` | Per-user budget for `POST /streaks/check-in`. |
 | `nexachat.rate-limit.messages.search-per-minute` | `60` | Message search budget. |
 | `nexachat.rate-limit.messages.scheduled-send-per-minute` | `60` | Per-sender smoothing for scheduled-message dispatch; a denied attempt releases the claim for the bucket's retry-after. |
 | `nexachat.rate-limit.stomp.messages-per-window` | `30` | STOMP message sends per `window-seconds` (10). |
@@ -424,7 +441,7 @@ JSON `null` values.
 ```
 
 `AuthResponse` is `{user: UserResponse, accessToken, accessTokenExpiresIn, refreshToken, recallWindowSeconds, groupAdminMayRecallAfterWindow}`. The last two fields are additive on register, login, and refresh responses. `recallWindowSeconds` reports the effective `nexachat.message.recall-window` setting (default 86400); `groupAdminMayRecallAfterWindow` reports whether current group admins may moderate messages after that window.
-`UserResponse` = `{id, phone, displayName, avatarUrl}`; `ContactResponse` adds
+`UserResponse` = `{id, phone, displayName, bio?, avatarUrl}`; `ContactResponse` adds
 `contactUserId`, `aliasName`, `avatarUrl` and `createdAt`.
 
 ```json
@@ -504,11 +521,11 @@ Each item of `attachments` is an `AttachmentResponse` =
 |---|---|---|---|---|
 | `POST /auth/register` | Public | `{phone, password, displayName}` — password 8+ chars and ≤72 UTF-8 bytes, no NUL; displayName ≤60 | `201` `AuthResponse` | `VALIDATION_FAILED` 400 · `PHONE_EXISTS` 409 · `RATE_LIMITED` 429 |
 | `POST /auth/login` | Public | `{phone, password}` or `{identifier, password}` (`identifier`: a verified email or a phone number) | `200` `AuthResponse` | `VALIDATION_FAILED` 400 · `INVALID_CREDENTIALS` 401 · `RATE_LIMITED` 429 · `SIGN_IN_LOCKED` 429 (per-account failed-sign-in budget) |
-| `POST /auth/refresh` | Public | `{refreshToken}`; optional canonical UUIDv4 `Idempotency-Key` | `200` `AuthResponse` (new token pair or original response replay) | `VALIDATION_FAILED` 400 · `TOKEN_INVALID` / `TOKEN_EXPIRED` / `TOKEN_REUSED` 401 · `REFRESH_RECOVERY_UNAVAILABLE` 409 · `REFRESH_SERVICE_UNAVAILABLE` 503 · `RATE_LIMITED` 429 |
+| `POST /auth/refresh` | Public | `{refreshToken}`; optional canonical UUIDv4 `Idempotency-Key` | `200` `AuthResponse` (new token pair or original response replay) | `VALIDATION_FAILED` 400 · `TOKEN_INVALID` / `TOKEN_REUSED` 401 · `REFRESH_RECOVERY_UNAVAILABLE` 409 · `REFRESH_SERVICE_UNAVAILABLE` 503 · `RATE_LIMITED` 429 |
 | `POST /auth/logout` | Bearer | `{refreshToken}` | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 |
 | `POST /auth/logout-all` | Bearer | — | `204` empty | `UNAUTHORIZED` 401 |
 | `PATCH /auth/password` | Bearer | `{oldPassword, newPassword, refreshToken?}` — pass `refreshToken` to keep that session alive | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `NO_PASSWORD_SET` 409 (Google-only accounts) · `USER_NOT_FOUND` 404 · `RATE_LIMITED` 429 (10/5 min per user, shared with `DELETE /users/me`) |
-| `POST /auth/register/email-code` | Public | `{email}` — normalized to lowercase and trimmed | `202` `{}`; mails a six-digit code valid for 10 minutes, one per address per 60 seconds | `VALIDATION_FAILED` 400 · `EMAIL_ALREADY_IN_USE` 409 · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 |
+| `POST /auth/register/email-code` | Public | `{email}` — normalized to lowercase and trimmed | `202` `{}` uniformly whether or not the address already belongs to a verified account; mails a six-digit code valid for 10 minutes to eligible addresses, one per address per 60 seconds | `VALIDATION_FAILED` 400 · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 |
 | `POST /auth/register/email` | Public | `{email, code, password, displayName}` — same password and name rules as `/auth/register` | `201` `AuthResponse`; the account has a verified email and no phone | `INVALID_OR_EXPIRED_CODE` 400 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 |
 | `POST /auth/password-reset/request` | Public | `{email}` for an account with a verified email, or `{phone}` | `202` `{}` for every value; sends a code only to an account with a verified recovery email | `RATE_LIMITED` 429 |
 | `POST /auth/password-reset/confirm` | Public | `{email or phone, code, newPassword}` — `newPassword` follows `PasswordPolicy` | `204` empty | `INVALID_OR_EXPIRED_CODE` 400 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 |
@@ -547,11 +564,14 @@ conditional `UPDATE` in its own transaction, so a failed sign-in cannot release
 a nonce for replay.
 
 `AuthResponse` = `{user: UserResponse, accessToken, accessTokenExpiresIn, refreshToken, recallWindowSeconds, groupAdminMayRecallAfterWindow, newAccount?}` (`newAccount` only on `201` from Google sign-up).
-`UserResponse` = `{id, phone?, displayName, avatarUrl, passwordSet}` (`phone` omitted when null; `passwordSet` is true when a password hash exists). Rate limits: per client
+`UserResponse` = `{id, phone?, displayName, bio?, avatarUrl, passwordSet}` (`phone` omitted when null; `bio` omitted when unset; `passwordSet` is true when a password hash exists). Rate limits: per client
 IP, register and login 10 req / 5 min and refresh 30 req / 5 min; the Google
 nonce endpoint allows 30 req / 5 min and Google sign-in 20 req / 5 min; register
 and login are additionally limited per phone number to 20 req / 5 min. Link and
-unlink are limited per user to 10 req / 5 min.
+unlink are limited per user to 10 req / 5 min. An expired refresh token answers
+`401 TOKEN_INVALID` (not `TOKEN_EXPIRED`, which is reserved for access tokens)
+and, like a reused token, commits family revocation and an access-token cutoff
+that signs the account out of all sessions.
 
 **Password limits:** register and change-password reject a secret that bcrypt cannot
 hash in full (more than 72 UTF-8 bytes, or containing NUL) with `400 VALIDATION_FAILED`;
@@ -571,13 +591,13 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /users/me` | Bearer | — | `200` `MyProfileResponse` = `{id, phone, displayName, avatarUrl, email, emailVerified, passwordSet}` | `UNAUTHORIZED` 401 |
-| `PATCH /users/me` | Bearer | `{displayName?}` — absent/null keeps current name, blank is rejected; ≤60 chars | `200` `UserResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 |
+| `GET /users/me` | Bearer | — | `200` `MyProfileResponse` = `{id, phone, displayName, bio, avatarUrl, email, emailVerified, passwordSet}` | `UNAUTHORIZED` 401 |
+| `PATCH /users/me` | Bearer | `{displayName?, bio?}` — absent/null keeps the current value; `displayName` blank is rejected and ≤60 chars; `bio` ≤280 chars, present blank clears it | `200` `UserResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 |
 | `DELETE /users/me` | Bearer | `{password?, code?}` — an account with a password hash requires `password` (`code` is ignored); an account without a password hash requires `code` | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `INVALID_OR_EXPIRED_CODE` 400 · `TOKEN_INVALID` 401 (retry with the same access token after a successful delete) · `RATE_LIMITED` 429 (10/5 min per user, shared with `PATCH /auth/password`) · `USER_NOT_FOUND` 404 (only when the handler runs for an already-deleted row without a rejected token) |
 | `POST /users/me/deletion-code` | Bearer | no body | `202` empty; sends a `DELETE_ACCOUNT` code to the caller's own verified email | `UNAUTHORIZED` 401 · `PASSWORD_REQUIRED` 409 · `INVALID_OR_EXPIRED_CODE` 400 (no verified email) · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 (60s resend cooldown, 10/5 min per user, 5/5 min per email, 30/5 min per IP) |
 | `PUT /users/me/phone` | Bearer | `{phone, password?}` — local or international format, stored as E.164; not verified by SMS; `password` is required to replace an already linked phone | `200` `MyProfileResponse` | `VALIDATION_FAILED` 400 · `WRONG_PASSWORD` 401 · `PHONE_EXISTS` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
 | `DELETE /users/me/phone` | Bearer | `{password?}` — required when a password hash exists; a verified email must remain | `200` `MyProfileResponse` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
-| `PUT /users/me/email` | Bearer | `{email}` — normalized to lowercase and trimmed; sends a verification code | `202` empty | `VALIDATION_FAILED` 400 · `EMAIL_ALREADY_IN_USE` 409 · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 |
+| `PUT /users/me/email` | Bearer | `{email}` — normalized to lowercase and trimmed; sends a verification code | `202` empty uniformly; address ownership is checked asynchronously before a code is sent | `VALIDATION_FAILED` 400 · `MAIL_UNAVAILABLE` 503 · `RATE_LIMITED` 429 |
 | `POST /users/me/email/verify` | Bearer | `{code}` — six-digit code | `200` `{email, verified:true}` | `INVALID_OR_EXPIRED_CODE` 400 · `EMAIL_ALREADY_IN_USE` 409 |
 | `DELETE /users/me/email` | Bearer | `{password?}` — required when a password hash exists; a phone must remain | `204` empty | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `WRONG_PASSWORD` 401 · `LAST_SIGN_IN_METHOD` 409 · `RATE_LIMITED` 429 (30/5 min per IP + 10/5 min per user credential-confirm) |
 | `GET /users/search` | Bearer | Query `?phone=` (exact E.164 lookup), `?email=` (exact verified-email lookup, caller excluded), **or** `?q=` (displayName prefix, caller excluded) — exactly one required | `200` `UserResponse[]` — 0–1 for phone/email, ≤20 for `q` | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `RATE_LIMITED` 429 (30/min per user) |
@@ -590,7 +610,7 @@ Logout, logout-all, password change, password reset, and account deletion advanc
 
 The alias routes `POST /devices/token` and `DELETE /devices/token` run the same handlers as the `/users/device-token` rows above, with identical bodies and responses.
 
-`UserResponse` is `{id, phone, displayName, avatarUrl, deleted, passwordSet}`. `passwordSet` is true when a password hash exists. Recovery email fields are returned only by the authenticated owner's `GET /users/me`; they are not included in search or other users' views. `GET /users/me` returns `MyProfileResponse`, which also carries `passwordSet`. `GET /users/search?phone=` returns `phone`; display-name (`?q=`) hits omit `phone` unless the matched user is already one of the caller's contacts. `GET /users/search?email=` never includes the caller and never returns raw email (same `UserResponse` shape as phone hits).
+`UserResponse` is `{id, phone, displayName, bio, avatarUrl, deleted, passwordSet}` (`bio` omitted when unset). `passwordSet` is true when a password hash exists. Recovery email fields are returned only by the authenticated owner's `GET /users/me`; they are not included in search or other users' views. `GET /users/me` returns `MyProfileResponse`, which also carries `passwordSet`. `GET /users/search?phone=` returns `phone`; display-name (`?q=`) hits omit `phone` unless the matched user is already one of the caller's contacts. `GET /users/search?email=` never includes the caller and never returns raw email (same `UserResponse` shape as phone hits).
 
 ### Public account deletion recovery
 
@@ -851,7 +871,7 @@ Inbox entries for DIRECT conversations may include
 Presence changes are described in the WebSocket section and are in-memory on a
 single backend node.
 
-`UserResponse` = `{id, phone?, displayName, avatarUrl?, deleted}`; when `deleted` is true, `phone` is omitted and clients should localize the label from the flag instead of matching `displayName` text.
+`UserResponse` = `{id, phone?, displayName, bio?, avatarUrl?, deleted}`; when `deleted` is true, `phone` is omitted and clients should localize the label from the flag instead of matching `displayName` text.
 
 `ConversationResponse` = `{id, type, members: [{userId, displayName, phone?, deleted}], createdAt, aiOptOut}`.
 `LabelResponse` = `{id, name, colorId, createdAt, updatedAt}`.
@@ -1855,11 +1875,11 @@ keyset-paginate newest first.
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
 | `GET /api/v1/feed/posts` | Bearer | `?limit=` `?cursor=` `?authorId=` `?q=` (trimmed, ≤100 chars) | `200` `PostPageResponse` `{items, nextCursor}` | `UNAUTHORIZED` 401 · `VALIDATION_FAILED` 400 (bad cursor or `q` >100 chars) |
-| `POST /api/v1/feed/posts` | Bearer | `{body?, imageId?, videoId?, clientPostId}` — `clientPostId` required; `body` required unless `imageId` is set (≤1000 chars); a `videoId` post requires a non-blank caption and cannot also carry `imageId` | `201` `PostResponse` created; `200` `PostResponse` on a `clientPostId` replay (returns the stored row) | `VALIDATION_FAILED` 400 · `POST_NOT_FOUND` 404 (replayed deleted/hidden post) · `RATE_LIMITED` 429 (3/min, 30/day) |
+| `POST /api/v1/feed/posts` | Bearer | `{body?, imageId?, imageIds?, videoId?, clientPostId}` — `clientPostId` required; `body` required unless an image is set (≤1000 chars); `imageIds` accepts ≤10 images (single-image legacy alias `imageId`; the two cannot be combined); a `videoId` post requires a non-blank caption and cannot carry images | `201` `PostResponse` created; `200` `PostResponse` on a `clientPostId` replay (returns the stored row) | `VALIDATION_FAILED` 400 · `POST_NOT_FOUND` 404 (replayed deleted/hidden post) · `RATE_LIMITED` 429 (3/min, 30/day) |
 | `GET /api/v1/feed/posts/{postId}` | Bearer | — | `200` `PostResponse` | `POST_NOT_FOUND` 404 |
 | `PATCH /api/v1/feed/posts/{postId}` | Bearer author | `{body}` — non-blank, ≤1000 chars | `200` `PostResponse` (with `editedAt`) | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (30/min shared edit bucket) |
 | `DELETE /api/v1/feed/posts/{postId}` | Bearer author | — | `204` empty | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 |
-| `GET /api/v1/feed/authors/{authorId}` | Bearer | — | `200` `AuthorProfileResponse` `{userId, displayName, avatarUrl, postCount}` | `USER_NOT_FOUND` 404 (missing, deleted, or blocked in either direction) |
+| `GET /api/v1/feed/authors/{authorId}` | Bearer | — | `200` `AuthorProfileResponse` `{userId, displayName, avatarUrl, bio, postCount}` | `USER_NOT_FOUND` 404 (missing, deleted, or blocked in either direction) |
 | `PUT /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | — | `200` `ReactionListResponse` (post's reaction aggregate; idempotent re-add) | `POST_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 (over 8 distinct emojis per user per post) · `RATE_LIMITED` 429 (60/min) |
 | `DELETE /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | — | `200` `ReactionListResponse` | `POST_NOT_FOUND` 404 |
 | `GET /api/v1/feed/posts/{postId}/comments` | Bearer | `?limit=` `?cursor=` | `200` `CommentPageResponse` `{items, nextCursor}` | `POST_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 |
@@ -1873,16 +1893,22 @@ keyset-paginate newest first.
 | `POST /api/v1/feed/media/{mediaId}/finalize` | Bearer | `{uploadToken}` | `200` `FeedMediaFinalizeResponse` | `VALIDATION_FAILED` 400 · `SOCIAL_FEATURE_DISABLED` 403 · `FILE_NOT_FOUND` 404 · `FILE_TOO_LARGE` 413 · `MIME_NOT_ALLOWED` 415 · `RATE_LIMITED` 429 |
 | `GET /api/v1/feed/videos/{videoId}` | Bearer | optional `Range: bytes=…` | `200` `video/mp4` bytes (`Accept-Ranges: bytes`, `no-store` private) or `206` Partial Content with `Content-Range` | `FILE_NOT_FOUND` 404 (bound assets denied if post hidden/deleted) · `RANGE_NOT_SATISFIABLE` 416 |
 
-`PostResponse` = `{id, author:{id, displayName, avatarUrl}, body, image:{url, width, height, mimeType}?, video:{url, mimeType}?, createdAt, editedAt, commentCount, reactions:[{emoji, count, mine}], mine}` —
-`body` is null on an image-only post, `image` null on a text-only or video one, `editedAt` null until edited; the additive `video` field is present only on video posts (omitted otherwise).
+`PostResponse` = `{id, author:{id, displayName, avatarUrl}, body, image:{url, width, height, mimeType}?, images?:[{url, width, height, mimeType}], video:{url, mimeType}?, createdAt, editedAt, commentCount, reactions:[{emoji, count, mine}], mine}` —
+`body` is null on an image-only post, `image` is null on a text-only or video
+one and holds the primary/first image otherwise, `images` is present only when
+the post has 2+ images (carousel, in upload order) and is omitted otherwise,
+`editedAt` null until edited; the additive `video` field is present only on
+video posts (omitted otherwise).
 `commentCount` counts the post's visible comments (not deleted, not hidden);
 staff hide/unhide moves it. `CommentResponse` = `{id, postId, author:{id, displayName, avatarUrl}, body, createdAt, editedAt, mine}`.
-`AuthorProfileResponse` = `{userId, displayName, avatarUrl, postCount}` where `postCount` counts the author's live (non-deleted, non-hidden) posts.
+`AuthorProfileResponse` = `{userId, displayName, avatarUrl, bio, postCount}` where `bio` is `null` when unset and `postCount` counts the author's live (non-deleted, non-hidden) posts.
 Hidden and soft-deleted rows are excluded from every list/read predicate;
 `POST_NOT_FOUND`/`COMMENT_NOT_FOUND` is returned for them. Upload-first images
-bind to a post via `imageId` (one image per post); unbound images are purged
-after `nexachat.retention.jobs.public-feed.unbound-hours` (default `24`) once
-the retention sweep is enabled — it is off by default.
+bind to a post via `imageIds` (up to 10 per post; single-image clients may send
+`imageId`) and multi-photo posts return `images` alongside the primary `image`;
+unbound images are purged after
+`nexachat.retention.jobs.public-feed.unbound-hours` (default `24`) once the
+retention sweep is enabled — it is off by default.
 
 Feed posts and comments are reportable targets (`POST /reports` with
 `targetType: POST|COMMENT`, see [Safety](#safety--blocks-apiv1users-reports-apiv1reports-stars-apiv1messages));
@@ -1900,7 +1926,7 @@ bootstrap route exists only under the canonical prefix:
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
-| `GET /api/social/v1/config` | public | — | `200` `{webEnabled, videoUploadsEnabled, announcement?}` with `Cache-Control: no-store`; `announcement` is `null` or `{titleVi, bodyVi, titleEn, bodyEn}` | — |
+| `GET /api/social/v1/config` | public | — | `200` `{webEnabled, videoUploadsEnabled, shortVideosVisible, announcement, googleWebClientId, mapsEnabled, updateInfo}` with `Cache-Control: no-store`; `announcement` is `null` or `{titleVi, bodyVi, titleEn, bodyEn}`; `googleWebClientId` is `null` unless web Social, Google sign-in and `web-signin-enabled` are all on and a client ID is configured; `mapsEnabled` is true only with web Social and maps enabled; `updateInfo` is `null` or `{latestVersionCode, latestVersionName, minSupportedVersionCode, releasedAt, gracePeriodDays, apkUrl, sha256, releaseNotes}` | — |
 | `POST /api/social/v1/session/login` | public | `LoginRequest` | `200` `AuthResponse` + `Set-Cookie: nexachat_social_rt` (`HttpOnly`, `SameSite=Strict`, `Path=/api/social/v1/session`) | as `/api/v1/auth/login` · `SOCIAL_FEATURE_DISABLED` 403 |
 | `POST /api/social/v1/session/register` | public | `RegisterRequest` | `201` `AuthResponse` + `Set-Cookie: nexachat_social_rt` | as `/api/v1/auth/register` · `SOCIAL_FEATURE_DISABLED` 403 |
 | `POST /api/social/v1/session/register/email` | public | `EmailRegisterRequest` | `201` `AuthResponse` + `Set-Cookie: nexachat_social_rt` | as `/api/v1/auth/register/email` · `SOCIAL_FEATURE_DISABLED` 403 |

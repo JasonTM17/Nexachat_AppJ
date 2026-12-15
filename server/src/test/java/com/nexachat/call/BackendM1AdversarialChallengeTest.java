@@ -421,8 +421,10 @@ public class BackendM1AdversarialChallengeTest {
         @DisplayName("3.1 Stress-test payload size with max Vietnamese Unicode strings (<500B)")
         void testPayloadSizeConstraintUnderExtremeUnicode() throws Exception {
             com.nexachat.user.User user = mock(com.nexachat.user.User.class);
+            when(user.getId()).thenReturn(userId);
             UserDeviceToken token = UserDeviceToken.create(user, "test-fcm-token", UserDeviceToken.Platform.ANDROID, "Pixel");
             when(tokenRepository.findByUserId(userId)).thenReturn(List.of(token));
+            when(tokenRepository.findByTokenIn(List.of("test-fcm-token"))).thenReturn(List.of(token));
 
             // Max display name (60 chars of complex Vietnamese Unicode)
             String extremeSenderName = "Nguyễn Thị Thuỳ Dương Nguyễn Thị Thuỳ Dương Nguyễn Thị Thuỳ "; // 60 chars

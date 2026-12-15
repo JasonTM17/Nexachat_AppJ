@@ -263,8 +263,10 @@ class FcmPushServiceTest {
     @Test
     void callInviteNotificationPayloadIsLightweightUnder500Bytes() throws Exception {
         User user = mock(User.class);
+        when(user.getId()).thenReturn(userId);
         UserDeviceToken token = UserDeviceToken.create(user, "fcm-token-call-456", UserDeviceToken.Platform.ANDROID, "Samsung S24");
         when(tokenRepository.findByUserId(userId)).thenReturn(List.of(token));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(token));
 
         UUID callId = UUID.randomUUID();
         UUID callerId = UUID.randomUUID();
@@ -291,8 +293,10 @@ class FcmPushServiceTest {
     @Test
     void callInviteCallerNameIsUtf8TruncatedBeforeTheClientDropCeiling() throws Exception {
         User user = mock(User.class);
+        when(user.getId()).thenReturn(userId);
         UserDeviceToken token = UserDeviceToken.create(user, "fcm-token-long-caller", UserDeviceToken.Platform.ANDROID, "Pixel 8");
         when(tokenRepository.findByUserId(userId)).thenReturn(List.of(token));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(token));
 
         String longName = "Trần".repeat(80) + "🙂".repeat(80);
         pushService.sendCallInviteNotification(
@@ -317,9 +321,11 @@ class FcmPushServiceTest {
     @Test
     void callInviteExpiryUsesTheConfiguredServerRingTimeout() {
         User user = mock(User.class);
+        when(user.getId()).thenReturn(userId);
         UserDeviceToken token = UserDeviceToken.create(
                 user, "fcm-token-configured-ring", UserDeviceToken.Platform.ANDROID, "Pixel 8");
         when(tokenRepository.findByUserId(userId)).thenReturn(List.of(token));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(token));
         DefaultFcmPushService configuredPushService = new DefaultFcmPushService(
                 tokenRepository, mockGateway, null, 30_000L);
         long nowMs = System.currentTimeMillis();
@@ -396,8 +402,10 @@ class FcmPushServiceTest {
         when(userRepository.findById(callerId)).thenReturn(Optional.of(caller));
 
         User callee = mock(User.class);
+        when(callee.getId()).thenReturn(calleeId);
         UserDeviceToken calleeToken = UserDeviceToken.create(callee, "callee-fcm-token", UserDeviceToken.Platform.ANDROID, "Phone");
         when(tokenRepository.findByUserId(calleeId)).thenReturn(List.of(calleeToken));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(calleeToken));
 
         eventListener.onCallRinging(new CallRingingEvent(callId));
 
@@ -695,9 +703,11 @@ class FcmPushServiceTest {
         when(userRepository.findById(callerId)).thenReturn(Optional.of(caller));
 
         User callee = mock(User.class);
+        when(callee.getId()).thenReturn(calleeId);
         UserDeviceToken calleeToken = UserDeviceToken.create(
                 callee, "muted-callee-token", UserDeviceToken.Platform.ANDROID, "Phone");
         when(tokenRepository.findByUserId(calleeId)).thenReturn(List.of(calleeToken));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(calleeToken));
 
         eventListener.onCallRinging(new CallRingingEvent(callId));
 
@@ -706,6 +716,30 @@ class FcmPushServiceTest {
         assertThat(sent.get(0).token()).isEqualTo("muted-callee-token");
         assertThat(sent.get(0).data().get("type")).isEqualTo("CALL_INVITE");
         verify(memberRepository, never()).findPushRecipients(any(), any(), any());
+    }
+
+    @Test
+    void callInviteSkipsTokenOwnedByAnotherAccount() {
+        User recipient = mock(User.class);
+        when(recipient.getId()).thenReturn(userId);
+        UserDeviceToken stale = UserDeviceToken.create(
+                recipient, "shared-device-token", UserDeviceToken.Platform.ANDROID, "Phone");
+        User other = mock(User.class);
+        when(other.getId()).thenReturn(UUID.randomUUID());
+        UserDeviceToken current = UserDeviceToken.create(
+                other, "shared-device-token", UserDeviceToken.Platform.ANDROID, "Phone");
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                current, "updatedAt", Instant.now().plusSeconds(60));
+        org.springframework.test.util.ReflectionTestUtils.setField(
+                current, "lastUsedAt", Instant.now().plusSeconds(60));
+        when(tokenRepository.findByUserId(userId)).thenReturn(List.of(stale));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(stale, current));
+
+        pushService.sendCallInviteNotification(
+                userId, UUID.randomUUID(), conversationId, UUID.randomUUID(),
+                "Alice", "AUDIO", System.currentTimeMillis());
+
+        assertThat(mockGateway.getSentPushes()).isEmpty();
     }
 
     private void stubPushRecipients(List<UUID> admitted, List<UUID> muted) {

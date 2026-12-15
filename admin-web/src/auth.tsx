@@ -8,11 +8,11 @@ import {
   type ReactNode,
 } from 'react';
 import {
-  API_BASE,
   ApiException,
   api,
   login as apiLogin,
   requireCurrentSession,
+  revokeSession,
   tokenStore,
   SESSION_EXPIRED_EVENT,
   SESSION_EXPIRED_KEY,
@@ -110,15 +110,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
         const refreshToken = tokenStore.refresh;
         const accessToken = tokenStore.access;
         tokenStore.clear();
-        if (refreshToken && typeof fetch === 'function') {
-          const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-          if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-          void fetch(`${API_BASE}/api/v1/auth/logout`, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({ refreshToken }),
-            keepalive: true,
-          }).catch(() => {});
+        if (refreshToken) {
+          void revokeSession(refreshToken, accessToken);
         }
       }
       throw error;
@@ -134,19 +127,8 @@ export function SessionProvider({ children }: { children: ReactNode }) {
     sessionStorage.removeItem(SESSION_EXPIRED_KEY);
     setBootError(null);
     setMe(null);
-    if (refreshToken && typeof fetch === 'function') {
-      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
-      if (accessToken) headers.Authorization = `Bearer ${accessToken}`;
-      void Promise.resolve()
-        .then(() =>
-          fetch(`${API_BASE}/api/v1/auth/logout`, {
-            method: 'POST',
-            headers,
-            body: JSON.stringify({ refreshToken }),
-            keepalive: true,
-          }),
-        )
-        .catch(() => {});
+    if (refreshToken) {
+      void revokeSession(refreshToken, accessToken);
     }
   }, []);
 

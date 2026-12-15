@@ -256,7 +256,7 @@ public class FeedController {
                     .header(HttpHeaders.CONTENT_RANGE,
                             "bytes " + s.start() + "-" + s.end() + "/" + s.totalSize())
                     .eTag(etag)
-                    .cacheControl(CacheControl.noStore().cachePrivate())
+                    .cacheControl(mediaCacheControl())
                     .contentLength(s.count())
                     .body(new SizedInputStreamResource(s.content().content(), s.count())));
         }
@@ -276,7 +276,7 @@ public class FeedController {
     }
 
     private static CacheControl mediaCacheControl() {
-        return CacheControl.maxAge(Duration.ofDays(1)).cachePrivate().immutable();
+        return CacheControl.maxAge(Duration.ofHours(1)).cachePrivate().immutable();
     }
 
     private static ResponseEntity<Resource> mediaNotModified(String etag) {

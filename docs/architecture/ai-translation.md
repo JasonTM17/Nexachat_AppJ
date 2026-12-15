@@ -64,7 +64,8 @@ cannot burn budget probing gated content.
 - Context messages are redacted through the shared `Redactor` (phones,
   emails, URLs, IDs) before leaving the server.
 - Glossary terms are serialized into the payload with either `keep` (render
-  verbatim) or `replace` semantics; dedupe is case-insensitive, last wins.
+  verbatim) or `translate_to` (always rendered as the supplied replacement)
+  semantics; dedupe is case-insensitive, last wins.
 - The prompt requires preservation of names, mentions, URLs, emoji,
   numbers, code, and line breaks, and asks for conversational register and
   code-switching rather than formal prose.

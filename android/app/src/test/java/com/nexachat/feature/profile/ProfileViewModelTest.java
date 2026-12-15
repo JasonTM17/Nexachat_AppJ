@@ -229,6 +229,32 @@ public final class ProfileViewModelTest {
     }
 
     @Test
+    public void overlongDisplayNameIsBlockedBeforeRepository() {
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+        viewModel.startEditName();
+        viewModel.onNameInputChange("a".repeat(61));
+        viewModel.saveDisplayName();
+
+        ProfileViewModel.UiState state = viewModel.getUiState().getValue();
+        assertTrue(state.isEditingName());
+        assertEquals(new ApiError.Unknown("DISPLAY_NAME_TOO_LONG"), state.getSaveError());
+        verify(contactsRepository, never()).updateDisplayName(anyString());
+    }
+
+    @Test
+    public void overlongBioIsBlockedBeforeRepository() {
+        ProfileViewModel viewModel = createViewModel(new Result.Success<>(me));
+        viewModel.startEditBio();
+        viewModel.onBioInputChange("a".repeat(281));
+        viewModel.saveBio();
+
+        ProfileViewModel.UiState state = viewModel.getUiState().getValue();
+        assertTrue(state.isEditingBio());
+        assertEquals(new ApiError.Unknown("BIO_TOO_LONG"), state.getSaveError());
+        verify(contactsRepository, never()).updateBio(any());
+    }
+
+    @Test
     public void saveFailureSurfacesSaveErrorAndKeepsEditorOpen() {
         when(contactsRepository.updateDisplayName(anyString())).thenReturn(Single.just(
                 Result.failure(new ApiError.Network("down"))));

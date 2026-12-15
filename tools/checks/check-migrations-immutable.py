@@ -27,6 +27,7 @@ import tempfile
 from pathlib import Path
 
 MIGRATION_DIR = "server/src/main/resources/db/migration"
+CALLBACK_PATH = "server/src/main/resources/db/callback/beforeMigrate.sql"
 MIGRATION_NAME = re.compile(r"^V\d+(\.\d+)*__.*\.sql$")
 
 
@@ -55,7 +56,7 @@ def base_migration_paths(root: str, cwd: str | Path | None = None) -> set[str]:
     being mistaken for "path not in tree" and silently skipping a violation.
     """
     return set(
-        git("ls-tree", "-r", "--name-only", root, "--", MIGRATION_DIR,
+        git("ls-tree", "-r", "--name-only", root, "--", MIGRATION_DIR, CALLBACK_PATH,
             cwd=cwd).splitlines()
     )
 
@@ -64,7 +65,7 @@ def changed_migrations(base_ref: str, cwd: str | Path | None = None) -> list[str
     """Migration files present at the merge-base that the range touches."""
     root = merge_base(base_ref, cwd)
     diff = git("diff", "--name-status", f"{root}...HEAD", "--", MIGRATION_DIR,
-               cwd=cwd)
+               CALLBACK_PATH, cwd=cwd)
     applied = base_migration_paths(root, cwd)
     violations: list[str] = []
     for line in diff.splitlines():
@@ -72,7 +73,10 @@ def changed_migrations(base_ref: str, cwd: str | Path | None = None) -> list[str
             continue
         status, _, rest = line.partition("\t")
         paths = rest.split("\t")
-        if not any(MIGRATION_NAME.match(Path(path).name) for path in paths):
+        if not any(
+            MIGRATION_NAME.match(Path(path).name) or path == CALLBACK_PATH
+            for path in paths
+        ):
             continue
         if status.startswith("A"):
             continue
@@ -92,11 +96,14 @@ def run_self_test() -> int:
     with tempfile.TemporaryDirectory() as tmp:
         repo = Path(tmp)
         git("init", "-q", "-b", "main", cwd=repo)
-        git("config", "user.email", "check@example.test", cwd=repo)
-        git("config", "user.name", "check", cwd=repo)
+        git("config", "user.email", "jasonbmt06@gmail.com", cwd=repo)
+        git("config", "user.name", "Nguyen Tien Son", cwd=repo)
         mig = repo / MIGRATION_DIR
         mig.mkdir(parents=True)
         (mig / "V1__init.sql").write_text("CREATE TABLE t (id int);\n")
+        callback = repo / CALLBACK_PATH
+        callback.parent.mkdir(parents=True)
+        callback.write_text("SELECT 1;\n")
         git("add", ".", cwd=repo)
         git("commit", "-qm", "init", cwd=repo)
 
@@ -135,6 +142,13 @@ def run_self_test() -> int:
             violation.startswith("R") and renamed_old in violation.split("\t")
             for violation in violations
         ), violations
+
+        # Editing the applied Flyway callback must fail too.
+        callback.write_text("SELECT 2;\n")
+        git("add", ".", cwd=repo)
+        git("commit", "-qm", "edit callback", cwd=repo)
+        violations = changed_migrations("main", repo)
+        assert "M\t" + CALLBACK_PATH in violations, violations
     print("self-test: OK")
     return 0
 

@@ -18,6 +18,7 @@ import subprocess
 import sys
 import tempfile
 import time
+import tomllib
 import urllib.error
 import urllib.request
 from pathlib import Path
@@ -68,6 +69,46 @@ def maven_dependencies(root: Path, dependency_file: Path | None) -> list[tuple[s
             continue
         group, artifact, version = match.groups()
         key = (group, artifact, version)
+        if key not in seen:
+            seen.add(key)
+            dependencies.append(key)
+    return dependencies
+
+
+def gradle_dependencies(root: Path, catalog_file: Path | None = None) -> list[tuple[str, str, str]]:
+    """Read Maven coordinates from the Android Gradle version catalog.
+
+    Versionless entries are BOM-managed and cannot be resolved to one version
+    from the catalog alone, so they are skipped; the BOM itself is scanned.
+    """
+    path = catalog_file if catalog_file is not None else root / "android" / "gradle" / "libs.versions.toml"
+    if not path.is_file():
+        return []
+    data = tomllib.loads(path.read_text(encoding="utf-8"))
+    versions = data.get("versions", {})
+    libraries = data.get("libraries", {})
+    if not isinstance(versions, dict) or not isinstance(libraries, dict):
+        raise ValueError("Gradle version catalog is missing [versions] or [libraries]")
+    dependencies: list[tuple[str, str, str]] = []
+    seen: set[tuple[str, str, str]] = set()
+    for entry in libraries.values():
+        group = artifact = version = None
+        if isinstance(entry, str):
+            parts = entry.split(":")
+            if len(parts) >= 3:
+                group, artifact, version = parts[0], parts[1], parts[2]
+        elif isinstance(entry, dict):
+            group = entry.get("group")
+            artifact = entry.get("name")
+            raw_version = entry.get("version")
+            if isinstance(raw_version, dict):
+                ref = raw_version.get("ref")
+                version = versions.get(ref) if isinstance(ref, str) else None
+            elif isinstance(raw_version, str):
+                version = raw_version
+        if not all(isinstance(value, str) and value.strip() for value in (group, artifact, version)):
+            continue
+        key = (group.strip(), artifact.strip(), version.strip())
         if key not in seen:
             seen.add(key)
             dependencies.append(key)
@@ -149,37 +190,53 @@ def main() -> int:
     parser = argparse.ArgumentParser()
     parser.add_argument("--repo-root", type=Path, default=None)
     parser.add_argument("--deps-file", type=Path, default=None)
+    parser.add_argument("--gradle-catalog", type=Path, default=None)
     parser.add_argument("--allowlist", type=Path, default=None)
     args = parser.parse_args()
     root = args.repo_root.resolve() if args.repo_root else repo_root()
 
-    dependencies = maven_dependencies(root, args.deps_file)
-    if not dependencies:
+    maven = maven_dependencies(root, args.deps_file)
+    if not maven:
         print("No Maven runtime dependencies found; refusing to report a clean scan.",
               file=sys.stderr)
         return 2
-    results = query_osv(dependencies)
-    if len(results) != len(dependencies):
-        print(f"OSV response returned {len(results)} results for {len(dependencies)} dependencies",
+    maven_results = query_osv(maven)
+    if len(maven_results) != len(maven):
+        print(f"OSV response returned {len(maven_results)} results for {len(maven)} dependencies",
+              file=sys.stderr)
+        return 2
+    try:
+        gradle = gradle_dependencies(root, args.gradle_catalog)
+    except (OSError, ValueError) as error:
+        print(f"Could not read the Android Gradle catalog: {error}", file=sys.stderr)
+        return 2
+    if not gradle:
+        print("No Android Gradle dependencies found; refusing to report a clean scan.",
+              file=sys.stderr)
+        return 2
+    gradle_results = query_osv(gradle)
+    if len(gradle_results) != len(gradle):
+        print(f"OSV response returned {len(gradle_results)} results for {len(gradle)} dependencies",
               file=sys.stderr)
         return 2
     allowlist = load_allowlist(root, args.allowlist)
 
     failures: list[str] = []
     allowed_count = 0
-    for (group, artifact, version), result in zip(dependencies, results):
-        package = f"{group}:{artifact}"
-        for finding in result.get("vulns", []):
-            if is_allowed(finding, package, version, allowlist):
-                allowed_count += 1
-                continue
-            aliases = ",".join(finding.get("aliases", [])[:3])
-            failures.append(
-                f"{package} {version}: {finding.get('id')} {aliases} "
-                f"{finding.get('summary', '')[:120]}"
-            )
+    for dependencies, results in ((maven, maven_results), (gradle, gradle_results)):
+        for (group, artifact, version), result in zip(dependencies, results):
+            package = f"{group}:{artifact}"
+            for finding in result.get("vulns", []):
+                if is_allowed(finding, package, version, allowlist):
+                    allowed_count += 1
+                    continue
+                aliases = ",".join(finding.get("aliases", [])[:3])
+                failures.append(
+                    f"{package} {version}: {finding.get('id')} {aliases} "
+                    f"{finding.get('summary', '')[:120]}"
+                )
 
-    print(f"Scanned {len(dependencies)} Maven runtime dependencies; "
+    print(f"Scanned {len(maven)} Maven runtime and {len(gradle)} Android Gradle dependencies; "
           f"{allowed_count} allow-listed advisory match(es).")
     if failures:
         print("Un-reviewed dependency advisories:", file=sys.stderr)

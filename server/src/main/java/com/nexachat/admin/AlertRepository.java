@@ -42,22 +42,68 @@ public class AlertRepository {
     }
 
     /**
+     * Re-checks privacy and liveness at drain time: the message must still be
+     * a live, non-suppressed, non-E2EE text row and its sender must not have
+     * opted the conversation out of analysis.
+     */
+    public boolean isMessageScannable(UUID messageId, UUID conversationId, UUID senderId) {
+        Boolean scannable = jdbcTemplate.queryForObject("""
+                SELECT EXISTS (
+                    SELECT 1 FROM messages m
+                    WHERE m.id = ? AND m.conversation_id = ? AND m.sender_id = ?
+                      AND m.deleted_at IS NULL
+                      AND (m.expires_at IS NULL OR m.expires_at > now())
+                      AND m.encryption IS NULL AND NOT m.peer_suppressed
+                      AND m.type = 'TEXT' AND m.content IS NOT NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM conversation_ai_opt_outs o
+                          WHERE o.conversation_id = m.conversation_id
+                            AND o.user_id = m.sender_id)
+                )
+                """, Boolean.class, messageId, conversationId, senderId);
+        return Boolean.TRUE.equals(scannable);
+    }
+
+    /**
      * Inserts one alert for a category match. {@code rescan=false} (fresh
      * send) uses {@code DO NOTHING} so a replayed event is a strict no-op;
      * {@code rescan=true} (edited message) refreshes the stored match data
      * and re-opens a previously closed alert, since the content changed.
+     *
+     * <p>The INSERT is conditional on the message still being scannable at
+     * write time (live non-suppressed non-E2EE TEXT, sender not opted out) so
+     * a delete, recall, suppression or opt-out racing the queue drain can
+     * never persist an alert snippet.
+     *
+     * @return true when a row was inserted or refreshed
      */
-    public void insertAlert(UUID messageId, UUID conversationId, UUID senderId, long seq,
-                            String category, String severity, List<UUID> ruleIds,
-                            String snippet, boolean dryRun, boolean rescan) {
+    public boolean insertAlert(UUID messageId, UUID conversationId, UUID senderId, long seq,
+                               String category, String severity, List<UUID> ruleIds,
+                               String snippet, boolean dryRun, boolean rescan) {
         String ruleIdArray = ruleIds.stream().map(UUID::toString)
                 .collect(Collectors.joining(",", "{", "}"));
+        String guard = """
+                WHERE EXISTS (
+                    SELECT 1 FROM messages m
+                    WHERE m.id = ? AND m.conversation_id = ? AND m.sender_id = ?
+                      AND m.deleted_at IS NULL
+                      AND (m.expires_at IS NULL OR m.expires_at > now())
+                      AND m.encryption IS NULL AND NOT m.peer_suppressed
+                      AND m.type = 'TEXT' AND m.content IS NOT NULL
+                      AND NOT EXISTS (
+                          SELECT 1 FROM conversation_ai_opt_outs o
+                          WHERE o.conversation_id = m.conversation_id
+                            AND o.user_id = m.sender_id)
+                )
+                """;
+        int changed;
         if (rescan) {
-            jdbcTemplate.update("""
+            changed = jdbcTemplate.update("""
                     INSERT INTO message_alerts
                         (message_id, conversation_id, sender_id, message_seq, category, severity,
                          matched_rule_ids, snippet, status, dry_run)
-                    VALUES (?, ?, ?, ?, ?, ?, ?::uuid[], ?, 'OPEN', ?)
+                    SELECT ?, ?, ?, ?, ?, ?, ?::uuid[], ?, 'OPEN', ?
+                    """ + guard + """
                     ON CONFLICT (message_id, category) DO UPDATE SET
                         severity = EXCLUDED.severity,
                         matched_rule_ids = EXCLUDED.matched_rule_ids,
@@ -68,18 +114,22 @@ public class AlertRepository {
                         updated_at = now()
                     """,
                     messageId, conversationId, senderId, seq, category, severity,
-                    ruleIdArray, snippet, dryRun);
+                    ruleIdArray, snippet, dryRun,
+                    messageId, conversationId, senderId);
         } else {
-            jdbcTemplate.update("""
+            changed = jdbcTemplate.update("""
                     INSERT INTO message_alerts
                         (message_id, conversation_id, sender_id, message_seq, category, severity,
                          matched_rule_ids, snippet, status, dry_run)
-                    VALUES (?, ?, ?, ?, ?, ?, ?::uuid[], ?, 'OPEN', ?)
+                    SELECT ?, ?, ?, ?, ?, ?, ?::uuid[], ?, 'OPEN', ?
+                    """ + guard + """
                     ON CONFLICT (message_id, category) DO NOTHING
                     """,
                     messageId, conversationId, senderId, seq, category, severity,
-                    ruleIdArray, snippet, dryRun);
+                    ruleIdArray, snippet, dryRun,
+                    messageId, conversationId, senderId);
         }
+        return changed > 0;
     }
 
     public Optional<AlertRow> findById(UUID alertId) {

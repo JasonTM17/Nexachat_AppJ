@@ -51,6 +51,7 @@ public class AlertRuleController {
                               @Size(max = 200) String pattern,
                               @Size(max = 8) String locale,
                               @Size(max = 500) String description,
+                              Boolean enabled,
                               @Size(max = 500) String reason) {
     }
 
@@ -87,7 +88,8 @@ public class AlertRuleController {
                                HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
         return service.create(body.name(), body.category(), body.severity(), body.patternType(),
-                body.pattern(), body.locale(), body.description(), body.reason(),
+                body.pattern(), body.locale(), body.description(), body.enabled(),
+                body.reason(),
                 actor.userId(), AdminGuard.role(), clientIp(request));
     }
 

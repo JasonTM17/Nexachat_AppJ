@@ -373,6 +373,9 @@ const singleLock = app.requestSingleInstanceLock();
 if (!singleLock) {
   app.quit();
 } else {
+  if (process.platform === 'win32' && typeof app.setAppUserModelId === 'function') {
+    app.setAppUserModelId('vn.io.nexachat.desktop');
+  }
   app.on('web-contents-created', (_event, contents) => {
     attachNavigationGuards(contents);
   });
@@ -429,6 +432,12 @@ if (!singleLock) {
       } catch (err) {
         return { ok: false, errorCode: String(err?.message || 'GOOGLE_UNAVAILABLE') };
       }
+    });
+    ipcMain.handle('nexachat:google-oauth-cancel', async (event) => {
+      if (!isAllowedOrigin(event.senderFrame?.url, process.env, securityOptions())) {
+        return false;
+      }
+      return Boolean(googleOAuth?.cancelActive('GOOGLE_CANCELLED'));
     });
     ipcMain.on('nexachat:retry-online', (event) => {
       const senderUrl = String(event.senderFrame?.url || '');

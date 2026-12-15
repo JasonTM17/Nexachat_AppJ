@@ -223,6 +223,9 @@ nexachat:
       reaction-per-minute: 60
       star-per-minute: 60
       pin-per-minute: 30
+      conversation-mutation-per-minute: 10
+      conversation-membership-per-minute: 30
+      streak-check-in-per-minute: 10
       # Dispatch-side throttle for scheduled sends: the HTTP message rate
       # limit never sees a scheduled dispatch, so a burst of due rows from one
       # account is smoothed per sender instead of spamming MessageService.
@@ -267,7 +270,7 @@ nexachat:
       llm-permits: ${NEXACHAT_HARDENING_P6_LLM_PERMITS:2}
       bulkhead-acquire-timeout-ms: ${NEXACHAT_HARDENING_P6_BULKHEAD_ACQUIRE_TIMEOUT_MS:1000}
       translate-batch-deadline-ms: ${NEXACHAT_HARDENING_P6_TRANSLATE_BATCH_DEADLINE_MS:60000}
-      translate-batch-max-items: ${NEXACHAT_HARDENING_P6_TRANSLATE_BATCH_MAX_ITEMS:10}
+      translate-batch-max-items: ${NEXACHAT_HARDENING_P6_TRANSLATE_BATCH_MAX_ITEMS:20}
       single-flight-follower-wait-ms: ${NEXACHAT_HARDENING_P6_SINGLE_FLIGHT_FOLLOWER_WAIT_MS:15000}
       daily-user-token-budget: ${NEXACHAT_HARDENING_P6_DAILY_USER_TOKEN_BUDGET:50000}
       normalize-not-member-oracle: ${NEXACHAT_HARDENING_P6_NORMALIZE_NOT_MEMBER_ORACLE:true}

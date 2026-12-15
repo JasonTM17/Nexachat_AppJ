@@ -91,6 +91,8 @@ class PollFlowTest {
         registry.add("nexachat.rate-limit.polls.create-per-minute", () -> "1000");
         registry.add("nexachat.rate-limit.polls.votes-per-minute", () -> "5000");
         registry.add("nexachat.rate-limit.polls.manage-per-minute", () -> "1000");
+        registry.add("nexachat.rate-limit.messages.conversation-mutation-per-minute", () -> "1000");
+        registry.add("nexachat.rate-limit.messages.conversation-membership-per-minute", () -> "1000");
     }
 
     @AfterAll

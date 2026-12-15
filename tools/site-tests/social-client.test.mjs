@@ -1011,6 +1011,9 @@ test('social chat REST helpers call scoped /api/social/v1/chat/* endpoints with 
     assert.equal(call.init.headers.Authorization, 'Bearer access-chat');
   }
   assert.equal(client.getAccessToken(), 'access-chat');
+  assert.deepEqual(JSON.parse(chatCalls[1].init.body), {
+    userId: '22222222-2222-2222-2222-222222222222',
+  });
   assert.equal(chatCalls[2].url, '/api/social/v1/chat/conversations/33333333-3333-3333-3333-333333333333/messages?beforeSeq=50&limit=20');
   assert.equal(chatCalls[7].init.method, 'PUT');
   assert.equal(chatCalls[8].init.method, 'DELETE');
@@ -1186,4 +1189,33 @@ test('Ask posts only a bounded question to the selected chat using the session a
   assert.equal(init.credentials, 'omit');
   assert.equal(init.signal, signal);
   assert.deepEqual(JSON.parse(init.body), { question: 'Họp lúc nào?', language: 'AUTO' });
+});
+
+test('Google link nonce refreshes a near-expiry access token before requesting the nonce', async () => {
+  const calls = [];
+  const client = createSocialClient(async (url, init) => {
+    calls.push({ url, init });
+    if (url === '/api/social/v1/session/login') {
+      return jsonResponse(200, { ...authPayload('access-1', 'refresh-1'), accessTokenExpiresIn: 60 });
+    }
+    if (url === '/api/social/v1/session/refresh') {
+      return jsonResponse(200, authPayload('access-2', 'refresh-2'));
+    }
+    if (url === '/api/social/v1/account/identities/google/nonce') {
+      return jsonResponse(200, { nonce: 'nonce-link-2', expiresInSeconds: 300 });
+    }
+    throw new Error(`unexpected URL ${url}`);
+  });
+
+  await client.login('user@example.com', 'correct horse battery staple');
+  const nonce = await client.requestGoogleLinkNonce();
+
+  assert.equal(nonce.nonce, 'nonce-link-2');
+  assert.deepEqual(calls.map((call) => call.url), [
+    '/api/social/v1/session/login',
+    '/api/social/v1/session/refresh',
+    '/api/social/v1/account/identities/google/nonce',
+  ]);
+  assert.equal(calls[2].init.headers.Authorization, 'Bearer access-2');
+  assert.equal(client.getAccessToken(), 'access-2');
 });

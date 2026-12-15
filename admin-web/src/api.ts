@@ -88,22 +88,43 @@ function refreshHash(token: string): string {
   return (hash >>> 0).toString(16);
 }
 
-function idempotencyKeyFor(refresh: string): string {
+const UUID_V4_PATTERN = /^[0-9a-f]{8}-[0-9a-f]{4}-4[0-9a-f]{3}-[89ab][0-9a-f]{3}-[0-9a-f]{12}$/;
+
+function newUuidV4(): string | null {
+  if (typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function') {
+    return crypto.randomUUID();
+  }
+  if (typeof crypto === 'undefined' || typeof crypto.getRandomValues !== 'function') {
+    return null;
+  }
+  const bytes = new Uint8Array(16);
+  crypto.getRandomValues(bytes);
+  bytes[6] = (bytes[6] & 0x0f) | 0x40;
+  bytes[8] = (bytes[8] & 0x3f) | 0x80;
+  const hex = Array.from(bytes, (byte) => byte.toString(16).padStart(2, '0')).join('');
+  return `${hex.slice(0, 8)}-${hex.slice(8, 12)}-${hex.slice(12, 16)}-${hex.slice(16, 20)}-${hex.slice(20)}`;
+}
+
+function idempotencyKeyFor(refresh: string): string | null {
   const stored = sessionStorage.getItem(IDEMPOTENCY_KEY);
   if (stored) {
     try {
       const saved = JSON.parse(stored) as { key?: string; refreshHash?: string };
-      if (saved.key && saved.refreshHash === refreshHash(refresh)) return saved.key;
+      if (saved.key && UUID_V4_PATTERN.test(saved.key) && saved.refreshHash === refreshHash(refresh)) {
+        return saved.key;
+      }
     } catch {
       // A corrupt entry is replaced by a fresh reservation below.
     }
   }
-  // randomUUID exists only in secure contexts; the fallback keeps a plain-HTTP
-  // LAN deployment usable (the key is opaque, not required to be a UUID).
-  const key =
-    typeof crypto !== 'undefined' && typeof crypto.randomUUID === 'function'
-      ? crypto.randomUUID()
-      : `${Date.now().toString(16)}-${Math.random().toString(16).slice(2)}`;
+  // randomUUID exists only in secure contexts; getRandomValues still yields a
+  // canonical UUIDv4 on plain-HTTP LAN deployments. Without either, omit the
+  // header rather than sending a non-UUID the server would reject with 400.
+  const key = newUuidV4();
+  if (!key) {
+    sessionStorage.removeItem(IDEMPOTENCY_KEY);
+    return null;
+  }
   sessionStorage.setItem(
     IDEMPOTENCY_KEY,
     JSON.stringify({ key, refreshHash: refreshHash(refresh) }),
@@ -157,12 +178,11 @@ async function tryRefresh(generation: number): Promise<RefreshOutcome> {
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), REQUEST_TIMEOUT_MS);
     try {
+      const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+      if (idempotencyKey) headers['Idempotency-Key'] = idempotencyKey;
       const res = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
         method: 'POST',
-        headers: {
-          'Content-Type': 'application/json',
-          'Idempotency-Key': idempotencyKey,
-        },
+        headers,
         body: JSON.stringify({ refreshToken: refresh }),
         signal: controller.signal,
       });
@@ -295,6 +315,39 @@ export async function api<T>(
     throw await parseError(attempt.res);
   }
   return attempt.data as T;
+}
+
+export async function revokeSession(
+  refreshToken: string | null,
+  accessToken: string | null,
+): Promise<void> {
+  if (!refreshToken || typeof fetch !== 'function') return;
+  const sendLogout = (token: string | null, refresh: string) => {
+    const headers: Record<string, string> = { 'Content-Type': 'application/json' };
+    if (token) headers.Authorization = `Bearer ${token}`;
+    return fetch(`${API_BASE}/api/v1/auth/logout`, {
+      method: 'POST',
+      headers,
+      body: JSON.stringify({ refreshToken: refresh }),
+      keepalive: true,
+    });
+  };
+  try {
+    const res = await sendLogout(accessToken, refreshToken);
+    if (res.status !== 401) return;
+    const refreshed = await fetch(`${API_BASE}/api/v1/auth/refresh`, {
+      method: 'POST',
+      headers: { 'Content-Type': 'application/json' },
+      body: JSON.stringify({ refreshToken }),
+    });
+    if (!refreshed.ok) return;
+    const body = (await refreshed.json()) as { accessToken?: string; refreshToken?: string };
+    if (body.accessToken && body.refreshToken) {
+      await sendLogout(body.accessToken, body.refreshToken);
+    }
+  } catch {
+    // Best-effort revocation: local sign-out must never be blocked by network.
+  }
 }
 
 export async function login(identifier: string, password: string) {

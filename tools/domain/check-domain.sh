@@ -118,6 +118,7 @@ eval_dns_cname() {
 eval_tls_cert() {
     local raw="$1"
     local expired_code="$2"
+    local verify_code="${3:-0}"
     if [ -z "$raw" ]; then
         echo "NOT_RUN: TLS handshake could not connect (host unreachable or connection refused)"
         return 0
@@ -134,6 +135,8 @@ eval_tls_cert() {
 
     if [ "$expired_code" -ne 0 ]; then
         echo "FAIL: TLS certificate is expired ($expiry, $subject)"
+    elif [ "$verify_code" -ne 0 ]; then
+        echo "FAIL: TLS certificate chain or hostname verification failed ($subject, $expiry)"
     else
         echo "PASS: TLS certificate valid ($subject, $expiry)"
     fi
@@ -282,9 +285,14 @@ check_tls_handshake() {
     local checkend_ec=0
     echo | openssl s_client -servername "$DOMAIN" -connect "$DOMAIN:443" 2>/dev/null | openssl x509 -checkend 0 -noout >/dev/null 2>&1
     checkend_ec=$?
+    local verify_ec=0
+    if [ -n "$tls_raw" ]; then
+        echo | openssl s_client -servername "$DOMAIN" -connect "$DOMAIN:443" \
+            -verify_return_error -verify_hostname "$DOMAIN" >/dev/null 2>&1 || verify_ec=$?
+    fi
 
     local tls_res
-    tls_res=$(eval_tls_cert "$tls_raw" "$checkend_ec")
+    tls_res=$(eval_tls_cert "$tls_raw" "$checkend_ec" "$verify_ec")
     local tls_status="${tls_res%%:*}"
     local tls_msg="${tls_res#*: }"
     if [ "$tls_status" = "PASS" ]; then

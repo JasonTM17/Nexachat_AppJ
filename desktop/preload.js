@@ -19,6 +19,7 @@ contextBridge.exposeInMainWorld('nexachatDesktop', Object.freeze({
     if (res && res.ok) return String(res.token || '');
     throw new Error(String(res?.errorCode || 'GOOGLE_UNAVAILABLE'));
   },
+  cancelGoogleOAuth: () => ipcRenderer.invoke('nexachat:google-oauth-cancel'),
   retryOnline: () => {
     ipcRenderer.send('nexachat:retry-online');
   },

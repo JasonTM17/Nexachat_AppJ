@@ -416,7 +416,8 @@ public final class AuthRepository {
                                 })
                                 .doOnError(ignored -> markRemoteRevocationUnconfirmed())
                                 .ignoreElement().onErrorComplete())
-                        // Local teardown only after the server revoked every token.
+                        // Local teardown is intentional even when server revocation is unconfirmed;
+                        // the unconfirmed state surfaces a notice on the next login.
                         .andThen(Completable.fromAction(tokenRefresher::onLogout))
                         .andThen(clearAndFinishLogout(clearTokensAfterRevocation()
                                 .andThen(Completable.fromAction(sessionEvents::emitLoggedOut)), true))
