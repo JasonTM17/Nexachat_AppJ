@@ -169,7 +169,45 @@ function makeFakeStream(withVideo) {
   };
 }
 
-function makeEnv({ stompConnected = true, iceServers = [{ urls: ['stun:stun.example:3478'], username: null, credential: null }] } = {}) {
+function makeTimers() {
+  let nextId = 1;
+  const timeouts = new Map();
+  const intervals = new Map();
+  return {
+    setTimer: (fn, delay) => {
+      const id = nextId++;
+      timeouts.set(id, { id, fn, delay });
+      return id;
+    },
+    clearTimer: (id) => { timeouts.delete(id); },
+    setIntervalFn: (fn, delay) => {
+      const id = nextId++;
+      intervals.set(id, { id, fn, delay });
+      return id;
+    },
+    clearIntervalFn: (id) => { intervals.delete(id); },
+    pendingTimeouts: () => [...timeouts.values()],
+    fireTimeout: (id) => {
+      const entry = timeouts.get(id);
+      if (!entry) return false;
+      timeouts.delete(id);
+      entry.fn();
+      return true;
+    },
+  };
+}
+
+function makeEnv({
+  stompConnected = true,
+  iceServers = [{ urls: ['stun:stun.example:3478'], username: null, credential: null }],
+  e2eeEnabled = false,
+  cacheConversation = true,
+  clientOverrides = {},
+  getConversation = null,
+  getPeerDisplay = () => ({ displayName: 'Quyen Ngoc', avatarUrl: null }),
+  makeAvatar = undefined,
+  timers = makeTimers(),
+} = {}) {
   const doc = parseDoc(HTML);
   const sentSignals = [];
   const endedConvs = [];
@@ -202,20 +240,24 @@ function makeEnv({ stompConnected = true, iceServers = [{ urls: ['stun:stun.exam
   const conv = {
     id: 'conv-dm-1',
     type: 'DIRECT',
-    e2eeEnabled: false,
+    e2eeEnabled,
     members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Quyen Ngoc' }],
+  };
+
+  const client = {
+    getCallIceConfig: async () => ({ iceServers, ttlSeconds: 3600 }),
+    getCallOffer: async () => null,
+    ...clientOverrides,
   };
 
   const controller = initSocialCall({
     doc,
     win: {},
-    client: {
-      getCallIceConfig: async () => ({ iceServers, ttlSeconds: 3600 }),
-      getCallOffer: async () => null,
-    },
+    client,
     getAccount: () => ({ id: 'u-me', displayName: 'Me' }),
-    getConversation: (id) => (id === 'conv-dm-1' ? conv : null),
-    getPeerDisplay: () => ({ displayName: 'Quyen Ngoc', avatarUrl: null }),
+    getConversation: getConversation || (cacheConversation ? (id) => (id === 'conv-dm-1' ? conv : null) : () => null),
+    getPeerDisplay,
+    makeAvatar,
     sendSignal: (cid, sig) => { sentSignals.push({ cid, sig }); return true; },
     isStompConnected: () => stompConnected,
     onCallEnded: (cid) => endedConvs.push(cid),
@@ -231,19 +273,24 @@ function makeEnv({ stompConnected = true, iceServers = [{ urls: ['stun:stun.exam
     },
     AudioContextImpl: null,
     randomUUID: () => `11111111-1111-4111-8111-00000000000${++uuidSeq}`,
-    setTimer: () => 1,
-    clearTimer: () => {},
-    setIntervalFn: () => 2,
-    clearIntervalFn: () => {},
+    setTimer: timers.setTimer,
+    clearTimer: timers.clearTimer,
+    setIntervalFn: timers.setIntervalFn,
+    clearIntervalFn: timers.clearIntervalFn,
   });
 
-  return { doc, controller, sentSignals, endedConvs, streams, peerConnections };
+  return { doc, controller, sentSignals, endedConvs, streams, peerConnections, timers, conv, client };
 }
 
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
 test('social-call source stays free of em-dash characters', () => {
   assert.equal(CALL_JS.includes('\u2014'), false);
+});
+
+test('social-call source has no app-name identity or public STUN fallback', () => {
+  assert.equal(CALL_JS.includes('NexaChat'), false);
+  assert.equal(CALL_JS.includes('stun.l.google.com'), false);
 });
 
 test('outgoing video call sends INVITE with mediaType=VIDEO, exchanges SDP/ICE on ACCEPT, toggles mute/camera/minimize, and tears down cleanly', async () => {
@@ -343,6 +390,10 @@ test('incoming video call answers audio-only when chosen and handles glare & ter
   await flush();
   assert.equal(env.sentSignals[1].sig.type, 'SDP');
   assert.equal(env.sentSignals[1].sig.sdp.type, 'answer');
+  assert.equal(
+    env.timers.pendingTimeouts().some((timer) => timer.delay >= 20000 && timer.delay <= 30000),
+    false,
+  );
 
   env.controller.handleCallEvent({
     eventType: 'CALL_ENDED',
@@ -361,4 +412,265 @@ test('clear() and beforeunload hangup stop active streams without leaking media 
   assert.equal(env.sentSignals.at(-1).sig.type, 'CANCEL');
   assert.equal(env.streams[0].getAudioTracks()[0].stopped, true);
   assert.equal(env.controller.hasActiveCall(), false);
+});
+
+test('E2EE CALL_INVITE is rejected without ringing even when the conversation is not cached', () => {
+  const env = makeEnv({ cacheConversation: false });
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-e2ee-1',
+    conversationId: 'conv-uncached-e2ee',
+    fromUserId: 'u-peer',
+    e2eeEnabled: true,
+    callerDisplayName: 'Quyen Ngoc',
+    payload: { type: 'INVITE', callId: 'call-e2ee-1', mediaType: 'VIDEO' },
+  });
+
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.doc.getElementById('chat-call-overlay').hidden, true);
+  assert.deepEqual(env.sentSignals, [{
+    cid: 'conv-uncached-e2ee',
+    sig: { type: 'REJECT', callId: 'call-e2ee-1', sdp: null, candidate: null },
+  }]);
+  assert.match(env.doc.getElementById('chat-call-toast').textContent, /Android/);
+});
+
+test('E2EE CALL_INVITE is rejected when only the cached conversation is marked encrypted', () => {
+  const env = makeEnv({ e2eeEnabled: true });
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-e2ee-2',
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'INVITE', callId: 'call-e2ee-2', mediaType: 'AUDIO' },
+  });
+
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.sentSignals.length, 1);
+  assert.equal(env.sentSignals[0].sig.type, 'REJECT');
+  assert.equal(env.sentSignals[0].sig.callId, 'call-e2ee-2');
+  assert.match(env.doc.getElementById('chat-call-toast').textContent, /Android/);
+});
+
+test('acceptIncoming refuses a call whose conversation became E2EE while ringing', async () => {
+  const env = makeEnv();
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-e2ee-3',
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'INVITE', callId: 'call-e2ee-3', mediaType: 'AUDIO' },
+  });
+  assert.equal(env.controller.hasActiveCall(), true);
+  env.conv.e2eeEnabled = true;
+
+  env.doc.getElementById('chat-call-accept-video').click();
+  await flush();
+
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.streams.length, 0);
+  assert.deepEqual(env.sentSignals.at(-1).sig, {
+    type: 'REJECT',
+    callId: 'call-e2ee-3',
+    sdp: null,
+    candidate: null,
+  });
+  assert.match(env.doc.getElementById('chat-call-toast').textContent, /Android/);
+});
+
+test('incoming call identity uses the server CALL_INVITE identity for uncached conversations', () => {
+  let env;
+  const renderedCallers = [];
+  env = makeEnv({
+    cacheConversation: false,
+    makeAvatar: (userLike) => {
+      renderedCallers.push(userLike);
+      return env.doc.createElement('span');
+    },
+  });
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-identity-1',
+    conversationId: 'conv-uncached-new',
+    fromUserId: 'u-peer',
+    callerDisplayName: 'Quyen Ngoc',
+    callerAvatarUrl: 'https://cdn.example/q.png',
+    payload: { type: 'INVITE', callId: 'call-identity-1', mediaType: 'VIDEO' },
+  });
+
+  assert.equal(env.doc.getElementById('chat-call-peer-name').textContent, 'Quyen Ngoc');
+  assert.ok(renderedCallers.some((caller) => (
+    caller.displayName === 'Quyen Ngoc' && caller.avatarUrl === 'https://cdn.example/q.png'
+  )));
+});
+
+test('incoming call identity falls back to unknown caller instead of the app name', () => {
+  const env = makeEnv({ cacheConversation: false });
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-identity-2',
+    conversationId: 'conv-uncached-unknown',
+    fromUserId: 'u-peer',
+    payload: { type: 'INVITE', callId: 'call-identity-2', mediaType: 'AUDIO' },
+  });
+
+  assert.equal(env.doc.getElementById('chat-call-peer-name').textContent, 'Người gọi không xác định');
+  assert.equal(env.doc.getElementById('chat-call-peer-name').textContent.includes('NexaChat'), false);
+});
+
+test('outgoing call fails closed when the authenticated ICE config cannot be fetched', async () => {
+  const env = makeEnv({
+    clientOverrides: {
+      getCallIceConfig: async () => { throw new Error('session expired'); },
+    },
+  });
+  assert.equal(await env.controller.startCall('conv-dm-1', 'AUDIO'), true);
+  const callId = env.sentSignals[0].sig.callId;
+  env.controller.handleCallEvent({
+    eventType: 'CALL_ACCEPTED',
+    callId,
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'ACCEPT', callId },
+  });
+  await flush();
+
+  assert.equal(env.peerConnections.length, 0);
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.sentSignals.at(-1).sig.type, 'END');
+  assert.equal(env.streams[0].getTracks().every((track) => track.stopped), true);
+  assert.equal(env.doc.getElementById('chat-call-toast').textContent, 'Không thể thiết lập cuộc gọi.');
+});
+
+test('outgoing call fails closed when the ICE config has no usable servers', async () => {
+  const env = makeEnv({ iceServers: [] });
+  assert.equal(await env.controller.startCall('conv-dm-1', 'AUDIO'), true);
+  const callId = env.sentSignals[0].sig.callId;
+  env.controller.handleCallEvent({
+    eventType: 'CALL_ACCEPTED',
+    callId,
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'ACCEPT', callId },
+  });
+  await flush();
+
+  assert.equal(env.peerConnections.length, 0);
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.streams[0].getTracks().every((track) => track.stopped), true);
+});
+
+test('incoming accept fails closed when the ICE config cannot be fetched', async () => {
+  const env = makeEnv({
+    clientOverrides: {
+      getCallIceConfig: async () => { throw new Error('session expired'); },
+    },
+  });
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-ice-fail-1',
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'INVITE', callId: 'call-ice-fail-1', mediaType: 'VIDEO' },
+  });
+  env.doc.getElementById('chat-call-accept-video').click();
+  await flush();
+
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.sentSignals.some((entry) => entry.sig.type === 'ACCEPT'), false);
+  assert.equal(env.streams.length, 1);
+  assert.equal(env.streams[0].getTracks().every((track) => track.stopped), true);
+  assert.equal(env.doc.getElementById('chat-call-toast').textContent, 'Không thể thiết lập cuộc gọi.');
+});
+
+test('incoming accept fetches the stored offer before sending ACCEPT', async () => {
+  let env;
+  let offerFetches = 0;
+  let fetchedBeforeAccept = false;
+  env = makeEnv({
+    clientOverrides: {
+      getCallOffer: async () => {
+        offerFetches += 1;
+        fetchedBeforeAccept = !env.sentSignals.some((entry) => entry.sig.type === 'ACCEPT');
+        return {
+          callId: 'call-offer-1',
+          sdp: { type: 'offer', description: 'v=0\r\nstored-offer\r\n' },
+        };
+      },
+    },
+  });
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-offer-1',
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'INVITE', callId: 'call-offer-1', mediaType: 'VIDEO' },
+  });
+  env.doc.getElementById('chat-call-accept-video').click();
+  await flush();
+
+  assert.equal(offerFetches, 1);
+  assert.equal(fetchedBeforeAccept, true);
+  const acceptIndex = env.sentSignals.findIndex((entry) => entry.sig.type === 'ACCEPT');
+  const answerIndex = env.sentSignals.findIndex((entry) => (
+    entry.sig.type === 'SDP' && entry.sig.sdp.type === 'answer'
+  ));
+  assert.ok(acceptIndex >= 0);
+  assert.ok(answerIndex > acceptIndex);
+  assert.equal(env.peerConnections[0].remoteDesc.type, 'offer');
+  assert.equal(env.peerConnections[0].remoteDesc.sdp, 'v=0\r\nstored-offer\r\n');
+  assert.equal(
+    env.timers.pendingTimeouts().some((timer) => timer.delay >= 20000 && timer.delay <= 30000),
+    false,
+  );
+});
+
+test('accepted incoming call ends and stops local media when no remote description arrives', async () => {
+  const env = makeEnv();
+  env.controller.handleCallEvent({
+    eventType: 'CALL_INVITE',
+    callId: 'call-setup-timeout-1',
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'INVITE', callId: 'call-setup-timeout-1', mediaType: 'VIDEO' },
+  });
+  env.doc.getElementById('chat-call-accept-video').click();
+  await flush();
+
+  assert.equal(env.controller.hasActiveCall(), true);
+  assert.equal(env.controller.getCallSnapshot().state, 'CONNECTING');
+  const setupTimer = env.timers.pendingTimeouts()
+    .find((timer) => timer.delay >= 20000 && timer.delay <= 30000);
+  assert.ok(setupTimer);
+  assert.equal(env.timers.fireTimeout(setupTimer.id), true);
+
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.sentSignals.at(-1).sig.type, 'END');
+  assert.equal(env.streams[0].getTracks().every((track) => track.stopped), true);
+  assert.equal(env.peerConnections[0].closed, true);
+});
+
+test('outgoing call ends and stops local media when the callee never returns an answer', async () => {
+  const env = makeEnv();
+  await env.controller.startCall('conv-dm-1', 'AUDIO');
+  const callId = env.sentSignals[0].sig.callId;
+  env.controller.handleCallEvent({
+    eventType: 'CALL_ACCEPTED',
+    callId,
+    conversationId: 'conv-dm-1',
+    fromUserId: 'u-peer',
+    payload: { type: 'ACCEPT', callId },
+  });
+  await flush();
+
+  assert.equal(env.controller.getCallSnapshot().state, 'CONNECTING');
+  const setupTimer = env.timers.pendingTimeouts()
+    .find((timer) => timer.delay >= 20000 && timer.delay <= 30000);
+  assert.ok(setupTimer);
+  assert.equal(env.timers.fireTimeout(setupTimer.id), true);
+
+  assert.equal(env.controller.hasActiveCall(), false);
+  assert.equal(env.sentSignals.at(-1).sig.type, 'END');
+  assert.equal(env.streams[0].getTracks().every((track) => track.stopped), true);
+  assert.equal(env.peerConnections[0].closed, true);
 });

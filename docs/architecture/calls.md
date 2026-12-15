@@ -20,6 +20,22 @@ are placed in audio calls exactly as before; any other value fails
 adds a camera video track and surfaces local preview plus remote video, while
 the signaling contract is unchanged apart from the media marker.
 
+`CALL_INVITE` also carries the caller's `callerDisplayName` and
+`callerAvatarUrl` (read through the user repository) and the conversation's
+authoritative `e2eeEnabled` flag. The server still rings E2EE conversations:
+Android may call there with unencrypted media by design, so the call gate is a
+web-client policy rather than a server refusal. The web client rejects an E2EE
+invite without ringing or accepting it and shows the existing Android-only
+notice. Older Android parsers ignore these additive fields.
+
+The web client fetches the authenticated ICE configuration for every peer
+connection and fails the call closed when the request fails or returns no
+usable server; it has no hard-coded public STUN fallback. After acceptance,
+either web endpoint ends the call and stops local tracks when no remote
+description or connected media path is established within 25 seconds. While a
+call is still ringing, the web callee fetches the stored INVITE offer before
+sending `ACCEPT`, because the server only serves that offer in `RINGING`.
+
 Each terminal call writes one `SYSTEM` conversation message through the server's
 existing system-message path. Its `content` is the stable, non-localized value
 `CALL|<END_REASON>|<durationSeconds>|<callerUserId>` (for example,
@@ -118,6 +134,9 @@ Server events are delivered to the authenticated participant's own
   "conversationId": "<uuid>",
   "fromUserId": "<uuid>",
   "serverTs": "<ISO-8601 instant>",
+  "e2eeEnabled": false,
+  "callerDisplayName": "Quyen Ngoc",
+  "callerAvatarUrl": "https://…/avatar.png",
   "payload": {
     "type": "INVITE|ACCEPT|REJECT|CANCEL|END|SDP|ICE",
     "callId": "<uuid>",
@@ -130,7 +149,9 @@ Server events are delivered to the authenticated participant's own
 ```
 
 Fields that do not apply to an event are null/omitted according to the server's
-Jackson configuration. End reasons and duration appear on terminal events.
+Jackson configuration. `e2eeEnabled`, `callerDisplayName`, and
+`callerAvatarUrl` are populated on `CALL_INVITE`; other events leave them
+null. End reasons and duration appear on terminal events.
 Malformed frames and call failures use the existing
 `/user/queue/errors` envelope, correlated to the rejected signal —
 for example
@@ -148,6 +169,8 @@ by the STOMP authorization interceptor before it reaches the controller.
   the same ICE configuration as `ice-config` for fast-path retrieval while a call
   is still in the registry (for example after an FCM `CALL_INVITE` wake). The
   caller and callee may call it; other users receive a domain failure.
+  Web callees fetch it before sending `ACCEPT`, because accepting moves the
+  registry state to `ACTIVE` and the route then returns `CALL_NOT_FOUND`.
   Success body: `{callId, sdp: {type, description}, iceConfig}` (`CallOfferResponse`).
   The offer is served only while the registry still holds it for that `callId`;
   after terminal eviction or when no offer was stored, the route fails with the
@@ -232,6 +255,12 @@ negotiated by the Android client; signaling does not carry audio bytes.
   expire as missed.
 - Presence privacy settings do not affect calling. A user who hides presence
   can still place and receive calls.
+- Web calls are not offered in E2EE conversations; the web client rejects an
+  E2EE `CALL_INVITE` and shows the Android-only notice. The server does not
+  block those calls because Android E2EE calls use unencrypted media by design.
+  If the same account has a web session and an Android session online, the web
+  session's rejection ends the ringing call; per-device call routing would be
+  required to let the Android device answer while web is present.
 - The audio path has not been verified between two real devices: the live E2E
   and on-device verification exercised signaling, SDP/ICE relay, mute/speaker
   routing and teardown, but not an audio stream between two WebRTC endpoints.

@@ -1,6 +1,6 @@
 const CALL_RING_TIMEOUT_MS = 45_000;
+const CALL_SETUP_TIMEOUT_MS = 25_000;
 const STATUS_TOAST_MS = 4_000;
-const FALLBACK_OFFER_FETCH_DELAY_MS = 1_500;
 
 const CALL_LABELS = {
   vi: {
@@ -35,6 +35,7 @@ const CALL_LABELS = {
     unsupported: 'Trình duyệt này chưa hỗ trợ gọi thoại/video.',
     notConnected: 'Đang mất kết nối thời gian thực. Vui lòng thử lại sau giây lát.',
     callFailed: 'Không thể thiết lập cuộc gọi.',
+    unknownCaller: 'Người gọi không xác định',
     e2eeUnsupported: 'Cuộc trò chuyện mã hóa đầu cuối hiện chỉ hỗ trợ gọi trên ứng dụng Android.',
     directOnly: 'Hiện chỉ hỗ trợ gọi 1-1 trong cuộc trò chuyện trực tiếp.',
     alreadyInCall: 'Bạn đang trong một cuộc gọi khác.',
@@ -73,6 +74,7 @@ const CALL_LABELS = {
     unsupported: 'Your browser does not support voice/video calling.',
     notConnected: 'Realtime connection is not ready yet. Please try again in a moment.',
     callFailed: 'Could not establish the call.',
+    unknownCaller: 'Unknown caller',
     e2eeUnsupported: 'Calling in end-to-end encrypted chats is only available on the Android app.',
     directOnly: 'Calling is supported in 1-to-1 direct conversations.',
     alreadyInCall: 'You are already in another call.',
@@ -128,10 +130,11 @@ function normalizeIceServers(rawConfig) {
     }
     normalized.push(item);
   }
-  if (!normalized.length) {
-    return [{ urls: ['stun:stun.l.google.com:19302'] }];
-  }
   return normalized;
+}
+
+function isEncryptedConversation(conv) {
+  return Boolean(conv && (conv.e2eeEnabled === true || conv.encryption));
 }
 
 export function initSocialCall({
@@ -140,7 +143,7 @@ export function initSocialCall({
   client,
   getAccount = () => null,
   getConversation = () => null,
-  getPeerDisplay = () => ({ displayName: 'NexaChat', avatarUrl: null }),
+  getPeerDisplay = () => ({ displayName: '', avatarUrl: null }),
   makeAvatar,
   sendSignal = () => false,
   isStompConnected = () => false,
@@ -193,7 +196,7 @@ export function initSocialCall({
   let call = null;
   let ringTimeoutId = null;
   let durationTimerId = null;
-  let fallbackOfferTimerId = null;
+  let setupTimeoutId = null;
   let toastTimerId = null;
   let ringToneTimerId = null;
   let audioCtx = null;
@@ -306,11 +309,31 @@ export function initSocialCall({
       clearIntervalFn(durationTimerId);
       durationTimerId = null;
     }
-    if (fallbackOfferTimerId !== null) {
-      clearTimer(fallbackOfferTimerId);
-      fallbackOfferTimerId = null;
+    if (setupTimeoutId !== null) {
+      clearTimer(setupTimeoutId);
+      setupTimeoutId = null;
     }
     stopRingAudio();
+  }
+
+  function clearSetupTimeout() {
+    if (setupTimeoutId !== null) {
+      clearTimer(setupTimeoutId);
+      setupTimeoutId = null;
+    }
+  }
+
+  function armSetupTimeout(targetCall) {
+    clearSetupTimeout();
+    setupTimeoutId = setTimer(() => {
+      setupTimeoutId = null;
+      if (call !== targetCall) return;
+      const pcState = targetCall.pc?.connectionState || targetCall.pc?.iceConnectionState;
+      if (targetCall.remoteDescriptionSet || pcState === 'connected' || pcState === 'completed') {
+        return;
+      }
+      hangup('callFailed');
+    }, CALL_SETUP_TIMEOUT_MS);
   }
 
   function stopStream(stream) {
@@ -515,6 +538,7 @@ export function initSocialCall({
     targetCall.state = 'ACTIVE';
     targetCall.connectedAtMs = Date.now();
     stopRingAudio();
+    clearSetupTimeout();
     if (ringTimeoutId !== null) {
       clearTimer(ringTimeoutId);
       ringTimeoutId = null;
@@ -590,15 +614,22 @@ export function initSocialCall({
     if (typeof PeerConnectionImpl !== 'function') {
       throw Object.assign(new Error('RTCPeerConnection unavailable'), { name: 'NotSupportedError' });
     }
-    let iceConfig = null;
+    let iceConfig;
     try {
-      iceConfig = await client?.getCallIceConfig?.();
+      if (typeof client?.getCallIceConfig !== 'function') {
+        throw new Error('Call ICE config lookup unavailable');
+      }
+      iceConfig = await client.getCallIceConfig();
     } catch {
-      // Fallback to default public STUN config if ice-config lookup hits transient error.
+      throw Object.assign(new Error('Call ICE config unavailable'), { name: 'CallIceConfigError' });
     }
     if (call !== targetCall) return null;
 
-    const pc = new PeerConnectionImpl({ iceServers: normalizeIceServers(iceConfig) });
+    const iceServers = normalizeIceServers(iceConfig);
+    if (!iceServers.length) {
+      throw Object.assign(new Error('Call ICE config has no usable servers'), { name: 'CallIceConfigError' });
+    }
+    const pc = new PeerConnectionImpl({ iceServers });
     targetCall.pc = pc;
 
     if (targetCall.localStream && typeof targetCall.localStream.getTracks === 'function') {
@@ -667,6 +698,7 @@ export function initSocialCall({
       sdp: sdp.description,
     });
     targetCall.remoteDescriptionSet = true;
+    clearSetupTimeout();
     await flushPendingIce(targetCall);
     if (targetCall.direction === 'INCOMING' && (sdp.type === 'offer' || !sdp.type)) {
       const answer = await targetCall.pc.createAnswer();
@@ -697,7 +729,7 @@ export function initSocialCall({
       showToast(tr('directOnly'));
       return false;
     }
-    if (conv.e2eeEnabled === true || conv.encryption) {
+    if (isEncryptedConversation(conv)) {
       showToast(tr('e2eeUnsupported'));
       return false;
     }
@@ -710,7 +742,7 @@ export function initSocialCall({
       return false;
     }
 
-    const peer = getPeerDisplay(conv);
+    const peer = getPeerDisplay(conv) || {};
     let stream;
     try {
       stream = await requestLocalMedia(resolvedType === 'VIDEO', 'user');
@@ -732,7 +764,7 @@ export function initSocialCall({
       state: 'OUTGOING_RINGING',
       mediaType: resolvedType,
       facingMode: 'user',
-      peerName: peer.displayName || 'NexaChat',
+      peerName: peer.displayName || tr('unknownCaller'),
       peerAvatarUrl: peer.avatarUrl || null,
       localStream: stream,
       remoteStream: null,
@@ -791,6 +823,16 @@ export function initSocialCall({
     if (!targetCall || targetCall.direction !== 'INCOMING' || targetCall.state !== 'INCOMING_RINGING') {
       return false;
     }
+    if (targetCall.e2eeEnabled === true || isEncryptedConversation(getConversation(targetCall.conversationId))) {
+      sendSignal(targetCall.conversationId, {
+        type: 'REJECT',
+        callId: targetCall.callId,
+        sdp: null,
+        candidate: null,
+      });
+      cleanupCall({ toast: tr('e2eeUnsupported'), refreshConvId: targetCall.conversationId });
+      return false;
+    }
     const wantVideo = video && targetCall.mediaType === 'VIDEO';
     let stream;
     try {
@@ -835,6 +877,21 @@ export function initSocialCall({
     }
     if (call !== targetCall) return false;
 
+    if (!targetCall.pendingOffer && typeof client?.getCallOffer === 'function') {
+      try {
+        // The server only serves the stored offer while the call is RINGING,
+        // so fetch it before ACCEPT flips the server-side state to ACTIVE.
+        const fetched = await client.getCallOffer(targetCall.callId);
+        if (call !== targetCall) return false;
+        if (fetched?.sdp?.description) {
+          targetCall.pendingOffer = fetched.sdp;
+        }
+      } catch {
+        // The caller may still relay its offer over CALL_SDP after acceptance.
+      }
+    }
+    if (call !== targetCall) return false;
+
     const sent = sendSignal(targetCall.conversationId, {
       type: 'ACCEPT',
       callId: targetCall.callId,
@@ -845,6 +902,7 @@ export function initSocialCall({
       cleanupCall({ toast: tr('notConnected') });
       return false;
     }
+    armSetupTimeout(targetCall);
 
     if (targetCall.pendingOffer) {
       const offer = targetCall.pendingOffer;
@@ -855,19 +913,6 @@ export function initSocialCall({
         await hangup('callFailed');
         return false;
       }
-    } else if (typeof client?.getCallOffer === 'function') {
-      fallbackOfferTimerId = setTimer(async () => {
-        fallbackOfferTimerId = null;
-        if (call !== targetCall || targetCall.remoteDescriptionSet) return;
-        try {
-          const fetched = await client.getCallOffer(targetCall.callId);
-          if (call === targetCall && !targetCall.remoteDescriptionSet && fetched?.sdp?.description) {
-            await applyRemoteSdp(targetCall, fetched.sdp);
-          }
-        } catch {
-          // Offer will arrive via STOMP CALL_SDP if not stored server-side.
-        }
-      }, FALLBACK_OFFER_FETCH_DELAY_MS);
     }
     return true;
   }
@@ -966,6 +1011,7 @@ export function initSocialCall({
   async function handleCallAccepted(targetCall) {
     if (call !== targetCall || targetCall.state !== 'OUTGOING_RINGING') return;
     markConnecting(targetCall);
+    armSetupTimeout(targetCall);
     try {
       const pc = await setupPeerConnection(targetCall);
       if (!pc || call !== targetCall) return;
@@ -984,6 +1030,46 @@ export function initSocialCall({
     } catch {
       await hangup('callFailed');
     }
+  }
+
+  function firstTrimmedString(...values) {
+    for (const value of values) {
+      if (typeof value === 'string' && value.trim()) {
+        return value.trim();
+      }
+    }
+    return '';
+  }
+
+  function firstString(...values) {
+    for (const value of values) {
+      if (typeof value === 'string' && value.trim()) {
+        return value;
+      }
+    }
+    return null;
+  }
+
+  function inviteE2eeFlag(event, payload) {
+    if (typeof event?.e2eeEnabled === 'boolean') return event.e2eeEnabled;
+    if (typeof payload?.e2eeEnabled === 'boolean') return payload.e2eeEnabled;
+    return null;
+  }
+
+  function invitePeerIdentity(event, payload, conv) {
+    const cached = conv ? (getPeerDisplay(conv) || {}) : {};
+    return {
+      displayName: firstTrimmedString(
+        event?.callerDisplayName,
+        payload?.callerDisplayName,
+        cached.displayName,
+      ) || tr('unknownCaller'),
+      avatarUrl: firstString(
+        event?.callerAvatarUrl,
+        payload?.callerAvatarUrl,
+        cached.avatarUrl,
+      ),
+    };
   }
 
   function handleCallEvent(event) {
@@ -1011,7 +1097,18 @@ export function initSocialCall({
         }
       }
       const conv = getConversation(event.conversationId);
-      const peer = conv ? getPeerDisplay(conv) : { displayName: 'NexaChat', avatarUrl: null };
+      const serverE2ee = inviteE2eeFlag(event, payload);
+      if (serverE2ee === true || isEncryptedConversation(conv)) {
+        sendSignal(event.conversationId, {
+          type: 'REJECT',
+          callId,
+          sdp: null,
+          candidate: null,
+        });
+        showToast(tr('e2eeUnsupported'));
+        return;
+      }
+      const peer = invitePeerIdentity(event, payload, conv);
       const mediaType = String(payload.mediaType || 'AUDIO').toUpperCase() === 'VIDEO' ? 'VIDEO' : 'AUDIO';
       const incoming = {
         callId,
@@ -1020,8 +1117,9 @@ export function initSocialCall({
         state: 'INCOMING_RINGING',
         mediaType,
         facingMode: 'user',
-        peerName: peer.displayName || 'NexaChat',
-        peerAvatarUrl: peer.avatarUrl || null,
+        peerName: peer.displayName,
+        peerAvatarUrl: peer.avatarUrl,
+        e2eeEnabled: false,
         localStream: null,
         remoteStream: null,
         pc: null,
