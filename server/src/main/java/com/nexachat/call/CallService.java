@@ -153,8 +153,9 @@ public class CallService {
     }
 
     private void invite(UUID conversationId, UUID callerId, CallSignal signal) {
+        Conversation conversation = requireDirectConversation(conversationId);
         UUID calleeId = directPeer(conversationId, callerId);
-        requireActiveParticipants(callerId, calleeId);
+        Map<UUID, User> participants = requireActiveParticipants(callerId, calleeId);
         // V38 block policy: a blocked pair cannot ring each other. The caller's
         // own block is a typed BLOCKED (they created it); the callee's block
         // refuses with the same NOT_MEMBER a non-member gets — the callee's
@@ -188,7 +189,9 @@ public class CallService {
             registry.saveOffer(signal.callId(), signal.sdp());
         }
         eventPublisher.publishEvent(new CallRingingEvent(call.callId()));
-        deliver(call.calleeId(), event("CALL_INVITE", call, call.callerId(), signal, null, null));
+        User caller = participants.get(callerId);
+        deliver(call.calleeId(), event("CALL_INVITE", call, call.callerId(), signal, null, null,
+                conversation.isE2eeEnabled(), caller.getDisplayName(), caller.getAvatarUrl()));
     }
 
     /**
@@ -411,12 +414,18 @@ public class CallService {
 
     private CallEvent event(String eventType, CallSession call, UUID fromUserId, CallSignal signal,
                             CallEndReason reason, Long durationSeconds) {
+        return event(eventType, call, fromUserId, signal, reason, durationSeconds, null, null, null);
+    }
+
+    private CallEvent event(String eventType, CallSession call, UUID fromUserId, CallSignal signal,
+                            CallEndReason reason, Long durationSeconds,
+                            Boolean e2eeEnabled, String callerDisplayName, String callerAvatarUrl) {
         CallEvent.Payload payload = new CallEvent.Payload(
                 signal == null ? null : signal.type().name(), call.callId(),
                 signal == null ? null : signal.sdp(), signal == null ? null : signal.candidate(),
                 reason == null ? null : reason.name(), durationSeconds, call.mediaType().name());
         return new CallEvent(eventType, call.callId(), call.conversationId(), fromUserId,
-                registry.now(), payload);
+                registry.now(), payload, e2eeEnabled, callerDisplayName, callerAvatarUrl);
     }
 
     private void deliver(UUID recipientId, CallEvent event) {
@@ -521,7 +530,7 @@ public class CallService {
     }
 
     /** Locks both participants in UUID order and rejects missing or tombstoned accounts. */
-    private void requireActiveParticipants(UUID callerId, UUID calleeId) {
+    private Map<UUID, User> requireActiveParticipants(UUID callerId, UUID calleeId) {
         List<UUID> orderedIds = Stream.of(callerId, calleeId).distinct().sorted().toList();
         Map<UUID, User> users = userRepository.findActiveUsersByIdsForUpdate(orderedIds).stream()
                 .collect(Collectors.toMap(User::getId, Function.identity()));
@@ -531,14 +540,19 @@ public class CallService {
                 throw CallException.notMember();
             }
         }
+        return users;
     }
 
-    private UUID directPeer(UUID conversationId, UUID callerId) {
+    private Conversation requireDirectConversation(UUID conversationId) {
         Conversation conversation = conversationRepository.findById(conversationId)
                 .orElseThrow(CallException::notMember);
         if (conversation.getType() != Conversation.Type.DIRECT) {
             throw CallException.notMember();
         }
+        return conversation;
+    }
+
+    private UUID directPeer(UUID conversationId, UUID callerId) {
         List<UUID> memberIds = memberRepository.findMemberUserIds(conversationId);
         if (memberIds.size() != 2 || !memberIds.contains(callerId)) {
             throw CallException.notMember();
