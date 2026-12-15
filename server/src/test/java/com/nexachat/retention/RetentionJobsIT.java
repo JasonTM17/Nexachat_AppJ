@@ -43,6 +43,7 @@ import java.util.concurrent.TimeUnit;
 import java.util.concurrent.atomic.AtomicBoolean;
 
 import static org.assertj.core.api.Assertions.assertThat;
+import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doAnswer;
 import static org.mockito.Mockito.reset;
@@ -558,6 +559,180 @@ class RetentionJobsIT {
     }
 
     @Test
+    void storageRetryBackoffLetsNewerPendingDeletesProceedPastPoisonedKeys() throws Exception {
+        String poisonOldest = "attachments/" + UUID.randomUUID() + ".txt";
+        String poisonSecond = "attachments/" + UUID.randomUUID() + ".txt";
+        String newer = "attachments/" + UUID.randomUUID() + ".txt";
+        for (String key : List.of(poisonOldest, poisonSecond, newer)) {
+            createStorageFile(key);
+            storageKeys.add(key);
+        }
+        jdbcTemplate.update("""
+                INSERT INTO pending_storage_deletions (storage_key, created_at)
+                VALUES (?, now() - interval '3 days'), (?, now() - interval '2 days'),
+                       (?, now() - interval '1 day')
+                """, poisonOldest, poisonSecond, newer);
+        doAnswer(invocation -> {
+            String requested = invocation.getArgument(0);
+            if (requested.equals(poisonOldest) || requested.equals(poisonSecond)) {
+                throw new IllegalStateException("injected poisoned object");
+            }
+            return invocation.callRealMethod();
+        }).when(storageService).deleteIfExists(anyString());
+        RetentionStorageDeleteQueue queue = new RetentionStorageDeleteQueue(
+                jdbcTemplate, storageService);
+
+        assertThat(queue.drain("attachments/", 1)).containsExactly(0, 1);
+        assertThat(queue.drain("attachments/", 1)).containsExactly(0, 1);
+        assertThat(queue.drain("attachments/", 1)).containsExactly(0, 1);
+        assertThat(queue.drain("attachments/", 1)).containsExactly(0, 1);
+        assertThat(queue.drain("attachments/", 1)).containsExactly(1, 0);
+
+        assertThat(pendingStorageDeletes(newer)).isZero();
+        assertThat(Files.exists(storagePath(newer))).isFalse();
+        assertThat(pendingStorageDeletes(poisonOldest)).isEqualTo(1);
+        assertThat(pendingStorageDeletes(poisonSecond)).isEqualTo(1);
+        assertThat(jdbcTemplate.queryForObject(
+                "SELECT attempts FROM pending_storage_deletions WHERE storage_key = ?",
+                Integer.class, poisonOldest)).isEqualTo(2);
+        assertThat(jdbcTemplate.queryForObject("""
+                SELECT next_attempt_at > now() FROM pending_storage_deletions WHERE storage_key = ?
+                """, Boolean.class, poisonOldest)).isTrue();
+
+        jdbcTemplate.update("UPDATE pending_storage_deletions SET next_attempt_at = now() - interval '1 second'");
+        reset(storageService);
+        assertThat(queue.drain("attachments/", 2)).containsExactly(2, 0);
+        assertThat(pendingStorageDeletes(poisonOldest)).isZero();
+        assertThat(pendingStorageDeletes(poisonSecond)).isZero();
+        assertThat(Files.exists(storagePath(poisonOldest))).isFalse();
+        assertThat(Files.exists(storagePath(poisonSecond))).isFalse();
+    }
+
+    @Test
+    void presignedUploadCleanupDeletesRowBeforeObjectAndRetriesFailedObject() throws Exception {
+        String key = "attachments/" + UUID.randomUUID() + ".txt";
+        createStorageFile(key);
+        storageKeys.add(key);
+        UUID uploadId = insertExpiredPresignedUpload(firstUserId, "ATTACHMENT", key);
+        AtomicBoolean failOnce = new AtomicBoolean(true);
+        AtomicBoolean reservationVisibleDuringObjectDelete = new AtomicBoolean(true);
+        doAnswer(invocation -> {
+            String requestedKey = invocation.getArgument(0);
+            assertThat(requestedKey).isEqualTo(key);
+            reservationVisibleDuringObjectDelete.set(presignedUploadExists(uploadId));
+            if (failOnce.getAndSet(false)) {
+                throw new IllegalStateException("injected storage outage");
+            }
+            return invocation.callRealMethod();
+        }).when(storageService).deleteIfExists(anyString());
+
+        RetentionJobRunner.JobRunResult failed = retentionJobRunner.runNow(
+                RetentionJobRunner.Job.PRESIGNED_UPLOADS, false);
+
+        assertThat(reservationVisibleDuringObjectDelete.get())
+                .as("reservation delete must commit before object deletion so a rollback cannot strand a row")
+                .isFalse();
+        assertThat(failed.rowsAffected()).isEqualTo(1);
+        assertThat(failed.filesDeleted()).isZero();
+        assertThat(failed.errors()).isEqualTo(1);
+        assertThat(presignedUploadExists(uploadId)).isFalse();
+        assertThat(Files.exists(storagePath(key))).isTrue();
+        assertThat(pendingStorageDeletes(key)).isEqualTo(1);
+
+        RetentionJobRunner.JobRunResult retried = retentionJobRunner.runNow(
+                RetentionJobRunner.Job.PRESIGNED_UPLOADS, false);
+
+        assertThat(retried.rowsAffected()).isZero();
+        assertThat(retried.filesDeleted()).isEqualTo(1);
+        assertThat(retried.errors()).isZero();
+        assertThat(presignedUploadExists(uploadId)).isFalse();
+        assertThat(Files.exists(storagePath(key))).isFalse();
+        assertThat(pendingStorageDeletes(key)).isZero();
+    }
+
+    @Test
+    void presignedUploadCleanupRollsBackQueueWhenReservationDeleteFails() throws Exception {
+        String key = "attachments/" + UUID.randomUUID() + ".txt";
+        createStorageFile(key);
+        storageKeys.add(key);
+        UUID uploadId = insertExpiredPresignedUpload(firstUserId, "ATTACHMENT", key);
+        jdbcTemplate.execute("""
+                CREATE OR REPLACE FUNCTION fail_retention_presign_delete()
+                RETURNS trigger LANGUAGE plpgsql AS $$
+                BEGIN
+                    RAISE EXCEPTION 'forced retention rollback';
+                END
+                $$
+                """);
+        jdbcTemplate.execute("""
+                CREATE TRIGGER fail_retention_presign_delete
+                BEFORE DELETE ON pending_presigned_uploads
+                FOR EACH ROW EXECUTE FUNCTION fail_retention_presign_delete()
+                """);
+
+        try {
+            assertThatThrownBy(() -> retentionJobRunner.runNow(
+                    RetentionJobRunner.Job.PRESIGNED_UPLOADS, false))
+                    .isInstanceOf(RuntimeException.class);
+
+            assertThat(presignedUploadExists(uploadId)).isTrue();
+            assertThat(Files.exists(storagePath(key))).isTrue();
+            assertThat(pendingStorageDeletes(key)).isZero();
+            verify(storageService, times(0)).deleteIfExists(key);
+        } finally {
+            jdbcTemplate.execute(
+                    "DROP TRIGGER IF EXISTS fail_retention_presign_delete ON pending_presigned_uploads");
+            jdbcTemplate.execute("DROP FUNCTION IF EXISTS fail_retention_presign_delete()");
+        }
+
+        RetentionJobRunner.JobRunResult retried = retentionJobRunner.runNow(
+                RetentionJobRunner.Job.PRESIGNED_UPLOADS, false);
+
+        assertThat(retried.rowsAffected()).isEqualTo(1);
+        assertThat(retried.filesDeleted()).isEqualTo(1);
+        assertThat(retried.errors()).isZero();
+        assertThat(presignedUploadExists(uploadId)).isFalse();
+        assertThat(Files.exists(storagePath(key))).isFalse();
+        assertThat(pendingStorageDeletes(key)).isZero();
+    }
+
+    @Test
+    void presignedUploadCleanupKeepsReferencedObjectsAndDropsReservations() throws Exception {
+        String attachmentKey = "attachments/" + UUID.randomUUID() + ".txt";
+        String feedKey = "feed/" + UUID.randomUUID() + ".png";
+        insertAttachment(attachmentKey, null, "now()");
+        createStorageFile(feedKey);
+        storageKeys.add(feedKey);
+        UUID imageId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO public_images (id, owner_id, storage_key, mime_type, size_bytes)
+                VALUES (?, ?, ?, 'image/png', 16)
+                """, imageId, firstUserId, feedKey);
+        UUID attachmentUpload = insertExpiredPresignedUpload(firstUserId, "ATTACHMENT", attachmentKey);
+        UUID feedUpload = insertExpiredPresignedUpload(firstUserId, "FEED", feedKey);
+
+        try {
+            RetentionJobRunner.JobRunResult result = retentionJobRunner.runNow(
+                    RetentionJobRunner.Job.PRESIGNED_UPLOADS, false);
+
+            assertThat(result.rowsAffected()).isEqualTo(2);
+            assertThat(result.filesDeleted()).isZero();
+            assertThat(result.errors()).isZero();
+            assertThat(presignedUploadExists(attachmentUpload)).isFalse();
+            assertThat(presignedUploadExists(feedUpload)).isFalse();
+            assertThat(attachmentExists(attachmentKey)).isTrue();
+            assertThat(Files.exists(storagePath(attachmentKey))).isTrue();
+            assertThat(Files.exists(storagePath(feedKey))).isTrue();
+            assertThat(pendingStorageDeletes(attachmentKey)).isZero();
+            assertThat(pendingStorageDeletes(feedKey)).isZero();
+            verify(storageService, times(0)).deleteIfExists(attachmentKey);
+            verify(storageService, times(0)).deleteIfExists(feedKey);
+        } finally {
+            jdbcTemplate.update("DELETE FROM public_images WHERE id = ?", imageId);
+        }
+    }
+
+    @Test
     void readerCanFinishWhileRetentionDeletionIsPausedBeforeObjectRemoval() throws Exception {
         String key = insertAttachment(null, "now() - interval '40 days'");
         CountDownLatch deletionAtStorageBoundary = new CountDownLatch(1);
@@ -1000,6 +1175,27 @@ class RetentionJobsIT {
     private String insertAttachment(UUID messageId, String createdAtSql) throws Exception {
         String key = "attachments/" + UUID.randomUUID() + ".txt";
         return insertAttachment(key, messageId, createdAtSql);
+    }
+
+    private void createStorageFile(String key) throws Exception {
+        Path file = storagePath(key);
+        Files.createDirectories(file.getParent());
+        Files.writeString(file, "synthetic pending object");
+    }
+
+    private UUID insertExpiredPresignedUpload(UUID ownerId, String scope, String storageKey) {
+        UUID uploadId = UUID.randomUUID();
+        jdbcTemplate.update("""
+                INSERT INTO pending_presigned_uploads (upload_id, owner_id, scope, storage_key, expires_at)
+                VALUES (?, ?, ?, ?, now() - interval '2 days')
+                """, uploadId, ownerId, scope, storageKey);
+        return uploadId;
+    }
+
+    private boolean presignedUploadExists(UUID uploadId) {
+        return Boolean.TRUE.equals(jdbcTemplate.queryForObject(
+                "SELECT EXISTS (SELECT 1 FROM pending_presigned_uploads WHERE upload_id = ?)",
+                Boolean.class, uploadId));
     }
 
     private String insertAttachment(String key, UUID messageId, String createdAtSql) throws Exception {

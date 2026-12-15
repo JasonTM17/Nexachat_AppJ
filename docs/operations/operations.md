@@ -1091,6 +1091,9 @@ writers together: a pre-V48 writer using `ON CONFLICT (message_id)` cannot run
 against the migrated schema. Once any message carries multiple model rows the
 change is effectively irreversible without deduplication, so rollback is a
 forward fix, not a key shrink.
+`V65__pending_storage_deletion_retry_backoff.sql` adds `attempts` and
+`next_attempt_at` (default `now()`) to `pending_storage_deletions`; existing
+queued keys remain immediately eligible.
 Before rebuilding the dev app container, verify it packages the
 [versioned migration resources](../../server/src/main/resources/db/migration/)
 from the target revision. The migration history records which version numbers
@@ -1186,11 +1189,14 @@ The scheduler reports Micrometer counters `nexachat.retention.job.runs`
 `nexachat.retention.rows.deleted`, `nexachat.retention.files.deleted`, and
 `nexachat.retention.job.errors`. Dry-run rows are reported as observed; deletion
 and file counters increase only when the corresponding removal succeeds.
-Attachment and public-feed image cleanup deletes the database row together with
-a `pending_storage_deletions` queue entry in one transaction, then removes the
-storage object only after that commit; a failed object delete stays queued and
-is retried by the next run of the same job, so a rollback can never leave a DB
-row pointing at a missing object.
+Attachment, public-feed image, and expired presigned-upload cleanup deletes
+the database row together with a `pending_storage_deletions` queue entry in one
+transaction, then removes the storage object only after that commit; a failed
+object delete stays queued and is retried by the next run of the job, so a
+rollback can never leave a DB row pointing at a missing object or delete an
+object whose reservation row survived. The first retry stays immediately
+eligible; after repeated failures a key backs off exponentially up to one day
+(V65) so a small set of failing objects cannot starve newer pending deletes.
 
 Message, conversation, and user rows are never removed by these jobs. Poll
 records stay as compact versioned tombstones so existing change-feed cursors

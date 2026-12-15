@@ -75,6 +75,7 @@ Android client can consume the API but no dedicated screen is merged into
 | Activity Center, opt-in Social pushes, multi-photo feed, Notes photo stories | V62 | Shipped — Android rich media and activity; Web supports feed text/single media and Notes text/reply only (see `docs/quality/known-limitations.md`) | `ActivityServiceTest`, `ActivityAndNotesMediaIT` |
 | Pending presigned-upload reservations | V63 | n/a (server-side) | `AttachmentPendingPresignStoreTest` |
 | Retention storage-delete cleanup queue | V64 | n/a (server-side) | `RetentionFeedCleanerTest`, `RetentionJobsIT`, `FeedRetentionIT` |
+| Retention storage-delete retry fairness | V65 | n/a (server-side) | `RetentionJobsIT`, `RetentionDryRunTest` |
 
 ## Migration history
 
@@ -144,6 +145,7 @@ Android client can consume the API but no dedicated screen is merged into
 | V62 | `V62__activity_notifications_rich_media.sql` | Adds Social Activity Center storage, opt-in Social notifications, multi-photo feed posts and Notes photo stories. |
 | V63 | `V63__pending_presigned_uploads.sql` | Persistent reservations for direct-to-S3 presigned uploads until finalize or expiry sweep. |
 | V64 | `V64__pending_storage_deletions.sql` | Durable queue of storage keys whose owning retention row was deleted; objects are removed after commit and retried on failure. |
+| V65 | `V65__pending_storage_deletion_retry_backoff.sql` | Adds `attempts` and `next_attempt_at` to `pending_storage_deletions` so repeated storage failures back off (capped at one day) instead of starving newer pending deletes; the first retry remains immediately eligible. |
 
 ## Operational notes
 

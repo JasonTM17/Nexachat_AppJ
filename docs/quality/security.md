@@ -169,6 +169,16 @@ the implementing source file.
   continues to payload conversion/validation and cannot advance a watermark.
   Conversation handlers retain their service-level membership checks, and unknown
   destinations are dropped (StompAuthChannelInterceptor.onSend); denial returns `null`.
+- Android credential origin pinning: `AuthInterceptor` adds the stored Bearer
+  `Authorization` header only when the request URL matches the compiled
+  `API_BASE_URL` scheme, host and port with no URL user-info; public auth paths
+  stay anonymous on that origin and off-origin requests proceed without app
+  credentials (`AuthInterceptor.java`). `ApkDownloader` accepts only HTTPS URLs
+  on the API origin or the official
+  `github.com/JasonTM17/Nexachat_AppJ/releases/download/...` release path, uses
+  the credential-free `UploadOkHttpClient` (GitHub asset redirects remain
+  allowed), and still verifies the expected SHA-256 before installing
+  (`ApkDownloader.java`).
 
 ## 4. Upload hardening
 
