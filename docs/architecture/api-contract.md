@@ -75,6 +75,7 @@ Android client can consume the API but no dedicated screen is merged into
 | Activity Center, opt-in Social pushes, multi-photo feed, Notes photo stories | V62 | Shipped — Android rich media and activity; Web supports feed text/single media and Notes text/reply only (see `docs/quality/known-limitations.md`) | `ActivityServiceTest`, `ActivityAndNotesMediaIT` |
 | Pending presigned-upload reservations | V63 | n/a (server-side) | `AttachmentPendingPresignStoreTest` |
 | Retention storage-delete cleanup queue | V64 | n/a (server-side) | `RetentionFeedCleanerTest`, `RetentionJobsIT`, `FeedRetentionIT` |
+| Retention storage-delete retry fairness | V65 | n/a (server-side) | `RetentionJobsIT`, `RetentionDryRunTest` |
 
 ## Migration history
 
@@ -144,6 +145,7 @@ Android client can consume the API but no dedicated screen is merged into
 | V62 | `V62__activity_notifications_rich_media.sql` | Adds Social Activity Center storage, opt-in Social notifications, multi-photo feed posts and Notes photo stories. |
 | V63 | `V63__pending_presigned_uploads.sql` | Persistent reservations for direct-to-S3 presigned uploads until finalize or expiry sweep. |
 | V64 | `V64__pending_storage_deletions.sql` | Durable queue of storage keys whose owning retention row was deleted; objects are removed after commit and retried on failure. |
+| V65 | `V65__pending_storage_deletion_retry_backoff.sql` | Adds `attempts` and `next_attempt_at` to `pending_storage_deletions` so repeated storage failures back off (capped at one day) instead of starving newer pending deletes; the first retry remains immediately eligible. |
 
 ## Operational notes
 
@@ -188,8 +190,8 @@ Android client can consume the API but no dedicated screen is merged into
 | `nexachat.rate-limit.reminders.create-per-minute` | `30` | Reminder creation budget. |
 | `nexachat.rate-limit.scheduled.create-per-minute` | `30` | Scheduled-message creation budget. |
 | `nexachat.rate-limit.messages.edit-delete-per-minute` | `30` | Shared message edit/delete budget. |
-| `nexachat.rate-limit.messages.conversation-mutation-per-minute` | `10` | Per-user budget for conversation creation/rename and disappearing-timer toggles. |
-| `nexachat.rate-limit.messages.conversation-membership-per-minute` | `30` | Per-user budget for group membership mutations (add, remove, leave, promote). |
+| `nexachat.rate-limit.messages.conversation-mutation-per-minute` | `10` | Per-user budget for conversation creation/rename, disappearing-timer toggles and the E2EE toggle. |
+| `nexachat.rate-limit.messages.conversation-membership-per-minute` | `30` | Per-user budget for group membership mutations (add, remove, leave) and join-request approve/reject. |
 | `nexachat.rate-limit.messages.streak-check-in-per-minute` | `10` | Per-user budget for `POST /streaks/check-in`. |
 | `nexachat.rate-limit.messages.search-per-minute` | `60` | Message search budget. |
 | `nexachat.rate-limit.messages.scheduled-send-per-minute` | `60` | Per-sender smoothing for scheduled-message dispatch; a denied attempt releases the claim for the bucket's retry-after. |
@@ -659,7 +661,7 @@ every `MessageResponse` surface. Ciphertext `content` is prefixed `e2ee1:`.
 | `PUT /api/v1/e2ee/devices/{deviceId}` | Bearer | `{publicKey}` — base64url no-padding, decodes to 32 bytes | `200` `{deviceId, publicKey, createdAt}`; idempotent for the same id+owner+key while active | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `E2EE_DEVICE_CONFLICT` 409 · `E2EE_DEVICE_LIMIT` 409 (10 active devices) · `RATE_LIMITED` 429 |
 | `DELETE /api/v1/e2ee/devices/{deviceId}` | Bearer (own device) | — | `204` (idempotent; sets `revoked_at`) | `UNAUTHORIZED` 401 · `E2EE_DEVICE_CONFLICT` 409 (not the owner's active device) |
 | `GET /conversations/{conversationId}/e2ee` | Bearer member, DIRECT only | — | `200` `{enabled, devices: [{userId, deviceId, publicKey}], experimentalV1ActivationAllowed}` — active devices of all current members, plus the server rollout capability (`false` while new activation is gated off) | `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_UNSUPPORTED_CONVERSATION` 409 |
-| `PUT /conversations/{conversationId}/e2ee` | Bearer member, DIRECT only | `{enabled}` boolean | `200` same shape as GET; no-op when unchanged (no SYSTEM line) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_UNSUPPORTED_CONVERSATION` 409 · `E2EE_PEER_NOT_READY` 409 · `E2EE_V1_ACTIVATION_DISABLED` 409 (only false→true while `nexachat.e2ee.v1-activation-enabled=false`) |
+| `PUT /conversations/{conversationId}/e2ee` | Bearer member, DIRECT only | `{enabled}` boolean | `200` same shape as GET; no-op when unchanged (no SYSTEM line) | `VALIDATION_FAILED` 400 · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `CONVERSATION_NOT_FOUND` 404 · `E2EE_UNSUPPORTED_CONVERSATION` 409 · `E2EE_PEER_NOT_READY` 409 · `E2EE_V1_ACTIVATION_DISABLED` 409 (only false→true while `nexachat.e2ee.v1-activation-enabled=false`) · `RATE_LIMITED` 429 (shared 10/min conversation-mutation bucket) |
 
 Toggling posts a `SYSTEM` line ("\<name\> turned on/off end-to-end encryption")
 and broadcasts the regular `CONVERSATION_UPDATED` snapshot. Logout-all and
@@ -849,9 +851,9 @@ newest-first pagination are scoped and ordered for the existing
 on large conversations; PostgreSQL's cost planner may still prefer a table
 scan on small datasets.
 
-`GET /users/me/settings` returns `{showPresence: boolean, showSeen: boolean, aiSummaryConsent: boolean, translateTargetLang: string|null, streakReminders: boolean}`;
+`GET /users/me/settings` returns `{showPresence: boolean, showSeen: boolean, aiSummaryConsent: boolean, translateTargetLang: string|null, streakReminders: boolean, socialNotifications: boolean}`.
 `showSeen` and `showPresence` default to `true`, `aiSummaryConsent` defaults to
-`false`, and `streakReminders` defaults to `false`. `PATCH /users/me/settings`
+`false`, and both `streakReminders` and `socialNotifications` default to `false`. `PATCH /users/me/settings`
 accepts any of the fields independently; an omitted field remains unchanged,
 and an empty object is rejected. `streakReminders` opts the account in or out
 of the daily `STREAK_REMINDER` push (see [Streaks](#streaks--apiv1streaks-and-apiv1conversationsidstreak)).
@@ -1075,8 +1077,8 @@ every build. The token is 43 URL-safe base64 characters (256 bits of entropy).
 | `POST /invite-links/{token}/join` | Bearer | — | `200` `{status:"JOINED"\|"ALREADY_MEMBER", conversationId}` or `201` `{status:"PENDING", conversationId, requestId}` | `VALIDATION_FAILED` 400 (e.g. member cap) · `UNAUTHORIZED` 401 · `FORBIDDEN` 403 (banned/removed user or rejected request) · `NOT_FOUND` 404 (uniform 404) · `RATE_LIMITED` 429 |
 | `GET /conversations/{conversationId}/join-requests` | Bearer ADMIN | Optional `?status=PENDING\|APPROVED\|REJECTED` · optional `?limit=` (1–100, default 100; results ordered newest first) | `200` `JoinRequestResponse[]` (at most `limit` rows) | `VALIDATION_FAILED` 400 (`limit` &lt; 1) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `CONVERSATION_NOT_FOUND` 404 |
 | `GET /conversations/{conversationId}/join-requests/me` | Bearer | — | `200` `JoinRequestResponse` (caller's own latest request) | `UNAUTHORIZED` 401 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 · `CONVERSATION_NOT_FOUND` 404 |
-| `POST /conversations/{conversationId}/join-requests/{requestId}/approve` | Bearer ADMIN | — | `200` `JoinRequestResponse` (adds member, posts SYSTEM message, updates `status="APPROVED"`; idempotent) | `VALIDATION_FAILED` 400 (e.g. member cap or already rejected) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 (inactive/expired/used-up invite link) |
-| `POST /conversations/{conversationId}/join-requests/{requestId}/reject` | Bearer ADMIN | — | `200` `JoinRequestResponse` (`status="REJECTED"`; idempotent) | `VALIDATION_FAILED` 400 (e.g. already approved) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 |
+| `POST /conversations/{conversationId}/join-requests/{requestId}/approve` | Bearer ADMIN | — | `200` `JoinRequestResponse` (adds member, posts SYSTEM message, updates `status="APPROVED"`; idempotent) | `VALIDATION_FAILED` 400 (e.g. member cap or already rejected) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 (inactive/expired/used-up invite link) · `RATE_LIMITED` 429 (shared 30/min conversation-membership bucket) |
+| `POST /conversations/{conversationId}/join-requests/{requestId}/reject` | Bearer ADMIN | — | `200` `JoinRequestResponse` (`status="REJECTED"`; idempotent) | `VALIDATION_FAILED` 400 (e.g. already approved) · `UNAUTHORIZED` 401 · `NOT_MEMBER` 403 · `NOT_ADMIN` 403 · `NOT_A_GROUP` 400 · `NOT_FOUND` 404 · `RATE_LIMITED` 429 (shared 30/min conversation-membership bucket) |
 
 `InviteLinkResponse` = `{id, conversationId, token, requiresApproval, expiresAt?, maxUses?, useCount, createdAt}`.
 `token` is the raw secret and is populated only on create/rotate; every later

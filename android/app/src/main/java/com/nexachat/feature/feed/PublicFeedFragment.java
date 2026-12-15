@@ -139,11 +139,6 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 openPost(post);
             }
 
-            @Override public void onReact(@NonNull FeedRepository.Post post) {
-                FeedReactionPicker.show(requireContext(),
-                        emoji -> viewModel.toggleReaction(post.id(), emoji));
-            }
-
             @Override public void onPostMenu(@NonNull FeedRepository.Post post, @NonNull View anchor) {
                 showPostMenu(post, anchor);
             }

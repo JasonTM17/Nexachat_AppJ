@@ -376,7 +376,7 @@ class S3ResourceBudgetIT {
                     ("{\"error\":{\"code\":\"RANGE_NOT_SATISFIABLE\"}}").getBytes());
         }
         MockHttpServletResponse servletResponse = new MockHttpServletResponse();
-        servletResponse.setStatus(response.getStatusCodeValue());
+        servletResponse.setStatus(response.getStatusCode().value());
         response.getHeaders().forEach((name, values) ->
                 values.forEach(value -> servletResponse.addHeader(name, value)));
         byte[] body = null;
@@ -387,7 +387,7 @@ class S3ResourceBudgetIT {
                     new ServletServerHttpResponse(servletResponse));
             body = servletResponse.getContentAsByteArray();
         }
-        return new Captured(response.getStatusCodeValue(), servletResponse, body);
+        return new Captured(response.getStatusCode().value(), servletResponse, body);
     }
 
     private static MockHttpServletRequest request(String key, String range) {

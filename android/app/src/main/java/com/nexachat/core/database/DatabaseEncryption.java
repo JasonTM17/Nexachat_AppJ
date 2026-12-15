@@ -12,6 +12,7 @@ import java.util.ArrayList;
 import java.util.Arrays;
 import java.util.List;
 import net.zetetic.database.sqlcipher.SQLiteDatabase;
+import net.zetetic.database.sqlcipher.SQLiteNotADatabaseException;
 import net.zetetic.database.sqlcipher.SupportOpenHelperFactory;
 
 /**
@@ -70,14 +71,46 @@ public final class DatabaseEncryption {
      */
     public static SupportSQLiteOpenHelper.Factory encryptedFactory(
             @NonNull Context context, @NonNull byte[] passphrase) {
-        SupportOpenHelperFactory delegate = new SupportOpenHelperFactory(rawKey(passphrase));
         return configuration -> {
+            byte[] key = rawKey(passphrase);
             if (DB_NAME.equals(configuration.name)) {
                 loadNativeLibs(context);
-                migratePlaintextDatabaseIfNeeded(context, passphrase);
+                File file = context.getDatabasePath(DB_NAME);
+                if (file.isFile() && file.length() > 0 && !hasPlaintextSqliteHeader(file)) {
+                    key = existingDatabaseKey(file, passphrase, key);
+                } else {
+                    migratePlaintextDatabaseIfNeeded(context, passphrase);
+                }
             }
-            return delegate.create(configuration);
+            return new SupportOpenHelperFactory(key).create(configuration);
         };
+    }
+
+    /**
+     * Early development installs used SQLCipher's passphrase derivation with the
+     * same sealed bytes. Select the encoding before Room can run migrations.
+     * Never rekey, recreate or invoke a destructive corruption handler here.
+     */
+    private static byte[] existingDatabaseKey(File file, byte[] passphrase, byte[] raw) {
+        try {
+            verifyReadable(file, raw);
+            return raw;
+        } catch (SQLiteNotADatabaseException incompatibleKey) {
+            verifyReadable(file, passphrase);
+            return passphrase.clone();
+        }
+    }
+
+    private static void verifyReadable(File file, byte[] key) {
+        SQLiteDatabase db = SQLiteDatabase.openDatabase(file.getAbsolutePath(), key.clone(),
+                null, SQLiteDatabase.OPEN_READONLY, (database, error) -> {
+                    throw error;
+                }, null);
+        try {
+            queryLong(db, "SELECT COUNT(*) FROM sqlite_master");
+        } finally {
+            db.close();
+        }
     }
 
     /**

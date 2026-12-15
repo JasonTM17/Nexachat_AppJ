@@ -20,7 +20,7 @@ import com.nexachat.translate.dto.TranslateBatchResult;
 import org.junit.jupiter.api.BeforeEach;
 import org.junit.jupiter.api.Test;
 import org.springframework.http.MediaType;
-import org.springframework.http.converter.json.MappingJackson2HttpMessageConverter;
+import org.springframework.http.converter.json.JacksonJsonHttpMessageConverter;
 import org.springframework.security.authentication.UsernamePasswordAuthenticationToken;
 import org.springframework.security.core.context.SecurityContextHolder;
 import org.springframework.security.web.method.annotation.AuthenticationPrincipalArgumentResolver;
@@ -153,7 +153,7 @@ class TranslateBatchDeadlineTest {
         MockMvc mvc = MockMvcBuilders.standaloneSetup(new TranslateController(service))
                 .setControllerAdvice(new GlobalExceptionHandler())
                 .setCustomArgumentResolvers(new AuthenticationPrincipalArgumentResolver())
-                .setMessageConverters(new MappingJackson2HttpMessageConverter())
+                .setMessageConverters(new JacksonJsonHttpMessageConverter())
                 .build();
         String body = "{\"messageIds\":[\"" + m1 + "\",\"" + m2 + "\",\"" + m3 + "\"],\"targetLang\":\"vi\"}";
         SecurityContextHolder.getContext().setAuthentication(

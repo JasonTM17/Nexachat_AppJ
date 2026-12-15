@@ -1107,4 +1107,6 @@
     <string name="notes_remove_photo">Remove photo</string>
     <string name="notes_photo_cd">Note story background photo</string>
     <string name="link_preview_cd">Open link preview</string>
+    <string name="preview_show_more">Read more</string>
+    <string name="preview_show_less">Show less</string>
 </resources>

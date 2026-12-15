@@ -114,7 +114,7 @@ flowchart LR
         ADM["admin-web/ · React 18 + Vite<br/>Kiểm duyệt · Cảnh báo · Audit"]
     end
 
-    subgraph Server["server/ — Spring Boot 3.5 modular monolith"]
+    subgraph Server["server/ — Spring Boot 4 modular monolith"]
         API["REST /api/v1<br/>JWT bearer + giới hạn tần suất"]
         WSX["STOMP /ws<br/>xác thực CONNECT · phân quyền kênh"]
         SVC["Services: auth · message · conversation · e2ee<br/>call · summary · rag · feed · notes · admin · …"]
@@ -124,7 +124,7 @@ flowchart LR
         SVC --> BRK
     end
 
-    DB[("PostgreSQL 16<br/>Flyway V1–V64 (V21/V23 dự phòng)")]
+    DB[("PostgreSQL 16<br/>Flyway V1–V65 (V21/V23 dự phòng)")]
     STORE["Lưu trữ tệp<br/>volume nội bộ hoặc tương thích S3"]
     FCM[["Firebase (tùy chọn)<br/>FCM push · cầu RTDB tạm thời"]]
     LLM[["Nhà cung cấp AI (tùy chọn)<br/>tương thích OpenAI hoặc model nội bộ"]]
@@ -159,8 +159,8 @@ Các phiên bản dưới đây được đối chiếu từ `server/pom.xml`,
 
 | Tầng | Công nghệ |
 |---|---|
-| **Server (`server/`)** | Java 21, Spring Boot 3.5.16 (Web, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.13.3 (`V1–V64`, V21/V23 dự phòng), jjwt 0.13.0, BCrypt 12, bucket4j 8.10.1, libphonenumber 9.0.45, Maven 3.9+, Testcontainers 1.21.4 |
-| **Android (`android/`)** | Java 21, Material 3 1.12.0, XML Views + ViewBinding, Hilt 2.52, Room 2.6.1 (schema v23), Retrofit 3.0.0 + OkHttp 4.12.0 + Moshi 1.15.1, RxJava 3.1.9, WorkManager 2.9.1, Tink 1.24.0, stream-webrtc 1.3.10, Glide 4.16.0, Media3 1.5.1, Gradle 8.14.3 / AGP 8.9.3 |
+| **Server (`server/`)** | Java 21, Spring Boot 4.0.10 (Spring Framework 7.0.11, Web MVC, WebSocket/STOMP, Security, Data JPA, Actuator), PostgreSQL 16, Flyway 11.14.1 (`V1–V65`, V21/V23 dự phòng), jjwt 0.13.0, BCrypt 12, bucket4j 8.10.1, libphonenumber 9.0.45, Maven 3.9+, Testcontainers 1.21.4 |
+| **Android (`android/`)** | Java 21, Material 3 1.12.0, XML Views + ViewBinding, Hilt 2.52, Room 2.6.1 (schema v24), Retrofit 3.0.0 + OkHttp 4.12.0 + Moshi 1.15.1, RxJava 3.1.9, WorkManager 2.9.1, Tink 1.24.0, stream-webrtc 1.3.10, Glide 4.16.0, Media3 1.5.1, Gradle 8.14.3 / AGP 8.10.1 |
 | **Web & Social (`site/`)** | HTML/CSS/JS tĩnh không phụ thuộc bên ngoài + SPA ES module (`site/social/`) dùng STOMP 1.2 + polling fallback, triển khai trên Vercel (`nexachat.io.vn`) |
 | **Desktop (`desktop/`)** | Electron 45.7.0, `electron-builder` 26.0.12, preload cô lập ngữ cảnh, allowlist origin/quyền nghiêm ngặt, Google OAuth loopback (`macOS` `.dmg`, `Windows` `.exe`, `Linux` `.AppImage`) |
 | **Admin Console (`admin-web/`)** | React 18.3, TypeScript 5.6, Vite 5.4, React Router 7.18, ESLint 9, Vitest 2.1, Playwright 1.66 (bundle build sẵn phục vụ tại `nexachat.io.vn/admin/`) |
@@ -268,7 +268,7 @@ server/    Spring Boot modular monolith (REST /api/v1 + STOMP /ws)
   src/main/java/com/nexachat/{auth,user,contact,conversation,message,attachment,
     retention,presence,call,summary,notification,rag,reminder,poll,label,invite,
     archive,observability,ops,recovery,google,mail,firebase,e2ee,ws,admin,common,config}/
-  src/main/resources/db/migration/   Flyway V1–V64 (V21/V23 dự phòng)
+  src/main/resources/db/migration/   Flyway V1–V65 (V21/V23 dự phòng)
 android/   ứng dụng Java 21 (XML Views, Fragments, ViewBinding, RxJava 3)
   app/src/main/java/com/nexachat/
     core/      auth · common · crypto · database (Room) · media · network · realtime · storage · ui

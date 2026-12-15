@@ -1176,4 +1176,19 @@ class GroupServiceTest {
         assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
         verify(storageService, never()).exists(storageKey);
     }
+
+    @Test
+    void updateGroup_rejectsMalformedAttachmentAvatarPath() {
+        groupExistsAndCallerIs(ConversationMember.Role.ADMIN);
+        String avatarUrl = "/api/v1/files/attachments/"
+                + "00000000-0000-0000-0000-000000000004.png/extra";
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> groupService.updateGroup(adminId, conversationId,
+                        new PatchGroupRequest(null, avatarUrl)));
+
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED);
+        verify(attachmentRepository, never()).lockStorageKeyForReference(anyString());
+        verify(storageService, never()).exists(anyString());
+    }
 }

@@ -64,7 +64,7 @@ public class RagStatsAuthorizationManager implements AuthorizationManager<Reques
     }
 
     @Override
-    public AuthorizationDecision check(Supplier<Authentication> authentication,
+    public AuthorizationDecision authorize(Supplier<? extends Authentication> authentication,
                                        RequestAuthorizationContext context) {
         Authentication auth = authentication.get();
         if (auth == null || !(auth.getPrincipal() instanceof JwtPrincipal principal)) {

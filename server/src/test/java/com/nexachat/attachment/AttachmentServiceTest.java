@@ -348,6 +348,66 @@ class AttachmentServiceTest {
     }
 
     @Test
+    void loadContent_groupAvatarReference_doesNotBypassDeletedMessage() {
+        MessageAttachment attachment = attachment(ownerId, "attachments/group-avatar-deleted.png", true);
+        attachment.getMessage().softDelete(java.time.Instant.now());
+        when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findByStorageKey("attachments/group-avatar-deleted.png"))
+                .thenReturn(Optional.of(attachment));
+        lenient().when(memberRepository.isGroupAvatarReferenceForMember(
+                "attachments/group-avatar-deleted.png", requesterId)).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.loadContent(attachment.getId(), requesterId));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        ApiException rawEx = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.assertStorageKeyReadable(
+                        "attachments/group-avatar-deleted.png", requesterId));
+        assertThat(rawEx.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        verify(storageService, never()).open(anyString());
+    }
+
+    @Test
+    void loadContent_groupAvatarReference_doesNotBypassExpiredMessage() {
+        MessageAttachment attachment = attachment(ownerId, "attachments/group-avatar-expired.png", true);
+        attachment.getMessage().setExpiresAt(java.time.Instant.now().minusSeconds(1));
+        when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findByStorageKey("attachments/group-avatar-expired.png"))
+                .thenReturn(Optional.of(attachment));
+        lenient().when(memberRepository.isGroupAvatarReferenceForMember(
+                "attachments/group-avatar-expired.png", requesterId)).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.loadContent(attachment.getId(), requesterId));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        ApiException rawEx = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.assertStorageKeyReadable(
+                        "attachments/group-avatar-expired.png", requesterId));
+        assertThat(rawEx.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        verify(storageService, never()).open(anyString());
+    }
+
+    @Test
+    void loadContent_groupAvatarReference_doesNotBypassSuppressedMessage() {
+        MessageAttachment attachment = attachment(ownerId, "attachments/group-avatar-suppressed.png", true);
+        ReflectionTestUtils.setField(attachment.getMessage(), "peerSuppressed", true);
+        when(attachmentRepository.findById(attachment.getId())).thenReturn(Optional.of(attachment));
+        when(attachmentRepository.findByStorageKey("attachments/group-avatar-suppressed.png"))
+                .thenReturn(Optional.of(attachment));
+        lenient().when(memberRepository.isGroupAvatarReferenceForMember(
+                "attachments/group-avatar-suppressed.png", requesterId)).thenReturn(true);
+
+        ApiException ex = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.loadContent(attachment.getId(), requesterId));
+        assertThat(ex.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        ApiException rawEx = catchThrowableOfType(ApiException.class,
+                () -> attachmentService.assertStorageKeyReadable(
+                        "attachments/group-avatar-suppressed.png", requesterId));
+        assertThat(rawEx.getCode()).isEqualTo(ApiErrorCode.ATTACHMENT_NOT_FOUND);
+        verify(storageService, never()).open(anyString());
+    }
+
+    @Test
     void loadContent_nonMemberOfBoundConversation_forbidden() {
         MessageAttachment attachment = attachment(ownerId, "attachments/x.png", true);
         UUID conversationId = attachment.getMessage().getConversation().getId();

@@ -80,6 +80,16 @@ public final class TonalPlumAndFeedA11yContractTest {
     }
 
     @Test
+    public void videoMuteStaysOnTheEdgeOppositeTheFloatingComposeButton() throws Exception {
+        Document feed = parse(new File(resDir, "layout/fragment_public_feed.xml"));
+        Document post = parse(new File(resDir, "layout/item_feed_post.xml"));
+        Element compose = findById(feed.getDocumentElement(), "feedCompose");
+        Element mute = findById(post.getDocumentElement(), "postVideoMute");
+        assertEquals("bottom|end", compose.getAttributeNS(NS_ANDROID, "layout_gravity"));
+        assertEquals("bottom|start", mute.getAttributeNS(NS_ANDROID, "layout_gravity"));
+    }
+
+    @Test
     public void composeMediaRemoveButtonsUseNeutralDarkMediaTokens() throws Exception {
         Document doc = parse(new File(resDir, "layout/fragment_post_compose.xml"));
         for (String id : new String[] {"composeImageRemove", "composeVideoRemove"}) {

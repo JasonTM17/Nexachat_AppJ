@@ -135,5 +135,105 @@ firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
         self.assertIn("Android Gradle dependencies", stderr.getvalue())
 
 
+class AllowlistValidationTest(unittest.TestCase):
+    def test_allowlist_entry_requires_non_empty_package_and_version(self) -> None:
+        invalid_entries = [
+            {"id": "GHSA-test"},
+            {"id": "GHSA-test", "package": "org.example:demo"},
+            {"id": "GHSA-test", "package": "org.example:demo", "version": ""},
+            {"id": "GHSA-test", "package": " ", "version": "1.0.0"},
+        ]
+        for entry in invalid_entries:
+            with self.subTest(entry=entry), tempfile.TemporaryDirectory() as tmp:
+                path = Path(tmp) / "allowlist.json"
+                path.write_text(json.dumps({"entries": [entry]}), encoding="utf-8")
+                with self.assertRaises(ValueError):
+                    cve_gate.load_allowlist(Path(tmp), path)
+
+    def test_allowlisted_advisory_matches_only_exact_package_and_version(self) -> None:
+        finding = {"id": "GHSA-test", "aliases": ["CVE-2026-0001"]}
+        entries = [{
+            "id": "GHSA-test",
+            "aliases": ["CVE-2026-0001"],
+            "package": "org.example:demo",
+            "version": "1.0.0",
+        }]
+        self.assertTrue(cve_gate.is_allowed(finding, "org.example:demo", "1.0.0", entries))
+        self.assertFalse(cve_gate.is_allowed(finding, "org.example:other", "1.0.0", entries))
+        self.assertFalse(cve_gate.is_allowed(finding, "org.example:demo", "2.0.0", entries))
+
+    def test_invalid_allowlist_fails_gate_closed(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            path = Path(tmp) / "allowlist.json"
+            path.write_text(json.dumps({"entries": [{"id": "GHSA-test"}]}), encoding="utf-8")
+            with mock.patch.object(cve_gate, "maven_dependencies", return_value=[("org.example", "demo", "1.0.0")]),                     mock.patch.object(cve_gate, "query_osv", return_value=[{}]),                     mock.patch.object(sys, "argv", [
+                        "check-dependency-cves.py", "--repo-root", tmp, "--allowlist", str(path)
+                    ]), redirect_stderr(StringIO()):
+                self.assertEqual(2, cve_gate.main())
+
+
+class GradleBomResolutionTest(unittest.TestCase):
+    CATALOG = """
+[versions]
+firebase-bom = "33.1.2"
+
+[libraries]
+firebase-bom = { group = "com.google.firebase", name = "firebase-bom", version.ref = "firebase-bom" }
+firebase-auth = { group = "com.google.firebase", name = "firebase-auth" }
+"""
+
+    POM = b"""<project xmlns="http://maven.apache.org/POM/4.0.0">
+<dependencyManagement><dependencies>
+<dependency><groupId>com.google.firebase</groupId><artifactId>firebase-auth</artifactId><version>23.0.0</version></dependency>
+<dependency><groupId>com.google.firebase</groupId><artifactId>firebase-messaging</artifactId><version>24.0.0</version></dependency>
+</dependencies></dependencyManagement></project>"""
+
+    def test_resolves_bom_managed_entries_and_fails_closed_when_unresolved(self) -> None:
+        with tempfile.TemporaryDirectory() as tmp:
+            catalog = Path(tmp) / "libs.versions.toml"
+            catalog.write_text(self.CATALOG, encoding="utf-8")
+            dependencies = cve_gate.gradle_dependencies(
+                Path(tmp), catalog, {("com.google.firebase", "firebase-auth"): "23.0.0"}
+            )
+            self.assertEqual(
+                [
+                    ("com.google.firebase", "firebase-bom", "33.1.2"),
+                    ("com.google.firebase", "firebase-auth", "23.0.0"),
+                ],
+                dependencies,
+            )
+            with self.assertRaises(ValueError):
+                cve_gate.gradle_dependencies(Path(tmp), catalog, {}, strict=True)
+
+    def test_parses_bom_pom_and_fetches_declared_bom(self) -> None:
+        self.assertEqual(
+            {
+                ("com.google.firebase", "firebase-auth"): "23.0.0",
+                ("com.google.firebase", "firebase-messaging"): "24.0.0",
+            },
+            cve_gate.parse_bom_pom(self.POM),
+        )
+        calls = []
+
+        def fake_fetch(url):
+            calls.append(url)
+            return self.POM
+
+        with tempfile.TemporaryDirectory() as tmp:
+            catalog = Path(tmp) / "libs.versions.toml"
+            catalog.write_text(self.CATALOG, encoding="utf-8")
+            versions = cve_gate.fetch_bom_versions(Path(tmp), catalog, fetch=fake_fetch)
+        self.assertEqual(
+            {
+                ("com.google.firebase", "firebase-auth"): "23.0.0",
+                ("com.google.firebase", "firebase-messaging"): "24.0.0",
+            },
+            versions,
+        )
+        self.assertEqual(1, len(calls))
+        self.assertIn("firebase-bom/33.1.2/firebase-bom-33.1.2.pom", calls[0])
+
+
+
 if __name__ == "__main__":
     unittest.main()

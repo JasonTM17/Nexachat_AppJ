@@ -17,7 +17,7 @@ from contextlib import redirect_stdout
 from http.server import BaseHTTPRequestHandler, ThreadingHTTPServer
 from pathlib import Path
 from typing import Any, Dict, List, Tuple
-from unittest.mock import patch
+from unittest.mock import Mock, patch
 
 E2E_ROOT = Path(__file__).resolve().parents[1]
 REPO_ROOT = Path(__file__).resolve().parents[3]
@@ -137,6 +137,30 @@ class TestThresholdAndRegistryAccounting(unittest.TestCase):
 
 
 class TestSafetyGuards(unittest.TestCase):
+    def test_disposable_scenarios_keep_independent_stable_clients(self) -> None:
+        from tools.e2e.release_qa.run_release_qa import _DisposableClient
+
+        with self.assertRaises(SafetyGuardError):
+            _DisposableClient("https://api.nexachat.io.vn")
+        client = _DisposableClient("http://127.0.0.1:8080")
+        ctx = ReleaseQaContext(spring=client, base_url=client.base_url)
+
+        def exercise(context: ReleaseQaContext) -> None:
+            context.spring.post("/api/v1/auth/register")
+            context.spring.post("/api/v1/auth/register")
+            context.spring.post("/api/v1/auth/login", headers={"X-Forwarded-For": "198.51.100.9"})
+
+        checks = [ReleaseCheck(f"LOCAL.{n}", "F1", 1, "local", False, "test", exercise)
+                  for n in (1, 2)]
+        with patch.object(SocialApiClient, "request") as request:
+            outcomes = _execute_checks(checks, ctx)
+        self.assertEqual([o.status for o in outcomes], ["PASS", "PASS"])
+        ips = [c.kwargs["headers"]["X-Forwarded-For"] for c in request.call_args_list]
+        self.assertEqual(ips[0], ips[1])
+        self.assertEqual(ips[3], ips[4])
+        self.assertNotEqual(ips[0], ips[3])
+        self.assertEqual(ips[2::3], ["198.51.100.9"] * 2)
+
     def test_local_mode_refuses_non_loopback_urls_with_exit_2(self) -> None:
         rc1 = cli_main(["--mode", "local", "--base-url", "https://api.nexachat.io.vn"])
         self.assertEqual(rc1, 2)
@@ -530,7 +554,7 @@ def _make_mock_handler(state: _MockBackendState):
                     self._send_json(401, {"error": {"code": "UNAUTHORIZED"}})
                     return
                 if cid.startswith("22222222"):
-                    self._send_json(400, {"error": {"code": "VALIDATION_FAILED"}})
+                    self._send_json(200, {"count": 0, "bestCount": 0})
                     return
                 if "Listener" in user["displayName"] or "Out" in user["displayName"]:
                     self._send_json(403, {"error": {"code": "NOT_MEMBER"}})
@@ -599,6 +623,60 @@ def _make_mock_handler(state: _MockBackendState):
     return Handler
 
 
+class TestLocalContractChecks(unittest.TestCase):
+    def setUp(self) -> None:
+        self.ctx = Mock(nonce="fixture")
+        self.ctx.register_ephemeral.side_effect = [
+            {"accessToken": name, "phone": name, "userId": name} for name in ("first", "second")
+        ]
+        self.ctx.open_direct.return_value = "room"
+        self.ctx.ephemeral_accounts = []
+        self.ctx.spring.patch.return_value.status = 200
+        self.checks = {c.check_id: c.fn for c in [*get_tier1_checks(), *get_tier2_checks()]}
+
+    def test_summary_validation_failure_cannot_prove_consent_behavior(self) -> None:
+        self.ctx.spring.post.return_value.status = 400
+        with self.assertRaises(E2EFailure):
+            self.checks["T2.F9.01"](self.ctx)
+        self.assertEqual(self.ctx.send_text.call_count, 5)
+        self.assertEqual(self.ctx.spring.post.call_args.kwargs["body"],
+                         {"scope": "LAST_N", "limit": 5, "language": "EN"})
+
+    def test_legacy_prior_turns_must_not_generate_an_answer(self) -> None:
+        response = self.ctx.spring.post.return_value
+        response.status = 200
+        response.json.return_value = {"mode": "LLM", "answer": "unexpected"}
+        with self.assertRaisesRegex(E2EFailure, "untrusted turns"):
+            self.checks["T2.F9.05"](self.ctx)
+
+    def test_stomp_message_uses_event_type_and_payload(self) -> None:
+        self.ctx.send_text.return_value = {"id": "wanted"}
+        conn = Mock()
+        with patch.object(tier1_2_platform_api, "_make_stomp_connection", return_value=conn):
+            self.checks["T1.F4.04"](self.ctx)
+        conn.subscribe.assert_called_with("/topic/conversations.room")
+        matches = conn.wait_for.call_args.args[0]
+        for event, identifier, ok in [("MESSAGE_CREATED", "wanted", True),
+                                      ("MESSAGE_CREATED", "other", False),
+                                      ("MESSAGE_UPDATED", "wanted", False)]:
+            body = {"eventType": event, "payload": {"id": identifier}}
+            self.assertEqual(matches(("MESSAGE", {}, json.dumps(body))), ok)
+
+    def test_reset_requires_a_distinct_mail_and_the_public_reset_paths(self) -> None:
+        self.ctx.spring.put.return_value.status = 202
+        self.ctx.mail_sink.extract_otp.side_effect = ["verify", "reset"]
+        login = Mock(status=200)
+        login.json.return_value = {"accessToken": "new"}
+        self.ctx.spring.post.side_effect = [Mock(status=200), Mock(status=202), Mock(status=204), login]
+        self.checks["T1.F3.04"](self.ctx)
+        calls = self.ctx.spring.post.call_args_list
+        self.assertEqual(calls[1].args[0], "/api/v1/auth/password-reset/request")
+        self.assertEqual(calls[2].args[0], "/api/v1/auth/password-reset/confirm")
+        self.assertEqual(calls[2].kwargs["body"]["code"], "reset")
+        self.assertEqual(self.ctx.mail_sink.wait_for_message.call_args.kwargs["subject_contains"],
+                         "password reset code")
+
+
 class TestMockHttpAndRagContracts(unittest.TestCase):
     def setUp(self) -> None:
         self.state = _MockBackendState()
@@ -624,7 +702,7 @@ class TestMockHttpAndRagContracts(unittest.TestCase):
         t1["T1.F9.04"].fn(self.ctx)  # PR #384 Ask RAG positive citations
         t2["T2.F9.04"].fn(self.ctx)  # PR #384 Ask RAG abstentions
         t1["T1.F10.03"].fn(self.ctx)  # Reciprocal direct chat streak >= 1
-        t2["T2.F10.01"].fn(self.ctx)  # Streak 401/403 NOT_MEMBER/group error
+        t2["T2.F10.01"].fn(self.ctx)  # Streak 401/403 NOT_MEMBER/group member
 
         # Clear messages before abstention vs positive sequence check
         self.assertGreaterEqual(len(self.state.deleted_phones), 6)

@@ -116,7 +116,7 @@ public final class LauncherVectorContractTest {
     @Test
     public void legacyLauncherPngsAreNotShippedAtMinSdk26() throws Exception {
         String gradle = read(new File(appDir, "build.gradle"));
-        assertTrue(gradle.contains("minSdk 26"));
+        assertTrue(gradle.contains("minSdk = 26"));
         for (String density : new String[] {"mdpi", "hdpi", "xhdpi", "xxhdpi", "xxxhdpi"}) {
             assertFalse(new File(resDir, "mipmap-" + density).exists());
         }

@@ -162,6 +162,39 @@ class MessageRateLimitInterceptorTest {
     }
 
     @Test
+    void joinRequestReviewAndE2eeToggleUseConversationBuckets() {
+        authenticate();
+        RateLimitService.Consumption allowed = new RateLimitService.Consumption(true, 0);
+        when(rateLimitService.tryConsume(
+                "conversation-membership|user:" + userId, 30, Duration.ofMinutes(1)))
+                .thenReturn(allowed, new RateLimitService.Consumption(false, 7));
+        when(rateLimitService.tryConsume(
+                "conversation-mutation|user:" + userId, 10, Duration.ofMinutes(1)))
+                .thenReturn(allowed, new RateLimitService.Consumption(false, 6));
+
+        String approvePath = "/api/v1/conversations/room/join-requests/"
+                + UUID.randomUUID() + "/approve";
+        String rejectPath = "/api/v1/conversations/room/join-requests/"
+                + UUID.randomUUID() + "/reject";
+        assertThat(preHandle("POST", approvePath)).isTrue();
+        ApiException membershipLimited = catchThrowableOfType(ApiException.class,
+                () -> preHandle("POST", rejectPath));
+        assertThat(membershipLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(membershipLimited.getDetails()).containsEntry("retryAfterSeconds", 7L);
+
+        assertThat(preHandle("PUT", "/api/v1/conversations/room/e2ee")).isTrue();
+        ApiException mutationLimited = catchThrowableOfType(ApiException.class,
+                () -> preHandle("PUT", "/api/v1/conversations/room/e2ee"));
+        assertThat(mutationLimited.getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED);
+        assertThat(mutationLimited.getDetails()).containsEntry("retryAfterSeconds", 6L);
+
+        verify(rateLimitService, org.mockito.Mockito.times(2)).tryConsume(
+                "conversation-membership|user:" + userId, 30, Duration.ofMinutes(1));
+        verify(rateLimitService, org.mockito.Mockito.times(2)).tryConsume(
+                "conversation-mutation|user:" + userId, 10, Duration.ofMinutes(1));
+    }
+
+    @Test
     void notesMutationsAndAttachmentUploadsUseDedicatedUserBuckets() {
         authenticate();
         when(rateLimitService.tryConsume("notes-write|user:" + userId, 30, Duration.ofMinutes(1)))

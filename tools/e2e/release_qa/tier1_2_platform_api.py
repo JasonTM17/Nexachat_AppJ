@@ -384,13 +384,20 @@ def _t2_f1_04_email_code_invalid_and_duplicate_anti_enum(ctx: ReleaseQaContext) 
     expect_status(ok, 201, "initial email register")
     tok = ok.json()["accessToken"]
     try:
-        # Re-requesting a verified address is a duplicate; replaying the consumed OTP stays anti-enumeration.
-        expect_error(ctx.spring.post("/api/v1/auth/register/email-code", body={"email": email}), 409, "EMAIL_ALREADY_IN_USE", "dup email-code")
+        # Even a verified address has a resend cooldown and never discloses ownership.
+        repeat = ctx.spring.post("/api/v1/auth/register/email-code", body={"email": email})
+        expect_error(repeat, 429, "RATE_LIMITED", "email-code cooldown")
+        delay = repeat.json()["error"]["details"]["retryAfterSeconds"]
+        check(isinstance(delay, int) and 1 <= delay <= 60, "invalid email-code cooldown")
         dup = ctx.spring.post(
             "/api/v1/auth/register/email",
             body={"email": email, "code": otp, "password": pw, "displayName": "Dup Email"},
         )
         expect_error(dup, 400, "INVALID_OR_EXPIRED_CODE", "duplicate email register anti-enumeration")
+        time.sleep(delay + 1)
+        again = ctx.spring.post("/api/v1/auth/register/email-code", body={"email": email})
+        expect_status(again, 202, "verified email must not disclose ownership")
+        check(again.json() == {}, "email-code response must be empty")
     finally:
         ctx.spring.request("DELETE", "/api/v1/users/me", token=tok, body={"password": pw})
 
@@ -662,19 +669,16 @@ def _t1_f3_04_password_reset_otp_via_mailsink(ctx: ReleaseQaContext) -> None:
             200,
             "POST /users/me/email/verify",
         )
-        fg = ctx.spring.post("/api/v1/auth/forgot-password", body={"email": email})
-        if fg.status == 404:
-            fg = ctx.spring.post("/api/v1/auth/password-reset/request", body={"email": email})
+        fg = ctx.spring.post("/api/v1/auth/password-reset/request", body={"email": email},
+                             headers={"Accept-Language": "en"})
         expect_status(fg, 202, "forgot-password OTP request")
-        otp2 = ms.extract_otp(ms.wait_for_message(email, timeout=30.0))
+        otp2 = ms.extract_otp(ms.wait_for_message(email, subject_contains="password reset code", timeout=30.0))
         new_pw = generate_strong_password()
-        rst = ctx.spring.post("/api/v1/auth/reset-password", body={"email": email, "code": otp2, "newPassword": new_pw})
-        if rst.status == 404:
-            rst = ctx.spring.post(
-                "/api/v1/auth/password-reset/confirm",
-                body={"email": email, "code": otp2, "newPassword": new_pw},
-            )
-        expect_status(rst, (200, 204), "reset password confirm")
+        rst = ctx.spring.post(
+            "/api/v1/auth/password-reset/confirm",
+            body={"email": email, "code": otp2, "newPassword": new_pw},
+        )
+        expect_status(rst, 204, "reset password confirm")
         a["password"] = new_pw
         login = ctx.spring.post("/api/v1/auth/login", body={"identifier": a["phone"], "password": new_pw})
         expect_status(login, 200, "login after password reset")
@@ -701,9 +705,10 @@ def _t1_f3_05_web_deletion_otp_via_mailsink(ctx: ReleaseQaContext) -> None:
             200,
             "verify recovery email",
         )
-        req_del = ctx.spring.post("/api/v1/account-deletion/request", body={"phone": a["phone"]})
+        req_del = ctx.spring.post("/api/v1/account-deletion/request", body={"phone": a["phone"]},
+                                  headers={"Accept-Language": "en"})
         expect_status(req_del, 202, "POST /account-deletion/request")
-        otp_del = ms.extract_otp(ms.wait_for_message(email, timeout=30.0))
+        otp_del = ms.extract_otp(ms.wait_for_message(email, subject_contains="Confirm deleting", timeout=30.0))
         conf = ctx.spring.post(
             "/api/v1/account-deletion/confirm",
             body={"phone": a["phone"], "code": otp_del},
@@ -724,7 +729,7 @@ def _t2_f3_01_delete_wrong_password_preserves_account(ctx: ReleaseQaContext) -> 
             token=a["accessToken"],
             body={"password": "WrongPassword!99"},
         )
-        check(bad.status in (400, 403), f"expected 400/403 on wrong password delete, got {bad}")
+        expect_error(bad, 401, "WRONG_PASSWORD", "delete with wrong password")
         expect_status(ctx.spring.get("/api/v1/users/me", token=a["accessToken"]), 200, "account preserved")
     finally:
         _cleanup_accounts(ctx, accs)
@@ -844,8 +849,8 @@ def _t1_f4_03_reactions_pin_and_search(ctx: ReleaseQaContext) -> None:
         msg = ctx.send_text(a["accessToken"], cid, f"Message about {kw}")
         mid = msg["id"]
         enc_emoji = urllib.parse.quote("\U0001F44D", safe="")
-        rx = ctx.spring.put(f"/api/v1/conversations/{cid}/messages/{mid}/reactions/{enc_emoji}", token=b["accessToken"])
-        expect_status(rx, (200, 204), "react to message")
+        rx = ctx.spring.put(f"/api/v1/messages/{mid}/reactions/{enc_emoji}", token=b["accessToken"])
+        expect_status(rx, 204, "react to message")
         pin = ctx.spring.put(f"/api/v1/conversations/{cid}/pin", token=a["accessToken"])
         expect_status(pin, (200, 204), "pin conversation")
         unpin = ctx.spring.delete(f"/api/v1/conversations/{cid}/pin", token=a["accessToken"])
@@ -866,13 +871,14 @@ def _t1_f4_04_stomp_realtime_receipt(ctx: ReleaseQaContext) -> None:
         cid = ctx.open_direct(a["accessToken"], b["phone"])
         c_a = _make_stomp_connection(ctx, a["accessToken"], "f4-a")
         c_b = _make_stomp_connection(ctx, b["accessToken"], "f4-b")
-        c_b.subscribe(f"/topic/conversations/{cid}")
+        c_b.subscribe(f"/topic/conversations.{cid}")
         time.sleep(0.2)
         msg = ctx.send_text(a["accessToken"], cid, f"ws {ctx.nonce}")
 
         def _is_msg(frame: Any) -> bool:
             env = _stomp_frame_json(frame)
-            return bool(env and (env.get("id") == msg["id"] or (env.get("message") or {}).get("id") == msg["id"]))
+            return bool(env and env.get("eventType") == "MESSAGE_CREATED"
+                        and (env.get("payload") or {}).get("id") == msg["id"])
 
         c_b.wait_for(_is_msg, 10.0, "STOMP message broadcast")
     finally:
@@ -1175,23 +1181,26 @@ def _t1_f5_04_report_submission_and_mine(ctx: ReleaseQaContext) -> None:
         ctx.spring.delete(f"/api/v1/feed/posts/{p['id']}", token=sctx.token("author"))
 
 
-def _t1_f5_05_user_settings_5_keys(ctx: ReleaseQaContext) -> None:
+def _t1_f5_05_user_settings(ctx: ReleaseQaContext) -> None:
     accs = _with_ephemeral(ctx, [("F5 Settings QA", None)])
     try:
         tok = accs[0]["accessToken"]
         r = ctx.spring.get("/api/v1/users/me/settings", token=tok)
         expect_status(r, 200, "GET /users/me/settings")
         keys = set((r.json() or {}).keys())
-        expected = {"showPresence", "showSeen", "aiSummaryConsent", "translateTargetLang", "streakReminders"}
+        expected = {"showPresence", "showSeen", "aiSummaryConsent", "translateTargetLang",
+                    "streakReminders", "socialNotifications"}
         check(keys == expected, f"settings keys mismatch: got {keys}, expected {expected}")
 
         p = ctx.spring.patch(
             "/api/v1/users/me/settings",
             token=tok,
-            body={"showPresence": False, "showSeen": False, "aiSummaryConsent": True, "translateTargetLang": "en", "streakReminders": True},
+            body={"showPresence": False, "showSeen": False, "aiSummaryConsent": True,
+                  "translateTargetLang": "en", "streakReminders": True, "socialNotifications": False},
         )
         expect_status(p, 200, "PATCH /users/me/settings")
         pj = p.json() or {}
+        check(set(pj) == expected and pj["socialNotifications"] is False, "settings response mismatch")
         check(pj["showPresence"] is False and pj["showSeen"] is False and pj["aiSummaryConsent"] is True, f"patch mismatch: {pj}")
         check(pj["translateTargetLang"] == "en" and pj["streakReminders"] is True, f"patch lang/streak mismatch: {pj}")
     finally:
@@ -1215,10 +1224,28 @@ def _t2_f5_02_blocked_user_messaging_denied(ctx: ReleaseQaContext) -> None:
         expect_status(ctx.spring.post(f"/api/v1/users/{b['userId']}/block", token=a["accessToken"]), 204, "block peer")
         denied = ctx.spring.post(
             f"/api/v1/conversations/{cid}/messages",
-            token=b["accessToken"],
+            token=a["accessToken"],
             body={"clientMessageId": str(uuid.uuid4()), "type": "TEXT", "content": "blocked", "attachmentIds": []},
         )
-        expect_status(denied, 403, "blocked peer cannot send")
+        expect_error(denied, 403, "BLOCKED", "blocker must unblock before sending")
+        # The blocked peer cannot infer a block from a send response. Its message
+        # remains sender-only, even after the block is lifted.
+        sent = ctx.spring.post(
+            f"/api/v1/conversations/{cid}/messages",
+            token=b["accessToken"],
+            body={"clientMessageId": str(uuid.uuid4()), "type": "TEXT", "content": "suppressed", "attachmentIds": []},
+        )
+        expect_status(sent, 201, "blocked sender receives normal creation response")
+        hidden = sent.json()
+        expect_status(ctx.spring.delete(f"/api/v1/users/{b['userId']}/block", token=a["accessToken"]),
+                      204, "unblock peer")
+        visible = ctx.send_text(b["accessToken"], cid, "after unblock")
+        for user, sees_hidden in ((a, False), (b, True)):
+            history = ctx.spring.get(f"/api/v1/conversations/{cid}/messages", token=user["accessToken"])
+            expect_status(history, 200, "history after unblock")
+            ids = {m["id"] for m in history.json()["items"]}
+            check(visible["id"] in ids and (hidden["id"] in ids) == sees_hidden,
+                  "unexpected delivery after unblock")
     finally:
         _cleanup_accounts(ctx, accs)
 
@@ -1869,6 +1896,8 @@ def _t2_f8_03_call_state_invalid_duplicate_invite(ctx: ReleaseQaContext) -> None
         cid = ctx.open_direct(a["accessToken"], b["phone"])
         ca = _make_stomp_connection(ctx, a["accessToken"], "dup-a")
         cb = _make_stomp_connection(ctx, b["accessToken"], "dup-b")
+        # SUBSCRIBE is asynchronous. Let both user queues bind before inviting.
+        time.sleep(0.2)
         c2 = str(uuid.uuid4())
         ca.send_call(cid, {"type": "INVITE", "callId": c2})
         cb.wait_event("CALL_INVITE", c2)
@@ -1952,19 +1981,18 @@ def _t1_f9_01_summary_with_consent(ctx: ReleaseQaContext) -> None:
         cid = ctx.open_direct(a["accessToken"], b["phone"])
         ctx.send_text(a["accessToken"], cid, "Hôm nay họp lúc 15h về bản phát hành NexaChat.")
         ctx.send_text(b["accessToken"], cid, "Đồng ý, mình sẽ chuẩn bị ghi chú kiểm thử.")
+        ctx.send_text(a["accessToken"], cid, "Cần kiểm tra đăng nhập và gửi tin nhắn.")
+        ctx.send_text(b["accessToken"], cid, "Mình sẽ thử trên Android và trình duyệt.")
+        ctx.send_text(a["accessToken"], cid, "Chốt gửi kết quả trước 17 giờ.")
         r = ctx.spring.post(
             f"/api/v1/conversations/{cid}/summary/local",
             token=a["accessToken"],
-            body={"scope": "RECENT", "language": "VI"},
+            body={"scope": "LAST_N", "limit": 5, "language": "VI"},
         )
-        if r.status == 404:
-            r = ctx.spring.post(
-                f"/api/v1/conversations/{cid}/summary",
-                token=a["accessToken"],
-                body={"scope": "RECENT", "language": "VI"},
-            )
         expect_status(r, 200, "POST summary")
-        check("overview" in (r.json() or {}), f"summary missing overview: {r.json()}")
+        summary = r.json()
+        check(summary["generatedBy"] == "LOCAL" and summary["messageCount"] == 5 and summary["overview"],
+              "expected a local overview of five messages")
     finally:
         _cleanup_accounts(ctx, accs)
 
@@ -2109,13 +2137,16 @@ def _t2_f9_01_ai_opt_out_respected(ctx: ReleaseQaContext) -> None:
         a, b = accs
         expect_status(ctx.spring.patch("/api/v1/users/me/settings", token=a["accessToken"], body={"aiSummaryConsent": False}), 200, "disable AI consent")
         cid = ctx.open_direct(a["accessToken"], b["phone"])
-        ctx.send_text(a["accessToken"], cid, "Secret project date is 12 May")
+        for n in range(5):
+            ctx.send_text(a["accessToken"], cid, f"Private project planning item {n} is due on 12 May.")
         r = ctx.spring.post(
             f"/api/v1/conversations/{cid}/summary",
             token=a["accessToken"],
-            body={"scope": "RECENT", "language": "EN"},
+            body={"scope": "LAST_N", "limit": 5, "language": "EN"},
         )
-        check(r.status in (400, 403) or (r.status == 200 and bool((r.json() or {}).get("contextOmitted"))), f"expected consent gate or omission, got {r}")
+        expect_status(r, 200, "summary without external consent")
+        check(r.json()["generatedBy"] == "LOCAL" and r.json()["messageCount"] == 5,
+              "external generation prohibited without consent")
     finally:
         _cleanup_accounts(ctx, accs)
 
@@ -2128,8 +2159,8 @@ def _t2_f9_02_non_member_ai_endpoints_denied(ctx: ReleaseQaContext) -> None:
         cid = ctx.open_direct(a["accessToken"], b["phone"])
         expect_error(
             ctx.spring.post(f"/api/v1/conversations/{cid}/ask", token=out["accessToken"], body={"question": "test", "language": "EN"}),
-            403,
-            "NOT_MEMBER",
+            404,
+            "CONVERSATION_NOT_FOUND",
             "outsider Ask denied",
         )
     finally:
@@ -2211,7 +2242,7 @@ def _t2_f9_04_pr384_vietnamese_ask_rag_abstentions(ctx: ReleaseQaContext) -> Non
         _cleanup_accounts(ctx, accs)
 
 
-def _t2_f9_05_ask_prior_turns_cap_400(ctx: ReleaseQaContext) -> None:
+def _t2_f9_05_ask_prior_turns_not_evidence(ctx: ReleaseQaContext) -> None:
     accs = _with_ephemeral(ctx, [("F9 TurnsA", None), ("F9 TurnsB", None)])
     try:
         a, b = accs
@@ -2231,7 +2262,19 @@ def _t2_f9_05_ask_prior_turns_cap_400(ctx: ReleaseQaContext) -> None:
                 ],
             },
         )
-        expect_error(r, 400, "VALIDATION_FAILED", "priorTurns > 3 rejected")
+        # AskPriorTurns.sanitize truncates legacy hints. They must not create
+        # evidence, citations or model calls in an empty conversation.
+        expect_status(r, 200, "legacy priorTurns")
+        data = r.json()
+        check(data["mode"] == "NOT_FOUND" and data["answer"] is None and data["citations"] == []
+              and data["usage"]["llmCalls"] == 0, "untrusted turns used as evidence")
+        invalid = ctx.spring.post(
+            f"/api/v1/conversations/{cid}/ask", token=a["accessToken"],
+            body={"question": "Tóm tắt?", "language": "VI", "verifiedPriorTurns": [
+                {"question": f"Q{n}", "answer": f"A{n}", "receipt": f"fixture-{n}"} for n in range(4)
+            ]},
+        )
+        expect_error(invalid, 400, "VALIDATION_FAILED", "verifiedPriorTurns > 3 rejected")
     finally:
         _cleanup_accounts(ctx, accs)
 
@@ -2247,7 +2290,7 @@ def _t1_f10_01_streaks_me_summary(ctx: ReleaseQaContext) -> None:
         r = ctx.spring.get("/api/v1/streaks/me", token=accs[0]["accessToken"])
         expect_status(r, 200, "GET /api/v1/streaks/me")
         data = r.json() or {}
-        check("checkInCount" in data or "count" in data, f"unexpected streak summary payload: {data}")
+        check(data["checkIn"]["count"] == 0, "new account must have zero check-ins")
     finally:
         _cleanup_accounts(ctx, accs)
 
@@ -2302,7 +2345,7 @@ def _t1_f10_05_social_activity_updates_checkin_streak(ctx: ReleaseQaContext) -> 
     t3_01.fn(sctx)
 
 
-def _t2_f10_01_streak_non_member_403_unauth_401_group_err(ctx: ReleaseQaContext) -> None:
+def _t2_f10_01_streak_non_member_403_unauth_401_group(ctx: ReleaseQaContext) -> None:
     accs = _with_ephemeral(ctx, [("F10 StrA", None), ("F10 StrB", None), ("F10 StrOut", None)])
     try:
         a, b, out = accs
@@ -2320,7 +2363,8 @@ def _t2_f10_01_streak_non_member_403_unauth_401_group_err(ctx: ReleaseQaContext)
             body={"title": f"StrGrp {ctx.nonce}", "memberIds": [b["userId"], out["userId"]]},
         ).json()["id"]
         grp_st = ctx.spring.get(f"/api/v1/conversations/{gid}/streak", token=a["accessToken"])
-        check(grp_st.status in (400, 404), f"group streak expected 400/404, got {grp_st}")
+        expect_status(grp_st, 200, "group member streak")
+        check(grp_st.json()["count"] == 0, "new group should have zero streak")
     finally:
         _cleanup_accounts(ctx, accs)
 
@@ -3077,7 +3121,7 @@ def get_tier1_checks() -> List[ReleaseCheck]:
         ("T1.F5.02", "F5", "Conversation labels create, assign & delete lifecycle", True, "new_features", _t1_f5_02_conversation_labels_lifecycle),
         ("T1.F5.03", "F5", "User block & unblock lifecycle", True, "groups_privacy", _t1_f5_03_user_block_unblock),
         ("T1.F5.04", "F5", "Report submission & GET /api/v1/reports/mine", False, "social_suite", _t1_f5_04_report_submission_and_mine),
-        ("T1.F5.05", "F5", "GET/PATCH /api/v1/users/me/settings exact 5 keys round-trip", True, "release_qa", _t1_f5_05_user_settings_5_keys),
+        ("T1.F5.05", "F5", "GET/PATCH /api/v1/users/me/settings exact 6 keys round-trip", True, "release_qa", _t1_f5_05_user_settings),
         # F6
         ("T1.F6.01", "F6", "Group create, add member & leave lifecycle", True, "groups_privacy", _t1_f6_01_group_crud_members_leave),
         ("T1.F6.02", "F6", "Group invite-link create, preview, join & revoke", True, "new_features", _t1_f6_02_group_invite_link_preview_join_revoke),
@@ -3176,7 +3220,7 @@ def get_tier2_checks() -> List[ReleaseCheck]:
         ("T2.F4.05", "F4", "Sync v2 reset=True on generation mismatch, cursor>upper & missing generation", True, "release_qa", _t2_f4_05_sync_v2_generation_and_cursor_resets),
         # F5
         ("T2.F5.01", "F5", "Empty PATCH /users/me/settings {} returns 400 VALIDATION_FAILED", True, "release_qa", _t2_f5_01_empty_settings_patch_rejected),
-        ("T2.F5.02", "F5", "Blocked peer cannot send direct messages (403)", True, "groups_privacy", _t2_f5_02_blocked_user_messaging_denied),
+        ("T2.F5.02", "F5", "Blocker denied (403), blocked messages remain sender-only after unblock", True, "groups_privacy", _t2_f5_02_blocked_user_messaging_denied),
         ("T2.F5.03", "F5", "Reciprocal showSeen=false hides peerLastReadSeq", True, "new_features", _t2_f5_03_reciprocal_show_seen_privacy),
         ("T2.F5.04", "F5", "translateTargetLang > 16 chars returns 400 VALIDATION_FAILED", True, "release_qa", _t2_f5_04_translate_target_lang_length_bound),
         ("T2.F5.05", "F5", "ChatColor (PLUM..SLATE) device-local SharedPreferences contract", True, "release_qa", _t2_f5_05_chat_color_device_local_contract),
@@ -3200,12 +3244,12 @@ def get_tier2_checks() -> List[ReleaseCheck]:
         ("T2.F8.05", "F8", "STOMP malformed INVITE VALIDATION_FAILED & block isolation (BLOCKED vs NOT_MEMBER)", False, "release_qa", _t2_f8_05_call_validation_and_block_isolation),
         # F9
         ("T2.F9.01", "F9", "AI opt-out (aiSummaryConsent=false) enforced on summary", True, "ai_privacy", _t2_f9_01_ai_opt_out_respected),
-        ("T2.F9.02", "F9", "Non-member Ask RAG returns 403 NOT_MEMBER", True, "summary_e2e", _t2_f9_02_non_member_ai_endpoints_denied),
+        ("T2.F9.02", "F9", "Non-member Ask RAG returns 404 CONVERSATION_NOT_FOUND", True, "summary_e2e", _t2_f9_02_non_member_ai_endpoints_denied),
         ("T2.F9.03", "F9", "Android EncryptionReleasePolicyTest contract gate present", True, "release_qa", _t2_f9_03_encryption_release_policy_gate),
         ("T2.F9.04", "F9", "PR #384 Vietnamese Ask RAG abstentions (booking date, conflict, unshared code)", True, "release_qa", _t2_f9_04_pr384_vietnamese_ask_rag_abstentions),
-        ("T2.F9.05", "F9", "Ask RAG priorTurns > 3 returns 400 VALIDATION_FAILED", True, "release_qa", _t2_f9_05_ask_prior_turns_cap_400),
+        ("T2.F9.05", "F9", "Ask RAG legacy turns cannot supply evidence, verifiedPriorTurns > 3 rejected", True, "release_qa", _t2_f9_05_ask_prior_turns_not_evidence),
         # F10
-        ("T2.F10.01", "F10", "Streak non-member 403 NOT_MEMBER, unauth 401 & group 400/404", True, "release_qa", _t2_f10_01_streak_non_member_403_unauth_401_group_err),
+        ("T2.F10.01", "F10", "Streak non-member 403 NOT_MEMBER, unauth 401 and new group 200", True, "release_qa", _t2_f10_01_streak_non_member_403_unauth_401_group),
         ("T2.F10.02", "F10", "Rolling 7-day streak freeze bridges 2-day gap (count 3->4, freezeAvailable=false)", False, "release_qa+psql", _t2_f10_02_streak_rolling_7_day_freeze),
         ("T2.F10.03", "F10", "2-day streak gap within 6-day cooldown resets count=1 & preserves bestCount=5", False, "release_qa+psql", _t2_f10_03_streak_2_day_reset_preserves_best_count),
         ("T2.F10.04", "F10", "One-sided messaging does not advance direct streak count", True, "release_qa", _t2_f10_04_one_sided_chat_does_not_advance_streak),

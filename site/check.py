@@ -145,7 +145,7 @@ def read_android_min_sdk():
         with open(gradle_path, "r", encoding="utf-8") as f:
             gradle_content = f.read()
 
-        match = re.search(r"minSdk\s+(\d+)", gradle_content)
+        match = re.search(r"(?m)^\s*minSdk\s*=\s*(\d+)\s*$", gradle_content)
         if not match:
             return None, "Could not find minSdk in android/app/build.gradle"
         return int(match.group(1)), None

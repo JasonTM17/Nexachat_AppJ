@@ -23,7 +23,13 @@ if str(E2E_ROOT) not in sys.path:
 import disposable_stack as ds  # noqa: E402
 
 from .client import SocialApiClient, expect_status  # noqa: E402
-from .fixtures import ADMIN_PHONES_CSV, SessionStore, seed_fixture_pool  # noqa: E402
+from .fixtures import (  # noqa: E402
+    ADMIN_PHONES_CSV,
+    FIXTURE_ACCOUNTS,
+    FIXTURE_PASSWORD,
+    SessionStore,
+    seed_fixture_pool,
+)
 from .proxy_server import VercelProxyServer  # noqa: E402
 
 
@@ -285,7 +291,25 @@ class StackHarness:
         isolated_port = ds.find_free_port(port_range=(18200, 18699))
         state = self._provision_backend(isolated_port)
         self.spring_base_url = state["base_url"]
+        if self.external_base_url or not is_loopback_url(self.spring_base_url) or state.get("admin_phones"):
+            raise RuntimeError("Admin fixture requires a fresh local stack without reserved phones")
 
+        # Reserved phones cannot self-register. Seed an ordinary account in the
+        # disposable DB, then let AdminRoleBootstrap promote it on the next boot.
+        self._start_jar(jar_path)
+        phone, name = FIXTURE_ACCOUNTS["admin"]
+        response = SocialApiClient(self.spring_base_url).post(
+            ds.REGISTER_PATH, body=ds.build_register_body(phone, name, FIXTURE_PASSWORD)
+        )
+        if response.status != 201:
+            raise RuntimeError(f"Admin fixture registration expected HTTP 201, got {response.status}")
+        stopped = self.stack.stop()
+        stopped["admin_phones"] = ADMIN_PHONES_CSV
+        ds.save_state(self.stack.run_dir, stopped)
+        self._start_jar(jar_path)
+
+    def _start_jar(self, jar_path: Path) -> None:
+        assert self.stack is not None
         try:
             self.stack.start(jar=str(jar_path), readiness_timeout=110.0)
         except ds.DisposableStackError as first_err:
@@ -317,7 +341,7 @@ class StackHarness:
 
     def _provision_backend(self, app_port: int) -> dict:
         assert self.stack is not None
-        return self.stack.provision(app_port=app_port, admin_phones=ADMIN_PHONES_CSV)
+        return self.stack.provision(app_port=app_port)
 
     def _start_vite_dev(self, port: int, spring_url: str) -> None:
         admin_dir = self.repo_root / "admin-web"

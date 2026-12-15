@@ -682,6 +682,23 @@ class SocialEmulatorRunner:
         clickable_match = next((n for n in matches if n.clickable), None)
         return clickable_match or matches[0]
 
+    def _reveal_top_react(self, ui: adb_ui.Device) -> adb_ui.Node:
+        """The first video and its new reaction pills can push Like below a narrow viewport."""
+        self._wait_rid(ui, "feedList", timeout=15.0)
+        for _ in range(6):
+            nodes = self._nodes(ui)
+            feed = self._by_rid(nodes, "feedList")
+            action = self._by_rid(nodes, "postReact")
+            if not feed or not feed.box:
+                break
+            left, top, right, bottom = feed.box
+            if action and action.box and action.box[3] < bottom - 4:
+                return action
+            x = left + (right - left) // 3
+            ui.swipe(x, bottom - 16, x, bottom - 16 - (bottom - top) // 5, 450)
+            self._sleep(0.5)
+        raise ProductFailure("Could not bring the first post's Like button into view")
+
     def _wait_rid(self, ui: adb_ui.Device, suffix: str, timeout: float = 25.0) -> adb_ui.Node:
         deadline = time.monotonic() + timeout
         nodes: list[adb_ui.Node] = []
@@ -1149,7 +1166,7 @@ class SocialEmulatorRunner:
 
             self._adb("shell", "cmd", "locale", "set-device-locale", "vi-VN", timeout=15.0, check=False)
             self._sleep(1.5)
-            self._wait_any_text(ui, ("Bảng tin công khai",), timeout=15.0)
+            self._wait_any_text(ui, ("Tin công khai",), timeout=15.0)
             self._adb("shell", "cmd", "locale", "set-device-locale", "en-US", timeout=15.0, check=False)
             self._sleep(1.5)
             self._wait_any_text(ui, ("Public feed",), timeout=15.0)
@@ -1198,10 +1215,11 @@ class SocialEmulatorRunner:
             check(self._by_rid(self._nodes(ui), "postVideoError") is None, "postVideoError overlay appeared")
             report["screenshots"]["video_post_playing"] = str(self.capture_screenshot(ui, "video_post_playing"))
             self._sleep(0.6)
-            mute_btn = self._by_rid(self._nodes(ui), "postVideoMute")
-            if mute_btn is not None:
-                ui.tap_node(mute_btn)
-                self._sleep(0.5)
+            mute_btn = self._wait_rid(ui, "postVideoMute", timeout=15.0)
+            ui.tap_node(mute_btn)
+            self._sleep(0.5)
+            toggled = self._wait_rid(ui, "postVideoMute", timeout=15.0)
+            check(bool(toggled.desc) and toggled.desc != mute_btn.desc, "Video mute did not toggle")
 
             exo_log = self._adb("logcat", "-d", "-v", "brief", timeout=30.0)
             exo_errors = parse_exoplayer_errors(exo_log, self.config.package)
@@ -1227,23 +1245,31 @@ class SocialEmulatorRunner:
             self._sleep(1.0)
 
             # ---- Journey 3: Multi-Emoji Reactions, Comments, Edit & State Sync ----
-            for emoji in ("\U0001F44D", "\u2764\uFE0F"):
-                react_btn = self._wait_rid(ui, "postReact", timeout=15.0)
-                ui.tap_node(react_btn)
-                self._sleep(0.5)
-                picker_nodes = self._nodes(ui)
-                emoji_tile = next((n for n in picker_nodes if emoji in (n.text or "")), None)
-                check(emoji_tile is not None, f"Reaction emoji {emoji!r} not visible in picker")
-                ui.tap_node(emoji_tile)
-                self._sleep(0.7)
+            ui.tap_node(self._reveal_top_react(ui))
+            self._wait_any_text(ui, ("\U0001F44D",), timeout=10.0)
+            react_btn = self._reveal_top_react(ui)
+            check(react_btn.attrs.get("selected") == "true", "Single tap did not select Like")
+            ui.long_press(react_btn)
+            heart_tile = self._wait_any_text(ui, ("\u2764",), timeout=10.0, clickable_only=True)
+            report["screenshots"]["feed_reaction_picker"] = str(self.capture_screenshot(ui, "feed_reaction_picker"))
+            ui.tap_node(heart_tile)
+            self._wait_rid(ui, "postReact", timeout=10.0)
 
             # Pill tap to toggle off second emoji -> leaves 1 reaction
-            heart_pill = next((n for n in self._nodes(ui) if "\u2764" in (n.text or "")), None)
-            if heart_pill is not None:
-                ui.tap_node(heart_pill)
-                self._sleep(0.7)
+            heart_pill = self._wait_any_text(ui, ("\u2764",), timeout=10.0, clickable_only=True)
+            ui.tap_node(heart_pill)
+            self._sleep(0.7)
+            self._wait_any_text(ui, ("\U0001F44D",), timeout=10.0)
+            check(self._by_text(self._nodes(ui), ("\u2764",)) is None, "Heart remained after removal")
 
             # Open PostDetailFragment on the top post (video_body)
+            if not self._by_text(self._nodes(ui), (video_body,)):
+                feed = self._wait_rid(ui, "feedList", timeout=10.0)
+                if feed.box:
+                    left, top, right, bottom = feed.box
+                    x = (left + right) // 2
+                    ui.swipe(x, top + 16, x, bottom - 16, 450)
+                    self._sleep(0.5)
             post_node = self._wait_any_text(ui, (video_body,), timeout=15.0)
             ui.tap_node(post_node)
             self._wait_rid(ui, "detailComposer", timeout=15.0)

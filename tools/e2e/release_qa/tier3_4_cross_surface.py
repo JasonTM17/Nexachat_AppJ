@@ -254,7 +254,10 @@ def _admin_ui_login(page: Any, rec: Any, admin_base_url: str, identifier: str, p
     page.fill("#identifier", identifier)
     page.fill("#password", password)
     page.click('button[type="submit"]')
-    page.wait_for_url("**/overview", timeout=15000)
+    page.wait_for_url("**/overview", wait_until="networkidle", timeout=15000)
+    # SPA history changes before the overview fetch starts. Wait for the
+    # server-backed tiles before navigating away so the browser does not abort it.
+    page.wait_for_selector(".kpi-grid .kpi", timeout=15000)
     rec.assert_clean("admin UI login")
 
 
@@ -336,14 +339,17 @@ def _t3_03_block_suppresses_chat_and_unblock_restores(ctx: ReleaseQaContext) -> 
         cid = ctx.open_direct(a["accessToken"], b["phone"])
         expect_status(ctx.spring.post(f"/api/v1/users/{b['userId']}/block", token=a["accessToken"]), 204, "block")
         denied = ctx.spring.post(
-            f"/api/v1/conversations/{cid}/messages",
-            token=b["accessToken"],
+            f"/api/v1/conversations/{cid}/messages", token=a["accessToken"],
             body={"clientMessageId": str(uuid.uuid4()), "type": "TEXT", "content": "blocked", "attachmentIds": []},
         )
-        expect_status(denied, 403, "blocked peer denied messaging")
+        expect_error(denied, 403, "BLOCKED", "blocker cannot send until unblock")
+        hidden = ctx.send_text(b["accessToken"], cid, f"suppressed {ctx.nonce}")
         expect_status(ctx.spring.delete(f"/api/v1/users/{b['userId']}/block", token=a["accessToken"]), 204, "unblock")
         restored = ctx.send_text(b["accessToken"], cid, f"restored {ctx.nonce}")
-        check(bool(restored.get("id")), "message after unblock failed")
+        history = ctx.spring.get(f"/api/v1/conversations/{cid}/messages", token=a["accessToken"])
+        expect_status(history, 200, "read after unblock")
+        ids = {item["id"] for item in history.json()["items"]}
+        check(restored["id"] in ids and hidden["id"] not in ids, "unblock must deliver only subsequent messages")
     finally:
         _cleanup_accounts(ctx, [a, b])
 
@@ -361,11 +367,15 @@ def _t3_04_show_seen_privacy_with_sync_v2_delivery(ctx: ReleaseQaContext) -> Non
             body={"syncVersion": 2, "limitPerConv": 20, "watermarks": [{"conversationId": cid, "lastSeq": 0, "changeCursor": 0, "generation": 1}]},
         )
         expect_status(sync_r, 200, "sync v2 delivery")
-        ctx.spring.post(f"/api/v1/conversations/{cid}/read", token=b["accessToken"], body={"seq": m["seq"]})
+        delta = sync_r.json()["deltas"][0]
+        check(any(change["id"] == m["id"] for change in delta["changes"]), "missing v2 delivery")
+        expect_status(ctx.spring.post(f"/api/v1/conversations/{cid}/read", token=b["accessToken"],
+                                     body={"upToSeq": m["seq"]}), 204, "mark read with receipts disabled")
         conv = ctx.spring.get("/api/v1/conversations", token=a["accessToken"]).json()
         rows = conv if isinstance(conv, list) else (conv or {}).get("items", [])
         match = next((x for x in rows if x.get("id") == cid), None)
-        if match and "peerLastReadSeq" in match:
+        check(match is not None, "conversation missing from sender inbox")
+        if "peerLastReadSeq" in match:
             check((match.get("peerLastReadSeq") or 0) == 0, f"showSeen=false leaked peerLastReadSeq: {match}")
     finally:
         _cleanup_accounts(ctx, [a, b])
@@ -446,10 +456,11 @@ def _t3_07_stomp_call_writes_history_to_conversation(ctx: ReleaseQaContext) -> N
         ca.wait_event("CALL_ACCEPTED", call_id)
         ca.send_call(cid, {"type": "END", "callId": call_id})
         ca.wait_event("CALL_ENDED", call_id)
-        hist = ctx.spring.get(f"/api/v1/conversations/{cid}/messages", token=a["accessToken"])
-        expect_status(hist, 200, "conversation messages after call")
-        items = hist.json().get("items", [])
-        check(any(it.get("type") == "CALL" or "call" in (it.get("type") or "").lower() for it in items), "call system record missing from chat history")
+        for participant in (a, b):
+            hist = ctx.spring.get(f"/api/v1/conversations/{cid}/calls", token=participant["accessToken"])
+            expect_status(hist, 200, "direct call history after hangup")
+            check(any(item["callId"] == call_id for item in hist.json()["items"]),
+                  "completed call missing from participant history")
     finally:
         for conn in (ca, cb):
             if conn is not None:
@@ -640,7 +651,7 @@ def _t4_s3_web_delete_account_browser_otp_flow(ctx: ReleaseQaContext) -> None:
                             )
                             return
                         body = json.loads(req.post_data or "{}")
-                        resp = ctx.spring.post(rel, body=body)
+                        resp = ctx.spring.post(rel, body=body, headers={"Accept-Language": "en"})
                         route.fulfill(
                             status=resp.status,
                             headers={
@@ -676,7 +687,9 @@ def _t4_s3_web_delete_account_browser_otp_flow(ctx: ReleaseQaContext) -> None:
                     page.wait_for_selector("#deletion-code-error:not([hidden])", timeout=10000)
 
                 # Real Mailpit OTP -> 204 success
-                otp_del = ctx.mail_sink.extract_otp(ctx.mail_sink.wait_for_message(email, timeout=30.0))
+                otp_del = ctx.mail_sink.extract_otp(ctx.mail_sink.wait_for_message(
+                    email, subject_contains="Confirm deleting your NexaChat account", timeout=30.0
+                ))
                 page.fill("#deletion-code", otp_del)
                 page.click("#btn-delete-account")
                 page.wait_for_selector("#web-deletion-success:not([hidden])", timeout=15000)
@@ -711,7 +724,7 @@ def _t4_s4_sync_v2_and_stomp_reconnect(ctx: ReleaseQaContext) -> None:
         cid = ctx.open_direct(a["accessToken"], b["phone"])
         m1 = ctx.send_text(a["accessToken"], cid, f"offline-1 {ctx.nonce}")
         conn = _make_stomp_connection(ctx, b["accessToken"], "s4-b")
-        conn.subscribe(f"/topic/conversations/{cid}")
+        conn.subscribe(f"/topic/conversations.{cid}")
         conn.close()
         conn = None
         m2 = ctx.send_text(a["accessToken"], cid, f"while-disconnected {ctx.nonce}")
@@ -723,7 +736,7 @@ def _t4_s4_sync_v2_and_stomp_reconnect(ctx: ReleaseQaContext) -> None:
         )
         expect_status(sync_r, 200, "sync v2 catchup")
         d0 = sync_r.json()["deltas"][0]
-        check(any(m.get("id") == m2["id"] for m in d0.get("messages", [])), "missed message during STOMP disconnect")
+        check(any(m.get("id") == m2["id"] for m in d0["changes"]), "missed message during STOMP disconnect")
     finally:
         if conn is not None:
             conn.close()
@@ -866,38 +879,45 @@ def _t4_s13_admin_console_full_8_routes_real_backend(ctx: ReleaseQaContext) -> N
                     reveal_btn = page.locator(".drawer .action-row button", has_text=re.compile(r"Reveal", re.I))
                     if reveal_btn.count() > 0:
                         reveal_btn.first.click()
-                        page.fill("#confirm-reason", f"S13 reveal audit {ctx.nonce}")
+                        page.fill('[role="alertdialog"] textarea.textarea', f"S13 reveal audit {ctx.nonce}")
                         page.locator('[role="alertdialog"] button.btn.primary').click()
                         page.wait_for_selector(".drawer .snippet", timeout=10000)
                     note_area = page.locator(".drawer textarea.textarea")
                     if note_area.count() > 0:
-                        note_area.fill(f"S13 note {ctx.nonce}")
-                        page.locator(".drawer button", has_text=re.compile(r"Add note", re.I)).click()
+                        note = f"S13 note {ctx.nonce}"
+                        note_area.fill(note)
+                        page.locator(".drawer").get_by_role("button", name="Add", exact=True).click()
+                        page.locator(".drawer .note", has_text=note).wait_for(timeout=10000)
                         page.wait_for_selector('.toast[role="status"]', timeout=10000)
                     page.locator(".drawer button.drawer-close").click()
 
                 # /admin/users
                 page.goto(f"{admin_url}/users", wait_until="networkidle")
-                page.fill(".filters input.input", reader_phone)
-                page.wait_for_timeout(500)
-                page.wait_for_selector("tbody tr", timeout=10000)
-                page.locator("tbody tr").first.click()
+                # Wait for the debounced filter and select only our disposable reader.
+                with page.expect_response(lambda r: "/api/v1/admin/users?" in r.url and "search=" in r.url) as results:
+                    page.fill(".filters input.input", reader_phone)
+                check(results.value.ok, "Reader search failed")
+                page.locator("tbody tr", has_text=reader_phone).click()
                 page.wait_for_selector(".drawer[role='dialog']", timeout=10000)
                 page.locator(".drawer .action-row button", has_text=re.compile(r"Suspend", re.I)).first.click()
-                page.fill("#confirm-reason", f"S13 suspend {ctx.nonce}")
+                page.fill('[role="alertdialog"] textarea.textarea', f"S13 suspend {ctx.nonce}")
                 page.locator('[role="alertdialog"] button.btn').last.click()
                 page.wait_for_selector('.toast[role="status"]', timeout=10000)
                 expect_error(ctx.spring.get("/api/v1/feed/posts", token=sctx.token("reader")), 403, "ACCOUNT_SUSPENDED", "suspended reader rejected")
                 # Unsuspend
                 page.locator(".drawer .action-row button", has_text=re.compile(r"Unsuspend", re.I)).first.click()
-                page.fill("#confirm-reason", f"S13 unsuspend {ctx.nonce}")
-                page.locator('[role="alertdialog"] button.btn').last.click()
-                page.wait_for_selector('.toast[role="status"]', timeout=10000)
+                # Reinstatement does not require a reason. Wait for server confirmation
+                # instead of reusing the success toast from the earlier suspension.
+                with page.expect_response(lambda r: r.url.endswith(f"/users/{reader_uid}/unsuspend")
+                                          and r.request.method == "POST") as reinstated:
+                    page.locator('[role="alertdialog"] button.btn.primary').click()
+                check(reinstated.value.ok, "Reader was not reinstated")
+                page.locator(".drawer .action-row").get_by_role("button", name="Suspend", exact=True).wait_for()
                 page.locator(".drawer button.drawer-close").click()
                 # Deleted users toggle
                 page.locator('.filters button.btn.ghost').click()
-                page.wait_for_timeout(300)
-                page.locator('.filters button.btn.ghost').click()
+                page.locator('.filters button.btn.ghost[aria-pressed="true"]').click()
+                page.wait_for_load_state("networkidle")
 
                 # /admin/rules
                 page.goto(f"{admin_url}/rules", wait_until="networkidle")
@@ -905,34 +925,38 @@ def _t4_s13_admin_console_full_8_routes_real_backend(ctx: ReleaseQaContext) -> N
                 page.fill("#rule-name", created_rule_name)
                 page.fill("#rule-pattern", rule_pattern)
                 page.locator("button.btn.primary", has_text=re.compile(r"Save", re.I)).click()
-                if page.locator("#confirm-reason").count() > 0:
-                    page.fill("#confirm-reason", f"S13 add rule {ctx.nonce}")
+                page.fill('[role="alertdialog"] textarea.textarea', f"S13 add rule {ctx.nonce}")
                 page.locator('[role="alertdialog"] button.btn.primary').click()
                 page.wait_for_selector('.toast[role="status"]', timeout=10000)
                 # Rule Tester card
-                tester_pat = page.locator('input[placeholder="Pattern"]')
-                if tester_pat.count() > 0:
-                    tester_pat.fill(rule_pattern)
-                    page.locator("textarea.textarea").last.fill(f"hello {rule_pattern} world")
-                    page.locator("button.btn", has_text=re.compile(r"Run test", re.I)).click()
-                    page.wait_for_timeout(300)
+                tester = page.locator('section[aria-labelledby="rules-test-title"]')
+                tester.locator('input[placeholder="Pattern"]').fill(rule_pattern)
+                tester.locator("textarea.textarea").fill(f"hello {rule_pattern} world")
+                tester.get_by_role("button", name="Run", exact=True).click()
+                tester.get_by_text("Matched", exact=True).wait_for(timeout=10000)
                 # Delete created rule
                 row = page.locator("tbody tr", has_text=created_rule_name)
                 check(row.count() >= 1, "created rule missing from /rules table")
                 row.locator("button.btn.danger.sm").click()
-                if page.locator("#confirm-reason").count() > 0:
-                    page.fill("#confirm-reason", f"S13 delete rule {ctx.nonce}")
+                page.fill('[role="alertdialog"] textarea.textarea', f"S13 delete rule {ctx.nonce}")
                 page.locator('[role="alertdialog"] button.btn.danger').click()
                 page.wait_for_selector('.toast[role="status"]', timeout=10000)
+                row.wait_for(state="detached", timeout=10000)
 
                 # /admin/audit (non-UUID guard + valid UUID filter)
                 page.goto(f"{admin_url}/audit", wait_until="networkidle")
                 actor_in = page.locator(".filters input.input").nth(0)
                 actor_in.fill("not-a-uuid")
-                page.wait_for_timeout(400)
+                page.wait_for_selector("#audit-actor-invalid")
+                page.wait_for_load_state("networkidle")
                 rec.assert_clean("T4.S13 /audit non-UUID guard")
-                actor_in.fill(sctx.uid("admin"))
-                page.wait_for_timeout(400)
+                with page.expect_response(lambda r: "/api/v1/admin/audit?" in r.url
+                                          and f"actorId={sctx.uid('admin')}" in r.url) as filtered:
+                    actor_in.fill(sctx.uid("admin"))
+                check(filtered.value.ok, "Audit lookup failed")
+                entries = filtered.value.json()["items"]
+                check(entries and all(row["actorId"] == sctx.uid("admin") for row in entries),
+                      "Audit actor filter did not return only this administrator's actions")
 
                 # /admin/system
                 page.goto(f"{admin_url}/system", wait_until="networkidle")
@@ -1056,9 +1080,12 @@ def _t4_s15_cross_surface_tonal_plum_wcag_zoom_overflow(ctx: ReleaseQaContext) -
                           const b = getComputedStyle(document.body);
                           const c = getComputedStyle(document.querySelector('#signed-out-panel'));
                           const btn = getComputedStyle(document.querySelector('#login-button'));
-                          return { text: b.color, fontFamily: b.fontFamily, cardRadius: c.borderRadius, controlRadius: btn.borderRadius };
+                          return { text: b.color, fontFamily: b.getPropertyValue('--nexa-font-text'),
+                            welcomeFont: b.fontFamily.split(',')[0].trim(),
+                            cardRadius: c.borderRadius, controlRadius: btn.borderRadius };
                         }"""
                     )
+                    check(body_st["welcomeFont"] == "system-ui", "Signed-out social welcome font changed")
                     failures = audit_tonal_plum_tokens(
                         {
                             "canvas": res["tokens"].get("--canvas", ""),
@@ -1151,7 +1178,23 @@ def _t4_s15_cross_surface_tonal_plum_wcag_zoom_overflow(ctx: ReleaseQaContext) -
             for width, height in ((1440, 900), (390, 844)):
                 for scheme in ("light", "dark"):
                     with drv.new_page(width=width, height=height, color_scheme=scheme) as (page, rec):
-                        page.goto(url, wait_until="networkidle")
+                        if url.endswith("/download.html"):
+                            # The download page may fall back to the release page if
+                            # its optional GitHub metadata request times out.
+                            with rec.allow(url_substrings=(DOWNLOAD_RELEASE_FEED_URL,)):
+                                page.goto(url, wait_until="networkidle")
+                            links = page.locator('[data-release-link="apk"]')
+                            check(links.count() == 2, "Missing bilingual APK links")
+                            for href in links.evaluate_all("(links) => links.map(a => a.href)"):
+                                root = "https://github.com/JasonTM17/Nexachat_AppJ/releases/"
+                                if href == root + "latest":
+                                    check(page.locator("[data-download-status]:not([hidden])").count() > 0,
+                                          "Release fallback is missing its status")
+                                else:
+                                    check(bool(re.fullmatch(re.escape(root) + r"download/(v\d+\.\d+\.\d+)/nexachat-(?:latest|\1)\.apk", href)),
+                                          "Unexpected Android release destination")
+                        else:
+                            page.goto(url, wait_until="networkidle")
                         audit_page_design(
                             page,
                             color_scheme=scheme,
@@ -1201,7 +1244,7 @@ def get_tier3_checks() -> List[ReleaseCheck]:
         ("T3.04", "F4", "showSeen=false privacy preserves sync v2 delivery while hiding read seq", True, "release_qa", _t3_04_show_seen_privacy_with_sync_v2_delivery),
         ("T3.05", "F6", "Approval-gated group invite -> approve -> new member sends message", True, "release_qa", _t3_05_group_approval_invite_then_member_chat),
         ("T3.06", "F7", "Chat attachment Range 206 read & message recall revokes media (404)", True, "release_qa", _t3_06_attachment_range_206_and_recall_404),
-        ("T3.07", "F8", "WebRTC STOMP call lifecycle writes call record to direct chat history", False, "call_e2e", _t3_07_stomp_call_writes_history_to_conversation),
+        ("T3.07", "F8", "WebRTC STOMP call lifecycle writes direct call history for both participants", False, "call_e2e", _t3_07_stomp_call_writes_history_to_conversation),
         ("T3.08", "F9", "AI opt-out gates summary while opt-in unlocks PR #384 Vietnamese Ask RAG", True, "release_qa", _t3_08_ai_consent_gate_and_vietnamese_ask_rag),
         ("T3.09", "F10", "Social post & comment activity advances check-in streak", False, "social_suite", _t3_09_social_post_comment_streak),
         ("T3.10", "F11", "Account suspend immediately revokes social & feed; unsuspend restores", False, "social_suite", _t3_10_suspend_revokes_social_unsuspend_restores),

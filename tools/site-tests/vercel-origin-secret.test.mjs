@@ -7,8 +7,16 @@ const SITE = fileURLToPath(new URL('../../site/', import.meta.url));
 
 test('Vercel API rewrites strip and set the origin-secret header for client-IP recovery', () => {
   const config = JSON.parse(readFileSync(`${SITE}vercel.json`, 'utf8'));
-  const route = (config.routes || []).find((entry) => entry.src === '^/api/(.*)$');
-  assert.ok(route, 'routes must include the /api transform route');
+  const route = (config.routes || []).find((entry) =>
+    entry.transforms?.some((t) => t.target?.key === 'x-nexachat-origin-secret'));
+  assert.ok(route, 'routes must include a case-insensitive /api transform route');
+  const pattern = new RegExp(route.src);
+  for (const path of ['/api/v1', '/API/v1', '/ApI/social/v1/config']) {
+    assert.match(path, pattern);
+  }
+  for (const path of ['/apix/v1', '/other/api/v1', '/admin/']) {
+    assert.doesNotMatch(path, pattern);
+  }
   assert.equal(route.continue, true);
   const transforms = route.transforms || [];
   const deleted = transforms.find((t) => t.type === 'request.headers'

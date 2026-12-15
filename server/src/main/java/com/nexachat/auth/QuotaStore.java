@@ -87,7 +87,7 @@ public class QuotaStore {
             RateLimitService.Consumption shadow = consumeDurable(bucketKey, capacity, period);
             if (primary.allowed() != shadow.allowed()) {
                 log.info("QuotaStore dry-run mismatch for bucket {}: in-memory={}, durable={}",
-                        bucketKey, primary.allowed(), shadow.allowed());
+                        maskBucketKey(bucketKey), primary.allowed(), shadow.allowed());
             }
             return primary;
         }
@@ -194,7 +194,8 @@ public class QuotaStore {
                 pruneExpiredInMemory(now);
             }
             if (entries.size() >= maxEntries) {
-                log.warn("QuotaStore active entry limit ({}) reached; failing closed for {}", maxEntries, key.bucketKey());
+                log.warn("QuotaStore active entry limit ({}) reached; failing closed for {}",
+                        maxEntries, maskBucketKey(key.bucketKey()));
                 return null;
             }
             long persistedUsed = loadPersistedCount(key.bucketKey(), key.windowStart());
@@ -238,7 +239,8 @@ public class QuotaStore {
                     });
                     counter.acknowledgeFlushed(delta);
                 } catch (RuntimeException ex) {
-                    log.warn("Failed to flush quota counter for {} ({})", key.bucketKey(), ex.getClass().getSimpleName());
+                    log.warn("Failed to flush quota counter for {} ({})",
+                            maskBucketKey(key.bucketKey()), ex.getClass().getSimpleName());
                 }
             }
         }
@@ -274,6 +276,18 @@ public class QuotaStore {
 
     int entryCount() {
         return entries.size();
+    }
+
+    static String maskBucketKey(String bucketKey) {
+        if (bucketKey == null) {
+            return "null";
+        }
+        int colon = bucketKey.lastIndexOf(':');
+        String family = colon > 0 ? bucketKey.substring(0, colon + 1) : "";
+        if (family.length() > 48) {
+            family = family.substring(0, 48);
+        }
+        return family + "#" + Integer.toHexString(bucketKey.hashCode());
     }
 
     private void pruneExpiredInMemory(Instant now) {

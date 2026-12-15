@@ -97,10 +97,6 @@ public final class PostDetailFragment extends Fragment implements ReportSheetFra
         postAdapter = new PostAdapter(new PostAdapter.Listener() {
             @Override public void onOpenPost(@NonNull FeedRepository.Post post) { }
 
-            @Override public void onReact(@NonNull FeedRepository.Post post) {
-                FeedReactionPicker.show(requireContext(), viewModel::toggleReaction);
-            }
-
             @Override public void onPostMenu(@NonNull FeedRepository.Post post, @NonNull View anchor) {
                 showPostMenu(post, anchor);
             }

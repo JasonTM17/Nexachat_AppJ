@@ -4011,7 +4011,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                     com.nexachat.feature.chat.map.LocationViewerDialog.TAG) != null) {
                 return;
             }
-            com.nexachat.feature.chat.map.LocationViewerDialog.newLiveInstance(conversationId)
+            com.nexachat.feature.chat.map.LocationViewerDialog.newLiveInstance(
+                            conversationId, state != null && state.isE2eeEnabled())
                     .show(getChildFragmentManager(),
                             com.nexachat.feature.chat.map.LocationViewerDialog.TAG);
         });

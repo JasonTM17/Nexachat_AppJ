@@ -11,7 +11,7 @@ comparison has been run, and no number below is a projection.
 
 | Fact | Value | Source |
 |---|---|---|
-| Stack | Spring Boot 3.5.16 on Java 21 — virtual threads are available, unused | `server/pom.xml:7-12,20-21` |
+| Stack | Spring Boot 4 on Java 21 — virtual threads are available, unused | `server/pom.xml:7-12,20-21` |
 | Flag set anywhere | no — `spring.threads.virtual.enabled` appears in no `application*.yml`, no `render.yaml`, and no `Dockerfile` | `grep` over `server/src`, `render.yaml`, `.github` |
 | HTTP request threads | Tomcat, max 20, min-spare 2, `accept-count: 50`, `max-connections: 200` | `application-render.yml:10-18` |
 | STOMP inbound threads | explicit core 4 / max 8 / queue 500 | `WebSocketConfig.java:88-94` |

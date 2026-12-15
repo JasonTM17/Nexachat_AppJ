@@ -26,7 +26,7 @@ import org.springframework.http.HttpHeaders;
 import org.springframework.http.HttpMethod;
 import org.springframework.http.MediaType;
 import org.springframework.mock.web.MockMultipartFile;
-import org.springframework.test.web.servlet.request.MockHttpServletRequestBuilder;
+import org.springframework.test.web.servlet.request.AbstractMockHttpServletRequestBuilder;
 import org.springframework.test.web.servlet.request.MockMvcRequestBuilders;
 import org.springframework.aop.support.AopUtils;
 import org.springframework.context.annotation.Bean;
@@ -382,7 +382,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                 }
             }
 
-            MockHttpServletRequestBuilder request = requestForProbe(route, directConversationId, callId);
+            AbstractMockHttpServletRequestBuilder<?> request = requestForProbe(route, directConversationId, callId);
             if (bearer != null) {
                 request.header(HttpHeaders.AUTHORIZATION, "Bearer " + bearer);
             }
@@ -928,16 +928,16 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         return 200;
     }
 
-    private MockHttpServletRequestBuilder roleRequest(Route route, RoleFixtures fixtures, Registered actor)
+    private AbstractMockHttpServletRequestBuilder<?> roleRequest(Route route, RoleFixtures fixtures, Registered actor)
             throws Exception {
         return roleRequest(route, fixtures, actor, rolePath(route, fixtures, actor));
     }
 
-    private MockHttpServletRequestBuilder roleRequest(Route route, RoleFixtures fixtures,
+    private AbstractMockHttpServletRequestBuilder<?> roleRequest(Route route, RoleFixtures fixtures,
                                                       Registered actor, String path)
             throws Exception {
         HttpMethod method = HttpMethod.valueOf(route.method());
-        MockHttpServletRequestBuilder request = MockMvcRequestBuilders.request(method, path)
+        AbstractMockHttpServletRequestBuilder<?> request = MockMvcRequestBuilders.request(method, path)
                 .header(HttpHeaders.AUTHORIZATION, "Bearer " + actor.accessToken());
         if (path.equals("/api/v1/users/search")) request.param("q", "probe");
         if (route.path().endsWith("/messages/search")) request.param("q", "role");
@@ -1253,7 +1253,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                 body.get("refreshToken").asText());
     }
 
-    private MockHttpServletRequestBuilder withBearer(Route route, String token) {
+    private AbstractMockHttpServletRequestBuilder<?> withBearer(Route route, String token) {
         return requestFor(route).header(HttpHeaders.AUTHORIZATION, "Bearer " + token);
     }
 
@@ -1273,12 +1273,12 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
                 .isEqualTo(expectedCode);
     }
 
-    private MockHttpServletRequestBuilder requestFor(Route route) {
+    private AbstractMockHttpServletRequestBuilder<?> requestFor(Route route) {
         String path = route.path()
                 .replace("/**", "/matrix-no-file")
                 .replaceAll("\\{[^}]+}", PATH_ID.toString());
         HttpMethod method = route.method().equals("ANY") ? HttpMethod.GET : HttpMethod.valueOf(route.method());
-        MockHttpServletRequestBuilder request = MockMvcRequestBuilders.request(method, path);
+        AbstractMockHttpServletRequestBuilder<?> request = MockMvcRequestBuilders.request(method, path);
         // The Firebase token probe must reach the bridge handler: a "{}" body
         // cannot bind to the controller's optional Void body and would stop at
         // a 400 before exercising issue().
@@ -1289,7 +1289,7 @@ class AuthorizationRouteMatrixIT extends SecurityITBase {
         return request;
     }
 
-    private MockHttpServletRequestBuilder requestForProbe(Route route,
+    private AbstractMockHttpServletRequestBuilder<?> requestForProbe(Route route,
                                                            UUID directConversationId,
                                                            UUID callId) {
         String path = route.path();

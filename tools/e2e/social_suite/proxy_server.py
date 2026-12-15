@@ -18,6 +18,10 @@ CSP_GLOBAL = (
     "base-uri 'none'; form-action 'none'; frame-ancestors 'none'"
 )
 
+CSP_DOWNLOAD = CSP_GLOBAL.replace(
+    "https://api.nexachat.io.vn", "https://api.github.com/repos/JasonTM17/Nexachat_AppJ/releases/latest"
+)
+
 CSP_SOCIAL = (
     "default-src 'none'; style-src 'self'; script-src 'self'; "
     "connect-src 'self' wss://api.nexachat.io.vn; img-src 'self' blob:; font-src 'self'; media-src blob:; manifest-src 'self'; "
@@ -55,6 +59,8 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
     query = f"?{parsed.query}" if parsed.query else ""
 
     exact_map = {
+        "/api/social/v1/activity": "/api/social/v1/activity",
+        "/api/social/v1/presence/active-conversation": "/api/v1/presence/active-conversation",
         "/api/social/v1/session/login": "/api/social/v1/session/login",
         "/api/social/v1/session/refresh": "/api/social/v1/session/refresh",
         "/api/social/v1/session/restore": "/api/social/v1/session/restore",
@@ -95,6 +101,7 @@ def rewrite_api_path(path_with_query: str) -> Optional[str]:
             return "/api/v1/" + rest + query
 
     social_subtrees = (
+        "/api/social/v1/activity/",
         "/api/social/v1/posts/",
         "/api/social/v1/comments/",
         "/api/social/v1/images/",
@@ -135,6 +142,8 @@ def headers_for_path(path: str) -> List[Tuple[str, str]]:
     elif path == "/admin" or path.startswith("/admin/"):
         headers.append(("Permissions-Policy", "camera=(), microphone=(), geolocation=()"))
         headers.append(("Content-Security-Policy", CSP_ADMIN))
+    elif path == "/download.html":
+        headers.append(("Content-Security-Policy", CSP_DOWNLOAD))
     elif not path.startswith("/api/"):
         headers.append(("Content-Security-Policy", CSP_GLOBAL))
 
@@ -322,15 +331,19 @@ class _ProxyHandler(BaseHTTPRequestHandler):
             resp_body = resp.read()
             self.send_response(resp.status, resp.reason)
 
+            # API routes on the site set explicit no-store policies. Do not
+            # forward the direct media endpoint's private cache lifetime too.
+            route_headers = headers_for_path(original_path)
+            cache_overrides = {k.lower() for k, _ in route_headers if k.lower().endswith("cache-control")}
             seen_lower = set()
             for key, value in resp.getheaders():
                 low = key.lower()
-                if low in HOP_BY_HOP_HEADERS or low == "content-length":
+                if low in HOP_BY_HOP_HEADERS or low == "content-length" or low in cache_overrides:
                     continue
                 self.send_header(key, value)
                 seen_lower.add(low)
 
-            for key, value in headers_for_path(original_path):
+            for key, value in route_headers:
                 low = key.lower()
                 if low in seen_lower:
                     continue

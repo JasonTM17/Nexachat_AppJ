@@ -1,10 +1,14 @@
 #!/usr/bin/env python3
-"""Fail the build when a Maven runtime dependency has an un-reviewed OSV advisory.
+"""Fail the build when a Maven runtime or Android catalog dependency has an un-reviewed OSV advisory.
 
 The allow-list records advisories that were reviewed and found unreachable in
 this application (for example HTML-view/SSE APIs that a JSON-only REST service
 does not use). Every entry includes the exact package/version it was reviewed
 against; a new advisory or a dependency bump fails the gate until re-reviewed.
+
+Android catalog entries without a literal version are resolved from the BOM POM
+declared in the catalog; the gate fails closed when such an entry cannot be
+resolved. Gradle transitive dependencies are outside this catalog-level scan.
 """
 
 from __future__ import annotations
@@ -21,9 +25,12 @@ import time
 import tomllib
 import urllib.error
 import urllib.request
+import xml.etree.ElementTree as ElementTree
 from pathlib import Path
 
 OSV_BATCH_URL = "https://api.osv.dev/v1/querybatch"
+GOOGLE_MAVEN_BASE = "https://dl.google.com/dl/android/maven2"
+MAVEN_CENTRAL_BASE = "https://repo1.maven.org/maven2"
 # group:artifact:type[:classifier]:version:scope — the classifier is optional.
 DEPENDENCY_PATTERN = re.compile(
     r"^\s+([^:\s]+):([^:\s]+):[^:\s]+(?::[^:\s]+)?:([^:\s]+):[^:\s]+"
@@ -75,44 +82,132 @@ def maven_dependencies(root: Path, dependency_file: Path | None) -> list[tuple[s
     return dependencies
 
 
-def gradle_dependencies(root: Path, catalog_file: Path | None = None) -> list[tuple[str, str, str]]:
-    """Read Maven coordinates from the Android Gradle version catalog.
-
-    Versionless entries are BOM-managed and cannot be resolved to one version
-    from the catalog alone, so they are skipped; the BOM itself is scanned.
-    """
-    path = catalog_file if catalog_file is not None else root / "android" / "gradle" / "libs.versions.toml"
-    if not path.is_file():
-        return []
-    data = tomllib.loads(path.read_text(encoding="utf-8"))
+def _catalog_data(catalog_file: Path) -> dict:
+    data = tomllib.loads(catalog_file.read_text(encoding="utf-8"))
     versions = data.get("versions", {})
     libraries = data.get("libraries", {})
     if not isinstance(versions, dict) or not isinstance(libraries, dict):
         raise ValueError("Gradle version catalog is missing [versions] or [libraries]")
+    return {"versions": versions, "libraries": libraries}
+
+
+def _catalog_entry(entry: object, versions: dict) -> tuple[str | None, str | None, str | None]:
+    group = artifact = version = None
+    if isinstance(entry, str):
+        parts = entry.split(":")
+        if len(parts) >= 3:
+            group, artifact, version = parts[0], parts[1], parts[2]
+    elif isinstance(entry, dict):
+        group = entry.get("group")
+        artifact = entry.get("name")
+        raw_version = entry.get("version")
+        if isinstance(raw_version, dict):
+            ref = raw_version.get("ref")
+            version = versions.get(ref) if isinstance(ref, str) else None
+        elif isinstance(raw_version, str):
+            version = raw_version
+    return tuple(
+        value.strip() if isinstance(value, str) and value.strip() else None
+        for value in (group, artifact, version)
+    )
+
+
+def gradle_dependencies(root: Path,
+                        catalog_file: Path | None = None,
+                        bom_versions: dict[tuple[str, str], str] | None = None,
+                        strict: bool = False) -> list[tuple[str, str, str]]:
+    """Read Maven coordinates from the Android Gradle version catalog.
+
+    Versionless entries are resolved through the declared BOM POM when
+    ``bom_versions`` is supplied. Without it (for offline unit tests) they are
+    skipped. ``strict`` fails closed when a versionless entry remains
+    unresolved, so the security gate cannot silently omit such a dependency.
+    """
+    path = catalog_file if catalog_file is not None else root / "android" / "gradle" / "libs.versions.toml"
+    if not path.is_file():
+        return []
+    data = _catalog_data(path)
+    versions = data["versions"]
+    libraries = data["libraries"]
     dependencies: list[tuple[str, str, str]] = []
     seen: set[tuple[str, str, str]] = set()
-    for entry in libraries.values():
-        group = artifact = version = None
-        if isinstance(entry, str):
-            parts = entry.split(":")
-            if len(parts) >= 3:
-                group, artifact, version = parts[0], parts[1], parts[2]
-        elif isinstance(entry, dict):
-            group = entry.get("group")
-            artifact = entry.get("name")
-            raw_version = entry.get("version")
-            if isinstance(raw_version, dict):
-                ref = raw_version.get("ref")
-                version = versions.get(ref) if isinstance(ref, str) else None
-            elif isinstance(raw_version, str):
-                version = raw_version
-        if not all(isinstance(value, str) and value.strip() for value in (group, artifact, version)):
+    unresolved: list[str] = []
+    for alias, entry in libraries.items():
+        group, artifact, version = _catalog_entry(entry, versions)
+        if group and artifact and version is None and bom_versions is not None:
+            version = bom_versions.get((group, artifact))
+        if not (group and artifact and version):
+            if bom_versions is not None and group and artifact:
+                unresolved.append(f"{alias} ({group}:{artifact})")
             continue
-        key = (group.strip(), artifact.strip(), version.strip())
+        key = (group, artifact, version)
         if key not in seen:
             seen.add(key)
             dependencies.append(key)
+    if strict and unresolved:
+        raise ValueError("unresolved BOM-managed Gradle entries: " + ", ".join(unresolved))
     return dependencies
+
+
+def parse_bom_pom(pom_bytes: bytes) -> dict[tuple[str, str], str]:
+    """Extracts dependencyManagement versions from a Maven BOM POM."""
+    try:
+        root = ElementTree.fromstring(pom_bytes)
+    except ElementTree.ParseError as error:
+        raise ValueError(f"BOM POM is not valid XML: {error}") from error
+    managed: dict[tuple[str, str], str] = {}
+    for dependency in root.findall(".//{*}dependencyManagement/{*}dependencies/{*}dependency"):
+        group = dependency.findtext("{*}groupId")
+        artifact = dependency.findtext("{*}artifactId")
+        version = dependency.findtext("{*}version")
+        if group and artifact and version:
+            managed[(group.strip(), artifact.strip())] = version.strip()
+    if not managed:
+        raise ValueError("BOM POM has no dependencyManagement entries")
+    return managed
+
+
+def _fetch_bytes(url: str) -> bytes:
+    request = urllib.request.Request(url, headers={"User-Agent": "nexachat-cve-gate"})
+    with urllib.request.urlopen(request, timeout=60) as response:
+        return response.read()
+
+
+def fetch_bom_versions(root: Path,
+                       catalog_file: Path | None = None,
+                       fetch: object = None) -> dict[tuple[str, str], str]:
+    """Resolves versionless catalog entries from each declared BOM POM."""
+    path = catalog_file if catalog_file is not None else root / "android" / "gradle" / "libs.versions.toml"
+    if not path.is_file():
+        return {}
+    data = _catalog_data(path)
+    versions = data["versions"]
+    libraries = data["libraries"]
+    has_versionless = any(
+        _catalog_entry(entry, versions)[0] is not None and _catalog_entry(entry, versions)[2] is None
+        for entry in libraries.values()
+    )
+    if not has_versionless:
+        return {}
+    fetcher = fetch if fetch is not None else _fetch_bytes
+    managed: dict[tuple[str, str], str] = {}
+    for entry in libraries.values():
+        group, artifact, version = _catalog_entry(entry, versions)
+        if not (group and artifact and version and artifact.endswith("-bom")):
+            continue
+        relative = f"{group.replace('.', '/')}/{artifact}/{version}/{artifact}-{version}.pom"
+        last_error: Exception | None = None
+        found = None
+        for base in (GOOGLE_MAVEN_BASE, MAVEN_CENTRAL_BASE):
+            try:
+                found = parse_bom_pom(fetcher(f"{base}/{relative}"))
+                break
+            except (OSError, urllib.error.URLError, ValueError) as error:
+                last_error = error
+        if found is None:
+            raise ValueError(f"Could not resolve BOM {group}:{artifact}:{version}: {last_error}")
+        managed.update(found)
+    return managed
 
 
 def parse_osv_response(payload: object, expected: int) -> list[dict]:
@@ -168,16 +263,28 @@ def load_allowlist(root: Path, explicit: Path | None) -> list[dict]:
     if not path.is_file():
         return []
     data = json.loads(path.read_text(encoding="utf-8"))
-    return data.get("entries", [])
+    if not isinstance(data, dict):
+        raise ValueError("Dependency CVE allow-list must be a JSON object")
+    entries = data.get("entries", [])
+    if not isinstance(entries, list):
+        raise ValueError("Dependency CVE allow-list entries must be a list")
+    for index, entry in enumerate(entries):
+        if not isinstance(entry, dict):
+            raise ValueError(f"Dependency CVE allow-list entry {index} must be an object")
+        for field in ("package", "version"):
+            value = entry.get(field)
+            if not isinstance(value, str) or not value.strip():
+                raise ValueError(
+                    f"Dependency CVE allow-list entry {index} must include a non-empty {field}"
+                )
+    return entries
 
 
 def is_allowed(finding: dict, package: str, version: str, entries: list[dict]) -> bool:
     ids = {finding.get("id", "")}
     ids.update(finding.get("aliases", []))
     for entry in entries:
-        if package and entry.get("package") and entry["package"] != package:
-            continue
-        if version and entry.get("version") and entry["version"] != version:
+        if entry.get("package") != package or entry.get("version") != version:
             continue
         allowed_ids = {entry.get("id", "")}
         allowed_ids.update(entry.get("aliases", []))
@@ -206,7 +313,8 @@ def main() -> int:
               file=sys.stderr)
         return 2
     try:
-        gradle = gradle_dependencies(root, args.gradle_catalog)
+        bom_versions = fetch_bom_versions(root, args.gradle_catalog)
+        gradle = gradle_dependencies(root, args.gradle_catalog, bom_versions, strict=True)
     except (OSError, ValueError) as error:
         print(f"Could not read the Android Gradle catalog: {error}", file=sys.stderr)
         return 2
@@ -219,7 +327,11 @@ def main() -> int:
         print(f"OSV response returned {len(gradle_results)} results for {len(gradle)} dependencies",
               file=sys.stderr)
         return 2
-    allowlist = load_allowlist(root, args.allowlist)
+    try:
+        allowlist = load_allowlist(root, args.allowlist)
+    except (OSError, ValueError) as error:
+        print(f"Could not read dependency CVE allow-list: {error}", file=sys.stderr)
+        return 2
 
     failures: list[str] = []
     allowed_count = 0

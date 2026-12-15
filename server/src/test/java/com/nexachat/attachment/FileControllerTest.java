@@ -142,7 +142,7 @@ class FileControllerTest {
     /** Writes the response body through the real converter and returns the capture. */
     private static MockHttpServletResponse drain(ResponseEntity<?> response) throws IOException {
         MockHttpServletResponse servletResponse = new MockHttpServletResponse();
-        servletResponse.setStatus(response.getStatusCodeValue());
+        servletResponse.setStatus(response.getStatusCode().value());
         response.getHeaders().forEach((name, values) ->
                 values.forEach(value -> servletResponse.addHeader(name, value)));
         new ResourceHttpMessageConverter().write(
@@ -252,7 +252,7 @@ class FileControllerTest {
 
         verify(attachmentService).assertStorageKeyReadable("avatars/x.png", userId);
         verify(storageService).open("avatars/x.png");
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         // No attachment row: the Content-Type comes from the key extension,
         // and the profile-public file keeps the non-cached policy.
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/png");
@@ -284,7 +284,7 @@ class FileControllerTest {
         ResponseEntity<?> response = fileController.serve(
                 mappedTo("/api/v1/files/attachments/x.png"), new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/png");
         assertThat(response.getHeaders().getETag()).isEqualTo(etagOf(id, createdAt));
         assertThat(response.getHeaders().getCacheControl())
@@ -316,7 +316,7 @@ class FileControllerTest {
 
             ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
 
-            assertThat(response.getStatusCodeValue())
+            assertThat(response.getStatusCode().value())
                     .as("If-None-Match %s", headerValue).isEqualTo(304);
             assertThat(response.getHeaders().getETag())
                     .as("If-None-Match %s", headerValue).isEqualTo(etag);
@@ -345,7 +345,7 @@ class FileControllerTest {
 
         // Legacy rows without a creation timestamp still get a stable, strong
         // ETag derived from the immutable attachment id instead of a 500.
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getHeaders().getETag()).isEqualTo("\"" + id + "\"");
         assertThat(response.getHeaders().getCacheControl())
                 .contains("max-age=86400").contains("private").contains("immutable");
@@ -366,7 +366,7 @@ class FileControllerTest {
         rangeRequest.addHeader("If-None-Match", "\"stale-or-fresh-anyway\"");
         ResponseEntity<?> response = fileController.serve(rangeRequest, new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getContentAsByteArray()).containsExactly("2345".getBytes());
     }
@@ -385,7 +385,7 @@ class FileControllerTest {
 
         ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getHeaders().getETag()).isEqualTo(etagOf(id, createdAt));
         assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
     }
@@ -403,7 +403,7 @@ class FileControllerTest {
         ResponseEntity<?> response = fileController.serve(
                 mappedTo("/api/v1/files/attachments/photo.jpg"), new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("image/jpeg");
         assertThat(response.getHeaders().getETag()).isEqualTo(etagOf(id, createdAt));
         assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
@@ -468,7 +468,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/feed/x.png"), new JwtPrincipal(userId));
 
         verify(access).assertStorageKeyReadable("feed/x.png", userId);
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
     }
 
@@ -490,7 +490,7 @@ class FileControllerTest {
         ResponseEntity<?> response = fileController.serve(
                 mappedTo("/api/v1/files/avatars/x.png"), new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
     }
 
@@ -539,7 +539,7 @@ class FileControllerTest {
         ResponseEntity<?> response = fileController.serve(request, new JwtPrincipal(userId));
 
         verify(storageService).open("avatars/x.png");
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(drain(response).getContentAsByteArray()).containsExactly(PNG_BYTES);
     }
 
@@ -583,7 +583,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/x.txt", "bytes=2-5"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         assertThat(response.getHeaders().getCacheControl())
                 .contains("no-store")
                 .contains("private");
@@ -611,7 +611,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/x.txt", "bytes=4-"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getHeader("Content-Range")).isEqualTo("bytes 4-9/10");
         assertThat(servletResponse.getContentLength()).isEqualTo(6);
@@ -631,7 +631,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/x.txt", "bytes=-3"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getHeader("Content-Range")).isEqualTo("bytes 7-9/10");
         assertThat(servletResponse.getContentLength()).isEqualTo(3);
@@ -651,7 +651,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/x.txt", "bytes=-99"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getHeader("Content-Range")).isEqualTo("bytes 0-9/10");
         assertThat(servletResponse.getContentLength()).isEqualTo(10);
@@ -670,7 +670,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/x.txt", "bytes=8-999"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getHeader("Content-Range")).isEqualTo("bytes 8-9/10");
         assertThat(servletResponse.getContentLength()).isEqualTo(2);
@@ -689,7 +689,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/x.txt", "bytes=1-2,6-7"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getHeader("Content-Range")).isEqualTo("bytes 1-2/10");
         assertThat(servletResponse.getContentAsByteArray()).containsExactly("12".getBytes());
@@ -785,7 +785,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/big.bin"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         MockHttpServletResponse servletResponse = drain(response);
         assertThat(servletResponse.getContentLength()).isEqualTo(size);
         byte[] served = servletResponse.getContentAsByteArray();
@@ -841,7 +841,7 @@ class FileControllerTest {
         ResponseEntity<?> response = fileController.serve(
                 mappedTo("/api/v1/files/attachments/voice.m4a"), new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("audio/mp4");
         assertThat(response.getHeaders().getETag()).isEqualTo(etagOf(id, createdAt));
         verify(storageService, never()).readPrefix(anyString(), anyInt());
@@ -866,7 +866,7 @@ class FileControllerTest {
         ResponseEntity<?> response = fileController.serve(
                 mappedTo("/api/v1/files/attachments/clip.mp4"), new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(200);
+        assertThat(response.getStatusCode().value()).isEqualTo(200);
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("video/mp4");
         verify(storageService, never()).readPrefix(anyString(), anyInt());
         verify(storageService, never()).readSuffix(anyString(), anyLong(), anyInt());
@@ -889,7 +889,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/clip.mp4", "bytes=10-19"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("video/mp4");
         assertThat(drain(response).getContentAsByteArray())
                 .containsExactly(Arrays.copyOfRange(content, 10, 20));
@@ -912,7 +912,7 @@ class FileControllerTest {
                 mappedTo("/api/v1/files/attachments/voice.m4a", "bytes=10-19"),
                 new JwtPrincipal(userId));
 
-        assertThat(response.getStatusCodeValue()).isEqualTo(206);
+        assertThat(response.getStatusCode().value()).isEqualTo(206);
         assertThat(response.getHeaders().getContentType().toString()).isEqualTo("audio/mp4");
         assertThat(drain(response).getContentAsByteArray())
                 .containsExactly(Arrays.copyOfRange(content, 10, 20));
