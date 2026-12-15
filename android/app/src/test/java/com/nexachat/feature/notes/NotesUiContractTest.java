@@ -5,6 +5,7 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertNotEquals;
 import static org.junit.Assert.assertTrue;
 
+import com.nexachat.R;
 import java.io.File;
 import java.nio.charset.StandardCharsets;
 import java.nio.file.Files;
@@ -49,6 +50,18 @@ public class NotesUiContractTest {
                 source.contains("if (editorBusy || !editor.isShowing())"));
         assertTrue("save/delete controls mark the editor busy",
                 source.contains("editorBusy = !enabled;"));
+        assertTrue("restored drafts compare against the persisted note, not themselves",
+                source.contains("requestEditorClose(editor, form, noteText, baselineAudienceId)"));
+        assertTrue("the audience baseline is independent of the restored draft",
+                source.contains("int baselineAudienceId = audienceIdFor(noteAudience)"));
+    }
+
+    @Test
+    public void audienceIdsMatchTheEditorRadioButtons() {
+        assertEquals(R.id.noteAudienceFriends, NotesRail.audienceIdFor("FRIENDS"));
+        assertEquals(R.id.noteAudienceFriends, NotesRail.audienceIdFor(null));
+        assertEquals(R.id.noteAudienceEveryone, NotesRail.audienceIdFor("EVERYONE"));
+        assertEquals(R.id.noteAudienceCloseFriends, NotesRail.audienceIdFor("CLOSE_FRIENDS"));
     }
 
     private static String readSource(String relativePath) throws Exception {

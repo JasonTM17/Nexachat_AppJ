@@ -309,10 +309,10 @@ public final class NotesRail implements DefaultLifecycleObserver {
             return;
         }
         DialogNoteFormBinding form = newForm(R.string.notes_input_hint, true);
-        String initialText = pendingDraftText != null
-                ? pendingDraftText : (note == null ? "" : note.text);
-        String initialAudience = pendingDraftAudience != null
-                ? pendingDraftAudience : (note == null ? "FRIENDS" : note.audience);
+        String noteText = note == null ? "" : note.text;
+        String noteAudience = note == null ? "FRIENDS" : note.audience;
+        String initialText = pendingDraftText != null ? pendingDraftText : noteText;
+        String initialAudience = pendingDraftAudience != null ? pendingDraftAudience : noteAudience;
         pendingDraftText = null;
         pendingDraftAudience = null;
         composerForm = form;
@@ -327,7 +327,7 @@ public final class NotesRail implements DefaultLifecycleObserver {
         } else {
             form.noteAudienceOptions.check(R.id.noteAudienceFriends);
         }
-        int initialAudienceId = form.noteAudienceOptions.getCheckedRadioButtonId();
+        int baselineAudienceId = audienceIdFor(noteAudience);
         if (photoPickerLauncher != null) {
             form.notePhotoRow.setVisibility(View.VISIBLE);
             bindEditorPhotoPreview(form, note);
@@ -354,19 +354,19 @@ public final class NotesRail implements DefaultLifecycleObserver {
         // A stray tap outside the form must not throw away a typed draft.
         editor.setCanceledOnTouchOutside(false);
         editor.getButton(AlertDialog.BUTTON_NEGATIVE).setOnClickListener(ignored ->
-                requestEditorClose(editor, form, initialText, initialAudienceId));
+                requestEditorClose(editor, form, noteText, baselineAudienceId));
         editor.setOnKeyListener((ignored, keyCode, event) -> {
             if (keyCode != KeyEvent.KEYCODE_BACK) {
                 return false;
             }
             if (event.getAction() == KeyEvent.ACTION_UP) {
-                requestEditorClose(editor, form, initialText, initialAudienceId);
+                requestEditorClose(editor, form, noteText, baselineAudienceId);
             }
             return true;
         });
         editor.getOnBackPressedDispatcher().addCallback(new OnBackPressedCallback(true) {
             @Override public void handleOnBackPressed() {
-                requestEditorClose(editor, form, initialText, initialAudienceId);
+                requestEditorClose(editor, form, noteText, baselineAudienceId);
             }
         });
         // Any cancel path outside our own handlers keeps the draft for the next open.
@@ -410,12 +410,12 @@ public final class NotesRail implements DefaultLifecycleObserver {
     }
 
     private void requestEditorClose(
-            AlertDialog editor, DialogNoteFormBinding form, String initialText, int initialAudienceId) {
+            AlertDialog editor, DialogNoteFormBinding form, String baselineText, int baselineAudienceId) {
         if (editorBusy || !editor.isShowing()) {
             return;
         }
-        boolean dirty = isDirtyDraft(textOf(form), initialText,
-                form.noteAudienceOptions.getCheckedRadioButtonId(), initialAudienceId,
+        boolean dirty = isDirtyDraft(textOf(form), baselineText,
+                form.noteAudienceOptions.getCheckedRadioButtonId(), baselineAudienceId,
                 pendingPhotoUri != null || pendingRemovePhoto);
         if (!dirty) {
             editor.dismiss();
@@ -483,6 +483,12 @@ public final class NotesRail implements DefaultLifecycleObserver {
         if (checked == R.id.noteAudienceCloseFriends) return "CLOSE_FRIENDS";
         if (checked == R.id.noteAudienceFriends) return "FRIENDS";
         return null;
+    }
+
+    static int audienceIdFor(@Nullable String audience) {
+        if ("CLOSE_FRIENDS".equals(audience)) return R.id.noteAudienceCloseFriends;
+        if ("EVERYONE".equals(audience)) return R.id.noteAudienceEveryone;
+        return R.id.noteAudienceFriends;
     }
 
     private void bindEditorPhotoPreview(DialogNoteFormBinding form, @Nullable NotesApi.Note note) {
