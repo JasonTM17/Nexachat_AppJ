@@ -6,6 +6,7 @@ from __future__ import annotations
 import argparse
 import logging
 import os
+import re
 import shutil
 import subprocess
 import sys
@@ -28,6 +29,7 @@ from manifest import (
 LOGGER = logging.getLogger(__name__)
 
 ALLOWED_DB_PREFIX = "nexachat_restore_"
+ALLOWED_DB_TARGET = re.compile(r"^nexachat_restore_[A-Za-z0-9_]+$")
 
 
 def _resolve_contained(base_dir: Path, rel_path: str, label: str) -> Path:
@@ -55,10 +57,10 @@ def _resolve_contained(base_dir: Path, rel_path: str, label: str) -> Path:
 
 
 def parse_db_target(target: str) -> str:
-    """Target label must embed an allowlisted database name."""
-    if not target.startswith(ALLOWED_DB_PREFIX):
+    """Target is a database name, not a host or connection string."""
+    if not ALLOWED_DB_TARGET.fullmatch(target):
         raise SystemExit(
-            f"Restore target {target!r} must use database prefix {ALLOWED_DB_PREFIX!r} on localhost."
+            f"Restore target {target!r} must be a database name starting with {ALLOWED_DB_PREFIX!r}."
         )
     return target
 
@@ -90,6 +92,7 @@ def build_restore_psql_argv(container: str, user: str, db_name: str) -> list[str
         db_name,
         "-v",
         "ON_ERROR_STOP=1",
+        "--single-transaction",
     ]
 
 

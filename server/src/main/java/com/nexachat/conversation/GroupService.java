@@ -733,6 +733,10 @@ public class GroupService {
         }
         String storageKey = path.substring(filePath + FILES_PATH.length());
         if (!ATTACHMENT_STORAGE_KEY.matcher(storageKey).matches()) {
+            if (storageKey.startsWith("attachments/")) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED,
+                        "Invalid attachment avatar URL");
+            }
             return avatarUrl;
         }
 

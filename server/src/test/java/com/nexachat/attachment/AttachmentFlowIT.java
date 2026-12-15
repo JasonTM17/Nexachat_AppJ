@@ -34,6 +34,7 @@ import static org.springframework.test.web.servlet.request.MockMvcRequestBuilder
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.head;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.multipart;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.patch;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.header;
 import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.jsonPath;
@@ -565,6 +566,59 @@ class AttachmentFlowIT {
             mockMvc.perform(get(route).header("Authorization", "Bearer " + alice.accessToken()))
                     .andExpect(status().isOk());
         }
+    }
+
+    @Test
+    void groupAvatarReferenceRequiresExactAttachmentPath() throws Exception {
+        TestUser dave = registerUser("Boundary fixture");
+        MvcResult groupA = postJson("/api/v1/conversations/group", alice.accessToken(),
+                Map.of("title", "Attachment source", "memberIds", List.of(bob.id(), dave.id())))
+                .andExpect(status().isCreated()).andReturn();
+        String groupAId = objectMapper.readTree(groupA.getResponse().getContentAsString())
+                .get("id").asText();
+        JsonNode uploaded = upload(alice, "boundary-photo.png", "image/png", PNG_BYTES);
+        String filesUrl = uploaded.get("url").asText();
+        String storageKey = filesUrl.substring("/api/v1/files/".length());
+        postJson("/api/v1/conversations/" + groupAId + "/messages", alice.accessToken(),
+                Map.of("clientMessageId", UUID.randomUUID(), "type", "IMAGE",
+                        "attachmentIds", List.of(uploaded.get("id").asText())))
+                .andExpect(status().isCreated());
+        MvcResult groupB = postJson("/api/v1/conversations/group", alice.accessToken(),
+                Map.of("title", "Avatar host", "memberIds", List.of(bob.id(), carol.id())))
+                .andExpect(status().isCreated()).andReturn();
+        String groupBId = objectMapper.readTree(groupB.getResponse().getContentAsString())
+                .get("id").asText();
+
+        mockMvc.perform(patch("/api/v1/conversations/" + groupBId)
+                        .header("Authorization", "Bearer " + alice.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("avatarUrl", filesUrl + "/extra"))))
+                .andExpect(status().isBadRequest())
+                .andExpect(jsonPath("$.error.code").value("VALIDATION_FAILED"));
+
+        mockMvc.perform(patch("/api/v1/conversations/" + groupBId)
+                        .header("Authorization", "Bearer " + alice.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("avatarUrl", "/api/v1/files/avatars/legacy.png?next=" + filesUrl))))
+                .andExpect(status().isOk());
+        mockMvc.perform(get(filesUrl).header("Authorization", "Bearer " + carol.accessToken()))
+                .andExpect(status().isForbidden())
+                .andExpect(jsonPath("$.error.code").value("NOT_MEMBER"));
+
+        JsonNode unbound = upload(alice, "boundary-avatar.png", "image/png", PNG_BYTES);
+        String unboundUrl = unbound.get("url").asText();
+        mockMvc.perform(get(unboundUrl).header("Authorization", "Bearer " + carol.accessToken()))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(patch("/api/v1/conversations/" + groupBId)
+                        .header("Authorization", "Bearer " + alice.accessToken())
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(objectMapper.writeValueAsString(
+                                Map.of("avatarUrl", unboundUrl + "?v=1"))))
+                .andExpect(status().isOk());
+        mockMvc.perform(get(unboundUrl).header("Authorization", "Bearer " + carol.accessToken()))
+                .andExpect(status().isOk());
     }
 
     @Test
