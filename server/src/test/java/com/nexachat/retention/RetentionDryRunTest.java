@@ -8,6 +8,7 @@ import io.micrometer.core.instrument.simple.SimpleMeterRegistry;
 import org.junit.jupiter.api.Test;
 import org.springframework.beans.factory.ObjectProvider;
 import org.springframework.jdbc.core.JdbcTemplate;
+import org.springframework.jdbc.core.RowMapper;
 import org.springframework.transaction.PlatformTransactionManager;
 import org.springframework.transaction.TransactionDefinition;
 import org.springframework.transaction.support.AbstractPlatformTransactionManager;
@@ -15,14 +16,15 @@ import org.springframework.transaction.support.DefaultTransactionStatus;
 
 import java.time.OffsetDateTime;
 import java.util.List;
-import java.util.UUID;
 
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.mockito.ArgumentMatchers.any;
 import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
+import static org.mockito.ArgumentMatchers.contains;
 import static org.mockito.ArgumentMatchers.eq;
 import static org.mockito.Mockito.doThrow;
+import static org.mockito.Mockito.inOrder;
 import static org.mockito.Mockito.mock;
 import static org.mockito.Mockito.never;
 import static org.mockito.Mockito.verify;
@@ -57,7 +59,7 @@ class RetentionDryRunTest {
 
     @Test
     @SuppressWarnings("unchecked")
-    void presignedUploadsCleanupKeepsFailedDbRowAndDeletesSucceededOnes() {
+    void presignedUploadsCleanupQueuesObjectAfterRowDeleteAndReportsStorageFailure() {
         JdbcTemplate jdbc = mock(JdbcTemplate.class);
         StorageService storage = mock(StorageService.class);
         PendingPresignStore store = mock(PendingPresignStore.class);
@@ -70,14 +72,13 @@ class RetentionDryRunTest {
         props.setEnabled(true);
         props.getJobs().getPresignedUploads().setEnabled(true);
 
-        UUID okId = UUID.randomUUID();
-        UUID failId = UUID.randomUUID();
-        when(store.findExpired(any(OffsetDateTime.class), anyInt())).thenReturn(List.of(
-                new PendingPresignStore.ExpiredReservation(okId, "attachments/ok.png"),
-                new PendingPresignStore.ExpiredReservation(failId, "attachments/fail.png")));
+        List<String> keys = List.of("attachments/ok.png", "attachments/fail.png");
+        when(store.deleteExpiredReturningStorageKeys(any(OffsetDateTime.class), eq(100)))
+                .thenReturn(keys);
         when(store.isStorageKeyReferenced(anyString())).thenReturn(false);
+        when(jdbc.query(contains("FROM pending_storage_deletions"), any(RowMapper.class),
+                anyString(), anyInt())).thenReturn(keys, List.of());
         doThrow(new RuntimeException("S3 timeout")).when(storage).deleteIfExists("attachments/fail.png");
-        when(store.deleteByIds(List.of(okId))).thenReturn(1);
 
         PlatformTransactionManager txManager = new AbstractPlatformTransactionManager() {
             @Override protected Object doGetTransaction() { return new Object(); }
@@ -99,9 +100,12 @@ class RetentionDryRunTest {
         RetentionJobRunner.JobRunResult result = runner.runNow(
                 RetentionJobRunner.Job.PRESIGNED_UPLOADS, false);
 
-        assertThat(result.rowsAffected()).isEqualTo(1);
+        assertThat(result.rowsAffected()).isEqualTo(2);
         assertThat(result.filesDeleted()).isEqualTo(1);
         assertThat(result.errors()).isEqualTo(1);
-        verify(store).deleteByIds(List.of(okId));
+        var order = inOrder(store, storage);
+        order.verify(store).deleteExpiredReturningStorageKeys(any(OffsetDateTime.class), eq(100));
+        order.verify(storage).deleteIfExists("attachments/ok.png");
+        verify(store, never()).deleteByIds(any());
     }
 }
