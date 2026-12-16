@@ -135,29 +135,51 @@ public class RagRetrievalService {
 
     RetrievalResult retrieveRecentBySpeaker(
             UUID conversationId, AskSpeakerLookup.Binding speaker, AskDeadline deadline) {
+        return retrieveRecentBySpeaker(conversationId, speaker, "", SummaryLanguage.AUTO, deadline);
+    }
+
+    RetrievalResult retrieveRecentBySpeaker(
+            UUID conversationId, AskSpeakerLookup.Binding speaker, String question,
+            SummaryLanguage language, AskDeadline deadline) {
         check(deadline);
         RagProperties.Retrieval config = properties.getRetrieval();
-        int limit = Math.max(5, Math.min(15, config.getMmrLimit() * 2));
+        int limit = Math.max(8, Math.min(25, config.getMmrLimit() * 3));
         List<RagMessage> recent = index.recentMessagesBySpeaker(
                 conversationId, speaker.senderId(), limit, speaker.admittedFrom());
-        if (recent.isEmpty()) {
+        List<String> mediaTerms = RagMessageText.mediaTermsForQuestion(question);
+        List<RagMessage> mediaHits = mediaTerms.isEmpty() ? List.of()
+                : index.lexicalCandidatesBySpeaker(
+                        conversationId, speaker.senderId(), mediaTerms, limit, speaker.admittedFrom());
+        Map<UUID, RagMessage> mergedById = new LinkedHashMap<>();
+        // Prioritize media messages matching what the user asked about ("gửi ảnh gì"), then recent speech.
+        for (RagMessage hit : mediaHits) {
+            mergedById.put(hit.id(), hit);
+        }
+        for (int i = recent.size() - 1; i >= 0; i--) {
+            RagMessage message = recent.get(i);
+            mergedById.putIfAbsent(message.id(), message);
+        }
+        List<RagMessage> combined = List.copyOf(mergedById.values());
+        if (combined.isEmpty()) {
             return empty(false);
         }
-        List<ScoredMessage> scored = new ArrayList<>(recent.size());
-        for (int i = recent.size() - 1; i >= 0; i--) {
-            scored.add(new ScoredMessage(recent.get(i), 1.0));
+        List<ScoredMessage> scored = new ArrayList<>(combined.size());
+        for (RagMessage message : combined) {
+            scored.add(new ScoredMessage(message, 1.0));
         }
+        List<RagMessage> chronological = new ArrayList<>(combined);
+        chronological.sort(Comparator.comparingLong(RagMessage::seq));
         RagContextBuilder.ContextResult contextResult = RagContextBuilder.buildSpeakerContext(
-                scored, recent, config, speaker.admittedFrom());
+                scored, chronological, config, speaker.admittedFrom());
         return new RetrievalResult(
                 List.copyOf(scored),
-                recent.get(recent.size() - 1),
+                combined.getFirst(),
                 contextResult.context(),
                 1.0,
                 contextResult.inputChars(),
                 contextResult.messages(),
                 false,
-                recent,
+                chronological,
                 List.copyOf(scored),
                 false,
                 true);
@@ -317,10 +339,13 @@ public class RagRetrievalService {
             pool.addAll(RagQuestionTerms.contentTerms(message.content(), language));
             pool.addAll(RagQuestionTerms.contentTerms(message.senderName(), language));
         }
+        if (!recent.isEmpty() && AskService.isBroadOverviewQuestion(question)) {
+            return true;
+        }
         int present = 0;
         int absent = 0;
         for (String term : salient) {
-            if (pool.contains(term)) {
+            if (RagMessageText.poolMatchesTermWithMediaSynonyms(pool, term)) {
                 present++;
             } else {
                 absent++;
@@ -341,14 +366,15 @@ public class RagRetrievalService {
         List<String> terms = requireAnswerEvidence
                 ? RagQuestionTerms.answerTerms(question, language, lexicalTermLimit, senderId != null)
                 : RagQuestionTerms.extract(question, language, lexicalTermLimit);
+        List<String> queryTerms = RagMessageText.expandQueryTerms(terms, Math.max(lexicalTermLimit * 2, terms.size() + 6));
         List<RagMessage> lexicalCandidates = senderId == null
-                ? index.lexicalCandidates(conversationId, terms, config.getLexicalCandidateLimit(), admittedFrom)
-                : index.lexicalCandidatesBySpeaker(conversationId, senderId, terms, config.getLexicalCandidateLimit(), admittedFrom);
+                ? index.lexicalCandidates(conversationId, queryTerms, config.getLexicalCandidateLimit(), admittedFrom)
+                : index.lexicalCandidatesBySpeaker(conversationId, senderId, queryTerms, config.getLexicalCandidateLimit(), admittedFrom);
         List<ScoredMessage> ftsRanked = hybridRetriever != null && hybridRetriever.isEnabled()
-                ? hybridRetriever.retrieveFtsCandidates(conversationId, userId, terms, admittedFrom, senderId)
+                ? hybridRetriever.retrieveFtsCandidates(conversationId, userId, queryTerms, admittedFrom, senderId)
                 : List.of();
         boolean optedOutEvidenceOverlap = requireAnswerEvidence
-                ? index.hasOptedOutLexicalCandidates(conversationId, terms, admittedFrom)
+                ? index.hasOptedOutLexicalCandidates(conversationId, queryTerms, admittedFrom)
                 : index.hasOptedOutMessages(conversationId, admittedFrom);
         if (recent.isEmpty() && ftsRanked.isEmpty()) {
             return empty(optedOutEvidenceOverlap);

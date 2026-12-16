@@ -28,7 +28,10 @@ export function createThreadHeader({
       els.threadTitle.textContent = conversationTitle(conv);
     }
     const encrypted = isEncryptedConversation(conv);
-    const canCall = Boolean(enabled && account && conv.type === 'DIRECT' && !encrypted);
+    const kind = String(conv.type || '').toUpperCase();
+    const isGroup = kind === 'GROUP';
+    const isDirect = kind === 'DIRECT';
+    const canCall = Boolean(enabled && account && (isDirect || isGroup) && !encrypted);
     if (els.callAudioBtn) {
       els.callAudioBtn.hidden = !canCall;
       const audioLabel = tr('callAudioBtn');
@@ -40,6 +43,12 @@ export function createThreadHeader({
       const videoLabel = tr('callVideoBtn');
       els.callVideoBtn.setAttribute('aria-label', videoLabel);
       els.callVideoBtn.title = videoLabel;
+    }
+    if (els.groupInfoBtn) {
+      els.groupInfoBtn.hidden = !(enabled && account && isGroup);
+      const infoLabel = tr('groupInfoBtn');
+      els.groupInfoBtn.setAttribute('aria-label', infoLabel);
+      els.groupInfoBtn.title = infoLabel;
     }
     if (els.e2eeBadge) {
       els.e2eeBadge.hidden = !encrypted;

@@ -87,7 +87,17 @@ public class LocalStorageService implements StorageService {
     @Override
     public StoredFile storeStillImage(String subdir, Path source) {
         var image = StorageContentPolicy.inspectStillImage(source);
-        String key = StorageContentPolicy.newStorageKey(subdir, image.mimeType());
+        return storeVerifiedFile(subdir, image.mimeType(), image.sizeBytes(), source);
+    }
+
+    @Override
+    public StoredFile storeMp4Video(String subdir, Path source) {
+        var video = StorageContentPolicy.inspectMp4File(source, MAX_FILE_SIZE_BYTES);
+        return storeVerifiedFile(subdir, "video/mp4", video.sizeBytes(), source);
+    }
+
+    private StoredFile storeVerifiedFile(String subdir, String mimeType, long sizeBytes, Path source) {
+        String key = StorageContentPolicy.newStorageKey(subdir, mimeType);
         Path target = root.resolve(key).normalize();
         if (!target.startsWith(root)) {
             throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Invalid storage path");
@@ -110,7 +120,7 @@ public class LocalStorageService implements StorageService {
             }
             throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file");
         }
-        return new StoredFile(key, image.sizeBytes(), image.mimeType());
+        return new StoredFile(key, sizeBytes, mimeType);
     }
 
     @Override

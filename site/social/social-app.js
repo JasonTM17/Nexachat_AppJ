@@ -18,7 +18,15 @@ import {
 
 const HEART = '❤️';
 const LIKE = '👍';
-const REACTION_EMOJIS = [LIKE, HEART, '😂', '😮', '😢', '🙏'];
+const REACTION_META = Object.freeze({
+  [LIKE]: { labelKey: 'reactionLike', tone: 'like' },
+  [HEART]: { labelKey: 'reactionLove', tone: 'love' },
+  '😂': { labelKey: 'reactionHaha', tone: 'haha' },
+  '😮': { labelKey: 'reactionWow', tone: 'wow' },
+  '😢': { labelKey: 'reactionSad', tone: 'sad' },
+  '🙏': { labelKey: 'reactionThanks', tone: 'thanks' },
+});
+const REACTION_EMOJIS = Object.keys(REACTION_META);
 const MAX_FEED_IMAGES = 10;
 const THEME_KEY = 'social.theme';
 const LANGUAGE_KEY = 'social.language';
@@ -53,7 +61,7 @@ const TEXT = {
     composerPlaceholder: 'Chia sẻ suy nghĩ hoặc cập nhật với cộng đồng…',
     mediaLabel: 'Ảnh hoặc video',
     mediaPicker: 'Đính kèm ảnh / video',
-    mediaHelp: 'JPEG, PNG, WebP hoặc MP4 tối đa 4 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.',
+    mediaHelp: 'Ảnh JPEG, PNG, WebP tối đa 4 MiB hoặc video MP4 tối đa 25 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.',
     mediaHelpImagesOnly: 'JPEG, PNG, WebP tối đa 4 MiB. Ảnh có thể đăng một mình.',
     mediaVideoDisabled: 'Đăng video đang tạm tắt. Bạn vẫn có thể đăng ảnh.',
     unavailableTitle: 'Bảng tin tạm thời không khả dụng',
@@ -61,7 +69,8 @@ const TEXT = {
     configUnavailable: 'Không tải được trạng thái bảng tin. Kiểm tra kết nối rồi tải lại trang.',
     mediaRemove: 'Gỡ tệp',
     mediaTypeError: 'Chỉ nhận ảnh JPEG, PNG, WebP hoặc video MP4.',
-    mediaSizeError: 'Tệp phải nhỏ hơn hoặc bằng 4 MiB.',
+    mediaSizeError: 'Ảnh phải nhỏ hơn hoặc bằng 4 MiB.',
+    videoSizeError: 'Video MP4 phải nhỏ hơn hoặc bằng 25 MiB.',
     videoNeedsCaption: 'Video cần kèm nội dung chú thích trước khi đăng.',
     uploading: 'Đang tải lên…',
     uploadFailed: 'Không tải được tệp lên. Thử lại khi bạn sẵn sàng.',
@@ -112,6 +121,12 @@ const TEXT = {
     commentValidation: 'Viết bình luận trước khi gửi.',
     commentTooLong: 'Bình luận không được vượt quá 500 ký tự.',
     like: 'Thích',
+    reactionLike: 'Thích',
+    reactionLove: 'Yêu thích',
+    reactionHaha: 'Haha',
+    reactionWow: 'Wow',
+    reactionSad: 'Buồn',
+    reactionThanks: 'Biết ơn',
     removeReaction: 'Bỏ cảm xúc {emoji}',
     reactionHint: 'Nhấn giữ rồi rê để chọn cảm xúc, hoặc dùng phím mũi tên xuống.',
     addReaction: 'Chọn cảm xúc',
@@ -278,7 +293,7 @@ const TEXT = {
     composerPlaceholder: 'Share a thought or update with the community…',
     mediaLabel: 'Photo or video',
     mediaPicker: 'Attach photo or video',
-    mediaHelp: 'JPEG, PNG, WebP, or MP4 up to 4 MiB. Videos require a caption. Clips up to 90 seconds appear in Short videos.',
+    mediaHelp: 'JPEG, PNG, or WebP images up to 4 MiB, or MP4 videos up to 25 MiB. Videos require a caption. Clips up to 90 seconds appear in Short videos.',
     mediaHelpImagesOnly: 'JPEG, PNG, or WebP up to 4 MiB. A photo can be posted alone.',
     mediaVideoDisabled: 'Video posting is temporarily off. You can still post photos.',
     unavailableTitle: 'Social is temporarily unavailable',
@@ -286,7 +301,8 @@ const TEXT = {
     configUnavailable: 'Could not load the feed status. Check the connection and reload the page.',
     mediaRemove: 'Remove file',
     mediaTypeError: 'Only JPEG, PNG, WebP images or MP4 videos are accepted.',
-    mediaSizeError: 'The file must be at most 4 MiB.',
+    mediaSizeError: 'Image must be at most 4 MiB.',
+    videoSizeError: 'MP4 video must be at most 25 MiB.',
     videoNeedsCaption: 'A video needs a caption before posting.',
     uploading: 'Uploading…',
     uploadFailed: 'Could not upload the file. Try again when ready.',
@@ -337,6 +353,12 @@ const TEXT = {
     commentValidation: 'Write a comment before sending.',
     commentTooLong: 'Comment cannot exceed 500 characters.',
     like: 'Like',
+    reactionLike: 'Like',
+    reactionLove: 'Love',
+    reactionHaha: 'Haha',
+    reactionWow: 'Wow',
+    reactionSad: 'Sad',
+    reactionThanks: 'Thanks',
     removeReaction: 'Remove reaction {emoji}',
     reactionHint: 'Hold and slide to choose a reaction, or press Down Arrow.',
     addReaction: 'Add reaction',
@@ -477,7 +499,8 @@ const TEXT = {
   },
 };
 
-const MAX_MEDIA_BYTES = 4 * 1024 * 1024;
+const MAX_IMAGE_BYTES = 4 * 1024 * 1024;
+const MAX_VIDEO_BYTES = 25 * 1024 * 1024;
 const ACCEPTED_MEDIA_TYPES = new Set(['image/jpeg', 'image/png', 'image/webp', 'video/mp4']);
 
 let client = null;
@@ -509,6 +532,7 @@ let commentFormStatuses = new Map();
 let editingPosts = new Map();
 let editingComments = new Map();
 let openReactionPickers = new Set();
+let postReactionSeq = new Map();
 let openMoreMenus = new Set();
 let feedMediaFilter = 'all';
 let lightboxReturnFocus = null;
@@ -1886,7 +1910,8 @@ async function loadVideo(post, container) {
         const entry = { promise: null, objectUrl: null };
         entry.promise = client.request(canonicalVideoRequestPath(post.video.url), { asBlob: true })
           .then((blob) => {
-            if (!ALLOWED_VIDEO_MIME_TYPES.has(blob.type)) {
+            const mimeType = String(blob.type || '').split(';')[0].trim().toLowerCase();
+            if (!ALLOWED_VIDEO_MIME_TYPES.has(mimeType)) {
               throw new Error('unsupported video type');
             }
             if (videoCache.get(id) !== entry) {
@@ -2005,6 +2030,7 @@ function clearSocialState() {
   editingPosts = new Map();
   editingComments = new Map();
   openReactionPickers = new Set();
+  postReactionSeq = new Map();
   openMoreMenus = new Set();
   feedMediaFilter = 'all';
   env.window?.clearInterval?.(activityTimer);
@@ -2866,11 +2892,22 @@ function syncPostActions(actions, article, post) {
     }
   }
 
-  const emoji = primary?.emoji || LIKE;
+  const activeEmoji = primary?.emoji || '';
+  const emoji = activeEmoji || LIKE;
+  const reactionMeta = activeEmoji ? REACTION_META[activeEmoji] : null;
   likeBtn.dataset.emoji = emoji;
+  if (reactionMeta) {
+    likeBtn.dataset.reactionTone = reactionMeta.tone;
+  } else {
+    likeBtn.dataset.reactionTone = '';
+    likeBtn.removeAttribute?.('data-reaction-tone');
+  }
   const thumb = likeBtn.querySelector('.action-pill-icon');
   if (thumb) thumb.style.display = emoji === LIKE ? '' : 'none';
-  likeBtn.querySelector('.action-pill-label').textContent = emoji === LIKE ? t('like') : emoji;
+  const labelText = reactionMeta
+    ? (activeEmoji === LIKE ? t(reactionMeta.labelKey) : `${activeEmoji} ${t(reactionMeta.labelKey)}`)
+    : t('like');
+  likeBtn.querySelector('.action-pill-label').textContent = labelText;
   likeBtn.classList.toggle('active', Boolean(primary));
   likeBtn.setAttribute('aria-label', primary ? t('removeReaction', { emoji }) : t('like'));
   likeBtn.setAttribute('aria-description', t('reactionHint'));
@@ -2986,10 +3023,13 @@ function syncReactionPickerTray(tray, article, post) {
     const emoji = btn.dataset.emoji;
     const summary = reactionsByEmoji.get(emoji);
     const mine = Boolean(summary && summary.mine);
+    const meta = REACTION_META[emoji];
+    const reactionName = meta ? t(meta.labelKey) : emoji;
     btn.disabled = false;
     btn.classList.toggle('active', mine);
     btn.setAttribute('aria-pressed', String(mine));
-    btn.setAttribute('aria-label', t('reactWith', { emoji }));
+    btn.setAttribute('aria-label', t('reactWith', { emoji: `${emoji} ${reactionName}` }));
+    btn.title = reactionName;
   }
 }
 
@@ -3287,37 +3327,77 @@ async function loadReactionPeople() {
   }
 }
 
-async function toggleReaction(post, emoji, button) {
+function buildOptimisticReactions(reactions, emoji, remove) {
+  const next = [];
+  let matchedTarget = false;
+  for (const item of reactions || []) {
+    if (!item || !item.emoji) continue;
+    let count = Number(item.count || 0);
+    let mine = Boolean(item.mine);
+    if (remove) {
+      if (item.emoji === emoji) {
+        if (mine) count = Math.max(0, count - 1);
+        mine = false;
+        matchedTarget = true;
+      }
+    } else if (item.emoji === emoji) {
+      if (!mine) count += 1;
+      mine = true;
+      matchedTarget = true;
+    } else if (mine) {
+      count = Math.max(0, count - 1);
+      mine = false;
+    }
+    if (count > 0) {
+      next.push({ ...item, count, mine });
+    }
+  }
+  if (!remove && !matchedTarget) {
+    next.push({ emoji, count: 1, mine: true });
+  }
+  return next;
+}
+
+async function toggleReaction(post, emoji, _button) {
   if (!account) {
     return;
   }
   const epoch = uiEpoch;
-  if (button) {
-    button.disabled = true;
-  }
-  const existing = (post.reactions || []).find((r) => r.emoji === emoji);
+  const targetPost = posts.find((item) => item.id === post.id) || post;
+  const seq = (postReactionSeq.get(post.id) || 0) + 1;
+  postReactionSeq.set(post.id, seq);
+  const existing = (targetPost.reactions || []).find((r) => r.emoji === emoji);
   const active = Boolean(existing && existing.mine);
+  const previousReactions = (targetPost.reactions || []).map((r) => ({ ...r }));
+  targetPost.reactions = buildOptimisticReactions(targetPost.reactions, emoji, active);
+  setCardStatus(post.id, '');
+  const optimisticCard = findCardForPost(post.id);
+  if (optimisticCard) {
+    syncPostCard(optimisticCard, targetPost);
+  }
   try {
     const result = await client.request(`/posts/${encodeURIComponent(post.id)}/reactions/${encodeURIComponent(emoji)}`, {
       method: active ? 'DELETE' : 'PUT',
     });
-    if (epoch === uiEpoch && account) {
-      const targetPost = posts.find((item) => item.id === post.id) || post;
-      targetPost.reactions = result.reactions || [];
+    if (epoch === uiEpoch && account && postReactionSeq.get(post.id) === seq) {
+      const latestPost = posts.find((item) => item.id === post.id) || targetPost;
+      latestPost.reactions = result.reactions || [];
       setCardStatus(post.id, '');
       const card = findCardForPost(post.id);
       if (card) {
-        syncPostCard(card, targetPost);
+        syncPostCard(card, latestPost);
       }
     }
   } catch (error) {
     if (epoch === uiEpoch) {
+      if (postReactionSeq.get(post.id) === seq) {
+        const latestPost = posts.find((item) => item.id === post.id) || targetPost;
+        latestPost.reactions = previousReactions;
+      }
       await handleCardError(error, 'reactionFailed', post.id);
       const card = findCardForPost(post.id);
       if (card && account) {
-        syncPostCard(card, post);
-      } else if (button) {
-        button.disabled = false;
+        syncPostCard(card, posts.find((item) => item.id === post.id) || targetPost);
       }
     }
   }
@@ -4169,14 +4249,15 @@ function updateMediaSelection() {
     setStatus(els.composerStatus, 'mediaTypeError');
     return;
   }
-  if (file.type === 'video/mp4' && featureConfig && !featureConfig.videoUploadsEnabled) {
+  const isVideo = file.type === 'video/mp4';
+  if (isVideo && featureConfig && !featureConfig.videoUploadsEnabled) {
     els.postMedia.value = '';
     setStatus(els.composerStatus, 'mediaVideoDisabled');
     return;
   }
-  if (file.size > MAX_MEDIA_BYTES) {
+  if (file.size > (isVideo ? MAX_VIDEO_BYTES : MAX_IMAGE_BYTES)) {
     els.postMedia.value = '';
-    setStatus(els.composerStatus, 'mediaSizeError');
+    setStatus(els.composerStatus, isVideo ? 'videoSizeError' : 'mediaSizeError');
     return;
   }
   selectedFile = file;
@@ -4720,6 +4801,7 @@ export function initSocialApp(overrides = {}) {
   editingPosts = new Map();
   editingComments = new Map();
   openReactionPickers = new Set();
+  postReactionSeq = new Map();
   openMoreMenus = new Set();
   feedMediaFilter = 'all';
   activityAvailable = null;

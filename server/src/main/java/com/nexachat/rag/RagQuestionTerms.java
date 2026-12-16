@@ -43,7 +43,8 @@ public final class RagQuestionTerms {
     /** Folded interrogatives stripped from provider-first salient terms: they never appear in answer messages. */
     static final Set<String> PROVIDER_FIRST_QUESTION_WORDS = Set.of(
             "ai", "khi", "dau", "may", "sao", "vay", "nhi", "nhe", "la", "co", "khong",
-            "a", "ban", "moi", "vua", "noi", "nhan", "bao", "nha",
+            "a", "ban", "da", "dang", "tung", "roi", "duoc", "voi",
+            "moi", "vua", "noi", "nhan", "bao", "nha",
             "who", "what", "when", "where", "which", "why", "whom", "whose",
             "is", "are", "was", "were", "the", "does", "did", "do");
     private static final List<String> VI_QUERY_SCAFFOLD_PHRASES = List.of(

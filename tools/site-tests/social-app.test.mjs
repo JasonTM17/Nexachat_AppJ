@@ -3453,3 +3453,90 @@ test('tab visibilitychange does not re-apply language/surface DOM when config is
   assert.equal(composerInput.placeholder, 'sentinel-unchanged');
   assert.ok(feedCalls >= 0);
 });
+
+test('feed reactions update optimistically with Facebook-style labels and rollback on error; composer allows 25 MiB MP4', async () => {
+  const authorId = '11111111-1111-1111-1111-111111111111';
+  const postId = 'bbbbbbbb-bbbb-bbbb-bbbb-bbbbbbbbbbbb';
+  let resolveReaction = null;
+  let shouldFail = false;
+  const post = {
+    id: postId,
+    author: { id: authorId, displayName: 'An', avatarUrl: null },
+    body: 'Reaction and video limit check',
+    createdAt: '2026-12-01T10:00:00Z',
+    commentCount: 0,
+    reactions: [],
+    mine: false,
+  };
+  const h = makeHarness({
+    hash: '#lang-vi',
+    handler: async (url, init) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, {
+          user: { id: authorId, displayName: 'An' },
+          accessToken: 'acc-1', accessTokenExpiresIn: 3600, refreshToken: 'ref-1',
+        });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) {
+        return jsonRes(200, { items: [post], nextCursor: null });
+      }
+      if (url.includes('/reactions/')) {
+        return new Promise((resolve) => {
+          resolveReaction = () => {
+            if (shouldFail) resolve(jsonRes(500, { error: { code: 'SERVER_ERROR' } }));
+            else {
+              const emoji = decodeURIComponent(url.split('/').pop());
+              resolve(jsonRes(200, { reactions: [{ emoji, count: 1, mine: true }] }));
+            }
+          };
+        });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = 'one@example.com';
+  h.doc.getElementById('login-password').value = 'pass-one';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+
+  const card = h.doc.getElementById(`post-${postId}`);
+  const likeBtn = card.querySelector('[data-action="like"]');
+  const tray = card.querySelector('.reaction-picker-tray');
+  likeBtn.focus();
+  likeBtn.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+  assert.equal(tray.hidden, false);
+  tray.querySelector('.reaction-emoji-option[data-emoji="❤️"]').click();
+
+  // Before the network resolves, the button optimistically updates to "❤️ Yêu thích".
+  assert.equal(likeBtn.dataset.reactionTone, 'love');
+  assert.equal(likeBtn.querySelector('.action-pill-label').textContent, '❤️ Yêu thích');
+  assert.equal(card.querySelector('.reaction-pill[data-emoji="❤️"]').textContent, '❤️ 1');
+  resolveReaction();
+  await flush();
+  assert.equal(likeBtn.querySelector('.action-pill-label').textContent, '❤️ Yêu thích');
+
+  // Switching to haha when network fails rolls back cleanly to "❤️ Yêu thích".
+  shouldFail = true;
+  likeBtn.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+  tray.querySelector('.reaction-emoji-option[data-emoji="😂"]').click();
+  assert.equal(likeBtn.dataset.reactionTone, 'haha');
+  assert.equal(likeBtn.querySelector('.action-pill-label').textContent, '😂 Haha');
+  resolveReaction();
+  await flush();
+  assert.equal(likeBtn.dataset.reactionTone, 'love');
+  assert.equal(likeBtn.querySelector('.action-pill-label').textContent, '❤️ Yêu thích');
+
+  // Composer accepts 10 MiB MP4 (up to 25 MiB) while rejecting >4 MiB image and >25 MiB video.
+  const mediaInput = h.doc.getElementById('post-media');
+  const composerStatus = h.doc.getElementById('composer-status');
+  mediaInput.files = [{ name: 'clip.mp4', type: 'video/mp4', size: 10 * 1024 * 1024 }];
+  mediaInput.dispatchEvent({ type: 'change' });
+  assert.equal(composerStatus.dataset.statusKey, '');
+  mediaInput.files = [{ name: 'huge.mp4', type: 'video/mp4', size: 25 * 1024 * 1024 + 1 }];
+  mediaInput.dispatchEvent({ type: 'change' });
+  assert.equal(composerStatus.dataset.statusKey, 'videoSizeError');
+  mediaInput.files = [{ name: 'big.jpg', type: 'image/jpeg', size: 4 * 1024 * 1024 + 1 }];
+  mediaInput.dispatchEvent({ type: 'change' });
+  assert.equal(composerStatus.dataset.statusKey, 'mediaSizeError');
+});

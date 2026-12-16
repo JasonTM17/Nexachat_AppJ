@@ -32,6 +32,7 @@ export function chatElements($) {
     e2eeBadge: $('chat-e2ee-badge'),
     callAudioBtn: $('chat-call-audio-btn'),
     callVideoBtn: $('chat-call-video-btn'),
+    groupInfoBtn: $('chat-group-info-btn'),
     wallpaperBtn: $('chat-wallpaper-btn'),
     imageLightbox: $('chat-image-lightbox'),
     imageLightboxImg: $('chat-image-lightbox-img'),

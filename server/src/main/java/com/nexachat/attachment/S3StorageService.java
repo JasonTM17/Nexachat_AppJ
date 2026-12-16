@@ -88,6 +88,16 @@ public class S3StorageService implements StorageService {
         }
     }
 
+    @Override
+    public StoredFile storeMp4Video(String subdir, Path source) {
+        var video = StorageContentPolicy.inspectMp4File(source, MAX_FILE_SIZE_BYTES);
+        try {
+            return put(subdir, "video/mp4", video.sizeBytes(), RequestBody.fromFile(source));
+        } catch (UncheckedIOException | SdkException failure) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file");
+        }
+    }
+
     private StoredFile put(String subdir, String mimeType, long sizeBytes, RequestBody body) {
         String key = StorageContentPolicy.newStorageKey(subdir, mimeType);
         try {

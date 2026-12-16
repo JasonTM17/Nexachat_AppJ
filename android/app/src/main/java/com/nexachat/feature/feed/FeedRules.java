@@ -15,8 +15,8 @@ public final class FeedRules {
     public static final int MAX_COMMENT_LENGTH = 500;
     /** Server limit for keyword search query, in characters after trimming. */
     public static final int MAX_SEARCH_LENGTH = 64;
-    /** Server ceiling for feed MP4 video uploads (4 MiB). */
-    public static final long MAX_VIDEO_BYTES = 4L * 1024L * 1024L;
+    /** Server ceiling for feed MP4 video uploads (25 MiB). */
+    public static final long MAX_VIDEO_BYTES = 25L * 1024L * 1024L;
     public static final int POST_PAGE_SIZE = 20;
     public static final int COMMENT_PAGE_SIZE = 30;
 

@@ -313,6 +313,7 @@ export function initSocialChat({
   const groupInfo = createGroupInfo({
     state, doc, win, client, el, els, presenter, avatarNodeFor, onError: handleChatError, callController,
     startGroupCall, renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId,
+    onLeave: onRemoveFromInbox,
   });
   const header = createThreadHeader({
     els, tr, ask, wallpaper, avatarNodeFor, presenter, typingByConv, liveLocationByConv,
@@ -324,6 +325,7 @@ export function initSocialChat({
   });
   settings = createConversationSettings({
     $, el, state, client, preferences, submitting, handleChatError,
+    onGroupInfo: () => groupInfo.open(),
     onAvatar(id, avatarUrl) {
       state.conversations = state.conversations.map(c => c.id === id ? { ...c, avatarUrl } : c);
       renderInbox();
@@ -440,7 +442,7 @@ export function initSocialChat({
 
   bindChatControls({
     archive, loadArchivedConversations: pages.loadArchivedConversations,
-    state, win, els, history, threadLoads, inbox, callController, setActiveMobileView,
+    state, win, els, history, threadLoads, inbox, callController, groupInfo, setActiveMobileView,
     clearActivePresence, renderInbox, refreshInbox, loadThreadMessages,
   });
 

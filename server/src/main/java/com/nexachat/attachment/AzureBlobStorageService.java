@@ -105,10 +105,20 @@ public class AzureBlobStorageService implements StorageService {
     @Override
     public StoredFile storeStillImage(String subdir, Path source) {
         var image = StorageContentPolicy.inspectStillImage(source);
-        String key = StorageContentPolicy.newStorageKey(subdir, image.mimeType());
+        return storeVerifiedFile(subdir, image.mimeType(), image.sizeBytes(), source);
+    }
+
+    @Override
+    public StoredFile storeMp4Video(String subdir, Path source) {
+        var video = StorageContentPolicy.inspectMp4File(source, MAX_FILE_SIZE_BYTES);
+        return storeVerifiedFile(subdir, "video/mp4", video.sizeBytes(), source);
+    }
+
+    private StoredFile storeVerifiedFile(String subdir, String mimeType, long sizeBytes, Path source) {
+        String key = StorageContentPolicy.newStorageKey(subdir, mimeType);
         try {
-            putBlockBlob(key, image.mimeType(), image.sizeBytes(), HttpRequest.BodyPublishers.ofFile(source));
-            return new StoredFile(key, image.sizeBytes(), image.mimeType());
+            putBlockBlob(key, mimeType, sizeBytes, HttpRequest.BodyPublishers.ofFile(source));
+            return new StoredFile(key, sizeBytes, mimeType);
         } catch (IOException failure) {
             throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to store file");
         }

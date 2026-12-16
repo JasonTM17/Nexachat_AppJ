@@ -43,6 +43,7 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
     }
 
     private static final String ARG_CONVERSATION_ID = AskViewModel.ARG_CONVERSATION_ID;
+    private static final String ARG_IS_GROUP = "isGroup";
     private static final int COUNTER_THRESHOLD = 450;
 
     @Inject AiConsentRepository consentRepository;
@@ -66,9 +67,15 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
 
     @NonNull
     public static AskBottomSheetFragment newInstance(@NonNull String conversationId) {
+        return newInstance(conversationId, false);
+    }
+
+    @NonNull
+    public static AskBottomSheetFragment newInstance(@NonNull String conversationId, boolean isGroup) {
         AskBottomSheetFragment fragment = new AskBottomSheetFragment();
         Bundle arguments = new Bundle();
         arguments.putString(ARG_CONVERSATION_ID, conversationId);
+        arguments.putBoolean(ARG_IS_GROUP, isGroup);
         fragment.setArguments(arguments);
         return fragment;
     }
@@ -204,8 +211,9 @@ public final class AskBottomSheetFragment extends NexaBottomSheetFragment {
             return;
         }
         suggestionsBound = true;
+        boolean group = getArguments() != null && getArguments().getBoolean(ARG_IS_GROUP, false);
         LayoutInflater inflater = LayoutInflater.from(requireContext());
-        for (AskSuggestions.Suggestion suggestion : AskSuggestions.STARTERS) {
+        for (AskSuggestions.Suggestion suggestion : AskSuggestions.forConversation(group)) {
             ItemAskSuggestionBinding row = ItemAskSuggestionBinding.inflate(
                     inflater, binding.askSuggestions, false);
             String topic = getString(suggestion.topic());
