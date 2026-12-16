@@ -8,12 +8,13 @@ import static org.junit.Assert.assertTrue;
 
 public final class ChatToolbarPresentationTest {
     @Test
-    public void compactAiActionUsesSpaceOnlyWhenCallsAreAbsentAndTypeFits() {
-        assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 360, 1f, true));
+    public void compactAiActionStaysOffNarrowToolbarWhenCallActionsAreShown() {
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 360, 1f, true));
         assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 360, 1f, false));
         assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 320, 1f, true));
         assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 360, 2f, true));
         assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(true, 360, 1f, true));
+        assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 400, 1f, true));
     }
 
     @Test
@@ -53,8 +54,8 @@ public final class ChatToolbarPresentationTest {
         assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(399, false, false, 2f) >= 225);
         assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(400, false, false, 2f) >= 175);
         assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(411, false, false, 2f) >= 185);
-        // Group chats have no call/video rail, so the wrapped presence has even more room.
-        assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(320, true, false, 2f) >= 195);
+        // Group chats also carry voice call while keeping wrapped presence readable at 200%.
+        assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(320, true, false, 2f) >= 145);
         assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(320, false, false, 1f) > 0);
     }
 
@@ -70,8 +71,8 @@ public final class ChatToolbarPresentationTest {
     }
 
     @Test
-    public void groupChatKeepsInfoAndHidesDirectCall() {
-        assertFalse(ChatFragment.ChatToolbarPolicy.callAvailable(true));
+    public void groupChatKeepsInfoAndGroupCalls() {
+        assertTrue(ChatFragment.ChatToolbarPolicy.callAvailable(true));
         assertTrue(ChatFragment.ChatToolbarPolicy.infoAvailable(true));
     }
 

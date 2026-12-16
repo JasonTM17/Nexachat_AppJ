@@ -76,13 +76,17 @@ public class HybridRagRetriever {
                 query.sql(),
                 (rs, rowNum) -> {
                     Timestamp editedAt = rs.getTimestamp("edited_at");
+                    String formatted = RagMessageText.format(
+                            rs.getString("type"),
+                            rs.getString("content"),
+                            rs.getString("att_names"));
                     RagMessage message = new RagMessage(
                             rs.getObject("id", UUID.class),
                             rs.getObject("conversation_id", UUID.class),
                             rs.getLong("seq"),
                             rs.getObject("sender_id", UUID.class),
                             rs.getString("sender_name"),
-                            rs.getString("content"),
+                            formatted,
                             rs.getTimestamp("created_at").toInstant(),
                             editedAt == null ? null : editedAt.toInstant(),
                             rs.getObject("reply_to_id", UUID.class));
@@ -161,22 +165,53 @@ public class HybridRagRetriever {
                 ),
                 fts_candidates AS (
                     SELECT m.id, m.conversation_id, m.seq, m.sender_id,
-                           u.display_name AS sender_name, m.content,
+                           u.display_name AS sender_name, m.type, m.content, att.att_names,
                            m.created_at, m.edited_at, m.reply_to_id,
-                           ts_rank_cd(to_tsvector('simple', public.f_unaccent(m.content)), q.query, 32) AS fts_rank
+                           ts_rank_cd(to_tsvector('simple', public.f_unaccent(
+                               CASE WHEN m.type = 'TEXT' AND att.att_names IS NULL
+                                    THEN COALESCE(m.content, '')
+                                    ELSE COALESCE(m.content, '') || ' ' || att.media_search
+                               END
+                           )), q.query, 32) AS fts_rank
                     FROM messages m
                     JOIN admitted_scope s ON s.conversation_id = m.conversation_id
                     JOIN users u ON u.id = m.sender_id
                     CROSS JOIN q
+                    LEFT JOIN LATERAL (
+                        SELECT STRING_AGG(
+                                   CASE WHEN btrim(COALESCE(a.original_name, '')) <> '' THEN a.original_name ELSE a.mime_type END,
+                                   ', ' ORDER BY a.created_at ASC, a.id ASC
+                               ) AS att_names,
+                               (CASE
+                                   WHEN m.type = 'IMAGE' THEN 'anh hinh photo image'
+                                   WHEN m.type = 'VIDEO' THEN 'video clip'
+                                   WHEN m.type = 'AUDIO' THEN 'ghi am thoai audio voice'
+                                   WHEN m.type = 'FILE' THEN 'tep file tai lieu'
+                                   WHEN m.content LIKE 'nexachat:sticker:v1 %' THEN 'nhan dan sticker'
+                                   WHEN m.content LIKE 'nexachat:loc:v1 %' THEN 'vi tri location dia diem'
+                                   WHEN m.content LIKE E'nexachat:contact:v1\\n%' THEN 'danh ba contact'
+                                   ELSE ''
+                               END || COALESCE(' ' || STRING_AGG(
+                                   CASE WHEN btrim(COALESCE(a.original_name, '')) <> '' THEN a.original_name ELSE a.mime_type END,
+                                   ' ' ORDER BY a.created_at ASC, a.id ASC
+                               ), '')) AS media_search
+                        FROM message_attachments a
+                        WHERE a.message_id = m.id
+                    ) att ON TRUE
                     WHERE u.deleted_at IS NULL
-                      AND m.type = 'TEXT'
+                      AND m.type IN ('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE')
                       AND NOT m.peer_suppressed
                       AND m.deleted_at IS NULL
                       AND (m.expires_at IS NULL OR m.expires_at > now())
                       AND m.encryption IS NULL
-                      AND m.content IS NOT NULL
-                      AND btrim(m.content) <> ''
-                      AND to_tsvector('simple', public.f_unaccent(m.content)) @@ q.query
+                      AND (
+                          (m.content IS NOT NULL AND btrim(m.content) <> ''
+                              AND to_tsvector('simple', public.f_unaccent(m.content)) @@ q.query)
+                          OR (
+                              att.media_search <> ''
+                              AND to_tsvector('simple', public.f_unaccent(att.media_search)) @@ q.query
+                          )
+                      )
                       AND (s.member_joined_at IS NULL OR m.created_at >= s.member_joined_at)
                       AND NOT EXISTS (
                           SELECT 1 FROM conversation_ai_opt_outs o
@@ -196,7 +231,7 @@ public class HybridRagRetriever {
                     ORDER BY fts_rank DESC, m.seq DESC
                     LIMIT ?
                 )
-                SELECT id, conversation_id, seq, sender_id, sender_name, content,
+                SELECT id, conversation_id, seq, sender_id, sender_name, type, content, att_names,
                        created_at, edited_at, reply_to_id, fts_rank
                 FROM fts_candidates
                 ORDER BY fts_rank DESC, seq ASC

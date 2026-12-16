@@ -12,12 +12,12 @@ const segment = value => {
 
 export function createGroupInfo({
   state, doc, win, client, el, els, presenter, avatarNodeFor, onError, callController, startGroupCall,
-  renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId,
+  renderInbox, renderThreadHeader, refreshInbox, notifyUnreadCount, wallpaper, media, pins, makeId, onLeave,
 }) {
   const dialog = doc?.getElementById('chat-group-info');
   const identity = doc?.getElementById('chat-thread-identity');
   const t = key => groupText(state.lang, key);
-  const group = () => state.conversations.find(c => c.id === state.activeConversationId && c.type === 'GROUP');
+  const group = () => state.conversations.find(c => c.id === state.activeConversationId && String(c.type || '').toUpperCase() === 'GROUP');
   const admin = () => group()?.members?.some(m => m.userId === state.account?.id && m.role === 'ADMIN');
   const icon = key => symbol(doc, key);
   let current = null;
@@ -143,6 +143,19 @@ export function createGroupInfo({
     };
   }
 
+  function startCall(video) {
+    const conv = group();
+    if (!conv || !state.enabled || !state.account) return;
+    if (callController.hasActiveCall()) {
+      pins.setThreadActionStatus('groupCallBusy');
+      if (status) status.textContent = t('busy');
+      return;
+    }
+    endCall?.();
+    endCall = startGroupCall({ conversationId: conv.id, video: Boolean(video), client, doc, win, lang: state.lang });
+    close();
+  }
+
   function home() {
     const conv = group();
     if (!current || current !== conv?.id) return close();
@@ -155,13 +168,7 @@ export function createGroupInfo({
       el('h3', '', presenter.conversationTitle(conv)),
       button(t('moreGroup') + ' · ' + count + ' ' + t('member'), showMembers, 'gi-subtitle'));
     const quick = el('div', 'gi-quick');
-    const call = video => {
-      if (callController.hasActiveCall()) { status.textContent = t('busy'); return; }
-      const conversationId = current;
-      endCall?.();
-      endCall = startGroupCall({ conversationId, video, client, doc, win, lang: state.lang });
-      close();
-    };
+    const call = video => startCall(video);
     const shortcuts = [
       ['audio', () => call(false)], ['video', () => call(true)],
       [mayEdit ? 'add' : 'members', mayEdit ? showAdd : showMembers], ['search', () => showGroupMessages(page('search'))],
@@ -406,6 +413,7 @@ export function createGroupInfo({
     client.request('/chat/conversations/' + segment(id) + '/leave', { method: 'POST' }).then(() => {
       if (generation !== token) return;
       close();
+      onLeave?.(id);
       void refreshInbox();
     }).catch(error => {
       if (generation === token && !onError(error)) { busy = false; status.textContent = t('error'); }
@@ -431,5 +439,5 @@ export function createGroupInfo({
   els.threadAvatar?.addEventListener('click', open);
   dialog?.addEventListener('cancel', () => close());
   dialog?.addEventListener('click', event => { if (event.target === dialog) close(); });
-  return { open, close, clear, sync, star, incoming: photos.incoming };
+  return { open, close, clear, sync, star, startCall, incoming: photos.incoming };
 }

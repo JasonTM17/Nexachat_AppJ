@@ -10,6 +10,7 @@ const copy = {
     ],
     directMediaExample: 'Các tệp, ảnh hoặc liên kết đã gửi là gì?',
     directPeerExample: '{name} vừa nhắn gì gần nhất?',
+    directFallbackPeerExample: 'Tin nhắn gần nhất là gì?',
     groupExamples: [
       'Tóm tắt nội dung chính gần đây của nhóm?',
       'Nhóm đã chốt những việc gì?',
@@ -41,6 +42,7 @@ const copy = {
     ],
     directMediaExample: 'What files, photos, or links were shared?',
     directPeerExample: 'What did {name} say most recently?',
+    directFallbackPeerExample: 'What was the latest message?',
     groupExamples: [
       'Summarize the recent group discussion?',
       'What did the group decide?',
@@ -144,13 +146,14 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavail
     if (chat?.isGroup) {
       return text.groupExamples || text.examples;
     }
-    const base = [...(text.directExamples || text.examples)];
-    if (chat?.hasAttachments || chat?.hasLinks) {
-      base.push(text.directMediaExample);
-    } else if (chat?.title && text.directPeerExample) {
-      base.push(text.directPeerExample.replace('{name}', shortPeerName(chat.title)));
-    }
-    return base;
+    const peerQuestion = chat?.title && text.directPeerExample
+      ? text.directPeerExample.replace('{name}', shortPeerName(chat.title))
+      : (text.directFallbackPeerExample || text.directExamples[1]);
+    return [
+      text.directExamples[0],
+      text.directMediaExample,
+      peerQuestion,
+    ];
   }
 
   trigger.addEventListener('click', () => {

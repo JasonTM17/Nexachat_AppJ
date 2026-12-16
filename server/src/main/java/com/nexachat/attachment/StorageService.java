@@ -47,6 +47,21 @@ public interface StorageService {
     StoredFile storeStillImage(String subdir, Path source);
 
     /**
+     * Stores a verified MP4 video from a private staging file without buffering
+     * the full payload in heap on file/object storage backends.
+     */
+    default StoredFile storeMp4Video(String subdir, Path source) {
+        var video = StorageContentPolicy.inspectMp4File(source, MAX_FILE_SIZE_BYTES);
+        try {
+            byte[] bytes = java.nio.file.Files.readAllBytes(source);
+            return store(subdir, "clip.mp4", "video/mp4", bytes);
+        } catch (IOException failure) {
+            throw com.nexachat.common.error.ApiException.of(
+                    com.nexachat.common.error.ApiErrorCode.INTERNAL_ERROR, "Failed to store file");
+        }
+    }
+
+    /**
      * Reads back the bytes stored under {@code storageKey}.
      *
      * <p>Implementations must apply the same traversal guard as {@link #store}:

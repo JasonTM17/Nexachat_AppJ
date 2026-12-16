@@ -19,15 +19,21 @@ record AskSpeakerLookup(String name, String question, boolean ambiguous, boolean
     private static final String VI_ATTRIBUTION = "theo (?:chính )?lời(?: của)?";
     private static final String NAME_WORD = "\\p{Lu}[\\p{L}\\p{M}’'-]*";
     private static final String VI_PROPER_NAME = "(?<name>(?-i:" + NAME_WORD + "(?: " + NAME_WORD + "){0,5}))";
+    private static final String VI_RECENT_MODIFIERS =
+            "(?:(?:vừa|mới|vừa\\s+mới|đã|đang|từng)\\s+)?(?:nói|nhắn|bảo|gửi|chia\\s+sẻ|đăng|viết)"
+                    + "(?:\\s+(?:những|các|mấy|cái|ra|lại|cho\\s+(?:mình|tôi|nhóm|bạn)))*"
+                    + "(?:\\s+(?:(?:bức|tấm|cái|file|tệp|đoạn)\\s+)?(?:ảnh|hình|hình\\s+ảnh|video|clip|file|tệp|tài\\s+liệu|"
+                    + "tin\\s+nhắn|tin|sticker|nhãn\\s+dán|ghi\\s+âm|âm\\s+thanh|vị\\s+trí|danh\\s+bạ|link|liên\\s+kết|chuyện|câu|thứ))?"
+                    + "\\s+gì"
+                    + "(?:\\s+(?:hôm\\s+nay|hôm\\s+qua|tối\\s+qua|gần\\s+đây|mới\\s+đây|trong\\s+nhóm|vậy|thế|á|ạ|nhỉ|nha|bạn|nhé|không|hả|đó|rồi|chưa))*";
     private static final Pattern VI_RECENT_SPEECH = Pattern.compile(
-            "(?iu)\\A" + VI_PROPER_NAME
-                    + "\\s+(?:(?:vừa|mới|vừa\\s+mới|đã|đang)\\s+)?(?:nói|nhắn|bảo|gửi|viết)\\s+gì"
-                    + "(?:\\s+(?:vậy|thế|á|ạ|nhỉ|nha|bạn|nhé|không|hả|đó|rồi|chưa))*"
-                    + "\\s*[?!]*\\s*\\z");
+            "(?iu)\\A" + VI_PROPER_NAME + "\\s+" + VI_RECENT_MODIFIERS + "\\s*[?!]*\\s*\\z");
     private static final Pattern EN_RECENT_SPEECH = Pattern.compile(
-            "(?iu)\\Awhat\\s+(?:did|has)\\s+(?<name>" + NAME_WORD + "(?:\\s+" + NAME_WORD + "){0,3})"
-                    + "\\s+(?:just\\s+|recently\\s+|last\\s+)?(?:say|said|send|sent|write|written|message|messaged)"
-                    + "(?:\\s+(?:just\\s+now|recently|last))?\\s*[?!]*\\s*\\z");
+            "(?iu)\\Awhat"
+                    + "(?:\\s+(?:photos?|images?|pictures?|videos?|clips?|files?|documents?|stickers?|messages?|links?|location))?"
+                    + "\\s+(?:did|has)\\s+(?<name>" + NAME_WORD + "(?:\\s+" + NAME_WORD + "){0,3})"
+                    + "\\s+(?:just\\s+|recently\\s+|last\\s+)?(?:say|said|send|sent|share|shared|write|written|message|messaged)"
+                    + "(?:\\s+(?:just\\s+now|recently|last|today|yesterday))?\\s*[?!]*\\s*\\z");
     // A member can be named naturally instead of with an attribution phrase:
     // "Minh Khoa sẽ gửi gì?" or "What did Minh Khoa say about the projector?".
     // These are soft candidates: callers must confirm the name resolves to one

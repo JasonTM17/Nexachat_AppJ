@@ -253,7 +253,7 @@ def _t2_f4_04(ctx: SuiteContext) -> None:
         token=ctx.token("author"),
         files=[("file", "big.mp4", "video/mp4", big)],
     )
-    expect_error(r, 413, "FILE_TOO_LARGE", ">4 MiB MP4 upload")
+    expect_error(r, 413, "FILE_TOO_LARGE", ">25 MiB MP4 upload")
 
 
 def _t2_f4_05(ctx: SuiteContext) -> None:
@@ -1092,7 +1092,7 @@ def _t2_f16_04(ctx: SuiteContext) -> None:
         token=ctx.token("reader"),
         files=[("file", "big.mp4", "video/mp4", make_oversized_mp4_bytes())],
     )
-    expect_error(r, 413, "FILE_TOO_LARGE", ">4 MiB MP4 on /api/v1/feed/videos while webEnabled=false")
+    expect_error(r, 413, "FILE_TOO_LARGE", ">25 MiB MP4 on /api/v1/feed/videos while webEnabled=false")
 
 
 def _t2_f16_05(ctx: SuiteContext) -> None:
@@ -1126,7 +1126,7 @@ def get_tier2_checks() -> List[CheckCase]:
         ("T2.F4.01", "F4", "BASELINE", "Spoofed text as image/png rejected 415 MIME_NOT_ALLOWED", _t2_f4_01),
         ("T2.F4.02", "F4", "BASELINE", "Invalid image dimensions (20000, -1) rejected 400", _t2_f4_02),
         ("T2.F4.03", "F4", "BASELINE", "Audio-only M4A rejected 415 on POST /videos", _t2_f4_03),
-        ("T2.F4.04", "F4", "BASELINE", "Oversized >4 MiB MP4 rejected 413 FILE_TOO_LARGE", _t2_f4_04),
+        ("T2.F4.04", "F4", "BASELINE", "Oversized >25 MiB MP4 rejected 413 FILE_TOO_LARGE", _t2_f4_04),
         ("T2.F4.05", "F4", "M1", "Range suffix 206, invalid 416, and 0/2-part multipart 400", _t2_f4_05),
         ("T2.F5.01", "F5", "BASELINE", "17-char emoji rejected 400 VALIDATION_FAILED", _t2_f5_01),
         ("T2.F5.02", "F5", "BASELINE", "React on unknown post -> 404 POST_NOT_FOUND", _t2_f5_02),

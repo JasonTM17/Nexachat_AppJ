@@ -1,5 +1,5 @@
 export function bindChatControls({
-  state, win, els, history, threadLoads, inbox, callController, setActiveMobileView,
+  state, win, els, history, threadLoads, inbox, callController, groupInfo, setActiveMobileView,
   loadArchivedConversations, archive, clearActivePresence, renderInbox, refreshInbox, loadThreadMessages,
 }) {
   const { nextBeforeSeqByConv, messagesByConv } = history;
@@ -59,9 +59,18 @@ export function bindChatControls({
     }
   });
   els.callAudioBtn?.addEventListener('click', () => {
-    if (state.activeConversationId) void callController.startCall(state.activeConversationId, 'AUDIO');
+    const conv = state.conversations.find((c) => c.id === state.activeConversationId);
+    if (!conv) return;
+    if (String(conv.type || '').toUpperCase() === 'GROUP') groupInfo?.startCall?.(false);
+    else void callController.startCall(conv.id, 'AUDIO');
   });
   els.callVideoBtn?.addEventListener('click', () => {
-    if (state.activeConversationId) void callController.startCall(state.activeConversationId, 'VIDEO');
+    const conv = state.conversations.find((c) => c.id === state.activeConversationId);
+    if (!conv) return;
+    if (String(conv.type || '').toUpperCase() === 'GROUP') groupInfo?.startCall?.(true);
+    else void callController.startCall(conv.id, 'VIDEO');
+  });
+  els.groupInfoBtn?.addEventListener('click', () => {
+    groupInfo?.open?.();
   });
 }

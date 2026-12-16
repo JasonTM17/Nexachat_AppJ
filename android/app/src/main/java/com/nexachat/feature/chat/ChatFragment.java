@@ -102,6 +102,7 @@ import com.nexachat.feature.chat.adapter.MessageListMapper;
 import com.nexachat.feature.ask.AskBottomSheetFragment;
 import com.nexachat.feature.ask.AskCitationJump;
 import com.nexachat.feature.feed.ShortVideoLinks;
+import com.nexachat.feature.groupcall.GroupCallActivity;
 import com.nexachat.feature.inbox.InboxUiState;
 import com.nexachat.feature.inbox.InboxViewModel;
 import com.nexachat.feature.inbox.ConversationPreferenceMenu;
@@ -564,6 +565,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void startVoiceCall() {
         if (state == null) return;
+        if (state.isGroup()) {
+            GroupCallActivity.start(requireContext(), conversationId, false);
+            return;
+        }
         String peerId = state.getOtherUserId();
         if (peerId == null) {
             peerId = state.getMessages().stream()
@@ -581,6 +586,10 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
 
     private void startVideoCall() {
         if (state == null) return;
+        if (state.isGroup()) {
+            GroupCallActivity.start(requireContext(), conversationId, true);
+            return;
+        }
         String peerId = state.getOtherUserId();
         if (peerId == null) {
             peerId = state.getMessages().stream()
@@ -2625,7 +2634,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         List<CharSequence> labels = new ArrayList<>();
         List<Integer> actions = new ArrayList<>();
         float fontScale = getResources().getConfiguration().fontScale;
-        if (!flags.group && ChatToolbarPolicy.videoCallInOverflow(windowWidthDp(), fontScale)) {
+        if (ChatToolbarPolicy.videoCallInOverflow(windowWidthDp(), fontScale)) {
             labels.add(getString(R.string.cd_video_call));
             actions.add(MENU_VIDEO_CALL);
         }
@@ -3450,7 +3459,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                 || getChildFragmentManager().findFragmentByTag("ask_sheet") != null) {
             return;
         }
-        AskBottomSheetFragment sheet = AskBottomSheetFragment.newInstance(conversationId);
+        AskBottomSheetFragment sheet = AskBottomSheetFragment.newInstance(
+                conversationId, state != null && state.isGroup());
         sheet.requireArguments().putInt(ARG_ASK_OPENER_ID, openerId);
         attachAskListener(sheet);
         sheet.show(getChildFragmentManager(), "ask_sheet");
@@ -4179,7 +4189,7 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         }
 
         static boolean callAvailable(boolean group) {
-            return !group;
+            return true;
         }
 
         static boolean infoAvailable(boolean group) {
@@ -4213,10 +4223,9 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
                     && !largeTypeToolbar(widthDp, fontScale);
         }
 
-        /** Groups have no call buttons, so a compact AI action can sit beside More. */
+        /** Both direct and group chats surface voice/video call actions on the toolbar. */
         static boolean askToolbarAvailable(boolean e2ee, int widthDp, float fontScale, boolean group) {
-            return askToolbarAvailable(e2ee, widthDp, fontScale)
-                    || (group && !e2ee && widthDp >= 360 && fontScale < 1.3f);
+            return askToolbarAvailable(e2ee, widthDp, fontScale);
         }
 
         /** Hide the header avatar only when large type would collide with the title. */

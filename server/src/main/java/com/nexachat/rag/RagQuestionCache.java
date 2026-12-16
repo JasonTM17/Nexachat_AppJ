@@ -110,11 +110,16 @@ public class RagQuestionCache {
                 SELECT c.ai_context_version, c.ai_context_seq, (
                     SELECT MIN(m.expires_at) FROM messages m
                     JOIN users u ON u.id = m.sender_id
-                    WHERE m.conversation_id = c.id AND m.type = 'TEXT'
+                    WHERE m.conversation_id = c.id
+                      AND m.type IN ('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE')
                       AND u.deleted_at IS NULL
                       AND NOT m.peer_suppressed
                       AND m.deleted_at IS NULL AND m.encryption IS NULL
-                      AND m.content IS NOT NULL AND btrim(m.content) <> ''
+                      AND (
+                          (m.content IS NOT NULL AND btrim(m.content) <> '')
+                          OR m.type IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+                          OR EXISTS (SELECT 1 FROM message_attachments a WHERE a.message_id = m.id)
+                      )
                       AND m.expires_at > now()
                       AND NOT EXISTS (SELECT 1 FROM conversation_ai_opt_outs o
                           WHERE o.conversation_id = m.conversation_id AND o.user_id = m.sender_id)

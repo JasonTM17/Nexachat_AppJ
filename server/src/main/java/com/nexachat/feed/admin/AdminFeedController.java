@@ -3,6 +3,8 @@ package com.nexachat.feed.admin;
 import com.fasterxml.jackson.annotation.JsonProperty;
 import com.nexachat.admin.AdminAuditService;
 import com.nexachat.admin.AdminGuard;
+import com.nexachat.attachment.MediaResponseHelper;
+import com.nexachat.attachment.SizedInputStreamResource;
 import com.nexachat.common.dto.JwtPrincipal;
 import com.nexachat.attachment.StorageService;
 import com.nexachat.common.error.ApiErrorCode;
@@ -15,6 +17,7 @@ import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.NotNull;
 import jakarta.validation.constraints.PositiveOrZero;
 import jakarta.validation.constraints.Size;
+import org.springframework.core.io.Resource;
 import org.springframework.http.CacheControl;
 import org.springframework.http.HttpStatus;
 import org.springframework.http.MediaType;
@@ -157,22 +160,24 @@ public class AdminFeedController {
 
     /**
      * Audited staff-only preview of the video attached to a reported post.
-     * Bytes are read with a bounded prefix read only after the authorization
-     * and audit commit inside the service; the storage key never leaves the
-     * server.
+     * The video stream is opened lazily only after authorization and audit
+     * commit inside the service; the storage key never leaves the server.
      */
     @PostMapping("/reports/{reportId}/video")
-    public ResponseEntity<byte[]> previewReportVideo(@PathVariable UUID reportId, HttpServletRequest request) {
+    public ResponseEntity<Resource> previewReportVideo(@PathVariable UUID reportId, HttpServletRequest request) {
         JwtPrincipal actor = AdminGuard.requireStaff();
         String key = service.authorizeVideoPreview(actor.userId(), AdminGuard.role(), reportId, clientIp(request));
-        StorageService.PrefixRead video = storageService.readPrefix(key, FeedImageService.MAX_VIDEO_BYTES);
-        if (video.sizeBytes() < 1 || video.sizeBytes() != video.bytes().length) {
-            throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
-        }
-        return ResponseEntity.ok().contentType(MediaType.parseMediaType(FeedImageService.VIDEO_MIME))
-                .header("X-Content-Type-Options", "nosniff")
-                .cacheControl(CacheControl.noStore().cachePrivate())
-                .contentLength(video.sizeBytes()).body(video.bytes());
+        StorageService.StreamHandle video = storageService.open(key);
+        return MediaResponseHelper.respondSafely(video, handle -> {
+            if (handle.sizeBytes() < 1 || handle.sizeBytes() > FeedImageService.MAX_VIDEO_BYTES) {
+                throw ApiException.of(ApiErrorCode.FILE_NOT_FOUND);
+            }
+            return ResponseEntity.ok().contentType(MediaType.parseMediaType(FeedImageService.VIDEO_MIME))
+                    .header("X-Content-Type-Options", "nosniff")
+                    .cacheControl(CacheControl.noStore().cachePrivate())
+                    .contentLength(handle.sizeBytes())
+                    .body(new SizedInputStreamResource(handle.content(), handle.sizeBytes()));
+        });
     }
 
     private String clientIp(HttpServletRequest request) {

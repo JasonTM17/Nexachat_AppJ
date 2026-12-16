@@ -587,7 +587,7 @@
               </div>
               <button class="button button-primary composer-submit" id="post-submit" type="button" data-i18n="postButton">Đăng bài</button>
             </div>
-            <p class="muted media-help" id="media-help" data-i18n="mediaHelp">JPEG, PNG, WebP hoặc MP4 tối đa 4 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.</p>
+            <p class="muted media-help" id="media-help" data-i18n="mediaHelp">Ảnh JPEG, PNG, WebP tối đa 4 MiB hoặc video MP4 tối đa 25 MiB. Video cần chú thích. Clip dài tối đa 90 giây xuất hiện trong mục Video ngắn.</p>
           </div>
         </details>
         <p class="status-message" id="composer-status" role="status" aria-live="polite"></p>
@@ -711,6 +711,10 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4Z"/></svg>
                   <span class="sr-only" data-i18n="chatCallVideoBtn">Gọi video</span>
                 </button>
+                <button id="chat-group-info-btn" class="button chat-header-call-btn" type="button" aria-haspopup="dialog" aria-controls="chat-group-info" aria-label="Thông tin nhóm" title="Thông tin nhóm" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="12" cy="12" r="9" fill="none" stroke="currentColor" stroke-width="2"/><path d="M12 11v5m0-8h.01" fill="none" stroke="currentColor" stroke-width="2" stroke-linecap="round"/></svg>
+                  <span class="sr-only" data-i18n="chatGroupInfoBtn">Thông tin nhóm</span>
+                </button>
                 <button id="chat-ask-open" class="button chat-ask-open" type="button" aria-haspopup="dialog" aria-controls="chat-ask" hidden>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path d="m10 4 2.4 6.6L19 13l-6.6 2.4L10 22l-2.4-6.6L1 13l6.6-2.4ZM19 2v6m-3-3h6"/></svg>
                   <span id="chat-ask-label">Hỏi AI</span>
@@ -731,6 +735,10 @@
                 </button>
               </header>
               <div id="chat-settings-options">
+                <button class="chat-setting-row" type="button" id="chat-settings-group-info" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 7 0 0 1 14 0v1m2-12h4m-4 4h4m-4 4h3"/></svg>
+                  <span id="chat-settings-group-info-label">Thông tin &amp; thành viên nhóm</span>
+                </button>
                 <fieldset>
                   <legend id="chat-color-title">Màu trò chuyện</legend>
                   <div id="chat-colors"></div>
@@ -1065,14 +1073,6 @@
           <span class="shorts-counter" id="shorts-counter" hidden></span>
         </div>
         <div class="shorts-toolbar-actions">
-          <div class="shorts-navigation">
-            <button class="button button-secondary shorts-step" id="shorts-previous" type="button" aria-label="Video trước" disabled>
-              <svg class="shorts-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M18 15l-6-6-6 6"/></svg>
-            </button>
-            <button class="button button-secondary shorts-step" id="shorts-next" type="button" aria-label="Video tiếp theo" disabled>
-              <svg class="shorts-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg>
-            </button>
-          </div>
           <button class="button button-secondary shorts-close-btn" id="shorts-close" type="button" aria-label="Đóng">
             <svg class="shorts-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" d="M18 6L6 18M6 6l12 12"/></svg>
             <span class="shorts-btn-label">Đóng</span>
@@ -1110,6 +1110,14 @@
           <input class="text-input" id="shorts-link" type="url" readonly hidden>
         </div>
         <div class="shorts-actions">
+          <div class="shorts-navigation">
+            <button class="button button-secondary shorts-step" id="shorts-previous" type="button" aria-label="Video trước" disabled>
+              <svg class="shorts-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M18 15l-6-6-6 6"/></svg>
+            </button>
+            <button class="button button-secondary shorts-step" id="shorts-next" type="button" aria-label="Video tiếp theo" disabled>
+              <svg class="shorts-icon" viewBox="0 0 24 24" aria-hidden="true" focusable="false"><path fill="none" stroke="currentColor" stroke-width="2.2" stroke-linecap="round" stroke-linejoin="round" d="M6 9l6 6 6-6"/></svg>
+            </button>
+          </div>
           <div class="shorts-post-actions">
             <button class="button button-secondary shorts-rail-btn" id="shorts-comments" type="button" aria-label="Bình luận" aria-expanded="false" disabled>
               <span class="shorts-rail-circle" aria-hidden="true">

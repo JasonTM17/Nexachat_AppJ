@@ -24,22 +24,60 @@ import java.util.UUID;
 public class JdbcRagMessageIndex implements RagMessageIndex {
 
     private static final String MESSAGE_COLUMNS = """
-            m.id, m.conversation_id, m.seq, m.sender_id, u.display_name AS sender_name, m.content,
-            m.created_at, m.edited_at, m.reply_to_id
+            m.id, m.conversation_id, m.seq, m.sender_id, u.display_name AS sender_name, m.type, m.content,
+            m.created_at, m.edited_at, m.reply_to_id, att.att_names
             """;
+
+    private static final String ATTACHMENT_LATERAL = """
+            LEFT JOIN LATERAL (
+                SELECT STRING_AGG(
+                           CASE WHEN btrim(COALESCE(a.original_name, '')) <> '' THEN a.original_name ELSE a.mime_type END,
+                           ', ' ORDER BY a.created_at ASC, a.id ASC
+                       ) AS att_names
+                FROM message_attachments a
+                WHERE a.message_id = m.id
+            ) att ON TRUE
+            """;
+
+    private static final String ELIGIBLE_TYPE_AND_PAYLOAD = """
+              AND m.type IN ('TEXT', 'IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+              AND NOT m.peer_suppressed
+              AND m.deleted_at IS NULL
+              AND (m.expires_at IS NULL OR m.expires_at > now())
+              AND m.encryption IS NULL
+              AND (
+                  (m.content IS NOT NULL AND btrim(m.content) <> '')
+                  OR m.type IN ('IMAGE', 'VIDEO', 'AUDIO', 'FILE')
+                  OR att.att_names IS NOT NULL
+              )
+            """;
+
+    private static final String SEARCHABLE_TEXT_SQL = """
+            (
+                COALESCE(m.content, '')
+                || CASE
+                    WHEN m.type = 'IMAGE' THEN ' anh hinh photo image'
+                    WHEN m.type = 'VIDEO' THEN ' video clip'
+                    WHEN m.type = 'AUDIO' THEN ' ghi am thoai audio voice'
+                    WHEN m.type = 'FILE' THEN ' tep file tai lieu'
+                    ELSE ''
+                END
+                || CASE
+                    WHEN m.content LIKE 'nexachat:sticker:v1 %' THEN ' nhan dan sticker'
+                    WHEN m.content LIKE 'nexachat:loc:v1 %' THEN ' vi tri location dia diem'
+                    WHEN m.content LIKE E'nexachat:contact:v1\\n%' THEN ' danh ba contact'
+                    ELSE ''
+                END
+                || COALESCE(' ' || NULLIF(att.att_names, ''), '')
+            )""";
 
     private static final String MESSAGE_WHERE = """
             FROM messages m
             JOIN users u ON u.id = m.sender_id
+            """ + ATTACHMENT_LATERAL + """
             WHERE m.conversation_id = ?
               AND u.deleted_at IS NULL
-              AND m.type = 'TEXT'
-              AND NOT m.peer_suppressed
-              AND m.deleted_at IS NULL
-              AND (m.expires_at IS NULL OR m.expires_at > now())
-              AND m.content IS NOT NULL
-              AND btrim(m.content) <> ''
-              AND m.encryption IS NULL
+            """ + ELIGIBLE_TYPE_AND_PAYLOAD + """
               AND NOT EXISTS (
                   SELECT 1 FROM conversation_ai_opt_outs o
                   WHERE o.conversation_id = m.conversation_id
@@ -50,15 +88,10 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
     private static final String OPTED_OUT_MESSAGE_WHERE = """
             FROM messages m
             JOIN users u ON u.id = m.sender_id
+            """ + ATTACHMENT_LATERAL + """
             WHERE m.conversation_id = ?
               AND u.deleted_at IS NULL
-              AND m.type = 'TEXT'
-              AND NOT m.peer_suppressed
-              AND m.deleted_at IS NULL
-              AND (m.expires_at IS NULL OR m.expires_at > now())
-              AND m.content IS NOT NULL
-              AND btrim(m.content) <> ''
-              AND m.encryption IS NULL
+            """ + ELIGIBLE_TYPE_AND_PAYLOAD + """
               AND EXISTS (
                   SELECT 1 FROM conversation_ai_opt_outs o
                   WHERE o.conversation_id = m.conversation_id
@@ -68,13 +101,17 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
 
     private static final RowMapper<RagMessage> MESSAGE_MAPPER = (rs, rowNum) -> {
         Timestamp editedAt = rs.getTimestamp("edited_at");
+        String formatted = RagMessageText.format(
+                rs.getString("type"),
+                rs.getString("content"),
+                rs.getString("att_names"));
         return new RagMessage(
                 rs.getObject("id", UUID.class),
                 rs.getObject("conversation_id", UUID.class),
                 rs.getLong("seq"),
                 rs.getObject("sender_id", UUID.class),
                 rs.getString("sender_name"),
-                rs.getString("content"),
+                formatted,
                 rs.getTimestamp("created_at").toInstant(),
                 editedAt == null ? null : editedAt.toInstant(),
                 rs.getObject("reply_to_id", UUID.class));
@@ -129,10 +166,10 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
             }
             String rawTerm = terms.get(index) == null ? "" : terms.get(index).strip();
             if (!rawTerm.isEmpty() && rawTerm.length() <= 2) {
-                sql.append("public.f_unaccent(m.content) ~* ('\\y' || public.f_unaccent(?) || '\\y')");
+                sql.append("public.f_unaccent(").append(SEARCHABLE_TEXT_SQL).append(") ~* ('\\y' || public.f_unaccent(?) || '\\y')");
                 parameters.add(escapeRegex(rawTerm));
             } else {
-                sql.append("public.f_unaccent(m.content) ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)");
+                sql.append("public.f_unaccent(").append(SEARCHABLE_TEXT_SQL).append(") ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)");
                 parameters.add(escapeLike(terms.get(index)));
             }
         }
@@ -236,10 +273,10 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
             }
             String rawTerm = terms.get(index) == null ? "" : terms.get(index).strip();
             if (!rawTerm.isEmpty() && rawTerm.length() <= 2) {
-                sql.append("public.f_unaccent(m.content) ~* ('\\y' || public.f_unaccent(?) || '\\y')");
+                sql.append("public.f_unaccent(").append(SEARCHABLE_TEXT_SQL).append(") ~* ('\\y' || public.f_unaccent(?) || '\\y')");
                 parameters.add(escapeRegex(rawTerm));
             } else {
-                sql.append("public.f_unaccent(m.content) ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)");
+                sql.append("public.f_unaccent(").append(SEARCHABLE_TEXT_SQL).append(") ILIKE '%' || public.f_unaccent(?) || '%' ESCAPE chr(92)");
                 parameters.add(escapeLike(terms.get(index)));
             }
         }
@@ -351,21 +388,16 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
     public List<RagMessage> findUnindexed(String model, int limit) {
         String sql = """
                 SELECT m.id, m.conversation_id, m.seq, m.sender_id,
-                       u.display_name AS sender_name, m.content,
-                       m.created_at, m.edited_at, m.reply_to_id
+                       u.display_name AS sender_name, m.type, m.content,
+                       m.created_at, m.edited_at, m.reply_to_id, att.att_names
                 FROM messages m
                 JOIN conversations c ON c.id = m.conversation_id
                 JOIN users u ON u.id = m.sender_id
                 LEFT JOIN message_embeddings e ON e.message_id = m.id AND e.model = ?
-                WHERE m.type = 'TEXT'
-                  AND u.deleted_at IS NULL
+                """ + ATTACHMENT_LATERAL + """
+                WHERE u.deleted_at IS NULL
                   AND NOT c.e2ee_enabled
-                  AND NOT m.peer_suppressed
-                  AND m.deleted_at IS NULL
-                  AND (m.expires_at IS NULL OR m.expires_at > now())
-                  AND m.content IS NOT NULL
-                  AND btrim(m.content) <> ''
-                  AND m.encryption IS NULL
+                """ + ELIGIBLE_TYPE_AND_PAYLOAD + """
                   AND e.message_id IS NULL
                   AND NOT EXISTS (
                       SELECT 1 FROM conversation_ai_opt_outs o
@@ -386,21 +418,16 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
         }
         String sql = """
                 SELECT m.id, m.conversation_id, m.seq, m.sender_id,
-                       u.display_name AS sender_name, m.content,
-                       m.created_at, m.edited_at, m.reply_to_id
+                       u.display_name AS sender_name, m.type, m.content,
+                       m.created_at, m.edited_at, m.reply_to_id, att.att_names
                 FROM messages m
                 JOIN conversations c ON c.id = m.conversation_id
                 JOIN users u ON u.id = m.sender_id
                 LEFT JOIN message_embeddings e ON e.message_id = m.id AND e.model = ?
-                WHERE m.type = 'TEXT'
-                  AND u.deleted_at IS NULL
+                """ + ATTACHMENT_LATERAL + """
+                WHERE u.deleted_at IS NULL
                   AND NOT c.e2ee_enabled
-                  AND NOT m.peer_suppressed
-                  AND m.deleted_at IS NULL
-                  AND (m.expires_at IS NULL OR m.expires_at > now())
-                  AND m.content IS NOT NULL
-                  AND btrim(m.content) <> ''
-                  AND m.encryption IS NULL
+                """ + ELIGIBLE_TYPE_AND_PAYLOAD + """
                   AND e.message_id IS NULL
                   AND (m.created_at, m.id) < (?, ?)
                   AND NOT EXISTS (
@@ -421,13 +448,12 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
             return Map.of();
         }
         String sql = """
-                SELECT m.id, m.content, m.edited_at FROM messages m
+                SELECT m.id, m.type, m.content, m.edited_at, att.att_names FROM messages m
                 JOIN users u ON u.id = m.sender_id
+                """ + ATTACHMENT_LATERAL + """
                 WHERE u.deleted_at IS NULL
-                  AND m.deleted_at IS NULL AND m.content IS NOT NULL
-                  AND NOT m.peer_suppressed
-                  AND (m.expires_at IS NULL OR m.expires_at > now())
-                  AND m.encryption IS NULL AND m.id = ANY(?)
+                """ + ELIGIBLE_TYPE_AND_PAYLOAD + """
+                  AND m.id = ANY(?)
                   AND NOT EXISTS (
                       SELECT 1 FROM conversation_ai_opt_outs o
                       WHERE o.conversation_id = m.conversation_id
@@ -441,7 +467,10 @@ public class JdbcRagMessageIndex implements RagMessageIndex {
                                 RagHashes.messageContentHash(
                                         rs.getObject("id", UUID.class),
                                         instantOrNull(rs.getTimestamp("edited_at")),
-                                        rs.getString("content"))));
+                                        RagMessageText.format(
+                                                rs.getString("type"),
+                                                rs.getString("content"),
+                                                rs.getString("att_names")))));
         return hashes;
     }
 

@@ -479,7 +479,8 @@ public class AskService {
         UUID userId = scope.userId();
         var consentSnapshot = scope.consent();
         var context = scope.context();
-        RetrievalResult retrieval = retrievalService.retrieveRecentBySpeaker(conversationId, speaker, deadline);
+        RetrievalResult retrieval = retrievalService.retrieveRecentBySpeaker(
+                conversationId, speaker, question, language, deadline);
         if (retrievedChunks != null && retrievedChunks.length > 0 && retrieval.context() != null) {
             retrievedChunks[0] += retrieval.context().size();
         }
@@ -496,8 +497,10 @@ public class AskService {
             }
             check(deadline);
             String scopedPrompt = language == SummaryLanguage.VI
-                    ? "Dựa trên các tin nhắn gần nhất của người gửi này, hãy tóm tắt ngắn gọn những gì họ vừa nói."
-                    : "Based on this sender's most recent messages, briefly summarize what they just said.";
+                    ? "Câu hỏi về người gửi này: " + question
+                            + "\nChỉ dựa trên các tin nhắn của người gửi trong ngữ cảnh, trả lời ngắn gọn, chính xác (nêu rõ nội dung tin nhắn, tên tệp/ảnh/video hoặc nhãn dán nếu có)."
+                    : "Question about this sender: " + question
+                            + "\nUsing only this sender's messages in context, answer briefly and accurately (mentioning text, shared photo/video/file names, or stickers if present).";
             outcome = llmAnswerService.answerDetailed(userId, conversationId, scopedPrompt,
                     language, retrieval.context(), retrieval.messages(), List.of(), deadline);
             if (outcome.status() == RagLlmOutcome.Status.ANSWER && outcome.answer() != null) {
@@ -1199,6 +1202,11 @@ public class AskService {
     }
 
     private boolean isBroadAggregationQuestion(String question) {
+        return isBroadOverviewQuestion(question) || (p5Properties.isCoverageGate()
+                && coverageGateOverviewQuestion(question));
+    }
+
+    static boolean isBroadOverviewQuestion(String question) {
         String folded = RagQuestionNormalizer.normalize(question);
         String withoutPoliteness = folded.replaceFirst(
                 "^(?:(?:please|can you|could you|would you|will you|help me|vui long|cho toi|cho minh|giup toi|giup minh)\\s+)+",
@@ -1207,18 +1215,16 @@ public class AskService {
                 "^(summarize|summary|recap|catch me up|tom tat|tong hop|tong quan)(\\s|$).*")
                 || withoutPoliteness.matches("^list (the )?(action items|tasks|decisions)(\\s|$).*")
                 || withoutPoliteness.matches("^(liet ke|cac quyet dinh|nhung quyet dinh)(\\s|$).*")
-                || withoutPoliteness.matches("^(what did we decide|what was decided)(\\s|$).*")
-                || withoutPoliteness.matches("^(?:(?:ai|nhom|moi nguoi)\\s+)?(?:vua|moi|vua moi)\\s+(?:noi|nhan|bao|gui)\\s+gi(\\s|$).*")
+                || withoutPoliteness.matches("^(what did we decide|what was decided|what did the group decide)(\\s|$).*")
+                || withoutPoliteness.matches("^(?:(?:nhom|hai nguoi|chung ta)\\s+da\\s+(?:chot|thong nhat|quyet dinh|trao doi)|nhung gi vua trao doi)(\\s|$).*")
+                || withoutPoliteness.matches("^(?:(?:ai|nhom|moi nguoi)\\s+)?(?:vua|moi|vua moi|da)\\s+(?:noi|nhan|bao|gui|chot)(?:\\s+(?:nhung|cac))?(?:\\s+(?:anh|hinh|video|tep|file|viec|gi))?(\\s|$).*")
+                || withoutPoliteness.matches("^(?:cac\\s+)?(?:tep|anh|hinh|video|lien ket)\\s+.*(?:da gui|duoc gui)(\\s|$).*")
                 || withoutPoliteness.matches("^(?:tin nhan|noi dung)\\s+(?:moi nhat|gan day|vua roi)(\\s|$).*")
-                || withoutPoliteness.matches("^co\\s+gi\\s+moi(\\s|$).*")
+                || withoutPoliteness.matches("^co\\s+(?:gi\\s+moi|lich hen|viec can nho)(\\s|$).*")
                 || withoutPoliteness.matches("^(?:nhung |cac |moi )?viec (?:can|phai) lam(?: la gi| gi)?(\\s|$).*")
                 || withoutPoliteness.matches("^(?:what are the |what is the )?(?:action items?|tasks?|to-?dos?)(\\s|$).*")
                 || withoutPoliteness.matches("^(?:what do we need to do|what needs? to be done|co gi can lam)(\\s|$).*")
-                || withoutPoliteness.matches("^(?:what\\s+(?:was\\s+just\\s+said|did\\s+(?:we|they)\\s+just\\s+(?:say|talk\\s+about))|(?:latest|recent)\\s+messages?)(\\s|$).*")
-                || (p5Properties.isCoverageGate() && (withoutPoliteness.matches(
-                        "^(when is this happening|who is involved|what is the next step|what are the next steps)(\\s|$).*")
-                        || withoutPoliteness.matches(
-                        "^(chung ta da quyet dinh gi|viec nay dien ra khi nao|ai dang tham gia|buoc tiep theo la gi|nhung buoc tiep theo la gi)(\\s|$).*")));
+                || withoutPoliteness.matches("^(?:what\\s+(?:was\\s+just\\s+said|did\\s+(?:we|they)\\s+just\\s+(?:say|talk\\s+about))|(?:latest|recent)\\s+messages?)(\\s|$).*");
         if (explicitAggregation) {
             return true;
         }
@@ -1231,6 +1237,17 @@ public class AskService {
                 || folded.contains(" meeting")
                 || folded.contains(" we discussed together");
         return folded.contains(" and ") && openEndedScope && corpusAnchor;
+    }
+
+    private static boolean coverageGateOverviewQuestion(String question) {
+        String folded = RagQuestionNormalizer.normalize(question);
+        String withoutPoliteness = folded.replaceFirst(
+                "^(?:(?:please|can you|could you|would you|will you|help me|vui long|cho toi|cho minh|giup toi|giup minh)\\s+)+",
+                "");
+        return withoutPoliteness.matches(
+                "^(when is this happening|who is involved|what is the next step|what are the next steps)(\\s|$).*")
+                || withoutPoliteness.matches(
+                "^(chung ta da quyet dinh gi|viec nay dien ra khi nao|ai dang tham gia|buoc tiep theo la gi|nhung buoc tiep theo la gi)(\\s|$).*");
     }
 
     private boolean isLookupLike(String question) {

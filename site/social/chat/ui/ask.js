@@ -25,7 +25,7 @@ export function createAskBridge({
       return {
         id: conv.id,
         title: conversationTitle(conv),
-        isGroup: conv.type === 'GROUP',
+        isGroup: String(conv.type || '').toUpperCase() === 'GROUP',
         hasAttachments,
         hasLinks,
         optedOut: Boolean(conv.aiOptOut),

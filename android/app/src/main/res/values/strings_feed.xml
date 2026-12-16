@@ -23,7 +23,7 @@
     <string name="feed_compose_remove_photo_position">Remove photo %1$d/%2$d</string>
     <string name="feed_video_badge">MP4 Video</string>
     <string name="feed_video_disabled">Video uploads are currently disabled</string>
-    <string name="feed_video_too_large">Video exceeds the 4 MB limit</string>
+    <string name="feed_video_too_large">Video exceeds the 25 MB limit</string>
     <string name="feed_video_invalid_type">Choose a valid MP4 video</string>
     <string name="feed_video_failed">Couldn\'t upload the video</string>
     <string name="feed_video_play_error">Couldn\'t play this video</string>

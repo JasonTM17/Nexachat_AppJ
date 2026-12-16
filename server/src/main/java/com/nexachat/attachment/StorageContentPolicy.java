@@ -9,9 +9,11 @@ import java.io.InputStream;
 import java.io.UncheckedIOException;
 import java.nio.ByteBuffer;
 import java.nio.CharBuffer;
+import java.nio.channels.SeekableByteChannel;
 import java.nio.file.Files;
 import java.nio.file.LinkOption;
 import java.nio.file.Path;
+import java.nio.file.StandardOpenOption;
 import java.nio.charset.CharacterCodingException;
 import java.nio.charset.CharsetDecoder;
 import java.nio.charset.CoderResult;
@@ -28,6 +30,7 @@ public final class StorageContentPolicy {
     private static final int PRESIGN_SNIFF_PREFIX_BYTES = 64 * 1024;
     private static final int PRESIGN_SNIFF_SUFFIX_BYTES = 64 * 1024;
     private static final int MAX_MP4_MOOV_BYTES = 512 * 1024;
+    private static final int MAX_MP4_STAGED_MOOV_BYTES = 2 * 1024 * 1024;
     private static final int MAX_MP4_TOP_LEVEL_BOX_HOPS = 64;
 
     private static final Map<String, String> MIME_TO_EXTENSION = Map.ofEntries(
@@ -89,6 +92,94 @@ public final class StorageContentPolicy {
     }
 
     record StillImage(long sizeBytes, String mimeType) {}
+
+    public record StagedMp4Video(long sizeBytes, Integer durationMs) {}
+
+    public static StagedMp4Video inspectMp4File(Path source, long maxBytes) {
+        try {
+            if (source == null || !Files.isRegularFile(source, LinkOption.NOFOLLOW_LINKS)) {
+                throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Invalid staged video");
+            }
+            long size = Files.size(source);
+            if (size <= 0L) {
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Video file is empty");
+            }
+            if (size > maxBytes) {
+                throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+            }
+            if (size < 12L) {
+                throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+            }
+            try (SeekableByteChannel channel = Files.newByteChannel(source, StandardOpenOption.READ)) {
+                byte[] lead = readChannelRange(channel, 0L, 12);
+                if (lead == null || lead.length < 12
+                        || lead[4] != 'f' || lead[5] != 't' || lead[6] != 'y' || lead[7] != 'p') {
+                    throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+                }
+                long offset = 0L;
+                boolean hasVideo = false;
+                boolean hasDuplicateMoov = false;
+                boolean fragmented = false;
+                boolean hasMedia = false;
+                OptionalLong rawDuration = OptionalLong.empty();
+                int boxes = 0;
+                for (; boxes < MAX_MP4_TOP_LEVEL_BOX_HOPS && offset + 8L <= size; boxes++) {
+                    int win = (int) Math.min(16L, size - offset);
+                    byte[] header = readChannelRange(channel, offset, win);
+                    MagicBytes.TopLevelBox box = MagicBytes.parseTopLevelBoxHeader(header, size, offset);
+                    if (box == null) {
+                        throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+                    }
+                    String type = box.type();
+                    if ("moof".equals(type)) {
+                        fragmented = true;
+                    } else if ("mdat".equals(type) && box.totalSize() > box.headerSize()) {
+                        hasMedia = true;
+                    } else if ("moov".equals(type)) {
+                        if (hasVideo) {
+                            hasDuplicateMoov = true;
+                        } else {
+                            long payloadLen = box.totalSize() - box.headerSize();
+                            if (payloadLen <= 0L || payloadLen > MAX_MP4_STAGED_MOOV_BYTES) {
+                                throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+                            }
+                            byte[] moovPayload = readChannelRange(channel, offset + box.headerSize(), (int) payloadLen);
+                            if (moovPayload == null || moovPayload.length != (int) payloadLen
+                                    || !MagicBytes.hasMoovVideoTrack(moovPayload)) {
+                                throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+                            }
+                            hasVideo = true;
+                            if (!fragmented) {
+                                rawDuration = MagicBytes.mp4MoovVideoDurationMs(moovPayload);
+                            }
+                        }
+                    }
+                    offset += box.totalSize();
+                }
+                boolean completeScan = offset == size;
+                if (!hasVideo || (!completeScan && boxes < MAX_MP4_TOP_LEVEL_BOX_HOPS)) {
+                    throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+                }
+                Integer durationMs = (!fragmented && !hasDuplicateMoov && hasMedia && completeScan)
+                        ? boxedDuration(rawDuration)
+                        : null;
+                return new StagedMp4Video(size, durationMs);
+            }
+        } catch (IOException | UncheckedIOException failure) {
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Failed to verify uploaded video");
+        }
+    }
+
+    private static byte[] readChannelRange(SeekableByteChannel channel, long offset, int length) throws IOException {
+        channel.position(offset);
+        ByteBuffer buffer = ByteBuffer.allocate(length);
+        while (buffer.hasRemaining()) {
+            if (channel.read(buffer) < 0) {
+                break;
+            }
+        }
+        return buffer.hasRemaining() ? null : buffer.array();
+    }
 
     static String newStorageKey(String subdir, String mimeType) {
         return safeSubdir(subdir) + "/" + UUID.randomUUID() + extensionFor(mimeType);

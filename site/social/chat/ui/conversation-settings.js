@@ -9,6 +9,7 @@ export const settingsCopy = {
     avatar: 'Đổi ảnh nhóm', busy: 'Đang cập nhật ảnh nhóm…', done: 'Đã cập nhật ảnh nhóm.',
     invalid: 'Chọn ảnh JPG, PNG hoặc WebP tối đa 25 MB.', failed: 'Không thể đổi ảnh nhóm. Hãy thử lại.',
     remove: 'Xóa khỏi danh sách', cancel: 'Hủy', accept: 'Xóa',
+    groupInfo: 'Thông tin & thành viên nhóm',
     confirm: 'Xóa khỏi danh sách trên trình duyệt này? Lịch sử trò chuyện vẫn được giữ. Bạn có thể tìm lại cuộc trò chuyện hoặc chờ tin nhắn mới.',
     blocked: 'Trình duyệt chưa cho phép lưu tùy chọn này.',
   },
@@ -19,13 +20,14 @@ export const settingsCopy = {
     avatar: 'Change group photo', busy: 'Updating group photo…', done: 'Group photo updated.',
     invalid: 'Choose a JPG, PNG or WebP up to 25 MB.', failed: 'Could not change the group photo. Try again.',
     remove: 'Remove from chat list', cancel: 'Cancel', accept: 'Remove',
+    groupInfo: 'Group info & members',
     confirm: 'Remove from the list on this browser? Your history stays intact. Search for the chat to reopen it, or it will return on the next message.',
     blocked: 'This browser could not save the setting.',
   },
 };
 
 export function createConversationSettings({
-  $, el, state, client, preferences, onAvatar, onRemove, handleChatError, submitting,
+  $, el, state, client, preferences, onAvatar, onRemove, onGroupInfo, handleChatError, submitting,
 }) {
   const dialog = $('chat-settings');
   const open = $('chat-settings-open');
@@ -33,6 +35,8 @@ export function createConversationSettings({
   if (!dialog || !open || !thread) return { sync() {}, close() {} };
   const current = () => state.conversations.find(c => c.id === state.activeConversationId);
   const labels = () => settingsCopy[state.lang] || settingsCopy.vi;
+  const groupInfoBtn = $('chat-settings-group-info');
+  const groupInfoLabel = $('chat-settings-group-info-label');
   const avatar = $('chat-avatar-change');
   const picker = $('chat-avatar-file');
   const status = $('chat-settings-status');
@@ -104,6 +108,10 @@ export function createConversationSettings({
     accept.textContent = text.accept;
     avatar.hidden = !canEditAvatar(conv, state.account.id);
     avatar.disabled = Boolean(upload);
+    if (groupInfoBtn) {
+      groupInfoBtn.hidden = String(conv.type || '').toUpperCase() !== 'GROUP';
+      if (groupInfoLabel) groupInfoLabel.textContent = text.groupInfo;
+    }
     syncSending(submitting.has(conv.id));
     const wallpaper = $('chat-wallpaper-btn');
     wallpaper.querySelector('.chat-setting-label').textContent = wallpaper.title;
@@ -134,6 +142,10 @@ export function createConversationSettings({
   $('chat-settings-close').addEventListener('click', close);
   $('chat-archive-btn').addEventListener('click', close);
   $('chat-wallpaper-btn').addEventListener('click', close, true);
+  groupInfoBtn?.addEventListener('click', () => {
+    close();
+    onGroupInfo?.();
+  });
   dialog.addEventListener('click', event => { if (event.target === dialog) close(); });
   remove.addEventListener('click', () => { askRemoval(true); cancel.focus(); });
   cancel.addEventListener('click', () => { askRemoval(false); remove.focus(); });

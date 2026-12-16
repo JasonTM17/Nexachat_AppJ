@@ -73,8 +73,8 @@ public class FeedImageService {
     /** The only video container the feed accepts. */
     public static final String VIDEO_MIME = "video/mp4";
 
-    /** Videos are capped well below the storage ceiling so one upload stays cheap. */
-    public static final int MAX_VIDEO_BYTES = 4 * 1024 * 1024;
+    /** Videos share the 25 MiB storage ceiling so 60-90 second clips upload cleanly. */
+    public static final int MAX_VIDEO_BYTES = (int) StorageService.MAX_FILE_SIZE_BYTES;
 
     static final int MAX_SHORT_VIDEO_DURATION_MS = 90_000;
 
@@ -197,7 +197,7 @@ public class FeedImageService {
      * Stores {@code file} as an unbound feed video owned by {@code ownerId}.
      *
      * @throws ApiException {@code VALIDATION_FAILED} (missing/empty file),
-     *                      {@code FILE_TOO_LARGE} (413 — over 4 MiB),
+     *                      {@code FILE_TOO_LARGE} (413 — over 25 MiB),
      *                      {@code MIME_NOT_ALLOWED} (415 — anything whose box
      *                      tree does not prove an MP4 video track),
      *                      {@code RATE_LIMITED} (429)
@@ -225,11 +225,10 @@ public class FeedImageService {
         validateDimension("height", height);
 
         try (UploadAdmission.Permit permit = uploadAdmission.acquire();
-             StillImageSpool stillImage = video ? null : spoolStillImage(file, maxBytes)) {
-            final byte[] bytes = video ? readVideoBytes(file, maxBytes) : null;
-            long measuredDuration = video ? MagicBytes.mp4VideoDurationMs(bytes).orElse(0) : 0;
-            Integer videoDuration = measuredDuration > 0 && measuredDuration <= Integer.MAX_VALUE
-                    ? (int) measuredDuration : null;
+             MediaSpool spooled = spoolMedia(file, maxBytes, video)) {
+            Integer videoDuration = video
+                    ? StorageContentPolicy.inspectMp4File(spooled.path(), maxBytes).durationMs()
+                    : null;
             // Quota is consumed only once the file passed validation, matching
             // the post/comment ordering: a rejected upload must not burn a token.
             // Images and videos share the same minute/day/unbound buckets, so
@@ -243,12 +242,10 @@ public class FeedImageService {
             // below runs in its own short transaction through
             // StorageTransactionCleanup.bind, which deletes the stored object
             // again when that transaction rolls back — no orphaned bytes.
-            // The declared content type passed to storage is the sniffed one
-            // for video; it is informational only and re-sniffed inside.
             StorageService.StoredFile stored = StorageTransactionCleanup.outsideCallerTransaction(
                     transactionManagerProvider.getObject(), () -> video
-                            ? storageService.store(STORAGE_SUBDIR, file.getOriginalFilename(), VIDEO_MIME, bytes)
-                            : storageService.storeStillImage(STORAGE_SUBDIR, stillImage.path()));
+                            ? storageService.storeMp4Video(STORAGE_SUBDIR, spooled.path())
+                            : storageService.storeStillImage(STORAGE_SUBDIR, spooled.path()));
             boolean storedTypeMatches = video
                     ? VIDEO_MIME.equals(stored.mimeType())
                     : ALLOWED_MIME_TYPES.contains(stored.mimeType());
@@ -501,63 +498,63 @@ public class FeedImageService {
     }
 
     /**
-     * Stage one immutable, request-owned image on disk while holding admission.
+     * Stage one immutable, request-owned media upload on disk while holding admission.
      * Count actual bytes (not the multipart metadata), never write beyond the
      * ceiling, and validate magic bytes before consuming quota.
      */
-    private StillImageSpool spoolStillImage(MultipartFile file, long maxBytes) {
+    private MediaSpool spoolMedia(MultipartFile file, long maxBytes, boolean video) {
+        String label = video ? "video" : "image";
         Path path = null;
         boolean complete = false;
         try {
             try {
                 path = multipartTempDirectory.createUploadSpool();
             } catch (IOException | RuntimeException failure) {
-                throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not buffer the uploaded image");
+                throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not buffer the uploaded " + label);
             }
-            try (InputStream input = openUploadStream(file)) {
-                try (OutputStream output = openSpoolOutput(path)) {
-                    byte[] buffer = new byte[16 * 1024];
-                    long total = 0;
-                    while (true) {
-                        int count;
-                        try {
-                            count = input.read(buffer, 0,
-                                    (int) Math.min(buffer.length, maxBytes - total + 1));
-                        } catch (IOException | UncheckedIOException failure) {
-                            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded image");
-                        }
-                        if (count == -1) {
-                            break;
-                        }
-                        if (count == 0) {
-                            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded image");
-                        }
-                        total += count;
-                        if (total > maxBytes) {
-                            throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
-                        }
-                        try {
-                            output.write(buffer, 0, count);
-                        } catch (IOException failure) {
-                            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not buffer the uploaded image");
-                        }
+            try (InputStream input = openUploadStream(file, label);
+                 OutputStream output = openSpoolOutput(path, label)) {
+                byte[] buffer = new byte[16 * 1024];
+                long total = 0;
+                while (true) {
+                    int count;
+                    try {
+                        count = input.read(buffer, 0,
+                                (int) Math.min(buffer.length, maxBytes - total + 1));
+                    } catch (IOException | UncheckedIOException failure) {
+                        throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded " + label);
                     }
-                } catch (IOException failure) {
-                    throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not buffer the uploaded image");
+                    if (count == -1) {
+                        break;
+                    }
+                    if (count == 0) {
+                        throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded " + label);
+                    }
+                    total += count;
+                    if (total > maxBytes) {
+                        throw ApiException.of(ApiErrorCode.FILE_TOO_LARGE);
+                    }
+                    try {
+                        output.write(buffer, 0, count);
+                    } catch (IOException failure) {
+                        throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not buffer the uploaded " + label);
+                    }
                 }
             } catch (IOException | UncheckedIOException failure) {
-                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded image");
+                throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded " + label);
             }
-            try (InputStream header = Files.newInputStream(path)) {
-                String sniffed = MagicBytes.sniff(header);
-                if (sniffed == null || !ALLOWED_MIME_TYPES.contains(sniffed)) {
-                    throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+            if (!video) {
+                try (InputStream header = Files.newInputStream(path)) {
+                    String sniffed = MagicBytes.sniff(header);
+                    if (sniffed == null || !ALLOWED_MIME_TYPES.contains(sniffed)) {
+                        throw ApiException.of(ApiErrorCode.MIME_NOT_ALLOWED);
+                    }
+                } catch (IOException | UncheckedIOException failure) {
+                    throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not verify the uploaded image");
                 }
-            } catch (IOException | UncheckedIOException failure) {
-                throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not verify the uploaded image");
             }
             complete = true;
-            return new StillImageSpool(path);
+            return new MediaSpool(path);
         } finally {
             if (!complete && path != null) {
                 deleteSpool(path);
@@ -565,19 +562,19 @@ public class FeedImageService {
         }
     }
 
-    private static InputStream openUploadStream(MultipartFile file) {
+    private static InputStream openUploadStream(MultipartFile file, String label) {
         try {
             return file.getInputStream();
         } catch (IOException | UncheckedIOException failure) {
-            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded image");
+            throw ApiException.of(ApiErrorCode.VALIDATION_FAILED, "Could not read the uploaded " + label);
         }
     }
 
-    private static OutputStream openSpoolOutput(Path path) {
+    private static OutputStream openSpoolOutput(Path path, String label) {
         try {
             return Files.newOutputStream(path);
         } catch (IOException failure) {
-            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not buffer the uploaded image");
+            throw ApiException.of(ApiErrorCode.INTERNAL_ERROR, "Could not buffer the uploaded " + label);
         }
     }
 
@@ -586,11 +583,11 @@ public class FeedImageService {
             Files.deleteIfExists(path);
         } catch (IOException | SecurityException failure) {
             // Do not turn a committed upload into an ambiguous failed response.
-            log.warn("Could not remove feed image upload spool");
+            log.warn("Could not remove feed media upload spool");
         }
     }
 
-    private record StillImageSpool(Path path) implements AutoCloseable {
+    private record MediaSpool(Path path) implements AutoCloseable {
         @Override
         public void close() {
             deleteSpool(path);

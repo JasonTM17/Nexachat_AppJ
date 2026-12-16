@@ -3288,10 +3288,17 @@ test('inline image attachments resolve from id when url uses /api/v1/files, supp
   assert.equal(ownRowAfter, ownRowBefore);
   assert.equal(ownRowAfter.querySelector('.chat-msg-receipt').textContent, 'Đã xem');
 
-  // Switching to group hides call buttons; returning to cached DM does not flash "Đang tải tin nhắn…"
+  // Switching to group exposes group call + group info buttons and group menu item; returning to cached DM does not flash "Đang tải tin nhắn…"
   await env.chat.openConversation('c-grp-call');
-  assert.equal(env.doc.getElementById('chat-call-audio-btn').hidden, true);
-  assert.equal(env.doc.getElementById('chat-call-video-btn').hidden, true);
+  assert.equal(env.doc.getElementById('chat-call-audio-btn').hidden, false);
+  assert.equal(env.doc.getElementById('chat-call-video-btn').hidden, false);
+  assert.equal(env.doc.getElementById('chat-group-info-btn').hidden, false);
+  const settingsDialog = env.doc.getElementById('chat-settings');
+  settingsDialog.showModal = () => { settingsDialog.open = true; };
+  settingsDialog.close = () => { settingsDialog.open = false; };
+  env.doc.getElementById('chat-settings-open').click();
+  assert.equal(env.doc.getElementById('chat-settings-group-info').hidden, false);
+  env.doc.getElementById('chat-settings-close').click();
 
   await env.chat.openConversation(convId);
   assert.doesNotMatch(list.textContent, /Đang tải tin nhắn/);
@@ -4684,12 +4691,13 @@ test('UX-polish: context-aware Ask AI suggestions, floating options/reactions, a
   env.chat.setActiveView('chat');
   await flush();
 
-  // 1. Direct chat with link offers media/link suggestion instead of group-only prompt
+  // 1. Direct chat always offers 3 personal suggestions (including media/link search) and zero group wording
   await env.chat.openConversation('c-dm-alice');
   env.doc.getElementById('chat-ask-open').click();
   const dmSuggestions = env.doc.getElementById('chat-ask-examples').children.map((n) => n.textContent);
   assert.equal(dmSuggestions.length, 3);
   assert.ok(dmSuggestions.some((s) => /tệp|liên kết|ảnh/i.test(s)));
+  assert.ok(dmSuggestions.every((s) => !/nhóm/i.test(s)));
   env.doc.getElementById('chat-ask-close').click();
 
   // Returning from Feed to Chat with no missed messages preserves the exact message DOM node (no jitter rebuild)
