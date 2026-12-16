@@ -160,7 +160,9 @@ public class GroupCallController {
                 group, user, user, user);
     }
 
-    @Scheduled(fixedDelay = 30000)
+    @Scheduled(
+            fixedDelayString = "${nexachat.group-call.cleanup-interval-ms:30000}",
+            initialDelayString = "${nexachat.group-call.cleanup-interval-ms:30000}")
     public void expireSessions() {
         db.update("DELETE FROM group_call_sessions WHERE expires_at<=now()");
         db.update("DELETE FROM group_call_signals WHERE expires_at<=now()");

@@ -2,6 +2,7 @@ package com.nexachat.conversation;
 
 import com.nexachat.auth.JwtService;
 import com.nexachat.conversation.dto.CreateGroupRequest;
+import com.nexachat.testutil.DatabaseResetSupport;
 import com.nexachat.user.User;
 import com.nexachat.user.UserRepository;
 import org.junit.jupiter.api.BeforeEach;
@@ -82,7 +83,7 @@ public abstract class ConcurrentDatabaseITSupport {
 
     @BeforeEach
     void clearPrivateDatabase() {
-        jdbc.execute("TRUNCATE users CASCADE");
+        DatabaseResetSupport.truncateUsersCascade(jdbc);
         // Database fixtures are isolated per case; give the real IP limiter the same isolation.
         int address = CLIENT_IPS.incrementAndGet();
         clientIp = "198.18." + ((address >>> 8) & 255) + "." + (address & 255);
