@@ -1,7 +1,7 @@
 import { assessSafety } from '../domain/safety.js';
 import { parseShared, isStructuredWireToken } from '../../social-location.js';
 import { safeTimestampMs, isEncryptedConversation, isEncryptedMessage, normalizeReactions } from '../domain/messages.js';
-import { attachmentMediaKind, isRedundantAttachmentFilename } from '../domain/attachments.js';
+import { attachmentMediaKind, isRedundantAttachmentFilename, stickerAssetPath } from '../domain/attachments.js';
 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
@@ -17,6 +17,38 @@ export function createThreadView({
   const renderedThreads = new Set();
   let openOptionsMessageId = null;
   let openReactionMessageId = null;
+
+  function stickerView(shared, quoted = false) {
+    const wrap = el('span', quoted ? 'chat-quote-snippet' : 'chat-msg-text', tr('stickerPlaceholder'));
+    const path = stickerAssetPath(shared);
+    if (!path) return wrap;
+    const image = el('img', 'chat-msg-sticker');
+    image.alt = `${tr('stickerPlaceholder')} ${shared.stickerId}`;
+    image.width = image.height = quoted ? 48 : 160;
+    image.loading = 'lazy';
+    image.addEventListener('error', () => { wrap.textContent = tr('stickerPlaceholder'); });
+    image.src = path;
+    wrap.replaceChildren(image);
+    return wrap;
+  }
+
+  function quotePreview(reply) {
+    const label = (key) => el('span', 'chat-quote-snippet', tr(key));
+    if (reply.deleted || reply.deletedAt) return label('recalledMessage');
+    if (reply.encrypted || isEncryptedMessage(reply)) return label('encryptedShort');
+    // ReplyRefResponse has content; older previews used contentSnippet.
+    const raw = reply.content === undefined ? reply.contentSnippet : reply.content;
+    const text = typeof raw === 'string' ? raw.trim() : '';
+    if (text) {
+      const shared = parseShared(text);
+      if (shared?.kind === 'sticker') return stickerView(shared, true);
+      return el('span', 'chat-quote-snippet', humanizeSharedText(text));
+    }
+    if (reply.type === 'IMAGE') return label('photoLabel');
+    if (reply.type === 'VIDEO') return label('videoLabel');
+    if (reply.type === 'AUDIO') return label('audioLabel');
+    return label('attachmentLabel');
+  }
 
   function closeMessageOptions(opt) {
     if (!opt) return;
@@ -113,7 +145,8 @@ export function createThreadView({
     const lastTimestamp = appendOnly && safeTimestampMs(msgs[offset - 1]?.createdAt);
     let previousDay = lastTimestamp ? dayFormat.format(lastTimestamp) : '';
 
-    for (const msg of appendOnly ? msgs.slice(offset) : msgs) {
+    for (let index = appendOnly ? offset : 0; index < msgs.length; index++) {
+      const msg = msgs[index];
       const timestamp = safeTimestampMs(msg.createdAt);
       if (timestamp) {
         const day = dayFormat.format(timestamp);
@@ -133,7 +166,16 @@ export function createThreadView({
       const row = el('article', `chat-msg-row ${own ? 'is-own' : 'is-peer'}`);
       row.dataset.messageId = msg.id;
 
-      if (!own && conv?.type === 'GROUP') {
+      // Derive the join from history so a live append need not rebuild earlier media.
+      const previous = msgs[index - 1];
+      const previousTime = safeTimestampMs(previous?.createdAt);
+      const joined = Boolean(msg.senderId && msg.senderId === previous?.senderId
+        && previous.type !== 'SYSTEM' && !msg.replyTo && previousTime && timestamp
+        && timestamp >= previousTime && timestamp - previousTime < 5 * 60_000
+        && dayFormat.format(timestamp) === dayFormat.format(previousTime));
+      if (joined) row.classList.add('is-continuation');
+
+      if (!joined && !own && conv?.type === 'GROUP') {
         row.append(el('span', 'chat-msg-sender', msg.senderDisplayName || tr('memberFallback')));
       }
 
@@ -141,14 +183,11 @@ export function createThreadView({
       if (msg.optimistic) bubble.classList.add('is-optimistic');
       if (msg.deletedAt) bubble.classList.add('is-recalled');
 
-      if (!msg.deletedAt && msg.replyTo) {
+      if (!msg.deletedAt && !isEncryptedMessage(msg) && msg.replyTo) {
         const quote = el('div', 'chat-msg-quote');
         quote.append(el('span', 'chat-quote-author', msg.replyTo.senderDisplayName || 'NexaChat'));
-        const qText = msg.replyTo.deletedAt
-          ? tr('recalledMessage')
-          : (msg.replyTo.contentSnippet ? humanizeSharedText(msg.replyTo.contentSnippet.trim()) : tr('attachmentLabel'));
-        quote.append(el('span', 'chat-quote-snippet', qText));
-        bubble.append(quote);
+        quote.append(quotePreview(msg.replyTo));
+        row.append(quote);
       }
 
       if (msg.deletedAt) {
@@ -163,11 +202,11 @@ export function createThreadView({
           if (shared && shared.kind === 'location') {
             bubble.append(buildLocationView(shared));
           } else if (shared && shared.kind === 'sticker') {
-            const stickerBadge = el('p', 'chat-msg-text chat-msg-sticker', tr('stickerPlaceholder'));
-            stickerBadge.dataset.stickerPack = shared.packId;
-            stickerBadge.dataset.stickerId = shared.stickerId;
-            stickerBadge.setAttribute('aria-label', `${tr('stickerPlaceholder')} (${shared.packId}/${shared.stickerId})`);
-            bubble.append(stickerBadge);
+            const sticker = stickerView(shared);
+            if (!msg.replyTo && !msg.attachments?.length && sticker.children.length) {
+              bubble.classList.add('is-media-only');
+            }
+            bubble.append(sticker);
           } else if (shared && shared.kind === 'contact') {
             const contactCard = el('div', 'chat-msg-contact');
             contactCard.append(el('p', 'chat-msg-text', `${tr('contactPrefix')}${shared.displayName}`));
@@ -215,6 +254,11 @@ export function createThreadView({
         const time = el('time', 'chat-msg-time', timeFormat.format(timestamp));
         time.dateTime = new Date(timestamp).toISOString();
         meta.append(time);
+        bubble.title = time.textContent;
+        bubble.addEventListener('click', (event) => {
+          if (event.target?.closest?.('button, a, audio, video, img, input')) return;
+          row.classList.toggle('show-time');
+        });
       }
       if (msg.editedAt && !msg.deletedAt) {
         meta.append(el('span', 'chat-msg-edited', tr('editedTag')));

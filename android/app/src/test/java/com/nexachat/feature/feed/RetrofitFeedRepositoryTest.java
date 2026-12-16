@@ -71,6 +71,20 @@ public final class RetrofitFeedRepositoryTest {
                 api, context, compressor, new SessionOperationTracker());
     }
 
+    @Test public void reactionPeopleReadProfilesAndCursorWithoutChangingMyReaction() throws Exception {
+        FeedReactionPeopleDto page = new Moshi.Builder().build().adapter(FeedReactionPeopleDto.class)
+                .fromJson("""
+                        {"items":[{"id":"u1","displayName":"An","avatarUrl":"/a"},{}],"nextCursor":"u1"}
+                        """);
+        Call<FeedReactionPeopleDto> call = success(page);
+        when(api.reactionPeople("post", "❤️", 20, "previous")).thenReturn(call);
+        FeedRepository.ReactionPeople people = repository.reactionPeople("post", "❤️", "previous").blockingGet();
+        assertEquals(List.of(new FeedRepository.Author("u1", "An", "/a")), people.items());
+        assertEquals("u1", people.nextCursor());
+        verify(api, never()).addReaction(anyString(), anyString());
+        verify(api, never()).removeReaction(anyString(), anyString());
+    }
+
     @Test public void listPostsMapsRowsAndKeepsTheCursor() {
         FeedPostPageDto page = new FeedPostPageDto(
                 List.of(postDto("post-1"), postDto(null), postDto("post-2")), "cursor-1");

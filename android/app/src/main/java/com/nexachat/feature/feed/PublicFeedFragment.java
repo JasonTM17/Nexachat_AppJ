@@ -74,6 +74,7 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
     private FeedViewModel viewModel;
     private PostAdapter adapter;
     @Nullable private FeedVideoController videoController;
+    @Nullable private String myUserId;
     private boolean loadMoreErrorShown;
     private final CompositeDisposable chatOpens = new CompositeDisposable();
     private final ViewDialogTracker dialogTracker = new ViewDialogTracker();
@@ -143,6 +144,19 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                 showPostMenu(post, anchor);
             }
 
+            @Override public void onEditPost(@NonNull FeedRepository.Post post) {
+                openEditPost(post);
+            }
+
+            @Override public void onDeletePost(@NonNull FeedRepository.Post post) {
+                confirmDeletePost(post);
+            }
+
+            @Override public void onReactionPeople(
+                    @NonNull FeedRepository.Post post, @NonNull String emoji) {
+                ReactionPeopleSheet.show(getChildFragmentManager(), post.id(), emoji);
+            }
+
             @Override public void onReactionTap(
                     @NonNull FeedRepository.Post post, @NonNull String emoji) {
                 viewModel.toggleReaction(post.id(), emoji);
@@ -196,6 +210,11 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
                         com.nexachat.feature.profile.ProfileViewModel.class);
         profileViewModel.getUiState().observe(getViewLifecycleOwner(), profileState -> {
             com.nexachat.core.network.dto.UserDto user = profileState == null ? null : profileState.getUser();
+            if (user != null && myUserId == null) {
+                myUserId = user.getId();
+                FeedViewModel.UiState current = viewModel.getUiState().getValue();
+                if (current != null) render(current);
+            }
             notes.setSelfProfile(
                     user == null ? null : user.getDisplayName(),
                     user == null ? null : user.getAvatarUrl());
@@ -265,6 +284,26 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
             cancelPendingSearch();
             binding.feedSearchInput.setText("");
             viewModel.setSearchQuery("");
+        });
+        binding.feedMyPosts.setOnClickListener(v -> {
+            if (!binding.feedMyPosts.isChecked()) {
+                viewModel.setAuthorFilter(null, null);
+                return;
+            }
+            binding.feedMyPosts.setEnabled(false);
+            chatOpens.add(conversationRepository.myUserId().toSingle()
+                    .subscribeOn(Schedulers.io())
+                    .observeOn(AndroidSchedulers.mainThread())
+                    .subscribe(id -> {
+                        myUserId = id;
+                        binding.feedMyPosts.setEnabled(true);
+                        scrollToTopOnRefresh = true;
+                        viewModel.setAuthorFilter(id, getString(R.string.feed_my_posts));
+                    }, error -> {
+                        binding.feedMyPosts.setEnabled(true);
+                        binding.feedMyPosts.setChecked(false);
+                        snackbar(R.string.feed_error);
+                    }));
         });
         binding.feedAuthorFilterChip.setOnCloseIconClickListener(
                 ignored -> viewModel.setAuthorFilter(null, null));
@@ -350,8 +389,11 @@ public final class PublicFeedFragment extends Fragment implements ReportSheetFra
 
         String authorId = state.getAuthorId();
         boolean hasAuthorFilter = authorId != null && !authorId.isBlank();
-        binding.feedAuthorFilterRow.setVisibility(hasAuthorFilter ? View.VISIBLE : View.GONE);
-        if (hasAuthorFilter) {
+        boolean mine = hasAuthorFilter && authorId.equals(myUserId);
+        adapter.setManagingOwnPosts(mine);
+        binding.feedMyPosts.setChecked(mine);
+        binding.feedAuthorFilterChip.setVisibility(hasAuthorFilter && !mine ? View.VISIBLE : View.GONE);
+        if (hasAuthorFilter && !mine) {
             String labelName = state.getAuthorName() == null || state.getAuthorName().isBlank()
                     ? getString(R.string.feed_title)
                     : state.getAuthorName();

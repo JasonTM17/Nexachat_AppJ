@@ -223,6 +223,9 @@ public final class ShortVideoFragment extends Fragment {
                 toggleReelHeart(visible);
             }
         });
+        binding.clipLikeCount.setOnClickListener(ignored -> {
+            if (visible != null) ReactionPeopleSheet.show(getChildFragmentManager(), visible.id(), "❤️");
+        });
         binding.clipCommentButton.setOnClickListener(ignored -> {
             if (visible != null) {
                 openPostDetail(visible.id());
@@ -860,6 +863,9 @@ public final class ShortVideoFragment extends Fragment {
         binding.clipLikeButton.setContentDescription(getString(
                 likedByMe ? R.string.short_video_liked_cd : R.string.short_video_like_cd));
         binding.clipLikeCount.setText(Integer.toString(likes));
+        binding.clipLikeCount.setEnabled(likes > 0);
+        binding.clipLikeCount.setContentDescription(getResources().getQuantityString(
+                R.plurals.feed_reaction_count_cd, likes, "❤️", likes));
         binding.clipCommentCount.setText(Integer.toString(post.commentCount()));
         binding.clipTransitionCover.setVisibility(View.GONE);
         binding.clipActions.setVisibility(View.VISIBLE);

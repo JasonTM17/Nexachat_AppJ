@@ -1924,6 +1924,7 @@ keyset-paginate newest first.
 | `PATCH /api/v1/feed/posts/{postId}` | Bearer author | `{body}` — non-blank, ≤1000 chars | `200` `PostResponse` (with `editedAt`) | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 · `VALIDATION_FAILED` 400 · `RATE_LIMITED` 429 (30/min shared edit bucket) |
 | `DELETE /api/v1/feed/posts/{postId}` | Bearer author | — | `204` empty | `POST_NOT_FOUND` 404 · `FORBIDDEN` 403 |
 | `GET /api/v1/feed/authors/{authorId}` | Bearer | — | `200` `AuthorProfileResponse` `{userId, displayName, avatarUrl, bio, postCount}` | `USER_NOT_FOUND` 404 (missing, deleted, or blocked in either direction) |
+| `GET /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | optional `limit` (default 20, max 50), `cursor` (UUID) | `200` `{items: AuthorResponse[], nextCursor: UUID or null}` per emoji, excluding blocked, suspended and deleted users like the counts | `POST_NOT_FOUND` 404 |
 | `PUT /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | — | `200` `ReactionListResponse` (post's reaction aggregate; idempotent re-add) | `POST_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 (over 8 distinct emojis per user per post) · `RATE_LIMITED` 429 (60/min) |
 | `DELETE /api/v1/feed/posts/{postId}/reactions/{emoji}` | Bearer | — | `200` `ReactionListResponse` | `POST_NOT_FOUND` 404 |
 | `GET /api/v1/feed/posts/{postId}/comments` | Bearer | `?limit=` `?cursor=` | `200` `CommentPageResponse` `{items, nextCursor}` | `POST_NOT_FOUND` 404 · `VALIDATION_FAILED` 400 |
@@ -2006,6 +2007,7 @@ moderation (including the audited report-video preview) is unaffected.
 | `PATCH /api/social/v1/posts/{postId}` | Bearer author | `200` `PostResponse` | as `/api/v1/feed/posts/{postId}` |
 | `DELETE /api/social/v1/posts/{postId}` | Bearer author | `204` empty | as `/api/v1/feed/posts/{postId}` |
 | `GET /api/social/v1/authors/{authorId}` | Bearer | `200` `AuthorProfileResponse` | as `/api/v1/feed/authors/{authorId}` |
+| `GET /api/social/v1/posts/{postId}/reactions/{emoji}` | Bearer | `200` `ReactionPeopleResponse` | as `/api/v1/feed` reactions |
 | `PUT /api/social/v1/posts/{postId}/reactions/{emoji}` | Bearer | `200` `ReactionListResponse` | as `/api/v1/feed` reactions |
 | `DELETE /api/social/v1/posts/{postId}/reactions/{emoji}` | Bearer | `200` `ReactionListResponse` | as `/api/v1/feed` reactions |
 | `GET /api/social/v1/posts/{postId}/comments` | Bearer | `200` `CommentPageResponse` | as `/api/v1/feed` comments |

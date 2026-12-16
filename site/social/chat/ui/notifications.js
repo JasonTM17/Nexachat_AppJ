@@ -1,7 +1,7 @@
 import { isEncryptedMessage } from '../domain/messages.js';
 
 export function createNotifications({
-  state, doc, win, els, tr, presenter, messagesByConv, direct, onUnreadChange,
+  state, doc, win, els, tr, presenter, messagesByConv, direct, onUnreadChange, setActiveView,
 }) {
   const { conversationTitle, humanizeSharedText, peerMemberFor } = presenter;
 
@@ -37,7 +37,18 @@ export function createNotifications({
       const rawBody = isEncryptedMessage(message)
         ? tr('e2eeSnippet')
         : (message?.content ? humanizeSharedText(message.content) : tr('newMessage'));
-      new NotificationImpl(title, { body: rawBody, tag: `nexachat-${convId}` });
+      const epoch = state.sessionEpoch;
+      const notification = new NotificationImpl(title, { body: rawBody, tag: `nexachat-${convId}` });
+      notification.onclick = () => {
+        notification.close?.();
+        if (state.sessionEpoch !== epoch || !state.account || !state.enabled
+            || !state.conversations.some((item) => item.id === convId)) return;
+        win.focus?.();
+        // Reuse the feed-to-chat resume path when the thread is already painted.
+        const resume = state.activeView === 'feed' && state.mobileView === 'thread'
+          && state.activeConversationId === convId;
+        setActiveView('chat', resume ? {} : { initialConversationId: convId });
+      };
     } catch {
       // Ignore Notification constructor failures in constrained environments.
     }

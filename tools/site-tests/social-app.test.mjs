@@ -759,6 +759,12 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
         post1 = { ...post1, body: body.body, editedAt: '2026-11-28T10:05:00Z' };
         return jsonRes(200, post1);
       }
+      if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🔥')}?limit=20`) {
+        return jsonRes(200, { items: [post1.author], nextCursor: 'next-page' });
+      }
+      if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🔥')}?limit=20&cursor=next-page`) {
+        return jsonRes(200, { items: [post2.author], nextCursor: null });
+      }
       if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🔥')}` && init.method === 'PUT') {
         post1 = { ...post1, reactions: [{ emoji: '🔥', count: 1, mine: true }] };
         return jsonRes(200, { reactions: post1.reactions });
@@ -867,7 +873,22 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   assert.ok(firePill && firePill.classList.contains('active'));
   assert.ok(firePill.getAttribute('aria-label').startsWith(firePill.textContent),
     'the counted reaction exposes its visible count in its name');
-  firePill.click(); // Toggle off via pill
+  firePill.click();
+  await flush();
+  const people = h.doc.getElementById('reaction-people');
+  assert.equal(people.open, true);
+  assert.match(people.textContent, /An Nguyen/);
+  assert.ok(people.querySelector('.avatar-initial'));
+  const more = h.doc.getElementById('reaction-people-more');
+  more.click();
+  await flush();
+  assert.match(people.textContent, /Binh Tran/);
+  assert.equal(more.hidden, true);
+  h.doc.getElementById('reaction-people-close').click();
+  assert.equal(h.doc.activeElement, firePill);
+  assert.equal(card1.querySelector('.reaction-pill[data-emoji="🔥"]'), firePill, 'viewing does not react');
+  like.dispatchEvent({ type: 'keydown', key: 'ArrowDown' });
+  fireOpt.click(); // Toggle off from the picker
   await flush();
   assert.equal(card1.querySelector('.reaction-pill[data-emoji="🔥"]'), null);
 
@@ -1114,6 +1135,52 @@ test('inline post & comment edits validate whitespace/maxLength, survive feed re
   cCard.closest('.comments-region').querySelector('.comment-composer .button-primary').click();
   await flush();
   assert.equal(cCard.closest('.comments-region').querySelector('.comment-form-status').dataset.statusKey, 'commentTooLong');
+});
+
+test('reaction list can retry and never repaints results after logout', async () => {
+  const user = { id: '11111111-1111-1111-1111-111111111111', displayName: 'Tester' };
+  const post = {
+    id: 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa', author: user, body: 'One',
+    reactions: [{ emoji: '❤️', count: 2, mine: false }], mine: true,
+  };
+  let resolvePeople;
+  const pending = new Promise((resolve) => { resolvePeople = resolve; });
+  let attempts = 0;
+  const h = makeHarness({
+    hash: '#lang-en',
+    handler: async (url) => {
+      if (url === '/api/social/v1/session/login') {
+        return jsonRes(200, { user, accessToken: 'acc', accessTokenExpiresIn: 3600, refreshToken: 'ref' });
+      }
+      if (url.startsWith('/api/social/v1/posts?')) return jsonRes(200, { items: [post] });
+      if (url.includes('/reactions/')) {
+        attempts++;
+        if (attempts === 1) return jsonRes(500, {});
+        await pending;
+        return jsonRes(200, { items: [{ ...user, displayName: 'Not visible' }] });
+      }
+      return null;
+    },
+  });
+  await h.ready;
+  h.doc.getElementById('login-identifier').value = 'one@example.com';
+  h.doc.getElementById('login-password').value = 'pass-one';
+  h.doc.getElementById('login-form').dispatchEvent({ type: 'submit' });
+  await flush();
+  const people = h.doc.getElementById('reaction-people');
+  h.doc.getElementById(`post-${post.id}`).querySelector('.reaction-pill').click();
+  await flush();
+  const more = h.doc.getElementById('reaction-people-more');
+  assert.equal(more.textContent, 'Retry');
+  more.click();
+  await flush();
+  assert.equal(attempts, 2);
+  h.doc.getElementById('logout-button').click();
+  await flush();
+  resolvePeople();
+  await flush();
+  assert.equal(people.open, false);
+  assert.equal(h.doc.getElementById('reaction-people-list').children.length, 0);
 });
 
 test('changed feed filters clear old rows on failure while retry and author focus remain available', async () => {
@@ -2137,8 +2204,9 @@ test('WD-8/WD-10: confirmAction closes on logout & guards uiEpoch; reaction pick
         return jsonRes(204, null);
       }
       if (url.includes('/reactions/')) {
-        reactionRequests.push([init.method, decodeURIComponent(url.split('/').pop())]);
-        return jsonRes(200, { reactions: init.method === 'DELETE' ? [] : [{ emoji: '👍', count: 1, mine: true }] });
+        const emoji = decodeURIComponent(url.split('/').pop());
+        reactionRequests.push([init.method, emoji]);
+        return jsonRes(200, { reactions: init.method === 'DELETE' ? [] : [{ emoji, count: 1, mine: true }] });
       }
       return null;
     },
@@ -2206,6 +2274,31 @@ test('WD-8/WD-10: confirmAction closes on logout & guards uiEpoch; reaction pick
   lastReactionButtonPassedWasHidden = thumbBtn.disabled;
   assert.equal(lastReactionButtonPassedWasHidden, false);
   assert.equal(pickerBtn.disabled, false);
+
+  const heart = tray.querySelector('.reaction-emoji-option[data-emoji="❤️"]');
+  h.doc.elementFromPoint = (x, y) => x === 80 && y === 10 ? heart : null;
+  const before = reactionRequests.length;
+  for (const end of ['pointercancel', 'outside', 'pointerup']) {
+    touch('pointerdown');
+    await new Promise((resolve) => setTimeout(resolve, 500));
+    const target = { clientX: 80, clientY: 10 };
+    touch('pointermove', target);
+    assert.ok(heart.classList.contains('is-target'));
+    if (end === 'outside') touch('pointerup', { clientX: 130, clientY: 90 });
+    else touch(end, target);
+    touch('click', { detail: 1 });
+    await flush();
+    assert.equal(tray.hidden, true);
+    assert.ok(!heart.classList.contains('is-target'));
+    assert.deepEqual(reactionRequests.slice(before), end === 'pointerup' ? [['PUT', '❤️']] : []);
+  }
+
+  assert.equal(pickerBtn.getAttribute('aria-pressed'), 'true');
+  assert.ok(pickerBtn.querySelector('.action-pill-label').textContent.includes('❤️'));
+  pickerBtn.click();
+  await flush();
+  assert.deepEqual(reactionRequests.at(-1), ['DELETE', '❤️']);
+  assert.equal(pickerBtn.getAttribute('aria-pressed'), 'false');
 
   // WD-8: open confirm dialog via Delete -> trigger logout -> dialog closes cleanly & delete is aborted
   const dlg = h.doc.getElementById('confirm-dialog');
@@ -2343,6 +2436,20 @@ test('Social UX overhaul supports media filters, post overflow menu, author bio,
   h.doc.getElementById('feed-filter-mine').click();
   assert.equal(feedList.children.length, 1);
   assert.equal(feedList.children[0].dataset.postId, postMineText.id);
+  await flush();
+  assert.ok(h.requests.some(({ url }) => url.includes(`authorId=${authorId}`)));
+  const owner = feedList.children[0];
+  assert.equal(owner.querySelector('.post-more-trigger').hidden, true);
+  const remove = owner.querySelector('.post-owner-actions [data-action="delete"]');
+  remove.click();
+  assert.equal(h.doc.getElementById('confirm-dialog').open, true);
+  h.doc.getElementById('confirm-dialog-cancel').click();
+  await flush();
+  assert.equal(h.doc.activeElement, remove);
+  assert.ok(!h.requests.some(({ init }) => init.method === 'DELETE'));
+  owner.querySelector('.post-owner-actions [data-action="edit"]').click();
+  assert.ok(owner.querySelector('.post-body-wrap textarea'));
+  owner.querySelector('.post-body-wrap [data-edit-action="cancel"]').click();
   h.doc.getElementById('feed-filter-all').click();
   assert.equal(feedList.children.length, 3);
 

@@ -475,7 +475,7 @@
           <button class="feed-filter-pill is-active" id="feed-filter-all" type="button" data-filter="all" aria-pressed="true" data-i18n="filterAll">Tất cả</button>
           <button class="feed-filter-pill" id="feed-filter-photos" type="button" data-filter="photos" aria-pressed="false" data-i18n="filterPhotos">Ảnh</button>
           <button class="feed-filter-pill" id="feed-filter-videos" type="button" data-filter="videos" aria-pressed="false" data-i18n="filterVideos">Video</button>
-          <button class="feed-filter-pill" id="feed-filter-mine" type="button" data-filter="mine" aria-pressed="false" data-i18n="filterMine">Của tôi</button>
+          <button class="feed-filter-pill" id="feed-filter-mine" type="button" data-filter="mine" aria-pressed="false" data-i18n="filterMine">Bài viết của tôi</button>
         </div>
 
         <div class="feed-toolbar" id="feed-toolbar">
@@ -1079,6 +1079,18 @@
         <button class="button button-primary" id="report-submit" type="button" data-i18n="reportSubmit">Gửi báo cáo</button>
       </div>
       <p class="status-message" id="report-status" role="alert"></p>
+    </section>
+  </dialog>
+
+  <dialog class="report-dialog" id="reaction-people" aria-labelledby="reaction-people-title">
+    <section class="card report-card">
+      <h2 id="reaction-people-title"></h2>
+      <ul class="reaction-people-list" id="reaction-people-list"></ul>
+      <p class="status-message" role="status" id="reaction-people-status"></p>
+      <div class="dialog-actions">
+        <button class="button button-secondary" id="reaction-people-close" type="button" data-i18n="close">Đóng</button>
+        <button class="button button-primary" id="reaction-people-more" type="button" hidden></button>
+      </div>
     </section>
   </dialog>
 

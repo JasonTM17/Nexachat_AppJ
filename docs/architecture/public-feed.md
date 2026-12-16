@@ -89,6 +89,17 @@ clean. Failing the predicate answers `POST_NOT_FOUND` /
 `COMMENT_NOT_FOUND` rather than `403`, so a moderated, deleted or blocked row is
 indistinguishable from a missing one.
 
+Android and Social use the same author filter for **My posts** and keyword
+search. Edit and confirmed delete shortcuts are restricted to owned posts.
+Hold the reaction button, slide and release over an emoji, or tap an option.
+Tap a reaction count to read its people without changing your own reaction.
+
+`GET /api/v1/feed/posts/{postId}/reactions/{emoji}` requires a visible post and
+returns a page of public author profiles in user ID order. Supply the last
+page’s `nextCursor` as `cursor` to continue. Counts and profiles exclude
+suspended and deleted users and blocks in either direction. Deploy the server
+read route before clients that open the list.
+
 ## Lifecycle
 
 ```mermaid

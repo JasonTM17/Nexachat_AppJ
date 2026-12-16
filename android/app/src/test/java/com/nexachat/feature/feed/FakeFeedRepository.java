@@ -119,6 +119,12 @@ final class FakeFeedRepository implements FeedRepository {
     }
 
     @Override
+    public Single<ReactionPeople> reactionPeople(
+            @NonNull String postId, @NonNull String emoji, @Nullable String cursor) {
+        return Single.just(new ReactionPeople(List.of(), null));
+    }
+
+    @Override
     public Single<CommentPage> listComments(
             @NonNull String postId, int limit, @Nullable String cursor) {
         SingleSubject<CommentPage> call = SingleSubject.create();

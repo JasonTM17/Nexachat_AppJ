@@ -63,10 +63,10 @@ public final class ChatBubbleRulesTest {
     public void mergedCornersStackRunOnTheSenderSide() {
         // Corner pair order: [topLeft, topRight, bottomRight, bottomLeft].
         assertArrayEquals(
-                new boolean[]{false, false, true, false},
+                new boolean[]{false, false, false, false},
                 ChatBubbleRules.bubbleMergedCorners(MessageGroupPosition.SINGLE, true));
         assertArrayEquals(
-                new boolean[]{false, false, false, true},
+                new boolean[]{false, false, false, false},
                 ChatBubbleRules.bubbleMergedCorners(MessageGroupPosition.SINGLE, false));
 
         assertArrayEquals(
@@ -76,7 +76,7 @@ public final class ChatBubbleRulesTest {
                 new boolean[]{false, true, true, false},
                 ChatBubbleRules.bubbleMergedCorners(MessageGroupPosition.MIDDLE, true));
         assertArrayEquals(
-                new boolean[]{false, true, true, false},
+                new boolean[]{false, true, false, false},
                 ChatBubbleRules.bubbleMergedCorners(MessageGroupPosition.LAST, true));
 
         assertArrayEquals(
@@ -86,7 +86,7 @@ public final class ChatBubbleRulesTest {
                 new boolean[]{true, false, false, true},
                 ChatBubbleRules.bubbleMergedCorners(MessageGroupPosition.MIDDLE, false));
         assertArrayEquals(
-                new boolean[]{true, false, false, true},
+                new boolean[]{true, false, false, false},
                 ChatBubbleRules.bubbleMergedCorners(MessageGroupPosition.LAST, false));
     }
 

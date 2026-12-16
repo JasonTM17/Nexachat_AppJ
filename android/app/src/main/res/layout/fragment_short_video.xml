@@ -121,6 +121,9 @@
 
                     <TextView
                         android:id="@+id/clipLikeCount"
+                        android:gravity="center"
+                        android:minWidth="@dimen/min_touch_target"
+                        android:minHeight="@dimen/min_touch_target"
                         android:layout_width="wrap_content"
                         android:layout_height="wrap_content"
                         android:textAppearance="?attr/textAppearanceLabelSmall"

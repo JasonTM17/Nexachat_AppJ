@@ -23,4 +23,9 @@
     <string name="streak_notification_title">Chuỗi sắp mất</string>
     <string name="streak_notification_text">Giữ chuỗi %1$d ngày với %2$s</string>
     <string name="streak_notification_text_generic">Hãy giữ chuỗi của bạn nhé</string>
+    <string name="streak_reminders_badge_cd">%1$s. Cài đặt nhắc giữ chuỗi</string>
+    <string name="streak_reminders_description">Nhận tối đa một lời nhắc mỗi ngày khi bạn chưa nhắn và chuỗi sắp mất. Áp dụng cho mọi cuộc trò chuyện riêng, trừ những cuộc trò chuyện đã tắt thông báo.</string>
+    <string name="streak_reminders_blocked">Thiết bị đang chặn lời nhắc. Hãy bật thông báo cho NexaChat và kênh Lời nhắc.</string>
+    <string name="streak_reminders_settings">Mở cài đặt thông báo</string>
+    <string name="streak_reminders_fetch_failed">Không tải được cài đặt nhắc giữ chuỗi.</string>
 </resources>

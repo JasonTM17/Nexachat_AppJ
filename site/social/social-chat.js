@@ -136,7 +136,7 @@ export function initSocialChat({
   });
   const { renderInbox } = inbox;
   const notifications = createNotifications({
-    state, doc, win, els, tr, presenter, messagesByConv, direct, onUnreadChange,
+    state, doc, win, els, tr, presenter, messagesByConv, direct, onUnreadChange, setActiveView,
   });
   const { computeTotalUnread, notifyUnreadCount, announceNewMessage, requestNotificationPermission, getActiveAvatarPaths } = notifications;
 

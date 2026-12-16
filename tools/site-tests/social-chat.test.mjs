@@ -813,6 +813,91 @@ async function openMessengerFixture(client, { aliceUnread = 0 } = {}) {
   return { ...env, aliceMessage, get: (id) => env.doc.getElementById(id) };
 }
 
+test('Android stickers display original artwork and only known pack/id pairs may load an image', async (t) => {
+  const assets = new URL('../../android/app/src/main/assets/stickers/', import.meta.url);
+  const stickers = readdirSync(assets).flatMap((pack) =>
+    readdirSync(new URL(pack + '/', assets))
+      .filter((file) => file.endsWith('.webp') && file !== 'cover.webp')
+      .map((file) => pack + '/' + file.slice(0, -5)));
+  assert.equal(stickers.length, 96);
+  const unknown = ['unlisted/hi', 'gc-meo-may/cover', 'gc-meo-may/future'];
+  const items = [...stickers, ...unknown].map((id, index) => ({
+    id: 's' + index, conversationId: 'alice', senderId: 'u-alice', seq: index + 1,
+    type: 'TEXT', content: 'nexachat:sticker:v1 ' + id,
+  }));
+  const env = await openMessengerFixture({ listMessages: async () => ({ items, hasMore: false }) });
+  t.after(() => env.chat.clear());
+  await env.chat.openConversation('alice');
+  const list = env.get('chat-messages-list');
+  const art = list.querySelectorAll('img.chat-msg-sticker');
+  assert.equal(art.length, stickers.length);
+  for (const [index, img] of art.entries()) {
+    const file = stickers[index] + '.webp';
+    assert.equal(img.src, '/social/chat/stickers/' + file);
+    assert.deepEqual(readFileSync(new URL('chat/stickers/' + file, socialDir)), readFileSync(new URL(file, assets)));
+    assert.ok(img.alt.includes('[Sticker]'));
+  }
+  assert.equal(list.querySelectorAll('img').length, stickers.length);
+  assert.equal(list.textContent.includes('nexachat:sticker:'), false);
+  art[0].dispatchEvent({ type: 'error' });
+  assert.equal(list.querySelector('[data-message-id="s0"] .chat-msg-bubble').textContent, '[Sticker]');
+});
+
+test('Android reply previews respect the server content, encrypted and deleted fields and live recalls', async (t) => {
+  const sticker = 'nexachat:sticker:v1 gc-meo-may/love';
+  const items = [
+    { content: 'Đẹp ko nè' },
+    { content: sticker },
+    { content: sticker, deleted: true },
+    { content: sticker, encrypted: true },
+    { type: 'IMAGE', content: null },
+    { contentSnippet: 'Older preview' },
+  ].map((ref, seq) => ({
+    id: 'reply' + seq, conversationId: 'alice', seq: 10 + seq, senderId: 'u-alice',
+    type: 'TEXT', content: 'Đẹp r', replyTo: { id: 'quoted' + seq, type: 'TEXT', ...ref },
+  }));
+  const env = await openMessengerFixture({ listMessages: async () => ({ items, hasMore: false }) });
+  t.after(() => env.chat.clear());
+  await env.chat.openConversation('alice');
+  const list = env.get('chat-messages-list');
+  const quote = (seq) => list.querySelector(`[data-message-id="reply${seq}"] .chat-quote-snippet`);
+  assert.equal(quote(0).textContent, 'Đẹp ko nè');
+  assert.equal(quote(0).parentElement.parentElement.dataset.messageId, 'reply0');
+  assert.equal(quote(1).querySelector('img').src, '/social/chat/stickers/gc-meo-may/love.webp');
+  assert.equal(quote(2).textContent, 'Message recalled');
+  assert.equal(quote(3).textContent, 'Encrypted message');
+  assert.equal(quote(4).textContent, 'Photo');
+  assert.equal(quote(5).textContent, 'Older preview');
+  assert.equal(list.querySelectorAll('img.chat-msg-sticker').length, 1);
+  env.getStompHooks().onTopicEvent({
+    eventType: 'MESSAGE_DELETED', conversationId: 'alice', payload: { messageId: 'quoted1' },
+  });
+  assert.equal(quote(1).textContent, 'Message recalled');
+  assert.equal(list.querySelectorAll('img.chat-msg-sticker').length, 0);
+});
+
+test('Android legacy image URLs use the authenticated attachment route and reject non-UUID paths', async (t) => {
+  const id = '11111111-1111-4111-8111-111111111111';
+  const fetched = [];
+  const env = await openMessengerFixture({
+    listMessages: async () => [{
+      id: 'photos', conversationId: 'alice', seq: 4, senderId: 'u-alice', type: 'IMAGE',
+      attachments: [id, '../bad', id + '?q=1'].map((path) => ({
+        url: '/api/v1/files/attachments/' + path, mimeType: 'image/webp',
+      })),
+    }],
+    fetchChatAttachmentBlob: async (path) => {
+      fetched.push(path);
+      return new Blob(['img'], { type: 'image/webp' });
+    },
+  });
+  t.after(() => env.chat.clear());
+  await env.chat.openConversation('alice');
+  await flush();
+  assert.deepEqual(fetched, ['/api/social/v1/chat/attachments/' + id]);
+  assert.equal(env.get('chat-messages-list').querySelector('img.chat-msg-image').src, 'blob:chat-1');
+});
+
 test('keyboard resize keeps the newest message visible without pulling readers out of history', () => {
   let resized;
   let observed;
@@ -836,6 +921,24 @@ test('keyboard resize keeps the newest message visible without pulling readers o
   assert.equal(scroll.scrollTop, 80);
   chat.clear();
   assert.match(HTML, /<meta name="viewport"[^>]*interactive-widget=resizes-content/);
+});
+
+test('consecutive messages share a run, preserving timestamps and breaking on gaps and replies', async (t) => {
+  const items = [0, 1, 7, 8, 9].map((minute, seq) => ({
+    id: 'group-' + seq, conversationId: 'alice', seq: seq + 1, senderId: 'u-alice',
+    createdAt: new Date(Date.UTC(2026, 0, 1, 10, minute)).toISOString(),
+    type: 'TEXT', content: 'Hello', replyTo: seq === 3 ? { content: 'Earlier' } : null,
+  }));
+  items[4].senderId = 'another';
+  const env = await openMessengerFixture({ listMessages: async () => ({ items, hasMore: false }) });
+  t.after(() => env.chat.clear());
+  await env.chat.openConversation('alice');
+  const list = env.get('chat-messages-list');
+  assert.equal(list.querySelectorAll('.is-continuation').length, 1);
+  assert.equal(list.querySelector('.is-continuation').dataset.messageId, 'group-1');
+  assert.equal(list.querySelectorAll('.chat-msg-time').length, 5);
+  list.querySelector('.chat-msg-bubble').click();
+  assert.ok(list.querySelector('.chat-msg-row').classList.contains('show-time'));
 });
 
 test('thread shows a day separator, local time and a collapsed, labelled action menu', async () => {

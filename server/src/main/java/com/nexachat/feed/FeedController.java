@@ -20,6 +20,7 @@ import com.nexachat.feed.dto.FeedVideoResponse;
 import com.nexachat.feed.dto.PostPageResponse;
 import com.nexachat.feed.dto.PostResponse;
 import com.nexachat.feed.dto.ReactionListResponse;
+import com.nexachat.feed.dto.ReactionPeopleResponse;
 import com.nexachat.social.SocialSettingsService;
 import jakarta.validation.Valid;
 import org.springframework.core.io.Resource;
@@ -127,6 +128,15 @@ public class FeedController {
                                        @PathVariable UUID postId) {
         feedService.deletePost(requireUserId(principal), postId);
         return ResponseEntity.noContent().build();
+    }
+
+    @GetMapping("/posts/{postId}/reactions/{emoji}")
+    public ReactionPeopleResponse reactionPeople(@AuthenticationPrincipal JwtPrincipal principal,
+                                                 @PathVariable UUID postId,
+                                                 @PathVariable String emoji,
+                                                 @RequestParam(required = false) Integer limit,
+                                                 @RequestParam(required = false) UUID cursor) {
+        return feedService.reactionPeople(requireUserId(principal), postId, emoji, limit, cursor);
     }
 
     @PutMapping("/posts/{postId}/reactions/{emoji}")

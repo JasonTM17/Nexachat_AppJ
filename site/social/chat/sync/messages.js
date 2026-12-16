@@ -86,12 +86,15 @@ export function createMessageUpdates({
     const list = messagesByConv.get(convId);
     const existing = list ? list.find((m) => m.id === messageId) : null;
     const targetSeq = Number.isFinite(payload.seq) ? payload.seq : existing?.seq;
-    if (existing && !existing.deletedAt) {
-      messagesByConv.set(convId, list.map((m) => (
-        m.id === messageId
-          ? { ...m, deletedAt, content: '', attachments: [], reactions: [] }
-          : m
-      )));
+    // A quote can be on the current page even when its original is off-page.
+    if ((existing && !existing.deletedAt) || list?.some((m) => m.replyTo?.id === messageId)) {
+      messagesByConv.set(convId, list.map((m) => {
+        if (m.id === messageId) return { ...m, deletedAt, content: '', attachments: [], reactions: [] };
+        if (m.replyTo?.id === messageId) {
+          return { ...m, replyTo: { ...m.replyTo, deleted: true, content: null, contentSnippet: null } };
+        }
+        return m;
+      }));
     }
     const conv = state.conversations.find((c) => c.id === convId);
     if (conv && conv.lastMessage && Number.isFinite(targetSeq) && conv.lastMessage.seq === targetSeq) {
