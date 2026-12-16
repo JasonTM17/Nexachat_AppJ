@@ -2502,6 +2502,63 @@ h3 { margin: 0; font-size: 1rem; }
   outline-offset: -2px;
 }
 .post-image { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; cursor: zoom-in; }
+.post-image-wrap.post-image-set {
+  max-height: none;
+  overflow: visible;
+  background: transparent;
+}
+.post-image-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.post-image-grid[data-columns="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.post-image-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: calc(var(--control-radius) - 2px);
+  background: var(--surface-container);
+  cursor: zoom-in;
+}
+.post-image-tile:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.post-image-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.post-image-tile img.post-image {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+  cursor: inherit;
+}
+.post-image-tile.is-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border: 1px dashed var(--hairline);
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 24rem) {
+  .post-image-grid[data-columns="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .post-image-expand {
   position: absolute;
   top: 10px;
@@ -3178,6 +3235,56 @@ h3 { margin: 0; font-size: 1rem; }
   border-color: var(--primary);
 }
 
+.note-card.has-photo {
+  overflow: hidden;
+  color: #fff;
+  background: #1b1720;
+  border-color: rgb(255 255 255 / 0.22);
+}
+
+.note-card.has-photo:hover,
+.note-card.has-photo.note-card-own {
+  border-color: var(--primary);
+}
+
+.note-photo-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.note-photo-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgb(12 9 16 / 0.55), rgb(12 9 16 / 0.85));
+}
+
+.note-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.note-card.has-photo > .note-person,
+.note-card.has-photo > .note-body {
+  position: relative;
+  z-index: 1;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.55);
+}
+
+.note-card.has-photo .note-meta {
+  color: rgb(255 255 255 / 0.88);
+}
+
+.note-card.has-photo .note-body {
+  font-weight: 600;
+}
+
 .note-person {
   display: flex;
   align-items: center;
@@ -3221,6 +3328,22 @@ h3 { margin: 0; font-size: 1rem; }
   border-radius: var(--control-radius);
   margin: 12px 0;
   padding: 8px 12px;
+}
+
+.note-quote.has-photo {
+  position: relative;
+  overflow: hidden;
+  min-height: 72px;
+  color: #fff;
+  background: #1b1720;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.55);
+}
+
+.note-quote.has-photo > .note-quote-text {
+  position: relative;
+  z-index: 1;
+  display: block;
+  font-weight: 600;
 }
 
 .note-input {
