@@ -32,6 +32,7 @@ import androidx.annotation.Nullable;
 import androidx.activity.result.ActivityResultLauncher;
 import androidx.activity.result.PickVisualMediaRequest;
 import androidx.activity.result.contract.ActivityResultContracts;
+import androidx.coordinatorlayout.widget.CoordinatorLayout;
 import androidx.core.content.ContextCompat;
 import androidx.core.view.ViewCompat;
 import androidx.fragment.app.Fragment;
@@ -41,6 +42,7 @@ import androidx.recyclerview.widget.ItemTouchHelper;
 import com.nexachat.core.common.SafeNavigation;
 import androidx.recyclerview.widget.LinearLayoutManager;
 import androidx.recyclerview.widget.RecyclerView;
+import com.google.android.material.appbar.AppBarLayout;
 import com.google.android.material.chip.Chip;
 import com.google.android.material.chip.ChipGroup;
 import com.google.android.material.snackbar.Snackbar;
@@ -119,7 +121,26 @@ public final class InboxFragment extends Fragment {
             new com.nexachat.core.common.ViewDialogTracker();
     @Nullable private android.view.ViewTreeObserver.OnGlobalFocusChangeListener headerFocusListener;
     @Nullable private View headerFocusRootView;
+    @Nullable private AppBarLayout.OnOffsetChangedListener appBarOffsetListener;
+    @Nullable private View.OnLayoutChangeListener overlayViewportLayoutListener;
+    private int lastAppBarVerticalOffset;
+    private int lastAppBarHeight;
+    private boolean overlayViewportSyncPosted;
+    private boolean pendingEmptyHeaderNudge;
+    private boolean emptyStateVisible;
+    @Nullable private String lastEmptyStateScopeKey;
     private int lastPaginationErrorMessageId;
+    private final Runnable overlayViewportSyncRunnable = () -> {
+        overlayViewportSyncPosted = false;
+        if (binding == null) {
+            return;
+        }
+        syncOverlayViewport();
+        if (pendingEmptyHeaderNudge) {
+            pendingEmptyHeaderNudge = false;
+            nudgeCollapsedHeaderForEmptyState();
+        }
+    };
 
     @Nullable
     @Override
@@ -229,6 +250,29 @@ public final class InboxFragment extends Fragment {
         applyFilterChipRowLayout();
         expandAppBarForHeaderFocus();
         expandAppBarForKeyboardTraversal();
+        appBarOffsetListener = (appBarLayout, verticalOffset) -> {
+            lastAppBarVerticalOffset = verticalOffset;
+            if (binding != null && binding.emptyState.isInLayout()) {
+                scheduleOverlayViewportSync();
+            } else {
+                syncOverlayViewport();
+            }
+        };
+        binding.appBar.addOnOffsetChangedListener(appBarOffsetListener);
+        overlayViewportLayoutListener = (v, left, top, right, bottom, oldLeft, oldTop, oldRight, oldBottom) -> {
+            int height = bottom - top;
+            if (height != (oldBottom - oldTop)) {
+                if (binding != null && v == binding.appBar) {
+                    if (emptyStateVisible && height > lastAppBarHeight) {
+                        pendingEmptyHeaderNudge = true;
+                    }
+                    lastAppBarHeight = height;
+                }
+                scheduleOverlayViewportSync();
+            }
+        };
+        binding.appBar.addOnLayoutChangeListener(overlayViewportLayoutListener);
+        binding.inboxListViewport.addOnLayoutChangeListener(overlayViewportLayoutListener);
         binding.inboxFilterChips.check(R.id.filterAllChip);
         updateFilterChipsUi(0);
         binding.inboxFilterChips.setOnCheckedStateChangeListener(
@@ -575,7 +619,10 @@ public final class InboxFragment extends Fragment {
         submitRowsPreservingPosition(visibleRows);
         syncFilterChip(state.getSelectedFilter());
         updateFilterChipsUi(state.getTotalUnread());
-        renderActiveNowStrip(rows);
+        boolean showSocialRails = InboxOverlayViewportRules.showSocialRails(
+                state.getSelectedFilter(), labelFiltering);
+        binding.inboxNotes.setVisibility(showSocialRails ? View.VISIBLE : View.GONE);
+        renderActiveNowStrip(rows, showSocialRails);
         boolean showList = !visibleRows.isEmpty();
         binding.swipeRefresh.setRefreshing(labelFiltering
                 ? labelFilterLoading && showList
@@ -599,6 +646,21 @@ public final class InboxFragment extends Fragment {
         binding.swipeRefresh.setVisibility(View.VISIBLE);
         binding.emptyState.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
         binding.errorState.setVisibility(showError ? View.VISIBLE : View.GONE);
+        String emptyScopeKey = !showEmpty ? null
+                : (labelFiltering ? "label:" + lastLabelState.getSelectedFilterId() : state.getSelectedFilter().name());
+        boolean shouldNudgeEmptyHeader = showEmpty
+                && (!emptyStateVisible || !Objects.equals(lastEmptyStateScopeKey, emptyScopeKey));
+        emptyStateVisible = showEmpty;
+        lastEmptyStateScopeKey = emptyScopeKey;
+        if (binding.emptyState.isInLayout()) {
+            scheduleOverlayViewportSync();
+        } else {
+            syncOverlayViewport();
+        }
+        if (shouldNudgeEmptyHeader) {
+            pendingEmptyHeaderNudge = true;
+            scheduleOverlayViewportSync();
+        }
         if (showRefreshError) {
             int message = labelFilterError ? labelErrorMessage : inboxErrorMessage(inboxError);
             String text = getString(message);
@@ -1062,7 +1124,19 @@ public final class InboxFragment extends Fragment {
     }
 
     private void renderActiveNowStrip(@NonNull List<ConversationSummary> rows) {
+        boolean showSocialRails = lastState == null || InboxOverlayViewportRules.showSocialRails(
+                lastState.getSelectedFilter(), isLabelFilterSelected());
+        renderActiveNowStrip(rows, showSocialRails);
+    }
+
+    private void renderActiveNowStrip(
+            @NonNull List<ConversationSummary> rows,
+            boolean showSocialRails) {
         if (binding == null || activeNowStripBinder == null) {
+            return;
+        }
+        if (!showSocialRails) {
+            binding.activeNowSection.setVisibility(View.GONE);
             return;
         }
         float fontScale = getResources().getConfiguration().fontScale;
@@ -1078,6 +1152,82 @@ public final class InboxFragment extends Fragment {
                 () -> SafeNavigation.navigateIfAt(this, R.id.inboxFragment, R.id.profileFragment),
                 row -> openConversation(row.getId()),
                 fontScale);
+    }
+
+    private void syncOverlayViewport() {
+        if (binding == null) {
+            return;
+        }
+        int viewportHeight = binding.inboxListViewport.getHeight();
+        int appBarHeight = binding.appBar.getHeight();
+        int visibleHeader = Math.max(0, appBarHeight + lastAppBarVerticalOffset);
+        int fabClearance = binding.createGroupFab.getVisibility() == View.VISIBLE
+                ? getResources().getDimensionPixelSize(R.dimen.fab_clearance)
+                : 0;
+        int bottomPad = InboxOverlayViewportRules.computeOverlayPaddingBottom(
+                viewportHeight, visibleHeader, fabClearance, dpToPx(96));
+        applyOverlayBottomPadding(binding.emptyState, bottomPad);
+        applyOverlayBottomPadding(binding.loadingState, bottomPad);
+        applyOverlayBottomPadding(binding.errorState, bottomPad);
+        binding.emptyState.setCompact(InboxOverlayViewportRules.shouldUseCompactEmptyState(
+                viewportHeight, visibleHeader, fabClearance, dpToPx(240)));
+    }
+
+    private void scheduleOverlayViewportSync() {
+        if (binding == null || overlayViewportSyncPosted) {
+            return;
+        }
+        overlayViewportSyncPosted = true;
+        binding.inboxListViewport.post(overlayViewportSyncRunnable);
+    }
+
+    private void nudgeCollapsedHeaderForEmptyState() {
+        if (binding == null || !emptyStateVisible) {
+            return;
+        }
+        int viewportHeight = binding.inboxListViewport.getHeight();
+        int visibleHeader = Math.max(0, binding.appBar.getHeight() + lastAppBarVerticalOffset);
+        int delta = InboxOverlayViewportRules.requiredHeaderCollapseDelta(
+                viewportHeight, visibleHeader, dpToPx(240));
+        if (delta <= 0) {
+            return;
+        }
+        int totalScrollRange = binding.appBar.getTotalScrollRange();
+        if (totalScrollRange <= 0) {
+            return;
+        }
+        if (delta >= totalScrollRange + lastAppBarVerticalOffset) {
+            binding.appBar.setExpanded(false, false);
+            return;
+        }
+        ViewGroup.LayoutParams rawParams = binding.appBar.getLayoutParams();
+        if (rawParams instanceof CoordinatorLayout.LayoutParams params
+                && params.getBehavior() instanceof AppBarLayout.Behavior behavior) {
+            int[] consumed = new int[2];
+            behavior.onNestedPreScroll(
+                    binding.getRoot(),
+                    binding.appBar,
+                    binding.inboxListViewport,
+                    0,
+                    delta,
+                    consumed,
+                    ViewCompat.TYPE_NON_TOUCH);
+            syncOverlayViewport();
+        }
+    }
+
+    private static void applyOverlayBottomPadding(@NonNull View view, int bottomPad) {
+        if (view.getPaddingBottom() != bottomPad) {
+            view.setPaddingRelative(
+                    view.getPaddingStart(),
+                    view.getPaddingTop(),
+                    view.getPaddingEnd(),
+                    bottomPad);
+        }
+    }
+
+    private int dpToPx(int dp) {
+        return Math.round(dp * getResources().getDisplayMetrics().density);
     }
 
     private void attachSwipeGestureHelper() {
@@ -1281,11 +1431,27 @@ public final class InboxFragment extends Fragment {
         headerFocusListener = null;
         headerFocusRootView = null;
         if (binding != null) {
+            if (appBarOffsetListener != null) {
+                binding.appBar.removeOnOffsetChangedListener(appBarOffsetListener);
+            }
+            if (overlayViewportLayoutListener != null) {
+                binding.appBar.removeOnLayoutChangeListener(overlayViewportLayoutListener);
+                binding.inboxListViewport.removeOnLayoutChangeListener(overlayViewportLayoutListener);
+            }
+            binding.inboxListViewport.removeCallbacks(overlayViewportSyncRunnable);
             if (paginationScrollListener != null) {
                 binding.conversationList.removeOnScrollListener(paginationScrollListener);
             }
             binding.conversationList.setAdapter(null);
         }
+        appBarOffsetListener = null;
+        overlayViewportLayoutListener = null;
+        lastAppBarVerticalOffset = 0;
+        lastAppBarHeight = 0;
+        overlayViewportSyncPosted = false;
+        pendingEmptyHeaderNudge = false;
+        emptyStateVisible = false;
+        lastEmptyStateScopeKey = null;
         paginationScrollListener = null;
         layoutManager = null;
         adapter = null;
