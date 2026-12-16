@@ -463,38 +463,30 @@ class FeedStore {
         return reactionsFor(List.of(postId), viewerId).getOrDefault(postId, List.of());
     }
 
-    int addReaction(UUID postId, UUID userId, String emoji, int maxDistinct) {
+    /**
+     * Sets the caller's single reaction on the post, replacing any previous
+     * emoji. The advisory lock serializes concurrent sets by the same user on
+     * the same post; the V67 unique {@code (post_id, user_id)} constraint is
+     * the final guard. Returns {@code 1} when the stored reaction changed and
+     * {@code 0} when the same emoji was already active.
+     */
+    int setReaction(UUID postId, UUID userId, String emoji) {
         jdbc.queryForObject(
                 "SELECT pg_advisory_xact_lock(hashtextextended(? || ':' || ?, 0)) IS NOT NULL",
                 Boolean.class, postId.toString(), userId.toString());
-        return jdbc.update("""
+        List<String> current = jdbc.query(
+                "SELECT emoji FROM public_post_reactions WHERE post_id = ? AND user_id = ?",
+                (rs, rowNum) -> rs.getString("emoji"), postId, userId);
+        if (current.size() == 1 && emoji.equals(current.get(0))) {
+            return 0;
+        }
+        jdbc.update("DELETE FROM public_post_reactions WHERE post_id = ? AND user_id = ?",
+                postId, userId);
+        jdbc.update("""
                 INSERT INTO public_post_reactions (post_id, user_id, emoji)
-                SELECT ?, ?, ?
-                WHERE NOT EXISTS (
-                        SELECT 1 FROM public_post_reactions
-                        WHERE post_id = ? AND user_id = ? AND emoji = ?)
-                  AND (SELECT count(*) FROM public_post_reactions
-                        WHERE post_id = ? AND user_id = ?) < ?
-                ON CONFLICT DO NOTHING
-                """, postId, userId, emoji, postId, userId, emoji,
-                postId, userId, maxDistinct);
-    }
-
-    boolean hasReaction(UUID postId, UUID userId, String emoji) {
-        Boolean found = jdbc.query("""
-                        SELECT TRUE FROM public_post_reactions
-                        WHERE post_id = ? AND user_id = ? AND emoji = ?
-                        """,
-                rs -> rs.next() ? Boolean.TRUE : Boolean.FALSE,
-                postId, userId, emoji);
-        return Boolean.TRUE.equals(found);
-    }
-
-    int countReactionsByUser(UUID postId, UUID userId) {
-        Integer count = jdbc.queryForObject(
-                "SELECT count(*) FROM public_post_reactions WHERE post_id = ? AND user_id = ?",
-                Integer.class, postId, userId);
-        return count != null ? count : 0;
+                VALUES (?, ?, ?)
+                """, postId, userId, emoji);
+        return 1;
     }
 
     int removeReaction(UUID postId, UUID userId, String emoji) {

@@ -2,7 +2,7 @@ import { readFileSync } from 'node:fs';
 import assert from 'node:assert/strict';
 import test from 'node:test';
 import { createSocialClient, SocialSessionError } from '../../site/social/social-client.js';
-import { countNoteCharacters, readNotesSnapshot } from '../../site/social/social-notes.js';
+import { countNoteCharacters, noteImageRequestPath, readNotesSnapshot } from '../../site/social/social-notes.js';
 
 const id = 'c3b077cc-04a5-45ab-91c6-ae90865aeb7c';
 const serverNow = '2026-11-29T09:00:00Z';
@@ -16,6 +16,7 @@ test('note deadlines use server deltas and cannot be extended by a slow fetch', 
   const ready = readNotesSnapshot(snapshot, 100, 2200);
   assert.equal(ready.notes[0].deadline, 5100);
   assert.equal(ready.notes[0].text, peer.text);
+  assert.equal(ready.notes[0].imagePath, null);
   assert.equal(ready.notes[0].audience, undefined);
   assert.equal(ready.notes[0].revision, undefined);
   assert.deepEqual(readNotesSnapshot(snapshot, 100, 5100).notes, []);
@@ -105,4 +106,38 @@ test('readNotesSnapshot preserves optional avatarUrl cleanly', () => {
   assert.equal(data.notes[0].avatarUrl, 'https://cdn.example.test/a.jpg');
   const bare = readNotesSnapshot({ serverNow, own: null, notes: [peer] }, 0, 0);
   assert.equal(bare.notes[0].avatarUrl, null);
+});
+
+test('Notes parse only the canonical authenticated image path for the same note and drop unsafe image URLs', () => {
+  assert.equal(noteImageRequestPath(`/api/v1/notes/${id}/image?v=4`, id), `/notes/${id}/image?v=4`);
+  assert.equal(noteImageRequestPath(`/api/social/v1/notes/${id}/image?v=12`, id), `/notes/${id}/image?v=12`);
+  assert.equal(noteImageRequestPath(`/api/v1/notes/${id}/image`, id), `/notes/${id}/image`);
+  const other = '11111111-1111-4111-8111-111111111111';
+  const unsafe = [
+    null,
+    undefined,
+    '',
+    `/api/v1/notes/${other}/image?v=4`,
+    `https://evil.example/api/v1/notes/${id}/image?v=4`,
+    `//evil.example/api/v1/notes/${id}/image?v=4`,
+    `/api/v1/notes/${id}/image?v=4&x=1`,
+    `/api/v1/notes/${id}/image?next=/x`,
+    `/api/v1/files/avatars/${id}.png`,
+    `/api/social/v1/notes/${id}/image/../x`,
+    `../api/v1/notes/${id}/image`,
+  ];
+  for (const url of unsafe) {
+    assert.equal(noteImageRequestPath(url, id), null, `rejects ${String(url)}`);
+  }
+
+  const photo = { ...peer, imageUrl: `/api/v1/notes/${id}/image?v=4` };
+  const data = readNotesSnapshot({ serverNow, own: photo, notes: [photo] }, 0, 0);
+  assert.equal(data.own.imagePath, `/notes/${id}/image?v=4`);
+  assert.equal(data.notes[0].imagePath, `/notes/${id}/image?v=4`);
+
+  const malformed = { ...peer, imageUrl: 'https://evil.example/photo.png' };
+  const safe = readNotesSnapshot({ serverNow, own: null, notes: [malformed] }, 0, 0);
+  assert.equal(safe.notes.length, 1, 'a dropped image URL must not drop the text note');
+  assert.equal(safe.notes[0].imagePath, null);
+  assert.equal(safe.notes[0].text, peer.text);
 });

@@ -34,6 +34,105 @@ public final class ConversationPreviewHelperTest {
     }
 
     @Test
+    public void ownDirectPreviewUsesYouPrefixWhilePeerDirectStaysPlain() {
+        Context context = mock(Context.class);
+        when(context.getString(eq(R.string.inbox_preview_you), any()))
+                .thenAnswer(invocation -> "You: " + invocation.getArgument(1));
+        ConversationSummary own = conversation("DIRECT", null, "hello there", "Me", false)
+                .withLastMessageSenderId("me");
+        ConversationSummary peer = conversation("DIRECT", null, "hello there", "Mai", false)
+                .withLastMessageSenderId("peer-1");
+
+        assertEquals("You: hello there", ConversationPreviewHelper.previewText(context, own, "me"));
+        assertEquals("hello there", ConversationPreviewHelper.previewText(context, peer, "me"));
+        assertEquals(InboxPreviewKind.TEXT, ConversationPreviewHelper.previewKind(own));
+        // Without the resolved sender identity the helper never guesses the author.
+        assertEquals("hello there", ConversationPreviewHelper.previewText(
+                context, conversation("DIRECT", null, "hello there", "Me", false), "me"));
+        assertEquals("hello there", ConversationPreviewHelper.previewText(context, own, null));
+    }
+
+    @Test
+    public void ownGroupPreviewUsesYouPrefixWhileOtherMembersKeepSenderLabel() {
+        Context context = mock(Context.class);
+        when(context.getString(eq(R.string.inbox_preview_you), any()))
+                .thenAnswer(invocation -> "You: " + invocation.getArgument(1));
+        ConversationSummary own = conversation("GROUP", "Team", "hello", "Me", false)
+                .withLastMessageSenderId("me");
+        ConversationSummary other = conversation("GROUP", "Team", "hello", "Mai", false)
+                .withLastMessageSenderId("peer-1");
+        ConversationSummary legacy = conversation("GROUP", "Team", "hello", "Mai", false);
+
+        assertEquals("You: hello", ConversationPreviewHelper.previewText(context, own, "me"));
+        assertEquals("Mai: hello", ConversationPreviewHelper.previewText(context, other, "me"));
+        assertEquals("Mai: hello", ConversationPreviewHelper.previewText(context, legacy, "me"));
+    }
+
+    @Test
+    public void ownMediaCallAndSharedPreviewsKeepYouPrefix() {
+        Context context = mock(Context.class);
+        when(context.getString(eq(R.string.inbox_preview_you), any()))
+                .thenAnswer(invocation -> "You: " + invocation.getArgument(1));
+        when(context.getString(R.string.inbox_preview_photo)).thenReturn("Photo");
+        when(context.getString(R.string.inbox_preview_voice)).thenReturn("Voice message");
+        when(context.getString(R.string.shared_location_title)).thenReturn("Shared location");
+        when(context.getString(eq(R.string.call_log_outgoing_completed), any()))
+                .thenReturn("Outgoing call · 0:42");
+
+        ConversationSummary photo = conversation("DIRECT", null, "IMAGE|photo.jpg", null, false)
+                .withLastMessageSenderId("me");
+        ConversationSummary captionlessVoice = conversation(
+                "DIRECT", null, "", null, false, "AUDIO").withLastMessageSenderId("me");
+        ConversationSummary call = conversation(
+                "GROUP", "Team", "CALL|COMPLETED|42|me", "Me", false).withLastMessageSenderId("me");
+        ConversationSummary location = conversation(
+                "DIRECT", null, "nexachat:loc:v1 21.0278,105.8342 Home", null, false, "TEXT")
+                .withLastMessageSenderId("me");
+
+        assertEquals("You: Photo", ConversationPreviewHelper.previewText(context, photo, "me"));
+        assertEquals("You: Voice message",
+                ConversationPreviewHelper.previewText(context, captionlessVoice, "me"));
+        assertEquals("You: Outgoing call · 0:42",
+                ConversationPreviewHelper.previewText(context, call, "me"));
+        assertEquals("You: Home", ConversationPreviewHelper.previewText(context, location, "me"));
+        assertEquals(InboxPreviewKind.PHOTO, ConversationPreviewHelper.previewKind(photo));
+        assertEquals(InboxPreviewKind.VOICE, ConversationPreviewHelper.previewKind(captionlessVoice));
+        assertEquals(InboxPreviewKind.CALL, ConversationPreviewHelper.previewKind(call));
+    }
+
+    @Test
+    public void ownSystemDeletedEncryptedAndDraftPreviewsStayUnprefixed() {
+        Context context = mock(Context.class);
+        when(context.getString(eq(R.string.inbox_preview_you), any()))
+                .thenAnswer(invocation -> "You: " + invocation.getArgument(1));
+        when(context.getString(R.string.message_deleted)).thenReturn("Message deleted");
+        when(context.getString(R.string.e2ee_message_placeholder)).thenReturn("Encrypted message");
+        when(context.getString(eq(R.string.inbox_preview_draft), any()))
+                .thenAnswer(invocation -> "Draft: " + invocation.getArgument(1));
+        when(context.getString(R.string.system_event_e2ee_enabled, "An"))
+                .thenReturn("An turned on end-to-end encryption");
+
+        ConversationSummary system = conversation(
+                "GROUP", "Team", "An turned on end-to-end encryption", "An", false, "SYSTEM")
+                .withLastMessageSenderId("me");
+        ConversationSummary deleted = conversation("DIRECT", null, "IMAGE|old.jpg", null, true)
+                .withLastMessageSenderId("me");
+        ConversationSummary encrypted = encryptedConversation("ciphertext", "me");
+        ConversationSummary withDraft = conversation("DIRECT", null, "hello there", null, false)
+                .withLastMessageSenderId("me");
+
+        assertEquals("An turned on end-to-end encryption",
+                ConversationPreviewHelper.previewText(context, system, "me"));
+        assertEquals("Message deleted", ConversationPreviewHelper.previewText(context, deleted, "me"));
+        assertEquals("Encrypted message",
+                ConversationPreviewHelper.previewText(context, encrypted, "me"));
+        assertEquals("Draft: later",
+                ConversationPreviewHelper.previewText(context, withDraft, "me", "later"));
+        assertEquals("You: hello there",
+                ConversationPreviewHelper.previewText(context, withDraft, "me", null));
+    }
+
+    @Test
     public void mediaMarkersUseLocalizedLabels() {
         Context context = mock(Context.class);
         when(context.getString(R.string.inbox_preview_photo)).thenReturn("Photo");
@@ -286,5 +385,14 @@ public final class ConversationPreviewHelperTest {
                 null, null, null, 0L, 0L, null, null, deleted, null,
                 false, null, false, false, false, null,
                 java.util.List.of(), false, false, lastMessageType);
+    }
+
+    private static ConversationSummary encryptedConversation(String content, String senderId) {
+        return new ConversationSummary(
+                "conversation", "DIRECT", null, content, null, null, 1L, 0, 0L,
+                null, null, null, 0L, 0L, null, null, false, null,
+                false, null, false, false, false, null,
+                java.util.List.of(), false, true, "TEXT")
+                .withLastMessageSenderId(senderId);
     }
 }

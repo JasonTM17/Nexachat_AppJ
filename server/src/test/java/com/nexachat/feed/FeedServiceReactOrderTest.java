@@ -16,7 +16,6 @@ import java.util.UUID;
 import static org.assertj.core.api.Assertions.assertThat;
 import static org.assertj.core.api.Assertions.assertThatThrownBy;
 import static org.mockito.ArgumentMatchers.any;
-import static org.mockito.ArgumentMatchers.anyInt;
 import static org.mockito.ArgumentMatchers.anyString;
 import static org.mockito.Mockito.doThrow;
 import static org.mockito.Mockito.mock;
@@ -54,25 +53,7 @@ class FeedServiceReactOrderTest {
                 .isInstanceOf(ApiException.class)
                 .satisfies(ex -> assertThat(((ApiException) ex).getCode()).isEqualTo(ApiErrorCode.RATE_LIMITED));
 
-        verify(store, never()).addReaction(any(), any(), anyString(), anyInt());
+        verify(store, never()).setReaction(any(), any(), anyString());
         verify(store, never()).removeReaction(any(), any(), anyString());
-    }
-
-    @Test
-    void readOnlyCapRejectionDoesNotBurnReactionQuota() {
-        UUID userId = UUID.randomUUID();
-        UUID postId = UUID.randomUUID();
-        when(store.findVisiblePost(userId, postId)).thenReturn(Optional.of(new FeedStore.PostRow(
-                postId, UUID.randomUUID(), "Author", null, "body",
-                null, null, null, null, null, null, 0, NOW.minusSeconds(10), null)));
-        when(store.hasReaction(postId, userId, "🤯")).thenReturn(false);
-        when(store.countReactionsByUser(postId, userId)).thenReturn(FeedService.MAX_DISTINCT_REACTIONS_PER_USER);
-
-        assertThatThrownBy(() -> service.react(userId, postId, "🤯", true))
-                .isInstanceOf(ApiException.class)
-                .satisfies(ex -> assertThat(((ApiException) ex).getCode()).isEqualTo(ApiErrorCode.VALIDATION_FAILED));
-
-        verify(rateLimits, never()).consume(anyString(), any(Long.class), any(), anyString());
-        verify(store, never()).addReaction(any(), any(), anyString(), anyInt());
     }
 }

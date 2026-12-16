@@ -40,7 +40,6 @@ from tools.e2e.social_suite.browser_driver import contrast_ratio, parse_css_colo
 from tools.e2e.social_suite.fixtures import (
     DISTINCT_EMOJIS,
     MAX_POST_BODY,
-    NINTH_EMOJI,
     NOT_AN_IMAGE_BYTES,
     VALID_JOIN_TOKEN,
     load_audio_only_m4a_bytes,
@@ -2572,16 +2571,28 @@ def _t2_f11_02_non_owner_post_edit_delete_denied(ctx: ReleaseQaContext) -> None:
         _cleanup_accounts(ctx, accs)
 
 
-def _t2_f11_03_ninth_distinct_reaction_rejected(ctx: ReleaseQaContext) -> None:
-    accs = _with_ephemeral(ctx, [("F11 9thA", None)])
+def _t2_f11_03_reaction_switch_replaces_previous(ctx: ReleaseQaContext) -> None:
+    accs = _with_ephemeral(ctx, [("F11 SwitchA", None)])
     pid = None
     try:
         tok = accs[0]["accessToken"]
-        pid = ctx.spring.post("/api/v1/feed/posts", token=tok, body={"clientPostId": str(uuid.uuid4()), "body": "8 cap"}).json()["id"]
-        for em in DISTINCT_EMOJIS:
-            expect_status(ctx.spring.put(f"/api/v1/feed/posts/{pid}/reactions/{urllib.parse.quote(em, safe='')}", token=tok), (200, 204), f"add {em}")
-        r9 = ctx.spring.put(f"/api/v1/feed/posts/{pid}/reactions/{urllib.parse.quote(NINTH_EMOJI, safe='')}", token=tok)
-        check(r9.status in (400, 409), f"9th reaction expected 400/409, got {r9}")
+        pid = ctx.spring.post("/api/v1/feed/posts", token=tok, body={"clientPostId": str(uuid.uuid4()), "body": "one reaction"}).json()["id"]
+        first, second = DISTINCT_EMOJIS[0], DISTINCT_EMOJIS[1]
+        expect_status(
+            ctx.spring.put(f"/api/v1/feed/posts/{pid}/reactions/{urllib.parse.quote(first, safe='')}", token=tok),
+            200,
+            "first reaction",
+        )
+        switched = ctx.spring.put(
+            f"/api/v1/feed/posts/{pid}/reactions/{urllib.parse.quote(second, safe='')}",
+            token=tok,
+        )
+        expect_status(switched, 200, "switch reaction")
+        reactions = switched.json().get("reactions") or []
+        check(len(reactions) == 1, f"expected one reaction after switch, got {reactions}")
+        entry = reactions[0]
+        check(entry.get("emoji") == second and entry.get("count") == 1 and entry.get("mine") is True,
+              f"active reaction mismatch after switch: {reactions}")
     finally:
         if pid:
             ctx.spring.delete(f"/api/v1/feed/posts/{pid}", token=accs[0]["accessToken"])
@@ -3257,7 +3268,7 @@ def get_tier2_checks() -> List[ReleaseCheck]:
         # F11
         ("T2.F11.01", "F11", "Oversized (>1000) feed post & invalid authorId UUID return 400", True, "social_suite", _t2_f11_01_post_validation_and_invalid_author_uuid),
         ("T2.F11.02", "F11", "Non-owner post edit & delete return 403", True, "social_suite", _t2_f11_02_non_owner_post_edit_delete_denied),
-        ("T2.F11.03", "F11", "9th distinct emoji reaction on feed post rejected (400/409)", True, "social_suite", _t2_f11_03_ninth_distinct_reaction_rejected),
+        ("T2.F11.03", "F11", "Switching feed reaction replaces previous emoji (one per user)", True, "social_suite", _t2_f11_03_reaction_switch_replaces_previous),
         ("T2.F11.04", "F11", "Deleted post & comment under deleted parent return 404 (no 403 leak)", True, "social_suite", _t2_f11_04_deleted_post_returns_404_no_leak),
         ("T2.F11.05", "F11", "Social suite T2 multipart, profile & search boundaries delegation", False, "social_suite", _t2_f11_05_social_suite_multipart_and_boundaries_delegate),
         # F12

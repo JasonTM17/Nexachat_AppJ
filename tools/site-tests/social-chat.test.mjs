@@ -284,6 +284,11 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     uploads: [],
     stompTyping: [],
     openedDirect: [],
+    listPins: [],
+    pins: [],
+    unpins: [],
+    archived: [],
+    groups: [],
     disconnected: 0,
   };
 
@@ -354,6 +359,25 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     fetchChatAttachmentBlob: async () => new Blob(['img'], { type: 'image/png' }),
     searchChatUsers: async (q) => [{ userId: 'u-found', displayName: `Found ${q}`, phone: '0901234567' }],
     listChatContacts: async () => [{ userId: 'u-contact', displayName: 'Alice Contact' }],
+    listConversationPins: async (convId) => {
+      calls.listPins.push(convId);
+      return overrides.pins?.[convId] || [];
+    },
+    pinConversationMessage: async (convId, msgId) => {
+      calls.pins.push({ convId, msgId });
+    },
+    unpinConversationMessage: async (convId, msgId) => {
+      calls.unpins.push({ convId, msgId });
+    },
+    setConversationArchived: async (convId, archived) => {
+      calls.archived.push({ convId, archived });
+    },
+    createGroupConversation: async (body) => {
+      calls.groups.push(body);
+      if (typeof overrides.createdGroup === 'function') return overrides.createdGroup(body);
+      if (overrides.createdGroup) return overrides.createdGroup;
+      return { id: '77777777-7777-4777-8777-777777777777', type: 'GROUP', members: [] };
+    },
   };
   Object.assign(client, overrides.client);
 
@@ -423,6 +447,7 @@ function makeMockChatEnv({ conversations = [], messagesByConv = {}, overrides = 
     },
     FormDataImpl: FakeFormData,
     onUnreadChange: (n) => unreadCounts.push(n),
+    storage: overrides.storage,
   });
 
   return {
@@ -844,7 +869,8 @@ test('thread shows a day separator, local time and a collapsed, labelled action 
   const options = list.querySelector('.chat-msg-options');
   assert.equal(options.open, false);
   assert.equal(options.querySelector('.chat-msg-more').getAttribute('aria-label'), 'Message options');
-  assert.equal(options.querySelectorAll('.chat-msg-action').length, 4);
+  const actionLabels = options.querySelectorAll('.chat-msg-action').map((btn) => btn.textContent);
+  assert.deepEqual(actionLabels, ['Reply', 'React', 'Pin message', 'Edit', 'Recall']);
   chat.setLanguage('vi');
   assert.equal(list.querySelector('.chat-msg-more').getAttribute('aria-label'), 'Tùy chọn tin nhắn');
   chat.clear();
@@ -1898,7 +1924,7 @@ test('WD-6/WD-7/WD-15/WD-16: optimistic sort, recall clears context, download fa
   env.chat.clear();
 });
 
-test('D7-T1..T6: CALL| format, sticker/contact Edit guard, silent acknowledgeRead error, location revokeObjectURL, 4 MiB upload cap, active-conversation presence, and Notifications', async () => {
+test('D7-T1..T6: CALL| format, sticker/contact Edit guard, silent acknowledgeRead error, location revokeObjectURL, 25 MiB upload cap, active-conversation presence, and Notifications', async () => {
   const parsed = parseCallSystemMessage('CALL|MISSED|0|11111111-1111-1111-1111-111111111111|VIDEO');
   assert.deepEqual(parsed, {
     endReason: 'MISSED',
@@ -2055,11 +2081,11 @@ test('D7-T1..T6: CALL| format, sticker/contact Edit guard, silent acknowledgeRea
   });
   assert.equal(doc.getElementById('chat-thread-status').textContent, 'Sharing live location');
 
-  // R-D6: 4 MiB upload limit rejects >4 MiB file cleanly
+  // R-D6: 25 MiB upload limit (server cap) rejects >25 MiB file cleanly
   const fileInput = doc.getElementById('chat-file-input');
-  fileInput.files = [{ name: 'big.mp4', size: 5 * 1024 * 1024, type: 'video/mp4' }];
+  fileInput.files = [{ name: 'big.mp4', size: 25 * 1024 * 1024 + 1, type: 'video/mp4' }];
   fileInput.dispatchEvent({ type: 'change' });
-  assert.ok(doc.getElementById('chat-composer-status').textContent.includes('4 MB'));
+  assert.ok(doc.getElementById('chat-composer-status').textContent.includes('25 MB'));
 
   // D7-T5: debounced presence fires on timer, Notification fires when backgrounded
   const presenceDebounce = [...scheduledTimers.values()].find((t) => t.ms === 500);
@@ -2677,6 +2703,8 @@ test('Ask handles provider, privacy, malformed and empty answers without leaking
   chat.setLanguage('vi');
   trigger.click();
   assert.equal(get('chat-ask-label').textContent, 'Hỏi AI');
+  assert.equal(trigger.getAttribute('aria-label'), 'Hỏi AI');
+  assert.equal(trigger.title, 'Hỏi AI');
   ask();
   for (const pattern of [/quyền riêng tư/, /quá nhanh/, /Chưa tìm thấy/, /Chưa nhận/]) {
     await flush();
@@ -3003,8 +3031,1306 @@ test('inline image attachments resolve from id when url uses /api/v1/files, supp
   env.chat.clear();
 });
 
-test('UX-polish: context-aware Ask AI suggestions, group creation panel, and tab-switch DOM stability', async () => {
-  const createdGroups = [];
+test('receipts: canonical peerReadSeq/peerDeliveredSeq restore Seen/Delivered after reload while legacy names still work', async () => {
+  const ownMessage = (convId) => ({
+    id: `m-${convId}-7`,
+    conversationId: convId,
+    seq: 7,
+    senderId: 'u-me',
+    senderDisplayName: 'Me',
+    type: 'TEXT',
+    content: 'Last own message',
+    reactions: [],
+    createdAt: '2026-12-15T10:00:00Z',
+  });
+  const makeConv = (id, extra = {}) => ({
+    id,
+    type: 'DIRECT',
+    e2eeEnabled: false,
+    unreadCount: 0,
+    members: [
+      { userId: 'u-me', displayName: 'Me' },
+      { userId: `u-${id}`, displayName: id },
+    ],
+    lastMessage: {
+      seq: 7,
+      type: 'TEXT',
+      contentSnippet: 'Last own message',
+      senderId: 'u-me',
+      createdAt: '2026-12-15T10:00:00Z',
+    },
+    ...extra,
+  });
+  const conversations = [
+    makeConv('c-read', { peerReadSeq: 7, peerDeliveredSeq: 7 }),
+    makeConv('c-delivered', { peerReadSeq: 0, peerDeliveredSeq: 7 }),
+    makeConv('c-legacy', { peerLastReadSeq: 7, peerLastDeliveredSeq: 7 }),
+    makeConv('c-sent', { peerReadSeq: 6, peerDeliveredSeq: 6 }),
+    makeConv('c-canonical-wins', { peerReadSeq: 7, peerLastReadSeq: 0 }),
+  ];
+  const messagesByConv = Object.fromEntries(conversations.map((conv) => [conv.id, [ownMessage(conv.id)]]));
+  const env = makeMockChatEnv({ conversations, messagesByConv });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+
+  for (const [convId, expected] of [
+    ['c-read', 'Seen'],
+    ['c-delivered', 'Delivered'],
+    ['c-legacy', 'Seen'],
+    ['c-sent', 'Sent'],
+    ['c-canonical-wins', 'Seen'],
+  ]) {
+    await env.chat.openConversation(convId);
+    await flush();
+    const row = [...env.doc.getElementById('chat-messages-list').children]
+      .find((item) => item.dataset.messageId === `m-${convId}-7`);
+    assert.ok(row, `rendered own row for ${convId}`);
+    assert.equal(row.querySelector('.chat-msg-receipt').textContent, expected, convId);
+  }
+  env.chat.clear();
+});
+
+test('chat attachments accept exactly 25 MiB (server cap) and reject one byte over in both languages', async () => {
+  const { chat, get } = await openMessengerFixture();
+  await chat.openConversation('alice');
+  const picker = get('chat-file-input');
+  const select = (name, size) => {
+    picker.files = [{ name, type: 'video/mp4', size }];
+    picker.dispatchEvent({ type: 'change' });
+  };
+
+  select('at-limit.mp4', 25 * 1024 * 1024);
+  assert.equal(get('chat-composer-status').textContent, '');
+  assert.match(get('chat-attachment-name').textContent, /at-limit\.mp4/);
+  assert.equal(get('chat-attachment-preview').hidden, false);
+  assert.equal(get('chat-send-btn').disabled, false);
+
+  select('over-limit.mp4', 25 * 1024 * 1024 + 1);
+  assert.match(get('chat-composer-status').textContent, /25 MB/);
+  assert.equal(get('chat-attachment-preview').hidden, true);
+  chat.setLanguage('vi');
+  assert.match(get('chat-composer-status').textContent, /25 MB/);
+  assert.match(get('chat-composer-status').textContent, /Giới hạn mỗi tệp trên web là 25 MB/);
+  chat.clear();
+});
+
+test('static chat i18n keys exist in both languages so sr-only call labels never expose raw keys', () => {
+  const appSource = readFileSync(new URL('../../site/social/social-app.js', import.meta.url), 'utf8');
+  const html = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
+  const keys = [...html.matchAll(/data-i18n="([^"]+)"/g)].map((match) => match[1]);
+  const chatKeys = [
+    'chatCallAudioBtn',
+    'chatCallVideoBtn',
+    'chatLightboxDownload',
+    'chatFilterArchived',
+    'chatFilterGroups',
+    'chatNewGroup',
+    'chatNewGroupTitle',
+    'chatNewGroupNameLabel',
+    'chatNewGroupMembersLabel',
+    'chatNewGroupCreate',
+    'chatPinnedLabel',
+    'chatArchiveBtn',
+  ];
+  for (const key of chatKeys) {
+    assert.equal(keys.includes(key), true, `${key} must be referenced by index.html`);
+    const definitions = [...appSource.matchAll(new RegExp(`(?:^|[^A-Za-z0-9_])${key}:`, 'g'))];
+    assert.ok(definitions.length >= 2, `${key} must define both vi and en translations`);
+  }
+  assert.match(html, /data-i18n="chatCallAudioBtn">Gọi thoại</);
+  assert.match(html, /data-i18n="chatCallVideoBtn">Gọi video</);
+  assert.doesNotMatch(html, /data-i18n="chatCall(?:Audio|Video)Btn">chatCall/);
+});
+
+test('message pins load on open, cycle and jump to loaded or older messages, toggle from the options menu, and converge on PIN_UPDATED', async () => {
+  const convId = 'c-pin';
+  const conv = {
+    id: convId,
+    type: 'DIRECT',
+    e2eeEnabled: false,
+    unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }],
+    lastMessage: { seq: 3, type: 'TEXT', contentSnippet: 'Latest own', senderId: 'u-me', createdAt: '2026-12-15T10:03:00Z' },
+  };
+  const msgOld = {
+    id: 'm-old', conversationId: convId, seq: 1, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'TEXT', content: 'Pinned history note', reactions: [], createdAt: '2026-12-15T10:01:00Z',
+  };
+  const msgPeer = {
+    id: 'm-peer', conversationId: convId, seq: 2, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'TEXT', content: 'Peer reply', reactions: [], createdAt: '2026-12-15T10:02:00Z',
+  };
+  const msgOwn = {
+    id: 'm-own', conversationId: convId, seq: 3, senderId: 'u-me', senderDisplayName: 'Me',
+    type: 'TEXT', content: 'Latest own', reactions: [], createdAt: '2026-12-15T10:03:00Z',
+  };
+  const byId = { 'm-old': msgOld, 'm-peer': msgPeer, 'm-own': msgOwn };
+  let serverPins = [
+    { messageId: 'm-own', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:05:00Z', message: msgOwn },
+    { messageId: 'm-old', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:04:00Z', message: msgOld },
+  ];
+  let pinLimit = false;
+  const calls = { listPins: [], pins: [], unpins: [], pages: [] };
+  const env = makeMockChatEnv({
+    conversations: [conv],
+    messagesByConv: { [convId]: [msgOwn] },
+    overrides: {
+      client: {
+        listMessages: async (_cid, { beforeSeq, limit } = {}) => {
+          calls.pages.push({ beforeSeq, limit });
+          if (!beforeSeq) return { items: [msgOwn], nextBeforeSeq: 3, hasMore: true };
+          return { items: [msgOld, msgPeer], nextBeforeSeq: null, hasMore: false };
+        },
+        listConversationPins: async (cid) => {
+          calls.listPins.push(cid);
+          return serverPins.map((pin) => ({ ...pin }));
+        },
+        pinConversationMessage: async (cid, mid) => {
+          calls.pins.push({ cid, mid });
+          if (pinLimit) throw new SocialApiError(409, { error: { code: 'PIN_LIMIT' } });
+          serverPins = [
+            { messageId: mid, pinnedBy: 'u-me', pinnedAt: new Date().toISOString(), message: byId[mid] || null },
+            ...serverPins.filter((pin) => pin.messageId !== mid),
+          ];
+        },
+        unpinConversationMessage: async (cid, mid) => {
+          calls.unpins.push({ cid, mid });
+          serverPins = serverPins.filter((pin) => pin.messageId !== mid);
+        },
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await env.chat.openConversation(convId);
+  await flush();
+  await flush();
+
+  const rowFor = (mid) => [...env.doc.getElementById('chat-messages-list').children]
+    .find((row) => row.dataset.messageId === mid);
+  const pinButtonFor = (mid) => rowFor(mid)?.querySelector(`[data-pin-action-for="${mid}"]`);
+  const banner = env.doc.getElementById('chat-pinned-banner');
+  const bannerText = () => env.doc.getElementById('chat-pinned-banner-text').textContent;
+  const bannerCount = () => env.doc.getElementById('chat-pinned-banner-count');
+
+  assert.ok(calls.listPins.includes(convId));
+  assert.equal(banner.hidden, false);
+  assert.equal(env.doc.getElementById('chat-pinned-banner-tag').textContent, 'Pinned');
+  assert.equal(bannerText(), 'Latest own');
+  assert.equal(bannerCount().textContent, '1/2');
+  assert.equal(bannerCount().hidden, false);
+  assert.equal(banner.getAttribute('aria-label'), 'Pinned 1 of 2: Latest own');
+  assert.equal(pinButtonFor('m-own').textContent, 'Unpin message');
+
+  // First tap jumps to the loaded message and advances the banner.
+  banner.click();
+  await flush();
+  assert.equal(env.doc.activeElement?.dataset?.messageId, 'm-own');
+  assert.equal(rowFor('m-own').tabIndex, -1);
+  assert.equal(bannerCount().textContent, '2/2');
+  assert.equal(bannerText(), 'Pinned history note');
+
+  // Second tap pages in older history before jumping.
+  const pagesBefore = calls.pages.length;
+  banner.click();
+  await flush();
+  await flush();
+  assert.equal(calls.pages.length, pagesBefore + 1);
+  assert.equal(calls.pages.at(-1).beforeSeq, 3);
+  assert.equal(env.doc.activeElement?.dataset?.messageId, 'm-old');
+  assert.equal(rowFor('m-old').tabIndex, -1);
+  assert.equal(bannerCount().textContent, '1/2');
+
+  // Unpin from the message options menu.
+  pinButtonFor('m-old').click();
+  await flush();
+  await flush();
+  assert.deepEqual(calls.unpins, [{ cid: convId, mid: 'm-old' }]);
+  assert.equal(pinButtonFor('m-old').textContent, 'Pin message');
+  assert.equal(bannerText(), 'Latest own');
+  assert.equal(bannerCount().hidden, true);
+
+  // Pin another loaded message.
+  pinButtonFor('m-peer').click();
+  await flush();
+  await flush();
+  assert.deepEqual(calls.pins, [{ cid: convId, mid: 'm-peer' }]);
+  assert.equal(pinButtonFor('m-peer').textContent, 'Unpin message');
+  assert.equal(bannerText(), 'Peer reply');
+  assert.equal(bannerCount().textContent, '1/2');
+
+  // Remote PIN_UPDATED pinned:true refreshes the authoritative list and menu labels.
+  serverPins = [
+    { messageId: 'm-old', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:06:00Z', message: msgOld },
+    ...serverPins,
+  ];
+  const pinLoadsBefore = calls.listPins.length;
+  env.getStompHooks().onTopicEvent({
+    eventType: 'PIN_UPDATED',
+    conversationId: convId,
+    payload: { messageId: 'm-old', pinned: true },
+  });
+  await flush();
+  await flush();
+  assert.ok(calls.listPins.length > pinLoadsBefore);
+  assert.equal(bannerText(), 'Pinned history note');
+  assert.equal(bannerCount().textContent, '1/3');
+  assert.equal(pinButtonFor('m-old').textContent, 'Unpin message');
+
+  // Remote PIN_UPDATED pinned:false removes the pin without a refetch.
+  serverPins = serverPins.filter((pin) => pin.messageId !== 'm-peer');
+  env.getStompHooks().onTopicEvent({
+    eventType: 'PIN_UPDATED',
+    conversationId: convId,
+    payload: { messageId: 'm-peer', pinned: false },
+  });
+  await flush();
+  assert.equal(pinButtonFor('m-peer').textContent, 'Pin message');
+  assert.equal(bannerText(), 'Pinned history note');
+  assert.equal(bannerCount().textContent, '1/2');
+
+  // PIN_LIMIT surfaces a localized alert and leaves the pin state untouched.
+  pinLimit = true;
+  pinButtonFor('m-peer').click();
+  await flush();
+  await flush();
+  const actionStatus = env.doc.getElementById('chat-thread-action-status');
+  assert.equal(actionStatus.hidden, false);
+  assert.equal(actionStatus.textContent, 'You can pin at most 3 messages.');
+  assert.equal(actionStatus.getAttribute('role'), 'alert');
+  assert.equal(actionStatus.classList.contains('is-error'), true);
+  assert.equal(pinButtonFor('m-peer').textContent, 'Pin message');
+
+  // Reconnect refreshes pins for the open conversation.
+  const reconnectLoads = calls.listPins.length;
+  env.getStompHooks().onConnected();
+  await flush();
+  assert.ok(calls.listPins.length > reconnectLoads);
+  env.chat.clear();
+});
+
+test('pins stay safe for encrypted, deleted, system and unavailable messages, and group pin actions follow ADMIN role', async () => {
+  const e2eeConv = {
+    id: 'c-e2ee-pins',
+    type: 'DIRECT',
+    e2eeEnabled: true,
+    unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }],
+  };
+  const encMsg = {
+    id: 'm-enc', conversationId: 'c-e2ee-pins', seq: 1, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'TEXT', content: 'ciphertext-blob-do-not-render', encryption: { alg: 'X25519' }, reactions: [],
+    createdAt: '2026-12-15T10:00:00Z',
+  };
+  const safetyConv = {
+    id: 'c-pin-safety',
+    type: 'DIRECT',
+    e2eeEnabled: false,
+    unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }],
+  };
+  const sysMsg = {
+    id: 'm-sys', conversationId: 'c-pin-safety', seq: 1, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'SYSTEM', content: 'CALL|MISSED|0|22222222-2222-2222-2222-222222222222|VIDEO',
+    createdAt: '2026-12-15T10:01:00Z',
+  };
+  const delMsg = {
+    id: 'm-del', conversationId: 'c-pin-safety', seq: 2, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'TEXT', content: '', deletedAt: '2026-12-15T10:03:00Z', reactions: [], createdAt: '2026-12-15T10:02:00Z',
+  };
+  const normMsg = {
+    id: 'm-norm', conversationId: 'c-pin-safety', seq: 3, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'TEXT', content: 'Normal message', reactions: [], createdAt: '2026-12-15T10:04:00Z',
+  };
+  const memberGroup = {
+    id: 'c-group-member',
+    type: 'GROUP',
+    title: 'Member group',
+    unreadCount: 0,
+    members: [
+      { userId: 'u-me', displayName: 'Me', role: 'MEMBER' },
+      { userId: 'u-peer', displayName: 'Peer', role: 'ADMIN' },
+      { userId: 'u-other', displayName: 'Other', role: 'MEMBER' },
+    ],
+  };
+  const adminGroup = {
+    id: 'c-group-admin',
+    type: 'GROUP',
+    title: 'Admin group',
+    unreadCount: 0,
+    members: [
+      { userId: 'u-me', displayName: 'Me', role: 'ADMIN' },
+      { userId: 'u-peer', displayName: 'Peer', role: 'MEMBER' },
+      { userId: 'u-other', displayName: 'Other', role: 'MEMBER' },
+    ],
+  };
+  const groupMsg = {
+    id: 'm-group', conversationId: 'c-group-member', seq: 1, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'TEXT', content: 'Group hello', reactions: [], createdAt: '2026-12-15T10:05:00Z',
+  };
+  const adminMsg = { ...groupMsg, id: 'm-admin', conversationId: 'c-group-admin' };
+  const serverPins = {
+    'c-e2ee-pins': [
+      { messageId: 'm-enc', pinnedBy: 'u-me', pinnedAt: '2026-12-15T10:06:00Z', message: encMsg },
+    ],
+    'c-pin-safety': [
+      { messageId: 'm-del', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:09:00Z', message: delMsg },
+      { messageId: 'm-sys', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:08:00Z', message: sysMsg },
+      { messageId: 'm-missing', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:07:00Z', message: null },
+    ],
+    'c-group-member': [],
+    'c-group-admin': [],
+  };
+  const env = makeMockChatEnv({
+    conversations: [e2eeConv, safetyConv, memberGroup, adminGroup],
+    messagesByConv: {
+      'c-e2ee-pins': [encMsg],
+      'c-pin-safety': [sysMsg, delMsg, normMsg],
+      'c-group-member': [groupMsg],
+      'c-group-admin': [adminMsg],
+    },
+    overrides: {
+      client: {
+        listConversationPins: async (cid) => (serverPins[cid] || []).map((pin) => ({ ...pin })),
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+  const banner = env.doc.getElementById('chat-pinned-banner');
+  const bannerText = () => env.doc.getElementById('chat-pinned-banner-text').textContent;
+  const bannerCount = () => env.doc.getElementById('chat-pinned-banner-count').textContent;
+  const actionStatus = env.doc.getElementById('chat-thread-action-status');
+
+  // Encrypted conversation: banner shows a safe placeholder and the options menu stays locked.
+  await env.chat.openConversation('c-e2ee-pins');
+  await flush();
+  await flush();
+  assert.equal(banner.hidden, false);
+  assert.equal(bannerText(), 'Encrypted message');
+  assert.equal(banner.textContent.includes('ciphertext-blob'), false);
+  assert.equal(env.doc.getElementById('chat-messages-list').querySelectorAll('.chat-msg-options').length, 0);
+  banner.click();
+  await flush();
+  assert.equal(env.doc.activeElement?.dataset?.messageId, 'm-enc');
+
+  // Deleted, system and unavailable pins cycle without exposing raw or missing content.
+  await env.chat.openConversation('c-pin-safety');
+  await flush();
+  await flush();
+  assert.equal(bannerText(), 'Message recalled');
+  assert.equal(bannerCount(), '1/3');
+  assert.equal(banner.getAttribute('aria-label'), 'Pinned 1 of 3: Message recalled');
+  banner.click();
+  await flush();
+  assert.equal(env.doc.activeElement?.dataset?.messageId, 'm-del');
+  assert.equal(bannerText(), 'Missed video call');
+  assert.equal(bannerCount(), '2/3');
+  banner.click();
+  await flush();
+  assert.equal(env.doc.activeElement?.dataset?.messageId, 'm-sys');
+  assert.equal(bannerText(), 'Pinned message is not available.');
+  assert.equal(bannerCount(), '3/3');
+  assert.equal(env.doc.getElementById('chat-messages-list').querySelector('[data-message-id="m-sys"]').querySelector('.chat-msg-options'), null);
+  banner.click();
+  await flush();
+  assert.equal(actionStatus.hidden, false);
+  assert.equal(actionStatus.textContent, 'Pinned message is not available.');
+  assert.equal(bannerCount(), '1/3');
+
+  // A live PIN_UPDATED for a normal message converges and unlocks Unpin in its menu.
+  serverPins['c-pin-safety'] = [
+    { messageId: 'm-norm', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:10:00Z', message: normMsg },
+    ...serverPins['c-pin-safety'],
+  ];
+  env.getStompHooks().onTopicEvent({
+    eventType: 'PIN_UPDATED',
+    conversationId: 'c-pin-safety',
+    payload: { messageId: 'm-norm', pinned: true },
+  });
+  await flush();
+  await flush();
+  assert.equal(bannerText(), 'Normal message');
+  assert.equal(bannerCount(), '1/4');
+  const normPinButton = [...env.doc.getElementById('chat-messages-list').children]
+    .find((row) => row.dataset.messageId === 'm-norm')
+    .querySelector('[data-pin-action-for="m-norm"]');
+  assert.equal(normPinButton.textContent, 'Unpin message');
+
+  // Unpinning an unavailable pin converges without leaving a stale banner entry.
+  serverPins['c-pin-safety'] = serverPins['c-pin-safety'].filter((pin) => pin.messageId !== 'm-missing');
+  env.getStompHooks().onTopicEvent({
+    eventType: 'PIN_UPDATED',
+    conversationId: 'c-pin-safety',
+    payload: { messageId: 'm-missing', pinned: false },
+  });
+  await flush();
+  assert.equal(bannerCount(), '1/3');
+  assert.equal(bannerText(), 'Normal message');
+
+  // Group pin actions are ADMIN-only.
+  await env.chat.openConversation('c-group-member');
+  await flush();
+  assert.equal(env.doc.getElementById('chat-messages-list').querySelector('[data-pin-action-for]'), null);
+  await env.chat.openConversation('c-group-admin');
+  await flush();
+  assert.ok(env.doc.getElementById('chat-messages-list').querySelector('[data-pin-action-for="m-admin"]'));
+  env.chat.clear();
+});
+
+test('inbox filters All/Unread/Archived/Groups fetch archived conversations lazily and archive/unarchive an active chat', async () => {
+  const directMembers = [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }];
+  const groupMembers = [
+    { userId: 'u-me', displayName: 'Me', role: 'ADMIN' },
+    { userId: 'u-peer', displayName: 'Peer', role: 'MEMBER' },
+    { userId: 'u-other', displayName: 'Other', role: 'MEMBER' },
+  ];
+  const activeConvs = [
+    {
+      id: 'c-dm', type: 'DIRECT', e2eeEnabled: false, unreadCount: 1, members: directMembers,
+      lastMessage: { seq: 2, type: 'TEXT', contentSnippet: 'Direct latest', senderId: 'u-peer', createdAt: '2026-12-15T10:00:00Z' },
+    },
+    {
+      id: 'c-grp', type: 'GROUP', title: 'Team', unreadCount: 0, members: groupMembers,
+      lastMessage: { seq: 1, type: 'TEXT', contentSnippet: 'Group latest', senderId: 'u-peer', createdAt: '2026-12-15T09:30:00Z' },
+    },
+  ];
+  const archivedConvs = [
+    {
+      id: 'c-arch-dm', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0, archived: true, members: directMembers,
+      lastMessage: { seq: 1, type: 'TEXT', contentSnippet: 'Old archived', senderId: 'u-peer', createdAt: '2026-12-14T09:00:00Z' },
+    },
+  ];
+  const listCalls = [];
+  const archiveCalls = [];
+  const env = makeMockChatEnv({
+    conversations: [],
+    overrides: {
+      client: {
+        listConversations: async (options = {}) => {
+          const archived = Boolean(options?.archived);
+          listCalls.push(archived);
+          return (archived ? archivedConvs : activeConvs).map((conv) => ({ ...conv }));
+        },
+        setConversationArchived: async (convId, archived) => {
+          archiveCalls.push({ convId, archived });
+          const source = archived ? activeConvs : archivedConvs;
+          const target = archived ? archivedConvs : activeConvs;
+          const idx = source.findIndex((conv) => conv.id === convId);
+          if (idx !== -1) {
+            const [conv] = source.splice(idx, 1);
+            target.push({ ...conv, archived });
+          }
+        },
+        listMessages: async () => [],
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+  const rows = () => env.doc.getElementById('chat-inbox-list').querySelectorAll('.chat-inbox-row')
+    .map((row) => row.dataset.conversationId);
+  const status = () => env.doc.getElementById('chat-inbox-status');
+  const filter = (id) => env.doc.getElementById(id);
+  const expectPressed = (activeId) => {
+    for (const id of ['chat-filter-all', 'chat-filter-unread', 'chat-filter-archived', 'chat-filter-groups']) {
+      assert.equal(filter(id).getAttribute('aria-pressed'), String(id === activeId), id);
+      assert.equal(filter(id).classList.contains('is-active'), id === activeId, id);
+    }
+  };
+
+  assert.deepEqual(rows(), ['c-dm', 'c-grp']);
+  assert.deepEqual(listCalls, [false], 'archived list must not be fetched until the Archived tab opens');
+  expectPressed('chat-filter-all');
+
+  filter('chat-filter-unread').click();
+  assert.deepEqual(rows(), ['c-dm']);
+  expectPressed('chat-filter-unread');
+
+  filter('chat-filter-groups').click();
+  assert.deepEqual(rows(), ['c-grp']);
+  expectPressed('chat-filter-groups');
+
+  filter('chat-filter-archived').click();
+  await flush();
+  await flush();
+  assert.equal(listCalls.includes(true), true);
+  assert.deepEqual(rows(), ['c-arch-dm']);
+  expectPressed('chat-filter-archived');
+
+  // Archived chats are reachable and restorable.
+  env.doc.getElementById('chat-inbox-list').querySelector('.chat-inbox-row').click();
+  await flush();
+  await flush();
+  const archiveBtn = env.doc.getElementById('chat-archive-btn');
+  assert.equal(archiveBtn.hidden, false);
+  assert.equal(archiveBtn.getAttribute('aria-label'), 'Unarchive');
+  archiveBtn.click();
+  await flush();
+  await flush();
+  assert.deepEqual(archiveCalls.at(-1), { convId: 'c-arch-dm', archived: false });
+  assert.equal(archiveBtn.getAttribute('aria-label'), 'Archive');
+  assert.equal(env.doc.getElementById('chat-thread-action-status').textContent, 'Conversation unarchived.');
+  assert.equal(env.doc.getElementById('chat-thread-action-status').classList.contains('info'), true);
+  assert.equal(env.doc.getElementById('chat-thread-action-status').getAttribute('role'), 'status');
+  assert.deepEqual(rows(), []);
+  assert.equal(status().textContent, 'No archived chats.');
+  assert.equal(status().classList.contains('info'), true);
+
+  filter('chat-filter-all').click();
+  await flush();
+  assert.deepEqual(rows(), ['c-dm', 'c-grp', 'c-arch-dm']);
+  expectPressed('chat-filter-all');
+
+  // Archive the active direct chat from All; it leaves All and appears under Archived.
+  env.doc.getElementById('chat-inbox-list').querySelector('[data-conversation-id="c-dm"]').click();
+  await flush();
+  await flush();
+  assert.equal(archiveBtn.getAttribute('aria-label'), 'Archive');
+  archiveBtn.click();
+  await flush();
+  await flush();
+  assert.deepEqual(archiveCalls.at(-1), { convId: 'c-dm', archived: true });
+  assert.equal(archiveBtn.getAttribute('aria-label'), 'Unarchive');
+  assert.equal(env.doc.getElementById('chat-thread-action-status').textContent, 'Conversation archived.');
+  assert.deepEqual(rows(), ['c-grp', 'c-arch-dm']);
+
+  filter('chat-filter-archived').click();
+  await flush();
+  await flush();
+  assert.deepEqual(rows(), ['c-dm']);
+  env.chat.clear();
+});
+
+test('inbox empty states, archived load retry, and archive failure feedback stay localized and non-destructive', async () => {
+  const directConv = {
+    id: 'c-only-dm', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }],
+  };
+  const activeConvs = [directConv];
+  const archivedConvs = [];
+  let archivedFail = false;
+  let archiveFail = false;
+  const listCalls = [];
+  const env = makeMockChatEnv({
+    conversations: [],
+    overrides: {
+      client: {
+        listConversations: async (options = {}) => {
+          const archived = Boolean(options?.archived);
+          listCalls.push(archived);
+          if (archived && archivedFail) throw new Error('synthetic archived outage');
+          return (archived ? archivedConvs : activeConvs).map((conv) => ({ ...conv }));
+        },
+        setConversationArchived: async () => {
+          if (archiveFail) throw new Error('synthetic archive outage');
+        },
+        listMessages: async () => [],
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+  const status = () => env.doc.getElementById('chat-inbox-status');
+  const retry = env.doc.getElementById('chat-inbox-retry');
+  const rows = () => env.doc.getElementById('chat-inbox-list').querySelectorAll('.chat-inbox-row')
+    .map((row) => row.dataset.conversationId);
+
+  env.doc.getElementById('chat-filter-groups').click();
+  assert.deepEqual(rows(), []);
+  assert.equal(status().textContent, 'No group chats.');
+  assert.equal(status().classList.contains('info'), true);
+
+  archivedFail = true;
+  env.doc.getElementById('chat-filter-archived').click();
+  await flush();
+  await flush();
+  assert.equal(status().textContent, 'Could not load archived conversations.');
+  assert.equal(status().classList.contains('info'), false);
+  assert.equal(retry.hidden, false);
+  assert.deepEqual(rows(), []);
+
+  archivedFail = false;
+  const archivedAttempts = listCalls.filter((flag) => flag).length;
+  retry.click();
+  await flush();
+  await flush();
+  assert.equal(listCalls.filter((flag) => flag).length, archivedAttempts + 1);
+  assert.equal(retry.hidden, true);
+  assert.equal(status().textContent, 'No archived chats.');
+  assert.equal(status().classList.contains('info'), true);
+
+  env.doc.getElementById('chat-filter-all').click();
+  env.doc.getElementById('chat-inbox-list').querySelector('[data-conversation-id="c-only-dm"]').click();
+  await flush();
+  await flush();
+  archiveFail = true;
+  const archiveBtn = env.doc.getElementById('chat-archive-btn');
+  archiveBtn.click();
+  await flush();
+  await flush();
+  const actionStatus = env.doc.getElementById('chat-thread-action-status');
+  assert.equal(actionStatus.hidden, false);
+  assert.equal(actionStatus.textContent, 'Could not archive the conversation. Please try again.');
+  assert.equal(actionStatus.getAttribute('role'), 'alert');
+  assert.equal(actionStatus.classList.contains('is-error'), true);
+  assert.equal(archiveBtn.disabled, false);
+  assert.equal(archiveBtn.getAttribute('aria-label'), 'Archive');
+  assert.deepEqual(rows(), ['c-only-dm'], 'a failed archive must leave the conversation in All');
+  env.chat.clear();
+});
+
+function createMemoryStorage() {
+  const data = new Map();
+  return {
+    getItem: (key) => (data.has(String(key)) ? data.get(String(key)) : null),
+    setItem: (key, value) => { data.set(String(key), String(value)); },
+    removeItem: (key) => { data.delete(String(key)); },
+    dump: () => Object.fromEntries(data),
+  };
+}
+
+test('chat drafts persist per account and conversation in localStorage, survive reload, and clear on send/logout with memory fallback', async () => {
+  const DRAFT_KEY_A = 'nexachat.chat.drafts.v1.u-me';
+  const DRAFT_KEY_OTHER = 'nexachat.chat.drafts.v1.u-other';
+  const storage = createMemoryStorage();
+  const aliceMsg = {
+    id: 'm-alice-own', conversationId: 'alice', seq: 1, senderId: 'u-me', senderDisplayName: 'Me',
+    type: 'TEXT', content: 'Original text', reactions: [], createdAt: '2026-12-15T10:00:00Z',
+  };
+  const conversations = ['alice', 'bob'].map((id) => ({
+    id,
+    type: 'DIRECT',
+    e2eeEnabled: false,
+    unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: `u-${id}`, displayName: id }],
+    lastMessage: { seq: 1, type: 'TEXT', contentSnippet: 'hello', senderId: 'u-me', createdAt: '2026-12-15T10:00:00Z' },
+  }));
+  const messagesByConv = { alice: [aliceMsg], bob: [] };
+  const makeDraftEnv = (targetStorage, extra = {}) => makeMockChatEnv({
+    conversations,
+    messagesByConv,
+    overrides: { storage: targetStorage, ...extra },
+  });
+
+  // First session: save a draft, enter edit mode, then switch conversations while editing.
+  const env1 = makeDraftEnv(storage);
+  env1.chat.setLanguage('en');
+  env1.chat.setEnabled(true);
+  env1.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env1.chat.setActiveView('chat');
+  await flush();
+  await env1.chat.openConversation('alice');
+  await flush();
+  const input1 = env1.doc.getElementById('chat-message-input');
+  input1.value = 'Draft for Alice';
+  input1.dispatchEvent({ type: 'input' });
+  await flush();
+  let stored = JSON.parse(storage.getItem(DRAFT_KEY_A) || '{}');
+  assert.equal(stored.alice, 'Draft for Alice');
+  assert.equal(JSON.stringify(storage.dump()).includes('tok-1'), false, 'drafts must never store credentials');
+
+  const editBtn = env1.doc.getElementById('chat-messages-list').querySelectorAll('.chat-msg-action')
+    .find((btn) => btn.textContent === 'Edit');
+  editBtn.click();
+  assert.equal(input1.value, 'Original text');
+  await env1.chat.openConversation('bob');
+  await flush();
+  assert.equal(input1.value, '');
+  input1.value = 'Draft for Bob';
+  input1.dispatchEvent({ type: 'input' });
+  await flush();
+  stored = JSON.parse(storage.getItem(DRAFT_KEY_A) || '{}');
+  assert.deepEqual(stored, { alice: 'Draft for Alice', bob: 'Draft for Bob' });
+
+  // Reload (fresh chat instance with the same storage): text drafts restore on open.
+  const env2 = makeDraftEnv(storage);
+  env2.chat.setLanguage('en');
+  env2.chat.setEnabled(true);
+  env2.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env2.chat.setActiveView('chat');
+  await flush();
+  await env2.chat.openConversation('alice');
+  await flush();
+  const input2 = env2.doc.getElementById('chat-message-input');
+  assert.equal(input2.value, 'Draft for Alice');
+  assert.equal(env2.doc.getElementById('chat-context-bar').hidden, true, 'edit context is intentionally not persisted');
+  await env2.chat.openConversation('bob');
+  await flush();
+  assert.equal(input2.value, 'Draft for Bob');
+
+  // Sending clears only the sent conversation's persisted draft.
+  await env2.chat.openConversation('alice');
+  await flush();
+  env2.doc.getElementById('chat-composer-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+  await flush();
+  assert.equal(env2.calls.sentMessages.length, 1);
+  assert.equal(input2.value, '');
+  stored = JSON.parse(storage.getItem(DRAFT_KEY_A) || '{}');
+  assert.equal(Object.hasOwn(stored, 'alice'), false);
+  assert.equal(stored.bob, 'Draft for Bob');
+
+  // Logout clears the current account's drafts only, and another account restores its own draft.
+  storage.setItem(DRAFT_KEY_OTHER, JSON.stringify({ alice: 'Draft for other account' }));
+  env2.chat.clear();
+  assert.equal(storage.getItem(DRAFT_KEY_A), null);
+  assert.equal(JSON.parse(storage.getItem(DRAFT_KEY_OTHER)).alice, 'Draft for other account');
+  env2.chat.setSignedIn({ id: 'u-other', displayName: 'Other' });
+  await flush();
+  await env2.chat.openConversation('alice');
+  await flush();
+  assert.equal(input2.value, 'Draft for other account');
+
+  // A different account sharing the browser never sees another account's stored draft.
+  const crossStorage = createMemoryStorage();
+  crossStorage.setItem(DRAFT_KEY_A, JSON.stringify({ alice: 'Private draft from A' }));
+  crossStorage.setItem(DRAFT_KEY_OTHER, JSON.stringify({ alice: 'Draft for other account' }));
+  const env3 = makeDraftEnv(crossStorage);
+  env3.chat.setLanguage('en');
+  env3.chat.setEnabled(true);
+  env3.chat.setSignedIn({ id: 'u-other', displayName: 'Other' });
+  env3.chat.setActiveView('chat');
+  await flush();
+  await env3.chat.openConversation('alice');
+  await flush();
+  assert.equal(env3.doc.getElementById('chat-message-input').value, 'Draft for other account');
+  env3.chat.clear();
+  assert.equal(crossStorage.getItem(DRAFT_KEY_OTHER), null);
+  assert.equal(JSON.parse(crossStorage.getItem(DRAFT_KEY_A)).alice, 'Private draft from A');
+  env2.chat.clear();
+
+  // A throwing storage backend falls back to in-memory drafts without breaking the composer.
+  const brokenStorage = {
+    getItem() { throw new Error('storage denied'); },
+    setItem() { throw new Error('storage denied'); },
+    removeItem() { throw new Error('storage denied'); },
+  };
+  const env4 = makeDraftEnv(brokenStorage);
+  env4.chat.setLanguage('en');
+  env4.chat.setEnabled(true);
+  env4.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env4.chat.setActiveView('chat');
+  await flush();
+  await env4.chat.openConversation('alice');
+  await flush();
+  const input4 = env4.doc.getElementById('chat-message-input');
+  input4.value = 'Memory fallback draft';
+  input4.dispatchEvent({ type: 'input' });
+  await env4.chat.openConversation('bob');
+  await flush();
+  assert.equal(input4.value, '');
+  await env4.chat.openConversation('alice');
+  await flush();
+  assert.equal(input4.value, 'Memory fallback draft');
+  env4.chat.clear();
+});
+
+test('fallback polling refreshes pins for the open conversation when STOMP is unavailable', async () => {
+  const conv = {
+    id: 'c-poll-pin', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }],
+  };
+  const timers = new Map();
+  let timerSeq = 0;
+  const pinsCalls = [];
+  const env = makeMockChatEnv({
+    conversations: [conv],
+    messagesByConv: { [conv.id]: [] },
+    connectOk: false,
+    overrides: {
+      setTimer: (fn, ms) => {
+        const id = ++timerSeq;
+        timers.set(id, { fn, ms });
+        return id;
+      },
+      clearTimer: (id) => { timers.delete(id); },
+      client: {
+        listConversationPins: async (cid) => {
+          pinsCalls.push(cid);
+          return [];
+        },
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await env.chat.openConversation(conv.id);
+  await flush();
+  const openedCalls = pinsCalls.length;
+  assert.ok(openedCalls >= 1, 'opening a conversation loads its pins');
+
+  const poll = [...timers.values()].find((timer) => timer.ms === 8000);
+  assert.ok(poll, 'fallback poll timer should be scheduled');
+  poll.fn();
+  await flush();
+  await flush();
+  assert.ok(pinsCalls.length > openedCalls, 'fallback poll must refresh pins for the open conversation');
+  env.chat.clear();
+});
+
+test('New-group dialog validates title and member count, searches contacts, surfaces server errors, and opens the created chat', async () => {
+  const contacts = [
+    { userId: 'u-alice', displayName: 'Alice Contact', phone: '0900000001' },
+    { userId: 'u-carol', displayName: 'Carol Contact', phone: '0900000003' },
+  ];
+  const bob = { userId: 'u-bob', displayName: 'Bob Builder', phone: '0900000002' };
+  const attempts = [];
+  const searches = [];
+  let contactLoads = 0;
+  let createdInbox = null;
+  const env = makeMockChatEnv({
+    conversations: [],
+    messagesByConv: {},
+    overrides: {
+      client: {
+        listConversations: async () => (createdInbox ? [{ ...createdInbox }] : []),
+        listChatContacts: async () => {
+          contactLoads += 1;
+          return contacts.map((person) => ({ ...person }));
+        },
+        searchChatUsers: async (query) => {
+          searches.push(query);
+          return [{ ...bob }];
+        },
+        createGroupConversation: async (body) => {
+          attempts.push(body);
+          if (attempts.length === 1) {
+            throw new SocialApiError(400, { error: { code: 'VALIDATION_FAILED' } });
+          }
+          createdInbox = {
+            id: 'c-new-group',
+            type: 'GROUP',
+            title: 'Team lunch',
+            unreadCount: 0,
+            members: [
+              { userId: 'u-me', displayName: 'Me', role: 'ADMIN' },
+              { userId: 'u-bob', displayName: 'Bob Builder', role: 'MEMBER' },
+              { userId: 'u-alice', displayName: 'Alice Contact', role: 'MEMBER' },
+            ],
+            lastMessage: null,
+          };
+          return {
+            id: 'c-new-group',
+            type: 'GROUP',
+            members: [
+              { userId: 'u-me', displayName: 'Me' },
+              { userId: 'u-bob', displayName: 'Bob Builder' },
+              { userId: 'u-alice', displayName: 'Alice Contact' },
+            ],
+            e2eeEnabled: false,
+          };
+        },
+        listMessages: async (cid) => (cid === 'c-new-group'
+          ? [{ id: 'm-group-created', conversationId: 'c-new-group', seq: 1, senderId: 'u-me', type: 'SYSTEM', content: 'Me created the group', createdAt: '2026-12-15T11:00:00Z' }]
+          : []),
+        listConversationPins: async () => [],
+      },
+    },
+  });
+  const dialog = env.doc.getElementById('chat-new-group-dialog');
+  dialog.open = false;
+  dialog.showModal = () => { dialog.open = true; };
+  dialog.close = () => {
+    dialog.open = false;
+    dialog.dispatchEvent({ type: 'close' });
+  };
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await flush();
+
+  const titleInput = env.doc.getElementById('chat-new-group-title-input');
+  const searchInput = env.doc.getElementById('chat-new-group-search');
+  const results = env.doc.getElementById('chat-new-group-results');
+  const selected = env.doc.getElementById('chat-new-group-selected');
+  const countEl = env.doc.getElementById('chat-new-group-selected-count');
+  const status = env.doc.getElementById('chat-new-group-status');
+  const form = env.doc.getElementById('chat-new-group-form');
+  const submit = () => form.dispatchEvent({ type: 'submit', preventDefault() {} });
+  const option = (userId) => results.querySelector(`[data-user-id="${userId}"]`);
+  const waitSearch = () => new Promise((resolve) => setTimeout(resolve, 260));
+
+  env.doc.getElementById('chat-new-group-btn').click();
+  await flush();
+  await flush();
+  assert.equal(dialog.open, true);
+  assert.equal(env.doc.activeElement?.id, 'chat-new-group-title-input');
+  assert.equal(searchInput.getAttribute('aria-label'), 'Find people by name or phone number');
+  assert.equal(searchInput.placeholder, 'Find someone by name or phone…');
+  assert.equal(countEl.textContent, 'Choose at least 2 people.');
+  assert.deepEqual(results.querySelectorAll('.chat-group-member-option').map((btn) => btn.dataset.userId), ['u-alice', 'u-carol']);
+  assert.equal(contactLoads, 1);
+
+  // Empty title is rejected locally without a request.
+  submit();
+  await flush();
+  assert.equal(attempts.length, 0);
+  assert.equal(status.textContent, 'Enter a group name.');
+  assert.equal(status.getAttribute('role'), 'alert');
+  assert.equal(titleInput.getAttribute('aria-invalid'), 'true');
+  assert.equal(dialog.open, true);
+
+  // A single selected member is not enough.
+  titleInput.value = 'Team lunch';
+  titleInput.dispatchEvent({ type: 'input' });
+  assert.equal(status.hidden, true);
+  option('u-alice').click();
+  assert.equal(option('u-alice').getAttribute('aria-pressed'), 'true');
+  assert.equal(countEl.textContent, '1 selected');
+  assert.equal(selected.querySelectorAll('.chat-group-chip').length, 1);
+  submit();
+  await flush();
+  assert.equal(attempts.length, 0);
+  assert.equal(status.textContent, 'Choose at least 2 other members.');
+  assert.equal(searchInput.getAttribute('aria-invalid'), 'true');
+
+  // Reuse user search for a member outside contacts, then remove and re-add a contact chip.
+  searchInput.value = 'Bob';
+  searchInput.dispatchEvent({ type: 'input' });
+  assert.equal(status.textContent, 'Searching for people…');
+  await waitSearch();
+  await flush();
+  assert.deepEqual(searches, ['Bob']);
+  assert.ok(option('u-bob'));
+  option('u-bob').click();
+  assert.equal(countEl.textContent, '2 selected');
+  assert.equal(status.hidden, true);
+  const aliceChip = selected.querySelectorAll('.chat-group-chip').find((chip) => chip.dataset.userId === 'u-alice');
+  aliceChip.querySelector('.chat-group-chip-remove').click();
+  assert.equal(countEl.textContent, '1 selected');
+  submit();
+  await flush();
+  assert.equal(attempts.length, 0);
+  assert.equal(status.textContent, 'Choose at least 2 other members.');
+
+  searchInput.value = '';
+  searchInput.dispatchEvent({ type: 'input' });
+  await waitSearch();
+  await flush();
+  assert.equal(contactLoads, 1, 'suggested contacts are cached across searches');
+  assert.ok(option('u-alice'));
+  option('u-alice').click();
+  assert.equal(countEl.textContent, '2 selected');
+  assert.equal(status.hidden, true);
+
+  // A server validation error keeps the dialog open and preserves the selection.
+  submit();
+  await flush();
+  await flush();
+  assert.equal(attempts.length, 1);
+  assert.deepEqual(attempts[0], { title: 'Team lunch', memberIds: ['u-bob', 'u-alice'] });
+  assert.equal(status.textContent, 'Check the group name and members and try again.');
+  assert.equal(status.getAttribute('role'), 'alert');
+  assert.equal(status.classList.contains('is-error'), true);
+  assert.equal(dialog.open, true);
+  assert.equal(env.doc.getElementById('chat-thread-active').hidden, true);
+
+  // Retry succeeds, closes the dialog, and opens the created group conversation.
+  submit();
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(attempts.length, 2);
+  assert.deepEqual(attempts[1], { title: 'Team lunch', memberIds: ['u-bob', 'u-alice'] });
+  assert.equal(dialog.open, false);
+  assert.equal(env.doc.getElementById('chat-thread-active').hidden, false);
+  assert.equal(env.doc.getElementById('chat-thread-title').textContent, 'Team lunch');
+  assert.equal(env.doc.getElementById('chat-thread-status').textContent, '3 members');
+  assert.equal(env.doc.getElementById('chat-messages-list').textContent.includes('Me created the group'), true);
+  assert.equal(env.win.location.hash, '#chat/c-new-group');
+  assert.equal(env.doc.getElementById('chat-message-input').disabled, false);
+  const inboxRow = env.doc.getElementById('chat-inbox-list').querySelector('[data-conversation-id="c-new-group"]');
+  assert.ok(inboxRow, 'created group converges into the inbox after refresh');
+  assert.match(inboxRow.textContent, /Team lunch/);
+
+  // Reopening resets the form; cancelling restores focus to the launcher.
+  env.doc.getElementById('chat-new-group-btn').click();
+  await flush();
+  assert.equal(dialog.open, true);
+  assert.equal(titleInput.value, '');
+  assert.equal(selected.querySelectorAll('.chat-group-chip').length, 0);
+  assert.equal(countEl.textContent, 'Choose at least 2 people.');
+  assert.equal(status.hidden, true);
+  env.doc.getElementById('chat-new-group-cancel').click();
+  assert.equal(dialog.open, false);
+  assert.equal(env.doc.activeElement?.id, 'chat-new-group-btn');
+  env.chat.clear();
+});
+
+test('a late pins response still relabels the message options menu without re-rendering the thread', async () => {
+  const convId = 'c-late-pins';
+  const conv = {
+    id: convId, type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }],
+  };
+  const ownMsg = {
+    id: 'm-late', conversationId: convId, seq: 5, senderId: 'u-me', senderDisplayName: 'Me',
+    type: 'TEXT', content: 'Mine', reactions: [], createdAt: '2026-12-15T10:00:00Z',
+  };
+  let resolvePins;
+  const pinsPromise = new Promise((resolve) => { resolvePins = resolve; });
+  const env = makeMockChatEnv({
+    conversations: [conv],
+    messagesByConv: { [convId]: [ownMsg] },
+    overrides: {
+      client: {
+        listMessages: async () => ({ items: [ownMsg], nextBeforeSeq: null, hasMore: false }),
+        listConversationPins: async () => pinsPromise,
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await env.chat.openConversation(convId);
+  await flush();
+  const row = () => env.doc.getElementById('chat-messages-list').querySelector('[data-message-id="m-late"]');
+  const pinButton = () => row().querySelector('[data-pin-action-for="m-late"]');
+  assert.equal(pinButton().textContent, 'Pin message');
+  assert.equal(env.doc.getElementById('chat-pinned-banner').hidden, true);
+
+  resolvePins([{ messageId: 'm-late', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:05:00Z', message: ownMsg }]);
+  await flush();
+  await flush();
+  assert.equal(pinButton().textContent, 'Unpin message');
+  assert.equal(env.doc.getElementById('chat-pinned-banner').hidden, false);
+  assert.equal(env.doc.getElementById('chat-pinned-banner-text').textContent, 'Mine');
+  assert.equal(env.doc.activeElement?.dataset?.messageId, undefined);
+  env.chat.clear();
+});
+
+test('archived conversation deep links resolve the archived row before opening so header, archive button, pins and composer are correct', async () => {
+  const activeConv = {
+    id: 'c-active', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }],
+    lastMessage: { seq: 1, type: 'TEXT', contentSnippet: 'Active latest', senderId: 'u-peer', createdAt: '2026-12-15T10:00:00Z' },
+  };
+  const archivedOne = {
+    id: 'c-arch-1', type: 'GROUP', title: 'Archived One', e2eeEnabled: false, unreadCount: 0, archived: true,
+    members: [
+      { userId: 'u-me', displayName: 'Me', role: 'ADMIN' },
+      { userId: 'u-peer', displayName: 'Peer', role: 'MEMBER' },
+      { userId: 'u-other', displayName: 'Other', role: 'MEMBER' },
+    ],
+    lastMessage: { seq: 2, type: 'TEXT', contentSnippet: 'Archived pin target', senderId: 'u-peer', createdAt: '2026-12-15T10:02:00Z' },
+  };
+  const archivedTwo = {
+    id: 'c-arch-2', type: 'DIRECT', e2eeEnabled: false, unreadCount: 0, archived: true,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Archived Two' }],
+    lastMessage: { seq: 1, type: 'TEXT', contentSnippet: 'Second archived pin', senderId: 'u-peer', createdAt: '2026-12-15T10:01:00Z' },
+  };
+  const archivedOneMsg = {
+    id: 'm-arch-1', conversationId: 'c-arch-1', seq: 2, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'TEXT', content: 'Archived pin target', reactions: [], createdAt: '2026-12-15T10:02:00Z',
+  };
+  const archivedTwoMsg = {
+    id: 'm-arch-2', conversationId: 'c-arch-2', seq: 1, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'TEXT', content: 'Second archived pin', reactions: [], createdAt: '2026-12-15T10:01:00Z',
+  };
+  const pins = {
+    'c-arch-1': [{ messageId: 'm-arch-1', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:03:00Z', message: archivedOneMsg }],
+    'c-arch-2': [{ messageId: 'm-arch-2', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:03:00Z', message: archivedTwoMsg }],
+  };
+  const listCalls = [];
+  const env = makeMockChatEnv({
+    conversations: [],
+    messagesByConv: { 'c-arch-1': [archivedOneMsg], 'c-arch-2': [archivedTwoMsg] },
+    overrides: {
+      client: {
+        listConversations: async (options = {}) => {
+          const archived = Boolean(options?.archived);
+          listCalls.push(archived);
+          return (archived ? [archivedOne, archivedTwo] : [activeConv]).map((conv) => ({ ...conv }));
+        },
+        listConversationPins: async (cid) => (pins[cid] || []).map((pin) => ({ ...pin })),
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.win.location.hash = '#chat/c-arch-1';
+  env.chat.setActiveView('chat', { initialConversationId: 'c-arch-1' });
+  await flush();
+  await flush();
+  await flush();
+
+  assert.equal(listCalls.includes(true), true, 'deep link must fetch archived rows on demand');
+  assert.equal(env.doc.getElementById('chat-thread-active').hidden, false);
+  assert.equal(env.doc.getElementById('chat-thread-title').textContent, 'Archived One');
+  assert.equal(env.doc.getElementById('chat-thread-status').textContent, '3 members');
+  const archiveBtn = env.doc.getElementById('chat-archive-btn');
+  assert.equal(archiveBtn.hidden, false);
+  assert.equal(archiveBtn.getAttribute('aria-label'), 'Unarchive');
+  assert.equal(archiveBtn.dataset.archived, 'true');
+  assert.equal(env.doc.getElementById('chat-message-input').disabled, false);
+  assert.equal(env.doc.getElementById('chat-pinned-banner').hidden, false);
+  assert.equal(env.doc.getElementById('chat-pinned-banner-text').textContent, 'Archived pin target');
+  assert.ok(env.doc.getElementById('chat-messages-list').querySelector('[data-pin-action-for="m-arch-1"]'),
+    'resolved group ADMIN role must unlock the pin action');
+  assert.equal(env.win.location.hash, '#chat/c-arch-1');
+  const rows = () => env.doc.getElementById('chat-inbox-list').querySelectorAll('.chat-inbox-row')
+    .map((row) => row.dataset.conversationId);
+  assert.deepEqual(rows(), ['c-active'], 'archived deep link stays out of the All inbox while chat is open');
+
+  env.doc.getElementById('chat-filter-archived').click();
+  await flush();
+  assert.deepEqual(rows(), ['c-arch-1', 'c-arch-2']);
+  env.doc.getElementById('chat-filter-all').click();
+  await flush();
+  assert.deepEqual(rows(), ['c-active']);
+
+  // Hash change to another archived conversation while the inbox is already loaded.
+  env.win.location.hash = '#chat/c-arch-2';
+  env.chat.setActiveView('chat', { initialConversationId: 'c-arch-2' });
+  await flush();
+  await flush();
+  await flush();
+  assert.equal(env.doc.getElementById('chat-thread-title').textContent, 'Archived Two');
+  assert.equal(env.doc.getElementById('chat-thread-status').textContent, 'Offline');
+  assert.equal(archiveBtn.getAttribute('aria-label'), 'Unarchive');
+  assert.equal(env.doc.getElementById('chat-message-input').disabled, false);
+  assert.equal(env.doc.getElementById('chat-pinned-banner').hidden, false);
+  assert.equal(env.doc.getElementById('chat-pinned-banner-text').textContent, 'Second archived pin');
+  assert.equal(env.win.location.hash, '#chat/c-arch-2');
+  env.chat.clear();
+});
+
+test('PIN_UPDATED pinned:false before the initial pins GET resolves cannot restore a stale pin', async () => {
+  const convId = 'c-pin-race';
+  const conv = {
+    id: convId, type: 'DIRECT', e2eeEnabled: false, unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-peer', displayName: 'Peer' }],
+  };
+  const msg = {
+    id: 'm-race', conversationId: convId, seq: 1, senderId: 'u-peer', senderDisplayName: 'Peer',
+    type: 'TEXT', content: 'Race pin', reactions: [], createdAt: '2026-12-15T10:00:00Z',
+  };
+  const stalePin = { messageId: 'm-race', pinnedBy: 'u-peer', pinnedAt: '2026-12-15T10:01:00Z', message: msg };
+  const pending = [];
+  const pinCalls = [];
+  const env = makeMockChatEnv({
+    conversations: [conv],
+    messagesByConv: { [convId]: [msg] },
+    overrides: {
+      client: {
+        listConversationPins: (cid) => {
+          pinCalls.push(cid);
+          return new Promise((resolve) => { pending.push(resolve); });
+        },
+      },
+    },
+  });
+  env.chat.setLanguage('en');
+  env.chat.setEnabled(true);
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+  await env.chat.openConversation(convId);
+  await flush();
+  assert.equal(pinCalls.length, 1, 'opening starts the initial pins GET');
+  assert.equal(pending.length, 1);
+
+  // The unpin event lands before the initial GET has answered.
+  env.getStompHooks().onTopicEvent({
+    eventType: 'PIN_UPDATED',
+    conversationId: convId,
+    payload: { messageId: 'm-race', pinned: false },
+  });
+  await flush();
+  assert.equal(pinCalls.length, 2, 'an active-conversation PIN_UPDATED must reconcile pins');
+  assert.equal(pending.length, 2);
+  const row = () => env.doc.getElementById('chat-messages-list').querySelector('[data-message-id="m-race"]');
+  const pinButton = () => row().querySelector('[data-pin-action-for="m-race"]');
+  assert.equal(pinButton().textContent, 'Pin message');
+
+  // The first (stale) GET read the pre-unpin state; it must be ignored even
+  // though the refresh has not resolved yet.
+  pending[0]([{ ...stalePin }]);
+  await flush();
+  await flush();
+  assert.equal(env.doc.getElementById('chat-pinned-banner').hidden, true);
+  assert.equal(pinButton().textContent, 'Pin message');
+
+  pending[1]([]);
+  await flush();
+  await flush();
+  assert.equal(env.doc.getElementById('chat-pinned-banner').hidden, true);
+  assert.equal(pinButton().textContent, 'Pin message');
+  assert.equal(pinCalls.length, 2);
+  env.chat.clear();
+});
+
+function chatCssRule(css, selector, { last = false } = {}) {
+  const index = last ? css.lastIndexOf(selector) : css.indexOf(selector);
+  assert.notEqual(index, -1, `missing CSS rule ${selector}`);
+  const open = css.indexOf('{', index);
+  let depth = 0;
+  let end = open;
+  for (; end < css.length; end += 1) {
+    if (css[end] === '{') depth += 1;
+    else if (css[end] === '}') {
+      depth -= 1;
+      if (depth === 0) break;
+    }
+  }
+  return css.slice(open + 1, end);
+}
+
+test('thread header and group-chip CSS keep identity readable with the archive control and a 44px remove target', () => {
+  const css = readFileSync(new URL('../../site/social/social.css', import.meta.url), 'utf8');
+  const askRule = chatCssRule(css, '.chat-ask-open {', { last: true });
+  assert.match(askRule, /position:\s*relative;/);
+  assert.match(askRule, /display:\s*inline-grid;/);
+  assert.match(askRule, /width:\s*44px;/);
+  assert.match(askRule, /min-width:\s*44px;/);
+  assert.match(askRule, /height:\s*44px;/);
+  assert.match(askRule, /padding:\s*0;/);
+  assert.match(askRule, /gap:\s*0;/);
+  const askLabelRule = chatCssRule(css, '.chat-ask-open #chat-ask-label {');
+  assert.match(askLabelRule, /position:\s*absolute;/);
+  assert.match(askLabelRule, /overflow:\s*hidden;/);
+  assert.match(askLabelRule, /clip:\s*rect\(0 0 0 0\);/);
+  assert.match(css, /\.chat-thread-actions\s*\{\s*gap:\s*6px;/);
+  assert.doesNotMatch(css, /@container chat-thread \(max-width: 420px\)/);
+  const containerRule = chatCssRule(css, '@container chat-thread (max-width: 520px) {');
+  assert.match(containerRule, /\.chat-thread-header\s*\{[^}]*flex-wrap:\s*wrap;/);
+  assert.match(containerRule, /\.chat-thread-avatar\s*\{[^}]*display:\s*none;/);
+  assert.match(containerRule, /\.chat-thread-identity\s*\{[^}]*flex:\s*1 1 80px;/);
+  assert.match(containerRule, /\.chat-thread-actions\s*\{[^}]*gap:\s*4px;[^}]*margin-inline-start:\s*auto;/);
+  const chipRemove = chatCssRule(css, '.chat-group-chip-remove {');
+  assert.match(chipRemove, /min-width:\s*44px;/);
+  assert.match(chipRemove, /min-height:\s*44px;/);
+});
+
+test('UX-polish: context-aware Ask AI suggestions, floating options/reactions, and tab-switch DOM stability', async () => {
   const aliceConv = {
     id: 'c-dm-alice',
     type: 'DIRECT',
@@ -3031,22 +4357,6 @@ test('UX-polish: context-aware Ask AI suggestions, group creation panel, and tab
     overrides: {
       client: {
         askConversation: async () => ({ mode: 'NOT_FOUND', notFoundReason: 'NO_EVIDENCE' }),
-        listChatContacts: async () => [
-          { contactUserId: 'u-alice', displayName: 'Alice', phone: '+84901' },
-          { contactUserId: 'u-bob', displayName: 'Bob', phone: '+84902' },
-        ],
-        createGroupConversation: async (title, memberIds) => {
-          createdGroups.push({ title, memberIds });
-          return {
-            id: 'c-grp-new',
-            type: 'GROUP',
-            title,
-            e2eeEnabled: false,
-            unreadCount: 0,
-            members: [{ userId: 'u-me', displayName: 'Me' }, ...memberIds.map((id) => ({ userId: id, displayName: id }))],
-            lastMessage: null,
-          };
-        },
         listMessages: async (id) => ({
           items: id === 'c-dm-alice'
             ? [{
@@ -3114,30 +4424,6 @@ test('UX-polish: context-aware Ask AI suggestions, group creation panel, and tab
   assert.equal(rerenderedGrpRow.querySelector('.chat-msg-options').open, false);
   assert.equal(rerenderedGrpRow.querySelector('.chat-reaction-picker'), null);
   assert.equal(rerenderedGrpRow.querySelector('.chat-msg-actions').hidden, false);
-
-  // 4. Create Group panel toggles cleanly, requires title + >=2 members, creates and opens group
-  const groupBtn = env.doc.getElementById('chat-group-btn');
-  const groupPanel = env.doc.getElementById('chat-group-panel');
-  const groupSubmit = env.doc.getElementById('chat-group-submit');
-  assert.equal(groupPanel.hidden, true);
-  groupBtn.click();
-  await flush();
-  assert.equal(groupPanel.hidden, false);
-  assert.equal(groupSubmit.disabled, true);
-  const titleInput = env.doc.getElementById('chat-group-title');
-  titleInput.value = 'Team Web';
-  titleInput.dispatchEvent({ type: 'input' });
-  const pickers = env.doc.getElementById('chat-group-results').querySelectorAll('.chat-user-result');
-  assert.equal(pickers.length, 2);
-  pickers[0].click();
-  assert.equal(groupSubmit.disabled, true);
-  pickers[1].click();
-  assert.equal(groupSubmit.disabled, false);
-  groupSubmit.click();
-  await flush();
-  assert.deepEqual(createdGroups, [{ title: 'Team Web', memberIds: ['u-alice', 'u-bob'] }]);
-  assert.equal(groupPanel.hidden, true);
-  assert.equal(env.doc.getElementById('chat-thread-title').textContent, 'Team Web');
 
   env.chat.clear();
 });

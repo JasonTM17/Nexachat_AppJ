@@ -1,9 +1,9 @@
 # 24-hour Notes
 
 Android Inbox, Android Social and signed-in Web Social display the same text
-notes and reply flow; photo backgrounds (`imageUrl`) and the close-friends
-picker are Android-only UI, so Web Social shows Android notes as text-only and
-cannot upload/remove note photos yet (see
+notes, photo backgrounds (`imageUrl`), Close friends audience and reply flow.
+Web Social can write text Notes for Everyone, Friends or Close friends, but
+cannot upload/remove note photos or manage the Close friends selection yet (see
 [`docs/quality/known-limitations.md`](../quality/known-limitations.md)).
 An account can write one note with at most 80 grapheme clusters on one line.
 Its 24-hour lifetime starts when the server publishes it. Editing preserves
