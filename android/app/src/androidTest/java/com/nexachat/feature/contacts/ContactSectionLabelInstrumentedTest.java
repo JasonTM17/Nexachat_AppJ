@@ -9,13 +9,17 @@ import android.os.LocaleList;
 import android.text.Layout;
 import android.util.DisplayMetrics;
 import android.view.ContextThemeWrapper;
-import android.view.LayoutInflater;
 import android.view.View;
+import android.widget.FrameLayout;
 import android.widget.TextView;
+import androidx.core.view.ViewCompat;
+import androidx.recyclerview.widget.RecyclerView;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import androidx.test.platform.app.InstrumentationRegistry;
 import com.nexachat.R;
+import com.nexachat.feature.contacts.adapter.ContactListAdapter;
+import java.util.Collections;
 import java.util.Locale;
 import java.util.concurrent.FutureTask;
 import java.util.concurrent.TimeUnit;
@@ -47,9 +51,14 @@ public final class ContactSectionLabelInstrumentedTest {
             Context themed = new ContextThemeWrapper(app.createConfigurationContext(config),
                     R.style.Theme_NexaChat_Views);
             for (String letter : new String[] {"B", "W", "#"}) {
-                View header = LayoutInflater.from(themed).inflate(R.layout.item_contact_section, null);
+                ContactListAdapter adapter = new ContactListAdapter(ignored -> {});
+                adapter.submitList(Collections.singletonList(new ContactSections.Row.Header(letter)));
+                RecyclerView.ViewHolder holder = adapter.onCreateViewHolder(
+                        new FrameLayout(themed), adapter.getItemViewType(0));
+                adapter.onBindViewHolder(holder, 0);
+                View header = holder.itemView;
                 TextView label = header.findViewById(R.id.sectionLetter);
-                label.setText(letter);
+                assertEquals(letter, label.getText().toString());
                 header.measure(View.MeasureSpec.makeMeasureSpec(320, View.MeasureSpec.EXACTLY),
                         View.MeasureSpec.makeMeasureSpec(0, View.MeasureSpec.UNSPECIFIED));
                 header.layout(0, 0, 320, header.getMeasuredHeight());
@@ -63,7 +72,7 @@ public final class ContactSectionLabelInstrumentedTest {
                         text.getHeight() <= availableHeight);
                 assertTrue(letter + " does not fit the badge width",
                         label.getPaint().measureText(letter) <= availableWidth);
-                assertTrue(label.isAccessibilityHeading());
+                assertTrue(ViewCompat.isAccessibilityHeading(label));
             }
             return null;
         });

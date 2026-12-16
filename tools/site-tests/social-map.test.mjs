@@ -3,7 +3,7 @@ import assert from 'node:assert/strict';
 import { readFileSync } from 'node:fs';
 import { tileFor, tilePath } from '../../site/social/social-map.js';
 
-const CHAT = readFileSync(new URL('../../site/social/social-chat.js', import.meta.url), 'utf8');
+const CHAT = readFileSync(new URL('../../site/social/chat/ui/media.js', import.meta.url), 'utf8');
 const CLIENT = readFileSync(new URL('../../site/social/social-client.js', import.meta.url), 'utf8');
 
 function closeTo(actual, expected, tol = 1e-6) {
@@ -53,6 +53,6 @@ test('tilePath builds an authenticated same-origin path', () => {
 test('social-chat and social-client wire the tile thumbnail path', () => {
   assert.match(CLIENT, /fetchMapTileBlob/);
   assert.match(CLIENT, /mapsEnabled/);
-  assert.match(CHAT, /from '\.\/social-map\.js'/);
+  assert.match(CHAT, /from '\.\.\/\.\.\/social-map\.js'/);
   assert.match(CHAT, /function buildLocationCard|chat-msg-location-thumb/);
 });

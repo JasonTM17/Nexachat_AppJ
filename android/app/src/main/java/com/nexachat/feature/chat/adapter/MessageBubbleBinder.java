@@ -1,5 +1,6 @@
 package com.nexachat.feature.chat.adapter;
 
+import com.nexachat.feature.safety.SafetyWarningView;
 import android.content.ActivityNotFoundException;
 import android.content.Intent;
 import android.content.res.ColorStateList;
@@ -395,6 +396,9 @@ public final class MessageBubbleBinder {
         layoutBinder.bind(root);
         applyRowSpacing(root, item.getGroupPosition());
         boolean systemMessage = MessageViewTypeMapper.isSystemMessage(message);
+        boolean readable = !systemMessage && "TEXT".equals(message.getType()) && !message.isDecryptFailed()
+                && !MessageUiRules.isTombstone(message.isDeleted(), message.getDeletedAtEpochMs());
+        SafetyWarningView.bind(root.findViewById(R.id.messageSafetyWarning), readable ? message.getContent() : null);
         if (!systemMessage) {
             root.setMinimumHeight(root.getResources().getDimensionPixelSize(R.dimen.min_touch_target));
             int horizontal = root.getResources().getDimensionPixelSize(R.dimen.bubble_content_inset);

@@ -63,6 +63,11 @@ public class ActivityService {
         }
     }
 
+    @Transactional
+    public void removeFriendRequest(UUID recipientId, UUID senderId) {
+        repository.removeFriendRequest(recipientId, senderId);
+    }
+
     @Transactional(readOnly = true)
     public ActivityPage list(UUID recipientId, Integer limit, String cursorToken) {
         int pageSize = normalizeLimit(limit);

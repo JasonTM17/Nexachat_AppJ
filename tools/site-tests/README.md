@@ -27,6 +27,46 @@ static-contract tests only; they make no production availability claim.
 
 CI runs the same command in the `site-js-test` job. No secrets are involved.
 
+## Chat continuity and friend invitations
+
+Run `python tools/site-tests/chat_continuity.py --channel chrome` from the
+repository root with Python Playwright and Chrome installed. Omit the channel
+for Playwright Chromium. Use `--output <directory>` to capture group and
+invitation dialogs. The fixture intercepts HTTP and WebSockets and simulates
+visibility changes. It checks DOM identity, geometry, reading position, drafts,
+group creation, request acceptance and paired button alignment at 1536, 390 and
+320 CSS pixels. Use the server's `FriendFlowIT` for real PostgreSQL behavior.
+
+## Native Chrome tab regression
+
+From the repo root, run `python -B tools/site-tests/chat_native_tabs.py` with
+installed Chrome and Python Playwright supporting `connect_over_cdp(no_defaults=True)`.
+Use `--chrome <executable>` to override the browser location, `--headed` to
+show the isolated window, or `--widths 1536 390 320` for the full layout check.
+The script uses a temporary profile, the browser's existing default context and
+two tabs. HTTP and WebSocket requests are intercepted. It requires actual
+hidden/visible events, checks individual animation frames, preserves a mid-thread
+anchor and draft, replays duplicated messages, appends peer messages, verifies
+bottom following, and checks that private notes disappear while the feed stays
+in place. The phone widths test responsive web layouts.
+
+See [web chat architecture](../../docs/architecture/web-chat.md) for module
+ownership. Run `node --test tools/site-tests/social-chat*.test.mjs` for the
+controller and module tests.
+
+## Responsive UX and keyboard checks
+
+Run `python -B tools/site-tests/social_ux_browser.py --channel chrome` with
+Python Playwright and installed Chrome. Add `--output <directory>` for local
+screenshots. The five cases cover 320–1366 CSS pixels, Vietnamese and English,
+light and dark themes and root font sizes of 100–150%. The settings flow
+changes the theme mid-test. The checks use fixture accounts and intercepted
+HTTP and WebSocket traffic. They exercise auth navigation, password visibility,
+feed filtering and search, keyboard focus restoration, long account names,
+email form layout, profile editing and logout. They do not send email.
+
+Use `python -B tools/site-tests/social_image_browser_smoke.py --chrome <executable> --report <path.json>`
+to check image loading and reserved space at four widths.
 `chat_header_layout.py` is an optional Playwright check for the Web chat thread
 header at 320–1024 px. It serves `site/social/index.html` and `social.css`
 statically (JavaScript blocked), forces the normal direct-chat thread state

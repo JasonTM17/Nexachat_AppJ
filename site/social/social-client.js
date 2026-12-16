@@ -427,14 +427,11 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request(`/chat/conversations${qs ? `?${qs}` : ''}`, { method: 'GET' });
   }
 
-  async function openDirectConversation(peerUserId) {
-    return request('/chat/conversations/direct', {
-      method: 'POST',
-      body: { userId: peerUserId },
-    });
-  }
-
-  async function createGroupConversation({ title, memberIds } = {}) {
+  async function createGroupConversation(input = {}, options = {}) {
+    // Older desktop clients pass the title and member array separately.
+    const legacy = typeof input === 'string';
+    const { title, memberIds } = legacy ? { title: input, memberIds: options } : input;
+    const signal = legacy ? undefined : options.signal;
     const cleanTitle = typeof title === 'string' ? title.trim() : '';
     if (!cleanTitle || cleanTitle.length > 80) {
       throw new TypeError('Group title must be 1-80 characters');
@@ -447,7 +444,25 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     }
     return request('/chat/conversations/group', {
       method: 'POST',
-      body: { title: cleanTitle, memberIds: ids },
+      body: { title: cleanTitle, memberIds: ids }, signal,
+    });
+  }
+
+  async function getFriendOverview() {
+    return request('/chat/friends/overview', { method: 'GET' });
+  }
+
+  async function changeFriendship(userId, action) {
+    if (!['request', 'accept', 'decline', 'cancel', 'hide'].includes(action)) {
+      throw new TypeError('Invalid friend action');
+    }
+    return request(`/chat/friends/${safeSegment(userId, 'userId')}/${action}`, { method: 'POST' });
+  }
+
+  async function openDirectConversation(peerUserId) {
+    return request('/chat/conversations/direct', {
+      method: 'POST',
+      body: { userId: peerUserId },
     });
   }
 
@@ -916,6 +931,8 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     listConversations,
     openDirectConversation,
     createGroupConversation,
+    getFriendOverview,
+    changeFriendship,
     listConversationPins,
     pinConversationMessage,
     unpinConversationMessage,

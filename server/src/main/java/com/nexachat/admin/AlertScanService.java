@@ -1,5 +1,6 @@
 package com.nexachat.admin;
 
+import com.nexachat.rag.safety.SafetyRagService;
 import com.nexachat.summary.ConversationAiOptOuts;
 import org.slf4j.Logger;
 import org.slf4j.LoggerFactory;
@@ -10,7 +11,7 @@ import java.util.Map;
 
 /**
  * Executes one queued scan task: opt-out check, rule scan, per-category
- * merge, redacted-snippet alert insert. Runs on the bounded queue drain —
+ * merge and reference-only high-risk signal (legacy mode retains snippets). Runs on the bounded queue drain —
  * never inside the send transaction.
  *
  * <p>Privacy boundary enforced here (not only at enqueue): the sender's AI
@@ -34,12 +35,17 @@ public class AlertScanService {
     private final SensitiveMessageScanner scanner;
     private final ConversationAiOptOuts optOuts;
     private final AdminProperties properties;
+    private final SafetyRagService guidance;
+    private final SafetySignalRepository signals;
 
     public AlertScanService(AlertRuleRepository ruleRepository,
                             AlertRepository alertRepository,
                             SensitiveMessageScanner scanner,
                             ConversationAiOptOuts optOuts,
-                            AdminProperties properties) {
+                            AdminProperties properties, SafetyRagService guidance,
+                            SafetySignalRepository signals) {
+        this.guidance = guidance;
+        this.signals = signals;
         this.ruleRepository = ruleRepository;
         this.alertRepository = alertRepository;
         this.scanner = scanner;
@@ -54,6 +60,7 @@ public class AlertScanService {
      * @throws OptedOutSkip when the sender opted out of AI analysis here
      */
     public int process(AlertScanQueue.ScanTask task) {
+        if (!properties.alerts().enabled()) return 0;
         if (optOuts.isOptedOut(task.conversationId(), task.senderId())) {
             throw new OptedOutSkip();
         }
@@ -69,6 +76,19 @@ public class AlertScanService {
             // this outer guard keeps a queued scan bounded no matter what a rule does.
             log.warn("Alert scan aborted: a rule exceeded the step budget");
             return 0;
+        }
+        if (properties.alerts().referenceOnly()) {
+            var warning = guidance.assess(task.content(), true);
+            if (properties.alerts().dryRun()) return 0;
+            // Generic built-in keywords alone are insufficient evidence for these three risks.
+            String category = matches.stream().map(SensitiveMessageScanner.Match::rule)
+                    .filter(rule -> "CRITICAL".equals(rule.severity()) || "HIGH".equals(rule.severity()))
+                    .filter(rule -> !rule.builtIn() || "CARD".equals(rule.patternType())
+                            || !List.of("SCAM_PHISHING", "CREDENTIAL_SHARING", "ID_NUMBER").contains(rule.category()))
+                    .sorted(java.util.Comparator.comparing(rule -> !"CRITICAL".equals(rule.severity())))
+                    .map(AlertRuleRow::category).findFirst()
+                    .orElse(warning != null && warning.high() ? warning.category() : null);
+            return category == null ? 0 : signals.record(task, category);
         }
         if (matches.isEmpty()) {
             return 0;

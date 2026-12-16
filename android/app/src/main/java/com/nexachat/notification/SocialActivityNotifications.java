@@ -53,6 +53,10 @@ public final class SocialActivityNotifications {
             body = localized.getString(R.string.activity_post_comment_default, safeActor);
         } else if ("NOTE_REPLY".equals(kind)) {
             body = localized.getString(R.string.activity_note_reply_default, safeActor);
+        } else if ("FRIEND_REQUEST".equals(kind)) {
+            body = localized.getString(R.string.activity_friend_request, safeActor);
+        } else if ("FRIEND_ACCEPTED".equals(kind)) {
+            body = localized.getString(R.string.activity_friend_accepted, safeActor);
         } else if ("CONTACT_ADDED".equals(kind)) {
             body = localized.getString(R.string.activity_contact_added, safeActor);
         } else {

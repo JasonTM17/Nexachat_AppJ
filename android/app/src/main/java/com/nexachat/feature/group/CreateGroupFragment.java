@@ -102,7 +102,16 @@ public final class CreateGroupFragment extends Fragment {
         }
 
         memberAdapter.submit(state.getContacts(), state.getSelectedIds());
+        boolean creating = state.isCreating();
+        binding.groupNameLayout.setEnabled(!creating);
+        memberAdapter.setSelectionEnabled(!creating);
         binding.createButton.setEnabled(state.isCanCreate());
+        int selectedCount = state.getSelectedIds().size();
+        String action = creating ? getString(R.string.group_create_progress)
+                : getResources().getQuantityString(R.plurals.group_create_selection, selectedCount, selectedCount);
+        if (!Objects.equals(binding.createButton.getText(), action)) {
+            binding.createButton.setText(action);
+        }
 
         boolean showLoadError = CreateGroupListRules.showLoadError(
                 state.isLoading(), state.getContacts().isEmpty(), state.getError() != null);
@@ -111,8 +120,7 @@ public final class CreateGroupFragment extends Fragment {
         boolean showPicker = !state.getContacts().isEmpty();
 
         binding.loadingState.setVisibility(showLoading ? View.VISIBLE : View.GONE);
-        binding.membersHeader.setVisibility(showPicker ? View.VISIBLE : View.GONE);
-        binding.memberPickerCard.setVisibility(showPicker ? View.VISIBLE : View.GONE);
+        binding.groupForm.setVisibility(showPicker ? View.VISIBLE : View.GONE);
         binding.emptyState.setVisibility(showEmpty ? View.VISIBLE : View.GONE);
         binding.errorState.setVisibility(showLoadError ? View.VISIBLE : View.GONE);
         if (showLoadError) {

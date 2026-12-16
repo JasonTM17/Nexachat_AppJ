@@ -1,11 +1,14 @@
 import test from 'node:test';
 import assert from 'node:assert/strict';
-import { readFileSync } from 'node:fs';
+import { readFileSync, readdirSync } from 'node:fs';
 import { initSocialChat, parseCallSystemMessage } from '../../site/social/social-chat.js';
 import { SocialApiError } from '../../site/social/social-client.js';
 
 const HTML = readFileSync(new URL('../../site/social/index.html', import.meta.url), 'utf8');
-const CHAT_JS = readFileSync(new URL('../../site/social/social-chat.js', import.meta.url), 'utf8');
+const socialDir = new URL('../../site/social/', import.meta.url);
+const modules = readdirSync(new URL('chat/', socialDir), { recursive: true }).filter((path) => path.endsWith('.js'));
+const CHAT_JS = ['social-chat.js', ...modules.map((path) => 'chat/' + path)]
+  .map((path) => readFileSync(new URL(path, socialDir), 'utf8')).join('\n');
 const STOMP_JS = readFileSync(new URL('../../site/social/social-stomp.js', import.meta.url), 'utf8');
 
 const VOID_TAGS = new Set(['meta', 'link', 'input', 'img', 'br', 'hr', 'path', 'circle']);
@@ -874,6 +877,47 @@ test('thread shows a day separator, local time and a collapsed, labelled action 
   chat.setLanguage('vi');
   assert.equal(list.querySelector('.chat-msg-more').getAttribute('aria-label'), 'Tùy chọn tin nhắn');
   chat.clear();
+});
+
+test('chat groups local time across senders, shows gaps and midnight, and reveals just one timestamp', async (t) => {
+  const local = (day, hour, minute) => new Date(2026, 10, day, hour, minute).toISOString();
+  const at = [local(1, 23, 30), local(1, 23, 32), local(1, 23, 46),
+    local(2, 0, 0), local(2, 0, 15), local(2, 0, 16), 'invalid'];
+  const messages = at.map((createdAt, index) => ({
+    id: 'time-' + index, seq: index + 1, conversationId: 'alice', type: 'TEXT',
+    content: 'Text ' + index, senderId: index === 2 ? 'u-me' : 'u-alice', createdAt,
+    editedAt: index === 5 ? createdAt : null,
+  }));
+  const { chat, get, getStompHooks } = await openMessengerFixture({ listMessages: async () => messages });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const list = get('chat-messages-list');
+  const stamps = () => list.querySelectorAll('.chat-time-marker').map((item) => item.dateTime);
+  assert.deepEqual(stamps(), [at[0], at[3], at[4]]);
+  assert.equal(list.querySelectorAll('.chat-day').length, 2);
+  const bubbles = list.querySelectorAll('.chat-msg-bubble');
+  const times = list.querySelectorAll('.chat-msg-time');
+  assert.equal(times.length, 6);
+  assert.ok(times.every((time) => time.hidden));
+  bubbles[1].click();
+  assert.equal(times[1].hidden, false);
+  assert.equal(times[1].dateTime, at[1]);
+  bubbles[2].dispatchEvent({ type: 'keydown', key: 'Enter', preventDefault() {} });
+  assert.equal(times[1].hidden, true);
+  assert.equal(times[2].hidden, false);
+  bubbles[2].dispatchEvent({ type: 'keydown', key: 'Escape', preventDefault() {} });
+  assert.equal(times[2].hidden, true);
+  assert.ok(list.querySelector('.chat-msg-receipt'));
+  assert.ok(list.querySelector('.chat-msg-edited'));
+  assert.doesNotMatch(list.textContent, /Invalid Date|NaN/);
+  chat.setLanguage('vi');
+  assert.match(list.querySelector('.chat-time-marker').textContent, /23:30/);
+  assert.equal(list.querySelectorAll('.chat-time-marker').at(-1).textContent, '00:15');
+  const add = (seq, createdAt) => getStompHooks().onTopicEvent({ eventType: 'MESSAGE_CREATED',
+    conversationId: 'alice', payload: { ...messages[0], id: 'time-live-' + seq, seq, createdAt } });
+  add(8, local(2, 0, 17));
+  add(9, local(2, 0, 32));
+  assert.deepEqual(stamps(), [at[0], at[3], at[4], local(2, 0, 32)]);
 });
 
 test('thread isolation keeps each draft, reply and attachment with its own conversation', async () => {
@@ -3742,6 +3786,9 @@ test('chat drafts persist per account and conversation in localStorage, survive 
   await env1.chat.openConversation('alice');
   await flush();
   const input1 = env1.doc.getElementById('chat-message-input');
+  input1.value = 'OTP 123456';
+  input1.dispatchEvent({ type: 'input' });
+  assert.equal(JSON.stringify(storage.dump()).includes('123456'), false, 'flagged draft stays in memory only');
   input1.value = 'Draft for Alice';
   input1.dispatchEvent({ type: 'input' });
   await flush();
@@ -4352,11 +4399,28 @@ test('UX-polish: context-aware Ask AI suggestions, floating options/reactions, a
     ],
     lastMessage: null,
   };
+  const createdGroups = [];
   const env = makeMockChatEnv({
     conversations: [aliceConv, groupConv],
     overrides: {
       client: {
         askConversation: async () => ({ mode: 'NOT_FOUND', notFoundReason: 'NO_EVIDENCE' }),
+        listChatContacts: async () => [
+          { contactUserId: 'u-alice', displayName: 'Alice', phone: '+84901' },
+          { contactUserId: 'u-bob', displayName: 'Bob', phone: '+84902' },
+        ],
+        createGroupConversation: async ({ title, memberIds }) => {
+          createdGroups.push({ title, memberIds });
+          return {
+            id: 'c-grp-new',
+            type: 'GROUP',
+            title,
+            e2eeEnabled: false,
+            unreadCount: 0,
+            members: [{ userId: 'u-me', displayName: 'Me' }, ...memberIds.map((id) => ({ userId: id, displayName: id }))],
+            lastMessage: null,
+          };
+        },
         listMessages: async (id) => ({
           items: id === 'c-dm-alice'
             ? [{
@@ -4425,5 +4489,307 @@ test('UX-polish: context-aware Ask AI suggestions, floating options/reactions, a
   assert.equal(rerenderedGrpRow.querySelector('.chat-reaction-picker'), null);
   assert.equal(rerenderedGrpRow.querySelector('.chat-msg-actions').hidden, false);
 
+  // 4. Create Group panel toggles cleanly, requires title + >=2 members, creates and opens group
+  const groupBtn = env.doc.getElementById('chat-new-group-btn');
+  const groupPanel = env.doc.getElementById('chat-new-group-dialog');
+  const groupSubmit = env.doc.getElementById('chat-new-group-create');
+  assert.equal(groupPanel.hasAttribute("open"), false);
+  groupBtn.click();
+  await flush();
+  assert.equal(groupPanel.hasAttribute("open"), true);
+  assert.equal(groupSubmit.disabled, true);
+  const titleInput = env.doc.getElementById('chat-new-group-title-input');
+  titleInput.value = 'Team Web';
+  titleInput.dispatchEvent({ type: 'input' });
+  const pickers = env.doc.getElementById('chat-new-group-results').querySelectorAll('.chat-user-result');
+  assert.equal(pickers.length, 2);
+  pickers[0].click();
+  assert.equal(groupSubmit.disabled, true);
+  pickers[1].click();
+  assert.equal(groupSubmit.disabled, false);
+  env.doc.getElementById('chat-new-group-form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  await flush();
+  assert.deepEqual(createdGroups, [{ title: 'Team Web', memberIds: ['u-alice', 'u-bob'] }]);
+  assert.equal(groupPanel.hasAttribute("open"), false);
+  assert.equal(env.doc.getElementById('chat-thread-title').textContent, 'Team Web');
+
   env.chat.clear();
+});
+
+test('archive changes from a second device update the action on resume without replacing messages', async (t) => {
+  let archived = false;
+  const changes = [];
+  const { chat, get } = await openMessengerFixture({
+    syncChatDelta: async () => ({ deltas: [{ conversationId: 'alice', archived }] }),
+    setConversationArchived: async (id, value) => { changes.push([id, value]); },
+  });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const row = get('chat-messages-list').querySelector('.chat-msg-options');
+  const button = get('chat-archive-btn');
+  assert.equal(button.dataset.archived, 'false');
+  chat.setForeground(false);
+  archived = true;
+  chat.setForeground(true);
+  await flush();
+  assert.equal(button.dataset.archived, 'true');
+  assert.equal(button.title, 'Unarchive');
+  assert.ok(row && row === get('chat-messages-list').querySelector('.chat-msg-options'));
+  button.click();
+  await flush();
+  assert.deepEqual(changes, [['alice', false]]);
+});
+
+test('stable return keeps inbox rows, message menu, reading position and draft across unchanged tabs', async (t) => {
+  const { chat, get } = await openMessengerFixture({
+    syncChatDelta: async () => ({ deltas: [{ conversationId: 'alice', pinned: false, archived: false, muted: false }] }),
+  });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const inbox = get('chat-inbox-list');
+  const row = inbox.querySelector('.chat-inbox-row');
+  const messages = get('chat-messages-list');
+  const menu = messages.querySelector('.chat-msg-options');
+  menu.open = true;
+  const scroll = get('chat-messages-scroll');
+  Object.assign(scroll, { scrollHeight: 1450, clientHeight: 400, scrollTop: 303 });
+  get('chat-message-input').value = 'Draft';
+  chat.setForeground(false);
+  chat.setEnabled(true);
+  chat.setLanguage('en');
+  chat.setForeground(true);
+  await flush();
+  assert.ok(row === inbox.querySelector('.chat-inbox-row'), 'foreground rebuilt inbox');
+  assert.ok(menu === messages.querySelector('.chat-msg-options'), 'foreground rebuilt messages');
+  chat.setActiveView('feed');
+  chat.setActiveView('chat');
+  await flush();
+  assert.ok(menu === messages.querySelector('.chat-msg-options') && menu.open, 'feed return lost menu');
+  assert.equal(scroll.scrollTop, 303);
+  assert.equal(get('chat-message-input').value, 'Draft');
+});
+
+test('group creation rejects invalid input, keeps selection on failure and opens exactly once', async (t) => {
+  const requests = [];
+  const pending = deferred();
+  const { chat, get, win } = await openMessengerFixture({
+    listChatContacts: async () => ['me', 'alice', 'bob', 'bob'].map(name => ({ contactUserId: 'u-' + name, displayName: name })),
+    createGroupConversation: async (body) => {
+      requests.push(body);
+      if (requests.length === 1) throw new Error('offline');
+      return pending.promise;
+    },
+  });
+  t.after(() => chat.clear());
+  const group = id => get('chat-new-group-' + id);
+  group('btn').click();
+  await flush();
+  const submit = () => group('form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  const options = group('results').querySelectorAll('.chat-group-member-option');
+  assert.equal(options.length, 2);
+  options[1].click();
+  group('title-input').value = '   ';
+  submit();
+  options[0].click();
+  submit();
+  assert.equal(requests.length, 0);
+  group('title-input').value = '  Team  ';
+  submit();
+  await flush();
+  assert.equal(group('status').hidden, false);
+  assert.equal(group('selected').querySelectorAll('.chat-group-chip').length, 2);
+  submit();
+  submit();
+  assert.equal(requests.length, 2);
+  assert.deepEqual(requests[1], { title: 'Team', memberIds: ['u-bob', 'u-alice'] });
+  pending.resolve({ id: 'g1', type: 'GROUP', members: [] });
+  await flush();
+  assert.equal(win.location.hash, '#chat/g1');
+  assert.equal(get('chat-thread-title').textContent, 'Team');
+});
+
+test('friends handle empty, retry, double-click, consent, chat and stale sessions', async (t) => {
+  const peer = { userId: 'peer', displayName: '<Peer>' };
+  const pending = deferred();
+  const sent = [];
+  let loads = 0;
+  const { chat, get, calls } = await openMessengerFixture({
+    getFriendOverview: async () => {
+      if (++loads === 1) throw new Error('offline');
+      return { suggestions: [], outgoing: [], incoming: loads === 2 ? [peer] : [], friends: loads > 2 ? [peer] : [] };
+    },
+    changeFriendship: (id, action) => {
+      sent.push([id, action]);
+      return pending.promise;
+    },
+  });
+  t.after(() => chat.clear());
+  const list = get('chat-friends-list');
+  const status = get('chat-friends-status');
+  chat.openFriends('incoming');
+  await flush();
+  assert.match(status.textContent, /Could not/);
+  list.querySelector('button').click();
+  await flush();
+  assert.equal(list.querySelector('.friend-name').textContent, '<Peer>');
+  const accept = list.querySelector('.button-primary');
+  accept.click();
+  accept.click();
+  assert.deepEqual(sent, [['peer', 'accept']]);
+  assert.deepEqual(calls.openedDirect, []);
+  pending.resolve();
+  await flush();
+  assert.match(status.textContent, /now friends/);
+  list.querySelector('.button-primary').click();
+  await flush();
+  assert.deepEqual(calls.openedDirect, ['peer']);
+  chat.openFriends('friends');
+  chat.clear();
+  await flush();
+  assert.equal(list.textContent, '');
+});
+
+test('closing the group picker invalidates late search and creation results', async (t) => {
+  const search = deferred();
+  const creation = deferred();
+  const { chat, get, win } = await openMessengerFixture({
+    listChatContacts: () => search.promise,
+    createGroupConversation: () => creation.promise,
+  });
+  t.after(() => chat.clear());
+  const group = key => get('chat-new-group-' + key);
+  group('btn').click();
+  group('cancel').click();
+  search.resolve([{ userId: 'a' }, { userId: 'b' }]);
+  await flush();
+  assert.equal(group('results').children.length, 0);
+  group('btn').click();
+  await flush();
+  for (const option of group('results').children) option.click();
+  group('title-input').value = 'Room';
+  group('form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  chat.clear();
+  creation.resolve({ id: 'stale', type: 'GROUP' });
+  await flush();
+  assert.doesNotMatch(win.location.hash, /stale/);
+  assert.equal(group('selected').children.length, 0);
+});
+
+test('phone resume fetches the missed middle message before acknowledging the latest event', async (t) => {
+  const message = seq => ({ id: 'm' + seq, conversationId: 'alice', seq, type: 'TEXT',
+    senderId: 'u-alice', content: 'Message ' + seq, createdAt: '2026-12-01T12:00:00Z' });
+  let loads = 0;
+  const latest = deferred();
+  const { chat, get, calls, getStompHooks } = await openMessengerFixture({
+    listMessages: async () => ++loads === 1 ? [message(4)] : latest.promise,
+  });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  get('chat-back-btn').click();
+  getStompHooks().onTopicEvent({ eventType: 'MESSAGE_CREATED', conversationId: 'alice', payload: message(6) });
+  calls.markedRead.length = 0;
+  const resume = chat.openConversation('alice');
+  assert.equal(calls.markedRead.length, 0);
+  latest.resolve([message(4), message(5), message(6)]);
+  await resume;
+  assert.match(get('chat-messages-list').textContent, /Message 5/);
+  assert.equal(calls.markedRead.at(-1).upToSeq, 6);
+});
+
+test('mute-only changes update the badge without rebuilding the inbox', async (t) => {
+  let muted = false;
+  const { chat, get, desktopUnread } = await openMessengerFixture({
+    syncChatDelta: async () => ({ deltas: [{ conversationId: 'alice', muted }] }),
+  }, { aliceUnread: 3 });
+  t.after(() => chat.clear());
+  const row = get('chat-inbox-list').querySelector('.chat-inbox-row');
+  muted = true;
+  await chat.runDeltaSync();
+  assert.equal(desktopUnread.at(-1), 0);
+  muted = false;
+  await chat.runDeltaSync();
+  assert.equal(desktopUnread.at(-1), 3);
+  assert.ok(row === get('chat-inbox-list').querySelector('.chat-inbox-row'));
+});
+
+test('stalled group creation leaves an exit and cannot submit twice', async (t) => {
+  const pending = deferred();
+  let submissions = 0;
+  const { chat, get, win } = await openMessengerFixture({
+    listChatContacts: async () => [{ userId: 'a' }, { userId: 'b' }],
+    createGroupConversation: async () => { submissions++; return pending.promise; },
+  });
+  t.after(() => chat.clear());
+  const group = key => get('chat-new-group-' + key);
+  group('btn').click();
+  await flush();
+  for (const option of group('results').children) option.click();
+  group('title-input').value = 'Room';
+  group('form').dispatchEvent({ type: 'submit', preventDefault() {} });
+  assert.equal(submissions, 1);
+  assert.equal(group('close').disabled, false);
+  group('close').click();
+  assert.equal(group('dialog').hasAttribute('open'), false);
+  group('btn').click();
+  assert.equal(group('dialog').hasAttribute('open'), false);
+  pending.resolve({ id: 'late', type: 'GROUP' });
+  await flush();
+  assert.doesNotMatch(win.location.hash, /late/);
+  assert.equal(group('btn').disabled, false);
+});
+
+test('a recalled message disappears while an unrelated inbox refresh is still pending', async (t) => {
+  const pending = deferred();
+  const entered = deferred();
+  const conversations = ['alice', 'bob'].map(id => ({ id, type: 'DIRECT', members: [] }));
+  let loading = false;
+  const { chat, get } = await openMessengerFixture({
+    listConversations: async () => {
+      if (!loading) return conversations;
+      entered.resolve();
+      return pending.promise;
+    },
+    syncChatDelta: async () => ({ deltas: [
+      { conversationId: 'alice', deletedMessageIds: ['m-alice'] },
+      { conversationId: 'bob', newMessages: [{ id: 'm-bob', seq: 5, senderId: 'u-bob', content: 'Hello' }] },
+    ] }),
+  });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const list = get('chat-messages-list');
+  assert.match(list.textContent, /Original Alice message/);
+  loading = true;
+  const sync = chat.runDeltaSync();
+  try {
+    await entered.promise;
+    assert.doesNotMatch(list.textContent, /Original Alice message/);
+    assert.match(list.textContent, /Message recalled/);
+  } finally {
+    pending.resolve(conversations);
+    await sync;
+  }
+});
+
+test('warnings follow the active draft and received message, including language changes', async () => {
+  const { chat, get, aliceMessage } = await openMessengerFixture();
+  aliceMessage.content = 'Gửi ảnh CCCD hai mặt';
+  aliceMessage.senderId = 'u-alice';
+  await chat.openConversation('alice');
+  const hint = get('chat-safety-hint');
+  const input = get('chat-message-input');
+  assert.match(get('chat-messages-list').querySelector('.chat-safety').textContent, /identity/);
+  input.value = 'Chuyển khoản gấp để nhận thưởng';
+  input.dispatchEvent({ type: 'input' });
+  assert.match(hint.textContent, /payment/);
+  chat.setLanguage('vi');
+  assert.match(hint.textContent, /chuyển tiền/);
+  await chat.openConversation('bob');
+  assert.equal(hint.hidden, true);
+  await chat.openConversation('alice');
+  assert.equal(hint.hidden, false);
+  input.value = 'Cảm ơn';
+  input.dispatchEvent({ type: 'input' });
+  assert.equal(hint.hidden, true);
+  assert.equal(hint.textContent, '');
+  chat.clear();
 });

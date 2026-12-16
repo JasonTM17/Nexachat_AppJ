@@ -31,12 +31,50 @@
   <link rel="icon" href="/favicon-32x32.png" sizes="32x32" type="image/png">
   <link rel="icon" href="/favicon.svg" type="image/svg+xml">
   <link rel="stylesheet" href="/assets/fonts/nexa-fonts.css">
+  <script src="/assets/app-color.js"></script>
   <link rel="stylesheet" href="/social/social.css">
+  <link rel="stylesheet" href="/assets/app-color.css">
   <link rel="modulepreload" href="/social/social-account.js">
   <link rel="modulepreload" href="/social/social-ask.js">
   <link rel="modulepreload" href="/social/social-auth.js">
   <link rel="modulepreload" href="/social/social-call.js">
   <link rel="modulepreload" href="/social/social-chat.js">
+  <link rel="modulepreload" href="/social/chat/ui/helpers.js">
+  <link rel="modulepreload" href="/social/chat/ui/notifications.js">
+  <link rel="modulepreload" href="/social/chat/ui/ask.js">
+  <link rel="modulepreload" href="/social/chat/sync/receipts.js">
+  <link rel="modulepreload" href="/social/chat/sync/messages.js">
+  <link rel="modulepreload" href="/social/chat/sync/events.js">
+  <link rel="modulepreload" href="/social/chat/data/repository.js">
+  <link rel="modulepreload" href="/social/chat/sync/pages.js">
+  <link rel="modulepreload" href="/social/chat/ui/archive.js">
+  <link rel="modulepreload" href="/social/chat/sync/pins.js">
+  <link rel="modulepreload" href="/social/chat/navigation/conversations.js">
+  <link rel="modulepreload" href="/social/chat/navigation/views.js">
+  <link rel="modulepreload" href="/social/chat/navigation/session.js">
+  <link rel="modulepreload" href="/social/chat/ui/controls.js">
+  <link rel="modulepreload" href="/social/chat/compose/actions.js">
+  <link rel="modulepreload" href="/social/chat/compose/editor.js">
+  <link rel="modulepreload" href="/social/chat/compose/location.js">
+  <link rel="modulepreload" href="/social/chat/sync/connection.js">
+  <link rel="modulepreload" href="/social/chat/ui/elements.js">
+  <link rel="modulepreload" href="/social/chat/ui/header.js">
+  <link rel="modulepreload" href="/social/chat/domain/attachments.js">
+  <link rel="modulepreload" href="/social/chat/domain/messages.js">
+  <link rel="modulepreload" href="/social/chat/domain/guidance.js">
+  <link rel="modulepreload" href="/social/chat/domain/safety.js">
+  <link rel="modulepreload" href="/social/chat/people/direct.js">
+  <link rel="modulepreload" href="/social/chat/people/friends.js">
+  <link rel="modulepreload" href="/social/chat/people/group.js">
+  <link rel="modulepreload" href="/social/chat/sync/deltas.js">
+  <link rel="modulepreload" href="/social/chat/sync/history.js">
+  <link rel="modulepreload" href="/social/chat/sync/presence.js">
+  <link rel="modulepreload" href="/social/chat/ui/inbox.js">
+  <link rel="modulepreload" href="/social/chat/ui/labels.js">
+  <link rel="modulepreload" href="/social/chat/ui/media.js">
+  <link rel="modulepreload" href="/social/chat/ui/presenter.js">
+  <link rel="modulepreload" href="/social/chat/ui/message-time.js">
+  <link rel="modulepreload" href="/social/chat/ui/thread.js">
   <link rel="modulepreload" href="/social/social-client.js">
   <link rel="modulepreload" href="/social/social-location.js">
   <link rel="modulepreload" href="/social/social-map.js">
@@ -96,6 +134,7 @@
               <p class="activity-panel-title" id="activity-heading" data-i18n="activityTitle">Thông báo</p>
               <button class="inline-text-link activity-mark-read-btn" id="activity-mark-read" type="button" data-i18n="activityMarkAllRead" hidden>Đánh dấu đã đọc</button>
             </div>
+            <button class="button button-secondary" id="activity-find-friends" type="button" aria-haspopup="dialog" aria-controls="chat-friends-dialog" data-i18n="friendSuggestions">Gợi ý kết bạn trên NexaChat</button>
             <p class="status-message info" id="activity-status" role="status"></p>
             <div class="activity-list" id="activity-list"></div>
           </div>
@@ -131,6 +170,43 @@
                 <span class="theme-toggle-text" id="theme-toggle-label" data-i18n="themeLight">Sáng</span>
               </button>
             </div>
+            <fieldset class="app-colors" id="app-colors">
+              <legend class="settings-row-label" data-i18n="appColor">Màu chủ đạo</legend>
+              <div class="app-color-grid">
+                <label class="app-color" data-swatch="plum">
+                  <input type="radio" name="app-color" value="plum" checked>
+                  <span data-i18n="appColorPlum">Mận</span>
+                </label>
+                <label class="app-color" data-swatch="indigo">
+                  <input type="radio" name="app-color" value="indigo">
+                  <span data-i18n="appColorIndigo">Chàm</span>
+                </label>
+                <label class="app-color" data-swatch="blue">
+                  <input type="radio" name="app-color" value="blue">
+                  <span data-i18n="appColorBlue">Xanh dương</span>
+                </label>
+                <label class="app-color" data-swatch="teal">
+                  <input type="radio" name="app-color" value="teal">
+                  <span data-i18n="appColorTeal">Xanh ngọc</span>
+                </label>
+                <label class="app-color" data-swatch="green">
+                  <input type="radio" name="app-color" value="green">
+                  <span data-i18n="appColorGreen">Xanh lá</span>
+                </label>
+                <label class="app-color" data-swatch="amber">
+                  <input type="radio" name="app-color" value="amber">
+                  <span data-i18n="appColorAmber">Cam</span>
+                </label>
+                <label class="app-color" data-swatch="rose">
+                  <input type="radio" name="app-color" value="rose">
+                  <span data-i18n="appColorRose">Hồng</span>
+                </label>
+                <label class="app-color" data-swatch="slate">
+                  <input type="radio" name="app-color" value="slate">
+                  <span data-i18n="appColorSlate">Xám xanh</span>
+                </label>
+              </div>
+            </fieldset>
             <section class="settings-android" aria-labelledby="companion-title">
               <h2 id="companion-title" data-account-i18n="companionTitle">NexaChat Android</h2>
               <div class="companion-actions">
@@ -503,11 +579,20 @@
             </div>
             <div class="chat-inbox-actions">
               <button class="button button-secondary chat-new-btn" id="chat-new-btn" type="button" aria-controls="chat-new-panel" aria-expanded="false" data-i18n="chatNewChat">Nhắn mới</button>
-              <button class="button button-secondary chat-new-btn chat-new-group-btn" id="chat-new-group-btn" type="button" aria-haspopup="dialog" aria-controls="chat-new-group-dialog" data-i18n="chatNewGroup">Nhóm mới</button>
             </div>
           </div>
 
           <div class="chat-inbox-controls">
+            <div class="chat-people-actions">
+              <button class="button button-secondary chat-new-group-btn" id="chat-new-group-btn" type="button" aria-haspopup="dialog" aria-controls="chat-new-group-dialog">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="9" cy="8" r="3.5"/><path d="M2 20v-1a7 6 0 0 1 14 0v1m3-13v6m-3-3h6"/></svg>
+                <span data-i18n="chatNewGroup">Nhóm mới</span>
+              </button>
+              <button class="button button-secondary" id="chat-friends-btn" type="button" aria-haspopup="dialog" aria-controls="chat-friends-dialog">
+                <svg viewBox="0 0 24 24" aria-hidden="true"><circle cx="8" cy="8" r="3.5"/><path d="M2 20v-1a6 6 0 0 1 12 0v1m1-15a3.5 3.5 0 0 1 0 7m2 2a6 6 0 0 1 5 6"/></svg>
+                <span data-i18n="chatFriends">Bạn bè</span>
+              </button>
+            </div>
             <div class="chat-filter-tabs" id="chat-filter-tabs" role="group" aria-label="Lọc tin nhắn">
               <button class="chat-filter-tab is-active" id="chat-filter-all" type="button" aria-pressed="true" data-i18n="chatFilterAll">Tất cả</button>
               <button class="chat-filter-tab" id="chat-filter-unread" type="button" aria-pressed="false" data-i18n="chatFilterUnread">Chưa đọc</button>
@@ -655,6 +740,7 @@
             </div>
             <p class="status-message chat-attachment-status" id="chat-attachment-status" role="status" aria-live="polite" aria-atomic="true"></p>
 
+            <p id="chat-safety-hint" class="chat-safety" role="status" aria-atomic="true" hidden></p>
             <form class="chat-composer-form" id="chat-composer-form">
               <label class="sr-only" for="chat-message-input" data-i18n="chatComposerLabel">Nhập tin nhắn</label>
               <textarea class="text-input chat-message-input" id="chat-message-input" rows="1" maxlength="10000" placeholder="Nhập tin nhắn…" aria-label="Nhập tin nhắn"></textarea>
@@ -706,7 +792,7 @@
         <input class="text-input" id="chat-new-group-title-input" type="text" maxlength="80" autocomplete="off" required>
         <div class="chat-new-group-members-head">
           <span class="field-label" data-i18n="chatNewGroupMembersLabel">Thành viên</span>
-          <span class="chat-new-group-count" id="chat-new-group-selected-count"></span>
+          <span class="chat-new-group-count" id="chat-new-group-selected-count" aria-live="polite"></span>
         </div>
         <div class="chat-new-group-selected" id="chat-new-group-selected"></div>
         <input class="text-input chat-new-group-search" id="chat-new-group-search" type="search" placeholder="Tìm người theo tên hoặc số…" aria-label="Tìm người theo tên hoặc số điện thoại">
@@ -715,11 +801,28 @@
       </div>
       <div class="chat-new-group-actions">
         <button class="button button-secondary" id="chat-new-group-cancel" type="button" data-i18n="chatCancel">Hủy</button>
-        <button class="button button-primary" id="chat-new-group-create" type="submit" aria-busy="false">
+        <button class="button button-primary" id="chat-new-group-create" disabled type="submit" aria-busy="false">
           <span class="chat-new-group-create-label" data-i18n="chatNewGroupCreate">Tạo nhóm</span>
         </button>
       </div>
     </form>
+  </dialog>
+
+  <dialog class="chat-new-group-dialog chat-friends-dialog" id="chat-friends-dialog" aria-labelledby="chat-friends-title">
+    <div class="chat-new-group-form">
+      <header class="chat-new-group-head">
+        <h3 id="chat-friends-title" data-i18n="chatFriends">Bạn bè</h3>
+        <button class="button button-secondary chat-new-group-close" id="chat-friends-close" type="button" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+        </button>
+      </header>
+      <div class="chat-new-group-body">
+        <div class="friend-filters" id="chat-friends-filters" role="group" aria-labelledby="chat-friends-title"></div>
+        <p class="friend-hint" id="chat-friends-hint"></p>
+        <p class="status-message" id="chat-friends-status" role="status" hidden></p>
+        <div class="friend-list" id="chat-friends-list"></div>
+      </div>
+    </div>
   </dialog>
 
   <dialog class="report-dialog account-dialog" id="account-dialog" aria-labelledby="account-dialog-title">

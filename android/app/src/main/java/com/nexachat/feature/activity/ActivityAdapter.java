@@ -14,30 +14,27 @@ import androidx.recyclerview.widget.RecyclerView;
 import com.nexachat.R;
 import com.nexachat.core.ui.components.AvatarView;
 import java.time.Instant;
-import java.util.Objects;
 
-final class ActivityAdapter extends ListAdapter<ActivityDto.ActivityItem, ActivityAdapter.Holder> {
+final class ActivityAdapter extends ListAdapter<ActivityRow, ActivityAdapter.Holder> {
 
     interface OnItemClickListener {
-        void onActivityClick(@NonNull ActivityDto.ActivityItem item);
+        void onActivityClick(@NonNull ActivityRow item);
     }
 
-    private static final DiffUtil.ItemCallback<ActivityDto.ActivityItem> DIFF =
+    static final DiffUtil.ItemCallback<ActivityRow> DIFF =
             new DiffUtil.ItemCallback<>() {
                 @Override
                 public boolean areItemsTheSame(
-                        @NonNull ActivityDto.ActivityItem a,
-                        @NonNull ActivityDto.ActivityItem b) {
-                    return Objects.equals(a.id, b.id);
+                        @NonNull ActivityRow a,
+                        @NonNull ActivityRow b) {
+                    return a.id().equals(b.id());
                 }
 
                 @Override
                 public boolean areContentsTheSame(
-                        @NonNull ActivityDto.ActivityItem a,
-                        @NonNull ActivityDto.ActivityItem b) {
-                    return Objects.equals(a.kind, b.kind)
-                            && Objects.equals(a.snippet, b.snippet)
-                            && a.read == b.read;
+                        @NonNull ActivityRow a,
+                        @NonNull ActivityRow b) {
+                    return a.equals(b);
                 }
             };
 
@@ -58,29 +55,29 @@ final class ActivityAdapter extends ListAdapter<ActivityDto.ActivityItem, Activi
 
     @Override
     public void onBindViewHolder(@NonNull Holder holder, int position) {
-        ActivityDto.ActivityItem item = getItem(position);
-        String actor = (item.actorName == null || item.actorName.isBlank()) ? "NexaChat" : item.actorName;
+        ActivityRow item = getItem(position);
+        String actor = (item.actorName() == null || item.actorName().isBlank()) ? "NexaChat" : item.actorName();
         holder.avatar.setName(actor);
-        holder.avatar.setAvatarUrl(item.actorAvatarUrl);
+        holder.avatar.setAvatarUrl(item.actorAvatarUrl());
         holder.avatar.setOnlineStatus(null);
         // The row is one tap target: the avatar's own label would repeat the
         // actor name already read from the body text.
         holder.avatar.setImportantForAccessibility(View.IMPORTANT_FOR_ACCESSIBILITY_NO);
         holder.text.setText(formatBody(holder.itemView, item, actor));
-        holder.time.setText(formatRelativeTime(item.createdAt));
-        holder.unreadDot.setVisibility(item.read ? View.GONE : View.VISIBLE);
+        holder.time.setText(formatRelativeTime(item.createdAt()));
+        holder.unreadDot.setVisibility(item.read() ? View.GONE : View.VISIBLE);
         // The unread dot is color-only; expose the same state to TalkBack.
         ViewCompat.setStateDescription(holder.itemView,
-                item.read ? null : holder.itemView.getContext().getString(R.string.inbox_filter_unread));
+                item.read() ? null : holder.itemView.getContext().getString(R.string.inbox_filter_unread));
         holder.itemView.setOnClickListener(ignored -> listener.onActivityClick(item));
     }
 
     private static String formatBody(
             @NonNull View root,
-            @NonNull ActivityDto.ActivityItem item,
+            @NonNull ActivityRow item,
             @NonNull String actor) {
-        String kind = item.kind == null ? "" : item.kind;
-        String snippet = item.snippet;
+        String kind = item.kind() == null ? "" : item.kind();
+        String snippet = item.snippet();
         boolean hasSnippet = snippet != null && !snippet.isBlank();
         return switch (kind) {
             case "POST_REACTION" -> hasSnippet
@@ -92,6 +89,8 @@ final class ActivityAdapter extends ListAdapter<ActivityDto.ActivityItem, Activi
             case "NOTE_REPLY" -> hasSnippet
                     ? root.getContext().getString(R.string.activity_note_reply, actor, snippet)
                     : root.getContext().getString(R.string.activity_note_reply_default, actor);
+            case "FRIEND_REQUEST" -> root.getContext().getString(R.string.activity_friend_request, actor);
+            case "FRIEND_ACCEPTED" -> root.getContext().getString(R.string.activity_friend_accepted, actor);
             case "CONTACT_ADDED" -> root.getContext().getString(R.string.activity_contact_added, actor);
             default -> root.getContext().getString(R.string.activity_push_body_generic, actor);
         };

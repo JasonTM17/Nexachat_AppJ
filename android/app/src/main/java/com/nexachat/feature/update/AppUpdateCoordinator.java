@@ -11,10 +11,12 @@ import dagger.hilt.android.qualifiers.ApplicationContext;
 import io.reactivex.rxjava3.core.Single;
 import io.reactivex.rxjava3.schedulers.Schedulers;
 import java.io.File;
+import java.io.IOException;
 import java.time.Instant;
 import javax.inject.Inject;
 import javax.inject.Singleton;
 import okhttp3.OkHttpClient;
+import retrofit2.Call;
 import retrofit2.Response;
 
 /**
@@ -60,9 +62,8 @@ public final class AppUpdateCoordinator {
     }
 
     public @NonNull Single<AppUpdateManager.Decision> checkForUpdate() {
-        return Single.fromCallable(() -> {
+        return fetchConfig(feedApi).map(response -> {
             long localNow = System.currentTimeMillis();
-            Response<FeedSocialConfigDto> response = feedApi.getSocialConfig().execute();
             if (!response.isSuccessful() || response.body() == null) {
                 AppUpdateManager.Decision cached = manager.evaluateCached(
                         BuildConfig.VERSION_CODE, localNow);
@@ -83,6 +84,20 @@ public final class AppUpdateCoordinator {
             manager.saveRemoteResult(metadata, serverNow, localNow);
             return AppUpdateManager.evaluate(BuildConfig.VERSION_CODE, metadata, serverNow);
         }).subscribeOn(Schedulers.io());
+    }
+
+    static Single<Response<FeedSocialConfigDto>> fetchConfig(FeedApi api) {
+        return Single.create(emitter -> {
+            Call<FeedSocialConfigDto> call = api.getSocialConfig();
+            emitter.setCancellable(call::cancel);
+            if (emitter.isDisposed()) return;
+            try {
+                emitter.onSuccess(call.execute());
+            } catch (IOException failure) {
+                // The activity may already have disposed this check while the socket was blocked.
+                emitter.tryOnError(failure);
+            }
+        });
     }
 
     public @NonNull Single<File> downloadVerifiedApk(

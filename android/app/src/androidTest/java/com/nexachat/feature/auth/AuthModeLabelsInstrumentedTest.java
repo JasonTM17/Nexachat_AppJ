@@ -71,11 +71,21 @@ public final class AuthModeLabelsInstrumentedTest {
                 TextView identifier = root.findViewById(R.id.identifierLabel);
                 assertEquals(R.id.phoneInput, identifier.getLabelFor());
                 assertUnclipped(identifier);
+                TextView input = root.findViewById(R.id.phoneInput);
+                int available = input.getWidth() - input.getCompoundPaddingLeft() - input.getCompoundPaddingRight();
+                assertTrue("Phone example wraps underneath the keyboard",
+                        input.getPaint().measureText(context.getString(R.string.auth_phone_placeholder)) <= available);
             }
             TextView login = root.findViewById(R.id.authModeLogin);
             TextView register = root.findViewById(R.id.authModeRegister);
             for (TextView button : new TextView[] {login, register}) {
                 assertUnclipped(button);
+                Layout label = button.getLayout();
+                for (int line = 1; line < label.getLineCount(); line++) {
+                    int start = label.getLineStart(line);
+                    assertTrue("Word broken across lines in " + button.getText(),
+                            Character.isWhitespace(label.getText().charAt(start - 1)));
+                }
                 assertTrue(button.getText() + " needs a 48dp touch target",
                         button.getHeight() >= 48 && button.getWidth() >= 48);
                 if (fontScale == 1f) assertEquals(1, button.getLayout().getLineCount());

@@ -272,3 +272,9 @@ POST	/api/social/v1/notes/me/image	AUTHENTICATED	authenticated_private_notes	res
 DELETE	/api/social/v1/notes/me/image	AUTHENTICATED	authenticated_private_notes	rest-269
 GET	/api/social/v1/notes/{noteId}/image	AUTHENTICATED	authenticated_private_notes	rest-270
 POST	/api/v1/links/preview	AUTHENTICATED	authenticated_self	rest-271
+GET	/api/v1/friends/overview	AUTHENTICATED	authenticated_friends	rest-274
+POST	/api/v1/friends/{userId}/request	AUTHENTICATED	authenticated_friends	rest-275
+POST	/api/v1/friends/{userId}/accept	AUTHENTICATED	authenticated_friends	rest-276
+POST	/api/v1/friends/{userId}/decline	AUTHENTICATED	authenticated_friends	rest-277
+POST	/api/v1/friends/{userId}/cancel	AUTHENTICATED	authenticated_friends	rest-278
+POST	/api/v1/friends/{userId}/hide	AUTHENTICATED	authenticated_friends	rest-279

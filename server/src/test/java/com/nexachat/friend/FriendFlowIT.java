@@ -1,0 +1,175 @@
+package com.nexachat.friend;
+
+import com.fasterxml.jackson.databind.JsonNode;
+import com.nexachat.testutil.FeatureItSupport;
+import org.junit.jupiter.api.Test;
+import org.springframework.test.web.servlet.ResultActions;
+
+import java.util.List;
+import java.util.Map;
+import java.util.concurrent.CountDownLatch;
+import java.util.concurrent.Executors;
+import java.util.concurrent.TimeUnit;
+
+import static org.assertj.core.api.Assertions.assertThat;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
+import static org.springframework.test.web.servlet.result.MockMvcResultMatchers.status;
+
+class FriendFlowIT extends FeatureItSupport {
+    private static final String OVERVIEW = "/api/v1/friends/overview";
+
+    @Test
+    void onlyRecipientCanAcceptAndOnlySenderCanCancel() throws Exception {
+        Actor sender = newUser("Sender");
+        Actor recipient = newUser("Recipient");
+        Actor unrelated = newUser("Other");
+        mockMvc.perform(get(OVERVIEW)).andExpect(status().isUnauthorized());
+        act(sender, sender, "request").andExpect(status().isBadRequest());
+        act(sender, recipient, "request").andExpect(status().isNoContent());
+        act(sender, recipient, "request").andExpect(status().isNoContent());
+        act(recipient, sender, "request").andExpect(status().isConflict());
+        act(sender, recipient, "accept").andExpect(status().isNotFound());
+        act(sender, recipient, "decline").andExpect(status().isNotFound());
+        act(recipient, sender, "cancel").andExpect(status().isNotFound());
+        act(unrelated, sender, "accept").andExpect(status().isNotFound());
+        assertThat(countRows("SELECT count(*) FROM contacts")).isZero();
+        assertOnly(overview(sender), "outgoing", recipient);
+        assertOnly(overview(recipient), "incoming", sender);
+        assertThat(overview(unrelated).path("incoming").isEmpty()).isTrue();
+        JsonNode inbox = activity(recipient);
+        assertThat(inbox.path("unreadCount").asInt()).isOne();
+        assertThat(inbox.at("/items/0/kind").asText()).isEqualTo("FRIEND_REQUEST");
+        assertThat(inbox.at("/items/0/actorId").asText()).isEqualTo(sender.id().toString());
+
+        act(recipient, sender, "accept").andExpect(status().isNoContent());
+        act(recipient, sender, "accept").andExpect(status().isNotFound());
+        act(sender, recipient, "request").andExpect(status().isConflict());
+        assertThat(countRows("SELECT count(*) FROM contacts")).isEqualTo(2);
+        assertOnly(overview(sender), "friends", recipient);
+        assertOnly(overview(recipient), "friends", sender);
+        assertThat(overview(sender).path("outgoing").isEmpty()).isTrue();
+        assertThat(overview(sender).path("suggestions").toString()).doesNotContain(recipient.id().toString());
+        assertThat(activity(recipient).path("unreadCount").asInt()).isZero();
+        assertThat(activity(sender).at("/items/0/kind").asText()).isEqualTo("FRIEND_ACCEPTED");
+        assertThat(activity(sender).path("unreadCount").asInt()).isOne();
+        assertThat(openDirect(sender, recipient)).isNotNull();
+    }
+
+    @Test
+    void suggestionsAreMinimalBoundedAndDismissedForViewerOnly() throws Exception {
+        Actor viewer = newUser("Viewer");
+        Actor target = newUser("Peer");
+        JsonNode first = overview(viewer);
+        assertOnly(first, "suggestions", target);
+        assertThat(first.toString()).doesNotContain("phone", "email", "lastSeen", "presence", "aliasName");
+        act(viewer, target, "hide").andExpect(status().isNoContent());
+        assertThat(overview(viewer).path("suggestions").isEmpty()).isTrue();
+        assertOnly(overview(target), "suggestions", viewer);
+        for (int i = 0; i < 15; ++i) newUser("Peer " + i);
+        JsonNode items = overview(viewer).path("suggestions");
+        assertThat(items.size()).isEqualTo(12);
+        assertThat(items).isEqualTo(overview(viewer).path("suggestions"));
+        assertThat(items.toString()).doesNotContain(target.id().toString(), viewer.id().toString());
+    }
+
+    @Test
+    void blocksAndInactiveAccountsAreExcludedInBothDirections() throws Exception {
+        Actor a = newUser("A");
+        Actor b = newUser("B");
+        Actor deleted = newUser("Deleted");
+        Actor suspended = newUser("Suspended");
+        jdbcTemplate.update("UPDATE users SET deleted_at = now() WHERE id = ?", deleted.id());
+        jdbcTemplate.update("UPDATE users SET suspended_at = now() WHERE id = ?", suspended.id());
+        act(a, deleted, "request").andExpect(status().isNotFound());
+        act(a, suspended, "request").andExpect(status().isNotFound());
+        act(a, b, "request").andExpect(status().isNoContent());
+        postAs(b, "/api/v1/users/" + a.id() + "/block", null).andExpect(status().is2xxSuccessful());
+        for (Actor viewer : List.of(a, b)) {
+            JsonNode page = overview(viewer);
+            for (String key : List.of("suggestions", "incoming", "outgoing", "friends")) {
+                assertThat(page.get(key).isEmpty()).isTrue();
+            }
+        }
+        act(b, a, "accept").andExpect(status().isNotFound());
+        act(a, b, "request").andExpect(status().isNotFound());
+        act(b, a, "request").andExpect(status().isNotFound());
+        deleteAs(b, "/api/v1/users/" + a.id() + "/block").andExpect(status().is2xxSuccessful());
+        act(b, a, "accept").andExpect(status().isNotFound());
+        assertThat(activity(b).path("items").isEmpty()).isTrue();
+    }
+
+    @Test
+    void declineAndCancellationClearNotificationsAndEnforceCooldown() throws Exception {
+        Actor sender = newUser("A");
+        Actor recipient = newUser("B");
+        act(sender, recipient, "request").andExpect(status().isNoContent());
+        act(recipient, sender, "decline").andExpect(status().isNoContent());
+        act(sender, recipient, "request").andExpect(status().isTooManyRequests());
+        assertThat(activity(recipient).path("items").isEmpty()).isTrue();
+        assertThat(overview(sender).path("suggestions").isEmpty()).isTrue();
+        jdbcTemplate.update("UPDATE friend_requests SET closed_at = now() - interval '25 hours'");
+        act(recipient, sender, "request").andExpect(status().isNoContent());
+        act(recipient, sender, "cancel").andExpect(status().isNoContent());
+        act(recipient, sender, "request").andExpect(status().isTooManyRequests());
+        assertThat(activity(sender).path("items").isEmpty()).isTrue();
+        assertThat(countRows("SELECT count(*) FROM contacts")).isZero();
+    }
+
+    @Test
+    void acceptancePreservesAliasesAndLegacyMutualContactsConverge() throws Exception {
+        Actor a = newUser("A");
+        Actor b = newUser("B");
+        jdbcTemplate.update("INSERT INTO contacts(owner_id, contact_user_id, alias_name) VALUES (?, ?, 'Private')",
+                a.id(), b.id());
+        act(a, b, "request").andExpect(status().isNoContent());
+        act(b, a, "accept").andExpect(status().isNoContent());
+        assertThat(countRows("SELECT count(*) FROM contacts WHERE alias_name = 'Private'")).isOne();
+        assertThat(overview(b).toString()).doesNotContain("Private");
+        Actor c = newUser("C");
+        act(a, c, "request").andExpect(status().isNoContent());
+        postAs(a, "/api/v1/contacts", Map.of("userId", c.id())).andExpect(status().isCreated());
+        postAs(c, "/api/v1/contacts", Map.of("userId", a.id())).andExpect(status().isCreated());
+        assertOnly(overview(c), "friends", a);
+        assertThat(activity(c).path("items").toString()).doesNotContain("FRIEND_REQUEST");
+        act(c, a, "accept").andExpect(status().isNotFound());
+    }
+
+    @Test
+    void crossedSendsCannotCreateDuplicateInvitationsOrImplicitConsent() throws Exception {
+        Actor a = newUser("A");
+        Actor b = newUser("B");
+        CountDownLatch ready = new CountDownLatch(2);
+        try (var pool = Executors.newFixedThreadPool(2)) {
+            var first = pool.submit(() -> sendTogether(a, b, ready));
+            var second = pool.submit(() -> sendTogether(b, a, ready));
+            assertThat(List.of(first.get(15, TimeUnit.SECONDS), second.get(15, TimeUnit.SECONDS)))
+                    .containsExactlyInAnyOrder(204, 409);
+        }
+        assertThat(countRows("SELECT count(*) FROM friend_requests WHERE closed_at IS NULL")).isOne();
+        assertThat(countRows("SELECT count(*) FROM activity_notifications WHERE kind = 'FRIEND_REQUEST'")).isOne();
+        assertThat(countRows("SELECT count(*) FROM contacts")).isZero();
+    }
+
+    private int sendTogether(Actor sender, Actor recipient, CountDownLatch ready) throws Exception {
+        ready.countDown();
+        assertThat(ready.await(5, TimeUnit.SECONDS)).isTrue();
+        return act(sender, recipient, "request").andReturn().getResponse().getStatus();
+    }
+
+    private ResultActions act(Actor actor, Actor peer, String action) throws Exception {
+        return postAs(actor, "/api/v1/friends/" + peer.id() + "/" + action, null);
+    }
+
+    private JsonNode overview(Actor actor) throws Exception {
+        return json(getAs(actor, OVERVIEW).andExpect(status().isOk()));
+    }
+
+    private JsonNode activity(Actor actor) throws Exception {
+        return json(getAs(actor, "/api/v1/activity").andExpect(status().isOk()));
+    }
+
+    private static void assertOnly(JsonNode page, String section, Actor actor) {
+        assertThat(page.get(section).size()).isOne();
+        assertThat(page.get(section).get(0).get("userId").asText()).isEqualTo(actor.id().toString());
+    }
+}

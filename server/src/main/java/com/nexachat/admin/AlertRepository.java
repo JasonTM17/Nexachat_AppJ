@@ -54,6 +54,7 @@ public class AlertRepository {
                       AND m.deleted_at IS NULL
                       AND (m.expires_at IS NULL OR m.expires_at > now())
                       AND m.encryption IS NULL AND NOT m.peer_suppressed
+                      AND NOT EXISTS (SELECT 1 FROM conversations c WHERE c.id = m.conversation_id AND c.e2ee_enabled)
                       AND m.type = 'TEXT' AND m.content IS NOT NULL
                       AND NOT EXISTS (
                           SELECT 1 FROM conversation_ai_opt_outs o
@@ -250,6 +251,7 @@ public class AlertRepository {
 
     /** Tombstones stored snippets when the source message is deleted. */
     public void tombstoneSnippetForMessage(UUID messageId) {
+        jdbcTemplate.update("DELETE FROM safety_signals WHERE message_id = ?", messageId);
         jdbcTemplate.update("""
                 UPDATE message_alerts
                 SET snippet = NULL, snippet_tombstoned = TRUE, updated_at = now()

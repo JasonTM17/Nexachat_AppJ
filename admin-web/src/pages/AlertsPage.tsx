@@ -66,6 +66,10 @@ function categoryLabel(
   return key ? t(key) : category;
 }
 
+type AlertPage = Page<AlertSummary> & {
+  safetySignals?: { reference: string; category: string }[];
+};
+
 export default function AlertsPage() {
   const { t } = useI18n();
   const { me } = useSession();
@@ -73,7 +77,7 @@ export default function AlertsPage() {
   const [severity, setSeverity] = useState('');
   const [category, setCategory] = useState('');
   const [page, setPage] = useState(0);
-  const [data, setData] = useState<Page<AlertSummary> | null>(null);
+  const [data, setData] = useState<AlertPage | null>(null);
   const [failed, setFailed] = useState(false);
   const [checked, setChecked] = useState<Set<string>>(new Set());
   const [detail, setDetail] = useState<AlertDetail | null>(null);
@@ -112,7 +116,7 @@ export default function AlertsPage() {
   const load = useCallback(() => {
     setFailed(false);
     setRefreshing(true);
-    latest(api<Page<AlertSummary>>(`/api/v1/admin/alerts?${params}`), (res, err) => {
+    latest(api<AlertPage>(`/api/v1/admin/alerts?${params}`), (res, err) => {
       setRefreshing(false);
       if (res) {
         hasData.current = true;
@@ -310,6 +314,22 @@ export default function AlertsPage() {
         refreshing={refreshing}
         stale={stale}
       />
+      <div aria-live="polite" aria-relevant="additions">
+        {!stale && !!data?.safetySignals?.length && (
+          <section className="safety-signals" aria-labelledby="safety-title">
+            <h2 id="safety-title">{t('alerts.safety.title')}</h2>
+            <p className="muted">{t('alerts.safety.hint')}</p>
+            <ul>
+              {data.safetySignals.map(({ reference, category }) => (
+                <li key={reference}>
+                  <Chip tone="high">{categoryLabel(category, t)}</Chip>
+                  <code dir="ltr">{reference}</code>
+                </li>
+              ))}
+            </ul>
+          </section>
+        )}
+      </div>
       <div className="filters">
         <label className="filter-field">
           <span>{t('alerts.col.status')}</span>
@@ -567,12 +587,14 @@ export default function AlertsPage() {
                 >
                   {t('alerts.action.warnUser')}
                 </button>
-                <button
-                  className="btn ghost sm"
-                  onClick={() => setPending({ kind: 'reveal' })}
-                >
-                  {t('alerts.action.reveal')}
-                </button>
+                {data?.safetySignals === undefined && (
+                  <button
+                    className="btn ghost sm"
+                    onClick={() => setPending({ kind: 'reveal' })}
+                  >
+                    {t('alerts.action.reveal')}
+                  </button>
+                )}
               </>
             )}
           </div>

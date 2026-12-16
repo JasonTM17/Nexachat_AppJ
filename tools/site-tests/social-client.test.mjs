@@ -1220,6 +1220,31 @@ test('Google link nonce refreshes a near-expiry access token before requesting t
   assert.equal(client.getAccessToken(), 'access-2');
 });
 
+test('group and friend requests use authenticated, bounded social routes', async () => {
+  const calls = [];
+  const client = await signedInClient(async (url, init) => {
+    if (url.endsWith('/session/login')) return jsonResponse(200, authPayload('test-access', 'test-refresh'));
+    calls.push([url, init.method, init.body, init.headers.Authorization]);
+    return jsonResponse(204);
+  });
+  await client.createGroupConversation({ title: ' Team ', memberIds: ['a', ' b ', 'a'] });
+  await client.getFriendOverview();
+  const actions = ['request', 'accept', 'decline', 'cancel', 'hide'];
+  for (const action of actions) await client.changeFriendship('u', action);
+  const base = '/api/social/v1/chat/';
+  assert.deepEqual(calls[0].slice(0, 3), [base + 'conversations/group', 'POST', JSON.stringify({ title: 'Team', memberIds: ['a', 'b'] })]);
+  assert.deepEqual(calls[1].slice(0, 2), [base + 'friends/overview', 'GET']);
+  assert.deepEqual(calls.slice(2).map(call => call.slice(0, 2)), actions.map(a => [base + 'friends/u/' + a, 'POST']));
+  assert.ok(calls.every(call => call[3] === 'Bearer test-access'));
+  await assert.rejects(client.changeFriendship('../u', 'accept'), TypeError);
+  await assert.rejects(client.changeFriendship('u', 'unknown'), TypeError);
+  await assert.rejects(client.createGroupConversation({ title: ' ', memberIds: ['a', 'b'] }), TypeError);
+  await assert.rejects(client.createGroupConversation({ title: 'x'.repeat(81), memberIds: ['a', 'b'] }), TypeError);
+  await assert.rejects(client.createGroupConversation({ title: 'Team', memberIds: ['a', 'a'] }), TypeError);
+  await assert.rejects(client.createGroupConversation({ title: 'Team', memberIds: Array.from({ length: 201 }, (_, i) => String(i)) }), TypeError);
+  assert.equal(calls.length, 7);
+});
+
 test('social chat parity helpers call pins, archive and group endpoints with validated payloads', async () => {
   const calls = [];
   const client = await signedInClient(async (url, init) => {

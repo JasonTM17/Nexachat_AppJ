@@ -76,6 +76,32 @@ public final class CreateGroupViewModelTest {
     }
 
     @Test
+    public void pendingCreateLocksTheSubmittedDraftAndFailureAllowsRetry() {
+        var request = io.reactivex.rxjava3.subjects.SingleSubject.<Result<String>>create();
+        when(conversationRepository.createGroup(anyString(), any())).thenReturn(request);
+        viewModel.onTitleChange("Weekend");
+        viewModel.toggleMember("u-1");
+        viewModel.toggleMember("u-2");
+        viewModel.create();
+        viewModel.create();
+        viewModel.toggleMember("u-1");
+        viewModel.onTitleChange("Changed");
+
+        assertTrue(state().isCreating());
+        assertFalse(state().isCanCreate());
+        assertEquals("Weekend", state().getTitle());
+        assertEquals(2, state().getSelectedIds().size());
+        verify(conversationRepository, times(1)).createGroup("Weekend", List.of("u-1", "u-2"));
+
+        request.onSuccess(Result.failure(new ApiError.Network()));
+        assertTrue(state().isCanCreate());
+        viewModel.onTitleChange("Retry");
+        viewModel.toggleMember("u-1");
+        assertEquals("Retry", state().getTitle());
+        assertFalse(state().isCanCreate());
+    }
+
+    @Test
     public void contactsLoadIntoSelectableList() {
         CreateGroupUiState state = state();
         assertEquals(List.of(contactA, contactB), state.getContacts());

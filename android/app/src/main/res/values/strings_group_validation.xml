@@ -8,5 +8,10 @@
         <item quantity="one">Choose at least %1$d contact (%2$d including you)</item>
         <item quantity="other">Choose at least %1$d contacts (%2$d including you)</item>
     </plurals>
+    <string name="group_create_progress">Creating group…</string>
+    <plurals name="group_create_selection">
+        <item quantity="one">Create group · %1$d selected</item>
+        <item quantity="other">Create group · %1$d selected</item>
+    </plurals>
 </resources>
 

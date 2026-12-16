@@ -2,6 +2,8 @@ package com.nexachat.admin;
 
 import org.springframework.boot.context.properties.ConfigurationProperties;
 
+import org.springframework.boot.context.properties.bind.DefaultValue;
+
 import java.util.List;
 
 /**
@@ -31,7 +33,8 @@ public record AdminProperties(
             int snippetMaxChars,
             int revealContextRadius,
             int rulesCacheSeconds,
-            Retention retention) {
+            Retention retention,
+            @DefaultValue("true") boolean referenceOnly) {
 
         public record Retention(boolean enabled, boolean dryRun, int retentionDays,
                                 int batchSize, long intervalMs) {
@@ -45,7 +48,7 @@ public record AdminProperties(
         allowedOrigins = allowedOrigins == null ? List.of() : List.copyOf(allowedOrigins);
         alerts = alerts == null
                 ? new Alerts(true, false, 1_000, 32, 500, 120, 3, 10,
-                        new Alerts.Retention(false, true, 90, 200, 3_600_000))
+                        new Alerts.Retention(false, true, 90, 200, 3_600_000), true)
                 : alerts;
         reveal = reveal == null ? new Reveal(10) : reveal;
     }

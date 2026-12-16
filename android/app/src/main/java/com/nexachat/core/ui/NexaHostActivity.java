@@ -127,6 +127,8 @@ public class NexaHostActivity extends AppCompatActivity {
                 EntryPointAccessors.fromApplication(
                                 getApplicationContext(), SettingsRepositoryEntryPoint.class)
                         .settingsRepository();
+        var appliedColor = settingsRepository.currentAppColor();
+        AppPalette.apply(this, appliedColor);
         amoledDecisionMode = settingsRepository.currentThemeMode();
         amoledBlackApplied = ThemeMapper.shouldApplyAmoledBlack(
                 settingsRepository.isAmoledBlack(), amoledDecisionMode, isConfigurationNight());
@@ -211,6 +213,9 @@ public class NexaHostActivity extends AppCompatActivity {
         AppSettingsViewModel settings =
                 new ViewModelProvider(this).get(AppSettingsViewModel.class);
         settings.getThemeMode().observe(this, this::applyThemeMode);
+        settings.getAppColor().observe(this, next -> {
+            if (next != null && next != appliedColor && next == settingsRepository.currentAppColor()) recreate();
+        });
         settings.getAmoledBlack().observe(this, this::onAmoledBlackChanged);
 
         SessionEvents sessionEvents =

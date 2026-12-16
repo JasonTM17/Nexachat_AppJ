@@ -427,6 +427,11 @@
                     android:background="?attr/colorSurfaceContainerHighest" />
 
                 <com.nexachat.core.ui.components.SettingsRowView
+                    android:id="@+id/appColorRow"
+                    android:layout_width="match_parent"
+                    android:layout_height="wrap_content" />
+
+                <com.nexachat.core.ui.components.SettingsRowView
                     android:id="@+id/chatColorRow"
                     android:layout_width="match_parent"
                     android:layout_height="wrap_content" />

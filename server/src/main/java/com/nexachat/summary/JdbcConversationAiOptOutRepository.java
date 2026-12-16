@@ -111,6 +111,7 @@ public class JdbcConversationAiOptOutRepository implements ConversationAiOptOuts
         jdbcTemplate.queryForList(
                 "SELECT id FROM users WHERE id = ? FOR KEY SHARE",
                 UUID.class, userId);
+        SafetyConsentLock.beforeConsentChange(jdbcTemplate, conversationId, userId);
         Set<UUID> messageIds = Set.copyOf(jdbcTemplate.queryForList("""
                 SELECT m.id FROM messages m
                 WHERE m.conversation_id = ? AND m.sender_id = ?
@@ -119,6 +120,10 @@ public class JdbcConversationAiOptOutRepository implements ConversationAiOptOuts
                 INSERT INTO conversation_ai_opt_outs (conversation_id, user_id)
                 VALUES (?, ?)
                 ON CONFLICT (conversation_id, user_id) DO NOTHING
+                """, conversationId, userId);
+        jdbcTemplate.update("""
+                DELETE FROM safety_signals s USING messages m
+                WHERE s.message_id = m.id AND m.conversation_id = ? AND m.sender_id = ?
                 """, conversationId, userId);
         jdbcTemplate.update("""
                 DELETE FROM message_embeddings e
@@ -157,6 +162,7 @@ public class JdbcConversationAiOptOutRepository implements ConversationAiOptOuts
         jdbcTemplate.queryForList(
                 "SELECT id FROM users WHERE id = ? FOR KEY SHARE",
                 UUID.class, userId);
+        SafetyConsentLock.beforeConsentChange(jdbcTemplate, conversationId, userId);
         jdbcTemplate.update("""
                 DELETE FROM conversation_ai_opt_outs
                 WHERE conversation_id = ? AND user_id = ?

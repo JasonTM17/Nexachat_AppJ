@@ -64,10 +64,12 @@ public final class CreateGroupViewModel extends ViewModel {
     }
 
     public void onTitleChange(String value) {
+        if (currentState().isCreating()) return;
         mutableUiState.setValue(currentState().withTitle(value));
     }
 
     public void toggleMember(String userId) {
+        if (currentState().isCreating()) return;
         mutableUiState.setValue(currentState().toggleMember(userId));
     }
 

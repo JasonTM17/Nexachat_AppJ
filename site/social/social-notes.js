@@ -416,7 +416,9 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
   }
 
   function render() {
-    panel.hidden = !enabled || !foreground || state === 'disabled';
+    // Keep the previous footprint while a fresh snapshot is pending. Never
+    // retain private card contents just to keep the feed from moving.
+    panel.hidden = !enabled || state === 'disabled' || (!foreground && !panel.style?.blockSize);
     const ready = !panel.hidden && state === 'ready';
     const focusedId = document.activeElement?.dataset?.noteId;
     const scroll = list.scrollLeft;
@@ -437,7 +439,6 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     for (const task of photoTasks) {
       queueNotePhoto(task.slot, task.note, task.activate, task.fail);
     }
-    list.scrollLeft = scroll;
     byId('notes-heading').textContent = t('heading');
     compose.textContent = t(live(own) ? 'edit' : 'write');
     compose.disabled = !ready;
@@ -451,6 +452,10 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
       const stateLabels = { error: 'loadError', loading: 'loading' };
       message(status, stateLabels[state] || (cards.length === 0 ? 'empty' : ''), state !== 'error');
     }
+    // Restore scrolling only after clearing the loading label. A forced
+    // layout with both the cards and status can introduce a page scrollbar.
+    if (panel.style && (!enabled || state !== 'loading')) panel.style.blockSize = '';
+    list.scrollLeft = scroll;
     if (focusedId && ready && !draft) {
       (cards.find((card) => card.dataset.noteId === focusedId) || compose).focus();
     }
@@ -745,6 +750,7 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
   }
 
   function clear() {
+    if (panel.style) panel.style.blockSize = '';
     cancelReads();
     dismiss(false);
     revokeNotePhotos();
@@ -767,13 +773,15 @@ export function initSocialNotes({ document, window, client, makeAvatar, makeId, 
     if (foreground === next) return;
     foreground = next;
     if (!foreground) {
+      const height = panel.getBoundingClientRect?.().height;
+      if (panel.style && height > 0) panel.style.blockSize = height + 'px';
       cancelReads();
       revokeNotePhotos();
       clearQuotePhoto();
       own = null;
       notes = [];
       notice = null;
-      state = 'loading';
+      if (state !== 'disabled') state = 'loading';
       render();
     } else if (enabled) {
       render();

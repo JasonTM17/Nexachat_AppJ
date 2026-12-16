@@ -53,6 +53,7 @@ public final class ChatBubbleActivity extends AppCompatActivity {
                 .settingsRepository();
         int nightMode = getResources().getConfiguration().uiMode & Configuration.UI_MODE_NIGHT_MASK;
         boolean night = nightMode == Configuration.UI_MODE_NIGHT_YES;
+        com.nexachat.core.ui.AppPalette.apply(this, settings.currentAppColor());
         if (ThemeMapper.shouldApplyAmoledBlack(
                 settings.isAmoledBlack(), settings.currentThemeMode(), night)) {
             getTheme().applyStyle(R.style.ThemeOverlay_NexaChat_AmoledBlack, true);

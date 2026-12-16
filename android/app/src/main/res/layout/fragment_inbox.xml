@@ -403,7 +403,7 @@
         android:layout_marginEnd="@dimen/space_md"
         android:layout_marginBottom="@dimen/space_lg"
         android:contentDescription="@string/inbox_new_group"
-        app:backgroundTint="@color/stitch_fab_fill"
+        app:backgroundTint="?attr/nexaAccentFill"
         app:srcCompat="@drawable/ic_people"
         app:tint="@color/brand_on_fill" />
 </androidx.coordinatorlayout.widget.CoordinatorLayout>

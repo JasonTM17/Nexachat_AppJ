@@ -1,0 +1,191 @@
+const labels = {
+  vi: {
+    suggestions: 'Gợi ý', incoming: 'Lời mời', outgoing: 'Đã gửi', friends: 'Bạn bè',
+    request: 'Kết bạn', accept: 'Đồng ý', decline: 'Từ chối', cancel: 'Thu hồi', hide: 'Ẩn', chat: 'Nhắn tin',
+    hints: {
+      suggestions: 'Những người đã tham gia NexaChat. Khi kết bạn, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.',
+      incoming: 'Khi đồng ý, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.',
+      outgoing: 'Lời mời đang chờ phản hồi. Sau khi thu hồi, bạn cần chờ 24 giờ để gửi lại.',
+      friends: 'Chọn một người bạn để bắt đầu trò chuyện.',
+    },
+    empty: { suggestions: 'Chưa có gợi ý mới.', incoming: 'Không có lời mời nào.', outgoing: 'Không có lời mời đang chờ.', friends: 'Chưa có bạn bè. Hãy xem mục Gợi ý.' },
+    loading: 'Đang tải…', retry: 'Thử lại', close: 'Đóng', error: 'Chưa tải được danh sách bạn bè.',
+    failed: 'Chưa thể thực hiện. Vui lòng thử lại.', stale: 'Thông tin đã thay đổi. Hãy tải lại danh sách.',
+    cooldown: 'Bạn đã đạt giới hạn gửi lời mời. Hãy thử lại sau.',
+    done: { request: 'Đã gửi lời mời kết bạn.', accept: 'Đã kết bạn. Bạn có thể nhắn tin ngay.', decline: 'Đã từ chối lời mời.', cancel: 'Đã thu hồi lời mời.', hide: 'Đã ẩn gợi ý.' },
+  },
+  en: {
+    suggestions: 'Suggestions', incoming: 'Requests', outgoing: 'Sent', friends: 'Friends',
+    request: 'Add friend', accept: 'Accept', decline: 'Decline', cancel: 'Cancel request', hide: 'Hide', chat: 'Message',
+    hints: {
+      suggestions: 'People on NexaChat. Once you become friends, you will be in each other’s contacts and may see each other’s phone numbers.',
+      incoming: 'Accepting adds you to each other’s contacts and may reveal your phone numbers to each other.',
+      outgoing: 'Requests awaiting a reply. After cancelling, wait 24 hours before sending again.',
+      friends: 'Choose a friend to start chatting.',
+    },
+    empty: { suggestions: 'No new suggestions.', incoming: 'No requests.', outgoing: 'No pending requests.', friends: 'No friends yet. Check Suggestions.' },
+    loading: 'Loading…', retry: 'Retry', close: 'Close', error: 'Could not load friends.',
+    failed: 'Unable to finish. Please try again.', stale: 'Details changed. Reload the list.',
+    cooldown: 'You have reached the request limit. Try again later.',
+    done: { request: 'Friend request sent.', accept: 'You are now friends. Send a message to start chatting.', decline: 'Request declined.', cancel: 'Request cancelled.', hide: 'Suggestion hidden.' },
+  },
+};
+
+const actions = {
+  suggestions: ['request', 'hide'], incoming: ['accept', 'decline'],
+  outgoing: ['cancel'], friends: ['chat'],
+};
+
+export function initFriends({ $, el, avatar, client, getUser, onError, onChanged, openChat }) {
+  const get = id => $('chat-friends-' + id);
+  const dialog = get('dialog');
+  const list = get('list');
+  const filters = get('filters');
+  let copy = labels.vi;
+  let tab = 'suggestions';
+  let data = null;
+  let busy = false;
+  let generation = 0;
+  let active = false;
+
+  function status(message = '', error = false) {
+    const node = get('status');
+    node.hidden = !message;
+    node.classList.toggle('info', !error);
+    node.textContent = message;
+  }
+
+  function button(text, style, run) {
+    const btn = el('button', style, text);
+    btn.type = 'button';
+    btn.addEventListener('click', run);
+    return btn;
+  }
+
+  function close() {
+    if (!active) return;
+    active = busy = false;
+    generation++;
+    data = null;
+    list.replaceChildren();
+    filters.replaceChildren();
+    dialog.close?.();
+    dialog.removeAttribute('open');
+  }
+
+  function render(highlightId) {
+    get('close').setAttribute('aria-label', copy.close);
+    get('hint').textContent = copy.hints[tab];
+    filters.replaceChildren();
+    list.replaceChildren();
+    if (!data) return;
+    for (const key of Object.keys(actions)) {
+      const count = data[key].length;
+      const filter = button(copy[key] + (key === 'incoming' && count ? ' (' + count + ')' : ''), 'chat-filter-tab', () => {
+        if (busy) return;
+        tab = key;
+        status();
+        render();
+        filters.querySelector('.is-active')?.focus();
+      });
+      filter.classList.toggle('is-active', tab === key);
+      filter.setAttribute('aria-pressed', String(tab === key));
+      filter.dataset.tab = key;
+      filters.append(filter);
+    }
+    const people = data[tab];
+    if (!people.length) list.append(el('p', 'subtle', copy.empty[tab]));
+    const first = people.find(person => person.userId === highlightId);
+    for (const person of first ? [first, ...people.filter(p => p !== first)] : people) {
+      const row = el('div', 'friend-row');
+      const name = person.displayName || 'NexaChat';
+      row.dataset.userId = person.userId;
+      row.append(avatar(person, 'avatar-sm'), el('span', 'friend-name', name));
+      const buttons = el('div', 'friend-buttons');
+      for (const [i, action] of actions[tab].entries()) {
+        const btn = button(copy[action], 'button ' + (i ? 'button-secondary' : 'button-primary'), () => {
+          if (busy || !active) return;
+          if (action === 'chat') {
+            close();
+            void openChat(person.userId);
+          } else void change(person.userId, action);
+        });
+        btn.dataset.action = action;
+        btn.setAttribute('aria-label', copy[action] + ' · ' + name);
+        buttons.append(btn);
+      }
+      row.append(buttons);
+      list.append(row);
+    }
+  }
+
+  function retry(message) {
+    status(message, true);
+    const buttonRetry = button(copy.retry, 'button button-secondary', () => void load());
+    list.replaceChildren(buttonRetry);
+    buttonRetry.focus();
+  }
+
+  async function load(highlightId, success) {
+    const token = ++generation;
+    busy = true;
+    data = null;
+    render();
+    status(success || copy.loading);
+    try {
+      const result = await client.getFriendOverview();
+      if (token !== generation) return;
+      const viewer = getUser();
+      if (!viewer) return;
+      data = Object.fromEntries(Object.keys(actions).map(key => [key,
+        result[key].filter(person => person?.userId && person.userId !== viewer.id)]));
+      status(success);
+      render(highlightId);
+      if (success) filters.querySelector('.is-active')?.focus();
+    } catch (error) {
+      if (token === generation && !onError(error)) retry([success, copy.error].filter(Boolean).join(' '));
+    } finally {
+      if (token === generation) busy = false;
+    }
+  }
+
+  async function change(userId, action) {
+    const token = generation;
+    busy = true;
+    for (const btn of dialog.querySelectorAll('button')) if (btn !== get('close')) btn.disabled = true;
+    status(copy.loading);
+    try {
+      await client.changeFriendship(userId, action);
+      if (token !== generation) return;
+      onChanged();
+      if (action === 'accept') tab = 'friends';
+      await load(userId, copy.done[action]);
+    } catch (error) {
+      if (token !== generation || onError(error)) return;
+      busy = false;
+      render();
+      if ([404, 409].includes(error.status)) retry(copy.stale);
+      else status(error.status === 429 ? copy.cooldown : copy.failed, true);
+    }
+  }
+
+  function open(section = 'suggestions', highlightId) {
+    if (!dialog || !getUser() || active) return;
+    active = true;
+    tab = section;
+    if (dialog.showModal) dialog.showModal();
+    else dialog.setAttribute('open', '');
+    void load(highlightId);
+  }
+
+  get('btn')?.addEventListener('click', () => open());
+  get('close')?.addEventListener('click', close);
+  dialog?.addEventListener('cancel', event => { event.preventDefault(); close(); });
+  return {
+    open, close,
+    setLanguage(lang) {
+      copy = labels[lang];
+      if (active && !busy) render();
+    },
+  };
+}

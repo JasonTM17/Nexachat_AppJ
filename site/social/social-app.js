@@ -164,6 +164,15 @@ const TEXT = {
     basicSettingsTitle: 'Cài đặt',
     settingsLanguage: 'Ngôn ngữ',
     settingsTheme: 'Giao diện',
+    appColor: 'Màu chủ đạo',
+    appColorPlum: 'Mận',
+    appColorIndigo: 'Chàm',
+    appColorBlue: 'Xanh dương',
+    appColorTeal: 'Xanh ngọc',
+    appColorGreen: 'Xanh lá',
+    appColorAmber: 'Cam',
+    appColorRose: 'Hồng',
+    appColorSlate: 'Xám xanh',
     themeDark: 'Tối',
     themeLight: 'Sáng',
     navFeed: 'Bảng tin',
@@ -202,6 +211,10 @@ const TEXT = {
     chatNewGroupNameLabel: 'Tên nhóm',
     chatNewGroupMembersLabel: 'Thành viên',
     chatNewGroupCreate: 'Tạo nhóm',
+    chatFriends: 'Bạn bè',
+    friendSuggestions: 'Gợi ý kết bạn trên NexaChat',
+    activityFriendRequest: '{name} đã gửi lời mời kết bạn',
+    activityFriendAccepted: '{name} đã chấp nhận lời mời kết bạn',
     chatFilterAll: 'Tất cả',
     chatFilterUnread: 'Chưa đọc',
     chatFilterArchived: 'Lưu trữ',
@@ -371,6 +384,15 @@ const TEXT = {
     basicSettingsTitle: 'Settings',
     settingsLanguage: 'Language',
     settingsTheme: 'Appearance',
+    appColor: 'App color',
+    appColorPlum: 'Plum',
+    appColorIndigo: 'Indigo',
+    appColorBlue: 'Blue',
+    appColorTeal: 'Teal',
+    appColorGreen: 'Green',
+    appColorAmber: 'Amber',
+    appColorRose: 'Rose',
+    appColorSlate: 'Slate',
     themeDark: 'Dark',
     themeLight: 'Light',
     navFeed: 'Feed',
@@ -409,6 +431,10 @@ const TEXT = {
     chatNewGroupNameLabel: 'Group name',
     chatNewGroupMembersLabel: 'Members',
     chatNewGroupCreate: 'Create group',
+    chatFriends: 'Friends',
+    friendSuggestions: 'Find friends on NexaChat',
+    activityFriendRequest: '{name} sent you a friend request',
+    activityFriendAccepted: '{name} accepted your friend request',
     chatFilterAll: 'All',
     chatFilterUnread: 'Unread',
     chatFilterArchived: 'Archived',
@@ -480,6 +506,7 @@ let activityAvailable = null;
 let activityUnreadCount = 0;
 let activityItems = [];
 let activityRequestSeq = 0;
+let activityTimer = null;
 let imageCache = new Map();
 const pendingImages = new Map();
 let imageObserver = null;
@@ -715,7 +742,9 @@ function renderActivityChrome() {
     row.append(createAvatarNode({ displayName: item.actorName, avatarUrl: item.actorAvatarUrl }, 'avatar-sm'));
     const body = el('div', 'activity-item-body');
     const name = item.actorName || 'NexaChat';
-    const textKey = item.kind === 'POST_COMMENT' ? 'activityCommented'
+    const textKey = item.kind === 'FRIEND_REQUEST' ? 'activityFriendRequest'
+      : item.kind === 'FRIEND_ACCEPTED' ? 'activityFriendAccepted'
+      : item.kind === 'POST_COMMENT' ? 'activityCommented'
       : item.kind === 'NOTE_REPLY' ? 'activityRepliedNote'
         : item.kind === 'CONTACT_ADDED' ? 'activityAddedContact'
           : 'activityReacted';
@@ -736,11 +765,19 @@ function renderActivityChrome() {
       }
       if (item.targetId && (item.kind === 'POST_REACTION' || item.kind === 'POST_COMMENT')) {
         void openShortVideoPost(item.targetId);
+      } else if (item.kind === 'FRIEND_REQUEST' || item.kind === 'FRIEND_ACCEPTED') {
+        socialChat?.openFriends(item.kind === 'FRIEND_REQUEST' ? 'incoming' : 'friends', item.actorId);
       } else if (item.actorId) {
         void openAuthorProfile(item.actorId, name, els.activityTrigger);
       }
     });
     els.activityList.append(row);
+  }
+}
+
+function checkNotifications() {
+  if (!env.document.hidden && !els.activityDisclosure?.open && activityAvailable !== false) {
+    void refreshActivitySummary();
   }
 }
 
@@ -1054,6 +1091,13 @@ async function bootstrapConfig({ attemptRestore = false } = {}) {
   const config = await fetchSocialConfig(env.fetch).catch(() => null);
   // An earlier refresh can finish after the current tab's config read.
   if (request !== configRequest) {
+    return;
+  }
+  // Foreground checks must still honor kill switches and update prompts.
+  // Avoid reapplying the entire signed-in UI when nothing changed.
+  if (!attemptRestore && account && surfaceState === 'enabled'
+      && (!config || JSON.stringify(config) === JSON.stringify(featureConfig))) {
+    renderUpdateNotice();
     return;
   }
   const wasPaused = featureConfig?.shortVideosVisible === false;
@@ -1927,6 +1971,7 @@ function setSignedIn(user, options = {}) {
   setStatus(els.feedStatus, '');
   applyLanguage();
   void refreshActivitySummary();
+  activityTimer = env.window?.setInterval?.(checkNotifications, 30000);
   if (pendingHashChat?.open) {
     const convId = pendingHashChat.conversationId || null;
     pendingHashChat = null;
@@ -1963,6 +2008,8 @@ function clearSocialState() {
   openReactionPickers = new Set();
   openMoreMenus = new Set();
   feedMediaFilter = 'all';
+  env.window?.clearInterval?.(activityTimer);
+  activityTimer = null;
   activityAvailable = null;
   activityUnreadCount = 0;
   activityItems = [];
@@ -4380,6 +4427,7 @@ export function initSocialApp(overrides = {}) {
     FormDataImpl: env.FormData,
     WebSocketImpl: overrides.WebSocket || (env.window && env.window.WebSocket),
     onUnreadChange: updateChatUnreadChrome,
+    onFriendsChanged: refreshActivitySummary,
     onViewChange: (view) => {
       activeWorkspaceView = view;
       applyWorkspaceViewChrome();
@@ -4695,10 +4743,15 @@ export function initSocialApp(overrides = {}) {
         void bootstrapConfig().then(() => {
           notesPanel.setForeground(true);
           socialChat?.setForeground(true);
+          checkNotifications();
         });
       }
     });
   }
+  $('activity-find-friends')?.addEventListener('click', () => {
+    els.activityDisclosure.open = false;
+    socialChat?.openFriends();
+  });
   els.navTabFeed?.addEventListener('click', () => {
     socialChat?.setActiveView('feed');
   });
@@ -4832,6 +4885,7 @@ export function initSocialApp(overrides = {}) {
         if (!env.document.hidden) {
           notesPanel.setForeground(true);
           socialChat?.setForeground(true);
+          checkNotifications();
         }
       });
     }

@@ -160,6 +160,7 @@ jobs:
         run: python tools/checks/check-markdown-links.py
       - name: Check static site
         run: |
+          python tools/safety/sync_guidance.py --check
           python site/check.py --self-test
           python site/check.py
       - name: Check Android string resources

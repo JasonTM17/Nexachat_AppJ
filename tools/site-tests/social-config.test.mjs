@@ -231,8 +231,12 @@ test('the social page discovers every eager module before running the entry scri
   const imports = new Set();
   const pending = [entry[1]];
   while (pending.length > 0) {
-    const source = readFileSync(new URL(pending.pop(), directory), 'utf8');
-    for (const [, module] of source.matchAll(/^import\s+[^;]+?\sfrom\s+['"]\.\/([^/'"]+\.js)['"]/gm)) {
+    const importer = new URL(pending.pop(), directory);
+    const source = readFileSync(importer, 'utf8');
+    for (const [, relative] of source.matchAll(/^import\s+[^;]+?\sfrom\s+['"](\.\.?\/[^'"]+\.js)['"]/gm)) {
+      const resolved = new URL(relative, importer);
+      assert.ok(resolved.href.startsWith(directory.href), relative);
+      const module = resolved.href.slice(directory.href.length);
       if (module !== entry[1] && !imports.has(module)) {
         imports.add(module);
         pending.push(module);
@@ -241,7 +245,7 @@ test('the social page discovers every eager module before running the entry scri
   }
 
   const beforeEntry = head.slice(0, entry.index);
-  const preload = [...beforeEntry.matchAll(/<link rel="modulepreload" href="\/social\/([^"/]+\.js)">/g)]
+  const preload = [...beforeEntry.matchAll(/<link rel="modulepreload" href="\/social\/([^"]+\.js)">/g)]
     .map(([, module]) => module);
   assert.ok(imports.size > 0, 'The module entry must have static imports');
   assert.deepEqual(preload.sort(), [...imports].sort());

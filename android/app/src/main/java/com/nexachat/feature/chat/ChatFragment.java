@@ -1,5 +1,6 @@
 package com.nexachat.feature.chat;
 
+import com.nexachat.feature.safety.SafetyWarningView;
 import android.Manifest;
 import android.annotation.SuppressLint;
 import android.app.Activity;
@@ -667,6 +668,8 @@ public final class ChatFragment extends androidx.fragment.app.Fragment
         binding.composerBar.messageInput.addTextChangedListener(new TextWatcher() {
             @Override public void beforeTextChanged(CharSequence s, int start, int count, int after) {}
             @Override public void onTextChanged(CharSequence s, int start, int before, int count) {
+                if (binding == null) return;
+                SafetyWarningView.bind(binding.composerBar.safetyWarning, s == null ? null : s.toString());
                 if (settingDraft) return;
                 boolean hasText = s != null && !s.toString().isBlank();
                 updateComposerButtons(hasText || viewModel.isEditing());

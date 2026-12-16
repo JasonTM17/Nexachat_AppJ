@@ -244,13 +244,15 @@ public final class Pass3Phase04RegressionContractTest {
         assertTrue("must attach a scroll listener for pagination",
                 src.contains("binding.activityList.addOnScrollListener(")
                         && src.contains("loadNextPage();"));
-        assertTrue("loadNextPage must use nextCursor",
-                src.contains("private void loadNextPage() {")
-                        && src.contains("activityApi.list(30, cursor)"));
-        int destroyIdx = src.indexOf("public void onDestroyView()");
-        int resetIdx = src.indexOf("loading = false;", destroyIdx);
-        assertTrue("onDestroyView must reset the loading flag",
-                destroyIdx >= 0 && resetIdx > destroyIdx);
+        String model = read("com/nexachat/feature/activity/ActivityViewModel.java");
+        String repository = read("com/nexachat/feature/activity/ActivityRepository.java");
+        assertTrue("the retained model owns pagination and cancels on final teardown",
+                model.contains("load(nextCursor)") && model.contains("pageRequest.dispose()")
+                        && repository.contains("api.list(PAGE_SIZE, cursor)")
+                        && repository.contains("PAGE_SIZE = 30"));
+        assertTrue("view recreation observes retained state without owning loading flags",
+                src.contains("observe(getViewLifecycleOwner()") && !src.contains("boolean loading")
+                        && !src.contains("ActivityApi") && src.contains("binding.activityList.setAdapter(null)"));
     }
 
     // ---------------------------------------------------------------- A-M6

@@ -310,6 +310,18 @@ public final class ContrastUnitTest {
                         Element match = firstMatch(items, enabled, checked, pressed);
                         assertNotNull(name + " missing state e=" + enabled + " c=" + checked + " p=" + pressed, match);
                         String reference = match.getAttribute("android:color");
+                        if (reference.startsWith("?attr/")) {
+                            String attr = reference.substring("?attr/".length());
+                            Document styles = builder.parse(new File(resDir, "values/styles_nexachat.xml"));
+                            NodeList attrs = styles.getElementsByTagName("style").item(0).getChildNodes();
+                            for (int i = 0; i < attrs.getLength(); i++) {
+                                if (attrs.item(i) instanceof Element e && attr.equals(e.getAttribute("name"))) {
+                                    reference = e.getTextContent();
+                                    break;
+                                }
+                            }
+                            assertTrue("Missing default theme binding", reference.startsWith("@color/"));
+                        }
                         for (Map<String, String> theme : new Map[] {light, dark}) {
                             String hex = reference.startsWith("@color/")
                                     ? theme.get(reference.substring("@color/".length()))

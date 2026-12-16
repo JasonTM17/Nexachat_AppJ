@@ -58,9 +58,9 @@ public class WebConfig implements WebMvcConfigurer {
                         "/api/v1/users/me/phone", "/api/v1/users/me/deletion-code",
                         "/api/v1/users/me/email", "/api/v1/users/me/email/verify");
         registry.addInterceptor(userSearchRateLimitInterceptor)
-                .addPathPatterns("/api/v1/users/search");
+                .addPathPatterns("/api/v1/users/search", "/api/v1/friends/overview");
         registry.addInterceptor(contactAddRateLimitInterceptor)
-                .addPathPatterns("/api/v1/contacts");
+                .addPathPatterns("/api/v1/contacts", "/api/v1/friends/**");
         registry.addInterceptor(messageRateLimitInterceptor)
                 .addPathPatterns("/api/v1/conversations/**", "/api/v1/messages/**", "/api/v1/notes/**",
                         "/api/social/v1/notes/**",

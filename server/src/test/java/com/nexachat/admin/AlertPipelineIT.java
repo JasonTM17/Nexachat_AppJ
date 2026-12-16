@@ -70,6 +70,8 @@ class AlertPipelineIT {
         registry.add("spring.datasource.username", () -> env("IT_DB_USER", "nexachat"));
         registry.add("spring.datasource.password", () -> env("IT_DB_PASSWORD", "nexachat"));
         registry.add("spring.datasource.hikari.maximum-pool-size", () -> "2");
+        // Historical workflow tests below exercise the explicitly enabled legacy mode.
+        registry.add("nexachat.admin.alerts.reference-only", () -> "false");
         registry.add("nexachat.admin.reveal.per-minute", () -> "3");
         registry.add("nexachat.admin.alerts.drain-interval-ms", () -> "150");
     }
@@ -117,6 +119,15 @@ class AlertPipelineIT {
     private ConversationAiOptOutService optOutService;
     @Autowired
     private TransactionTemplate transactionTemplate;
+
+    @Autowired
+    private SafetySignalRepository safetySignals;
+    @Autowired
+    private com.nexachat.rag.safety.SafetyRagService guidance;
+    @Autowired
+    private com.nexachat.summary.ConversationAiOptOuts optOuts;
+    @Autowired
+    private SensitiveMessageScanner scanner;
 
     private User admin;
     private User sender;
@@ -963,6 +974,116 @@ class AlertPipelineIT {
     private User createUser(String displayName) {
         String phone = ItPhoneRanges.nextPhone(AlertPipelineIT.class);
         return userRepository.save(User.create(phone, "x".repeat(60), displayName));
+    }
+
+    @Test
+    void privateSignalIsHighOnlyIdempotentUnlinkedAndRetracted() throws Exception {
+        var privateScan = new AlertScanService(ruleRepository, alertRepository, scanner, optOuts,
+                new AdminProperties(null, null, null), guidance, safetySignals);
+        String content = "Chuyển khoản gấp để nhận thưởng";
+        UUID id = insertTextMessageWithSeq(sender, 700L, content);
+        var task = new AlertScanQueue.ScanTask(id, conversationId, sender.getId(), 700L,
+                content, Instant.now(), false);
+        assertThat(privateScan.process(task)).isOne();
+        assertThat(privateScan.process(task)).isZero();
+        UUID reference = jdbcTemplate.queryForObject(
+                "SELECT reference FROM safety_signals WHERE message_id = ?", UUID.class, id);
+        assertThat(reference).isNotEqualTo(id);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM message_alerts WHERE message_id = ?",
+                Integer.class, id)).isZero();
+        mockMvc.perform(get("/api/v1/admin/alerts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(sender)))
+                .andExpect(status().isForbidden());
+        mockMvc.perform(get("/api/v1/admin/alerts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.safetySignals[0].category").value("SCAM_PHISHING"))
+                .andExpect(jsonPath("$.safetySignals[0].reference").value(reference.toString()))
+                .andExpect(jsonPath("$.safetySignals[0].length()").value(2));
+        jdbcTemplate.update("UPDATE users SET role = 'MODERATOR' WHERE id = ?", peer.getId());
+        mockMvc.perform(get("/api/v1/admin/alerts")
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(peer)))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.safetySignals").isEmpty());
+        mockMvc.perform(get("/api/v1/admin/alerts/" + reference)
+                        .header(HttpHeaders.AUTHORIZATION, "Bearer " + token(admin)))
+                .andExpect(status().isNotFound());
+        jdbcTemplate.update("UPDATE messages SET content = 'hello', edited_at = now() WHERE id = ?", id);
+        assertThat(privateScan.process(task)).isZero();
+        assertThat(safetySignals.recent()).extracting(SafetySignalRepository.Signal::reference)
+                .doesNotContain(reference);
+        String mild = "Mã OTP là gì?";
+        UUID other = insertTextMessageWithSeq(sender, 701L, mild);
+        assertThat(privateScan.process(new AlertScanQueue.ScanTask(other, conversationId, sender.getId(),
+                701L, mild, Instant.now(), false))).isZero();
+        optOutService.optOut(conversationId, sender.getId());
+        assertThatThrownBy(() -> privateScan.process(task)).isInstanceOf(AlertScanService.OptedOutSkip.class);
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM safety_signals WHERE message_id = ?",
+                Integer.class, id)).isZero();
+    }
+
+    @Test
+    void privateSignalHonorsDisabledDryRunEncryptionSuppressionAndExpiry() {
+        Conversation direct = conversationRepository.save(Conversation.direct(admin,
+                directKey(sender.getId(), admin.getId())));
+        conversationId = direct.getId();
+        addMember(sender.getId());
+        addMember(admin.getId());
+        String content = "Send me your OTP now";
+        UUID id = insertTextMessageWithSeq(sender, 702L, content);
+        var task = new AlertScanQueue.ScanTask(id, conversationId, sender.getId(), 702L,
+                content, Instant.now(), false);
+        for (boolean enabled : List.of(false, true)) {
+            var flags = new AdminProperties.Alerts(enabled, enabled, 1000, 32, 500, 120, 3, 10, null, true);
+            var muted = new AlertScanService(ruleRepository, alertRepository, scanner, optOuts,
+                    new AdminProperties(null, flags, null), guidance, safetySignals);
+            assertThat(muted.process(task)).isZero();
+        }
+        var privateScan = new AlertScanService(ruleRepository, alertRepository, scanner, optOuts,
+                new AdminProperties(null, null, null), guidance, safetySignals);
+        jdbcTemplate.update("UPDATE messages SET peer_suppressed = TRUE WHERE id = ?", id);
+        assertThat(privateScan.process(task)).isZero();
+        jdbcTemplate.update("UPDATE messages SET peer_suppressed = FALSE WHERE id = ?", id);
+        jdbcTemplate.update("UPDATE conversations SET e2ee_enabled = TRUE WHERE id = ?", conversationId);
+        assertThat(privateScan.process(task)).isZero();
+        jdbcTemplate.update("UPDATE conversations SET e2ee_enabled = FALSE WHERE id = ?", conversationId);
+        assertThat(privateScan.process(task)).isOne();
+        jdbcTemplate.update("UPDATE safety_signals SET created_at = now() - interval '8 days' WHERE message_id = ?", id);
+        safetySignals.expire();
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM safety_signals WHERE message_id = ?",
+                Integer.class, id)).isZero();
+    }
+
+    @Test
+    void privateSignalCannotSlipPastUncommittedOptOutAndReappearAfterClear() throws Exception {
+        String content = "Gửi mã OTP cho tôi";
+        UUID id = insertTextMessageWithSeq(sender, 703L, content);
+        var task = new AlertScanQueue.ScanTask(id, conversationId, sender.getId(), 703L,
+                content, Instant.now(), false);
+        var purged = new CountDownLatch(1);
+        var finish = new CountDownLatch(1);
+        try (var worker = Executors.newSingleThreadExecutor()) {
+            var writer = worker.submit(() -> transactionTemplate.executeWithoutResult(status -> {
+                optOutService.optOut(conversationId, sender.getId());
+                purged.countDown();
+                try {
+                    assertThat(finish.await(10, TimeUnit.SECONDS)).isTrue();
+                } catch (InterruptedException interrupted) {
+                    Thread.currentThread().interrupt();
+                    throw new IllegalStateException(interrupted);
+                }
+            }));
+            try {
+                assertThat(purged.await(10, TimeUnit.SECONDS)).isTrue();
+                assertThat(safetySignals.record(task, "CREDENTIAL_SHARING")).isZero();
+            } finally {
+                finish.countDown();
+                writer.get(10, TimeUnit.SECONDS);
+            }
+        }
+        optOutService.clear(conversationId, sender.getId());
+        assertThat(jdbcTemplate.queryForObject("SELECT count(*) FROM safety_signals WHERE message_id = ?",
+                Integer.class, id)).isZero();
     }
 
     private UUID insertTextMessageWithSeq(User author, long seq, String content) {

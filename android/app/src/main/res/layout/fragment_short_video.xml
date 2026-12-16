@@ -243,7 +243,7 @@
                             android:id="@+id/clipAuthor"
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
-                            android:textAppearance="?attr/textAppearanceTitleMedium"
+                            android:textAppearance="?attr/textAppearanceTitleSmall"
                             android:textStyle="bold"
                             android:textColor="@color/nexa_on_media_meta" />
 
@@ -252,6 +252,7 @@
                             android:layout_width="match_parent"
                             android:layout_height="wrap_content"
                             android:layout_marginTop="@dimen/space_xs"
+                            android:letterSpacing="0"
                             android:textAppearance="?attr/textAppearanceBodyMedium"
                             android:textColor="@color/nexa_short_video_muted_text" />
                     </LinearLayout>

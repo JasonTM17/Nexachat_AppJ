@@ -13,7 +13,7 @@
     <string name="cd_signup_code">Mã xác minh đăng ký</string>
     <string name="error_login_identifier_required">Nhập email hoặc số điện thoại</string>
     <string name="error_login_identifier_invalid">Kiểm tra lại email hoặc số điện thoại</string>
-    <string name="auth_phone_placeholder" translatable="false">+84 901 234 567</string>
+    <string name="auth_phone_placeholder" translatable="false">0901234567</string>
     <string name="auth_password_label">Mật khẩu</string>
     <string name="auth_display_name_label">Tên hiển thị</string>
     <string name="auth_confirm_password_label">Nhập lại mật khẩu</string>
@@ -24,6 +24,7 @@
     <string name="group_change_avatar">Đổi ảnh nhóm</string>
     <string name="error_current_password_required">Nhập mật khẩu hiện tại</string>
     <string name="action_sign_in">Đăng nhập</string>
+    <string name="auth_mode_sign_up">Đăng ký</string>
     <string name="action_create_account">Tạo tài khoản</string>
     <string name="auth_tagline">Tin nhắn, gọi điện và nhóm — riêng tư</string>
 
@@ -432,6 +433,7 @@
     <string name="theme_dark">Tối</string>
     <string name="settings_amoled_black_title">Nền đen tuyệt đối</string>
     <string name="settings_amoled_black_summary">Dùng màu đen tuyệt đối khi ở chế độ tối — dịu mắt và tiết kiệm pin trên màn hình OLED</string>
+    <string name="settings_app_color">Màu chủ đạo</string>
     <string name="settings_chat_color">Màu trò chuyện</string>
     <string name="chat_color_plum">Mận</string>
     <string name="chat_color_indigo">Chàm</string>
@@ -1075,6 +1077,7 @@
     </plurals>
     <string name="activity_empty">Chưa có hoạt động mạng xã hội nào</string>
     <string name="activity_error">Không thể tải hoạt động. Vui lòng kiểm tra kết nối và thử lại.</string>
+    <string name="activity_read_failed">Không thể đánh dấu đã đọc. Vui lòng thử lại.</string>
     <string name="activity_mark_all_read">Đánh dấu đã đọc hết</string>
     <string name="activity_post_reaction">%1$s đã thả cảm xúc %2$s vào bài viết của bạn</string>
     <string name="activity_post_reaction_default">%1$s đã bày tỏ cảm xúc với bài viết của bạn</string>
@@ -1082,6 +1085,14 @@
     <string name="activity_post_comment_default">%1$s đã bình luận về bài viết của bạn</string>
     <string name="activity_note_reply">%1$s đã trả lời ghi chú của bạn: %2$s</string>
     <string name="activity_note_reply_default">%1$s đã trả lời ghi chú của bạn</string>
+    <string name="activity_friend_request">%1$s đã gửi lời mời kết bạn</string>
+    <string name="activity_friend_accepted">%1$s đã chấp nhận lời mời kết bạn</string>
+    <string name="activity_friend_disclosure">Khi đồng ý, hai bạn sẽ có trong danh bạ của nhau và có thể thấy số điện thoại của nhau.</string>
+    <string name="activity_friend_accept">Đồng ý</string>
+    <string name="activity_friend_decline">Từ chối</string>
+    <string name="activity_friend_failed">Không thể phản hồi. Hãy kiểm tra lại lời mời.</string>
+    <string name="activity_friend_connected">Đã kết bạn</string>
+    <string name="activity_friend_declined">Đã từ chối lời mời</string>
     <string name="activity_contact_added">%1$s đã thêm bạn vào danh bạ</string>
     <string name="activity_notification_channel">Hoạt động mạng xã hội</string>
     <string name="activity_push_title">Hoạt động trên NexaChat</string>

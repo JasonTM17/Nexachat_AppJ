@@ -12,6 +12,7 @@
 | Domain / Resource | Base path | Key capabilities |
 |---|---|---|
 | [Auth & Users](#auth--apiv1auth) | `/api/v1/auth`, `/api/v1/users` | Register, login, token refresh, password, profile, settings, device token |
+| [Friends](#friends) | `/api/v1/friends` | Suggestions, requests, accepted contacts and notifications |
 | [Contacts](#contacts--apiv1contacts) | `/api/v1/contacts` | Contact directory, search by phone, contact alias names |
 | [24-hour Notes](#24-hour-notes) | `/api/v1/notes`, `/api/social/v1/notes` | Reciprocal friends, directional close friends, expiry and private chat replies |
 | [Conversations & Messages](#conversations--apiv1conversations) | `/api/v1/conversations` | 1-1 chat, message sending, editing, soft-deletion, trigram search, read marks, per-member mute/archive/pin, seen privacy, per-conversation AI opt-out |
@@ -150,6 +151,8 @@ Android client can consume the API but no dedicated screen is merged into
 | V65 | `V65__pending_storage_deletion_retry_backoff.sql` | Adds `attempts` and `next_attempt_at` to `pending_storage_deletions` so repeated storage failures back off (capped at one day) instead of starving newer pending deletes; the first retry remains immediately eligible. |
 | V66 | `V66__shared_conversation_wallpaper.sql` | Adds shared `conversations.wallpaper_key`, `conversations.wallpaper_dim`, and `conversations.wallpaper_image_key` columns (backfilled from `conversation_members`) so chat wallpapers sync to both sides including uploaded custom photos. |
 | V67 | `V67__single_public_post_reaction_per_user.sql` | Collapses legacy multi-reaction rows to the newest emoji per `(post_id, user_id)` and adds a unique constraint so each user holds at most one reaction per feed post. |
+| V68 | `V68__friend_requests.sql` | Adds pairwise requests, hidden suggestions and two activity kinds. |
+| V69 | `V69__private_safety_signals.sql` | Adds high-risk signal references. |
 
 ## Operational notes
 
@@ -630,6 +633,35 @@ The alias routes `POST /devices/token` and `DELETE /devices/token` run the same 
 `POST /users/me/deletion-code` is the authenticated path for an account with no password hash. It uses the same six-digit `DELETE_ACCOUNT` code, 10-minute TTL, five-attempt cap, single use, and 60-second resend cooldown. A password hash gets `409 PASSWORD_REQUIRED` and the code is not sent. Limits are 10 requests / 5 minutes per user, 5 / 5 minutes per email address, and 30 / 5 minutes per IP.
 
 Within their rate-limit allowance, password-reset and account-deletion request responses are identical for existing, unknown, deleted, and no-verified-email accounts. Phone lookup and OTP issuance run on a bounded background executor so response timing does not depend on account or email state. OTPs are six digits, expire after 10 minutes, allow at most five wrong attempts, and have a 60-second resend cooldown per user and purpose. A newly issued code invalidates prior unconsumed codes of that purpose. Stored codes are HMAC-SHA256 digests; verification uses a constant-time comparison. Public endpoints have independent 30/5-minute IP buckets; request routes also allow 10/5 minutes and confirmation routes 20/5 minutes per normalized phone. Only the two account-deletion routes above accept browser CORS from exact origins in `NEXACHAT_CORS_ALLOWED_ORIGINS`; password-reset and authenticated routes do not enable CORS.
+
+## Friends
+
+The authenticated web client maps `/api/social/v1/chat/friends/*` to
+`/api/v1/friends/*`. The caller comes from the bearer principal. Writes use an
+empty body. The path always identifies the other person.
+
+| Route | Result |
+|---|---|
+| `GET /api/v1/friends/overview` | 200 with `suggestions` (12), `incoming` (100), `outgoing` (100) and `friends` (500) arrays at most. Each entry contains `userId`, `displayName` and optional `avatarUrl`. |
+| `POST /api/v1/friends/{userId}/request` | 204, records one FRIEND_REQUEST notification. Retrying the same pending request succeeds without another notification. |
+| `POST /api/v1/friends/{userId}/accept` | 204 for the recipient. Creates reciprocal contacts, preserves existing aliases and notifies the sender with FRIEND_ACCEPTED. |
+| `POST /api/v1/friends/{userId}/decline` | 204 for the recipient. |
+| `POST /api/v1/friends/{userId}/cancel` | 204 for the sender. |
+| `POST /api/v1/friends/{userId}/hide` | 204, hides the suggestion for this viewer only. |
+
+Suggestions prefer the viewer's existing one-way contacts and a bounded sample
+of registered users. They omit email, phone and presence. Blocked pairs, deleted
+or suspended accounts, mutual friends, invitations and recent closures are excluded.
+An accepted friendship uses the existing address book. Both people may then
+see each other's phone numbers and access friends-only Notes. Existing contact
+and direct chat APIs remain available independently.
+
+Self requests return 400. Missing credentials return 401. An unavailable peer
+or missing inbound/outbound request returns 404. Mutual contacts or a reverse
+pending invitation return 409 on send. Limits return 429, including the 24-hour
+cooldown after closing a request, 20 new requests per day and 100 outstanding
+outgoing requests. Closing a request removes its outstanding notification.
+Web checks unread counts while visible every 30 seconds and on resume.
 
 ## Contacts — `/api/v1/contacts`
 
@@ -1775,8 +1807,9 @@ token whose principal holds the `ADMIN` or `MODERATOR` role; role-mutating
 routes (`/users/{}/role`, `/rules` writes) additionally require `ADMIN`.
 Suspended accounts are rejected by the JWT filter before routing. Sensitive
 mutations take a `reason` (min length enforced) and are written to
-`admin_audit_log`; alert reveals are rate-limited per staff account. E2EE
-messages and AI-opted-out conversations are never scanned or shown.
+`admin_audit_log`. Content reveal is disabled by default and rate-limited per
+staff account in legacy mode. The server skips E2EE messages and messages from
+senders who opted out of AI in that conversation.
 
 | Method & path | Auth | Request | Success | Errors |
 |---|---|---|---|---|
@@ -1792,12 +1825,12 @@ messages and AI-opted-out conversations are never scanned or shown.
 | `POST /api/v1/admin/users/{userId}/revoke-sessions` | staff | `{reason}` | `204` empty; stamps token cutoff | 401/403 · 404 |
 | `POST /api/v1/admin/users/{userId}/actions` | staff | `{reason, alertId?}` (a warning notice) | `200` `{id, kind, body, createdAt}` | 401/403 · 404 |
 | `PATCH /api/v1/admin/users/{userId}/role` | ADMIN | `{role, reason}` | `200` user detail | 401/403 · `LAST_ADMIN` 409 · `FORBIDDEN` 403 (self) |
-| `GET /api/v1/admin/alerts` | staff | `?status=&category=&severity=&from=&to=&page=&size=` | `200` alert page (redacted snippets) | 401/403 |
+| `GET /api/v1/admin/alerts` | staff | `?status=&category=&severity=&from=&to=&page=&size=` | `200` legacy alert page + up to 50 high-risk `safetySignals` for ADMIN (category, reference only, 7 days) | 401/403 |
 | `GET /api/v1/admin/alerts/{alertId}` | staff | — | `200` alert detail + notes | 401/403 · `ALERT_NOT_FOUND` 404 |
 | `PATCH /api/v1/admin/alerts/{alertId}` | staff | `{status?, assigneeId?, reason?}` | `200` updated alert | 401/403 · 404 |
 | `POST /api/v1/admin/alerts/{alertId}/notes` | staff | `{body}` | `201` appended note | 401/403 · 404 |
 | `POST /api/v1/admin/alerts/{alertId}/actions` | staff | `{action, reason}` | `200` workflow action | 401/403 · 404 |
-| `POST /api/v1/admin/alerts/{alertId}/reveal` | staff | `{reason}` | `200` message content + context | 401/403 · 404 · `RATE_LIMITED` 429 |
+| `POST /api/v1/admin/alerts/{alertId}/reveal` | staff | `{reason}` | Disabled by default. Legacy mode returns `200` message content + context | 401/403 · 404 · `RATE_LIMITED` 429 |
 | `POST /api/v1/admin/alerts/bulk-dismiss` | staff | `{ids[], reason}` | `200` `{dismissed}` | 401/403 |
 | `GET /api/v1/admin/rules` | staff | — | `200` rule list | 401/403 |
 | `POST /api/v1/admin/rules` | ADMIN | `{name, category, severity, patternType, pattern, locale?, description?, enabled?}` | `201` rule | 401/403 · `VALIDATION_FAILED` 400 |
@@ -1832,11 +1865,15 @@ without overwriting state, publishing content, or writing a success audit row;
 the successful mutation and its audit write commit or roll back together.
 Omitting `shortVideosVisible` preserves the existing value.
 
-Alert detection runs asynchronously: a bounded in-memory queue drains matched
-text messages into `alerts` rows storing a redacted snippet and matched rule
-names; duplicates within the dedupe window update the existing row. `reveal`
-fetches the full message on demand (rate-limited, audited) — content is never
-stored in the alert tables. In `admin_audit_log`, `target_id` carries the
+The alert page includes `safetySignals` alongside the historical `items`.
+Only ADMIN receives signals. MODERATOR receives an empty array. Each entry is
+`{category, reference}` with an opaque UUID that cannot be used as an alert ID.
+The latest eligible signals are independent of the legacy page and filters.
+Detection runs asynchronously on a bounded queue and may drop work under load.
+[Reference-only mode](admin-console.md#private-safety-signals) is the default.
+It disables content reveal and leaves historical triage records intact.
+
+In `admin_audit_log`, `target_id` carries the
 audited subject — a single id for row-scoped actions, the comma-joined alert
 id list for `ALERT_BULK_DISMISS`.
 

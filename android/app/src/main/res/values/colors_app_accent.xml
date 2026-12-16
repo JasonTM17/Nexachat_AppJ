@@ -1,0 +1,31 @@
+<?xml version="1.0" encoding="utf-8"?>
+<resources>
+    <color name="accent_indigo_primary">#3949ab</color>
+    <color name="accent_indigo_container">#e1e4ff</color>
+    <color name="accent_indigo_inverse">#bdc4ff</color>
+    <color name="accent_blue_primary">#1565c0</color>
+    <color name="accent_blue_container">#d9eaff</color>
+    <color name="accent_blue_inverse">#a8ceff</color>
+    <color name="accent_teal_primary">#00796b</color>
+    <color name="accent_teal_container">#c0f2e8</color>
+    <color name="accent_teal_inverse">#87e0d2</color>
+    <color name="accent_green_primary">#2e7d32</color>
+    <color name="accent_green_container">#d4f3ce</color>
+    <color name="accent_green_inverse">#9bd899</color>
+    <color name="accent_amber_primary">#bf360c</color>
+    <color name="accent_amber_container">#ffdfca</color>
+    <color name="accent_amber_inverse">#ffb493</color>
+    <color name="accent_rose_primary">#c2185b</color>
+    <color name="accent_rose_container">#ffdae5</color>
+    <color name="accent_rose_inverse">#ffafc8</color>
+    <color name="accent_slate_primary">#546e7a</color>
+    <color name="accent_slate_container">#ddeaf2</color>
+    <color name="accent_slate_inverse">#bfd1df</color>
+    <color name="accent_on_primary">#ffffff</color>
+    <color name="accent_on_container">#141921</color>
+    <color name="accent_background">#f9fafc</color>
+    <color name="accent_low">#f2f5f8</color>
+    <color name="accent_container">#ecf0f4</color>
+    <color name="accent_high">#e5eaef</color>
+    <color name="accent_highest">#dce3ea</color>
+</resources>

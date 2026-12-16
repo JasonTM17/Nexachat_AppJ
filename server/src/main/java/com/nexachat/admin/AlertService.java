@@ -238,6 +238,10 @@ public class AlertService {
             throw ApiException.of(ApiErrorCode.FORBIDDEN,
                     "The sender opted this conversation out of analysis");
         }
+        if (properties.alerts().referenceOnly()) {
+            denyReveal(actorId, actorRole, alertId, reason, ip, "reference-only");
+            throw ApiException.of(ApiErrorCode.FORBIDDEN, "Message disclosure is disabled");
+        }
         if (!consumeRevealToken(actorId)) {
             auditService.recordAttempt(actorId, actorRole, "ALERT_REVEAL", "alert",
                     alertId.toString(), reason, Map.of("denied", "rate-limited"), ip);
