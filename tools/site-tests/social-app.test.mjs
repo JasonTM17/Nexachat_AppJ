@@ -681,7 +681,7 @@ test('delayed sign-in preserves focus on a persistent header control', async () 
   assert.equal(h.doc.activeElement?.id, theme.id);
 });
 
-test('multi-emoji picker, inline post/comment edit, author profile/filter, search, copy, report details, comments retry, and targeted DOM preservation', async () => {
+test('single-reaction picker, inline post/comment edit, author profile/filter, search, copy, report details, comments retry, and targeted DOM preservation', async () => {
   const authorId = '11111111-1111-1111-1111-111111111111';
   const otherId = '22222222-2222-2222-2222-222222222222';
   const postId = 'aaaaaaaa-aaaa-aaaa-aaaa-aaaaaaaaaaaa';
@@ -759,13 +759,16 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
         post1 = { ...post1, body: body.body, editedAt: '2026-11-28T10:05:00Z' };
         return jsonRes(200, post1);
       }
-      if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🔥')}` && init.method === 'PUT') {
-        post1 = { ...post1, reactions: [{ emoji: '🔥', count: 1, mine: true }] };
+      if (url.startsWith(`/api/social/v1/posts/${postId}/reactions/`)) {
+        const emoji = decodeURIComponent(url.split('/').pop());
+        if (init.method === 'DELETE') {
+          const active = (post1.reactions || []).find((r) => r.mine);
+          post1 = { ...post1, reactions: active?.emoji === emoji ? [] : (post1.reactions || []) };
+        } else {
+          // Set/replace: a user holds at most one reaction on a post.
+          post1 = { ...post1, reactions: [{ emoji, count: 1, mine: true }] };
+        }
         return jsonRes(200, { reactions: post1.reactions });
-      }
-      if (url === `/api/social/v1/posts/${postId}/reactions/${encodeURIComponent('🔥')}` && init.method === 'DELETE') {
-        post1 = { ...post1, reactions: [] };
-        return jsonRes(200, { reactions: [] });
       }
       if (url.startsWith(`/api/social/v1/posts/${postId}/comments`)) {
         if (failCommentsOnce) {
@@ -853,7 +856,7 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   commentInput.dispatchEvent({ type: 'input' });
   commentInput.focus();
 
-  // Multi-emoji picker -> react with 🔥 -> preserves videoEl, commentInput value & focus!
+  // Single-reaction picker -> react with 🔥 -> preserves videoEl, commentInput value & focus!
   like.dispatchEvent({ type: 'pointerenter', pointerType: 'mouse' });
   await new Promise((resolve) => setTimeout(resolve, 240));
   const fireOpt = card1.querySelector('.reaction-emoji-option[data-emoji="🔥"]');
@@ -867,9 +870,25 @@ test('multi-emoji picker, inline post/comment edit, author profile/filter, searc
   assert.ok(firePill && firePill.classList.contains('active'));
   assert.ok(firePill.getAttribute('aria-label').startsWith(firePill.textContent),
     'the counted reaction exposes its visible count in its name');
-  firePill.click(); // Toggle off via pill
+  // Switching to another emoji replaces the active one (never two mine reactions).
+  const likeForSwitch = card1.querySelector('[data-action="like"]');
+  likeForSwitch.dispatchEvent({ type: 'pointerenter', pointerType: 'mouse' });
+  await new Promise((resolve) => setTimeout(resolve, 240));
+  const thumbsOpt = card1.querySelector('.reaction-emoji-option[data-emoji="👍"]');
+  assert.ok(thumbsOpt);
+  thumbsOpt.click();
   await flush();
-  assert.equal(card1.querySelector('.reaction-pill[data-emoji="🔥"]'), null);
+  assert.equal(card1.querySelector('.reaction-pill[data-emoji="🔥"]'), null,
+    'the replaced reaction is removed from the card');
+  const activePills = Array.from(card1.querySelectorAll('.reaction-pill'))
+    .filter((pill) => pill.classList.contains('active'));
+  assert.equal(activePills.length, 1, 'only one reaction may be active for the caller');
+  assert.equal(activePills[0].dataset.emoji, '👍');
+  activePills[0].click(); // Toggle off via pill
+  await flush();
+  assert.equal(card1.querySelector('.reaction-pill[data-emoji="👍"]'), null);
+  assert.equal(Array.from(card1.querySelectorAll('.reaction-pill'))
+    .filter((pill) => pill.classList.contains('active')).length, 0);
 
   // Inline post edit -> shows (edited) badge & updates text while preserving videoEl
   card1.querySelector('[data-action="edit"]').click();
