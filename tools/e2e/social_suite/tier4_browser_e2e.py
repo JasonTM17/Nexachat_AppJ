@@ -29,7 +29,13 @@ from .fixtures import (
     load_valid_mp4_bytes,
     make_png_bytes,
 )
-from .theme_tokens import CARD_RADIUS, SOCIAL_PALETTE, SOCIAL_SURFACES, TEXT_FONT
+from .theme_tokens import (
+    SOCIAL_CARD_RADIUS,
+    SOCIAL_PALETTE,
+    SOCIAL_SURFACES,
+    TEXT_FONT,
+    ensure_social_theme,
+)
 
 ADMIN_SOCIAL_SETTINGS = "/api/v1/admin/social/settings"
 
@@ -923,6 +929,7 @@ def _t4_s5_design_system_contrast_and_layout_audit(ctx: SuiteContext) -> None:
                     ) as (page, rec):
                         page.goto(url, wait_until="networkidle")
                         page.wait_for_selector("#signed-out-panel:not([hidden])", timeout=15000)
+                        ensure_social_theme(page, scheme)
                         res = audit_page_design(
                             page,
                             color_scheme=scheme,
@@ -968,6 +975,7 @@ def _t4_s5b_m2_stitch_design_parity(ctx: SuiteContext) -> None:
             for scheme in ("light", "dark"):
                 with driver.new_page(width=width, height=height, color_scheme=scheme) as (page, rec):
                     page.goto(f"{ctx.proxy_base_url}/social/", wait_until="networkidle")
+                    ensure_social_theme(page, scheme)
                     check(page.locator(".social-header .brand__context").inner_text() == "Social",
                           "Social product name missing in header")
                     plate_box = page.locator(".brand__plate").bounding_box()
@@ -1000,8 +1008,8 @@ def _t4_s5b_m2_stitch_design_parity(ctx: SuiteContext) -> None:
                         }"""
                     )
                     check(card_style["shadow"] == "none", f"card should have 0px shadow, got {card_style['shadow']}")
-                    check(card_style["radius"] == CARD_RADIUS,
-                          f"card radius expected {CARD_RADIUS}, got {card_style['radius']}")
+                    check(card_style["radius"] == SOCIAL_CARD_RADIUS,
+                          f"card radius expected {SOCIAL_CARD_RADIUS}, got {card_style['radius']}")
                     rec.assert_clean(f"S5b M2 Stitch parity {width}x{height} {scheme}")
 
 

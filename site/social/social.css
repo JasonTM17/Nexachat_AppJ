@@ -1340,7 +1340,7 @@ button:disabled { cursor: not-allowed; opacity: 0.58; }
   inset-block-start: calc(100% + var(--space) / 2);
   inset-inline-end: max(var(--gutter), calc((100% - var(--site-width)) / 2 + var(--gutter)));
   z-index: 30;
-  inline-size: min(var(--settings-width), calc(100vw - 2 * var(--gutter)));
+  inline-size: min(var(--settings-width), calc(100% - 2 * var(--gutter)));
   max-block-size: min(38rem, calc(100dvh - 8rem));
   display: grid;
   grid-template-columns: minmax(0, 1fr);

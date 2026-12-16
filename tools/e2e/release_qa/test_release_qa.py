@@ -768,12 +768,25 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
         self.assertEqual(effective_touch_target_height(32.0, has_expanded_hit_ring=True, inset_px=6.0), 44.0)
         self.assertEqual(effective_touch_target_height(48.0, has_expanded_hit_ring=False), 48.0)
 
-        fg = parse_css_color("#ffffff")[:3]
-        bg = parse_css_color("#733f68")[:3]
-        self.assertGreaterEqual(contrast_ratio(fg, bg), 4.5)
+        for fg_hex, bg_hex in (("#ffffff", "#733f68"), ("#fffcff", "#75436d")):
+            fg = parse_css_color(fg_hex)[:3]
+            bg = parse_css_color(bg_hex)[:3]
+            self.assertGreaterEqual(contrast_ratio(fg, bg), 4.5)
 
         good_social = {
-            "canvas": "oklch(97% 0.008 333)",
+            "canvas": "#fcf8fc",
+            "primary": "#75436d",
+            "container": "#f5dcec",
+            "text": "#29232b",
+            "fontFamily": '"Source Sans 3", "Segoe UI", sans-serif',
+            "cardRadius": "18px",
+            "controlRadius": "8px",
+        }
+        self.assertEqual(audit_tonal_plum_tokens(good_social, scheme="light", surface="social"), [])
+        obsolete = dict(good_social, fontFamily="Inter, sans-serif", cardRadius="16px", controlRadius="999px")
+        self.assertEqual(len(audit_tonal_plum_tokens(obsolete, scheme="light", surface="social")), 3)
+        good_admin = {
+            "canvas": "rgb(247, 243, 247)",
             "primary": "#733f68",
             "container": "#fcd7f4",
             "text": "#1d1b1e",
@@ -781,11 +794,8 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
             "cardRadius": "12px",
             "controlRadius": "8px",
         }
-        self.assertEqual(audit_tonal_plum_tokens(good_social, scheme="light", surface="social"), [])
-        obsolete = dict(good_social, fontFamily="Inter, sans-serif", cardRadius="16px", controlRadius="999px")
-        self.assertEqual(len(audit_tonal_plum_tokens(obsolete, scheme="light", surface="social")), 3)
         self.assertEqual(
-            audit_tonal_plum_tokens(dict(good_social, canvas="rgb(247, 243, 247)"), scheme="light", surface="admin"),
+            audit_tonal_plum_tokens(good_admin, scheme="light", surface="admin"),
             [],
         )
 
@@ -918,8 +928,8 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
 
             social_css = root / "site" / "social" / "social.css"
             social_source = (
-                ":root { --canvas: oklch(97% 0.008 333); --primary: #733f68;"
-                " --primary-tonal: #fcd7f4; --accent: #246b57; }\n"
+                ":root { --canvas: #fcf8fc; --primary: #75436d;"
+                " --primary-tonal: #f5dcec; --accent: #246b57; }\n"
                 '[data-theme="dark"] { --canvas: #151316; --primary: #f4b2e2;'
                 " --primary-tonal: #67355d; --accent: #8cd6b7; }"
             )
@@ -934,7 +944,7 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
             light_xml_path = root / "android" / "app" / "src" / "main" / "res" / "values" / "colors_nexachat.xml"
             night_xml_path = root / "android" / "app" / "src" / "main" / "res" / "values-night" / "colors_nexachat.xml"
 
-            valid_light = "<resources><color>#FFFFF7FC</color><color>#FF733F68</color><color>#FFFCD7F4</color></resources>"
+            valid_light = "<resources><color>#FFFCF8FC</color><color>#FF75436D</color><color>#FFF5DCEC</color></resources>"
             valid_night = "<resources><color>#FF151316</color><color>#FFF4B2E2</color><color>#FF67355D</color></resources>"
 
             with (
@@ -947,15 +957,15 @@ class TestMockPlaywrightAndAdbContracts(unittest.TestCase):
                 t3["T3.20"].fn(ctx)
 
                 social_css.write_text(
-                    social_source.replace("--canvas: oklch(97% 0.008 333);", "/* --canvas: oklch(97% 0.008 333); */"),
+                    social_source.replace("--canvas: #fcf8fc;", "/* --canvas: #fcf8fc; */"),
                     encoding="utf-8",
                 )
                 with self.assertRaisesRegex(E2EFailure, "Social missing --canvas"):
                     t3["T3.20"].fn(ctx)
                 social_css.write_text(social_source, encoding="utf-8")
 
-                # Missing light token (#FF733F68) fails both T1.F15.03 and T3.20
-                light_xml_path.write_text("<resources><color>#FFFFF7FC</color><color>#FFFCD7F4</color></resources>", encoding="utf-8")
+                # Missing light token (#FF75436D) fails both T1.F15.03 and T3.20
+                light_xml_path.write_text("<resources><color>#FFFCF8FC</color><color>#FFF5DCEC</color></resources>", encoding="utf-8")
                 with self.assertRaises(E2EFailure):
                     t1["T1.F15.03"].fn(ctx)
                 with self.assertRaises(E2EFailure):

@@ -52,6 +52,7 @@ from tools.e2e.social_suite.theme_tokens import (
     CARD_RADIUS,
     CONTROL_RADIUS,
     PUBLIC_TOKENS,
+    SOCIAL_CARD_RADIUS,
     WEB_CANVAS,
     check_css_tokens,
     check_social_palette,
@@ -2925,7 +2926,7 @@ def _t2_f14_05_public_site_strict_csp_headers(ctx: ReleaseQaContext) -> None:
 def _t1_f15_01_social_css_tonal_plum_tokens(ctx: ReleaseQaContext) -> None:
     css = (REPO_ROOT / "site" / "social" / "social.css").read_text(encoding="utf-8").lower()
     check_social_palette(css)
-    check_css_tokens(css, "Social", {"--card-radius": (CARD_RADIUS,), "--control-radius": (CONTROL_RADIUS,)})
+    check_css_tokens(css, "Social", {"--card-radius": (SOCIAL_CARD_RADIUS,), "--control-radius": (CONTROL_RADIUS,)})
     check("font-family: var(--nexa-font-text)" in css, "Social must use the shared body font")
 
 
@@ -2947,7 +2948,7 @@ def _t1_f15_03_android_colors_nexachat_parity(ctx: ReleaseQaContext) -> None:
     check(night_path.is_file(), f"missing {night_path}")
     light_xml = xml_path.read_text(encoding="utf-8")
     night_xml = night_path.read_text(encoding="utf-8")
-    for tok in ("#fff7fc", "#733f68", "#fcd7f4"):
+    for tok in ("#fcf8fc", "#75436d", "#f5dcec"):
         check(_has_android_hex_color(light_xml, tok), f"Android light colors_nexachat.xml missing {tok}")
     for tok in ("#151316", "#f4b2e2", "#67355d"):
         check(_has_android_hex_color(night_xml, tok), f"Android night colors_nexachat.xml missing {tok}")
@@ -2973,11 +2974,15 @@ def _t1_f15_05_8_hue_avatar_palette_parity(ctx: ReleaseQaContext) -> None:
 
 def _t2_f15_01_tonal_plum_wcag_aa_contrast_math(ctx: ReleaseQaContext) -> None:
     pairs = [
-        ("#1d1b1e", "#fff7fc"),
+        ("#29232b", "#fcf8fc"),
+        ("#fffcff", "#75436d"),
+        ("#35082f", "#f5dcec"),
+        ("#1d1b1e", "#f7f3f7"),
         ("#ffffff", "#733f68"),
-        ("#e8e0e5", "#151316"),
-        ("#35142f", "#f4b2e2"),
         ("#1d1b1e", "#fcd7f4"),
+        ("#e8e0e5", "#151316"),
+        ("#4d1f45", "#f4b2e2"),
+        ("#35142f", "#f4b2e2"),
     ]
     for fg_s, bg_s in pairs:
         fg = parse_css_color(fg_s)[:3]
