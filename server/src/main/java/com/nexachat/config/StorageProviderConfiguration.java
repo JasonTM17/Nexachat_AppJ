@@ -16,9 +16,9 @@ public class StorageProviderConfiguration {
     @Bean
     static BeanFactoryPostProcessor validateStorageProvider(Environment environment) {
         String provider = environment.getProperty("nexachat.storage.provider", "local");
-        if (!"local".equals(provider) && !"s3".equals(provider)) {
+        if (!"local".equals(provider) && !"s3".equals(provider) && !"azure".equals(provider)) {
             throw new IllegalStateException(
-                    "NEXACHAT_STORAGE_PROVIDER must be either 'local' or 's3'");
+                    "NEXACHAT_STORAGE_PROVIDER must be 'local', 's3', or 'azure'");
         }
         if ("s3".equals(provider)) {
             List<String> missing = new ArrayList<>();
@@ -30,6 +30,19 @@ public class StorageProviderConfiguration {
                     "NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY", missing);
             if (!missing.isEmpty()) {
                 throw new IllegalStateException("S3 storage selected but required settings are missing: "
+                        + String.join(", ", missing));
+            }
+        }
+        if ("azure".equals(provider)) {
+            List<String> missing = new ArrayList<>();
+            require(environment, "nexachat.storage.azure.account-name",
+                    "NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME", missing);
+            require(environment, "nexachat.storage.azure.account-key",
+                    "NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY", missing);
+            require(environment, "nexachat.storage.azure.container",
+                    "NEXACHAT_STORAGE_AZURE_CONTAINER", missing);
+            if (!missing.isEmpty()) {
+                throw new IllegalStateException("Azure storage selected but required settings are missing: "
                         + String.join(", ", missing));
             }
         }

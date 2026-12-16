@@ -301,6 +301,11 @@ nexachat:
       bucket: ${NEXACHAT_STORAGE_S3_BUCKET:}
       access-key-id: ${NEXACHAT_STORAGE_S3_ACCESS_KEY_ID:}
       secret-access-key: ${NEXACHAT_STORAGE_S3_SECRET_ACCESS_KEY:}
+    azure:
+      endpoint: ${NEXACHAT_STORAGE_AZURE_ENDPOINT:}
+      account-name: ${NEXACHAT_STORAGE_AZURE_ACCOUNT_NAME:}
+      account-key: ${NEXACHAT_STORAGE_AZURE_ACCOUNT_KEY:}
+      container: ${NEXACHAT_STORAGE_AZURE_CONTAINER:}
   uploads:
     # Uploads buffer the whole file on the heap (25 MB max). Bound how many may
     # do so at once; the rest wait acquire-timeout-ms, then get 429
