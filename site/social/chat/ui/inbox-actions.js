@@ -1,8 +1,9 @@
+import { settingsCopy } from './conversation-settings.js';
 import { sortConversations } from '../domain/messages.js';
 import { symbol } from '../people/group-info-copy.js';
 
 export function createInboxActions({
-  doc, win, client, tr, el, getState, onReportConversation, notify, refreshInbox, handleChatError, onChange, presenter, avatarNodeFor,
+  doc, win, client, tr, el, getState, removeLocal, onReportConversation, notify, refreshInbox, handleChatError, onChange, presenter, avatarNodeFor,
 }) {
   const dialog = doc.getElementById('chat-inbox-actions');
   let generation = 0;
@@ -68,7 +69,7 @@ export function createInboxActions({
     function action(icon, label, click) {
       const button = el('button');
       button.type = 'button';
-      button.append(symbol(doc, icon), el('span', '', tr(label)));
+      button.append(symbol(doc, icon), el('span', '', label === 'removeLocal' ? (settingsCopy[state.lang] || settingsCopy.vi).remove : tr(label)));
       button.addEventListener('click', click);
       buttons.push(button);
       dialog.append(button);
@@ -133,6 +134,16 @@ export function createInboxActions({
       close();
       onReportConversation(id, () => { if (active()) notify('reportedChat'); }, trigger);
     });
+    if (removeLocal) {
+      const text = settingsCopy[state.lang] || settingsCopy.vi;
+      const button = action('trash', 'removeLocal', () => {
+        if (!active() || token !== generation || pending.has(id) || !win.confirm(text.confirm)) return;
+        if (!removeLocal(conv)) { status.textContent = text.blocked; return; }
+        close();
+        onChange();
+      });
+      button.className = 'remove-local';
+    }
     const dismiss = el('button', '', tr('closeDialog'));
     dismiss.type = 'button';
     dismiss.addEventListener('click', close);

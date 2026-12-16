@@ -48,6 +48,7 @@ const paths = {
   search: 'M17 10a7 7 0 1 1-14 0 7 7 0 0 1 14 0Zm-2 5 6 6',
   media: 'M5 4h14q2 0 2 2v12q0 2-2 2H5q-2 0-2-2V6q0-2 2-2ZM3 16l5-5 5 5 3-3 5 5M15 9a1 1 0 1 1-2 0 1 1 0 0 1 2 0Z',
   block: 'M21 12a9 9 0 1 1-18 0 9 9 0 0 1 18 0ZM6 6l12 12',
+  trash: 'M3 6h18M9 6V3h6v3M5 6l1 15h12l1-15M10 10v7m4-7v7',
   report: 'M5 21V4q3-2 7 0t7 0v10q-3 2-7 0t-7 0',
   archive: 'M3 4h18v5H3ZM5 9v11h14V9M10 13h4',
   mute: 'M3 3l18 18M6 7q-1 1-1 4t-2 6h13M10 20q2 3 4 0M10 4q9-1 9 8l1 2',

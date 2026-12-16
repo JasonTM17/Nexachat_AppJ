@@ -61,7 +61,7 @@ test('Shorts keep the split viewer out of compact landscape and let long caption
 test('Shorts overlay the portrait toolbar only when there is room at the current text size', () => {
   const viewport = SOCIAL_CSS.indexOf('@container shorts-viewport (min-width: 22rem) and (min-height: 42rem)');
   assert.ok(viewport >= 0, 'the overlay must use a container query with text-relative limits');
-  const portrait = SOCIAL_CSS.slice(viewport, SOCIAL_CSS.indexOf('@media (prefers-color-scheme: dark)', viewport));
+  const portrait = SOCIAL_CSS.slice(viewport, SOCIAL_CSS.indexOf(':root[data-theme="dark"]', viewport));
   assert.match(portrait, /grid-template-areas:\s*"stage" "meta" "actions";/);
   assert.match(portrait, /\.shorts-toolbar\s*\{[^}]*grid-area:\s*stage;/);
   assert.match(SOCIAL_CSS, /--viewer-safe-bottom:\s*env\(safe-area-inset-bottom, 0px\)/);

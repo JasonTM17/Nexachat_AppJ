@@ -587,6 +587,13 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     return request('/chat/sync', { method: 'POST', body });
   }
 
+  async function uploadGroupAvatar(conversationId, file) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const form = new FormData();
+    form.append('file', file);
+    return request(`/chat/conversations/${conv}/avatar`, { method: 'POST', body: form });
+  }
+
   async function uploadChatAttachment(fileOrForm, { width, height } = {}) {
     let form;
     if (typeof FormData !== 'undefined' && fileOrForm instanceof FormData) {
@@ -946,6 +953,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     markConversationDelivered,
     setMessageReaction,
     syncChatDelta,
+    uploadGroupAvatar,
     uploadChatAttachment,
     fetchChatAttachmentBlob,
     setConversationWallpaper,

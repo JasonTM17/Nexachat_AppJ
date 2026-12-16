@@ -610,6 +610,25 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                     }
 
                     @Override
+                    public void onRemoveLocal() {
+                        String account = signedInUserId();
+                        if (account == null || !operations.isCurrent(session)) return;
+                        String title = ConversationPreviewHelper.displayTitle(requireContext(), conversation);
+                        dialogTracker.track(new MaterialAlertDialogBuilder(requireContext())
+                                .setTitle(R.string.chat_remove_local)
+                                .setMessage(getString(R.string.chat_remove_local_detail, title))
+                                .setNegativeButton(R.string.action_cancel, null)
+                                .setPositiveButton(R.string.chat_remove_confirm, (dialog, which) -> {
+                                    if (binding == null || !operations.isCurrent(session)
+                                            || !account.equals(signedInUserId())) return;
+                                    settingsRepository.removeFromLocalInbox(account, conversation.getId(),
+                                            conversation.getLastMessageSeq());
+                                    InboxUiState current = viewModel.getUiState().getValue();
+                                    if (current != null) render(current);
+                                }).show());
+                    }
+
+                    @Override
                     public void onReport() {
                         if (!operations.isCurrent(session) || getChildFragmentManager().isStateSaved()
                                 || getChildFragmentManager().findFragmentByTag(ReportSheetFragment.TAG) != null) return;
@@ -658,10 +677,14 @@ public final class InboxFragment extends Fragment implements ReportSheetFragment
                 }, () -> LabelDialogFragment.show(requireActivity(), conversation.getId())));
     }
 
-    private void render(@NonNull InboxUiState state) {
-        if (binding == null) {
-            return;
-        }
+    private void render(@NonNull InboxUiState source) {
+        if (binding == null) return;
+        // Filter this list only. Search can still recover a hidden chat from Room.
+        String accountId = source.getCurrentUserId();
+        InboxUiState state = source.withConversations(source.getConversations().stream()
+                .filter(row -> !settingsRepository.hiddenFromLocalInbox(
+                        accountId, row.getId(), row.getLastMessageSeq()))
+                .toList(), source.isLoading());
         String previousUserId = lastState == null ? null : lastState.getCurrentUserId();
         lastState = state;
         ensureAdapter(state.getCurrentUserId());

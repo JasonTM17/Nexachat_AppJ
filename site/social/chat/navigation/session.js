@@ -1,6 +1,6 @@
 export function createChatSession({
   groupInfo,
-  pins, archive,
+  pins, archive, settings,
   state, win, els, tr, friends, groupPicker, ask, wallpaper, callController, header, inbox,
   thread, media, editor, direct, locationShare, sync, history, connection, threadLoads,
   failedHistory, submitting, pendingOpenedConvs, typingByConv, readReceiptByConv,
@@ -40,6 +40,8 @@ export function createChatSession({
     ask.sync(state.lang);
     wallpaper.sync(state.lang);
     if (!state.enabled) {
+      settings?.close();
+      editor.closeStickers?.();
       friends.close();
       groupPicker.close();
       closeLocationDialog();
@@ -97,6 +99,7 @@ export function createChatSession({
     thread.clear();
     pins.clear();
     archive.clear();
+    settings?.sync();
     state.archivedConversationsLoaded = false;
     state.archivedConversationsLoading = false;
     state.archivedConversationsFailed = false;

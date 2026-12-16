@@ -45,6 +45,7 @@ public final class ConversationPreferenceMenu {
         default void onBlockOptions() {}
 
         default void onReport() {}
+        default void onRemoveLocal() {}
     }
 
     private static final int ACTION_UNMUTE = 1;
@@ -63,6 +64,7 @@ public final class ConversationPreferenceMenu {
     private static final int ACTION_MUTE_OPTIONS = 14;
     private static final int ACTION_BLOCK_OPTIONS = 15;
     private static final int ACTION_REPORT = 16;
+    private static final int ACTION_REMOVE_LOCAL = 17;
 
     private ConversationPreferenceMenu() {}
 
@@ -147,6 +149,8 @@ public final class ConversationPreferenceMenu {
                         listener.onBlockOptions();
                     } else if (action == ACTION_REPORT) {
                         listener.onReport();
+                    } else if (action == ACTION_REMOVE_LOCAL) {
+                        listener.onRemoveLocal();
                     } else if (action == ACTION_AI_OPT_OUT) {
                         listener.onSetAiOptOut(!conversation.isAiOptOut());
                     } else if (action == ACTION_MARK_UNREAD) {
@@ -217,6 +221,7 @@ public final class ConversationPreferenceMenu {
             rows.add(MenuRow.action(ACTION_BLOCK_OPTIONS, context.getString(R.string.inbox_block_options)));
         }
         rows.add(MenuRow.action(ACTION_REPORT, context.getString(R.string.action_report)));
+        rows.add(MenuRow.action(ACTION_REMOVE_LOCAL, context.getString(R.string.chat_remove_local)));
         return rows;
     }
 
@@ -232,6 +237,7 @@ public final class ConversationPreferenceMenu {
             case ACTION_MANAGE_LABELS -> R.drawable.ic_format_list_bulleted;
             case ACTION_BLOCK_OPTIONS -> R.drawable.ic_block;
             case ACTION_REPORT -> R.drawable.ic_flag;
+            case ACTION_REMOVE_LOCAL -> R.drawable.ic_delete;
             default -> R.drawable.ic_ask_time;
         };
     }
@@ -344,7 +350,7 @@ public final class ConversationPreferenceMenu {
             } else {
                 int action = row.getAction();
                 int color = com.google.android.material.color.MaterialColors.getColor(view,
-                        action == ACTION_BLOCK_OPTIONS || action == ACTION_REPORT
+                        action == ACTION_REMOVE_LOCAL
                                 ? com.google.android.material.R.attr.colorError
                                 : com.google.android.material.R.attr.colorOnSurface);
                 view.setTextColor(color);

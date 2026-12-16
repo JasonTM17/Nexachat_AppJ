@@ -1255,12 +1255,10 @@ def test_dark_theme_contrast_tokens():
     with open(css_path, "r", encoding="utf-8") as f:
         css = f.read()
 
-    dark_block = css_theme_block(css, r":root\s*\{(.*?)\}")
-    light_block = css_theme_block(
-        css, r"@media\s*\(prefers-color-scheme:\s*light\)\s*\{\s*:root\s*\{(.*?)\}"
-    )
+    light_block = css_theme_block(css, r":root\s*\{(.*?)\}")
+    dark_block = css_theme_block(css, r':root\[data-theme="dark"\]\s*\{(.*?)\}')
     if not dark_block or not light_block:
-        return ["style.css must define :root tokens and a prefers-color-scheme: light :root block"]
+        return ["style.css must define default light and explicit dark :root tokens"]
 
     for theme, block in (("dark", dark_block), ("light", light_block)):
         theme_failures = []

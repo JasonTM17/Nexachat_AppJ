@@ -7,7 +7,7 @@ import { attachmentMediaKind, isRedundantAttachmentFilename, stickerAssetPath } 
 const REACTION_EMOJIS = ['👍', '❤️', '😂', '😮', '😢', '🙏'];
 
 export function createThreadView({
-  pins, starMessage,
+  pins, starMessage, avatarNodeFor,
   doc, els, tr, el, getState, presenter, history, media, threadLoads, failedHistory,
   readReceiptByConv, deliveredReceiptByConv, submitting, openConversation,
   startReply, startEdit, toggleReaction, recallMessage,
@@ -21,6 +21,47 @@ export function createThreadView({
   const renderedThreads = new Set();
   let openOptionsMessageId = null;
   let openReactionMessageId = null;
+  let activeOptions = null;
+
+  // Measure the visible scroll pane, not the row's position in the history.
+  // The last visible item may still have hundreds of messages below it.
+  function placeOptions(options) {
+    const pane = els.messagesScroll;
+    if (!options?.open || !options.isConnected || !pane?.getBoundingClientRect) return;
+    const trigger = options.querySelector('.chat-msg-more').getBoundingClientRect();
+    const row = options.parentElement;
+    const box = row.getBoundingClientRect();
+    const frame = pane.getBoundingClientRect();
+    if (!frame.height || !frame.width) return;
+    if (trigger.bottom <= frame.top || trigger.top >= frame.bottom) {
+      closeMessageOptions(options);
+      return;
+    }
+    const popup = options.querySelector('.chat-reaction-picker') || options.querySelector('.chat-msg-actions');
+    const margin = 6;
+    const left = frame.left + margin;
+    const right = frame.left + pane.clientWidth - margin;
+    const top = frame.top + margin;
+    const bottom = frame.top + pane.clientHeight - margin;
+    const alignEnd = row.classList.contains('is-own');
+    const offset = alignEnd ? trigger.left - margin - popup.offsetWidth : trigger.right + margin;
+    const beside = offset >= left && offset + popup.offsetWidth <= right;
+    const x = beside ? offset : Math.max(left, Math.min(right - popup.offsetWidth, alignEnd
+      ? trigger.right - popup.offsetWidth : trigger.left));
+    const above = trigger.top - top - margin;
+    const below = bottom - trigger.bottom - margin;
+    const maxHeight = beside || Math.max(above, below) < 96 ? bottom - top : Math.max(above, below);
+    popup.style.maxHeight = Math.max(0, maxHeight) + 'px';
+    const y = !beside && above > below ? trigger.top - margin - popup.offsetHeight
+      : beside ? trigger.top : trigger.bottom + margin;
+    popup.style.left = (x - box.left) + 'px';
+    popup.style.top = (Math.max(top, Math.min(bottom - popup.offsetHeight, y)) - box.top) + 'px';
+    popup.style.visibility = 'visible';
+    activeOptions = options;
+  }
+  const reposition = () => { if (activeOptions) placeOptions(activeOptions); };
+  els.messagesScroll?.addEventListener('scroll', reposition, { passive: true });
+  doc?.defaultView?.addEventListener('resize', reposition);
 
   function stickerView(shared, quoted = false) {
     const wrap = el('span', quoted ? 'chat-quote-snippet' : 'chat-msg-text', tr('stickerPlaceholder'));
@@ -56,6 +97,7 @@ export function createThreadView({
 
   function closeMessageOptions(opt) {
     if (!opt) return;
+    if (opt === activeOptions) activeOptions = null;
     opt.open = false;
     opt.querySelector('.chat-reaction-picker')?.remove();
     const act = opt.querySelector('.chat-msg-actions');
@@ -120,6 +162,7 @@ export function createThreadView({
 
     if (!appendOnly) {
       disclosure.close();
+      activeOptions = null;
       media.beginRender();
     }
     const nodes = [];
@@ -149,6 +192,8 @@ export function createThreadView({
     const composingLocked = submitting.has(activeConversationId);
     const start = appendOnly ? offset : 0;
     const timestampFor = messageTimeline(lang, msgs, start, el);
+    const members = conv?.type === 'GROUP'
+      ? new Map((conv.members || []).map(member => [member.userId, member])) : null;
 
     for (let i = start; i < msgs.length; i++) {
       const msg = msgs[i];
@@ -170,8 +215,15 @@ export function createThreadView({
         && previous.type !== 'SYSTEM';
       if (follows) row.classList.add('is-continuation');
 
-      if (!own && !follows && conv?.type === 'GROUP') {
-        row.append(el('span', 'chat-msg-sender', msg.senderDisplayName || tr('memberFallback')));
+      if (!own && members) {
+        row.classList.add('is-group');
+        if (!follows) {
+          const member = members.get(msg.senderId);
+          const displayName = member?.displayName || msg.senderDisplayName || tr('memberFallback');
+          const avatarUrl = member?.avatarUrl || msg.senderAvatarUrl;
+          row.append(avatarNodeFor({ displayName, avatarUrl }, 'chat-msg-avatar'));
+          row.append(el('span', 'chat-msg-sender', displayName));
+        }
       }
 
       const bubble = el('div', 'chat-msg-bubble');
@@ -245,7 +297,7 @@ export function createThreadView({
       }
 
       const meta = el('div', 'chat-msg-meta');
-      const time = disclosure.bind(bubble, meta, stamp);
+      disclosure.bind(bubble, meta, stamp);
       if (msg.editedAt && !msg.deletedAt) {
         meta.append(el('span', 'chat-msg-edited', tr('editedTag')));
       }
@@ -281,13 +333,16 @@ export function createThreadView({
         options.open = openOptionsMessageId === msg.id || showingReactions;
         const actions = el('div', 'chat-msg-actions');
         actions.hidden = showingReactions;
+        if (stamp.iso) {
+          const sentAt = el('time', 'chat-action-time', stamp.label);
+          sentAt.dateTime = stamp.iso;
+          actions.append(sentAt);
+        }
         options.append(trigger, actions);
         options.addEventListener('toggle', () => {
           if (!options.isConnected) return;
-          // Media controls keep their own click behavior. The menu is an
-          // alternative way to see the time for a photo or voice message.
-          if (time && !bubble.hasAttribute('aria-expanded')) time.hidden = !options.open;
           if (!options.open) {
+            if (activeOptions === options) activeOptions = null;
             if (openOptionsMessageId === msg.id) openOptionsMessageId = null;
             if (openReactionMessageId === msg.id) {
               openReactionMessageId = null;
@@ -298,6 +353,7 @@ export function createThreadView({
             return;
           }
           openOptionsMessageId = msg.id;
+          placeOptions(options);
           for (const other of els.messagesList.querySelectorAll('.chat-msg-options')) {
             if (other !== options) other.open = false;
           }
@@ -336,7 +392,8 @@ export function createThreadView({
           const targetRow = Array.from(els.messagesList?.children || [])
             .find((item) => item.dataset?.messageId === msg.id);
           if (opening) {
-            targetRow?.querySelector?.('.chat-reaction-choice')?.focus?.();
+            placeOptions(targetRow?.querySelector?.('.chat-msg-options'));
+            targetRow?.querySelector?.('.chat-reaction-choice')?.focus?.({ preventScroll: true });
           } else {
             targetRow?.querySelector?.('.chat-msg-more')?.focus?.();
           }
@@ -420,6 +477,7 @@ export function createThreadView({
             eBtn.addEventListener('click', () => {
               openReactionMessageId = null;
               openOptionsMessageId = null;
+              closeMessageOptions(options);
               void toggleReaction(msg, emoji, mine);
             });
             picker.append(eBtn);
@@ -445,6 +503,7 @@ export function createThreadView({
   }
 
   function closeReaction() {
+    if (activeOptions) closeMessageOptions(activeOptions);
     openOptionsMessageId = null;
     openReactionMessageId = null;
   }

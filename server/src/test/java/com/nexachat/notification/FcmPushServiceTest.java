@@ -73,6 +73,12 @@ class FcmPushServiceTest {
                 com.nexachat.presence.PresenceSessionState.ACTIVE_CONVERSATION_TTL_MS);
         // The listener batches token reads through findByUserIdIn; route the
         // batch call through the per-user stubs each test sets up.
+        List<UserDeviceToken> registered = new java.util.ArrayList<>();
+        lenient().when(tokenRepository.findByTokenIn(any())).thenAnswer(inv -> {
+            java.util.Collection<String> tokens = inv.getArgument(0);
+            return tokens == null ? List.of() : registered.stream()
+                    .filter(row -> tokens.contains(row.getToken())).toList();
+        });
         lenient().when(tokenRepository.findByUserIdIn(any())).thenAnswer(inv -> {
             java.util.Collection<UUID> ids = inv.getArgument(0);
             List<UserDeviceToken> rows = new java.util.ArrayList<>();
@@ -82,6 +88,8 @@ class FcmPushServiceTest {
                     rows.addAll(found);
                 }
             }
+            registered.clear();
+            registered.addAll(rows);
             return rows;
         });
     }
@@ -356,16 +364,45 @@ class FcmPushServiceTest {
     }
 
     @Test
-    void notificationEventListenerOnlyPushesToMembersNotViewingTheConversation() {
+    void sameChatFocusOnAnotherDeviceDoesNotSuppressAndroidDataPush() {
+        UUID senderId = UUID.randomUUID();
+        stubPushRecipients(List.of(senderId, userId), List.of());
+        when(presenceState.isActiveIn(eq(userId), eq(conversationId), anyLong(), anyLong()))
+                .thenReturn(true);
+        User recipient = mock(User.class);
+        when(recipient.getId()).thenReturn(userId);
+        when(tokenRepository.findByUserId(userId)).thenReturn(List.of(
+                UserDeviceToken.create(recipient, "android-token", UserDeviceToken.Platform.ANDROID, "Phone"),
+                UserDeviceToken.create(recipient, "ios-token", UserDeviceToken.Platform.IOS, "Tablet")));
+        MessageResponse message = new MessageResponse(
+                UUID.randomUUID(), conversationId, 1L, senderId, "Sender",
+                Message.Type.TEXT.name(), "Private message", UUID.randomUUID(), null,
+                null, List.of(), List.of(), Instant.now(), null, null);
+
+        eventListener.onMessageCreated(new MessageCreatedEvent(conversationId, message));
+
+        assertThat(mockGateway.getSentPushes()).singleElement().satisfies(push -> {
+            assertThat(push.token()).isEqualTo("android-token");
+            assertThat(push.priority()).isEqualTo("HIGH");
+            assertThat(push.data()).containsEntry("type", "NEW_MESSAGE")
+                    .containsEntry("recipientId", userId.toString())
+                    .doesNotContainValue("Private message");
+        });
+    }
+
+    @Test
+    void notificationEventListenerSkipsFocusedIosAndPushesToOfflineAndroid() {
         UUID onlineMember = UUID.randomUUID();
         UUID offlineMember = UUID.randomUUID();
         UUID senderId = UUID.randomUUID();
 
         stubPushRecipients(List.of(senderId, onlineMember, offlineMember), List.of());
-        // New admission contract: bare "online" never suppresses a push; only
-        // an online member actively viewing THIS exact conversation is skipped.
         when(presenceState.isActiveIn(eq(onlineMember), eq(conversationId), anyLong(), anyLong()))
                 .thenReturn(true);
+        User online = mock(User.class);
+        when(online.getId()).thenReturn(onlineMember);
+        when(tokenRepository.findByUserId(onlineMember)).thenReturn(List.of(
+                UserDeviceToken.create(online, "online-token", UserDeviceToken.Platform.IOS, "Tablet")));
 
         User user = mock(User.class);
         when(user.getId()).thenReturn(offlineMember);

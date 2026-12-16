@@ -1,6 +1,7 @@
 import { assessSafety } from '../domain/safety.js';
 import { isStructuredWireToken } from '../../social-location.js';
 import { isEncryptedConversation } from '../domain/messages.js';
+import { createStickerPicker } from './stickers.js';
 import { formatBytes } from '../domain/attachments.js';
 
 const TYPING_THROTTLE_MS = 2000;
@@ -9,7 +10,7 @@ const DRAFT_STORAGE_PREFIX = 'nexachat.chat.drafts.v1.';
 const MAX_STORED_DRAFTS = 100;
 
 export function createEditor({
-  storage,
+  storage, onSendingChange,
   els, doc, win, tr, showStatus, clearStatus, maxAttachmentBytes, submitting,
   getActiveId, isEnabled, getAccount, getConversations, onTyping, handleSubmitComposer, startLocationShare,
 }) {
@@ -20,6 +21,13 @@ export function createEditor({
   let pendingFileRejection = null;
   let composerStatusKey = null;
   const drafts = new Map();
+  const stickers = createStickerPicker({
+    doc, button: els.stickerBtn, tr,
+    send: (wire) => {
+      els.messageInput?.focus?.({ preventScroll: true });
+      void handleSubmitComposer(null, wire);
+    },
+  });
   let draftStorage = null;
   try {
     draftStorage = storage || win?.localStorage || globalThis.localStorage || null;
@@ -108,8 +116,15 @@ export function createEditor({
   function applyComposerAvailability() {
     const conv = getConversations().find((c) => c.id === getActiveId());
     const sending = submitting.has(getActiveId());
-    const locked = !isEnabled() || !conv || isEncryptedConversation(conv) || sending;
-    if (els.messageInput) els.messageInput.disabled = locked;
+    const unavailable = !isEnabled() || !conv || isEncryptedConversation(conv);
+    const locked = unavailable || sending;
+    onSendingChange?.(sending);
+    if (els.messageInput) {
+      // Read-only keeps the caret target without any delayed focus call after a send.
+      els.messageInput.disabled = unavailable;
+      els.messageInput.readOnly = sending;
+    }
+    if (els.stickerBtn) els.stickerBtn.disabled = locked || contextMode?.kind === 'edit';
     if (els.fileInput) els.fileInput.disabled = locked;
     if (els.sendBtn) {
       els.sendBtn.disabled = locked || Boolean(pendingFileRejection && contextMode?.kind !== 'edit');
@@ -327,7 +342,12 @@ export function createEditor({
       void handleSubmitComposer(e);
     }
   });
-  els.composerForm?.addEventListener('submit', (e) => void handleSubmitComposer(e));
+  els.composerForm?.addEventListener('submit', (e) => {
+    if (doc.activeElement === els.sendBtn || doc.activeElement === doc.body) {
+      els.messageInput?.focus?.({ preventScroll: true });
+    }
+    void handleSubmitComposer(e);
+  });
 
   els.attachMenuBtn?.addEventListener('click', () => toggleAttachMenu());
   els.attachMenuFile?.addEventListener('click', () => { toggleAttachMenu(false); els.fileInput?.click(); });
@@ -356,6 +376,7 @@ export function createEditor({
   });
 
   function translate() {
+    stickers.translate();
     updateSafety();
     renderContextBar();
     renderAttachmentPreview();
@@ -368,12 +389,14 @@ export function createEditor({
   }
 
   function clear() {
+    stickers.close();
     drafts.clear();
     setDraft(null);
     lastTypingSentAt = 0;
   }
 
   return {
+    closeStickers: stickers.close,
     clearStoredDrafts, startReply, startEdit, clearContextBar, toggleAttachMenu, applyComposerAvailability,
     setComposerStatus, setThreadStatus, setComposeActionsDisabled, getDraft, setDraft, restoreDraft,
     context: () => contextMode, status: () => composerStatusKey, translate, clear,

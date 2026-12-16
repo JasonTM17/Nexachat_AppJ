@@ -21,11 +21,11 @@ export function createMessageUpdates({
 
   function applyIncomingMessage(convId, message, isNew) {
     if (!convId || !message || !message.id) return false;
-    clearTypingState(convId);
     const { inserted } = mergeMessageIntoList(convId, message);
     // A second delivery of the same MESSAGE_CREATED (queue + topic) must not
     // re-render, re-count unread, or send a duplicate read acknowledgement.
     if (isNew && !inserted) return false;
+    if (isNew && message.senderId) clearTypingState(convId, message.senderId);
 
     const isOwn = state.account && message.senderId === state.account.id;
     const threadOpen = state.activeView === 'chat' && state.mobileView === 'thread' && state.activeConversationId === convId;

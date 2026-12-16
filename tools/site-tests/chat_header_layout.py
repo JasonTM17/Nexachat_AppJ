@@ -133,6 +133,7 @@ FORCE_THREAD_STATE = """
     'chat-archive-btn',
     'chat-wallpaper-btn',
     'chat-ask-open',
+    'chat-settings-open',
   ]) {
     setHidden(id, false);
   }
@@ -194,6 +195,7 @@ MEASURE = """
       callVideo: box(byId('chat-call-video-btn')),
       archive: box(byId('chat-archive-btn')),
       wallpaper: box(byId('chat-wallpaper-btn')),
+      options: box(byId('chat-settings-open')),
       ask: box(ask),
     },
   };

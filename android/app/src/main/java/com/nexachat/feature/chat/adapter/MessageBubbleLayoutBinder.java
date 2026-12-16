@@ -45,7 +45,11 @@ public final class MessageBubbleLayoutBinder {
         int maxWidth = MessageBubbleLayoutRules.maxBubbleWidthPx(innerWidth, fontScale, density);
         if (maxWidth > 0) {
             updatePercent(start, MessageBubbleLayoutRules.startGuidePercent(maxWidth, innerWidth));
-            updatePercent(end, MessageBubbleLayoutRules.endGuidePercent(maxWidth, innerWidth));
+            // Keep the bubble width budget intact after adding the leading avatar column.
+            View avatar = root.findViewById(R.id.senderAvatar);
+            int offset = avatar == null ? 0 : avatar.getWidth()
+                    + root.getResources().getDimensionPixelSize(R.dimen.space_xs);
+            updatePercent(end, MessageBubbleLayoutRules.endGuidePercent(maxWidth + offset, innerWidth));
         }
     }
 

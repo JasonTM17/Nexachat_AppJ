@@ -1,0 +1,11 @@
+<?xml version="1.0" encoding="utf-8"?>
+<ripple xmlns:android="http://schemas.android.com/apk/res/android"
+    android:color="?attr/colorControlHighlight">
+    <item>
+        <inset android:inset="@dimen/space_sm">
+            <shape android:shape="oval">
+                <solid android:color="?attr/colorPrimaryContainer" />
+            </shape>
+        </inset>
+    </item>
+</ripple>

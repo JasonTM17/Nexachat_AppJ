@@ -17,13 +17,10 @@ import retrofit2.Response;
 
 /**
  * Tracks the visible chat so its own push cannot interrupt the active
- * conversation, and reports that focus to the server so the push admission
- * gate suppresses {@code NEW_MESSAGE} only for genuine same-conversation
- * viewing.
+ * conversation, and reports that account focus to the server. Android
+ * suppresses message alerts locally across all visible screens.
  *
- * <p>Reports are fire-and-forget: a lost request simply means the server's
- * 90-second TTL expires and pushes flow again - the failure mode is
- * conservative. While a conversation stays open, a repeating refresh keeps
+ * <p>Reports are fire-and-forget. While a conversation stays open, a repeating refresh keeps
  * the report fresh past the TTL; leaving the chat clears it immediately.
  */
 @Singleton

@@ -172,6 +172,31 @@ public final class ImageCompressorTest {
         olderResult.deleteTemporaryFile();
     }
 
+    @Test
+    public void releasesLargeSourceBeforeHashAndEncodeAndRecyclesEachBitmapOnce() throws Exception {
+        FakeBackend backend = new FakeBackend(3600, 2700);
+        ImageCompressor.Result result = new ImageCompressor(
+                backend, Files.createTempDirectory("nexa-image-memory").toFile())
+                .compress(jpegWithExifGps(6, 500), "image/jpeg", "rotate.jpg");
+        assertTrue(backend.sourceReleasedBeforeHash);
+        assertEquals(2, backend.recycleCount);
+        assertTrue(result.recompressed());
+        result.deleteTemporaryFile();
+    }
+
+    @Test
+    public void keepsUnscaledSourceAliveThroughEncoding() throws Exception {
+        FakeBackend backend = new FakeBackend(800, 600);
+        backend.returnInputRaster = true;
+        ImageCompressor.Result result = new ImageCompressor(
+                backend, Files.createTempDirectory("nexa-image-alias").toFile())
+                .compress(jpegWithExifGps(1, 500), "image/jpeg", "unchanged.jpg");
+        assertFalse(backend.sourceReleasedBeforeHash);
+        assertEquals(1, backend.recycleCount);
+        assertTrue(result.recompressed());
+        result.deleteTemporaryFile();
+    }
+
     private static byte[] jpegWithExifGps(int orientation, int padding) throws IOException {
         ByteArrayOutputStream exif = new ByteArrayOutputStream();
         exif.write("Exif\0\0".getBytes(StandardCharsets.US_ASCII));
@@ -222,6 +247,9 @@ public final class ImageCompressorTest {
         private int metadataScrubCalls;
         private int sampleSize;
         private int orientation;
+        private int recycleCount;
+        private boolean sourceReleasedBeforeHash;
+        private boolean returnInputRaster;
         private int apiLevel = 30;
         private ImageCompressor.Encoding lastEncoding;
 
@@ -255,6 +283,7 @@ public final class ImageCompressorTest {
         public ImageCompressor.Raster orientAndScale(
                 ImageCompressor.Raster source, int orientation, int maximumLongEdge) {
             this.orientation = orientation;
+            if (returnInputRaster) return source;
             Raster input = (Raster) source;
             boolean transposed = orientation >= 5 && orientation <= 8;
             int width = transposed ? input.height : input.width;
@@ -273,6 +302,7 @@ public final class ImageCompressorTest {
                 int maximumEdge,
                 int componentsX,
                 int componentsY) {
+            sourceReleasedBeforeHash = recycleCount == 1;
             assertTrue(maximumEdge <= ImageCompressor.BLUR_HASH_MAX_EDGE);
             assertTrue((componentsX == 4 && componentsY == 3)
                     || (componentsX == 3 && componentsY == 4));
@@ -296,7 +326,7 @@ public final class ImageCompressorTest {
             return ExifMetadataScrubber.stripLocationMetadata(source, mimeType);
         }
 
-        @Override public void recycle(ImageCompressor.Raster raster) { }
+        @Override public void recycle(ImageCompressor.Raster raster) { recycleCount++; }
     }
 
     private static final class Raster implements ImageCompressor.Raster {

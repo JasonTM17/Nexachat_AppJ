@@ -14,6 +14,12 @@
         android:paddingBottom="@dimen/space_sm">
 
     <LinearLayout
+        android:id="@+id/otherConversationSettings"
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:orientation="vertical">
+
+    <LinearLayout
         android:id="@+id/aiOptOutRow"
         android:layout_width="match_parent"
         android:layout_height="wrap_content"
@@ -153,6 +159,8 @@
         android:layout_marginVertical="@dimen/space_sm"
         android:background="?attr/colorOutlineVariant" />
 
+    </LinearLayout>
+
     <TextView
         android:id="@+id/wallpaperSectionTitle"
         android:layout_width="match_parent"
@@ -160,6 +168,13 @@
         android:text="@string/wallpaper_section_title"
         android:textAppearance="?attr/textAppearanceTitleSmall"
         android:textColor="?attr/colorOnSurface" />
+
+    <TextView
+        android:layout_width="match_parent"
+        android:layout_height="wrap_content"
+        android:text="@string/chat_wallpaper_shared"
+        android:textAppearance="?attr/textAppearanceBodySmall"
+        android:textColor="?attr/colorOnSurfaceVariant" />
 
     <HorizontalScrollView
         android:id="@+id/wallpaperPresetScroll"

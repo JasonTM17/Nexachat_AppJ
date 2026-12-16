@@ -14,6 +14,16 @@ All notable changes to NexaChat are documented here. The format follows
   navigation. Profile settings are grouped by task.
 - The default palette uses softer plum and pink tones. Custom colors remain available.
 
+- Chat options on Android and web include per-device colors, wallpaper,
+  group photos for admins and confirmed removal from the local inbox.
+- Group chat shows the sender's photo and identifies who is typing.
+  Large photos are resized before upload where supported.
+- Web chat uses the available screen, starts in light mode, keeps the
+  composer focused after sending and includes a sticker picker.
+- Android suppresses system message and social notifications while a
+  screen is visible. Background devices can receive data notifications
+  independently of another device's chat focus.
+
 See [the release notes](docs/release-notes/v1.2.77.md).
 
 ## [1.2.75] - 2026-12-16

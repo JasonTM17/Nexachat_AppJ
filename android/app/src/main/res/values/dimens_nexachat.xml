@@ -61,6 +61,7 @@
     <dimen name="call_hang_up_size">56dp</dimen>
     <dimen name="call_end_size">72dp</dimen>
     <dimen name="chip_min_height">32dp</dimen>
+    <dimen name="reaction_pill_height">24dp</dimen>
     <dimen name="button_min_height">48dp</dimen>
     <dimen name="fab_clearance">96dp</dimen>
     <dimen name="value_max_width">140dp</dimen>

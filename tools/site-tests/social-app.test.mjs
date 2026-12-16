@@ -453,15 +453,10 @@ test('avatarPaletteIndex matches Android AvatarPalette determinism across case a
   assert.ok(idx >= 0 && idx < 8);
 });
 
-test('theme toggle persists only on explicit user toggle and respects system default', async () => {
+test('theme starts light on dark systems and restores an explicit dark preference', async () => {
   const h = makeHarness({ darkSystem: true });
   await h.ready;
   assert.equal(h.storage.length, 0, 'must not write localStorage before user toggles');
-  assert.equal(h.doc.documentElement.getAttribute('data-theme'), null);
-  assert.equal(h.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'true');
-
-  h.doc.getElementById('theme-toggle').click();
-  assert.equal(h.storage.getItem('social.theme'), 'light');
   assert.equal(h.doc.documentElement.getAttribute('data-theme'), 'light');
   assert.equal(h.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'false');
 
@@ -469,6 +464,14 @@ test('theme toggle persists only on explicit user toggle and respects system def
   assert.equal(h.storage.getItem('social.theme'), 'dark');
   assert.equal(h.doc.documentElement.getAttribute('data-theme'), 'dark');
   assert.equal(h.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'true');
+
+  const restored = makeHarness({ storage: h.storage });
+  await restored.ready;
+  assert.equal(restored.doc.documentElement.getAttribute('data-theme'), 'dark');
+  restored.doc.getElementById('theme-toggle').click();
+  assert.equal(restored.storage.getItem('social.theme'), 'light');
+  assert.equal(restored.doc.documentElement.getAttribute('data-theme'), 'light');
+  assert.equal(restored.doc.getElementById('theme-toggle').getAttribute('aria-pressed'), 'false');
 });
 
 test('the welcome screen keeps its title without extra explanations in either language', async () => {
@@ -2909,7 +2912,7 @@ test('older Desktop clients show the localized official-website update notice, s
   assert.match(h.doc.getElementById('update-banner-body').textContent, /1\.2\.72/);
 });
 
-test('the web release marker shows a notice only when the published version is newer and malformed metadata stays hidden', async () => {
+test('web clients never show a desktop download notice, even with a newer published release', async () => {
   const current = makeHarness({
     config: {
       webEnabled: true,
@@ -2940,15 +2943,12 @@ test('the web release marker shows a notice only when the published version is n
       videoUploadsEnabled: true,
       shortVideosVisible: true,
       announcement: null,
-      appUpdate: { latestVersionCode: 1002078, latestVersionName: '1.2.78' },
+      appUpdate: { latestVersionCode: 1009000, latestVersionName: '1.9.0' },
     },
   });
   await newer.ready;
-  assert.equal(newer.doc.getElementById('update-banner').hidden, false);
-  assert.equal(
-    newer.doc.getElementById('update-banner-body').textContent,
-    'Phiên bản 1.2.78 đã có trên trang web chính thức. Bản bạn đang dùng: 1.2.77.',
-  );
+  assert.equal(newer.doc.getElementById('update-banner').hidden, true);
+  assert.equal(newer.storage.getItem('social.update.snooze'), null);
 });
 
 test('the Desktop update action falls back to the official page when the bridge rejects, throws or declines', async () => {

@@ -13,6 +13,7 @@ import com.nexachat.core.network.stomp.RealtimeSession;
 import com.nexachat.core.realtime.ephemeral.EphemeralStateRouter;
 import com.nexachat.core.telemetry.CrashReporter;
 import com.nexachat.feature.streak.StreakCheckInCoordinator;
+import com.nexachat.notification.NotificationAppVisibility;
 import com.nexachat.notification.NotificationChannelLabels;
 import dagger.hilt.android.HiltAndroidApp;
 import io.reactivex.rxjava3.schedulers.Schedulers;
@@ -50,9 +51,13 @@ public final class NexaChatApp extends Application {
     @Inject
     MediaCacheCleaner mediaCacheCleaner;
 
+    @Inject
+    NotificationAppVisibility notificationVisibility;
+
     @Override
     public void onCreate() {
         super.onCreate();
+        registerActivityLifecycleCallbacks(notificationVisibility);
         NotificationChannelLabels.refreshAll(this);
         CrashReporter.install(this, BuildConfig.CRASH_REPORTING_DSN);
         configureMapTiles();

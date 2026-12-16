@@ -153,15 +153,16 @@ public final class ConversationPreferenceMenuTest {
         Context context = menuContext();
         when(context.getString(R.string.action_report)).thenReturn("Report");
         when(context.getString(R.string.inbox_block_options)).thenReturn("Block or unblock");
+        when(context.getString(R.string.chat_remove_local)).thenReturn("Remove locally");
         var direct = ConversationPreferenceMenu.compactRows(context, conversation(false, false, false, 0), false);
-        assertTrue(labels(direct).containsAll(List.of("Mute notifications", "Report", "Block or unblock")));
+        assertTrue(labels(direct).containsAll(List.of("Mute notifications", "Report", "Block or unblock", "Remove locally")));
         assertTrue(direct.stream().noneMatch(ConversationPreferenceMenu.MenuRow::isHeader));
         assertTrue(!labels(direct).contains("For 1 hour"));
         ConversationSummary group = mock(ConversationSummary.class);
         when(group.isGroup()).thenReturn(true);
         when(group.getOtherUserId()).thenReturn("peer");
         var groupRows = ConversationPreferenceMenu.compactRows(context, group, false);
-        assertTrue(labels(groupRows).contains("Report"));
+        assertTrue(labels(groupRows).containsAll(List.of("Report", "Remove locally")));
         assertTrue(!labels(groupRows).contains("Block or unblock"));
     }
 

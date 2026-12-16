@@ -11,12 +11,37 @@ export function createChatEvents({
   const { updateLastOwnReceiptInPlace } = thread;
   const { peerMemberFor, conversationTitle } = presenter;
 
-  function clearTypingState(convId) {
-    const existing = typingByConv.get(convId);
-    if (existing && existing.timerId !== null) {
-      clearTimer(existing.timerId);
+  function clearTypingState(convId, userId) {
+    const current = typingByConv.get(convId);
+    if (!current) return;
+    for (const [id, entry] of current.members) {
+      if (userId && userId !== id) continue;
+      clearTimer(entry.timerId);
+      current.members.delete(id);
     }
-    typingByConv.delete(convId);
+    if (!current.members.size) typingByConv.delete(convId);
+    else current.name = Array.from(current.members.values(), entry => entry.name).join(', ');
+  }
+
+  function handleTyping(convId, payload) {
+    const id = payload.userId;
+    if (!id || id === state.account.id || !convId) return;
+    clearTypingState(convId, id);
+    if (payload.typing !== false) {
+      const conv = state.conversations.find((c) => c.id === convId);
+      const member = conv?.members?.find((m) => m.userId === id);
+      const name = member?.displayName || payload.displayName
+        || (conv?.type === 'DIRECT' ? conversationTitle(conv) : presenter.memberFallback());
+      const members = typingByConv.get(convId)?.members || new Map();
+      const timerId = setTimer(() => {
+        if (typingByConv.get(convId)?.members.get(id)?.timerId !== timerId) return;
+        clearTypingState(convId, id);
+        if (convId === state.activeConversationId) renderThreadHeader();
+      }, TYPING_EXPIRE_MS);
+      members.set(id, { name, timerId });
+      typingByConv.set(convId, { members, name: Array.from(members.values(), entry => entry.name).join(', ') });
+    }
+    if (convId === state.activeConversationId) renderThreadHeader();
   }
 
   function handleEnvelope(envelope) {
@@ -78,23 +103,7 @@ export function createChatEvents({
         }
         break;
       case 'USER_TYPING':
-        if (payload.userId && payload.userId !== state.account.id && convId) {
-          clearTypingState(convId);
-          if (payload.typing === false) {
-            if (convId === state.activeConversationId) renderThreadHeader();
-            break;
-          }
-          const conv = state.conversations.find((c) => c.id === convId);
-          const member = conv?.members?.find((m) => m.userId === payload.userId);
-          const typerName = payload.displayName || member?.displayName || conversationTitle(conv);
-          const timerId = setTimer(() => {
-            if (typingByConv.get(convId)?.timerId !== timerId) return;
-            typingByConv.delete(convId);
-            if (convId === state.activeConversationId) renderThreadHeader();
-          }, TYPING_EXPIRE_MS);
-          typingByConv.set(convId, { name: typerName, timerId });
-          if (convId === state.activeConversationId) renderThreadHeader();
-        }
+        handleTyping(convId, payload);
         break;
       case 'USER_ONLINE':
       case 'USER_OFFLINE': {

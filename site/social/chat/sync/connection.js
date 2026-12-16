@@ -117,7 +117,7 @@ export function createConnection({
         stompClient.unsubscribeConversation(prevId);
       }
       subscribedTopicId = convId;
-      stompClient.subscribeConversation(convId);
+      if (convId) stompClient.subscribeConversation(convId);
     }
   }
 

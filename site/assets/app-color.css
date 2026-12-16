@@ -129,29 +129,6 @@
   --header-bg: rgb(22 25 30 / .92);
   --input-bg: #14171b;
 }
-@media (prefers-color-scheme: dark) {
-:root[data-app-color]:not([data-theme="light"]) {
-  --primary: var(--bright);
-  --primary-hover: var(--pale);
-  --primary-text: #11151b;
-  --primary-tonal: var(--deep);
-  --primary-tonal-text: #fff;
-  --canvas: #121416;
-  --surface-lowest: #171a1e;
-  --surface-low: #191c20;
-  --surface-container: #21252a;
-  --surface-high: #2b3036;
-  --surface-highest: #363b42;
-  --surface-nested: #252a30;
-  --ink: #edf1f5;
-  --muted: #c6d0db;
-  --outline: #98a5b4;
-  --hairline: #454e5a;
-  --header-bg: rgb(22 25 30 / .92);
-  --input-bg: #14171b;
-}
-}
-
 :root[data-app-color] .brand__plate {
   background: linear-gradient(145deg, var(--bright) -40%, var(--fill) 50%, var(--pressed));
 }

@@ -10,6 +10,8 @@ from chat_continuity import DIRECT, GROUP, STAMP, prepare_chat
 def exercise(browser, width, theme, scale, output):
     context = browser.new_context(viewport={"width": width, "height": 740}, color_scheme=theme,
                                   reduced_motion="reduce")
+    if theme == "dark":
+        context.add_init_script("localStorage.setItem('social.theme', 'dark')")
     page = context.new_page()
     direct = dict(DIRECT, streakCount=2, lastMessage={"createdAt": STAMP, "contentSnippet": "Mình gặp nhau nhé", "type": "TEXT"})
     group = dict(GROUP, title="Nhóm cuối tuần", unreadCount=3, lastMessage={
@@ -61,6 +63,7 @@ def exercise(browser, width, theme, scale, output):
     page.route("**/chat/conversations*", inbox)
     page.route("**/chat/conversations/*/*", inbox)
     errors, *_ = prepare_chat(context, page)
+    expect(page.locator("html")).to_have_attribute("data-theme", theme)
     mobile = width <= 860
     if mobile:
         page.locator("#chat-back-btn").click()
@@ -122,6 +125,14 @@ def exercise(browser, width, theme, scale, output):
     page.locator("#report-submit").click()
     expect(page.locator("#report-dialog")).to_be_hidden()
     assert reports == [{"targetType": "CONVERSATION", "targetId": GROUP["id"], "reason": "SPAM"}]
+    rows.first.click(button="right")
+    page.once("dialog", lambda dialog: dialog.dismiss())
+    menu.get_by_text("Xóa khỏi danh sách", exact=True).click()
+    expect(menu).to_be_visible()
+    page.once("dialog", lambda dialog: dialog.accept())
+    menu.get_by_text("Xóa khỏi danh sách", exact=True).click()
+    expect(menu).to_be_hidden()
+    expect(rows).to_have_count(0)
     assert not unsafe, unsafe
     if mobile:
         page.locator("#nav-tab-friends").click()

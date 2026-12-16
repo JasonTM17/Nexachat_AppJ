@@ -838,6 +838,92 @@ async function openMessengerFixture(client, { aliceUnread = 0 } = {}) {
   return { ...env, aliceMessage, get: (id) => env.doc.getElementById(id) };
 }
 
+test('refreshing relative times updates the visible label without replacing the inbox row', async (t) => {
+  const { chat, get } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const row = get('chat-inbox-list').querySelector('[data-conversation-id="alice"]');
+  const stamp = row.querySelector('time');
+  const created = Date.parse(stamp.dateTime);
+  t.mock.method(Date, 'now', () => created + 125000);
+  chat.refreshTimes();
+  assert.equal(stamp.textContent, '2m');
+  assert.ok(stamp.title);
+  assert.equal(row, get('chat-inbox-list').querySelector('[data-conversation-id="alice"]'));
+});
+
+test('sending keeps focus in the composer and never takes it from another control', async (t) => {
+  const wait = deferred();
+  const { doc, get, chat } = await openMessengerFixture({ sendMessage: () => wait.promise });
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  input.value = 'Hi';
+  get('chat-send-btn').focus();
+  get('chat-composer-form').dispatchEvent({ type: 'submit' });
+  assert.equal(doc.activeElement.id, input.id);
+  assert.equal(input.disabled, false);
+  assert.equal(get('chat-send-btn').disabled, true);
+  get('chat-search-input').focus();
+  wait.resolve(null);
+  await flush();
+  assert.equal(doc.activeElement.id, 'chat-search-input');
+});
+
+test('group sender avatar and simultaneous typing are tied to members, not the group title', async (t) => {
+  const group = { id: 'group', type: 'GROUP', title: 'Testing', members: [
+    { userId: 'alice', displayName: 'Alice' }, { userId: 'bob', displayName: 'Bob' },
+  ] };
+  const { doc, chat, getStompHooks } = makeMockChatEnv({
+    conversations: [group], messagesByConv: { group: [{
+      id: 'a', senderId: 'alice', createdAt: '2026-12-15T06:00:00Z', type: 'TEXT', content: 'Hi',
+    }] },
+  });
+  t.after(() => chat.clear());
+  chat.setLanguage('en');
+  chat.setEnabled(true);
+  chat.setSignedIn({ id: 'u-me' });
+  chat.setActiveView('chat');
+  await flush();
+  await chat.openConversation('group');
+  assert.equal(doc.querySelector('.chat-msg-sender').textContent, 'Alice');
+  assert.equal(doc.querySelector('.chat-msg-avatar').textContent, 'AL');
+  const status = doc.getElementById('chat-thread-status');
+  const typing = (userId, value) => getStompHooks().onTopicEvent({
+    eventType: 'USER_TYPING', conversationId: 'group', payload: { userId, typing: value },
+  });
+  typing('alice', true);
+  typing('bob', true);
+  assert.match(status.textContent, /Alice, Bob are typing/);
+  typing('alice', false);
+  assert.equal(status.textContent, 'Bob is typing…');
+  typing('bob', false);
+  assert.doesNotMatch(status.textContent, /typing/);
+  typing('missing', true);
+  assert.doesNotMatch(status.textContent, /Testing/);
+});
+
+test('sticker picker sends Android wire tokens separately from an unsent draft', async (t) => {
+  const { doc, get, chat, calls } = await openMessengerFixture();
+  t.after(() => chat.clear());
+  await chat.openConversation('alice');
+  const input = get('chat-message-input');
+  input.value = 'Keep this draft';
+  get('chat-stickers-btn').click();
+  const packs = doc.querySelectorAll('.chat-sticker-pack');
+  assert.equal(packs.length, 6);
+  packs[5].click();
+  const stickers = doc.querySelectorAll('.chat-sticker-choice');
+  assert.equal(stickers.length, 16);
+  stickers[1].click();
+  await flush();
+  assert.equal(calls.sentMessages.length, 1);
+  assert.equal(calls.sentMessages[0].body.content, 'nexachat:sticker:v1 gc-capybara/love');
+  assert.equal(calls.sentMessages[0].body.type, 'TEXT');
+  assert.equal(input.value, 'Keep this draft');
+  assert.equal(doc.activeElement.id, input.id);
+});
+
 test('Android stickers display original artwork and only known pack/id pairs may load an image', async (t) => {
   const assets = new URL('../../android/app/src/main/assets/stickers/', import.meta.url);
   const stickers = readdirSync(assets).flatMap((pack) =>

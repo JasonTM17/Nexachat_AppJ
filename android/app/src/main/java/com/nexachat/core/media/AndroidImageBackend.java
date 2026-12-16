@@ -117,33 +117,21 @@ public final class AndroidImageBackend implements ImageCompressor.Backend {
             int orientation,
             int maximumLongEdge) {
         Bitmap original = bitmap(source);
-        Bitmap oriented = applyOrientation(original, orientation);
-
-        try {
-            int longEdge = Math.max(oriented.getWidth(), oriented.getHeight());
-            if (longEdge > maximumLongEdge) {
-                float scale = (float) maximumLongEdge / (float) longEdge;
-                int width = Math.max(1, Math.round(oriented.getWidth() * scale));
-                int height = Math.max(1, Math.round(oriented.getHeight() * scale));
-                if (width > maximumLongEdge) {
-                    width = maximumLongEdge;
-                }
-                if (height > maximumLongEdge) {
-                    height = maximumLongEdge;
-                }
-                Bitmap scaled = Bitmap.createScaledBitmap(oriented, width, height, true);
-                if (scaled != oriented && oriented != original && !oriented.isRecycled()) {
-                    oriented.recycle();
-                }
-                oriented = scaled;
-            }
-            return new BitmapRaster(oriented);
-        } catch (RuntimeException | OutOfMemoryError failure) {
-            if (oriented != original && !oriented.isRecycled()) {
-                oriented.recycle();
-            }
-            throw failure;
+        // Combine orientation and downscaling so rotated photos need no
+        // intermediate full-resolution bitmap. Orthogonal EXIF transforms
+        // preserve the long edge, so the same ratio applies on both axes.
+        Matrix transform = orientationMatrix(orientation);
+        int width = original.getWidth();
+        int height = original.getHeight();
+        int longEdge = Math.max(width, height);
+        if (longEdge > maximumLongEdge) {
+            if (transform == null) transform = new Matrix();
+            float scale = (float) maximumLongEdge / longEdge;
+            transform.preScale(Math.max(1f / width, scale), Math.max(1f / height, scale));
         }
+        if (transform == null) return source;
+        Bitmap normalized = Bitmap.createBitmap(original, 0, 0, width, height, transform, true);
+        return normalized == original ? source : new BitmapRaster(normalized);
     }
 
     @Nullable

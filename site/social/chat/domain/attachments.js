@@ -12,6 +12,9 @@ const STICKER_IDS = new Set([
   'ok', 'yes', 'no', 'think', 'sleep', 'party', 'thanks', 'bye',
 ]);
 
+export const stickerPacks = Object.freeze([...STICKER_PACKS]);
+export const stickerIds = Object.freeze([...STICKER_IDS]);
+
 export function stickerAssetPath({ packId, stickerId }) {
   if (!STICKER_PACKS.has(packId) || !STICKER_IDS.has(stickerId)) return null;
   return `/social/chat/stickers/${packId}/${stickerId}.webp`;

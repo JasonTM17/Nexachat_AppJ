@@ -1,5 +1,7 @@
 package com.nexachat.notification;
 
+import com.nexachat.activity.ActivityModels.ActivityCreatedEvent;
+import com.nexachat.activity.ActivityModels.ActivityKind;
 import com.nexachat.call.CallMediaType;
 import com.nexachat.call.CallRegistry;
 import com.nexachat.call.CallRingingEvent;
@@ -74,6 +76,12 @@ class NotificationEventListenerTest {
                 PresenceSessionState.ACTIVE_CONVERSATION_TTL_MS);
         // The listener batches token reads through findByUserIdIn; route the
         // batch call through the per-user stubs each test sets up.
+        List<UserDeviceToken> registered = new java.util.ArrayList<>();
+        lenient().when(tokenRepository.findByTokenIn(any())).thenAnswer(inv -> {
+            java.util.Collection<String> tokens = inv.getArgument(0);
+            return tokens == null ? List.of() : registered.stream()
+                    .filter(row -> tokens.contains(row.getToken())).toList();
+        });
         lenient().when(tokenRepository.findByUserIdIn(any())).thenAnswer(inv -> {
             java.util.Collection<UUID> ids = inv.getArgument(0);
             List<UserDeviceToken> rows = new java.util.ArrayList<>();
@@ -83,6 +91,8 @@ class NotificationEventListenerTest {
                     rows.addAll(found);
                 }
             }
+            registered.clear();
+            registered.addAll(rows);
             return rows;
         });
     }
@@ -120,18 +130,21 @@ class NotificationEventListenerTest {
     }
 
     @Test
-    void onlineMemberActivelyViewingTheSameConversationIsSuppressed() {
+    void sameConversationFocusStillSuppressesIosAlerts() {
         MessageResponse message = message(Message.Type.TEXT, 12L);
         when(memberRepository.findPushRecipients(eq(conversationId), any(Instant.class), any(Instant.class)))
                 .thenReturn(List.of(new PushRecipientRow(senderId, false),
                         new PushRecipientRow(recipientId, false)));
         when(presenceState.isActiveIn(eq(recipientId), eq(conversationId), anyLong(), anyLong()))
                 .thenReturn(true);
+        User owner = mock(User.class);
+        when(owner.getId()).thenReturn(recipientId);
+        UserDeviceToken token = UserDeviceToken.create(
+                owner, "ios-token", UserDeviceToken.Platform.IOS, "Tablet");
+        when(tokenRepository.findByUserId(recipientId)).thenReturn(List.of(token));
 
         listener.onMessageCreated(new MessageCreatedEvent(conversationId, message));
 
-        // The only recipient is actively viewing this exact conversation: no
-        // NEW_MESSAGE push is dispatched at all (and no token read happens).
         verify(fcmPushService, never()).sendNewMessageNotification(
                 any(), any(), any(), any(), anyLong(), any(), anyBoolean());
     }
@@ -271,6 +284,56 @@ class NotificationEventListenerTest {
         User caller = mock(User.class);
         when(caller.getDisplayName()).thenReturn("Caller");
         when(userRepository.findById(callerId)).thenReturn(Optional.of(caller));
+    }
+
+    @Test
+    void currentOwnerOutsideChatCannotReceiveMessageOnSharedDevice() {
+        MessageResponse message = message(Message.Type.TEXT, 13L);
+        when(memberRepository.findPushRecipients(eq(conversationId), any(), any()))
+                .thenReturn(List.of(new PushRecipientRow(recipientId, false)));
+        when(presenceState.isActiveIn(eq(recipientId), eq(conversationId), anyLong(), anyLong()))
+                .thenReturn(true);
+        UserDeviceToken stale = sharedRow(Instant.parse("2026-11-10T08:00:00Z"), recipientId);
+        UserDeviceToken current = sharedRow(Instant.parse("2026-11-11T08:00:00Z"), UUID.randomUUID());
+        lenient().when(stale.getPlatform()).thenReturn(UserDeviceToken.Platform.ANDROID);
+        UserDeviceToken mine = UserDeviceToken.create(stale.getUser(), "other-device",
+                UserDeviceToken.Platform.ANDROID, "My tablet");
+        when(tokenRepository.findByUserId(recipientId)).thenReturn(List.of(stale, mine));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(stale, mine, current));
+
+        listener.onMessageCreated(new MessageCreatedEvent(conversationId, message));
+
+        verify(fcmPushService).sendNewMessageNotification(eq(recipientId), eq(List.of(mine)),
+                eq(conversationId), eq(message.id()), eq(message.seq()), any(), eq(false));
+        org.mockito.Mockito.verifyNoMoreInteractions(fcmPushService);
+    }
+
+    @Test
+    void staleSocialRegistrationCannotReceiveActivity() {
+        UserDeviceToken stale = sharedRow(Instant.parse("2026-11-10T08:00:00Z"), recipientId);
+        UserDeviceToken current = sharedRow(Instant.parse("2026-11-11T08:00:00Z"), UUID.randomUUID());
+        User recipient = stale.getUser();
+        when(userRepository.findById(recipientId)).thenReturn(Optional.of(recipient));
+        when(recipient.isSocialNotificationsEnabled()).thenReturn(true);
+        when(tokenRepository.findByUserId(recipientId)).thenReturn(List.of(stale));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of(current, stale));
+
+        listener.onActivityCreated(new ActivityCreatedEvent(UUID.randomUUID(), recipientId,
+                senderId, ActivityKind.FRIEND_REQUEST, senderId));
+
+        verifyNoInteractions(fcmPushService);
+    }
+
+    @Test
+    void missingRegistrationNeverFallsBackToEarlierRows() {
+        when(memberRepository.findPushRecipients(eq(conversationId), any(), any()))
+                .thenReturn(List.of(new PushRecipientRow(recipientId, false)));
+        UserDeviceToken deleted = UserDeviceToken.create(mock(User.class), "deleted-device",
+                UserDeviceToken.Platform.ANDROID, "Phone");
+        when(tokenRepository.findByUserId(recipientId)).thenReturn(List.of(deleted));
+        when(tokenRepository.findByTokenIn(any())).thenReturn(List.of());
+        listener.onMessageCreated(new MessageCreatedEvent(conversationId, message(Message.Type.TEXT, 14L)));
+        verifyNoInteractions(fcmPushService);
     }
 
     private static UserDeviceToken sharedRow(Instant updatedAt, UUID ownerId) {

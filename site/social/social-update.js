@@ -1,4 +1,4 @@
-// Shared release metadata and version helpers for the Web/Desktop update notice.
+// Shared release metadata and version helpers for the Desktop update notice.
 // Keep WEB_RELEASE_VERSION equal to the newest released heading in CHANGELOG.md;
 // tools/site-tests/social-update.test.mjs enforces that release-prep invariant.
 export const WEB_RELEASE_VERSION = '1.2.77';
@@ -27,7 +27,7 @@ export function versionCode(version) {
 }
 
 /**
- * Reads only the fields the Web/Desktop notice needs. An absent, disabled or
+ * Reads only the fields the Desktop notice needs. An absent, disabled or
  * malformed update block is ignored instead of failing config boot.
  */
 export function normalizeAppUpdate(value) {
@@ -75,7 +75,6 @@ function readSnooze(storage) {
 export function resolveUpdateNotice({
   appUpdate,
   desktopVersion = '',
-  webVersion = WEB_RELEASE_VERSION,
   storage = null,
   now = Date.now(),
 } = {}) {
@@ -83,10 +82,7 @@ export function resolveUpdateNotice({
   if (!update) {
     return null;
   }
-  const currentVersion = versionCode(desktopVersion) > 0
-    ? desktopVersion.trim()
-    : webVersion;
-  const currentVersionCode = versionCode(currentVersion);
+  const currentVersionCode = versionCode(desktopVersion);
   if (!currentVersionCode || currentVersionCode >= update.latestVersionCode) {
     return null;
   }
@@ -99,7 +95,7 @@ export function resolveUpdateNotice({
   return {
     latestVersionCode: update.latestVersionCode,
     latestVersionName: update.latestVersionName,
-    currentVersion,
+    currentVersion: desktopVersion.trim(),
     currentVersionCode,
   };
 }
