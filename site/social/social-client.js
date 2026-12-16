@@ -434,6 +434,16 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     });
   }
 
+  async function createGroupConversation(title, memberIds) {
+    return request('/chat/conversations/group', {
+      method: 'POST',
+      body: {
+        title: String(title || '').trim(),
+        memberIds: Array.isArray(memberIds) ? memberIds : [],
+      },
+    });
+  }
+
   async function askConversation(conversationId, question, { signal } = {}) {
     const conv = safeSegment(conversationId, 'conversationId');
     const text = typeof question === 'string' ? question.trim() : '';
@@ -871,6 +881,7 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     getAccessToken,
     listConversations,
     openDirectConversation,
+    createGroupConversation,
     askConversation,
     listMessages,
     sendMessage,

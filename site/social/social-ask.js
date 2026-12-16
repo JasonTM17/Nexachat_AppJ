@@ -3,7 +3,18 @@ const copy = {
     ask: 'Hỏi AI', title: 'Hỏi về cuộc trò chuyện', close: 'Đóng', stop: 'Dừng chờ',
     privacy: 'Chỉ tìm trong cuộc trò chuyện này. Nếu bạn đã đồng ý dùng AI bên ngoài, câu hỏi và tin nhắn liên quan có thể được gửi đến nhà cung cấp AI.',
     optedOut: 'Tin nhắn của bạn được loại khỏi nguồn trả lời.',
-    examples: ['Lịch họp tiếp theo là khi nào?', 'Nhóm đã chốt những việc gì?'],
+    examples: ['Tóm tắt cuộc trò chuyện gần đây?', 'Có lịch hẹn hay việc cần nhớ không?'],
+    directExamples: [
+      'Tóm tắt những gì vừa trao đổi gần đây?',
+      'Có lịch hẹn hay việc cần nhớ nào không?',
+    ],
+    directMediaExample: 'Các tệp, ảnh hoặc liên kết đã gửi là gì?',
+    directPeerExample: '{name} vừa nhắn gì gần nhất?',
+    groupExamples: [
+      'Tóm tắt nội dung chính gần đây của nhóm?',
+      'Nhóm đã chốt những việc gì?',
+      'Lịch hẹn hoặc kế hoạch tiếp theo là khi nào?',
+    ],
     input: 'Nhập câu hỏi về đoạn chat này…', loading: 'Đang tìm trong tin nhắn…',
     retry: 'Thử lại', again: 'Đặt câu hỏi khác', busy: 'Bạn đã hỏi quá nhanh. Vui lòng thử lại sau.',
     unavailable: 'Hiện không thể dùng AI trong cuộc trò chuyện này.',
@@ -23,7 +34,18 @@ const copy = {
     ask: 'Ask AI', title: 'Ask about this chat', close: 'Close', stop: 'Stop waiting',
     privacy: 'Only this chat is searched. If you opted into external AI, your question and relevant messages may be sent to an AI provider.',
     optedOut: 'Your messages are excluded from the sources.',
-    examples: ['When is the next meeting?', 'What did the group decide?'],
+    examples: ['Summarize our recent messages?', 'Are any plans or meeting times mentioned?'],
+    directExamples: [
+      'Summarize what we discussed recently?',
+      'Are there any plans or meeting times mentioned?',
+    ],
+    directMediaExample: 'What files, photos, or links were shared?',
+    directPeerExample: 'What did {name} say most recently?',
+    groupExamples: [
+      'Summarize the recent group discussion?',
+      'What did the group decide?',
+      'When is the next meeting or plan?',
+    ],
     input: 'Ask a question about this chat…', loading: 'Searching messages…',
     retry: 'Retry', again: 'Ask another question', busy: 'Too many questions. Please try again later.',
     unavailable: 'AI is currently unavailable for this chat.',
@@ -110,6 +132,25 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavail
     input.focus();
   }
 
+  function shortPeerName(title) {
+    const clean = String(title || '').trim();
+    if (!clean) return text === copy.vi ? 'Người này' : 'they';
+    return clean.length > 24 ? `${clean.slice(0, 23).trim()}…` : clean;
+  }
+
+  function buildSuggestions(chat) {
+    if (chat?.isGroup) {
+      return text.groupExamples || text.examples;
+    }
+    const base = [...(text.directExamples || text.examples)];
+    if (chat?.hasAttachments || chat?.hasLinks) {
+      base.push(text.directMediaExample);
+    } else if (chat?.title && text.directPeerExample) {
+      base.push(text.directPeerExample.replace('{name}', shortPeerName(chat.title)));
+    }
+    return base;
+  }
+
   trigger.addEventListener('click', () => {
     const chat = currentChat();
     if (!chat || trigger.hidden || dialog.open) return;
@@ -121,7 +162,8 @@ export function initChatAsk({ doc, client, currentChat, sourceRow, sourceUnavail
     input.setAttribute('aria-label', text.input);
     input.placeholder = text.input;
     stop.textContent = text.stop;
-    examples.replaceChildren(...text.examples.map((question) => button(question, () => fill(question))));
+    const suggestions = buildSuggestions(chat);
+    examples.replaceChildren(...suggestions.map((question) => button(question, () => fill(question))));
     reset();
     dialog.showModal();
     input.focus();

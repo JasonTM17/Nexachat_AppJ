@@ -186,6 +186,14 @@ class DomNode {
     this.dispatchEvent({ type: 'click', preventDefault() {} });
   }
   focus() { this.ownerDocument.activeElement = this; }
+  closest(selector) {
+    let cur = this;
+    while (cur) {
+      if (matchesSelector(cur, selector)) return cur;
+      cur = cur.parentElement;
+    }
+    return null;
+  }
   querySelectorAll(selector) {
     const out = [];
     const visit = (node) => {
@@ -201,6 +209,7 @@ class DomNode {
 }
 
 function parseDocument(html) {
+  const docListeners = new Map();
   const doc = {
     documentElement: null,
     body: null,
@@ -209,6 +218,20 @@ function parseDocument(html) {
     getElementById: (id) => doc.documentElement.querySelector(`#${id}`),
     querySelector: (sel) => doc.documentElement.querySelector(sel),
     querySelectorAll: (sel) => doc.documentElement.querySelectorAll(sel),
+    addEventListener: (type, fn) => {
+      if (!docListeners.has(type)) docListeners.set(type, []);
+      docListeners.get(type).push(fn);
+    },
+    removeEventListener: (type, fn) => {
+      const list = docListeners.get(type);
+      if (!list) return;
+      const idx = list.indexOf(fn);
+      if (idx >= 0) list.splice(idx, 1);
+    },
+    dispatchEvent: (ev) => {
+      for (const fn of [...(docListeners.get(ev.type) || [])]) fn(ev);
+      return true;
+    },
   };
   const root = new DomNode('html', doc);
   doc.documentElement = root;
@@ -2581,7 +2604,7 @@ test('Ask renders text-only sources individually and jumps to a loaded message w
   ask('x'.repeat(501));
   assert.equal(calls.length, 0);
   get('chat-ask-examples').children[0].click();
-  assert.match(input.value, /meeting/);
+  assert.match(input.value, /discussed/i);
   assert.equal(calls.length, 0);
   ask(' When? ');
   submit();
@@ -2976,6 +2999,145 @@ test('inline image attachments resolve from id when url uses /api/v1/files, supp
   assert.equal(env.doc.getElementById('chat-messages-stage').classList.contains('has-wallpaper'), true);
   assert.equal(env.doc.getElementById('chat-wallpaper-layer').getAttribute('data-preset'), 'sunset');
   assert.equal(env.doc.getElementById('chat-wallpaper-scrim').getAttribute('data-dim'), '30');
+
+  env.chat.clear();
+});
+
+test('UX-polish: context-aware Ask AI suggestions, group creation panel, and tab-switch DOM stability', async () => {
+  const createdGroups = [];
+  const aliceConv = {
+    id: 'c-dm-alice',
+    type: 'DIRECT',
+    e2eeEnabled: false,
+    unreadCount: 0,
+    members: [{ userId: 'u-me', displayName: 'Me' }, { userId: 'u-alice', displayName: 'Alice' }],
+    lastMessage: null,
+  };
+  const groupConv = {
+    id: 'c-grp-team',
+    type: 'GROUP',
+    title: 'Nhóm Dự Án',
+    e2eeEnabled: false,
+    unreadCount: 0,
+    members: [
+      { userId: 'u-me', displayName: 'Me' },
+      { userId: 'u-alice', displayName: 'Alice' },
+      { userId: 'u-bob', displayName: 'Bob' },
+    ],
+    lastMessage: null,
+  };
+  const env = makeMockChatEnv({
+    conversations: [aliceConv, groupConv],
+    overrides: {
+      client: {
+        askConversation: async () => ({ mode: 'NOT_FOUND', notFoundReason: 'NO_EVIDENCE' }),
+        listChatContacts: async () => [
+          { contactUserId: 'u-alice', displayName: 'Alice', phone: '+84901' },
+          { contactUserId: 'u-bob', displayName: 'Bob', phone: '+84902' },
+        ],
+        createGroupConversation: async (title, memberIds) => {
+          createdGroups.push({ title, memberIds });
+          return {
+            id: 'c-grp-new',
+            type: 'GROUP',
+            title,
+            e2eeEnabled: false,
+            unreadCount: 0,
+            members: [{ userId: 'u-me', displayName: 'Me' }, ...memberIds.map((id) => ({ userId: id, displayName: id }))],
+            lastMessage: null,
+          };
+        },
+        listMessages: async (id) => ({
+          items: id === 'c-dm-alice'
+            ? [{
+                id: 'm-link', conversationId: 'c-dm-alice', seq: 1,
+                senderId: 'u-alice', senderDisplayName: 'Alice', type: 'TEXT',
+                content: 'Xem tài liệu https://nexachat.io.vn nhé',
+                createdAt: '2026-12-16T08:00:00Z',
+              }]
+            : [{
+                id: 'm-grp-1', conversationId: 'c-grp-team', seq: 1,
+                senderId: 'u-bob', senderDisplayName: 'Bob', type: 'TEXT',
+                content: 'Chốt họp lúc 9h',
+                createdAt: '2026-12-16T08:01:00Z',
+              }],
+          nextBeforeSeq: null,
+          hasMore: false,
+        }),
+      },
+    },
+  });
+  const askDialog = env.doc.getElementById('chat-ask');
+  askDialog.showModal = () => { askDialog.open = true; };
+  askDialog.close = () => { askDialog.open = false; askDialog.dispatchEvent({ type: 'close' }); };
+  env.chat.setEnabled(true);
+  env.chat.setLanguage('vi');
+  env.chat.setSignedIn({ id: 'u-me', displayName: 'Me' });
+  env.chat.setActiveView('chat');
+  await flush();
+
+  // 1. Direct chat with link offers media/link suggestion instead of group-only prompt
+  await env.chat.openConversation('c-dm-alice');
+  env.doc.getElementById('chat-ask-open').click();
+  const dmSuggestions = env.doc.getElementById('chat-ask-examples').children.map((n) => n.textContent);
+  assert.equal(dmSuggestions.length, 3);
+  assert.ok(dmSuggestions.some((s) => /tệp|liên kết|ảnh/i.test(s)));
+  env.doc.getElementById('chat-ask-close').click();
+
+  // Returning from Feed to Chat with no missed messages preserves the exact message DOM node (no jitter rebuild)
+  const msgNodeBefore = env.doc.getElementById('chat-messages-list').querySelector('[data-message-id="m-link"]');
+  assert.ok(msgNodeBefore);
+  env.chat.setActiveView('feed');
+  env.chat.setActiveView('chat');
+  await flush();
+  const msgNodeAfter = env.doc.getElementById('chat-messages-list').querySelector('[data-message-id="m-link"]');
+  assert.equal(msgNodeAfter, msgNodeBefore);
+
+  // 2. Group chat offers group-specific suggestions
+  await env.chat.openConversation('c-grp-team');
+  env.doc.getElementById('chat-ask-open').click();
+  const grpSuggestions = env.doc.getElementById('chat-ask-examples').children.map((n) => n.textContent);
+  assert.ok(grpSuggestions.some((s) => /Nhóm đã chốt/i.test(s)));
+  env.doc.getElementById('chat-ask-close').click();
+
+  // 3. Message options state hides .chat-msg-actions while reaction picker is open and resets cleanly on outside click
+  const grpRow = env.doc.getElementById('chat-messages-list').querySelector('[data-message-id="m-grp-1"]');
+  const grpActions = grpRow.querySelector('.chat-msg-actions');
+  assert.equal(grpActions.hidden, false);
+  grpRow.querySelector('[data-react-trigger-for="m-grp-1"]').click();
+  const rerenderedGrpRow = env.doc.getElementById('chat-messages-list').querySelector('[data-message-id="m-grp-1"]');
+  assert.equal(rerenderedGrpRow.querySelector('.chat-msg-options').open, true);
+  assert.equal(rerenderedGrpRow.querySelector('.chat-msg-actions').hidden, true);
+  assert.ok(rerenderedGrpRow.querySelector('.chat-reaction-picker'));
+  // Simulate outside click closing the open options menu cleanly
+  env.doc.dispatchEvent({ type: 'click', target: env.doc.getElementById('chat-messages-list') });
+  assert.equal(rerenderedGrpRow.querySelector('.chat-msg-options').open, false);
+  assert.equal(rerenderedGrpRow.querySelector('.chat-reaction-picker'), null);
+  assert.equal(rerenderedGrpRow.querySelector('.chat-msg-actions').hidden, false);
+
+  // 4. Create Group panel toggles cleanly, requires title + >=2 members, creates and opens group
+  const groupBtn = env.doc.getElementById('chat-group-btn');
+  const groupPanel = env.doc.getElementById('chat-group-panel');
+  const groupSubmit = env.doc.getElementById('chat-group-submit');
+  assert.equal(groupPanel.hidden, true);
+  groupBtn.click();
+  await flush();
+  assert.equal(groupPanel.hidden, false);
+  assert.equal(groupSubmit.disabled, true);
+  const titleInput = env.doc.getElementById('chat-group-title');
+  titleInput.value = 'Team Web';
+  titleInput.dispatchEvent({ type: 'input' });
+  const pickers = env.doc.getElementById('chat-group-results').querySelectorAll('.chat-user-result');
+  assert.equal(pickers.length, 2);
+  pickers[0].click();
+  assert.equal(groupSubmit.disabled, true);
+  pickers[1].click();
+  assert.equal(groupSubmit.disabled, false);
+  groupSubmit.click();
+  await flush();
+  assert.deepEqual(createdGroups, [{ title: 'Team Web', memberIds: ['u-alice', 'u-bob'] }]);
+  assert.equal(groupPanel.hidden, true);
+  assert.equal(env.doc.getElementById('chat-thread-title').textContent, 'Team Web');
 
   env.chat.clear();
 });

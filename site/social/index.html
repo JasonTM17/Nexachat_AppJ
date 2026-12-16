@@ -501,7 +501,10 @@
               <h1 class="chat-inbox-heading" data-i18n="chatInboxHeading">Tin nhắn</h1>
               <span class="chat-sync-pill" id="chat-sync-status" data-sync-state="connecting">Đang kết nối…</span>
             </div>
-            <button class="button button-secondary chat-new-btn" id="chat-new-btn" type="button" aria-controls="chat-new-panel" aria-expanded="false" data-i18n="chatNewChat">Nhắn mới</button>
+            <div class="chat-inbox-header-actions">
+              <button class="button button-secondary chat-group-btn" id="chat-group-btn" type="button" aria-controls="chat-group-panel" aria-expanded="false" data-i18n="chatNewGroup">Tạo nhóm</button>
+              <button class="button button-secondary chat-new-btn" id="chat-new-btn" type="button" aria-controls="chat-new-panel" aria-expanded="false" data-i18n="chatNewChat">Nhắn mới</button>
+            </div>
           </div>
 
           <div class="chat-inbox-controls">
@@ -515,6 +518,17 @@
           <div class="chat-new-panel" id="chat-new-panel" hidden>
             <input class="text-input chat-new-search-input" id="chat-new-search-input" type="search" placeholder="Tìm người theo tên hoặc số…" aria-label="Tìm người dùng">
             <div class="chat-new-results" id="chat-new-results"></div>
+          </div>
+
+          <div class="chat-new-panel chat-group-panel" id="chat-group-panel" hidden>
+            <input class="text-input chat-group-title-input" id="chat-group-title" type="text" maxlength="80" placeholder="Tên nhóm…" aria-label="Tên nhóm">
+            <div class="chat-group-selected" id="chat-group-selected" hidden></div>
+            <input class="text-input chat-new-search-input" id="chat-group-search" type="search" placeholder="Tìm thành viên để thêm…" aria-label="Tìm thành viên">
+            <div class="chat-new-results chat-group-results" id="chat-group-results"></div>
+            <div class="chat-group-footer">
+              <span class="chat-group-hint" id="chat-group-hint">Chọn ít nhất 2 thành viên</span>
+              <button class="button button-primary chat-group-submit" id="chat-group-submit" type="button" disabled>Tạo nhóm</button>
+            </div>
           </div>
 
           <p class="status-message" id="chat-inbox-status" aria-live="polite" hidden></p>
