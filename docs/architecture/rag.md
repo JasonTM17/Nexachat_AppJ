@@ -149,6 +149,21 @@ retrieval hits and uses roughly half the remaining character budget for recent
 messages. Older messages with distinct content terms take priority over
 repeated templates. Deferred messages can fill unused space in recency order.
 The original text, source IDs, eligibility and context limits still apply.
+The provider prompt states the question language and requires translating
+quoted facts into that language even when the messages use another language.
+If a provider still replies in the messages' language, the same primary is
+retried once with an explicit language reminder before fallback/local tiers,
+so a fallback that cannot serve the deployment's region does not turn a
+cross-lingual answer into `NOT_FOUND`.
+
+Provider-first questions need at least one salient term in the admitted pool,
+with up to two absent. A clear majority overlap (at least four present and two
+more present than absent) also admits a paraphrase such as "Cuộc họp dự án Hoa
+Mai tổ chức ở đâu?". Broad summary, recap and action-item questions bypass
+this prefilter because their subject is the whole admitted context. A member
+named naturally in the question ("Minh Khoa sẽ gửi gì?") is a soft speaker
+mention: it binds only when the name resolves to one eligible sender;
+otherwise the ordinary route runs.
 
 Exact and semantic answer caches partition by requester as well as conversation,
 grounding policy and embedding identity. This prevents a personalized “you”

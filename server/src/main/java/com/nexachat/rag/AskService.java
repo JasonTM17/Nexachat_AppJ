@@ -331,6 +331,13 @@ public class AskService {
         var consentSnapshot = scope.consent();
         var context = scope.context();
         AskSpeakerLookup namedLookup = AskSpeakerLookup.parse(question);
+        if (namedLookup == null) {
+            AskSpeakerLookup mention = AskSpeakerLookup.parseMention(question);
+            if (mention != null
+                    && retrievalService.findSpeaker(conversationId, admittedFrom, mention.name()) != null) {
+                namedLookup = mention;
+            }
+        }
         AskSpeakerLookup.Binding speaker = null;
         if (namedLookup != null) {
             if (deadline.expired()) {
@@ -597,7 +604,8 @@ public class AskService {
 
         check(deadline);
         RetrievalResult retrieval = retrievalService.retrieveForProvider(
-                conversationId, userId, retrievalQuestion, language, admittedFrom, deadline);
+                conversationId, userId, retrievalQuestion, language, admittedFrom, deadline,
+                isBroadAggregationQuestion(question));
         if (retrievedChunks != null && retrievedChunks.length > 0 && retrieval.context() != null) {
             retrievedChunks[0] += retrieval.context().size();
         }
@@ -1213,6 +1221,9 @@ public class AskService {
                 || withoutPoliteness.matches("^(?:cac\\s+)?(?:tep|anh|hinh|video|lien ket)\\s+.*(?:da gui|duoc gui)(\\s|$).*")
                 || withoutPoliteness.matches("^(?:tin nhan|noi dung)\\s+(?:moi nhat|gan day|vua roi)(\\s|$).*")
                 || withoutPoliteness.matches("^co\\s+(?:gi\\s+moi|lich hen|viec can nho)(\\s|$).*")
+                || withoutPoliteness.matches("^(?:nhung |cac |moi )?viec (?:can|phai) lam(?: la gi| gi)?(\\s|$).*")
+                || withoutPoliteness.matches("^(?:what are the |what is the )?(?:action items?|tasks?|to-?dos?)(\\s|$).*")
+                || withoutPoliteness.matches("^(?:what do we need to do|what needs? to be done|co gi can lam)(\\s|$).*")
                 || withoutPoliteness.matches("^(?:what\\s+(?:was\\s+just\\s+said|did\\s+(?:we|they)\\s+just\\s+(?:say|talk\\s+about))|(?:latest|recent)\\s+messages?)(\\s|$).*");
         if (explicitAggregation) {
             return true;

@@ -6,6 +6,11 @@ All notable changes to NexaChat are documented here. The format follows
 
 ## [Unreleased]
 
+- Ask AI: cross-lingual questions answer in the question's language; recaps,
+  action-item questions and natural member-name questions reach the provider;
+  paraphrased lookups with a strong majority term overlap are no longer
+  rejected by the provider-first prefilter.
+
 ## [1.2.78] - 2026-12-16
 
 - Choose reactions from a floating emoji row on messages and posts.
