@@ -18,6 +18,7 @@
     <string name="feed_compose_discard_body">Nội dung và ảnh/video đã chọn sẽ bị mất.</string>
     <string name="feed_compose_keep_editing">Tiếp tục sửa</string>
     <string name="feed_compose_discard">Bỏ</string>
+    <string name="feed_compose_busy_wait">Đang đăng bài. Vui lòng đợi…</string>
     <string name="feed_compose_photo_position">Ảnh %1$d/%2$d. Nhấn để xem ảnh tiếp theo.</string>
     <string name="feed_compose_remove_photo_position">Xoá ảnh %1$d/%2$d</string>
     <string name="feed_video_badge">Video MP4</string>

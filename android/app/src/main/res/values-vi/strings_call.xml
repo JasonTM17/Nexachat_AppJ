@@ -67,6 +67,7 @@
     <string name="call_switch_to_front_camera">Đổi sang camera trước</string>
     <string name="call_camera_rationale">Cần quyền camera để gọi video. Bạn cũng có thể trả lời bằng thoại.</string>
     <string name="call_camera_permission_needed">Hãy cấp quyền camera để gọi video, hoặc tiếp tục bằng thoại.</string>
+    <string name="call_camera_unavailable_voice">Thiết bị này không có camera. Tiếp tục bằng cuộc gọi thoại?</string>
     <string name="call_answer_as_voice">Trả lời bằng thoại</string>
     <string name="call_start_as_voice">Gọi thoại thay thế</string>
     <string name="call_open_settings">Cài đặt</string>

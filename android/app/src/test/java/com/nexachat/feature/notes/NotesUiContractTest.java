@@ -78,6 +78,21 @@ public class NotesUiContractTest {
                 source.lastIndexOf("editor.dismiss();", pickerStart) > 0);
     }
 
+    @Test
+    public void editorDraftIsHookedIntoTheHostSavedStateRegistry() throws Exception {
+        String source = readSource("src/main/java/com/nexachat/feature/notes/NotesRail.java");
+        assertTrue("the host fragment's saved state registry must own the draft",
+                source.contains("registerSavedStateProvider(NoteEditorDraft.STATE_KEY"));
+        assertTrue("restored drafts must be consumed when the view is recreated",
+                source.contains("consumeRestoredStateForKey(NoteEditorDraft.STATE_KEY)"));
+        assertTrue("the provider must be released with the destroyed view",
+                source.contains("unregisterSavedStateProvider(NoteEditorDraft.STATE_KEY)"));
+        assertTrue("an in-flight save must not be snapshotted as a reusable draft",
+                source.contains("composerForm != null && !editorBusy"));
+        assertTrue("restored drafts reopen the editor after the feed resolves",
+                source.contains("pendingComposerReopen = draft.reopen"));
+    }
+
     private static String readSource(String relativePath) throws Exception {
         File[] candidates = new File[]{
                 new File(relativePath),

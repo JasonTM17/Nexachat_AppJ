@@ -12,6 +12,7 @@ import androidx.core.graphics.drawable.IconCompat;
 import androidx.test.core.app.ApplicationProvider;
 import androidx.test.ext.junit.runners.AndroidJUnit4;
 import com.nexachat.R;
+import com.nexachat.core.common.AppLocaleManager;
 import com.nexachat.core.database.MessageEntity;
 import java.util.List;
 import org.junit.Test;
@@ -35,9 +36,10 @@ public final class MessageNotificationPrivacyInstrumentedTest {
         assertEquals(body, style.getMessages().get(0).getText().toString());
         Notification generic = notification.publicVersion;
         assertNotNull(generic);
-        assertEquals(context.getString(R.string.message_notification_title),
+        Context localized = AppLocaleManager.wrapContext(context);
+        assertEquals(localized.getString(R.string.message_notification_title),
                 generic.extras.getCharSequence(Notification.EXTRA_TITLE));
-        assertEquals(context.getString(R.string.message_notification_generic),
+        assertEquals(localized.getString(R.string.message_notification_generic),
                 generic.extras.getCharSequence(Notification.EXTRA_TEXT));
         assertNull(generic.extras.getParcelableArray(Notification.EXTRA_MESSAGES));
         assertNull(generic.extras.getCharSequence(Notification.EXTRA_BIG_TEXT));
