@@ -501,13 +501,18 @@
               <h1 class="chat-inbox-heading" data-i18n="chatInboxHeading">Tin nhắn</h1>
               <span class="chat-sync-pill" id="chat-sync-status" data-sync-state="connecting">Đang kết nối…</span>
             </div>
-            <button class="button button-secondary chat-new-btn" id="chat-new-btn" type="button" aria-controls="chat-new-panel" aria-expanded="false" data-i18n="chatNewChat">Nhắn mới</button>
+            <div class="chat-inbox-actions">
+              <button class="button button-secondary chat-new-btn" id="chat-new-btn" type="button" aria-controls="chat-new-panel" aria-expanded="false" data-i18n="chatNewChat">Nhắn mới</button>
+              <button class="button button-secondary chat-new-btn chat-new-group-btn" id="chat-new-group-btn" type="button" aria-haspopup="dialog" aria-controls="chat-new-group-dialog" data-i18n="chatNewGroup">Nhóm mới</button>
+            </div>
           </div>
 
           <div class="chat-inbox-controls">
             <div class="chat-filter-tabs" id="chat-filter-tabs" role="group" aria-label="Lọc tin nhắn">
               <button class="chat-filter-tab is-active" id="chat-filter-all" type="button" aria-pressed="true" data-i18n="chatFilterAll">Tất cả</button>
               <button class="chat-filter-tab" id="chat-filter-unread" type="button" aria-pressed="false" data-i18n="chatFilterUnread">Chưa đọc</button>
+              <button class="chat-filter-tab" id="chat-filter-archived" type="button" aria-pressed="false" data-i18n="chatFilterArchived">Lưu trữ</button>
+              <button class="chat-filter-tab" id="chat-filter-groups" type="button" aria-pressed="false" data-i18n="chatFilterGroups">Nhóm</button>
             </div>
             <input class="text-input chat-search-input" id="chat-search-input" type="search" placeholder="Tìm cuộc trò chuyện…" aria-label="Tìm cuộc trò chuyện">
           </div>
@@ -549,6 +554,10 @@
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M17 10.5V7a1 1 0 0 0-1-1H4a1 1 0 0 0-1 1v10a1 1 0 0 0 1 1h12a1 1 0 0 0 1-1v-3.5l4 4v-11l-4 4Z"/></svg>
                   <span class="sr-only" data-i18n="chatCallVideoBtn">Gọi video</span>
                 </button>
+                <button id="chat-archive-btn" class="button chat-header-call-btn" type="button" aria-label="Lưu trữ" title="Lưu trữ" hidden>
+                  <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M20.54 5.23 19.15 3.5A1.48 1.48 0 0 0 18 3H6c-.47 0-.88.21-1.16.55L3.46 5.23C3.17 5.57 3 6.02 3 6.5V19a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2V6.5c0-.48-.17-.93-.46-1.27ZM12 17.5 6.5 12H10v-2h4v2h3.5L12 17.5ZM5.12 5l.82-1h12l.93 1H5.12Z"/></svg>
+                  <span class="sr-only" data-i18n="chatArchiveBtn">Lưu trữ</span>
+                </button>
                 <button id="chat-wallpaper-btn" class="button chat-header-call-btn" type="button" aria-haspopup="dialog" aria-controls="chat-wallpaper-dialog" aria-label="Hình nền chat" title="Hình nền chat" hidden>
                   <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M21 19V5a2 2 0 0 0-2-2H5a2 2 0 0 0-2 2v14a2 2 0 0 0 2 2h14a2 2 0 0 0 2-2ZM8.5 13.5l2.5 3.01L14.5 12l4.5 6H5l3.5-4.5Z"/></svg>
                   <span class="sr-only" data-i18n="chatWallpaperBtn">Hình nền chat</span>
@@ -559,6 +568,8 @@
                 </button>
               </div>
             </header>
+
+            <p class="status-message chat-thread-action-status" id="chat-thread-action-status" role="status" aria-live="polite" hidden></p>
 
             <dialog class="chat-ask" id="chat-ask" aria-labelledby="chat-ask-title" aria-describedby="chat-ask-thread chat-ask-privacy">
               <header class="chat-ask-head">
@@ -613,6 +624,13 @@
             </dialog>
 
             <div class="chat-e2ee-notice" id="chat-e2ee-notice" hidden></div>
+
+            <button class="chat-pinned-banner" id="chat-pinned-banner" type="button" hidden>
+              <svg viewBox="0 0 24 24" aria-hidden="true"><path fill="currentColor" d="M16 9V4h1a1 1 0 0 0 0-2H7a1 1 0 0 0 0 2h1v5c0 1.66-1.34 3-3 3v2h5.97v7l1 1 1-1v-7H19v-2c-1.66 0-3-1.34-3-3Z"/></svg>
+              <span class="chat-pinned-banner-tag" id="chat-pinned-banner-tag" data-i18n="chatPinnedLabel">Đã ghim</span>
+              <span class="chat-pinned-banner-text" id="chat-pinned-banner-text"></span>
+              <span class="chat-pinned-banner-count" id="chat-pinned-banner-count" hidden></span>
+            </button>
 
             <div class="chat-messages-stage" id="chat-messages-stage">
               <div class="chat-wallpaper-layer" id="chat-wallpaper-layer" aria-hidden="true">
@@ -674,6 +692,35 @@
       </section>
     </div>
   </main>
+
+  <dialog class="chat-new-group-dialog" id="chat-new-group-dialog" aria-labelledby="chat-new-group-title">
+    <form class="chat-new-group-form" id="chat-new-group-form" novalidate>
+      <header class="chat-new-group-head">
+        <h3 id="chat-new-group-title" data-i18n="chatNewGroupTitle">Nhóm mới</h3>
+        <button class="button button-secondary chat-new-group-close" id="chat-new-group-close" type="button" aria-label="Đóng">
+          <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M6 6l12 12M6 18 18 6"/></svg>
+        </button>
+      </header>
+      <div class="chat-new-group-body">
+        <label class="field-label" for="chat-new-group-title-input" data-i18n="chatNewGroupNameLabel">Tên nhóm</label>
+        <input class="text-input" id="chat-new-group-title-input" type="text" maxlength="80" autocomplete="off" required>
+        <div class="chat-new-group-members-head">
+          <span class="field-label" data-i18n="chatNewGroupMembersLabel">Thành viên</span>
+          <span class="chat-new-group-count" id="chat-new-group-selected-count"></span>
+        </div>
+        <div class="chat-new-group-selected" id="chat-new-group-selected"></div>
+        <input class="text-input chat-new-group-search" id="chat-new-group-search" type="search" placeholder="Tìm người theo tên hoặc số…" aria-label="Tìm người theo tên hoặc số điện thoại">
+        <div class="chat-new-group-results" id="chat-new-group-results"></div>
+        <p class="status-message chat-new-group-status" id="chat-new-group-status" role="status" aria-live="polite" hidden></p>
+      </div>
+      <div class="chat-new-group-actions">
+        <button class="button button-secondary" id="chat-new-group-cancel" type="button" data-i18n="chatCancel">Hủy</button>
+        <button class="button button-primary" id="chat-new-group-create" type="submit" aria-busy="false">
+          <span class="chat-new-group-create-label" data-i18n="chatNewGroupCreate">Tạo nhóm</span>
+        </button>
+      </div>
+    </form>
+  </dialog>
 
   <dialog class="report-dialog account-dialog" id="account-dialog" aria-labelledby="account-dialog-title">
     <section class="card report-card account-dialog-card">
