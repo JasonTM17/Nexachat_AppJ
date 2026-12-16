@@ -457,6 +457,15 @@ public final class ConversationInboxDto {
         return lastMessageSenderName;
     }
 
+    /**
+     * Sender id of the nested last message; absent on legacy flat payloads and
+     * on conversations that never carried a sender id.
+     */
+    @Nullable
+    public String resolvedLastSenderId() {
+        return lastMessage == null ? null : lastMessage.getSenderId();
+    }
+
     @Nullable
     public String resolvedLastAt() {
         if (lastMessage != null && lastMessage.getCreatedAt() != null) {

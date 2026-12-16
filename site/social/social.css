@@ -2506,6 +2506,63 @@ h3 { margin: 0; font-size: 1rem; }
   outline-offset: -2px;
 }
 .post-image { display: block; width: 100%; height: auto; max-height: 520px; object-fit: contain; cursor: zoom-in; }
+.post-image-wrap.post-image-set {
+  max-height: none;
+  overflow: visible;
+  background: transparent;
+}
+.post-image-grid {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: 4px;
+}
+.post-image-grid[data-columns="3"] {
+  grid-template-columns: repeat(3, minmax(0, 1fr));
+}
+.post-image-tile {
+  position: relative;
+  display: block;
+  width: 100%;
+  aspect-ratio: 1 / 1;
+  padding: 0;
+  overflow: hidden;
+  border: 0;
+  border-radius: calc(var(--control-radius) - 2px);
+  background: var(--surface-container);
+  cursor: zoom-in;
+}
+.post-image-tile:disabled {
+  cursor: default;
+  opacity: 1;
+}
+.post-image-tile:focus-visible {
+  outline: 2px solid var(--accent);
+  outline-offset: -2px;
+}
+.post-image-tile img.post-image {
+  width: 100%;
+  height: 100%;
+  max-height: none;
+  object-fit: cover;
+  cursor: inherit;
+}
+.post-image-tile.is-error {
+  display: flex;
+  align-items: center;
+  justify-content: center;
+  padding: 8px;
+  border: 1px dashed var(--hairline);
+  color: var(--muted);
+  font-size: 0.875rem;
+  font-weight: 600;
+  text-align: center;
+  overflow-wrap: anywhere;
+}
+@media (max-width: 24rem) {
+  .post-image-grid[data-columns="3"] {
+    grid-template-columns: repeat(2, minmax(0, 1fr));
+  }
+}
 .post-image-expand {
   position: absolute;
   top: 10px;
@@ -3182,6 +3239,56 @@ h3 { margin: 0; font-size: 1rem; }
   border-color: var(--primary);
 }
 
+.note-card.has-photo {
+  overflow: hidden;
+  color: #fff;
+  background: #1b1720;
+  border-color: rgb(255 255 255 / 0.22);
+}
+
+.note-card.has-photo:hover,
+.note-card.has-photo.note-card-own {
+  border-color: var(--primary);
+}
+
+.note-photo-layer {
+  position: absolute;
+  inset: 0;
+  z-index: 0;
+  overflow: hidden;
+  border-radius: inherit;
+  pointer-events: none;
+}
+
+.note-photo-layer::after {
+  content: "";
+  position: absolute;
+  inset: 0;
+  background: linear-gradient(180deg, rgb(12 9 16 / 0.55), rgb(12 9 16 / 0.85));
+}
+
+.note-photo {
+  display: block;
+  width: 100%;
+  height: 100%;
+  object-fit: cover;
+}
+
+.note-card.has-photo > .note-person,
+.note-card.has-photo > .note-body {
+  position: relative;
+  z-index: 1;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.55);
+}
+
+.note-card.has-photo .note-meta {
+  color: rgb(255 255 255 / 0.88);
+}
+
+.note-card.has-photo .note-body {
+  font-weight: 600;
+}
+
 .note-person {
   display: flex;
   align-items: center;
@@ -3225,6 +3332,22 @@ h3 { margin: 0; font-size: 1rem; }
   border-radius: var(--control-radius);
   margin: 12px 0;
   padding: 8px 12px;
+}
+
+.note-quote.has-photo {
+  position: relative;
+  overflow: hidden;
+  min-height: 72px;
+  color: #fff;
+  background: #1b1720;
+  text-shadow: 0 1px 3px rgb(0 0 0 / 0.55);
+}
+
+.note-quote.has-photo > .note-quote-text {
+  position: relative;
+  z-index: 1;
+  display: block;
+  font-weight: 600;
 }
 
 .note-input {
@@ -3387,18 +3510,10 @@ h3 { margin: 0; font-size: 1rem; }
   color: var(--accent-text);
 }
 
-.chat-inbox-header-actions {
-  display: inline-flex;
-  align-items: center;
-  gap: 6px;
-  flex-shrink: 0;
-}
-
-.chat-group-btn,
 .chat-new-btn {
   min-height: 44px;
-  padding: 6px 10px;
-  font-size: 0.84rem;
+  padding: 6px 12px;
+  font-size: 0.875rem;
 }
 
 .chat-inbox-controls {
@@ -3410,6 +3525,7 @@ h3 { margin: 0; font-size: 1rem; }
 
 .chat-filter-tabs {
   display: inline-flex;
+  flex-wrap: wrap;
   gap: 6px;
 }
 
@@ -3444,60 +3560,6 @@ h3 { margin: 0; font-size: 1rem; }
   background: var(--surface-nested);
   max-height: 240px;
   overflow-y: auto;
-}
-
-.chat-group-panel {
-  max-height: 360px;
-}
-
-.chat-group-selected {
-  display: flex;
-  flex-wrap: wrap;
-  gap: 6px;
-}
-
-.chat-group-chip {
-  display: inline-flex;
-  align-items: center;
-  min-height: 32px;
-  padding: 2px 10px;
-  border: 1px solid var(--primary);
-  border-radius: 999px;
-  background: var(--primary-tonal);
-  color: var(--primary-tonal-text);
-  font-size: 0.8rem;
-  font-weight: 600;
-  cursor: pointer;
-}
-
-.chat-user-result.is-selected {
-  background: var(--primary-tonal);
-  color: var(--primary-tonal-text);
-}
-
-.chat-group-footer {
-  display: flex;
-  align-items: center;
-  justify-content: space-between;
-  gap: 8px;
-  padding-top: 6px;
-  border-top: 1px solid var(--hairline);
-}
-
-.chat-group-hint {
-  font-size: 0.8rem;
-  color: var(--muted);
-}
-
-.chat-group-hint[data-error="true"] {
-  color: var(--danger-text);
-}
-
-.chat-group-submit {
-  min-height: 38px;
-  padding: 6px 14px;
-  font-size: 0.85rem;
-  flex-shrink: 0;
 }
 
 .chat-new-results {
@@ -5490,5 +5552,334 @@ button.chat-ask-source small { color: var(--primary); font-weight: 600; }
   .chat-call-circle-btn {
     width: 48px;
     height: 48px;
+  }
+}
+
+/* ---------- Chat parity: archive, pins, group creation ---------- */
+
+.chat-inbox-header {
+  flex-wrap: wrap;
+}
+
+.chat-inbox-actions {
+  display: flex;
+  align-items: center;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 6px;
+  min-width: 0;
+}
+
+.chat-new-group-btn {
+  white-space: nowrap;
+}
+
+.chat-thread-action-status {
+  margin: 0;
+  padding: 8px 14px;
+  border-bottom: 1px solid var(--hairline);
+  background: var(--surface-nested);
+  font-size: 0.875rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.chat-thread-action-status.is-error {
+  color: var(--danger);
+}
+
+.chat-pinned-banner {
+  display: flex;
+  align-items: center;
+  gap: 8px;
+  width: 100%;
+  min-height: 44px;
+  margin: 0;
+  padding: 8px 14px;
+  border: 0;
+  border-bottom: 1px solid var(--hairline);
+  border-radius: 0;
+  background: var(--surface-nested);
+  color: var(--ink);
+  font: inherit;
+  text-align: start;
+  cursor: pointer;
+}
+
+.chat-pinned-banner:hover {
+  background: var(--surface-container);
+}
+
+.chat-pinned-banner:focus-visible {
+  outline: 2px solid var(--primary);
+  outline-offset: -2px;
+}
+
+.chat-pinned-banner svg {
+  flex: none;
+  width: 18px;
+  height: 18px;
+  color: var(--primary);
+}
+
+.chat-pinned-banner-tag {
+  flex: none;
+  font-size: 0.75rem;
+  font-weight: 700;
+  color: var(--primary);
+  white-space: nowrap;
+}
+
+.chat-pinned-banner-text {
+  flex: 1 1 auto;
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+  font-size: 0.875rem;
+}
+
+.chat-pinned-banner-count {
+  flex: none;
+  padding: 2px 7px;
+  border-radius: 999px;
+  background: var(--surface-container);
+  color: var(--muted);
+  font-size: 0.75rem;
+  font-weight: 700;
+  font-variant-numeric: tabular-nums;
+}
+
+.chat-new-group-dialog {
+  width: min(34rem, calc(100% - 24px));
+  max-width: none;
+  max-height: calc(100dvh - 32px);
+  padding: 0;
+  margin: auto;
+  border: 1px solid var(--hairline);
+  border-radius: 20px;
+  background: var(--surface);
+  color: var(--ink);
+  box-shadow: var(--popover-shadow);
+  overflow: hidden;
+}
+
+.chat-new-group-dialog::backdrop {
+  background: rgb(20 10 20 / 50%);
+}
+
+.chat-new-group-form {
+  display: flex;
+  flex-direction: column;
+  max-height: calc(100dvh - 32px);
+  min-height: 0;
+}
+
+.chat-new-group-head {
+  display: flex;
+  align-items: center;
+  justify-content: space-between;
+  gap: 12px;
+  padding: 14px 16px;
+  border-bottom: 1px solid var(--hairline);
+}
+
+.chat-new-group-head h3 {
+  margin: 0;
+  font-size: 1.125rem;
+}
+
+.chat-new-group-close {
+  flex: none;
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border-radius: 50%;
+}
+
+.chat-new-group-close svg {
+  width: 18px;
+  height: 18px;
+  fill: none;
+  stroke: currentColor;
+  stroke-width: 1.8;
+  stroke-linecap: round;
+}
+
+.chat-new-group-body {
+  display: grid;
+  gap: 8px;
+  min-height: 0;
+  padding: 14px 16px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-new-group-body .field-label {
+  margin: 0;
+}
+
+.chat-new-group-members-head {
+  display: flex;
+  align-items: baseline;
+  justify-content: space-between;
+  flex-wrap: wrap;
+  gap: 6px;
+  margin-top: 6px;
+}
+
+.chat-new-group-count {
+  font-size: 0.8rem;
+  color: var(--muted);
+  overflow-wrap: anywhere;
+}
+
+.chat-new-group-selected {
+  display: flex;
+  flex-wrap: wrap;
+  gap: 6px;
+}
+
+.chat-new-group-selected:empty {
+  display: none;
+}
+
+.chat-group-chip {
+  display: inline-flex;
+  align-items: center;
+  gap: 2px;
+  max-width: 100%;
+  padding: 2px 2px 2px 10px;
+  border-radius: 999px;
+  background: var(--surface-container);
+  border: 1px solid var(--hairline);
+  font-size: 0.84rem;
+}
+
+.chat-group-chip-name {
+  min-width: 0;
+  overflow: hidden;
+  white-space: nowrap;
+  text-overflow: ellipsis;
+}
+
+.chat-group-chip-remove {
+  flex: none;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 50%;
+  background: transparent;
+  color: var(--muted);
+  font-size: 1.05rem;
+  line-height: 1;
+  cursor: pointer;
+}
+
+.chat-group-chip-remove:hover,
+.chat-group-chip-remove:focus-visible {
+  background: var(--surface-highest);
+  color: var(--ink);
+}
+
+.chat-new-group-search {
+  width: 100%;
+  min-height: 44px;
+}
+
+.chat-new-group-results {
+  display: grid;
+  gap: 4px;
+  max-height: 220px;
+  overflow-y: auto;
+  overscroll-behavior: contain;
+}
+
+.chat-group-member-option.is-selected {
+  background: var(--primary-tonal);
+}
+
+.chat-group-member-check {
+  flex: none;
+  min-width: 1.25rem;
+  margin-inline-start: auto;
+  text-align: center;
+  color: var(--primary);
+  font-weight: 700;
+}
+
+.chat-new-group-status {
+  margin: 4px 0 0;
+  overflow-wrap: anywhere;
+}
+
+.chat-new-group-actions {
+  display: flex;
+  justify-content: flex-end;
+  flex-wrap: wrap;
+  gap: 8px;
+  padding: 12px 16px;
+  border-top: 1px solid var(--hairline);
+}
+
+.chat-new-group-actions .button {
+  margin: 0;
+  min-height: 44px;
+}
+
+/* Keep the conversation identity readable when the archive action joins the
+   thread header rail (measured by tools/site-tests/chat_header_layout.py).
+   The Ask trigger becomes a 44x44 icon button so the archive control's width
+   is offset at every viewport; its text stays available to assistive tech. */
+.chat-ask-open {
+  position: relative;
+  display: inline-grid;
+  place-items: center;
+  width: 44px;
+  min-width: 44px;
+  height: 44px;
+  min-height: 44px;
+  padding: 0;
+  gap: 0;
+}
+
+.chat-ask-open #chat-ask-label {
+  position: absolute;
+  width: 1px;
+  height: 1px;
+  margin: -1px;
+  padding: 0;
+  overflow: hidden;
+  clip: rect(0 0 0 0);
+  clip-path: inset(50%);
+  white-space: nowrap;
+  border: 0;
+}
+
+/* Five 44 px header controls need slightly tighter spacing than the
+   pre-archive four so the identity keeps at least its previous width. */
+.chat-thread-actions {
+  gap: 6px;
+}
+
+@container chat-thread (max-width: 520px) {
+  .chat-thread-header {
+    flex-wrap: wrap;
+    gap: 4px;
+    row-gap: 6px;
+  }
+
+  .chat-thread-avatar {
+    display: none;
+  }
+
+  .chat-thread-identity {
+    flex: 1 1 80px;
+  }
+
+  .chat-thread-actions {
+    gap: 4px;
+    margin-inline-start: auto;
   }
 }

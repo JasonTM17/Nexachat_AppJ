@@ -403,6 +403,31 @@ public final class FeedViewModelTest {
         assertFalse(repository.setReactionActive.get(0));
     }
 
+    @Test public void switchingReactionDropsTheCallersPreviousEmojiOptimistically() {
+        FeedRepository.Post initial = post("post-1").withReactions(List.of(
+                new FeedRepository.Reaction("\uD83D\uDC4D", 2, true),
+                new FeedRepository.Reaction("\u2764\uFE0F", 2, false)));
+        repository.listPostsCalls.get(0).onSuccess(
+                new FeedRepository.PostPage(List.of(initial), null));
+
+        viewModel.toggleReaction("post-1", "\u2764\uFE0F");
+
+        assertEquals(List.of(
+                        new FeedRepository.Reaction("\uD83D\uDC4D", 1, false),
+                        new FeedRepository.Reaction("\u2764\uFE0F", 3, true)),
+                state().getItems().get(0).reactions());
+        assertEquals("\u2764\uFE0F", repository.setReactionEmoji.get(0));
+        assertTrue(repository.setReactionActive.get(0));
+
+        repository.setReactionCalls.get(0).onSuccess(List.of(
+                new FeedRepository.Reaction("\uD83D\uDC4D", 1, false),
+                new FeedRepository.Reaction("\u2764\uFE0F", 3, true)));
+        assertEquals(List.of(
+                        new FeedRepository.Reaction("\uD83D\uDC4D", 1, false),
+                        new FeedRepository.Reaction("\u2764\uFE0F", 3, true)),
+                state().getItems().get(0).reactions());
+    }
+
     @Test public void togglingAnUnknownPostDoesNothing() {
         repository.listPostsCalls.get(0).onSuccess(
                 new FeedRepository.PostPage(List.of(post("post-1")), null));

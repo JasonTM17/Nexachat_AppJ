@@ -7,12 +7,46 @@ import static org.junit.Assert.assertFalse;
 import static org.junit.Assert.assertTrue;
 
 public final class ChatToolbarPresentationTest {
-    @Test public void largeTypeOnlyCompactsPassivePresenceOnNarrowScreens() {
-        int offline = com.nexachat.R.string.presence_offline;
-        assertTrue(ChatFragment.ChatToolbarPolicy.compactPresence(320, 2f, offline));
-        assertFalse(ChatFragment.ChatToolbarPolicy.compactPresence(412, 2f, offline));
-        assertFalse(ChatFragment.ChatToolbarPolicy.compactPresence(320, 1f, offline));
-        assertFalse(ChatFragment.ChatToolbarPolicy.compactPresence(320, 2f, com.nexachat.R.string.chat_offline));
+    @Test
+    public void largeTypeMovesSecondaryActionsOffTheToolbar() {
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 411, 2f));
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 400, 2f));
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 479, 2f));
+        assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 480, 2f));
+        assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 411, 1f));
+        assertTrue(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(false, 411, 1.49f));
+        assertFalse(ChatFragment.ChatToolbarPolicy.askToolbarAvailable(true, 411, 1f));
+
+        assertTrue(ChatFragment.ChatToolbarPolicy.videoCallInOverflow(320, 2f));
+        assertTrue(ChatFragment.ChatToolbarPolicy.videoCallInOverflow(399, 2f));
+        assertFalse(ChatFragment.ChatToolbarPolicy.videoCallInOverflow(400, 2f));
+        assertFalse(ChatFragment.ChatToolbarPolicy.videoCallInOverflow(411, 2f));
+        assertFalse(ChatFragment.ChatToolbarPolicy.videoCallInOverflow(320, 1f));
+        assertTrue(ChatFragment.ChatToolbarPolicy.videoCallToolbarAvailable(411, 2f));
+        assertFalse(ChatFragment.ChatToolbarPolicy.videoCallToolbarAvailable(320, 2f));
+    }
+
+    @Test
+    public void largeTypeAllowsTwoWrappedLinesForTitleAndPresence() {
+        assertEquals(1, ChatFragment.ChatToolbarPolicy.toolbarTextMaxLines(1f));
+        assertEquals(1, ChatFragment.ChatToolbarPolicy.toolbarTextMaxLines(1.49f));
+        assertEquals(2, ChatFragment.ChatToolbarPolicy.toolbarTextMaxLines(1.5f));
+        assertEquals(2, ChatFragment.ChatToolbarPolicy.toolbarTextMaxLines(2f));
+    }
+
+    @Test
+    public void largeTypeReservesEnoughTitleWidthForOfflinePresenceAt320To411Dp() {
+        // "Ngoại tuyến" in BodySmall at 200% measured ~145-150dp in the audit; the
+        // wrapped title area must keep at least that much room (and two lines are
+        // allowed) at 320dp while call and overflow stay on the bar.
+        assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(320, false, false, 2f) >= 145);
+        assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(360, false, false, 2f) >= 185);
+        assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(399, false, false, 2f) >= 225);
+        assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(400, false, false, 2f) >= 175);
+        assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(411, false, false, 2f) >= 185);
+        // Group chats have no call/video rail, so the wrapped presence has even more room.
+        assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(320, true, false, 2f) >= 195);
+        assertTrue(ChatFragment.ChatToolbarPolicy.titleViewportDp(320, false, false, 1f) > 0);
     }
 
 
@@ -40,7 +74,7 @@ public final class ChatToolbarPresentationTest {
     }
 
     @Test
-    public void compactWidthMovesVideoOutOfTheToolbar() {
+    public void compactWidthBreakpointStaysAtFourHundredDp() {
         assertTrue(ChatFragment.ChatToolbarPolicy.compactToolbarActions(320));
         assertTrue(ChatFragment.ChatToolbarPolicy.compactToolbarActions(359));
         assertTrue(ChatFragment.ChatToolbarPolicy.compactToolbarActions(360));

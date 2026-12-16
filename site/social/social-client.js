@@ -434,13 +434,47 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     });
   }
 
-  async function createGroupConversation(title, memberIds) {
+  async function createGroupConversation({ title, memberIds } = {}) {
+    const cleanTitle = typeof title === 'string' ? title.trim() : '';
+    if (!cleanTitle || cleanTitle.length > 80) {
+      throw new TypeError('Group title must be 1-80 characters');
+    }
+    const ids = Array.isArray(memberIds)
+      ? [...new Set(memberIds.map((id) => (typeof id === 'string' ? id.trim() : '')).filter(Boolean))]
+      : [];
+    if (ids.length < 2 || ids.length > 200) {
+      throw new TypeError('Group needs at least two other members');
+    }
     return request('/chat/conversations/group', {
       method: 'POST',
-      body: {
-        title: String(title || '').trim(),
-        memberIds: Array.isArray(memberIds) ? memberIds : [],
-      },
+      body: { title: cleanTitle, memberIds: ids },
+    });
+  }
+
+  async function listConversationPins(conversationId) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    return request(`/chat/conversations/${conv}/pins`, { method: 'GET' });
+  }
+
+  async function pinConversationMessage(conversationId, messageId) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const msg = safeSegment(messageId, 'messageId');
+    return request(`/chat/conversations/${conv}/pins`, {
+      method: 'POST',
+      body: { messageId: msg },
+    });
+  }
+
+  async function unpinConversationMessage(conversationId, messageId) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    const msg = safeSegment(messageId, 'messageId');
+    return request(`/chat/conversations/${conv}/pins/${msg}`, { method: 'DELETE' });
+  }
+
+  async function setConversationArchived(conversationId, archived) {
+    const conv = safeSegment(conversationId, 'conversationId');
+    return request(`/chat/conversations/${conv}/archive`, {
+      method: archived ? 'PUT' : 'DELETE',
     });
   }
 
@@ -882,6 +916,10 @@ export function createSocialClient(fetchImpl = globalThis.fetch) {
     listConversations,
     openDirectConversation,
     createGroupConversation,
+    listConversationPins,
+    pinConversationMessage,
+    unpinConversationMessage,
+    setConversationArchived,
     askConversation,
     listMessages,
     sendMessage,
